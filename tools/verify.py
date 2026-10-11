@@ -15,12 +15,12 @@ import uuid
 
 from workflow import ROOT, cargo_environment
 
-REFERENCES = ('generate', 'combat', 'state_machine', 'attack', 'scheduler', 'terrain', 'w3d', 'geometry', 'materials', 'animation', 'terrain_tiles', 'ini_tables', 'gameplay_terrain', 'partition', 'physics', 'locomotor')
+REFERENCES = ('generate', 'combat', 'state_machine', 'attack', 'scheduler', 'terrain', 'w3d', 'geometry', 'materials', 'animation', 'terrain_tiles', 'ini_tables', 'gameplay_terrain', 'partition', 'physics', 'locomotor', 'pathfinding')
 COMPONENTS = {
     'assets': (('rsage-assets', 'rsage-cli'), None, ('generate', 'terrain', 'w3d', 'materials', 'animation', 'terrain_tiles', 'ini_tables', 'gameplay_terrain'), ('installation', 'terrain', 'model', 'animation')),
     'compat': (('rsage-compat', 'rsage-cli'), None, ('generate',), ()),
-    'combat': (('rsage-sim', 'rsage-scenario', 'rsage-cli'), None,
-               ('combat', 'state_machine', 'attack', 'scheduler', 'geometry', 'animation', 'ini_tables', 'gameplay_terrain', 'partition', 'physics', 'locomotor'), ('combat',)),
+    'combat': (('rsage-assets', 'rsage-sim', 'rsage-scenario', 'rsage-cli'), None,
+               ('combat', 'state_machine', 'attack', 'scheduler', 'geometry', 'animation', 'ini_tables', 'gameplay_terrain', 'partition', 'physics', 'locomotor', 'pathfinding', 'terrain', 'terrain_tiles'), ('combat', 'pathfinding')),
     'terrain': (('rsage-assets', 'rsage-cli', 'rsage-viewer'), 'terrain', ('terrain', 'terrain_tiles', 'gameplay_terrain'), ('terrain',)),
     'models': (('rsage-assets', 'rsage-cli', 'rsage-viewer'), 'w3d', ('w3d', 'materials', 'animation'), ('model', 'animation')),
     'viewer': (('rsage-viewer',), None, ('terrain', 'w3d', 'materials', 'animation', 'terrain_tiles', 'gameplay_terrain'), ('terrain', 'model', 'animation')),
@@ -63,7 +63,7 @@ def build_plan(args):
     if args.full or args.component is None:
         add('fast-checks', 'bash', 'tools/check.sh')
         references = REFERENCES if args.full else ()
-        integrations = ('installation', 'combat', 'terrain', 'model', 'animation') if args.full else ()
+        integrations = ('installation', 'combat', 'terrain', 'model', 'animation', 'pathfinding') if args.full else ()
     else:
         packages, test, references, integrations = COMPONENTS[args.component]
         flags = tuple(flag for package in packages for flag in ('-p', package))

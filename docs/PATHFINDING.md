@@ -1,0 +1,84 @@
+# Ground Pathfinder terrain classification
+
+The pure simulation provider classifies the original maximum pathfind extent into
+10-unit ground cells. This is the static terrain subsystem, exposed through a shared
+CLI/viewer inspector. It does not yet attach to live worlds or create routes.
+Evidence is synthetic/source-derived and local integration; no stock executable
+comparison has run.
+
+## Inputs and original rules
+
+The bounded PolygonTriggers v1–4 reader retains file order, signed integer points,
+water/river flags and layer names, and discards fewer-than-two-point triggers.
+The inspector rejects v1 because its synthesized default water rectangle requires
+GlobalData WaterExtentX/Y. River flags do not change polygon water queries.
+The optional animated water grid is explicitly disabled; the inspector is not
+complete passability for maps with grid water enabled by runtime configuration.
+
+Water queries round XY with floor(value + 0.5), preserve the original asymmetric
+polygon edges and signed 32-bit intersection arithmetic, and use point zero's Z.
+Selection starts at height zero: negative water is ignored, higher overlapping
+water wins, and later equal-height polygons win. Underwater is strictly ground Z
+less than selected water Z. Height interpolation/cliff inputs use the existing
+logical terrain provider, independent of rendering.
+
+Grid allocation is x-major with contiguous Y, bounded by maximum extent / 10,
+with the high indices decremented. Each cell checks cliff at its lower-left corner
+and all four water corners in original order; any underwater corner overrides cliff.
+The original three subsequent passes mark clear cliff neighbors, convert those
+pinched cells to cliffs, then mark a further clear pinched margin. This preserves
+the original bitwise cliff-type test and avoids cascading conversion.
+
+Generated original cell/surface enums support the terrain and position predicates.
+The terrain predicate accepts obstacle/impassable types; position legality instead
+checks legal surfaces, with explicit ignored-obstacle and crusher/fence overrides.
+Pinched alone does not forbid either predicate. This grid initializes no object
+occupancy; layers, zones, search, path optimization, goal/unit flags, collision and
+normal move/attack-approach integration remain open. Diagnostic locomotor goals
+still assume legal terrain and are not routed by this provider.
+
+## Inspection and demo
+
+```bash
+target/release/rsage --json assets pathfinding --profile artifacts/stock.json \
+  'maps/tournament desert/tournament desert.map' --point 950 1350
+python3 tools/demo.py terrain --pathfind-grid
+python3 tools/demo.py terrain --pathfind-grid \
+  --map 'maps/tournament island/tournament island.map'
+python3 tools/demo.py combat --scenario scenarios/ranger-locomotor-goals.json \
+  --pathfind-grid --paused
+```
+
+Green is clear ground, red is original/expanded cliff, blue is polygon water and
+amber is the outer clear pinched margin. Outside the maximum pathfind extent keeps
+the regular terrain texture. The overlay shows categories on the existing height
+mesh, not a rendered water surface. Without the flag the normal terrain preview
+is retained. The same immutable classified grid feeds CLI inspection and actual
+prepared viewer vertex values; the overlay has no simulation/RNG side effects.
+User visual-review state lives only in [NEXT](NEXT.md).
+
+## Evidence
+
+`tools/reference/pathfinding.py` extracts whole original PolygonTrigger bounds/ray,
+TerrainLogic water and Pathfinder classifyMap/surface/predicate methods. It reuses
+the logical terrain harness. Grid visual service returns disabled, layers are
+unused and zone calculation is a no-op; this is classification evidence only.
+Original arithmetic uses x87 single precision and wrapping integer operations.
+Generated enums come directly from the source headers.
+
+Twelve synthetic maps compare every classified cell and 2,688 water queries, including
+negative/overlapping/tied water, edge rounding, varying heights, cliff margins and
+integer intersection overflow. All 1,024 type/mask/override predicate combinations
+match. Reader tests cover versions, order/discard rules, Latin-1, truncation, malformed
+counts and trailing data. Headless shader/layout tests cover the extra vertex input.
+
+`tools/check_pathfinding.py` sends installed compressed map bytes through the existing
+original decoder/height/cliff routines, retains stock bytes only in memory, and
+compares all grid cells and water samples against original routines. Tournament
+Desert has 55,080 classified cells and 189 water samples; Tournament Island has
+124,254 cells and 177 samples. It also compares
+the actual prepared viewer vertex-classification SHA-256 with CLI cells, including
+border offsets and outside-grid vertices. Default maps are Tournament Desert and
+Tournament Island; the latter exercises polygon water. Full acceptance owns frozen
+scenario CRCs and every-tick CLI/viewer locomotor/physics/AI agreement, including
+full locomotor-demo report equality with and without the overlay.

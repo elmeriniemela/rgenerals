@@ -30,9 +30,9 @@ class WorkflowTests(unittest.TestCase):
         plan = verify.build_plan(verify.parse_args(['--full', '--profile', 'stock.json']))
         self.assertEqual(sum(s.name == 'release-build' for s in plan), 1)
         batch = next(s for s in plan if s.name == 'installed-batch')
-        for name in ('installation', 'combat', 'terrain', 'model', 'animation', 'viewer'):
+        for name in ('installation', 'combat', 'terrain', 'model', 'animation', 'viewer', 'pathfinding'):
             self.assertIn(name, batch.command)
-        self.assertEqual(batch.command.count('--suite'), 6)
+        self.assertEqual(batch.command.count('--suite'), 7)
         for component in (None, *verify.COMPONENTS):
             argv = ['--full'] if component is None else ['--component', component]
             if component != 'compat': argv += ['--profile', 'stock.json']

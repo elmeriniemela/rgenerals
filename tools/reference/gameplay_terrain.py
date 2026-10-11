@@ -25,7 +25,7 @@ def extract(text, signature):
     return text[start:end]
 
 
-def build():
+def harness():
     paths = [CLIENT/'BaseHeightMap.cpp', CLIENT/'WorldHeightMap.cpp',
              CODE/'GameEngineDevice/Include/W3DDevice/GameClient/BaseHeightMap.h',
              CODE/'GameEngineDevice/Source/W3DDevice/GameLogic/W3DTerrainLogic.cpp',
@@ -112,6 +112,11 @@ struct W3DTerrainLogic {std::vector<Boundary> m_boundaries; int m_activeBoundary
     for sig in ['void W3DTerrainLogic::getExtent(', 'void W3DTerrainLogic::getMaximumPathfindExtent(',
                 'void W3DTerrainLogic::getExtentIncludingBorder(']:
         code += extract(logic, sig) + '\n'
+    return code, paths
+
+
+def build():
+    code, paths = harness()
     code += r'''
 unsigned bits(float x){return std::bit_cast<unsigned>(x);}
 void extent(Region3D e){std::cout<<"["<<bits(e.lo.x)<<","<<bits(e.lo.y)<<","<<bits(e.lo.z)<<","<<bits(e.hi.x)<<","<<bits(e.hi.y)<<","<<bits(e.hi.z)<<"]";}

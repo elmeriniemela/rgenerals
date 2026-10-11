@@ -8,7 +8,7 @@ import time
 import headless
 from workflow import ROOT
 
-SUITES = ('installation', 'combat', 'terrain', 'model', 'animation', 'viewer')
+SUITES = ('installation', 'combat', 'terrain', 'model', 'animation', 'viewer', 'pathfinding')
 
 
 def main(argv=None):

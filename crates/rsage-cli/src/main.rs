@@ -101,6 +101,18 @@ enum Assets {
         #[arg(long, num_args = 6, allow_hyphen_values = true)]
         ray: Vec<f32>,
     },
+    /// Inspect original static ground classification (polygon water, grid disabled).
+    Pathfinding {
+        #[arg(long)]
+        profile: PathBuf,
+        path: String,
+        #[arg(long, default_value_t = 0)]
+        active_boundary: usize,
+        #[arg(long, num_args = 2, allow_hyphen_values = true)]
+        point: Vec<f32>,
+        #[arg(long)]
+        cells: bool,
+    },
     /// Inspect a W3D HLOD model, resolve its hierarchy and build a static base pose.
     Model {
         #[arg(long)]
@@ -244,6 +256,7 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                             command: Assets::List { .. }
                                 | Assets::Read { output: None, .. }
                                 | Assets::Map { .. }
+                                | Assets::Pathfinding { .. }
                                 | Assets::Terrain { .. }
                                 | Assets::Model { .. }
                                 | Assets::Animation { .. }
@@ -308,6 +321,7 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                 | Assets::Ini { profile, .. }
                 | Assets::Definitions { profile, .. }
                 | Assets::Map { profile, .. }
+                | Assets::Pathfinding { profile, .. }
                 | Assets::Terrain { profile, .. }
                 | Assets::Model { profile, .. }
                 | Assets::Animation { profile, .. } => profile,
@@ -457,6 +471,20 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                             model.posed_geometry_sha256
                         );
                     }
+                }
+                Assets::Pathfinding {
+                    path,
+                    active_boundary,
+                    point,
+                    cells,
+                    ..
+                } => {
+                    let grid = rsage_scenario::pathfinding::load(vfs, &path, active_boundary)?;
+                    json(&rsage_scenario::pathfinding::inspect(
+                        &grid,
+                        point.as_chunks::<2>().0,
+                        cells,
+                    )?)?;
                 }
                 Assets::Terrain {
                     path,

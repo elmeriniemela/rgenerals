@@ -9,6 +9,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
+pub mod polygons;
 pub mod tiles;
 
 pub const MAX_MAP_BYTES: usize = 64 * 1024 * 1024;
@@ -24,6 +25,7 @@ pub struct HeightMap {
     pub boundaries: Vec<[i32; 2]>,
     pub samples: Vec<u8>,
     pub blend: Option<tiles::Blend>,
+    pub polygons: Option<polygons::Polygons>,
 }
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ChunkSummary {
@@ -49,6 +51,7 @@ pub struct MapSummary {
     pub height_scale: f32,
     pub chunks: Vec<ChunkSummary>,
     pub blend: Option<serde_json::Value>,
+    pub polygons: Option<polygons::Summary>,
 }
 #[derive(Debug, Serialize)]
 pub struct LoadedMap {
@@ -273,6 +276,7 @@ pub fn decode(stored: &[u8]) -> Result<(HeightMap, MapSummary)> {
     let mut chunks = vec![];
     let mut height = None;
     let mut blend = None;
+    let mut polygons = None;
     while !r.done() {
         if chunks.len() >= 4096 {
             return Err(Error("too many map chunks".into()));
@@ -300,6 +304,12 @@ pub fn decode(stored: &[u8]) -> Result<(HeightMap, MapSummary)> {
             }
             blend = Some((payload, version));
         }
+        if name == "PolygonTriggers" {
+            if polygons.is_some() {
+                return Err(Error("duplicate PolygonTriggers".into()));
+            }
+            polygons = Some(polygons::decode(payload, version)?);
+        }
         chunks.push(ChunkSummary {
             name,
             version,
@@ -310,7 +320,9 @@ pub fn decode(stored: &[u8]) -> Result<(HeightMap, MapSummary)> {
     terrain.blend = blend
         .map(|(data, version)| tiles::decode(data, version, &terrain))
         .transpose()?;
+    terrain.polygons = polygons;
     let summary = MapSummary {
+        polygons: terrain.polygons.as_ref().map(polygons::Polygons::summary),
         blend: terrain
             .blend
             .as_ref()
@@ -381,5 +393,6 @@ fn read_heights(data: &[u8], version: u16) -> Result<HeightMap> {
         boundaries,
         samples,
         blend: None,
+        polygons: None,
     })
 }

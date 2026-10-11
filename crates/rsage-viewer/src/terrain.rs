@@ -13,9 +13,9 @@ struct Vertex {
     uv: [f32; 2],
     blend_uv: [f32; 2],
     blend_alpha: f32,
+    classification: f32,
 }
-const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 5] =
-    wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x2,3=>Float32x2,4=>Float32];
+const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x2,3=>Float32x2,4=>Float32,5=>Float32];
 fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
@@ -132,6 +132,10 @@ pub struct Plan {
     pub blend_alpha_sha256: Option<String>,
     pub flipped_cells: Option<usize>,
     pub custom_edge_cells: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pathfind_grid: Option<rsage_sim::pathfinding::Summary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub classification_sha256: Option<String>,
     pub coverage: &'static str,
     #[serde(skip)]
     vertices: Vec<Vertex>,
@@ -179,6 +183,7 @@ fn prepare(map: &LoadedMap) -> Plan {
                     uv: uv[i],
                     blend_uv: blend_uv[i],
                     blend_alpha: blend_alpha[i],
+                    classification: -1.0,
                 });
             }
             for corner in order {
@@ -198,6 +203,8 @@ fn prepare(map: &LoadedMap) -> Plan {
         blend_alpha_sha256: texture.map(|_| {
             rsage_assets::map::tiles::alpha_sha256(vertices.iter().map(|v| v.blend_alpha))
         }),
+        pathfind_grid: None,
+        classification_sha256: None,
         flipped_cells: texture.map(|a| a.flipped_cells),
         custom_edge_cells: texture.map(|a| a.custom_edge_cells),
         coverage: "primary blends; unflipped cells keep the current diagonal; diagnostic normals/lighting; custom edges, extra blends and cliff UV/stretch excluded",
@@ -254,6 +261,37 @@ impl View {
         view.reset_camera();
         view
     }
+    pub fn enable_pathfind_grid(&mut self) -> Result<(), rsage_assets::Error> {
+        let grid = rsage_scenario::pathfinding::from_map(&self.map.terrain, 0)?;
+        let map = &self.map.terrain;
+        for y in 0..map.height - 1 {
+            for x in 0..map.width - 1 {
+                let code = grid
+                    .cell(x as i32 - map.border as i32, y as i32 - map.border as i32)
+                    .map_or(-1.0, f32::from);
+                let first = ((y * (map.width - 1) + x) * 4) as usize;
+                for vertex in &mut self.plan.vertices[first..first + 4] {
+                    vertex.classification = code;
+                }
+            }
+        }
+        self.plan.classification_sha256 = Some(rsage_assets::map::tiles::alpha_sha256(
+            self.plan.vertices.iter().map(|v| v.classification),
+        ));
+        self.plan.pathfind_grid = Some(grid.summary());
+        Ok(())
+    }
+
+    pub fn draw_pathfind_legend(&self, canvas: &mut Canvas, combat: bool) {
+        if self.plan.pathfind_grid.is_some() {
+            let top = if combat { 154.0 } else { 94.0 };
+            canvas.rect(0.0, top, WIDTH, 28.0, [0.018, 0.025, 0.038]);
+            canvas.text(24.0, top + 9.0, 1.3,
+                "GROUND GREEN / CLIFF RED / WATER BLUE / PINCHED AMBER / POLYGON WATER ONLY / NO ROUTES",
+                [0.8, 0.87, 0.92]);
+        }
+    }
+
     pub fn attach_animation(
         &mut self,
         animation: rsage_assets::w3d::animation::LoadedClip,
@@ -876,7 +914,7 @@ mod tests {
             .iter()
             .find(|e| e.name == "vs_main")
             .unwrap();
-        assert_eq!(vertex.function.arguments.len(), 5);
+        assert_eq!(vertex.function.arguments.len(), 6);
         for (arg, attribute) in vertex.function.arguments.iter().zip(VERTEX_ATTRIBUTES) {
             assert!(
                 matches!(arg.binding,Some(naga::Binding::Location{location,..}) if location==attribute.shader_location)
@@ -894,7 +932,7 @@ mod tests {
                     scalar
                 }
                 naga::TypeInner::Scalar(scalar) => {
-                    assert_eq!(attribute.shader_location, 4);
+                    assert!(matches!(attribute.shader_location, 4 | 5));
                     scalar
                 }
                 _ => panic!("terrain vertex input"),
@@ -902,7 +940,7 @@ mod tests {
             assert_eq!(scalar.width, 4);
             assert_eq!(scalar.kind, naga::ScalarKind::Float);
         }
-        assert_eq!(size_of::<Vertex>(), 44);
+        assert_eq!(size_of::<Vertex>(), 48);
         assert_eq!(
             VERTEX_ATTRIBUTES.map(|v| v.offset),
             [
@@ -910,7 +948,8 @@ mod tests {
                 std::mem::offset_of!(Vertex, normal) as u64,
                 std::mem::offset_of!(Vertex, uv) as u64,
                 std::mem::offset_of!(Vertex, blend_uv) as u64,
-                std::mem::offset_of!(Vertex, blend_alpha) as u64
+                std::mem::offset_of!(Vertex, blend_alpha) as u64,
+                std::mem::offset_of!(Vertex, classification) as u64
             ]
         );
         let bindings = module

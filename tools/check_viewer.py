@@ -172,6 +172,13 @@ if not args.headless_only:
                                     assert instance['yaw'] == -angle
                                 expected = [p[0], p[2] + offset, p[1]]
                                 assert all(abs(a-b)<0.0001 for a,b in zip(instance['position'], expected, strict=True))
+            if mode == 'combat' and scenario.endswith('ranger-locomotor-goals.json'):
+                overlay = run(viewer + [scenario, '--headless-run', '--pathfind-grid'] + flags)
+                overlay_plan = overlay.pop('terrain_draw_plan')
+                baseline = {k:v for k,v in viewed.items() if k != 'terrain_draw_plan'}
+                assert overlay == baseline, 'classification overlay changed simulation or actor preparation'
+                assert overlay_plan['pathfind_grid']['water_polygons'] > 0
+                assert overlay_plan['classification_sha256']
             if mode == 'rifle': verify_rifle(viewed, headless)
             # Both presentations must show final authoritative actor counters.
             for shown, actual in zip(viewed['actors'], headless['actors'], strict=True):

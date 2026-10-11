@@ -11,6 +11,7 @@ struct Out {
     @location(4) effect_visible: f32,
     @location(5) blend_uv: vec2<f32>,
     @location(6) blend_alpha: f32,
+    @location(7) @interpolate(flat) classification: f32,
 };
 fn project(position: vec3<f32>, normal: vec3<f32>) -> Out {
     let delta = position - camera.eye.xyz;
@@ -28,17 +29,26 @@ fn project(position: vec3<f32>, normal: vec3<f32>) -> Out {
     out.effect_visible = 0.0;
     out.blend_uv = vec2<f32>(0.0);
     out.blend_alpha = 0.0;
+    out.classification = -1.0;
     return out;
 }
-@vertex fn vs_main(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) blend_uv: vec2<f32>, @location(4) blend_alpha: f32) -> Out {
+@vertex fn vs_main(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) blend_uv: vec2<f32>, @location(4) blend_alpha: f32, @location(5) classification: f32) -> Out {
     var out=project(position, normal);
     out.uv=uv;
     out.blend_uv=blend_uv;
     out.blend_alpha=blend_alpha;
+    out.classification=classification;
     return out;
+}
+fn classification_color(code: f32) -> vec3<f32> {
+    if code == 1.0 { return vec3<f32>(0.12, 0.38, 0.95); }
+    if code == 2.0 || code == 18.0 { return vec3<f32>(0.9, 0.16, 0.12); }
+    if code == 16.0 { return vec3<f32>(1.0, 0.65, 0.12); }
+    return vec3<f32>(0.18, 0.72, 0.28);
 }
 @fragment fn fs_main(in: Out) -> @location(0) vec4<f32> {
     let light = 0.3 + 0.7 * max(0.0, dot(normalize(in.normal), normalize(vec3<f32>(-0.4, 0.9, -0.5))));
+    if in.classification >= 0.0 { return vec4<f32>(classification_color(in.classification)*light,1.0); }
     // Diagnostic height tint, not original textures or water classification.
     let tint = mix(vec3<f32>(0.18,0.24,0.14), vec3<f32>(0.64,0.52,0.30), clamp(in.height/160.0,0.0,1.0));
     return vec4<f32>(tint*light,1.0);
@@ -73,6 +83,7 @@ struct Material { diffuse: vec4<f32>, emissive: vec4<f32>, effect: vec4<f32>, };
 @group(2) @binding(1) var terrain_sampler: sampler;
 @fragment fn fs_terrain(in:Out)->@location(0) vec4<f32>{
     let light=0.3+0.7*max(0.0,dot(normalize(in.normal),normalize(vec3<f32>(-0.4,0.9,-0.5))));
+    if in.classification >= 0.0 { return vec4<f32>(classification_color(in.classification)*light,1.0); }
     let base=textureSample(terrain_texture,terrain_sampler,in.uv);
     let blend=textureSample(terrain_texture,terrain_sampler,in.blend_uv);
     // One draw of the original two-pass SRCALPHA/INVSRCALPHA mix. Alpha 0 is base only.

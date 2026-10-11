@@ -410,7 +410,7 @@ pub fn draw_combat(player: &Playback, name: &str, animated: bool) -> Canvas {
             .core()
             .is_some_and(|w| !w.locomotor_probes().is_empty())
         {
-            "LEGS TURN / ACCELERATION / BRAKING / DIAGNOSTIC GOALS / PATHFINDER NOT PORTED"
+            "LEGS TURN / ACCELERATION / BRAKING / DIAGNOSTIC GOALS / ROUTE SEARCH NOT PORTED"
         } else if player.world.core().is_some_and(|w| w.has_physics()) {
             "AUTHORITATIVE PHYSICS / TERRAIN CONTACT / DIAGNOSTIC FORCES / MOVE ORDERS NOT PORTED"
         } else if player.world.positions().is_some() {

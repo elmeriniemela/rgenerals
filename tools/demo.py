@@ -19,11 +19,14 @@ def main(argv=None):
     parser.add_argument('--idle-only',action='store_true',help='Combat uses only the explicit shared clip')
     parser.add_argument('--base-pose',action='store_true',help='Keep the static inspection pose')
     parser.add_argument('--paused', action='store_true')
+    parser.add_argument('--pathfind-grid', action='store_true', help='Static ground classification overlay; no routes')
     parser.add_argument('--build', action='store_true', help='Build the release viewer before opening it')
     parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args(argv)
     if args.paused and args.demo not in ('scenario', 'combat'):
         parser.error('--paused applies only to scenario playback')
+    if args.pathfind_grid and args.demo not in ('terrain', 'combat', 'model'):
+        parser.error('--pathfind-grid requires terrain, model or combat')
     command = [str(ROOT / 'target/release/rsage-viewer'), '--profile', args.profile]
     if args.demo in ('scenario', 'combat'):
         command += [args.scenario] + (['--paused'] if args.paused else [])
@@ -37,6 +40,8 @@ def main(argv=None):
         command += ['--animation',args.animation]
         if args.demo == 'combat' and not args.idle_only:
             command += ['--rifle-fire']
+    if args.pathfind_grid:
+        command += ['--pathfind-grid']
     build = ['cargo', 'build', '--release', '--locked', '-p', 'rsage-viewer']
     if args.dry_run:
         if args.build:

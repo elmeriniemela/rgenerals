@@ -2,6 +2,7 @@
 //! Asset I/O belongs here; the authoritative simulation remains in rsage-sim.
 mod definitions;
 pub mod factory;
+pub mod pathfinding;
 pub mod templates;
 pub mod terrain;
 

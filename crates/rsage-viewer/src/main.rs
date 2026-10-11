@@ -42,6 +42,11 @@ struct Args {
     world_view: bool,
     #[arg(
         long,
+        help = "Overlay static ground classification; polygon water only, no routes"
+    )]
+    pathfind_grid: bool,
+    #[arg(
+        long,
         requires = "world_view",
         default_value = "maps/tournament desert/tournament desert.map"
     )]
@@ -321,7 +326,7 @@ impl ApplicationHandler for App {
                     }
                 }
                 self.last = now;
-                let canvas = if let (Some(_), Some(player)) = (&self.terrain, &self.player) {
+                let mut canvas = if let (Some(_), Some(player)) = (&self.terrain, &self.player) {
                     scene::draw_combat(
                         player,
                         &self.name,
@@ -332,6 +337,9 @@ impl ApplicationHandler for App {
                 } else {
                     scene::draw(self.player.as_ref().unwrap(), &self.name)
                 };
+                if let Some(t) = &self.terrain {
+                    t.draw_pathfind_legend(&mut canvas, self.player.is_some());
+                }
                 if let Some(renderer) = &mut self.renderer {
                     let instances = self
                         .terrain
@@ -395,6 +403,9 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
     if args.animation.is_some() && !args.world_view && args.model.is_none() {
         return Err("--animation requires --model or --world-view".into());
     }
+    if args.pathfind_grid && args.map.is_none() && !args.world_view {
+        return Err("--pathfind-grid requires --map or --world-view".into());
+    }
     let (player, mut terrain, name) = if let Some(path) = args.map {
         let vfs = session.mount(&args.profile)?;
         let loaded = rsage_assets::map::load(vfs, &path)?;
@@ -405,6 +416,9 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
             .transpose()?;
         let mut view = terrain::View::new(loaded, model);
         view.inspect = args.headless_run || args.inspect_scene;
+        if args.pathfind_grid {
+            view.enable_pathfind_grid()?;
+        }
         if let Some(path) = &args.animation {
             let model = view.model.as_ref().ok_or("--animation requires a model")?;
             view.attach_animation(rsage_assets::w3d::animation::load(vfs, path, model)?)?;
@@ -423,6 +437,9 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
             let model = rsage_assets::w3d::load(vfs, &args.scene_model)?;
             let mut view = terrain::View::new(map, Some(model));
             view.inspect = args.headless_run || args.inspect_scene;
+            if args.pathfind_grid {
+                view.enable_pathfind_grid()?;
+            }
             if let Some(path) = &args.animation {
                 view.attach_animation(rsage_assets::w3d::animation::load(
                     vfs,

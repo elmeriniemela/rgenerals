@@ -4,6 +4,7 @@ pub mod attack;
 pub mod geometry;
 pub mod locomotor;
 pub mod partition;
+pub mod pathfinding;
 pub mod physics;
 pub mod scheduler;
 pub mod state_machine;
