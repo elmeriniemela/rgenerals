@@ -19,6 +19,9 @@ normal attack commands/outer AI, full module lifecycle/sleep calculation and
 original death/experience callbacks. Full draw-state selection, broader materials,
 death animation and full map semantics remain open. See [PARITY](PARITY.md) for coverage.
 
+Priority (D22): gameplay breadth before presentation. Terrain/model polish is
+parked; the next task loads all stock game definitions.
+
 Next: [bounded task and user visual-review state](NEXT.md).
 Start with `python3 tools/context.py`; [PARITY](PARITY.md) owns coverage.
 

@@ -118,6 +118,26 @@ The first milestone delivers a headless asset and compatibility toolkit. Bring f
 
 Historical online-service replacements, WorldBuilder, and external utilities are deferred. Full parity remains a release objective requiring executable evidence; passing the foundation tests alone does not establish it.
 
+## Gameplay-first sequence (D22)
+
+Milestone 2 closes with the following ordered steps. Each one is a whole
+subsystem task, not a single field:
+
+1. Stock definition catalog: INI block dispatch, `FieldParse` tables,
+   `Object` inheritance/reskin/module overrides and audit CLI.
+2. Module data tables and a `ThingFactory`/`ModuleFactory` object factory with
+   explicit inert stubs. The general object world gets the `Object`/`Module`
+   lifecycle and a word-CRC checksum.
+3. `GameLogic::update` loop and the `GameMessage` -> AI command path for move,
+   attack and stop.
+4. Gameplay terrain queries, `PartitionManager`, `Locomotor`/`PhysicsBehavior`
+   and `Pathfinder`. Then the two-unit move-and-attack acceptance scenario.
+5. Map `ObjectsList`, waypoints, sides and teams spawning stock objects.
+
+After that, milestone 4's sandbox. It pulls in the parked presentation work
+(terrain diagonals/edges/cliffs/water, draw-condition animation) only as far
+as the sandbox needs.
+
 ## Current checkpoint
 
 [STATUS](STATUS.md) indexes available capabilities; [PARITY](PARITY.md)
