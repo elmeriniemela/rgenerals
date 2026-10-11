@@ -49,9 +49,18 @@ blocked-diagonal tests, tunneling, `getRadiusAndCenter` footprints and `ClipLine
 Ranger radius 7 becomes a non-centered radius-1 footprint, so goals land at
 `(cell + 0.05) * 10`.
 
-Unit goal/position occupancy, obstacles/fences, dozer allowances, bridges, walls,
-aircraft, attack/closest/patch/safe searches and the pathfind queue are not ported.
-Their cell state stays empty, so those original branches cannot trigger here.
+Unit goal/position occupancy (`updateGoal`/`removeGoal`/`updatePos`/`removePos` and
+the cell flag transitions), `checkForMovement`/`checkDestination` with ally/enemy,
+infantry-through-infantry and ally-blocked costs, `snapPosition`,
+`snapClosestGoalPosition`, `goalPosition`, `adjustDestination` with its 400-cell
+spiral, `tightenPath`, `checkPathCost` (including its list-leaking early return) and
+ground `Path::computePointOnPath` with its 20-use cache are ported. `tightenPath`
+passes an uninitialized position into `checkForAdjust`; where the original would read
+it, the port rejects the cell and counts the read as an explicit boundary.
+
+Obstacles/fences, dozer allowances, bridges, walls, aircraft goals, crusher levels
+above zero, attack/closest/patch/safe searches and the pathfind queue are not ported.
+Obstacle/bridge cell state stays empty, so those branches cannot trigger here.
 
 ## Inspection and demo
 
@@ -90,8 +99,13 @@ maps (flat, cliff walls, water islands, cliff noise) compare all cell zones, zon
 equivalency and block tables, then 1,160 sequential queries for three mover sizes and
 eight surface masks: zone screen, block passable flags, free cell infos, cumulative
 cells and every path node's bits, layer, optimize flag and next-optimized segment.
-127 queries find paths (2,953 nodes). The 135-degree turn-cost tie-break is not yet
-sensitive in these vectors.
+127 queries find paths (2,953 nodes). Each map then runs a 220-operation script for
+six objects on two teams (infantry, vehicle, small and large footprints): positions,
+goals, removals, plain and group destination adjustment, snaps, path cost, line
+passability and findPath with eight point-on-path probes; results, every occupied
+cell, free infos, uninitialized reads and dangling lists match after each operation.
+The 135-degree turn-cost tie-break and ally-blocked paths are not yet sensitive in
+these vectors.
 
 Twelve synthetic maps compare every classified cell and 2,688 water queries, including
 negative/overlapping/tied water, edge rounding, varying heights, cliff margins and

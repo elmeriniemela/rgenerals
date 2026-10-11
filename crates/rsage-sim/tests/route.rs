@@ -94,6 +94,10 @@ fn original_zones_hierarchical_pass_and_find_path() {
         {
             let o = &input["object"];
             let mover = Mover {
+                id: o["id"].as_u64().unwrap() as u32,
+                infantry: o["kinds"].as_u64().unwrap() & 1 != 0,
+                ignored_obstacle: 0,
+                can_path_through_units: false,
                 bounding_radius: f(&o["radius"]),
                 crusher: o["crusher"].as_i64().unwrap() > 0,
                 human: o["human"].as_bool().unwrap(),
@@ -107,7 +111,7 @@ fn original_zones_hierarchical_pass_and_find_path() {
                 expected["exists"].as_u64().unwrap() != 0,
                 "{label} exists"
             );
-            let path = finder.find_path(&mover, from, to);
+            let path = finder.find_path(&mover, &NoUnits, from, to);
             let passable: Vec<bool> = expected["passable"]
                 .as_array()
                 .unwrap()
@@ -184,6 +188,193 @@ fn original_zones_hierarchical_pass_and_find_path() {
                     "{label} node {n} optimized segment"
                 );
             }
+        }
+    }
+}
+
+struct Registry(Vec<(u32, i64, u64)>); // id, team, kinds
+impl Units for Registry {
+    fn exists(&self, id: u32) -> bool {
+        self.0.iter().any(|o| o.0 == id)
+    }
+    fn allies(&self, a: u32, b: u32) -> bool {
+        let team = |id| self.0.iter().find(|o| o.0 == id).map(|o| o.1);
+        team(a) == team(b)
+    }
+    fn infantry(&self, id: u32) -> bool {
+        self.0.iter().any(|o| o.0 == id && o.2 & 1 != 0)
+    }
+    fn has_ai(&self, id: u32) -> bool {
+        self.exists(id)
+    }
+    fn can_crush_or_squish(&self, a: u32, b: u32) -> bool {
+        // Every scripted object has crusher level 0.
+        let _ = (a, b);
+        false
+    }
+}
+
+fn bits3(v: [f32; 3]) -> Value {
+    serde_json::json!([v[0].to_bits(), v[1].to_bits(), v[2].to_bits()])
+}
+
+#[test]
+fn original_occupancy_adjustment_cost_and_point_on_path() {
+    let vectors: Value =
+        serde_json::from_str(include_str!("../../../tools/reference/route_vectors.json")).unwrap();
+    for (index, case) in vectors["cases"].as_array().unwrap().iter().enumerate() {
+        let m = &case["inputs"]["map"];
+        let terrain = Arc::new(
+            Terrain::new(
+                m["width"].as_u64().unwrap() as u32,
+                m["height"].as_u64().unwrap() as u32,
+                m["border"].as_u64().unwrap() as u32,
+                serde_json::from_value(m["heights"].clone()).unwrap(),
+                serde_json::from_value(m["cliff"].clone()).unwrap(),
+                serde_json::from_value(m["boundaries"].clone()).unwrap(),
+                m["active_boundary"].as_u64().unwrap() as usize,
+            )
+            .unwrap(),
+        );
+        let water = Water::new(serde_json::from_value(m["polygons"].clone()).unwrap()).unwrap();
+        let grid = GroundGrid::new(terrain, water).unwrap();
+        let mut finder = Pathfinder::new(&grid).unwrap();
+        let objects = case["inputs"]["objects"].as_array().unwrap();
+        let movers: Vec<Mover> = objects
+            .iter()
+            .map(|o| Mover {
+                id: o["id"].as_u64().unwrap() as u32,
+                bounding_radius: f(&o["radius"]),
+                crusher: o["crusher"].as_i64().unwrap() > 0,
+                human: o["human"].as_bool().unwrap(),
+                infantry: o["kinds"].as_u64().unwrap() & 1 != 0,
+                surfaces: o["surfaces"].as_u64().unwrap() as u32,
+                downhill_only: false,
+                ignored_obstacle: 0,
+                can_path_through_units: false,
+            })
+            .collect();
+        let units = Registry(
+            objects
+                .iter()
+                .map(|o| {
+                    (
+                        o["id"].as_u64().unwrap() as u32,
+                        o["team"].as_i64().unwrap(),
+                        o["kinds"].as_u64().unwrap(),
+                    )
+                })
+                .collect(),
+        );
+        let mut positions = vec![[0.0f32; 3]; movers.len()];
+        for (q, (op, expected)) in case["inputs"]["ops"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(case["expected"]["ops"].as_array().unwrap())
+            .enumerate()
+        {
+            let op = op.as_array().unwrap();
+            let k = op[1].as_u64().unwrap() as usize;
+            let mover = &movers[k];
+            let p = |i: usize| [f(&op[i]), f(&op[i + 1]), 0.0];
+            let label = format!("map {index} op {q} {op:?}");
+            let result = match op[0].as_str().unwrap() {
+                "pos" => {
+                    positions[k] = p(2);
+                    finder.update_pos(mover, positions[k]);
+                    Value::Null
+                }
+                "goal" => {
+                    finder.update_goal(mover, p(2), LAYER_GROUND);
+                    Value::Null
+                }
+                "rmgoal" => {
+                    finder.remove_goal(mover);
+                    Value::Null
+                }
+                "rmpos" => {
+                    finder.remove_pos(mover);
+                    Value::Null
+                }
+                "adjust" => {
+                    let mut dest = p(2);
+                    let group = (op[4].as_u64().unwrap() != 0).then(|| p(5));
+                    let ok =
+                        finder.adjust_destination(mover, &units, positions[k], &mut dest, group);
+                    serde_json::json!([ok as u64, bits3(dest)])
+                }
+                "snap" => bits3(finder.snap_closest_goal_position(mover, &units, p(2))),
+                "snappos" => bits3(finder.snap_position(mover, p(2))),
+                "goalpos" => {
+                    let g = finder.goal_position(mover);
+                    serde_json::json!([g.is_some() as u64, bits3(g.unwrap_or([0.0; 3]))])
+                }
+                "cost" => serde_json::json!(finder.path_cost(mover, &units, p(2), p(4))),
+                "line" => serde_json::json!(finder.is_line_passable(
+                    mover,
+                    &units,
+                    p(2),
+                    p(4),
+                    op[6].as_u64().unwrap() != 0,
+                    op[7].as_u64().unwrap() != 0
+                ) as u64),
+                "find" => {
+                    let path = finder.find_path(mover, &units, positions[k], p(2));
+                    match path {
+                        None => Value::Null,
+                        Some(mut path) => {
+                            let n = op[4].as_u64().unwrap() as usize;
+                            let points: Vec<Value> = (0..n)
+                                .map(|i| {
+                                    let probe = p(5 + 2 * i);
+                                    let r = finder
+                                        .compute_point_on_path(&mut path, mover, &units, probe);
+                                    serde_json::json!([
+                                        r.dist_along_path.to_bits(),
+                                        bits3(r.pos_on_path),
+                                        r.layer
+                                    ])
+                                })
+                                .collect();
+                            serde_json::json!({
+                                "nodes": path.nodes.iter().map(|n| bits3(n.pos)).collect::<Vec<_>>(),
+                                "blocked": path.blocked_by_ally as u64,
+                                "points": points,
+                            })
+                        }
+                    }
+                }
+                other => panic!("unknown op {other}"),
+            };
+            assert_eq!(result, expected["result"], "{label} result");
+            let occupancy: Vec<Value> = finder
+                .occupancy()
+                .iter()
+                .map(|o| {
+                    serde_json::json!([o.cell[0], o.cell[1], o.flags, o.goal_unit, o.pos_unit])
+                })
+                .collect();
+            assert_eq!(
+                Value::from(occupancy),
+                expected["occupancy"],
+                "{label} occupancy"
+            );
+            assert_eq!(
+                finder.free_cell_infos() as u64,
+                expected["free"].as_u64().unwrap(),
+                "{label} free"
+            );
+            assert_eq!(
+                finder.uninitialized_reads() as u64,
+                expected["uninit"].as_u64().unwrap(),
+                "{label} uninit"
+            );
+            assert_eq!(
+                finder.lists_dangling() as u64,
+                expected["dangling"].as_u64().unwrap(),
+                "{label} lists"
+            );
         }
     }
 }

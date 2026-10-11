@@ -1,8 +1,11 @@
 //! Original ground Pathfinder search: zone equivalencies, the hierarchical block
 //! pass, A* `findPath`, `buildActualPath` and `Path::optimize`.
 //!
-//! Scope: one ground layer over the static classified grid. Unit goal/position
-//! occupancy, obstacles, bridges, walls and attack/closest/patch searches are not
+//! Unit goal/position occupancy, destination adjustment, `checkPathCost` and
+//! `computePointOnPath` support ordinary ground moves.
+//!
+//! Scope: one ground layer over the static classified grid. Obstacles/fences,
+//! bridges, walls, aircraft goals and attack/closest/patch/safe searches are not
 //! ported; their cell state stays empty, so those original branches cannot trigger.
 use crate::pathfinding::*;
 use crate::terrain::Terrain;
@@ -18,6 +21,10 @@ const LAYER_COUNT: usize = 16; // LAYER_INVALID..=LAYER_LAST, all unused here.
 pub const LAYER_INVALID: u8 = 0;
 pub const LAYER_GROUND: u8 = 1;
 const NO_UNITS: u8 = 0;
+const UNIT_GOAL: u8 = 1;
+const UNIT_PRESENT_MOVING: u8 = 2;
+const UNIT_PRESENT_FIXED: u8 = 3;
+const UNIT_GOAL_OTHER_MOVING: u8 = 5;
 
 /// REAL_TO_INT_FLOOR, as approximated by the shared terrain oracle (floorf).
 fn floor_int(x: f32) -> i32 {
@@ -33,6 +40,8 @@ struct Info {
     total_cost: u16,
     cost_so_far: u16,
     pos: [i32; 2],
+    goal_unit: u32,
+    pos_unit: u32,
     blocked_by_ally: bool,
     open: bool,
     closed: bool,
@@ -45,6 +54,8 @@ const EMPTY_INFO: Info = Info {
     total_cost: 0,
     cost_so_far: 0,
     pos: [0; 2],
+    goal_unit: 0,
+    pos_unit: 0,
     blocked_by_ally: false,
     open: false,
     closed: false,
@@ -56,7 +67,7 @@ struct Cell {
     zone: u16, // 14-bit field
     pinched: bool,
     kind: u8,
-    flags: u8, // goal/position occupancy is unported; always NO_UNITS
+    flags: u8, // CellFlags: goal/position occupancy
 }
 impl Cell {
     fn set_zone(&mut self, zone: i32) {
@@ -518,12 +529,81 @@ impl ZoneManager {
 /// The moving object's pathfinding inputs.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Mover {
+    pub id: u32,
     pub bounding_radius: f32,
+    /// getCrusherLevel() > 0.
     pub crusher: bool,
     /// Controlling player is not PLAYER_COMPUTER.
     pub human: bool,
+    pub infantry: bool,
     pub surfaces: u32,
     pub downhill_only: bool,
+    /// AIUpdateInterface::getIgnoredObstacleID (0 = INVALID_ID).
+    pub ignored_obstacle: u32,
+    pub can_path_through_units: bool,
+}
+
+/// Object queries the original pathfinder makes through TheGameLogic.
+pub trait Units {
+    /// TheGameLogic->findObjectByID(id) is non-null.
+    fn exists(&self, id: u32) -> bool;
+    /// a->getRelationship(b) == ALLIES.
+    fn allies(&self, a: u32, b: u32) -> bool;
+    fn infantry(&self, id: u32) -> bool;
+    fn has_ai(&self, id: u32) -> bool;
+    /// a->canCrushOrSquish(b, TEST_CRUSH_OR_SQUISH).
+    fn can_crush_or_squish(&self, a: u32, b: u32) -> bool;
+}
+/// No other objects exist.
+pub struct NoUnits;
+impl Units for NoUnits {
+    fn exists(&self, _: u32) -> bool {
+        false
+    }
+    fn allies(&self, _: u32, _: u32) -> bool {
+        false
+    }
+    fn infantry(&self, _: u32) -> bool {
+        false
+    }
+    fn has_ai(&self, _: u32) -> bool {
+        false
+    }
+    fn can_crush_or_squish(&self, _: u32, _: u32) -> bool {
+        false
+    }
+}
+
+struct Ctx<'a> {
+    mover: &'a Mover,
+    units: &'a dyn Units,
+    /// obj->getPosition(), for destination adjustment.
+    position: [f32; 3],
+}
+
+#[derive(Debug, Default)]
+struct MovementInfo {
+    ally_fixed_count: i32,
+    ally_moving: bool,
+    ally_goal: bool,
+    enemy_fixed: bool,
+}
+
+/// The per-unit cells AIUpdateInterface and Object keep for the pathfinder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnitCells {
+    pub goal: [i32; 2],
+    pub current: [i32; 2],
+    pub destination_layer: u8,
+}
+impl Default for UnitCells {
+    fn default() -> Self {
+        Self {
+            goal: [-1; 2],
+            current: [-1; 2],
+            destination_layer: LAYER_GROUND,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -535,11 +615,40 @@ pub struct PathNode {
     pub next_optimized_dist: f32,
     pub next_optimized_dir: [f32; 2],
 }
-#[derive(Debug, Clone, PartialEq, Default)]
+/// ClosestPointOnPathInfo.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PointOnPath {
+    pub dist_along_path: f32,
+    pub pos_on_path: [f32; 3],
+    pub layer: u8,
+}
+#[derive(Debug, Clone, PartialEq)]
 pub struct Path {
     pub nodes: Vec<PathNode>,
     pub optimized: bool,
     pub blocked_by_ally: bool,
+    cpop_valid: bool,
+    cpop_countdown: i32,
+    cpop_in: [f32; 3],
+    cpop_out: PointOnPath,
+}
+const MAX_CPOP: i32 = 20;
+impl Default for Path {
+    fn default() -> Self {
+        Self {
+            nodes: vec![],
+            optimized: false,
+            blocked_by_ally: false,
+            cpop_valid: false,
+            cpop_countdown: MAX_CPOP,
+            cpop_in: [0.0; 3],
+            cpop_out: PointOnPath {
+                dist_along_path: 0.0,
+                pos_on_path: [0.0; 3],
+                layer: LAYER_GROUND,
+            },
+        }
+    }
 }
 impl Path {
     fn prepend(&mut self, pos: [f32; 3], layer: u8) {
@@ -557,8 +666,7 @@ impl Path {
         self.optimized = false;
     }
     fn set_next_optimized(&mut self, node: usize, next: Option<usize>) {
-        let n = &mut self.nodes[node];
-        n.next_optimized = next;
+        self.nodes[node].next_optimized = next;
         let Some(next) = next else {
             self.nodes[node].next_optimized_dist = 0.0;
             return;
@@ -575,6 +683,9 @@ impl Path {
         n.next_optimized_dist = dist;
         n.next_optimized_dir = dir;
     }
+    pub fn last(&self) -> &PathNode {
+        self.nodes.last().unwrap()
+    }
 }
 
 pub struct Pathfinder {
@@ -590,6 +701,9 @@ pub struct Pathfinder {
     tunneling: bool,
     cumulative_cells: i32,
     zones: ZoneManager,
+    units: std::collections::BTreeMap<u32, UnitCells>,
+    /// Times tightenPath reached checkForAdjust's read of an uninitialized position.
+    uninitialized_reads: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -600,6 +714,15 @@ pub struct ZoneReport {
     pub zones: Vec<[u16; 6]>,
     /// first zone, zone count, then per-zone [cliff, water, rubble, crusher]
     pub blocks: Vec<(u16, u16, Vec<[u16; 4]>)>,
+}
+
+/// Cell occupancy as the original records it: flags, goal unit, position unit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Occupancy {
+    pub cell: [i32; 2],
+    pub flags: u8,
+    pub goal_unit: u32,
+    pub pos_unit: u32,
 }
 
 impl Pathfinder {
@@ -669,6 +792,8 @@ impl Pathfinder {
             tunneling: false,
             cumulative_cells: 0,
             zones,
+            units: Default::default(),
+            uninitialized_reads: 0,
         })
     }
 
@@ -733,8 +858,63 @@ impl Pathfinder {
         }
         n
     }
+    /// m_cumulativeCellsAllocated; processPathfindQueue resets it each frame.
     pub fn cumulative_cells(&self) -> i32 {
         self.cumulative_cells
+    }
+    pub fn reset_cumulative_cells(&mut self) {
+        self.cumulative_cells = 0;
+    }
+    pub fn uninitialized_reads(&self) -> u32 {
+        self.uninitialized_reads
+    }
+    pub fn unit_cells(&self, id: u32) -> UnitCells {
+        self.units.get(&id).copied().unwrap_or_default()
+    }
+    /// Every occupied cell, x-major.
+    pub fn occupancy(&self) -> Vec<Occupancy> {
+        (0..self.cells.len())
+            .filter(|&c| self.cells[c].flags != NO_UNITS)
+            .map(|c| Occupancy {
+                cell: [(c / self.height) as i32, (c % self.height) as i32],
+                flags: self.cells[c].flags,
+                goal_unit: self.goal_unit(c),
+                pos_unit: self.pos_unit(c),
+            })
+            .collect()
+    }
+    /// The open/closed lists after a search (nonempty only after the original's
+    /// cell-info exhaustion early return in checkPathCost).
+    pub fn lists_dangling(&self) -> bool {
+        self.open != NONE || self.closed != NONE
+    }
+    pub fn hash_state(&self, crc: &mut rsage_compat::checksum::Crc) {
+        crc.update(&(self.free_cell_infos() as u32).to_le_bytes());
+        for o in self.occupancy() {
+            for v in [
+                o.cell[0] as u32,
+                o.cell[1] as u32,
+                o.flags as u32,
+                o.goal_unit,
+                o.pos_unit,
+            ] {
+                crc.update(&v.to_le_bytes());
+            }
+        }
+        for b in &self.zones.blocks {
+            crc.update(&[b.marked_passable as u8]);
+        }
+        for (id, u) in &self.units {
+            for v in [
+                *id,
+                u.goal[0] as u32,
+                u.goal[1] as u32,
+                u.current[0] as u32,
+                u.current[1] as u32,
+            ] {
+                crc.update(&v.to_le_bytes());
+            }
+        }
     }
 
     // ---- cell access -------------------------------------------------------
@@ -742,6 +922,11 @@ impl Pathfinder {
         let [lo, hi] = self.extent;
         (x >= lo[0] && x <= hi[0] && y >= lo[1] && y <= hi[1])
             .then(|| x as usize * self.height + y as usize)
+    }
+    /// The ground cell type at a cell index (getCell(...)->getType()).
+    pub fn cell_kind(&self, x: i32, y: i32) -> Option<(u8, bool)> {
+        self.get_cell(x, y)
+            .map(|c| (self.cells[c].kind, self.cells[c].pinched))
     }
     fn world_to_cell(&self, pos: [f32; 3]) -> ([i32; 2], bool) {
         let mut c = [floor_int(pos[0] / CELL_SIZE), floor_int(pos[1] / CELL_SIZE)];
@@ -816,6 +1001,83 @@ impl Pathfinder {
         self.infos[c.info as usize].path_parent = self.first_free;
         self.first_free = c.info;
         self.cells[cell].info = NONE;
+    }
+    fn goal_unit(&self, cell: usize) -> u32 {
+        if self.has_info(cell) {
+            self.info(cell).goal_unit
+        } else {
+            0
+        }
+    }
+    fn pos_unit(&self, cell: usize) -> u32 {
+        if self.has_info(cell) {
+            self.info(cell).pos_unit
+        } else {
+            0
+        }
+    }
+    /// PathfindCell::setGoalUnit.
+    fn set_goal_unit(&mut self, cell: usize, unit: u32, pos: [i32; 2]) {
+        if unit == 0 {
+            if self.has_info(cell) {
+                self.info_mut(cell).goal_unit = 0;
+                if self.info(cell).pos_unit == 0 {
+                    self.cells[cell].flags = NO_UNITS;
+                    self.release_info(cell);
+                } else {
+                    self.cells[cell].flags = UNIT_PRESENT_MOVING;
+                }
+            }
+            return;
+        }
+        if !self.has_info(cell) {
+            self.allocate_info(cell, pos);
+        }
+        if !self.has_info(cell) {
+            return;
+        }
+        self.info_mut(cell).goal_unit = unit;
+        let p = self.info(cell).pos_unit;
+        self.cells[cell].flags = if unit == p {
+            UNIT_PRESENT_FIXED
+        } else if p == 0 {
+            UNIT_GOAL
+        } else {
+            UNIT_GOAL_OTHER_MOVING
+        };
+    }
+    /// PathfindCell::setPosUnit.
+    fn set_pos_unit(&mut self, cell: usize, unit: u32, pos: [i32; 2]) {
+        if unit == 0 {
+            if self.has_info(cell) {
+                self.info_mut(cell).pos_unit = 0;
+                if self.info(cell).goal_unit == 0 {
+                    self.cells[cell].flags = NO_UNITS;
+                    self.release_info(cell);
+                } else {
+                    self.cells[cell].flags = UNIT_GOAL;
+                }
+            }
+            return;
+        }
+        if !self.has_info(cell) {
+            self.allocate_info(cell, pos);
+        }
+        if !self.has_info(cell) {
+            return;
+        }
+        let g = self.info(cell).goal_unit;
+        if g != 0 && g == self.info(cell).pos_unit {
+            return;
+        }
+        self.info_mut(cell).pos_unit = unit;
+        self.cells[cell].flags = if unit == g {
+            UNIT_PRESENT_FIXED
+        } else if g == 0 {
+            UNIT_PRESENT_MOVING
+        } else {
+            UNIT_GOAL_OTHER_MOVING
+        };
     }
     fn x_index(&self, cell: usize) -> i32 {
         self.info(cell).pos[0] as u16 as i32
@@ -934,20 +1196,8 @@ impl Pathfinder {
         list
     }
     fn remove_from_open_list(&mut self, cell: usize, list: u32) -> u32 {
-        let me = self.cells[cell].info as usize;
-        let (next, prev) = (self.infos[me].next_open, self.infos[me].prev_open);
-        let mut list = list;
-        if next != NONE {
-            self.infos[next as usize].prev_open = prev;
-        }
-        if prev != NONE {
-            self.infos[prev as usize].next_open = next;
-        } else {
-            list = self.info_cell(next);
-        }
-        self.infos[me].open = false;
-        self.infos[me].next_open = NONE;
-        self.infos[me].prev_open = NONE;
+        let list = self.unlink(cell, list);
+        self.info_mut(cell).open = false;
         list
     }
     fn remove_from_closed_list(&mut self, cell: usize, list: u32) -> u32 {
@@ -1071,7 +1321,7 @@ impl Pathfinder {
         let (x, y) = ((pos[0] / CELL_SIZE) as i32, (pos[1] / CELL_SIZE) as i32);
         self.valid_movement_cell(crusher, surfaces, self.get_cell(x, y))
     }
-    fn radius_and_center(mover: &Mover) -> (i32, bool) {
+    pub fn radius_and_center(mover: &Mover) -> (i32, bool) {
         let mut diameter = 2.0 * mover.bounding_radius;
         if diameter > CELL_SIZE && diameter < 2.0 * CELL_SIZE {
             diameter = 2.0 * CELL_SIZE;
@@ -1091,36 +1341,529 @@ impl Pathfinder {
         }
         (radius, center)
     }
-    /// checkForMovement with empty occupancy: only off-map cells refuse movement.
-    fn check_for_movement(&self, cell: [i32; 2], radius: i32, center: bool) -> bool {
+    /// Pathfinder::checkForMovement.
+    fn check_for_movement(
+        &self,
+        ctx: &Ctx,
+        cell: [i32; 2],
+        radius: i32,
+        center: bool,
+        consider_transient: bool,
+    ) -> (bool, MovementInfo) {
+        let mut info = MovementInfo::default();
+        let mut allies: Vec<u32> = Vec::with_capacity(5);
+        let (me, units) = (ctx.mover.id, ctx.units);
+        let ignore = ctx.mover.ignored_obstacle;
         let above = radius + center as i32;
         for i in cell[0] - radius..cell[0] + above {
             for j in cell[1] - radius..cell[1] + above {
-                match self.get_cell(i, j) {
-                    None => return false,
-                    Some(c) => debug_assert_eq!(self.cells[c].flags, NO_UNITS),
+                let Some(c) = self.get_cell(i, j) else {
+                    return (false, info);
+                };
+                let flags = self.cells[c].flags;
+                let pos_unit = self.pos_unit(c);
+                if flags == UNIT_GOAL || flags == UNIT_GOAL_OTHER_MOVING {
+                    info.ally_goal = true;
+                }
+                if flags == NO_UNITS || pos_unit == me || pos_unit == ignore {
+                    continue;
+                }
+                let mut check = false;
+                let mut unit = None;
+                if flags == UNIT_PRESENT_MOVING || flags == UNIT_GOAL_OTHER_MOVING {
+                    unit = units.exists(pos_unit).then_some(pos_unit);
+                    if unit.is_some() && units.allies(me, pos_unit) {
+                        info.ally_moving = true;
+                    }
+                    if consider_transient {
+                        check = true;
+                    }
+                }
+                if flags == UNIT_PRESENT_FIXED {
+                    check = true;
+                    unit = units.exists(pos_unit).then_some(pos_unit);
+                }
+                if check && unit == Some(ignore) {
+                    check = false;
+                }
+                let Some(unit) = unit.filter(|_| check) else {
+                    continue;
+                };
+                // INFANTRY_MOVES_THROUGH_INFANTRY
+                if ctx.mover.infantry && units.infantry(unit) {
+                    continue;
+                }
+                if units.allies(me, unit) {
+                    if !units.has_ai(unit) {
+                        return (false, info);
+                    }
+                    if !allies.contains(&unit) {
+                        info.ally_fixed_count += 1;
+                        if allies.len() < 5 {
+                            allies.push(unit);
+                        }
+                    }
+                } else if !units.can_crush_or_squish(me, unit) {
+                    info.enemy_fixed = true;
                 }
             }
         }
-        true
+        (true, info)
     }
-    /// checkDestination for a ground unit with empty occupancy.
-    fn check_destination(&self, cell: [i32; 2], radius: i32, center: bool) -> bool {
+    /// Pathfinder::checkDestination for a ground unit (no aircraft goals).
+    fn check_destination(&self, ctx: &Ctx, cell: [i32; 2], radius: i32, center: bool) -> bool {
+        let (me, units) = (ctx.mover.id, ctx.units);
+        let ignore = ctx.mover.ignored_obstacle;
         let above = radius + center as i32;
         for i in cell[0] - radius..cell[0] + above {
             for j in cell[1] - radius..cell[1] + above {
                 let Some(c) = self.get_cell(i, j) else {
                     return false;
                 };
+                // CELL_OBSTACLE needs footprints (unported): isObstaclePresent is false.
                 if matches!(
                     self.cells[c].kind,
                     CELL_IMPASSABLE | CELL_OBSTACLE | CELL_BRIDGE_IMPASSABLE
                 ) {
                     return false;
                 }
+                let flags = self.cells[c].flags;
+                if flags == NO_UNITS {
+                    continue;
+                }
+                let goal = self.goal_unit(c);
+                if goal == me || goal == ignore {
+                    continue;
+                }
+                if goal != 0 && units.exists(goal) {
+                    if units.allies(me, goal) {
+                        return false;
+                    }
+                    if flags == UNIT_PRESENT_FIXED && !units.can_crush_or_squish(me, goal) {
+                        return false;
+                    }
+                }
             }
         }
         true
+    }
+
+    // ---- unit goal/position occupancy --------------------------------------
+    fn occupy_cell(mover: &Mover, pos: [f32; 3]) -> [i32; 2] {
+        let (_, center) = Self::radius_and_center(mover);
+        if center {
+            [floor_int(pos[0] / CELL_SIZE), floor_int(pos[1] / CELL_SIZE)]
+        } else {
+            [
+                floor_int(0.5 + pos[0] / CELL_SIZE),
+                floor_int(0.5 + pos[1] / CELL_SIZE),
+            ]
+        }
+    }
+    /// Pathfinder::updateGoal for a ground mover.
+    pub fn update_goal(&mut self, mover: &Mover, pos: [f32; 3], layer: u8) {
+        let unit = self.unit_cells(mover.id);
+        let layer_changed = unit.destination_layer != layer;
+        let (radius, center) = Self::radius_and_center(mover);
+        let above = radius + center as i32;
+        let new = Self::occupy_cell(mover, pos);
+        if !layer_changed && new == unit.goal {
+            return;
+        }
+        self.remove_goal(mover);
+        let u = self.units.entry(mover.id).or_default();
+        u.destination_layer = layer;
+        u.goal = new;
+        for i in new[0] - radius..new[0] + above {
+            for j in new[1] - radius..new[1] + above {
+                if let Some(c) = self.get_cell(i, j) {
+                    self.set_goal_unit(c, mover.id, [i, j]);
+                }
+            }
+        }
+    }
+    /// Pathfinder::removeGoal.
+    pub fn remove_goal(&mut self, mover: &Mover) {
+        let goal = self.unit_cells(mover.id).goal;
+        let (mut radius, center) = Self::radius_and_center(mover);
+        if radius == 0 {
+            radius += 1;
+        }
+        let above = radius + center as i32;
+        if goal == [-1, -1] {
+            return;
+        }
+        self.units.entry(mover.id).or_default().goal = [-1, -1];
+        if goal[0] >= 0 && goal[1] >= 0 {
+            for i in goal[0] - radius..goal[0] + above {
+                for j in goal[1] - radius..goal[1] + above {
+                    if let Some(c) = self.get_cell(i, j)
+                        && self.goal_unit(c) == mover.id
+                    {
+                        self.set_goal_unit(c, 0, [i, j]);
+                    }
+                }
+            }
+        }
+    }
+    /// Pathfinder::updatePos for a ground mover on the ground layer.
+    pub fn update_pos(&mut self, mover: &Mover, pos: [f32; 3]) {
+        let current = self.unit_cells(mover.id).current;
+        let (radius, center) = Self::radius_and_center(mover);
+        let above = radius + center as i32;
+        let new = Self::occupy_cell(mover, pos);
+        if new == current {
+            return;
+        }
+        self.units.entry(mover.id).or_default().current = new;
+        if current[0] >= 0 && current[1] >= 0 {
+            for i in current[0] - radius..current[0] + above {
+                for j in current[1] - radius..current[1] + above {
+                    if let Some(c) = self.get_cell(i, j)
+                        && self.pos_unit(c) == mover.id
+                    {
+                        self.set_pos_unit(c, 0, [i, j]);
+                    }
+                }
+            }
+        }
+        for i in new[0] - radius..new[0] + above {
+            for j in new[1] - radius..new[1] + above {
+                if let Some(c) = self.get_cell(i, j) {
+                    self.set_pos_unit(c, mover.id, [i, j]);
+                }
+            }
+        }
+    }
+    /// Pathfinder::removePos.
+    pub fn remove_pos(&mut self, mover: &Mover) {
+        let current = self.unit_cells(mover.id).current;
+        let (radius, center) = Self::radius_and_center(mover);
+        let above = radius + center as i32;
+        self.units.entry(mover.id).or_default().current = [-1, -1];
+        if current[0] >= 0 && current[1] >= 0 {
+            for i in current[0] - radius..current[0] + above {
+                for j in current[1] - radius..current[1] + above {
+                    if let Some(c) = self.get_cell(i, j)
+                        && self.pos_unit(c) == mover.id
+                    {
+                        self.set_pos_unit(c, 0, [i, j]);
+                    }
+                }
+            }
+        }
+    }
+    /// Pathfinder::goalPosition.
+    pub fn goal_position(&self, mover: &Mover) -> Option<[f32; 3]> {
+        let (_, center) = Self::radius_and_center(mover);
+        let cell = self.unit_cells(mover.id).goal;
+        if cell[0] < 0 || cell[1] < 0 {
+            return None;
+        }
+        Some(self.adjust_coord_to_cell(cell[0], cell[1], center))
+    }
+    /// Pathfinder::snapPosition.
+    pub fn snap_position(&self, mover: &Mover, pos: [f32; 3]) -> [f32; 3] {
+        let (_, center) = Self::radius_and_center(mover);
+        let mut adjust = pos;
+        if !center {
+            adjust[0] += CELL_SIZE / 2.0;
+            adjust[1] += CELL_SIZE / 2.0;
+        }
+        let (cell, _) = self.world_to_cell(adjust);
+        self.adjust_coord_to_cell(cell[0], cell[1], center)
+    }
+    /// Pathfinder::snapClosestGoalPosition.
+    pub fn snap_closest_goal_position(
+        &self,
+        mover: &Mover,
+        units: &dyn Units,
+        pos: [f32; 3],
+    ) -> [f32; 3] {
+        let ctx = Ctx {
+            mover,
+            units,
+            position: [0.0; 3],
+        };
+        let (radius, center) = Self::radius_and_center(mover);
+        let mut adjust = pos;
+        if !center {
+            adjust[0] += CELL_SIZE / 2.0;
+            adjust[1] += CELL_SIZE / 2.0;
+        }
+        let (cell, _) = self.world_to_cell(adjust);
+        let snapped = self.adjust_coord_to_cell(cell[0], cell[1], center);
+        if self.check_destination(&ctx, cell, radius, center) {
+            return snapped;
+        }
+        let around = |f: &dyn Fn(i32, i32) -> bool| {
+            for i in cell[0] - 1..cell[0] + 2 {
+                for j in cell[1] - 1..cell[1] + 2 {
+                    if f(i, j) {
+                        return Some(self.adjust_coord_to_cell(i, j, center));
+                    }
+                }
+            }
+            None
+        };
+        if let Some(p) = around(&|i, j| self.check_destination(&ctx, [i, j], radius, center)) {
+            return p;
+        }
+        if radius == 0 {
+            let goal = |i, j| {
+                self.get_cell(i, j).is_some_and(|c| {
+                    matches!(self.goal_unit(c), 0) || self.goal_unit(c) == mover.id
+                })
+            };
+            if let Some(p) = around(&goal) {
+                return p;
+            }
+            let fixed = |i, j| {
+                self.get_cell(i, j)
+                    .is_some_and(|c| self.cells[c].flags != UNIT_PRESENT_FIXED)
+            };
+            if let Some(p) = around(&fixed) {
+                return p;
+            }
+        }
+        snapped
+    }
+
+    // ---- destination adjustment and path cost -----------------------------
+    /// Pathfinder::checkForAdjust. `dest` is None for tightenPath's
+    /// uninitialized position.
+    #[allow(clippy::too_many_arguments)] // mirrors the original signature
+    fn check_for_adjust(
+        &mut self,
+        ctx: &Ctx,
+        human: bool,
+        cell: [i32; 2],
+        radius: i32,
+        center: bool,
+        dest: Option<[f32; 3]>,
+        group_dest: Option<[f32; 3]>,
+    ) -> Option<[f32; 3]> {
+        let c = self.get_cell(cell[0], cell[1])?;
+        if self.cells[c].kind == CELL_CLIFF {
+            return None;
+        }
+        if human {
+            let [lo, hi] = self.logical_extent;
+            if cell[0] < lo[0] || cell[1] < lo[1] || cell[0] > hi[0] || cell[1] > hi[1] {
+                return None;
+            }
+        }
+        if !self.check_destination(ctx, cell, radius, center) {
+            return None;
+        }
+        let mut adjust = self.adjust_coord_to_cell(cell[0], cell[1], center);
+        let surfaces = ctx.mover.surfaces;
+        let mut adjusted = self.quick_does_path_exist(surfaces, ctx.position, adjust);
+        if !adjusted {
+            let Some(dest) = dest else {
+                // The original reads an uninitialized Coord3D here; reject the cell.
+                self.uninitialized_reads += 1;
+                return None;
+            };
+            if !self.quick_does_path_exist(surfaces, ctx.position, dest)
+                && self.quick_does_path_exist(surfaces, dest, adjust)
+            {
+                adjusted = true;
+            }
+        }
+        if !adjusted {
+            return None;
+        }
+        if let Some(g) = group_dest {
+            self.tighten_path(ctx, &mut adjust, g);
+            let cost = self.check_path_cost(ctx, g, adjust);
+            let dx = ((g[0] - adjust[0]) as i32).abs();
+            let dy = ((g[1] - adjust[1]) as i32).abs();
+            if 1.4 * ((dx + dy) as f32) < cost as f32 {
+                return None;
+            }
+        }
+        Some(adjust)
+    }
+    /// Pathfinder::adjustDestination for a ground, non-projectile mover.
+    pub fn adjust_destination(
+        &mut self,
+        mover: &Mover,
+        units: &dyn Units,
+        position: [f32; 3],
+        dest: &mut [f32; 3],
+        group_dest: Option<[f32; 3]>,
+    ) -> bool {
+        let ctx = Ctx {
+            mover,
+            units,
+            position,
+        };
+        let human = mover.human;
+        let (radius, center) = Self::radius_and_center(mover);
+        let mut adjust = *dest;
+        if !center {
+            adjust[0] += CELL_SIZE / 2.0;
+            adjust[1] += CELL_SIZE / 2.0;
+        }
+        let (cell, _) = self.world_to_cell(adjust);
+        let try_cell = |pf: &mut Self, i: i32, j: i32, dest: &mut [f32; 3]| {
+            if let Some(p) =
+                pf.check_for_adjust(&ctx, human, [i, j], radius, center, Some(*dest), group_dest)
+            {
+                *dest = p;
+                true
+            } else {
+                false
+            }
+        };
+        let (mut i, mut j) = (cell[0], cell[1]);
+        if try_cell(self, i, j, dest) {
+            return true;
+        }
+        let mut limit = 400;
+        let mut delta = 1;
+        while limit > 0 {
+            for (di, dj, grow) in [(1, 0, false), (0, 1, true), (-1, 0, false), (0, -1, true)] {
+                for _ in 0..delta {
+                    i += di;
+                    j += dj;
+                    limit -= 1;
+                    if try_cell(self, i, j, dest) {
+                        return true;
+                    }
+                }
+                if grow {
+                    delta += 1;
+                }
+            }
+        }
+        if group_dest.is_some() {
+            return self.adjust_destination(mover, units, position, dest, None);
+        }
+        false
+    }
+    /// Pathfinder::tightenPath.
+    fn tighten_path(&mut self, ctx: &Ctx, from: &mut [f32; 3], to: [f32; 3]) {
+        let (radius, center) = Self::radius_and_center(ctx.mover);
+        let (s, _) = self.world_to_cell(*from);
+        let (e, _) = self.world_to_cell(to);
+        let mut found = None;
+        self.iterate_cells_along_line(s, e, |pf, prev, _, x, y| {
+            if prev.is_none() {
+                return 0;
+            }
+            if let Some(p) = pf.check_for_adjust(ctx, true, [x, y], radius, center, None, None) {
+                found = Some(p);
+            }
+            0
+        });
+        if let Some(p) = found {
+            *from = p;
+        }
+    }
+    /// Pathfinder::checkPathCost for `mover` (as used by destination adjustment).
+    pub fn path_cost(
+        &mut self,
+        mover: &Mover,
+        units: &dyn Units,
+        from: [f32; 3],
+        to: [f32; 3],
+    ) -> i32 {
+        let ctx = Ctx {
+            mover,
+            units,
+            position: from,
+        };
+        self.check_path_cost(&ctx, from, to)
+    }
+    /// Pathfinder::checkPathCost.
+    fn check_path_cost(&mut self, ctx: &Ctx, from: [f32; 3], raw_to: [f32; 3]) -> i32 {
+        const MAX_COST: i32 = 0x7fff0000;
+        const MAX_CELL_COUNT: i32 = 500;
+        let crusher = ctx.mover.crusher;
+        let surfaces = ctx.mover.surfaces;
+        let mut cell_count = 0;
+        let goal = self.get_clipped_cell(raw_to);
+        let (start, _) = self.world_to_cell(from);
+        let Some(mut parent) = self.get_cell_at(from) else {
+            return MAX_COST;
+        };
+        let (pos2d, _) = self.world_to_cell(raw_to);
+        if !self.allocate_info(goal, pos2d) {
+            return MAX_COST;
+        }
+        if parent != goal && !self.allocate_info(parent, start) {
+            self.release_info(goal);
+            return MAX_COST;
+        }
+        if !self.valid_movement_cell(crusher, surfaces, Some(parent)) {
+            self.release_info(parent);
+            self.release_info(goal);
+            return MAX_COST;
+        }
+        self.start_pathfind(parent, goal);
+        self.open = parent as u32;
+        self.closed = NONE;
+        while self.open != NONE {
+            parent = self.open as usize;
+            self.open = self.remove_from_open_list(parent, self.open);
+            self.closed = self.put_on_closed_list(parent, self.closed);
+            if parent == goal {
+                let cost = self.info(parent).total_cost as i32;
+                self.tunneling = false;
+                self.clean_open_and_closed_lists();
+                return cost;
+            }
+            if cell_count > MAX_CELL_COUNT {
+                continue;
+            }
+            let mut flags = [false; 8];
+            let (px, py) = (self.x_index(parent), self.y_index(parent));
+            for i in 0..8 {
+                flags[i] = false;
+                let coord = [px + DELTA[i][0], py + DELTA[i][1]];
+                let Some(new) = self.get_cell(coord[0], coord[1]) else {
+                    continue;
+                };
+                let on_list = self.on_list(new);
+                if i >= 4 && !flags[ADJACENT[i - 4]] && !flags[ADJACENT[i - 3]] {
+                    continue;
+                }
+                if !self.valid_movement_cell(crusher, surfaces, Some(new)) {
+                    continue;
+                }
+                flags[i] = true;
+                if !self.allocate_info(new, coord) {
+                    // The original returns without releasing its lists.
+                    return cell_count;
+                }
+                cell_count += 1;
+                let new_cost = self.cost_so_far(new, parent);
+                self.info_mut(new).blocked_by_ally = false;
+                if on_list && self.cost_so_far_value(new) <= new_cost {
+                    continue;
+                }
+                self.set_parent(new, parent);
+                self.set_cost_so_far(new, new_cost);
+                let remaining = self.cost_to_goal(new, goal);
+                let total = self.cost_so_far_value(new) + remaining;
+                self.set_total_cost(new, total);
+                if self.closed(new) {
+                    self.closed = self.remove_from_closed_list(new, self.closed);
+                }
+                if self.open(new) {
+                    self.open = self.remove_from_open_list(new, self.open);
+                }
+                self.open = self.put_on_sorted_open_list(new, self.open);
+            }
+        }
+        self.tunneling = false;
+        if self.has_info(goal) && !self.closed(goal) && !self.open(goal) {
+            self.release_info(goal);
+        }
+        self.clean_open_and_closed_lists();
+        MAX_COST
     }
 
     // ---- line iteration ---------------------------------------------------
@@ -1181,30 +1924,49 @@ impl Pathfinder {
         }
         0
     }
-    fn is_line_passable(
+    fn line_passable(
         &mut self,
-        mover: &Mover,
+        ctx: &Ctx,
         start: [f32; 3],
         end: [f32; 3],
+        blocked: bool,
         allow_pinched: bool,
     ) -> bool {
-        let (radius, center) = Self::radius_and_center(mover);
+        let (radius, center) = Self::radius_and_center(ctx.mover);
         let (s, _) = self.world_to_cell(start);
         let (e, _) = self.world_to_cell(end);
-        let surfaces = mover.surfaces;
-        self.iterate_cells_along_line(s, e, |pf, from, to, x, y| {
-            if !pf.check_for_movement([x, y], radius, center) {
+        let mover = ctx.mover;
+        self.iterate_cells_along_line(s, e, |pf, _, to, x, y| {
+            let (ok, info) = pf.check_for_movement(ctx, [x, y], radius, center, blocked);
+            if !ok || info.ally_fixed_count != 0 || info.enemy_fixed {
                 return 1;
             }
             if !allow_pinched && pf.cells[to].pinched {
                 return 1;
             }
-            let _ = from; // ground layer only: no same-layer bridge shortcut
-            if !pf.valid_movement_cell(mover.crusher, surfaces, Some(to)) {
+            // Ground layer only: no same-layer bridge shortcut.
+            if !pf.valid_movement_cell(mover.crusher, mover.surfaces, Some(to)) {
                 return 1;
             }
             0
         }) == 0
+    }
+    /// Pathfinder::isLinePassable on the ground layer.
+    pub fn is_line_passable(
+        &mut self,
+        mover: &Mover,
+        units: &dyn Units,
+        start: [f32; 3],
+        end: [f32; 3],
+        blocked: bool,
+        allow_pinched: bool,
+    ) -> bool {
+        let ctx = Ctx {
+            mover,
+            units,
+            position: start,
+        };
+        self.line_passable(&ctx, start, end, blocked, allow_pinched)
     }
 
     // ---- clip -------------------------------------------------------------
@@ -1221,6 +1983,11 @@ impl Pathfinder {
                 to[1] = ct[1] as f32 * CELL_SIZE + 0.05;
             }
         }
+    }
+    /// The maximum pathfind extent contains `pos` (Region3D::isInRegionNoZ).
+    pub fn in_maximum_extent(&self, pos: [f32; 3]) -> bool {
+        let e = self.terrain.info().maximum_pathfind_extent;
+        pos[0] >= e.lo[0] && pos[0] <= e.hi[0] && pos[1] >= e.lo[1] && pos[1] <= e.hi[1]
     }
 
     // ---- searches ---------------------------------------------------------
@@ -1268,7 +2035,13 @@ impl Pathfinder {
     }
 
     /// `Pathfinder::findPath`.
-    pub fn find_path(&mut self, mover: &Mover, from: [f32; 3], to: [f32; 3]) -> Option<Path> {
+    pub fn find_path(
+        &mut self,
+        mover: &Mover,
+        units: &dyn Units,
+        from: [f32; 3],
+        to: [f32; 3],
+    ) -> Option<Path> {
         if !self.quick_does_path_exist(mover.surfaces, from, to) {
             return None;
         }
@@ -1279,15 +2052,16 @@ impl Pathfinder {
         {
             self.zones.set_all_passable(true);
         }
-        self.internal_find_path(mover, from, to)
+        let ctx = Ctx {
+            mover,
+            units,
+            position: from,
+        };
+        self.internal_find_path(&ctx, from, to)
     }
 
-    fn internal_find_path(
-        &mut self,
-        mover: &Mover,
-        from: [f32; 3],
-        raw_to: [f32; 3],
-    ) -> Option<Path> {
+    fn internal_find_path(&mut self, ctx: &Ctx, from: [f32; 3], raw_to: [f32; 3]) -> Option<Path> {
+        let mover = ctx.mover;
         let (radius, center) = Self::radius_and_center(mover);
         if raw_to[0] == 0.0 && raw_to[1] == 0.0 {
             return None;
@@ -1302,7 +2076,7 @@ impl Pathfinder {
         self.tunneling = false;
         let goal = self.get_cell_at(to)?;
         let (cell, _) = self.world_to_cell(to);
-        if !self.check_destination(cell, radius, center) {
+        if !self.check_destination(ctx, cell, radius, center) {
             return None;
         }
         let (start_ndx, _) = self.world_to_cell(clip_from);
@@ -1346,14 +2120,14 @@ impl Pathfinder {
             self.open = self.remove_from_open_list(parent, self.open);
             if parent == goal {
                 self.tunneling = false;
-                let path = self.build_actual_path(mover, from, goal, center);
+                let path = self.build_actual_path(ctx, from, goal, center);
                 self.release_info(parent);
                 self.clean_open_and_closed_lists();
                 return Some(path);
             }
             self.closed = self.put_on_closed_list(parent, self.closed);
             // checkChangeLayers: ground cells connect to no layer.
-            self.examine_neighboring_cells(parent, goal, mover, center, radius, start_ndx);
+            self.examine_neighboring_cells(ctx, parent, goal, center, radius, start_ndx);
         }
         self.tunneling = false;
         self.release_info(goal);
@@ -1363,13 +2137,14 @@ impl Pathfinder {
 
     fn examine_neighboring_cells(
         &mut self,
+        ctx: &Ctx,
         parent: usize,
         goal: usize,
-        mover: &Mover,
         center: bool,
         radius: i32,
         start: [i32; 2],
     ) -> i32 {
+        let mover = ctx.mover;
         let crusher = mover.crusher;
         let surfaces = mover.surfaces;
         if !self.tunneling && !mover.downhill_only {
@@ -1397,12 +2172,16 @@ impl Pathfinder {
                         return 1;
                     }
                 }
-                if !pf.check_for_movement([x, y], radius, center) {
+                let (ok, info) = pf.check_for_movement(ctx, [x, y], radius, center, false);
+                if !ok || info.enemy_fixed {
                     return 1;
                 }
                 let new_cost =
                     (pf.cost_so_far_value(from) as f32 + 0.5 * COST_ORTHOGONAL as f32) as u32;
                 if pf.cells[to].kind == CELL_CLIFF {
+                    return 1;
+                }
+                if info.ally_fixed_count != 0 {
                     return 1;
                 }
                 if !pf.allocate_info(to, [x, y]) {
@@ -1427,17 +2206,6 @@ impl Pathfinder {
                 0
             });
         }
-        const DELTA: [[i32; 2]; 8] = [
-            [1, 0],
-            [0, 1],
-            [-1, 0],
-            [0, -1],
-            [1, 1],
-            [-1, 1],
-            [-1, -1],
-            [1, -1],
-        ];
-        const ADJACENT: [usize; 5] = [0, 1, 2, 3, 0];
         let mut flags = [false; 8];
         let mut count = 0;
         let px = self.x_index(parent);
@@ -1480,7 +2248,8 @@ impl Pathfinder {
             flags[i] = true;
             let dx = (coord[0] - start[0]).abs();
             let dy = (coord[1] - start[1]).abs();
-            if !self.check_for_movement(coord, radius, center) {
+            let (ok, info) = self.check_for_movement(ctx, coord, radius, center, false);
+            if !ok || info.enemy_fixed {
                 if !self.tunneling {
                     continue;
                 }
@@ -1495,8 +2264,10 @@ impl Pathfinder {
                 }
                 count += 1;
             }
-            let _ = (dx, dy); // ally-moving cost needs occupancy
             let mut new_cost = self.cost_so_far(new, parent);
+            if info.ally_moving && dx < 10 && dy < 10 {
+                new_cost += 3 * COST_DIAGONAL as u32;
+            }
             if self.cells[new].kind == CELL_CLIFF && !self.cells[new].pinched {
                 let fz = self.ground_height(px as f32 * CELL_SIZE, py as f32 * CELL_SIZE);
                 let tz =
@@ -1508,6 +2279,12 @@ impl Pathfinder {
                 new_cost += COST_ORTHOGONAL as u32;
             }
             self.info_mut(new).blocked_by_ally = false;
+            if info.ally_fixed_count > 0 {
+                if !mover.can_path_through_units {
+                    self.info_mut(new).blocked_by_ally = true;
+                }
+                new_cost += 3 * COST_DIAGONAL as u32;
+            }
             let mut remaining = self.cost_to_goal(new, goal);
             if not_zone_passable {
                 new_cost += 100 * COST_ORTHOGONAL as u32;
@@ -1596,13 +2373,7 @@ impl Pathfinder {
         }
     }
 
-    fn build_actual_path(
-        &mut self,
-        mover: &Mover,
-        from: [f32; 3],
-        goal: usize,
-        center: bool,
-    ) -> Path {
+    fn build_actual_path(&mut self, ctx: &Ctx, from: [f32; 3], goal: usize, center: bool) -> Path {
         let mut path = Path::default();
         let mut goal = goal;
         if self.cells[goal].pinched
@@ -1612,12 +2383,12 @@ impl Pathfinder {
             goal = p;
         }
         self.prepend_cells(&mut path, from, goal, center);
-        self.optimize(&mut path, mover);
+        self.optimize(&mut path, ctx);
         path
     }
 
     /// `Path::optimize` for a ground-layer path.
-    fn optimize(&mut self, path: &mut Path, mover: &Mover) {
+    fn optimize(&mut self, path: &mut Path, ctx: &Ctx) {
         let last = path.nodes.len() - 1;
         let mut anchor = 0;
         while anchor != last {
@@ -1632,7 +2403,7 @@ impl Pathfinder {
             }
             while node != anchor {
                 let (a, n) = (path.nodes[anchor].pos, path.nodes[node].pos);
-                let mut passable = self.is_line_passable(mover, a, n, false);
+                let mut passable = self.line_passable(ctx, a, n, false, false);
                 if let Some(c) = self.get_cell_at(n)
                     && self.cells[c].kind == CELL_CLIFF
                     && !self.cells[c].pinched
@@ -1646,30 +2417,31 @@ impl Pathfinder {
                     if dx.abs() == 10 && dy.abs() == 10 {
                         passable = true;
                     }
+                    // Each probe walks back from node to anchor, leaving dx/dy at the
+                    // last (anchor + 1) step, which the next probe then compares.
                     let steps = |pf: &Path, f: &dyn Fn([f32; 3], [f32; 3]) -> bool| {
                         (anchor + 1..node).all(|t| f(pf.nodes[t].pos, pf.nodes[t + 1].pos))
+                    };
+                    let step = |pf: &Path, k: usize| {
+                        (pf.nodes[anchor + 2].pos[k] - pf.nodes[anchor + 1].pos[k]) as i32
                     };
                     if dx == 0 {
                         might = steps(path, &|p, q| (q[0] - p[0]) as i32 == 0);
                         if node - 1 > anchor {
-                            dx = (path.nodes[anchor + 2].pos[0] - path.nodes[anchor + 1].pos[0])
-                                as i32;
+                            dx = step(path, 0);
                         }
                     }
                     if dy == 0 {
                         might = steps(path, &|p, q| (q[1] - p[1]) as i32 == 0);
                         if node - 1 > anchor {
-                            dy = (path.nodes[anchor + 2].pos[1] - path.nodes[anchor + 1].pos[1])
-                                as i32;
+                            dy = step(path, 1);
                         }
                     }
                     if dx == dy {
                         might = steps(path, &|p, q| (q[1] - p[1]) as i32 == (q[0] - p[0]) as i32);
                         if node - 1 > anchor {
-                            dx = (path.nodes[anchor + 2].pos[0] - path.nodes[anchor + 1].pos[0])
-                                as i32;
-                            dy = (path.nodes[anchor + 2].pos[1] - path.nodes[anchor + 1].pos[1])
-                                as i32;
+                            dx = step(path, 0);
+                            dy = step(path, 1);
                         }
                     }
                     if dx == -dy {
@@ -1695,6 +2467,178 @@ impl Pathfinder {
             }
         }
         path.optimized = true;
+    }
+
+    /// `Path::computePointOnPath` for a ground path (MAX_CPOP cached results).
+    pub fn compute_point_on_path(
+        &mut self,
+        path: &mut Path,
+        mover: &Mover,
+        units: &dyn Units,
+        pos: [f32; 3],
+    ) -> PointOnPath {
+        let mut out = PointOnPath {
+            dist_along_path: 0.0,
+            pos_on_path: [0.0; 3],
+            layer: LAYER_GROUND,
+        };
+        if path.nodes.is_empty() {
+            path.cpop_valid = false;
+            return out;
+        }
+        out.layer = path.nodes[0].layer;
+        let close = |a: [f32; 3], b: [f32; 3]| (0..3).all(|k| (a[k] - b[k]).abs() <= 0.1);
+        if path.cpop_valid && path.cpop_countdown > 0 && close(pos, path.cpop_in) {
+            path.cpop_countdown -= 1;
+            return path.cpop_out;
+        }
+        path.cpop_countdown = MAX_CPOP;
+        out.pos_on_path = path.last().pos;
+        let mut close_node = None;
+        let mut close_dist_sqr = 99999999.9f32;
+        let mut total = 0.0f32;
+        let mut along_to_pos = 0.0f32;
+        let mut prev = 0;
+        while let Some(node) = path.nodes[prev].next_optimized {
+            let (dir, length) = (
+                path.nodes[prev].next_optimized_dir,
+                path.nodes[prev].next_optimized_dist,
+            );
+            let (pp, np) = (path.nodes[prev].pos, path.nodes[node].pos);
+            let to = [pos[0] - pp[0], pos[1] - pp[1]];
+            let mut along = dir[0] * to[0] + dir[1] * to[1];
+            let point;
+            if along < 0.0 {
+                along = 0.0;
+                point = pp;
+            } else if along > length {
+                if path.nodes[node].next_optimized.is_none() {
+                    along = length;
+                    point = np;
+                } else {
+                    total += length;
+                    prev = node;
+                    continue;
+                }
+            } else {
+                point = [pp[0] + along * dir[0], pp[1] + along * dir[1], 0.0];
+            }
+            let offset = [pos[0] - point[0], pos[1] - point[1]];
+            let offset_sqr = offset[0] * offset[0] + offset[1] * offset[1];
+            if offset_sqr < close_dist_sqr {
+                close_dist_sqr = offset_sqr;
+                close_node = Some(prev);
+                out.pos_on_path = point;
+                along_to_pos = total + along;
+            }
+            total += length;
+            prev = node;
+        }
+        if let Some(cn) = close_node
+            && let Some(next) = path.nodes[cn].next_optimized
+        {
+            let (dir, length) = (
+                path.nodes[cn].next_optimized_dir,
+                path.nodes[cn].next_optimized_dist,
+            );
+            let next_pos = path.nodes[next].pos;
+            let close_pos = path.nodes[cn].pos;
+            // Ground layers only: the bridge-layer selection keeps LAYER_GROUND.
+            let to = [pos[0] - close_pos[0], pos[1] - close_pos[1]];
+            let mut along = dir[0] * to[0] + dir[1] * to[1];
+            if along < 0.0 {
+                along = 0.0;
+            }
+            let to_dist_sqr = to[0] * to[0] + to[1] * to[1];
+            let offset_sq = to_dist_sqr - along * along;
+            let offset = if offset_sq <= 0.0 {
+                0.0
+            } else {
+                offset_sq.sqrt()
+            };
+            const MAX_PATH_ERROR: f32 = 3.0 * CELL_SIZE;
+            let inv = 1.0 / MAX_PATH_ERROR; // double 1.0/x under x87 single precision
+            let mut k = offset * inv;
+            if k > 1.0 {
+                k = 1.0;
+            }
+            let mut got = false;
+            let ctx = Ctx {
+                mover,
+                units,
+                position: pos,
+            };
+            if self.line_passable(&ctx, pos, next_pos, false, true) {
+                out.pos_on_path = next_pos;
+                got = true;
+                let mut try_ahead = along as f64 > length as f64 * 0.5;
+                if !path.nodes[next].can_optimize {
+                    try_ahead = false;
+                }
+                let mut very_close = false;
+                if length - along < 1.0 {
+                    try_ahead = true;
+                    very_close = true;
+                }
+                if try_ahead && let Some(after) = path.nodes[next].next_optimized {
+                    let ap = path.nodes[after].pos;
+                    let try_pos = [
+                        ((next_pos[0] + ap[0]) as f64 * 0.5) as f32,
+                        ((next_pos[1] + ap[1]) as f64 * 0.5) as f32,
+                        next_pos[2],
+                    ];
+                    if very_close || self.line_passable(&ctx, pos, try_pos, false, true) {
+                        got = true;
+                        out.pos_on_path = try_pos;
+                    }
+                }
+            } else if k > 0.5 {
+                let try_dist = (along as f64 + 0.5 * (length - along) as f64) as f32;
+                out.pos_on_path = [
+                    close_pos[0] + try_dist * dir[0],
+                    close_pos[1] + try_dist * dir[1],
+                    close_pos[2],
+                ];
+                if self.line_passable(&ctx, pos, out.pos_on_path, false, true) {
+                    k = 0.5;
+                    got = true;
+                }
+            }
+            along += (1.0 - k) * (length - along);
+            if !got {
+                if along > length {
+                    out.pos_on_path = next_pos;
+                } else {
+                    out.pos_on_path = [
+                        close_pos[0] + along * dir[0],
+                        close_pos[1] + along * dir[1],
+                        close_pos[2],
+                    ];
+                    let dx = (pos[0] - out.pos_on_path[0]).abs();
+                    let dy = (pos[1] - out.pos_on_path[1]).abs();
+                    if dx < 1.0
+                        && dy < 1.0
+                        && let Some(n2) = path.nodes[next].next_optimized
+                    {
+                        out.pos_on_path = path.nodes[n2].pos;
+                    }
+                }
+            }
+        }
+        out.dist_along_path = total - along_to_pos;
+        let delta = [
+            out.pos_on_path[0] - pos[0],
+            out.pos_on_path[1] - pos[1],
+            0.0f32,
+        ];
+        let len = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
+        if len > out.dist_along_path && out.dist_along_path > 1.0 {
+            out.dist_along_path = len;
+        }
+        path.cpop_in = pos;
+        path.cpop_out = out;
+        path.cpop_valid = true;
+        out
     }
 
     #[allow(clippy::too_many_arguments)] // mirrors the original signature
@@ -1953,6 +2897,17 @@ impl Pathfinder {
     }
 }
 
+const DELTA: [[i32; 2]; 8] = [
+    [1, 0],
+    [0, 1],
+    [-1, 0],
+    [0, -1],
+    [1, 1],
+    [-1, 1],
+    [-1, -1],
+    [1, -1],
+];
+const ADJACENT: [usize; 5] = [0, 1, 2, 3, 0];
 /// Original `ClipLine2D` (Cohen-Sutherland style, integer arithmetic).
 fn clip_line_2d(p1: [i32; 2], p2: [i32; 2], region: [[i32; 2]; 2]) -> Option<([i32; 2], [i32; 2])> {
     const LEFT: i32 = 1;

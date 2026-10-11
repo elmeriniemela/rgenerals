@@ -23,10 +23,11 @@ STUBS = r'''
 #define newInstance(T) new T
 #define MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(a,b) public: virtual ~a();
 #define DEBUG_LOG(x)
+#define CRCDEBUG_LOG(x)
+#define DUMPCOORD3D(x)
 #define DEBUG_CRASH(x)
 #define DEBUG_ASSERTCRASH(c,x)
 #define REAL_TO_INT(x) ((int)truncf(x))
-#define IABS(x) std::abs(x)
 using UnsignedInt=unsigned; using UnsignedShort=unsigned short; using Short=short;
 typedef int ObjectID; const ObjectID INVALID_ID=0;
 struct Coord2D {float x,y; float length() const {return (float)sqrt(x*x+y*y);}};
@@ -35,8 +36,8 @@ const float HUGE_DIST=1000000.0f;
 class Xfer; class Bridge; class Weapon; class Locomotor; class PathfindCell; class Object;
 class Snapshot {public: virtual ~Snapshot(){} protected: virtual void crc(Xfer*)=0; virtual void xfer(Xfer*)=0; virtual void loadPostProcess()=0;};
 class MemoryPoolObject {public: virtual ~MemoryPoolObject(){} void deleteInstance(){delete this;}};
-struct GameLogic {Object* findObjectByID(ObjectID){return nullptr;} unsigned getFrame(){return 0;} Object* getFirstObject(){return nullptr;}};
-GameLogic gameLogic; GameLogic* TheGameLogic=&gameLogic;
+struct GameLogic {Object* findObjectByID(ObjectID); unsigned getFrame(){return 0;} Object* getFirstObject(){return nullptr;}};
+extern GameLogic* TheGameLogic;
 struct LocomotorSet {int surfaces; bool downhill;
  LocomotorSurfaceTypeMask getValidSurfaces() const {return surfaces;} Bool isDownhillOnly() const {return downhill;}};
 '''
@@ -51,16 +52,32 @@ struct GlobalData {int m_debugAI=0;}; GlobalData globalData; GlobalData* TheGlob
 struct Player {PlayerType type; PlayerType getPlayerType() const {return type;}};
 struct GeometryInfo {float radius; float getBoundingCircleRadius() const {return radius;}};
 struct AIUpdateInterface {ObjectID ignored=INVALID_ID; bool pathThrough=false;
+ ICoord2D m_pathfindGoalCell{-1,-1},m_pathfindCurCell{-1,-1};
  ObjectID getIgnoredObstacleID() const {return ignored;} bool canPathThroughUnits() const {return pathThrough;}
- bool isAircraftThatAdjustsDestination() const {return false;}};
+ bool isAircraftThatAdjustsDestination() const {return false;} bool isDoingGroundMovement() const {return true;}
+ void setCurPathfindCell(const ICoord2D &cell) {m_pathfindCurCell = cell;}
+ void setPathfindGoalCell(const ICoord2D &cell) {m_pathfindGoalCell = cell;}
+ const ICoord2D *getCurPathfindCell(void) const {return &m_pathfindCurCell;}
+ const ICoord2D *getPathfindGoalCell(void) const {return &m_pathfindGoalCell;}};
+enum {KINDOF_IMMOBILE_=30,KINDOF_PROJECTILE=31,KINDOF_AIRCRAFT=29,KINDOF_PRODUCED_AT_HELIPAD=28};
+#define KINDOF_IMMOBILE KindOfType(KINDOF_IMMOBILE_)
+enum {DISABLED_UNMANNED};
 struct Object {ObjectID id; mutable Player player; GeometryInfo geometry; int crusher; unsigned kinds; mutable AIUpdateInterface ai;
+ int team=0; Coord3D pos{0,0,0}; PathfindLayerEnum destLayer=LAYER_GROUND;
  Player* getControllingPlayer() const {return &player;} int getCrusherLevel() const {return crusher;}
  PathfindLayerEnum getLayer() const {return LAYER_GROUND;}
+ PathfindLayerEnum getDestinationLayer() const {return destLayer;} void setDestinationLayer(PathfindLayerEnum l){destLayer=l;}
+ const Coord3D* getPosition() const {return &pos;}
  AIUpdateInterface* getAIUpdateInterface() const {return &ai;} AIUpdateInterface* getAI() const {return &ai;}
- ObjectID getID() const {return id;} bool isKindOf(KindOfType k) const {return kinds>>k&1;}
+ ObjectID getID() const {return id;} bool isKindOf(int k) const {return kinds>>k&1;}
+ bool isDisabledByType(int) const {return false;}
  const GeometryInfo& getGeometryInfo() const {return geometry;}
- Relationship getRelationship(const Object*) const {std::abort();}
- bool canCrushOrSquish(Object*,int) const {std::abort();} Object* getNextObject(){return nullptr;}};
+ Relationship getRelationship(const Object* o) const {return team==o->team?ALLIES:ENEMIES;}
+ bool canCrushOrSquish(Object* o,int) const {if(!o)return false;if(getRelationship(o)==ALLIES)return false;if(!crusher)return false;std::abort();}
+ Object* getNextObject(){return nullptr;}};
+std::vector<Object*> registry;
+Object* GameLogic::findObjectByID(ObjectID id){for(Object* o:registry)if(o->id==id)return o;return nullptr;}
+GameLogic gameLogic; GameLogic* TheGameLogic=&gameLogic;
 struct AIData {float m_wallHeight=0;};
 struct AI {AIData data; Pathfinder* finder; AIData* getAiData(){return &data;} Pathfinder* pathfinder(){return finder;}};
 AI ai; AI* TheAI=&ai;
@@ -70,6 +87,7 @@ static int frameToShowObstacles;
 PATH_SIGS = [
     'void PathNode::setNextOptimized(', 'PathNode *PathNode::prependToList(',
     'Path::Path(', 'Path::~Path(', 'void Path::prependNode(', 'void Path::optimize(',
+    'inline Bool isReallyClose(', 'void Path::computePointOnPath(',
 ]
 CELL_SIGS = [
     'void PathfindCellInfo::allocateCellInfos(', 'void PathfindCellInfo::releaseCellInfos(',
@@ -82,7 +100,8 @@ CELL_SIGS = [
     'Int PathfindCell::releaseOpenList(', 'Int PathfindCell::releaseClosedList(',
     'PathfindCell *PathfindCell::putOnClosedList(', 'PathfindCell *PathfindCell::removeFromClosedList(',
     'UnsignedInt PathfindCell::costToGoal(', 'UnsignedInt PathfindCell::costToHierGoal(',
-    'UnsignedInt PathfindCell::costSoFar(',
+    'UnsignedInt PathfindCell::costSoFar(', 'void PathfindCell::setGoalUnit(', 'void PathfindCell::setGoalAircraft(',
+    'void PathfindCell::setPosUnit(',
 ]
 ZONE_SIGS = [
     'inline Bool waterGround(', 'inline Bool groundRubble(', 'inline Bool terrain(',
@@ -118,7 +137,11 @@ FINDER_SIGS = [
     'void Pathfinder::adjustCoordToCell(', 'Path *Pathfinder::buildActualPath(', 'void Pathfinder::prependCells(',
     'Int Pathfinder::iterateCellsAlongLine( const Coord3D&', 'Int Pathfinder::iterateCellsAlongLine( const ICoord2D',
     '/*static*/ Int Pathfinder::linePassableCallback(', 'Bool Pathfinder::isLinePassable(',
-    'void Pathfinder::getRadiusAndCenter(',
+    'void Pathfinder::getRadiusAndCenter(', 'void Pathfinder::updateGoal(', 'void Pathfinder::removeGoal(',
+    'void Pathfinder::updatePos(', 'void Pathfinder::removePos(', 'void Pathfinder::snapPosition(',
+    'void Pathfinder::snapClosestGoalPosition(', 'Bool Pathfinder::goalPosition(', 'Bool Pathfinder::checkForAdjust(',
+    'Bool Pathfinder::adjustDestination(', '/*static*/ Int Pathfinder::tightenPathCallback(',
+    'void Pathfinder::tightenPath(', 'Int Pathfinder::checkPathCost(',
 ]
 
 DRIVER = r'''
@@ -130,6 +153,8 @@ void Pathfinder::crc(Xfer*){std::abort();} void Pathfinder::xfer(Xfer*){std::abo
 void Path::crc(Xfer*){std::abort();} void Path::xfer(Xfer*){std::abort();} void Path::loadPostProcess(){std::abort();}
 void Pathfinder::classifyObjectFootprint(Object*,Bool){std::abort();}
 void Pathfinder::debugShowSearch(Bool){}
+void Pathfinder::updateAircraftGoal(Object*,const Coord3D*){std::abort();}
+Bool TerrainLogic::objectInteractsWithBridgeEnd(Object*,PathfindLayerEnum){std::abort();}
 void PathfindLayer::classifyCells(){std::abort();} void PathfindLayer::classifyWallCells(ObjectID*,Int){std::abort();}
 Bool PathfindLayer::init(Bridge*,PathfindLayerEnum){std::abort();}
 void PathfindLayer::allocateCells(const IRegion2D*){std::abort();}
@@ -197,6 +222,43 @@ int main(){
      <<","<<bits(n->m_nextOptiDist2D)<<","<<bits(n->m_nextOptiDirNorm2D.x)<<","<<bits(n->m_nextOptiDirNorm2D.y)<<"]";}
    std::cout<<"]}}";path->deleteInstance();
   }
+  std::cout<<"]";
+  // Scripted multi-object occupancy/adjustment/cost/point-on-path operations.
+  uninitializedReads=0;int no;std::cin>>no;std::vector<Object> objs(no);std::vector<LocomotorSet> locos(no);registry.clear();
+  for(int i=0;i<no;i++){int human,surfaces;Object& o=objs[i];std::cin>>o.id>>o.team>>o.geometry.radius>>o.crusher>>o.kinds>>human>>surfaces;
+   o.player.type=human?PLAYER_HUMAN:PLAYER_COMPUTER;locos[i]={surfaces,false};registry.push_back(&o);}
+  auto occupancy=[&](){std::cout<<",\"occupancy\":[";bool first=true;
+   for(int x=0;x<=finder->m_extent.hi.x;x++)for(int y=0;y<=finder->m_extent.hi.y;y++){PathfindCell& c=finder->m_map[x][y];
+    if(c.getFlags()==PathfindCell::NO_UNITS)continue;if(!first)std::cout<<",";first=false;
+    std::cout<<"["<<x<<","<<y<<","<<int(c.getFlags())<<","<<c.getGoalUnit()<<","<<c.getPosUnit()<<"]";}
+   std::cout<<"],\"free\":"<<freeInfos()<<",\"uninit\":"<<uninitializedReads<<",\"dangling\":"<<(finder->m_openList||finder->m_closedList)<<"}";};
+  auto coord=[&](const Coord3D& c){std::cout<<"["<<bits(c.x)<<","<<bits(c.y)<<","<<bits(c.z)<<"]";};
+  int nops;std::cin>>nops;std::cout<<",\"ops\":[";
+  for(int q=0;q<nops;q++){std::string op;int k;std::cin>>op>>k;Object& o=objs[k];const LocomotorSet& loco=locos[k];
+   if(q)std::cout<<",";std::cout<<"{\"result\":";
+   if(op=="pos"){std::cin>>o.pos.x>>o.pos.y;o.pos.z=0;finder->updatePos(&o,&o.pos);std::cout<<"null";}
+   else if(op=="goal"){Coord3D g;std::cin>>g.x>>g.y;g.z=0;finder->updateGoal(&o,&g,LAYER_GROUND);std::cout<<"null";}
+   else if(op=="rmgoal"){finder->removeGoal(&o);std::cout<<"null";}
+   else if(op=="rmpos"){finder->removePos(&o);std::cout<<"null";}
+   else if(op=="adjust"){Coord3D d,g;int group;std::cin>>d.x>>d.y>>group>>g.x>>g.y;d.z=g.z=0;
+    Bool ok=finder->adjustDestination(&o,loco,&d,group?&g:NULL);std::cout<<"["<<ok<<",";coord(d);std::cout<<"]";}
+   else if(op=="snap"){Coord3D d;std::cin>>d.x>>d.y;d.z=0;finder->snapClosestGoalPosition(&o,&d);coord(d);}
+   else if(op=="snappos"){Coord3D d;std::cin>>d.x>>d.y;d.z=0;finder->snapPosition(&o,&d);coord(d);}
+   else if(op=="goalpos"){Coord3D d;Bool ok=finder->goalPosition(&o,&d);std::cout<<"["<<ok<<",";coord(d);std::cout<<"]";}
+   else if(op=="cost"){Coord3D a,b;std::cin>>a.x>>a.y>>b.x>>b.y;a.z=b.z=0;std::cout<<finder->checkPathCost(&o,loco,&a,&b);}
+   else if(op=="line"){Coord3D a,b;int blocked,pinched;std::cin>>a.x>>a.y>>b.x>>b.y>>blocked>>pinched;a.z=b.z=0;
+    std::cout<<finder->isLinePassable(&o,loco.getValidSurfaces(),LAYER_GROUND,a,b,blocked,pinched);}
+   else if(op=="find"){Coord3D to;int nprobe;std::cin>>to.x>>to.y>>nprobe;to.z=0;Path* path=finder->findPath(&o,loco,&o.pos,&to);
+    std::vector<Coord3D> probes(nprobe);for(auto& c:probes){std::cin>>c.x>>c.y;c.z=0;}
+    if(!path){std::cout<<"null";}else{std::cout<<"{\"nodes\":[";int n=0;
+     for(PathNode* node=path->getFirstNode();node;node=node->getNext()){if(n++)std::cout<<",";coord(*node->getPosition());}
+     std::cout<<"],\"blocked\":"<<path->m_blockedByAlly<<",\"points\":[";
+     for(int i=0;i<nprobe;i++){ClosestPointOnPathInfo info;path->computePointOnPath(&o,loco,probes[i],info);
+      if(i)std::cout<<",";std::cout<<"["<<bits(info.distAlongPath)<<",";coord(info.posOnPath);std::cout<<","<<info.layer<<"]";}
+     std::cout<<"]}";path->deleteInstance();}}
+   else std::abort();
+   occupancy();
+  }
   std::cout<<"]}";finder->~Pathfinder();free(finder);
  }std::cout<<"]";
 }
@@ -213,9 +275,10 @@ def build():
     early = terrain.extract(game_type, 'enum PathfindLayerEnum') + ';\n'
     code = code.replace('struct TerrainLogic:W3DTerrainLogic {', early + '''struct TerrainLogic:W3DTerrainLogic {
  PathfindLayerEnum getLayerForDestination(const Coord3D*){return LAYER_GROUND;} // no bridges/walls
+ Bool objectInteractsWithBridgeEnd(class Object*,PathfindLayerEnum);
  float getLayerHeight(float x,float y,PathfindLayerEnum){return getGroundHeight(x,y);}''')
-    code = code.replace('struct Coord3D {float x,y,z;};', 'struct Coord3D {float x,y,z; void zero(){x=y=z=0;}};')
-    code = code.replace('#include <vector>', '#include <vector>\n#include <cstring>')
+    code = code.replace('struct Coord3D {float x,y,z;};', 'struct Coord3D {float x,y,z; void zero(){x=y=z=0;} float length() const {return (float)sqrt(x*x+y*y+z*z);}};')
+    code = code.replace('#include <vector>', '#include <vector>\n#include <cstring>\n#include <string>')
     code += surface_enum + ';\nusing LocomotorSurfaceTypeMask=int; const int NO_SURFACES=0;\n'
     code += 'using UnsignedByte=unsigned char;\n' + STUBS
     for name in ['Common/GameType.h', 'Common/GameMemory.h', 'Common/Snapshot.h',
@@ -241,10 +304,20 @@ def build():
         code += line + '\n'
     code += terrain.extract(ai, 'struct ExamineCellsStruct') + ';\n'
     code += terrain.extract(ai, 'struct LinePassableStruct') + ';\n'
+    code += terrain.extract(ai, 'struct TightenPathStruct') + ';\n'
+    code += 'inline Int IABS(Int x) {\tif (x>=0) return x; return -x;};\nint uninitializedReads=0;\n'
     for sig in PATH_SIGS + CELL_SIGS + ZONE_SIGS + FINDER_SIGS:
         body = terrain.extract(ai, sig)
         if sig == 'Path *Pathfinder::internalFindPath(':
             body = body.replace('return false;', 'return NULL; // MSVC accepted false as a null Path*')
+        if sig == '/*static*/ Int Pathfinder::tightenPathCallback(':
+            # The original passes an uninitialized Coord3D; mark it so the read is detectable.
+            body = body.replace('Coord3D pos;', 'Coord3D pos; pos.x = pos.y = pos.z = NAN;')
+        if sig == 'Bool Pathfinder::checkForAdjust(':
+            # Reject (and count) where the original would read that uninitialized position.
+            marker = 'pathExists = clientSafeQuickDoesPathExist( locomotorSet, obj->getPosition(), dest);'
+            assert marker in body
+            body = body.replace(marker, 'if (std::isnan(dest->x) && !clientSafeQuickDoesPathExist( locomotorSet, obj->getPosition(), &adjustDest)) {uninitializedReads++; return false;}\n' + marker)
         code += body + '\n'
     code += DRIVER
     directory = ROOT/'target/reference/route'
@@ -266,6 +339,11 @@ def request(cases):
             o = q['object']
             out.append(' '.join(map(str, [int(o is not None), *(o and [o['id'], o['radius'], o['crusher'], int(o['human']), o['kinds']] or [0, 0, 0, 1, 0]),
                                           q['surfaces'], int(q['downhill']), *q['from'], *q['to']])))
+        objects = c.get('objects', [])
+        out.append(str(len(objects)))
+        out += [' '.join(map(str, [o['id'], o['team'], o['radius'], o['crusher'], o['kinds'], int(o['human']), o['surfaces']])) for o in objects]
+        out.append(str(len(c.get('ops', []))))
+        out += [' '.join(map(str, op)) for op in c.get('ops', [])]
     return '\n'.join(out) + '\n'
 
 
@@ -296,6 +374,53 @@ def maze(rng, w, h, b, mode):
     return heights, cliffs
 
 
+def script(rng, span):
+    """Several units on two teams: occupancy, adjustment, cost, line and point-on-path ops."""
+    objects = [dict(id=21, team=0, radius=7.0, crusher=0, kinds=1, human=True, surfaces=17),
+               dict(id=22, team=0, radius=7.0, crusher=0, kinds=1, human=True, surfaces=17),
+               dict(id=23, team=1, radius=7.0, crusher=0, kinds=1, human=False, surfaces=17),
+               dict(id=24, team=0, radius=9.0, crusher=0, kinds=4, human=True, surfaces=1),
+               dict(id=25, team=1, radius=3.0, crusher=0, kinds=1, human=True, surfaces=1 | 4),
+               dict(id=26, team=1, radius=25.0, crusher=0, kinds=4, human=False, surfaces=17)]
+    point = lambda margin=20: [round(rng.uniform(-margin, span[k] + margin), rng.choice([0, 1, 2])) for k in range(2)]
+    near = lambda p, r=40: [round(p[k] + rng.uniform(-r, r), 1) for k in range(2)]
+    where = {}
+    ops = []
+    for k in range(len(objects)):
+        where[k] = point(-30)
+        ops.append(['pos', k, *where[k]])
+    for _ in range(220):
+        k = rng.randrange(len(objects))
+        kind = rng.choice(['pos', 'pos', 'goal', 'goal', 'rmgoal', 'rmpos', 'adjust', 'adjust', 'snap', 'snappos',
+                           'goalpos', 'cost', 'line', 'find', 'find', 'find'])
+        if kind == 'pos':
+            where[k] = near(where[k], 25)
+            ops.append(['pos', k, *where[k]])
+        elif kind == 'goal':
+            # Half the goals sit on the unit itself: UNIT_PRESENT_FIXED cells.
+            ops.append(['goal', k, *(where[k] if rng.random() < 0.5 else near(where[rng.randrange(len(objects))], 30))])
+        elif kind in ('rmgoal', 'rmpos', 'goalpos'):
+            ops.append([kind, k])
+        elif kind == 'adjust':
+            target = rng.choice([point(), near(where[rng.randrange(len(objects))], 15)])
+            group = rng.random() < 0.6
+            ops.append(['adjust', k, *target, int(group), *(near(target, 25) if group else [0, 0])])
+        elif kind in ('snap', 'snappos'):
+            ops.append([kind, k, *near(where[rng.randrange(len(objects))], 20)])
+        elif kind == 'cost':
+            a = near(where[k], 30)
+            ops.append(['cost', k, *a, *rng.choice([near(a, 60), point()])])
+        elif kind == 'line':
+            ops.append(['line', k, *where[k], *near(where[k], 120), rng.randrange(2), rng.randrange(2)])
+        else:
+            to = rng.choice([point(), near(where[rng.randrange(len(objects))], 50)])
+            probes = [where[k], where[k], near(where[k], 3), near(to, 30)]
+            probes += [[round(where[k][i] + (to[i] - where[k][i]) * f + rng.uniform(-12, 12), 1) for i in range(2)]
+                       for f in (0.25, 0.5, 0.75, 0.97)]
+            ops.append(['find', k, *to, len(probes), *[v for p in probes for v in p]])
+    return dict(objects=objects, ops=ops)
+
+
 def generate():
     paths, flags = build()
     rng = random.Random(9021)
@@ -323,7 +448,7 @@ def generate():
             surfaces = rng.choice([1, 1 | 16, 1 | 4, 1 | 2, 2, 4, 8, 1 | 2 | 4])
             p = [[round(rng.uniform(-20, span[k] + 20), rng.choice([0, 1, 3])) for k in range(2)] + [0] for _ in range(2)]
             queries.append(dict(object=o, surfaces=surfaces, downhill=rng.random() < 0.1, **{'from': p[0]}, to=p[1]))
-        cases.append(dict(map=m, queries=queries))
+        cases.append(dict(map=m, queries=queries, **script(rng, span)))
     values = evaluate(cases)
     return dict(evidence='source-derived original zones, hierarchical pass, A* findPath, buildActualPath and Path::optimize; '
                 'synthetic maps; single moving object with no occupancy, obstacles, bridges or walls; no stock executable',

@@ -30,10 +30,11 @@ independent of presentation, clocks and I/O.
 - Extend the shared object core; retain the seven frozen legacy probes. Document
   intentional changes to object fixtures separately from checksum schema changes.
 
-Original ground search (`route::Pathfinder`: zones, hierarchical pass, A*, build and
-optimize) is ported and oracle-checked. Next connect it to normal move orders: the
-pathfind queue, `requestPath`/`doPathfind`/`computePath`, path following and goal
-occupancy. Retain explicit boundaries for obstacles, layers and animated grid water.
+Original ground search, unit occupancy, destination adjustment, path cost and
+point-on-path (`route::Pathfinder`) are ported and oracle-checked. Next connect them to
+normal move orders: group move dispatch, the pathfind queue,
+`requestPath`/`doPathfind`/`computePath`, AIInternalMoveToState and doLocomotor path
+following. Retain explicit boundaries for obstacles, layers and animated grid water.
 
 ## First reads
 

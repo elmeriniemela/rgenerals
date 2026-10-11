@@ -2,7 +2,7 @@
 use rsage_assets::{Error, Result, map, vfs::VirtualFileSystem};
 use rsage_sim::{
     pathfinding::{self, GroundGrid, Water, WaterPolygon},
-    route::{Mover, Pathfinder},
+    route::{Mover, NoUnits, Pathfinder},
     terrain::Terrain,
 };
 use serde::Serialize;
@@ -75,16 +75,20 @@ pub struct Route {
 /// A ground-layer infantry mover: Ranger GeometryMajorRadius 7, GROUND|RUBBLE.
 pub fn infantry() -> Mover {
     Mover {
+        id: 1,
         bounding_radius: 7.0,
         crusher: false,
         human: true,
+        infantry: true,
+        ignored_obstacle: 0,
+        can_path_through_units: false,
         surfaces: pathfinding::LOCOMOTORSURFACE_GROUND | pathfinding::LOCOMOTORSURFACE_RUBBLE,
         downhill_only: false,
     }
 }
 pub fn route(finder: &mut Pathfinder, mover: &Mover, from: [f32; 2], to: [f32; 2]) -> Route {
     let (a, b) = ([from[0], from[1], 0.0], [to[0], to[1], 0.0]);
-    let path = finder.find_path(mover, a, b);
+    let path = finder.find_path(mover, &NoUnits, a, b);
     let optimized = path.as_ref().map(|p| {
         let mut out = vec![];
         let mut n = Some(0);
