@@ -15,12 +15,12 @@ import uuid
 
 from workflow import ROOT, cargo_environment
 
-REFERENCES = ('generate', 'combat', 'state_machine', 'attack', 'scheduler', 'terrain', 'w3d', 'geometry', 'materials', 'animation', 'terrain_tiles')
+REFERENCES = ('generate', 'combat', 'state_machine', 'attack', 'scheduler', 'terrain', 'w3d', 'geometry', 'materials', 'animation', 'terrain_tiles', 'ini_tables')
 COMPONENTS = {
-    'assets': (('rsage-assets', 'rsage-cli'), None, ('generate', 'terrain', 'w3d', 'materials', 'animation', 'terrain_tiles'), ('installation', 'terrain', 'model', 'animation')),
+    'assets': (('rsage-assets', 'rsage-cli'), None, ('generate', 'terrain', 'w3d', 'materials', 'animation', 'terrain_tiles', 'ini_tables'), ('installation', 'terrain', 'model', 'animation')),
     'compat': (('rsage-compat', 'rsage-cli'), None, ('generate',), ()),
     'combat': (('rsage-sim', 'rsage-scenario', 'rsage-cli'), None,
-               ('combat', 'state_machine', 'attack', 'scheduler', 'geometry', 'animation'), ('combat',)),
+               ('combat', 'state_machine', 'attack', 'scheduler', 'geometry', 'animation', 'ini_tables'), ('combat',)),
     'terrain': (('rsage-assets', 'rsage-cli', 'rsage-viewer'), 'terrain', ('terrain', 'terrain_tiles'), ('terrain',)),
     'models': (('rsage-assets', 'rsage-cli', 'rsage-viewer'), 'w3d', ('w3d', 'materials', 'animation'), ('model', 'animation')),
     'viewer': (('rsage-viewer',), None, ('terrain', 'w3d', 'materials', 'animation', 'terrain_tiles'), ('terrain', 'model', 'animation')),

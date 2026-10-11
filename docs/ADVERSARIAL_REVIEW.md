@@ -1,42 +1,35 @@
-# Adversarial review of the port workflow
+# Adversarial architecture review
 
-Recheck of the earlier findings. Four are fixed on the new object path. Three are only partly fixed. The old four-scope probe world remains in `probe.rs`; D19 keeps it as a frozen fixture.
+## Findings
 
-## Highest-impact issues
+1. `High | Simulation state checksum | Checksum hot path relies on Serde JSON allocations and text serialization | crates/rsage-sim/src/objects.rs:523-558 | Replace per-tick JSON serialization with direct binary word/bit CRC hashing of deterministic fields.`
+   - **Why it matters**: `World::checksum` invokes `serde_json::to_vec` over the scheduler, module references, random state, and every individual entity in the object table. Allocating heap buffers and formatting floating-point values into decimal ASCII strings on every state checksum call creates severe runtime overhead in hot simulation paths and locks determinism verification into an arbitrary JSON text schema rather than binary word-level hashing.
 
-1. **Fixed for new gameplay | Simulation object model**
-   Schema-2 `objects::World` allows 1 to 4096 objects, always stores a position, and rejects unknown modules by name. The two-actor scopes and `let j = 1 - i` remain in `probe.rs`.
-   Evidence: `crates/rsage-sim/src/objects.rs` `World::new`; `crates/rsage-sim/src/probe.rs` scope gates and `range_queries`. `docs/DECISIONS.md` D19.
-   Still open: each new object must have exactly one body, one attack update, and range data (`objects.rs`, the `bodies != 1 || updates != 1` check).
+2. `High | Domain model & Subsystem boundaries | Cardinality gates and rigid module schemas restrict object modeling | crates/rsage-sim/src/objects.rs:207-226, crates/rsage-scenario/src/definitions.rs:155-191 | Relax artificial 1:1 module cardinality checks in World and support variable module lists with graceful defaults.`
+   - **Why it matters**: `World::new` strictly rejects any object setup that does not have exactly one body module, exactly one attack update module, and non-empty range definitions, while `load_named` strictly expects exactly one `ActiveBody` and one primary weapon. These hardcoded checks preserve a single-unit test harness under the guise of an extensible object model, preventing the system from instantiating multi-weapon units, vehicles, unarmed entities, structures, or objects with secondary behaviors.
 
-2. **Partial | Update-module identity**
-   A heap handle now indexes `ModuleRef { object, slot }`, and `step` passes that module’s sleep into `finish_update`. The scheduler `Module` itself is still only priority, phase, and heap index. Health zero does not unregister modules. `destroy` does, and only outside an update. D19 documents that split, so the earlier “drop dead modules” direction was not taken.
-   Evidence: `objects.rs` `ModuleRef`, `step`, `destroy`; `scheduler.rs` `Module`.
+3. `High | Domain logic & Component isolation | Attack update directly mutates victim state, bypassing damage interception pipelines | crates/rsage-sim/src/objects.rs:485-500 | Route weapon damage through an explicit damage/body event interface on the recipient entity rather than mutating victim state in the attacker update.`
+   - **Why it matters**: When an attack update fires, the attacker directly looks up the victim in `World` and mutates `victim.actor.health` and `victim.actor.death_tick`. Bypassing target body/armor module evaluation eliminates the ability for defensive modules (shields, armor mitigation, repair, invulnerability, or death callbacks) to intercept or react to incoming damage.
 
-3. **Fixed | Template data**
-   `templates::Store` is the shared catalog, and `rifle::resolve` reads `DrawData` instead of parsing `americainfantry.ini` again. `ChildObject` is still rejected, and `excluded_modules` remains on the probe definition type.
-   Evidence: `crates/rsage-scenario/src/templates.rs` `Store`; `crates/rsage-viewer/src/rifle.rs` `resolve`; `definitions.rs` `ChildObject` rejection.
+4. `Medium | State management & Performance | Linear searches across object tables in simulation hot paths create O(N²) scaling | crates/rsage-sim/src/objects.rs:323-330, 335-336, 354-363, 457, 485 | Index objects by handle or maintain a direct ID-to-index lookup table for constant-time entity resolution.`
+   - **Why it matters**: `World::object` and `World::index` perform linear scans across `Vec<Option<Object>>`. In every tick, command processing, targeting input evaluation, range queries, and module updates invoke multiple linear scans per active entity. As entity counts scale toward the supported 4,096 limit, tick processing degrades into an O(N²) bottleneck.
 
-4. **Fixed on the object path | Draw state and skinning**
-   `Conditions` live on the object. The viewer’s `step_conditions` reads `using_primary`. `sample_into` no longer hashes; `hash_pose` runs only when `inspect` is set, and the actor vertex buffer is reused. The shot-event `Binding::step` remains for old probes. Pose meshes, the upload plan, and `actor_vertices` are still separate copies.
-   Evidence: `objects.rs` `Conditions`; `rifle.rs` `step_conditions` and `step`; `crates/rsage-assets/src/w3d/animation.rs` `sample_into` and `hash_pose`; `crates/rsage-viewer/src/terrain.rs` `update_actor_poses`.
+5. `Medium | State machine architecture | Attack state machine is constrained to a static global singleton with borrowed swap semantics | crates/rsage-sim/src/attack.rs:98-125, crates/rsage-sim/src/objects.rs:407, 459 | Store attack state machine definitions immutably within unit templates and execute transitions directly without global singletons or state swapping.`
+   - **Why it matters**: `Attack::default` initializes each unit's state machine from a process-wide `OnceLock` singleton hardcoded to a two-state `AIM`/`FIRE` graph with no conditional edges. Furthermore, `World::step` and `World::update` must repeatedly use `std::mem::take` to detach and reattach the object's attack state to appease borrow checks when executing updates against `ObjectContext`.
 
-5. **Fixed | Asset reads**
-   Mount keeps each `BigArchive`, including its `Mutex<File>`. `copy_to` seeks that handle. It does not reopen the archive or rebuild the directory.
-   Evidence: `crates/rsage-assets/src/vfs.rs` `archives` and `copy_to`; `crates/rsage-assets/src/big.rs` `file: Mutex<File>`.
+6. `Medium | Subsystem boundaries & Single source of truth | Presentation maintains duplicate animation state machines and timing heuristics | crates/rsage-viewer/src/rifle.rs:12-22, 61-82, crates/rsage-viewer/src/terrain.rs:335-371 | Eliminate viewer-side shot timeouts and drive visual playback strictly from simulation-emitted condition state flags and template draw configurations.`
+   - **Why it matters**: The viewer's `Binding::step` tracks shot events and computes synthetic hold windows (`(fire_frames * 30).div_ceil(fire_fps)`) to deduce firing state rather than relying entirely on authoritative simulation conditions. Coupled with hardcoded model and animation names in `rifle.rs::resolve`, this introduces a parallel state tracker and prevents generalized multi-unit rendering.
 
-6. **Partial | Numeric lock-in**
-   `definitions::frames` calls `numeric::milliseconds_to_frames`. `OBJECTS.md` labels both probe CRCs and `rsage-object-world-state-v1` as fixture locks, and `STATUS.md` still says no stock executable has been an oracle. The new `objects::World::checksum` runs `serde_json::to_vec` over the world on every call, so the new schema is JSON on the checksum path.
-   Evidence: `crates/rsage-compat/src/numeric.rs` `milliseconds_to_frames`; `docs/OBJECTS.md`; `objects.rs` `checksum`.
+7. `Medium | Ingestion pipeline & Configuration store | Dual-pass INI parsing and string allocation overhead in template loading | crates/rsage-scenario/src/definitions.rs:17-32, 101-146, crates/rsage-scenario/src/templates.rs:36-70 | Unify INI parsing into a single-pass typed definition store that populates templates directly without intermediary string matrix allocations.`
+   - **Why it matters**: INI ingestion tokenizes entire files into owned string matrices (`Vec<Vec<String>>`) cached in memory, after which `definitions.rs` and `templates.rs` execute redundant filtering sweeps over the same raw rows. This duplicates parsing effort and wastes memory instead of dispatching tokens into a typed catalog matching the engine's block dispatch architecture.
 
-7. **Partial | Attack bindings and agent surface**
-   Engage calls `machine.reset()` on a graph stored in a `OnceLock`, and the object path passes `ObjectContext { world, id }`. `condition` returns `false` instead of panicking. The graph is still the global two-state AIM/FIRE clone, not one graph per template, and probes still use `fixture_input` with angle 0. D19 and `OBJECTS.md` are the single contract for this boundary. The older feature docs still carry their own exclusion lists.
-   Evidence: `crates/rsage-sim/src/attack.rs` `GRAPH`, `reset`, `condition`; `objects.rs` `ObjectContext`; `probe.rs` `fixture_input`.
+8. `Low | Lifecycle management | Append-only scheduler module references desync from dynamic entity lifecycles | crates/rsage-sim/src/objects.rs:257-264, 381-386 | Use a generational or slab-based handle table to cleanly associate scheduler handles with active entity module slots.`
+   - **Why it matters**: Scheduler handles are mapped 1:1 to indices in `self.module_refs`. When an object is destroyed, its scheduled entries are removed from the priority heap, but dangling references remain in `module_refs`. Dynamically creating new objects at runtime will either leave dead slots or desynchronize handle lookups.
 
 ## Biggest structural risk
 
-The two-Ranger probe world is no longer the only world, but the object world is still a Ranger-shaped shell: one body, one attack update, required range, a linear id scan, and a JSON checksum. Health zero keeps modules registered. The packed-priority heap remains the right update structure.
+The simulation's object and module model remains functionally rigid despite its architectural intent: hardcoded 1:1 module cardinality requirements, direct cross-object state mutation during combat updates, linear entity lookup scans, and JSON-serialized state checksums constrain the engine to a single-unit test harness rather than an extensible game simulation.
 
-## Highest-leverage change
+## Highest-leverage improvement
 
-Keep the schema-1 probes frozen. Let the object world accept more than one body and one attack update without a new scope string. Put object id and module slot where the heap entry can name them, and return real module sleep. Replace the per-call JSON checksum with the existing word CRC. Share one immutable attack graph per template, and point new viewers only at object conditions.
+Replace the per-tick JSON checksum serialization with binary word hashing, relax `World` cardinality constraints to allow arbitrary module compositions, and decouple damage application into a recipient-side event pipeline.

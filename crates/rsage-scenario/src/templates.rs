@@ -1,62 +1,57 @@
 //! One source-backed typed template/module-data catalog for both hosts.
-use crate::definitions::{self, Sources};
+use crate::definitions;
+use rsage_assets::data::{Catalog, Entry, Things, Value};
 use rsage_assets::{Error, Result, vfs::VirtualFileSystem};
 use rsage_sim::objects::{DrawData, ModuleData, ThingTemplate};
 use std::collections::BTreeMap;
 
-pub struct Store<'a> {
-    sources: Sources<'a>,
-    templates: BTreeMap<(String, String, bool), ThingTemplate>,
+/// Stock definitions loaded once through the original INI tables, plus the
+/// simulation projections built from them on demand.
+pub struct Store {
+    catalog: Catalog,
+    things: Things,
+    templates: BTreeMap<(String, bool), ThingTemplate>,
 }
-impl<'a> Store<'a> {
-    pub fn new(vfs: &'a VirtualFileSystem) -> Self {
-        Self {
-            sources: Sources::new(vfs),
+impl Store {
+    pub fn new(vfs: &VirtualFileSystem) -> Result<Self> {
+        let catalog = Catalog::load(vfs)?;
+        let things = Things::build(&catalog)?;
+        Ok(Self {
+            catalog,
+            things,
             templates: Default::default(),
-        }
+        })
     }
     pub fn load_unit(&mut self, name: &str) -> Result<&ThingTemplate> {
-        let path = self.sources.locate(name)?;
-        self.load(name, &path)
+        self.load_projection(name, true)
     }
-    pub fn load(&mut self, name: &str, path: &str) -> Result<&ThingTemplate> {
-        self.load_projection(name, path, true)
-    }
-    pub fn load_projection(
-        &mut self,
-        name: &str,
-        path: &str,
-        positioned: bool,
-    ) -> Result<&ThingTemplate> {
-        let key = (
-            name.to_owned(),
-            rsage_assets::normalize_path(path)?,
-            positioned,
-        );
+    pub fn load_projection(&mut self, name: &str, positioned: bool) -> Result<&ThingTemplate> {
+        let key = (name.to_owned(), positioned);
         if !self.templates.contains_key(&key) {
-            let definitions = definitions::load_named(&mut self.sources, name, path, positioned)?;
-            let object = self.sources.object(name, path)?;
-            let mut modules = vec![];
-            for row in &object {
-                if row[0].eq_ignore_ascii_case("Body") || row[0].eq_ignore_ascii_case("Behavior") {
-                    if row.len() != 3 {
-                        return Err(Error("module requires type and tag".into()));
-                    }
-                    modules.push(match row[1].as_str() {
-                        "ActiveBody" => ModuleData::ActiveBody {
-                            tag: row[2].clone(),
-                        },
-                        "AIUpdateInterface" => ModuleData::AttackUpdate {
-                            tag: row[2].clone(),
-                        },
-                        name => ModuleData::Unsupported {
-                            tag: row[2].clone(),
-                            name: name.into(),
-                        },
-                    });
-                }
-            }
-            let draw = draw(&object)?;
+            let thing = self
+                .things
+                .get(name)
+                .ok_or_else(|| Error(format!("missing object definition {name}")))?;
+            let definitions = definitions::load_named(&self.catalog, thing, positioned)?;
+            // Modules selected by scenarios: the object's own Body/Behavior lines.
+            let modules = thing
+                .behaviors
+                .iter()
+                .filter(|m| !m.copied_from_default)
+                .map(|m| match m.module.name.as_str() {
+                    "ActiveBody" => ModuleData::ActiveBody {
+                        tag: m.module.tag.clone(),
+                    },
+                    "AIUpdateInterface" => ModuleData::AttackUpdate {
+                        tag: m.module.tag.clone(),
+                    },
+                    name => ModuleData::Unsupported {
+                        tag: m.module.tag.clone(),
+                        name: name.into(),
+                    },
+                })
+                .collect();
+            let draw = draw(thing)?;
             self.templates.insert(
                 key.clone(),
                 ThingTemplate {
@@ -69,44 +64,53 @@ impl<'a> Store<'a> {
         Ok(&self.templates[&key])
     }
 }
-/// Draw data is collected by the same object-span reader as weapon/body/module data.
-fn draw(rows: &[definitions::Row]) -> Result<Option<DrawData>> {
-    let Some(start) = rows
-        .iter()
-        .position(|r| r[0] == "Draw" && r.get(1).is_some_and(|s| s == "W3DModelDraw"))
-    else {
+fn token(value: &Value) -> Option<&str> {
+    match value {
+        Value::Tokens(t) if t.len() == 1 => Some(&t[0]),
+        _ => None,
+    }
+}
+/// Default model and the USING_WEAPON_A animation of the first W3DModelDraw.
+fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData>> {
+    let Some(module) = thing.draws.iter().find(|m| m.module.name == "W3DModelDraw") else {
         return Ok(None);
     };
-    let mut state = "";
     let mut model = None;
     let mut animation = None;
     let mut mode = None;
-    for row in &rows[start + 1..] {
-        match row[0].as_str() {
-            "DefaultConditionState" => state = "default",
-            "ConditionState" | "TransitionState" => {
-                state =
-                    if row.len() == 2 && row[0] == "ConditionState" && row[1] == "USING_WEAPON_A" {
-                        "fire"
-                    } else {
-                        "other"
+    for e in &module.module.fields {
+        let Value::Block { args, fields } = &e.value else {
+            continue;
+        };
+        let state: &[Entry] = fields;
+        if e.token == "DefaultConditionState" {
+            if let Some(m) = state
+                .iter()
+                .filter(|f| f.token == "Model")
+                .find_map(|f| token(&f.value))
+            {
+                model = Some(m.to_owned());
+            }
+        } else if e.token == "ConditionState" && args.len() == 1 && args[0] == "USING_WEAPON_A" {
+            for f in state {
+                match f.token.as_str() {
+                    "Animation" => {
+                        let name = token(&f.value).filter(|_| animation.is_none());
+                        animation = Some(
+                            name.ok_or_else(|| Error("ambiguous primary animation".into()))?
+                                .to_owned(),
+                        );
                     }
-            }
-            "End" => {
-                if state.is_empty() {
-                    break;
+                    "AnimationMode" => {
+                        if let Value::Index(i) = f.value {
+                            let names = rsage_assets::data::table::names("TheAnimModeNames")
+                                .unwrap_or_default();
+                            mode = names.get(i as usize).map(|n| (*n).to_owned());
+                        }
+                    }
+                    _ => {}
                 }
-                state = "";
             }
-            "Model" if state == "default" && row.len() == 2 => model = Some(row[1].clone()),
-            "Animation" if state == "fire" => {
-                if row.len() != 2 || animation.is_some() {
-                    return Err(Error("ambiguous primary animation".into()));
-                }
-                animation = Some(row[1].clone());
-            }
-            "AnimationMode" if state == "fire" && row.len() == 2 => mode = Some(row[1].clone()),
-            _ => {}
         }
     }
     Ok(model.map(|model| DrawData {
@@ -121,7 +125,7 @@ mod tests {
     use super::*;
     use rsage_assets::profile;
     #[test]
-    fn named_templates_share_cached_data_and_reject_unsupported_inheritance() {
+    fn named_templates_share_cached_data_and_reject_unknown_blocks() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
             "../../target/test-templates/{}",
             std::process::id()
@@ -137,7 +141,7 @@ mod tests {
         };
         std::fs::write(
             zh.join("data/ini/object/units.ini"),
-            object("First", 180) + &object("Second", 300) + "ChildObject Child First\nEnd\n",
+            object("First", 180) + &object("Second", 300),
         )
         .unwrap();
         std::fs::write(zh.join("data/ini/weapon.ini"),"Weapon gun\nPrimaryDamage = 5\nDelayBetweenShots = 100\nClipReloadTime = 700\nClipSize = 3\nDamageType = SMALL_ARMS\nAttackRange = 100\nEnd\n").unwrap();
@@ -152,7 +156,7 @@ mod tests {
                 .profile,
         )
         .unwrap();
-        let mut store = Store::new(&vfs);
+        let mut store = Store::new(&vfs).unwrap();
         let first = store.load_unit("First").unwrap();
         assert_eq!(first.definitions.initial_health, 180.0);
         assert_eq!(
@@ -170,14 +174,21 @@ mod tests {
                 .initial_health,
             300.0
         );
-        assert!(
-            store
-                .load_unit("Child")
-                .unwrap_err()
-                .0
-                .contains("ChildObject")
-        );
         assert!(store.load_unit("Missing").is_err());
+        // Zero Hour's block table has no ChildObject: INI::load rejects it.
+        std::fs::write(
+            zh.join("data/ini/object/child.ini"),
+            "ChildObject Child First\nEnd\n",
+        )
+        .unwrap();
+        let vfs = VirtualFileSystem::mount(
+            &profile::audit(&generals, &zh, "synthetic templates".into())
+                .unwrap()
+                .profile,
+        )
+        .unwrap();
+        let error = Store::new(&vfs).err().unwrap().0;
+        assert!(error.contains("unknown block 'ChildObject'"), "{error}");
         std::fs::remove_dir_all(root).unwrap();
     }
 }

@@ -48,7 +48,7 @@ pub fn load(profile: &Path, scenario: &Path) -> Result<Prepared> {
 pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepared> {
     let bytes = fs::read(scenario)?;
     let header: serde_json::Value = serde_json::from_slice(&bytes)?;
-    let mut store = templates::Store::new(vfs);
+    let mut store = templates::Store::new(vfs)?;
     if header.get("schema_version").and_then(|v| v.as_u64()) == Some(2) {
         let source: rsage_sim::objects::Scenario = serde_json::from_slice(&bytes)?;
         let mut data = vec![];
@@ -104,7 +104,6 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
     let template = store
         .load_projection(
             "AmericaInfantryRanger",
-            "data/ini/object/americainfantry.ini",
             scenario.scope == rsage_sim::RANGE_SCOPE,
         )?
         .clone();

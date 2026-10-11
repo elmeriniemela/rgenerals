@@ -160,3 +160,11 @@
   C++ oracles for compatibility-sensitive arithmetic. Stock-data loading and
   spot values are enough evidence for parse tables. Keep existing demos running
   and their checksums unchanged.
+
+- **D23 — Generate INI tables; interpret them literally.** Regenerate FieldParse,
+  block, module-registry and name-list tables from the source rather than writing
+  per-unit readers. One `initFromINIMulti` interpreter serves every block. Typed
+  values come only from ported parsers; others keep tokens until a consumer
+  needs them. Field and block errors follow the original throws. ThingTemplate
+  semantics live in `data::objects`, not in the scenario projection.
+  [DEFINITIONS](DEFINITIONS.md) owns scope and evidence.

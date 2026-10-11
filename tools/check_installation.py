@@ -28,6 +28,12 @@ def main():
     second = check_output([str(executable), "assets", "read", "--profile", str(profile), "DATA\\INI\\GAMEDATA.INI"], cwd=ROOT)
     assert first == second and len(first) == entry["winner"]["size"]
     print(f"CLI case/slash lookup agrees; GameData source {entry['winner']['file']}; fingerprint {listing['fingerprint']}")
+    definitions = json.loads(check_output([str(executable), "--json", "assets", "definitions", "--profile", str(profile)], cwd=ROOT))
+    assert not definitions["missing_files"] and definitions["blocks"]["Object"] > 0
+    ranger = json.loads(check_output([str(executable), "--json", "assets", "definitions", "--profile", str(profile), "--object", "AmericaInfantryRanger"], cwd=ROOT))
+    assert any(m["module"]["name"] == "AIUpdateInterface" for m in ranger["behaviors"])
+    print(f"Stock definitions: {len(definitions['files'])} INI files, {sum(definitions['blocks'].values())} blocks, "
+          f"{definitions['stats']['fields']} fields through generated original FieldParse tables")
     print("PASS: local content integration; no stock-executable compatibility claim.")
 
 

@@ -30,12 +30,12 @@ resets per-object runtime state without rebuilding the graph.
 
 ## Templates and presentation
 
-Both hosts use the same typed `ThingTemplate`/module/draw catalog. One cached token
-reader projects body, weapon, armor, range, module tags and the supported draw
-reference. Names resolve across VFS object INI files; a second unit does not need
-a second parser. Duplicate definitions/tags, missing names and unsupported
-selected module types fail before stepping. `ChildObject`, override/inheritance
-semantics, broader object grammar and full module data remain unsupported.
+Both hosts use one projection of the stock definition catalog
+([DEFINITIONS](DEFINITIONS.md)): body, weapon, armor, range, module tags and the
+supported draw reference come from the original FieldParse port. The object's
+own Body/Behavior lines become simulation module data; modules copied from
+`DefaultThingTemplate` are not selected. Missing names and unsupported selected
+module types fail before stepping. Full module data and the factory remain open.
 
 The stock scenario explicitly selects only `ActiveBody ModuleTag_03` and
 `AIUpdateInterface ModuleTag_06`. The latter instantiates the existing attack
@@ -62,7 +62,7 @@ this is not a claim of one physical copy of all mesh data.
 Synthetic tests cover multiple objects/modules, returned sleeps, heap reordering,
 health zero versus destruction, different target armor, unaligned/outside-range
 inputs, invalid templates and condition continuity during reload. Template tests
-load two named objects through one catalog and reject unsupported inheritance.
+load two named objects through one catalog and reject the unknown `ChildObject` block.
 Reusable sampling retains buffer addresses and inspection hashes. Concurrent BIG
 reads exercise retained archive handles with synchronized seek/read cursors.
 

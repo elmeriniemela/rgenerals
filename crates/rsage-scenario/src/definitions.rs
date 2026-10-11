@@ -1,223 +1,126 @@
-//! Narrow stock-definition projection for the explicit weapon/body probe.
-use rsage_assets::{Error, Result, ini, vfs::VirtualFileSystem};
+//! Narrow probe projection of the shared stock-definition catalog.
+//! Values come from the original FieldParse port; this module only selects the
+//! Ranger probe subset and rejects anything the probe cannot represent.
+use rsage_assets::data::{Catalog, Entry, ThingTemplate, Value, table};
+use rsage_assets::{Error, Result};
 use rsage_sim::Definitions;
 
-pub(crate) type Row = Vec<String>;
-pub struct Sources<'a> {
-    vfs: &'a VirtualFileSystem,
-    rows: std::collections::BTreeMap<String, Vec<Row>>,
-}
-impl<'a> Sources<'a> {
-    pub fn new(vfs: &'a VirtualFileSystem) -> Self {
-        Self {
-            vfs,
-            rows: Default::default(),
-        }
-    }
-    fn rows(&mut self, path: &str) -> Result<Vec<Row>> {
-        let key = rsage_assets::normalize_path(path)?;
-        if !self.rows.contains_key(&key) {
-            let rows = ini::lines(&self.vfs.read(&key)?, &key)?
-                .iter()
-                .map(|line| {
-                    ini::Tokens::new(&line.text)
-                        .map(str::to_owned)
-                        .collect::<Row>()
-                })
-                .filter(|r| !r.is_empty())
-                .collect();
-            self.rows.insert(key.clone(), rows);
-        }
-        Ok(self.rows[&key].clone())
-    }
-    pub(crate) fn locate(&mut self, unit: &str) -> Result<String> {
-        let mut found = None;
-        for path in self.vfs.ini_load_order("data/ini/object")? {
-            if self.rows(&path)?.iter().any(|r| {
-                matches!(r[0].to_ascii_lowercase().as_str(), "object" | "childobject")
-                    && r.get(1).is_some_and(|s| s == unit)
-            }) {
-                if found.is_some() {
-                    return Err(Error(format!("duplicate object definition {unit}")));
-                }
-                found = Some(path);
-            }
-        }
-        found.ok_or_else(|| Error(format!("missing object definition {unit}")))
-    }
-    pub(crate) fn object(&mut self, unit: &str, path: &str) -> Result<Vec<Row>> {
-        let objects = self.rows(path)?;
-        object_rows(&objects, unit)
+fn finite(token: &str, value: Option<f32>) -> Result<f32> {
+    match value {
+        Some(n) if n.is_finite() => Ok(n),
+        Some(_) => Err(Error("non-finite definition value".into())),
+        None => Err(Error(format!("unsupported field syntax: {token}"))),
     }
 }
-fn flat_blocks<'a>(rows: &'a [Row], kind: &str) -> Result<Vec<(&'a Row, &'a [Row])>> {
-    let mut result = vec![];
-    for (i, r) in rows
+fn index_name(parser_names: &str, value: &Value) -> Option<&'static str> {
+    let names = table::bit_names(parser_names).or_else(|| table::names(parser_names))?;
+    match value {
+        Value::Index(i) => names.get(*i as usize).copied(),
+        _ => None,
+    }
+}
+/// The one set whose Conditions are None (WeaponSet/ArmorSet).
+fn default_set<'a>(sets: &'a [Vec<Entry>], kind: &str) -> Result<&'a [Entry]> {
+    let found: Vec<_> = sets
         .iter()
-        .enumerate()
-        .filter(|(_, r)| r[0].eq_ignore_ascii_case(kind))
-    {
-        let end = rows[i + 1..]
-            .iter()
-            .position(|r| r[0].eq_ignore_ascii_case("End"))
-            .ok_or_else(|| Error(format!("unterminated {kind} block")))?
-            + i
-            + 1;
-        result.push((r, &rows[i + 1..end]));
-    }
-    Ok(result)
-}
-fn named<'a>(rows: &'a [Row], kind: &str, name: &str) -> Result<&'a [Row]> {
-    let found: Vec<_> = flat_blocks(rows, kind)?
-        .into_iter()
-        .filter(|(r, _)| r.get(1).is_some_and(|s| s == name))
-        .collect();
-    if found.len() != 1 {
-        return Err(Error(format!("expected one {kind} {name}")));
-    }
-    Ok(found[0].1)
-}
-fn one(row: &Row, count: usize) -> Result<&str> {
-    if row.len() != count {
-        return Err(Error(format!("unsupported field syntax: {row:?}")));
-    }
-    Ok(&row[1])
-}
-fn finite(token: &str) -> Result<f32> {
-    let n = ini::scan_real(token)?;
-    if !n.is_finite() {
-        return Err(Error("non-finite definition value".into()));
-    }
-    Ok(n)
-}
-fn frames(token: &str) -> Result<u32> {
-    let ms = ini::scan_unsigned_int(token)?;
-    if ms > 10_000_000 {
-        return Err(Error("duration outside probe domain".into()));
-    }
-    Ok(rsage_compat::numeric::milliseconds_to_frames(ms))
-}
-
-fn object_rows(objects: &[Row], unit: &str) -> Result<Vec<Row>> {
-    let matching: Vec<_> = objects
-        .iter()
-        .enumerate()
-        .filter(|(_, r)| {
-            (r[0].eq_ignore_ascii_case("Object") || r[0].eq_ignore_ascii_case("ChildObject"))
-                && r.get(1).is_some_and(|n| n == unit)
+        .filter(|set| {
+            set.iter().any(|e| {
+                e.token == "Conditions"
+                    && matches!(&e.value, Value::Flags(f) if f.len() == 1 && f[0].eq_ignore_ascii_case("None"))
+            })
         })
         .collect();
-    if matching.len() != 1 {
-        return Err(Error(format!("expected one Object definition for {unit}")));
+    if found.len() != 1 {
+        return Err(Error(format!("expected one unconditional {kind}")));
     }
-    let (start, header) = matching[0];
-    if !header[0].eq_ignore_ascii_case("Object") {
-        return Err(Error("ChildObject inheritance unsupported".into()));
-    }
-    // Only this stock object's known block grammar is supported. In particular,
-    // Prerequisites/Object is a field, not another root object definition.
-    let mut depth = 1_u32;
-    let mut end = None;
-    for (i, r) in objects.iter().enumerate().skip(start + 1) {
-        match r[0].to_ascii_lowercase().as_str() {
-            "draw"
-            | "defaultconditionstate"
-            | "conditionstate"
-            | "transitionstate"
-            | "weaponset"
-            | "armorset"
-            | "prerequisites"
-            | "body"
-            | "behavior"
-            | "unitspecificsounds"
-            | "unitspecificfx" => depth += 1,
-            "end" => {
-                depth -= 1;
-                if depth == 0 {
-                    end = Some(i);
-                    break;
+    Ok(found[0])
+}
+/// Behavior lines of the object's own definition, as "Name Tag" in file order.
+pub(crate) fn declared_behaviors(catalog: &Catalog, unit: &str) -> Vec<String> {
+    fn walk(entries: &[Entry], out: &mut Vec<String>) {
+        for e in entries {
+            match &e.value {
+                Value::Module(m) if e.token == "Behavior" => {
+                    out.push(format!("{} {}", m.name, m.tag))
                 }
+                Value::Block { fields, .. } => walk(fields, out),
+                _ => {}
             }
-            _ => {}
         }
     }
-    let end = end.ok_or_else(|| Error("unterminated object".into()))?;
-    Ok(objects[start + 1..end].to_vec())
+    let mut out = vec![];
+    for block in catalog.definitions("Object", unit) {
+        walk(&block.fields, &mut out);
+    }
+    out
 }
+
 pub fn load_named(
-    sources: &mut Sources<'_>,
-    unit: &str,
-    path: &str,
+    catalog: &Catalog,
+    template: &ThingTemplate,
     positioned: bool,
 ) -> Result<Definitions> {
-    let object = sources.object(unit, path)?;
-    let object = object.as_slice();
-    let bodies = flat_blocks(object, "Body")?;
-    if bodies.len() != 1 || bodies[0].0.get(1).map(String::as_str) != Some("ActiveBody") {
+    let unit = template.name.as_str();
+    let bodies: Vec<_> = template
+        .behaviors
+        .iter()
+        .filter(|m| m.interfaces & table::MODULEINTERFACE_BODY != 0)
+        .collect();
+    if bodies.len() != 1 || bodies[0].module.name != "ActiveBody" {
         return Err(Error("probe requires one ActiveBody".into()));
     }
     let mut max_health = None;
     let mut initial_health = None;
-    for r in bodies[0].1 {
-        match r[0].to_ascii_lowercase().as_str() {
-            "maxhealth" => max_health = Some(finite(one(r, 2)?)?),
-            "initialhealth" => initial_health = Some(finite(one(r, 2)?)?),
-            _ => return Err(Error(format!("unsupported ActiveBody field: {}", r[0]))),
+    for e in &bodies[0].module.fields {
+        match e.token.as_str() {
+            "MaxHealth" => max_health = Some(finite(&e.token, e.value.real())?),
+            "InitialHealth" => initial_health = Some(finite(&e.token, e.value.real())?),
+            _ => return Err(Error(format!("unsupported ActiveBody field: {}", e.token))),
         }
     }
-    let default_set = |kind: &str| -> Result<&[Row]> {
-        let sets: Vec<_> = flat_blocks(object, kind)?
-            .into_iter()
-            .filter(|(_, body)| {
-                body.iter().any(|r| {
-                    r.len() == 2
-                        && r[0].eq_ignore_ascii_case("Conditions")
-                        && r[1].eq_ignore_ascii_case("None")
-                })
-            })
-            .collect();
-        if sets.len() != 1 {
-            return Err(Error(format!("expected one unconditional {kind}")));
-        }
-        Ok(sets[0].1)
-    };
-    let weapon_set = default_set("WeaponSet")?;
-    let weapons: Vec<_> = weapon_set
-        .iter()
-        .filter(|r| r[0].eq_ignore_ascii_case("Weapon"))
-        .collect();
-    if weapons.len() != 1 || weapons[0].len() != 3 || weapons[0][1] != "PRIMARY" {
-        return Err(Error("probe supports one primary weapon".into()));
-    }
+    let weapon_set = default_set(&template.weapon_sets, "WeaponSet")?;
     if weapon_set
         .iter()
-        .any(|r| !matches!(r[0].to_ascii_lowercase().as_str(), "conditions" | "weapon"))
+        .any(|e| !matches!(e.token.as_str(), "Conditions" | "Weapon"))
     {
         return Err(Error("unsupported unconditional WeaponSet field".into()));
     }
-    let armor_set = default_set("ArmorSet")?;
-    if armor_set.iter().any(|r| {
-        !matches!(
-            r[0].to_ascii_lowercase().as_str(),
-            "conditions" | "armor" | "damagefx"
-        )
-    }) {
+    let weapons: Vec<_> = weapon_set.iter().filter(|e| e.token == "Weapon").collect();
+    let weapon = match weapons.as_slice() {
+        [
+            Entry {
+                value: Value::Slot(0, name),
+                ..
+            },
+        ] => name.clone(),
+        _ => return Err(Error("probe supports one primary weapon".into())),
+    };
+    let armor_set = default_set(&template.armor_sets, "ArmorSet")?;
+    if armor_set
+        .iter()
+        .any(|e| !matches!(e.token.as_str(), "Conditions" | "Armor" | "DamageFX"))
+    {
         return Err(Error("unsupported unconditional ArmorSet field".into()));
     }
-    let armors: Vec<_> = armor_set
-        .iter()
-        .filter(|r| r[0].eq_ignore_ascii_case("Armor"))
-        .collect();
-    if armors.len() != 1 {
-        return Err(Error("probe requires one armor".into()));
-    }
-    let armor = one(armors[0], 2)?.to_owned();
-    let weapon = weapons[0][2].clone();
-    let weapon_rows = sources.rows("Data/INI/Weapon.ini")?;
-    let w = named(&weapon_rows, "Weapon", &weapon)?;
+    let armors: Vec<_> = armor_set.iter().filter(|e| e.token == "Armor").collect();
+    let armor = match armors.as_slice() {
+        [
+            Entry {
+                value: Value::Str(name),
+                ..
+            },
+        ] => name.clone(),
+        _ => return Err(Error("probe requires one armor".into())),
+    };
+    let one = |kind: &str, name: &str| -> Result<Vec<Entry>> {
+        match catalog.definitions(kind, name).as_slice() {
+            [block] => Ok(block.fields.clone()),
+            _ => Err(Error(format!("expected one {kind} {name}"))),
+        }
+    };
     let mut d = Definitions {
         unit: unit.into(),
-        weapon,
+        weapon: weapon.clone(),
         armor,
         max_health: max_health.ok_or_else(|| Error("missing MaxHealth".into()))?,
         initial_health: initial_health.ok_or_else(|| Error("missing InitialHealth".into()))?,
@@ -227,39 +130,55 @@ pub fn load_named(
         reload_frames: 0,
         clip_size: 0,
         range: None,
-        excluded_modules: object
-            .iter()
-            .filter(|r| r[0].eq_ignore_ascii_case("Behavior"))
-            .map(|r| r[1..].join(" "))
-            .collect(),
+        excluded_modules: declared_behaviors(catalog, unit),
     };
-    let mut damage_type = String::new();
-    for r in w {
-        match r[0].to_ascii_lowercase().as_str() {
-            "primarydamage" => d.damage = finite(one(r, 2)?)?,
-            "delaybetweenshots" => d.delay_frames = frames(one(r, 2)?)?,
-            "clipreloadtime" => d.reload_frames = frames(one(r, 2)?)?,
-            "clipsize" => d.clip_size = ini::scan_unsigned_int(one(r, 2)?)?,
-            "damagetype" => damage_type = one(r, 2)?.into(),
-            "deathtype" | "projectileobject" => {
-                let value = one(r, 2)?;
-                if !(r[0].eq_ignore_ascii_case("DeathType") && value.eq_ignore_ascii_case("NORMAL")
-                    || r[0].eq_ignore_ascii_case("ProjectileObject")
-                        && value.eq_ignore_ascii_case("NONE"))
-                {
-                    return Err(Error(format!("unsupported projectile/death: {r:?}")));
+    let mut damage_type = "";
+    for e in &one("Weapon", &weapon)? {
+        let v = &e.value;
+        match e.token.as_str() {
+            "PrimaryDamage" => d.damage = finite(&e.token, v.real())?,
+            "DelayBetweenShots" => match v {
+                Value::Ints(f) if f.len() == 2 && f[0] == f[1] && f[0] >= 0 => {
+                    d.delay_frames = f[0] as u32
+                }
+                _ => return Err(Error("unsupported DelayBetweenShots range".into())),
+            },
+            "ClipReloadTime" => match v {
+                Value::UInt(frames) => d.reload_frames = *frames,
+                _ => return Err(Error("unsupported ClipReloadTime".into())),
+            },
+            "ClipSize" => match v {
+                Value::Int(n) if *n >= 0 => d.clip_size = *n as u32,
+                _ => return Err(Error("unsupported ClipSize".into())),
+            },
+            "DamageType" => {
+                damage_type = index_name("DamageTypeFlags::parseFromINI", v).unwrap_or("");
+            }
+            "DeathType" => {
+                if index_name("TheDeathNames", v) != Some("NORMAL") {
+                    return Err(Error(format!("unsupported projectile/death: {}", e.token)));
                 }
             }
-            "primarydamageradius"
-            | "secondarydamage"
-            | "secondarydamageradius"
-            | "preattackdelay" => {
-                if finite(one(r, 2)?)? != 0.0 {
-                    return Err(Error(format!("unsupported nonzero {}", r[0])));
+            "ProjectileObject" => {
+                if !v.str().is_some_and(|s| s.eq_ignore_ascii_case("NONE")) {
+                    return Err(Error(format!("unsupported projectile/death: {}", e.token)));
                 }
             }
-            "attackrange" => {
-                let value = finite(one(r, 2)?)?;
+            "PrimaryDamageRadius"
+            | "SecondaryDamage"
+            | "SecondaryDamageRadius"
+            | "PreAttackDelay" => {
+                let zero = match v {
+                    Value::Real(x) => *x == 0.0,
+                    Value::UInt(x) => *x == 0,
+                    _ => false,
+                };
+                if !zero {
+                    return Err(Error(format!("unsupported nonzero {}", e.token)));
+                }
+            }
+            "AttackRange" => {
+                let value = finite(&e.token, v.real())?;
                 if value <= 0.0 {
                     return Err(Error("invalid attack range".into()));
                 }
@@ -273,57 +192,53 @@ pub fn load_named(
                         .attack_range = value;
                 }
             }
-            "weaponspeed" => {
-                if finite(one(r, 2)?)? <= 0.0 {
+            "WeaponSpeed" => {
+                if finite(&e.token, v.real())? <= 0.0 {
                     return Err(Error("invalid range/speed".into()));
                 }
             }
-            "autoreloadsclip" => {
-                if !ini::scan_bool(one(r, 2)?)? {
+            "AutoReloadsClip" => {
+                if index_name("TheWeaponReloadNames", v) != Some("YES") {
                     return Err(Error("manual reload unsupported".into()));
                 }
             }
-            "weaponbonus" => {
-                if r.len() != 4
-                    || r[1] != "DRONE_SPOTTING"
-                    || !["RATE_OF_FIRE", "RANGE", "DAMAGE"].contains(&r[2].as_str())
+            "WeaponBonus" => {
+                let Value::Tokens(t) = v else { unreachable!() };
+                if t.len() != 3
+                    || t[0] != "DRONE_SPOTTING"
+                    || !["RATE_OF_FIRE", "RANGE", "DAMAGE"].contains(&t[1].as_str())
                 {
-                    return Err(Error(format!("unsupported bonus: {r:?}")));
+                    return Err(Error(format!("unsupported bonus: {t:?}")));
                 }
-                ini::scan_percent(&r[3])?; // condition is explicitly inactive in this probe
+                rsage_assets::ini::scan_percent(&t[2])?; // condition is explicitly inactive in this probe
             }
-            "firefx" | "veterancyfirefx" | "firesound" | "radiusdamageaffects" => {}
-            _ => return Err(Error(format!("unsupported weapon field {}", r[0]))),
+            "FireFX" | "VeterancyFireFX" | "FireSound" | "RadiusDamageAffects" => {}
+            _ => return Err(Error(format!("unsupported weapon field {}", e.token))),
         }
     }
     if damage_type != "SMALL_ARMS" {
         return Err(Error("probe only supports SMALL_ARMS".into()));
     }
-    let armor_rows = sources.rows("Data/INI/Armor.ini")?;
-    for r in named(&armor_rows, "Armor", &d.armor)? {
-        if r.len() != 3 || !r[0].eq_ignore_ascii_case("Armor") {
+    for e in &one("Armor", &d.armor)? {
+        let Value::Keyed(damage, coefficient) = &e.value else {
             return Err(Error("unsupported armor field".into()));
-        }
-        let coefficient = ini::scan_percent(&r[2])?;
-        if r[1].eq_ignore_ascii_case("Default") || r[1].eq_ignore_ascii_case("SMALL_ARMS") {
-            d.small_arms_coefficient = coefficient;
+        };
+        if damage.eq_ignore_ascii_case("Default") || damage.eq_ignore_ascii_case("SMALL_ARMS") {
+            d.small_arms_coefficient = *coefficient;
         }
     }
     if positioned {
-        let field = |name: &str| -> Result<&str> {
-            let matching: Vec<_> = object
-                .iter()
-                .filter(|r| r[0].eq_ignore_ascii_case(name))
-                .collect();
-            if matching.len() != 1 {
-                return Err(Error(format!("expected one Ranger {name}")));
-            }
-            one(matching[0], 2)
-        };
-        if field("Geometry")? != "CYLINDER" {
+        if index_name(
+            "GeometryNames",
+            template.field("Geometry").unwrap_or(&Value::Int(-1)),
+        ) != Some("CYLINDER")
+        {
             return Err(Error("range probe supports stock cylinder only".into()));
         }
-        let radius = finite(field("GeometryMajorRadius")?)?;
+        let radius = finite(
+            "GeometryMajorRadius",
+            template.field("GeometryMajorRadius").and_then(Value::real),
+        )?;
         d.range
             .as_mut()
             .ok_or_else(|| Error("missing AttackRange".into()))?

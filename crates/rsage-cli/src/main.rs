@@ -105,6 +105,16 @@ enum Assets {
         frame: Vec<f32>,
         path: String,
     },
+    /// Load every stock INI definition through the original block/FieldParse tables.
+    Definitions {
+        #[arg(long)]
+        profile: PathBuf,
+        #[arg(
+            long,
+            help = "Print one resolved thing template instead of the summary"
+        )]
+        object: Option<String>,
+    },
     /// Inspect original INI line processing and tokens (not game-definition schemas).
     Ini {
         #[arg(long)]
@@ -218,6 +228,7 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                                 | Assets::Model { .. }
                                 | Assets::Animation { .. }
                                 | Assets::Ini { .. }
+                                | Assets::Definitions { .. }
                         }
                 );
                 if !request.json || !allowed {
@@ -275,6 +286,7 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                 Assets::List { profile, .. }
                 | Assets::Read { profile, .. }
                 | Assets::Ini { profile, .. }
+                | Assets::Definitions { profile, .. }
                 | Assets::Map { profile, .. }
                 | Assets::Model { profile, .. }
                 | Assets::Animation { profile, .. } => profile,
@@ -358,6 +370,57 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                     }
                 }
 
+                Assets::Definitions { object, .. } => {
+                    let catalog = timed(cli.timings, "assets.definitions", || {
+                        rsage_assets::data::Catalog::load(vfs)
+                    })?;
+                    let things = rsage_assets::data::Things::build(&catalog)?;
+                    let report = &catalog.report;
+                    if let Some(name) = object {
+                        let t = things
+                            .get(&name)
+                            .ok_or_else(|| Error(format!("no thing template {name}")))?;
+                        if cli.json {
+                            json(t)?;
+                        } else {
+                            println!("{} #{} from {}", t.name, t.id, t.file);
+                            for m in t.modules() {
+                                println!(
+                                    "  {:?} {} {} ({} fields)",
+                                    m.module.kind,
+                                    m.module.name,
+                                    m.module.tag,
+                                    m.module.fields.len()
+                                );
+                            }
+                            println!("  KindOf {}", t.kind_of().join(" "));
+                        }
+                    } else if cli.json {
+                        json(report)?;
+                    } else {
+                        println!(
+                            "{} files, {} blocks, {} fields ({} typed), {} module instances; source {}",
+                            report.files.len(),
+                            catalog.blocks.len(),
+                            report.stats.fields,
+                            report.stats.typed,
+                            report.modules.values().sum::<usize>(),
+                            report.source_sha256
+                        );
+                        println!("{} thing templates", things.templates.len());
+                        for (kind, n) in &report.blocks {
+                            let gameplay =
+                                rsage_assets::data::catalog::GAMEPLAY_BLOCKS.contains(kind);
+                            println!(
+                                "{kind:<32} {n:>6}{}",
+                                if gameplay { "" } else { "  (client)" }
+                            );
+                        }
+                        for missing in &report.missing_files {
+                            println!("missing optional file {missing}");
+                        }
+                    }
+                }
                 Assets::Model { path, .. } => {
                     let model = timed(cli.timings, "assets.model", || {
                         rsage_assets::w3d::load(vfs, &path)
