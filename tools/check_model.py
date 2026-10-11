@@ -5,7 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import struct
-import subprocess
+from headless import check_output
 
 ROOT=Path(__file__).resolve().parents[1]
 p=argparse.ArgumentParser()
@@ -14,7 +14,7 @@ p.add_argument('--model',default='art/w3d/airngr_skn.w3d')
 p.add_argument('--map',default='maps/tournament desert/tournament desert.map')
 args=p.parse_args()
 cli=str(ROOT/'target/release/rsage')
-report=json.loads(subprocess.check_output([cli,'--json','assets','model','--profile',args.profile,args.model],cwd=ROOT,timeout=60))
+report=json.loads(check_output([cli,'--json','assets','model','--profile',args.profile,args.model],cwd=ROOT,timeout=60))
 def children(data):
     pos=0
     while pos<len(data):
@@ -28,10 +28,10 @@ def oracle(pivots,vertices):
     if not executable.exists():raise SystemExit('Run python3 tools/reference/w3d.py --check first')
     raw=['1',str(len(pivots)//60),' '.join(map(str,pivots)),str(len(vertices))]
     raw+=[' '.join(map(str,v)) for v in vertices]
-    return json.loads(subprocess.check_output([str(executable)],input='\n'.join(raw)+'\n',text=True,cwd=ROOT,timeout=60))[0]
+    return json.loads(check_output([str(executable)],input='\n'.join(raw)+'\n',text=True,cwd=ROOT,timeout=60))[0]
 files=[]
 for info in report['files']:
-    data=subprocess.check_output([cli,'assets','read','--profile',args.profile,info['path']],cwd=ROOT,timeout=60)
+    data=check_output([cli,'assets','read','--profile',args.profile,info['path']],cwd=ROOT,timeout=60)
     assert len(data)==info['bytes'] and hashlib.sha256(data).hexdigest()==info['sha256']
     files.append(list(children(data)))
 pivots=None
@@ -106,20 +106,20 @@ for posed in report['meshes']:
     if len(ids)==1:ids*=nt
     assert ids==mat['triangle_texture_ids']
     uvbits=struct.unpack('<'+'I'*(nv*2),stage[0x4a])
-    original=json.loads(subprocess.check_output([str(material_oracle)],input='U '+str(nv)+' '+' '.join(map(str,uvbits)),text=True,timeout=60))
+    original=json.loads(check_output([str(material_oracle)],input='U '+str(nv)+' '+' '.join(map(str,uvbits)),text=True,timeout=60))
     assert hashlib.sha256(struct.pack('<'+'I'*len(original),*original)).hexdigest()==mat['uv_sha256']
     assert hashlib.sha256(b''.join(nested[k] for k in [0x28,0x29,0x2a,0x30,0x38])).hexdigest()==mat['wire_sha256']
     for name,index in zip(names,posed['texture_indices']):
         assert report['textures'][index]['requested_name'].lower()==name.lower()
 for texture in report['textures']:
-    data=subprocess.check_output([cli,'assets','read','--profile',args.profile,texture['path']],cwd=ROOT,timeout=60)
+    data=check_output([cli,'assets','read','--profile',args.profile,texture['path']],cwd=ROOT,timeout=60)
     assert len(data)==texture['bytes'] and hashlib.sha256(data).hexdigest()==texture['sha256']
     image=texture['image'];w=image['width'];h=image['height']
     if texture['path'].endswith('.dds'):
         assert data[:4]==b'DDS ' and data[84:88]==b'DXT1'
         assert struct.unpack_from('<II',data,12)==(h,w)
         assert struct.unpack_from('<I',data,28)[0]==image['stored_mip_count']
-        pixels=json.loads(subprocess.check_output([str(material_oracle)],input=f'D {w} {h} '+' '.join(map(str,data[128:128+w*h//2])),text=True,timeout=60))
+        pixels=json.loads(check_output([str(material_oracle)],input=f'D {w} {h} '+' '.join(map(str,data[128:128+w*h//2])),text=True,timeout=60))
         rgba=bytes(v for pixel in pixels for v in [(pixel>>16)&255,(pixel>>8)&255,pixel&255,pixel>>24])
     else:
         assert data[1:3]==bytes([0,2]) and data[16]==32

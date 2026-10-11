@@ -4,12 +4,11 @@ use clap::{Parser, Subcommand};
 use rsage_assets::{
     Error, Result, ini,
     profile::{self, Profile},
-    vfs::VirtualFileSystem,
 };
 use serde::Serialize;
 use std::{
     fs::{self, OpenOptions},
-    io::{self, Write},
+    io::{self, BufRead, Write},
     path::{Path, PathBuf},
     process::ExitCode,
     time::Instant,
@@ -35,6 +34,8 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Read-only headless JSON-line requests on stdin; reuse verified mounts.
+    HeadlessBatch,
     Sim {
         #[command(subcommand)]
         command: Sim,
@@ -139,7 +140,7 @@ enum Compat {
 
 fn json(value: &impl Serialize) -> Result<()> {
     let mut out = io::stdout().lock();
-    serde_json::to_writer_pretty(&mut out, value)?;
+    serde_json::to_writer(&mut out, value)?;
     writeln!(out)?;
     Ok(())
 }
@@ -199,9 +200,38 @@ fn new_output(path: &Path, profile: &Profile) -> Result<std::fs::File> {
         .open(absolute)?)
 }
 
-fn run(cli: Cli) -> Result<bool> {
+fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
     match cli.command {
-        Command::Sim { command } => simulation::run(command, cli.json, cli.timings),
+        Command::HeadlessBatch => {
+            for line in io::stdin().lock().lines() {
+                let arguments: Vec<String> = serde_json::from_str(&line?)?;
+                let request =
+                    Cli::try_parse_from(std::iter::once("rsage".to_owned()).chain(arguments))
+                        .map_err(|e| Error(e.to_string()))?;
+                let allowed = matches!(
+                    &request.command,
+                    Command::Sim { .. }
+                        | Command::Assets {
+                            command: Assets::List { .. }
+                                | Assets::Read { output: None, .. }
+                                | Assets::Map { .. }
+                                | Assets::Model { .. }
+                                | Assets::Animation { .. }
+                                | Assets::Ini { .. }
+                        }
+                );
+                if !request.json || !allowed {
+                    return Err(Error(
+                        "batch requires read-only JSON asset/simulation requests".into(),
+                    ));
+                }
+                if !run(request, session)? {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        }
+        Command::Sim { command } => simulation::run(command, cli.json, cli.timings, session),
         Command::Assets {
             command:
                 Assets::Audit {
@@ -250,9 +280,19 @@ fn run(cli: Cli) -> Result<bool> {
                 | Assets::Animation { profile, .. } => profile,
                 _ => unreachable!(),
             };
-            let profile = Profile::load(path)?;
+            let profile = if matches!(
+                &command,
+                Assets::Read {
+                    output: Some(_),
+                    ..
+                }
+            ) {
+                Some(Profile::load(path)?)
+            } else {
+                None
+            };
             let vfs = timed(cli.timings, "assets.verify_and_mount", || {
-                VirtualFileSystem::mount(&profile)
+                session.mount(path)
             })?;
             match command {
                 Assets::List { prefix, .. } => {
@@ -277,7 +317,7 @@ fn run(cli: Cli) -> Result<bool> {
                         return Err(Error("choose JSON stdout or --output, not both".into()));
                     }
                     if let Some(output) = output {
-                        vfs.copy_to(&path, &mut new_output(&output, &profile)?)?;
+                        vfs.copy_to(&path, &mut new_output(&output, profile.as_ref().unwrap())?)?;
                     } else if cli.json {
                         let bytes = vfs.read(&path)?;
                         let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
@@ -291,8 +331,8 @@ fn run(cli: Cli) -> Result<bool> {
                 Assets::Animation {
                     path, model, frame, ..
                 } => {
-                    let model = rsage_assets::w3d::load(&vfs, &model)?;
-                    let animation = rsage_assets::w3d::animation::load(&vfs, &path, &model)?;
+                    let model = rsage_assets::w3d::load(vfs, &model)?;
+                    let animation = rsage_assets::w3d::animation::load(vfs, &path, &model)?;
                     let vertices: usize = model.meshes.iter().map(|m| m.vertex_count).sum();
                     if frame.len() > 512 || vertices.saturating_mul(frame.len()) > 4_000_000 {
                         return Err(Error("animation sample batch limit".into()));
@@ -320,7 +360,7 @@ fn run(cli: Cli) -> Result<bool> {
 
                 Assets::Model { path, .. } => {
                     let model = timed(cli.timings, "assets.model", || {
-                        rsage_assets::w3d::load(&vfs, &path)
+                        rsage_assets::w3d::load(vfs, &path)
                     })?;
                     if cli.json {
                         json(&model)?;
@@ -336,7 +376,7 @@ fn run(cli: Cli) -> Result<bool> {
                 }
                 Assets::Map { path, .. } => {
                     let loaded = timed(cli.timings, "assets.map", || {
-                        rsage_assets::map::load(&vfs, &path)
+                        rsage_assets::map::load(vfs, &path)
                     })?;
                     if cli.json {
                         json(&loaded)?;
@@ -409,7 +449,7 @@ fn run(cli: Cli) -> Result<bool> {
 }
 
 fn main() -> ExitCode {
-    match run(Cli::parse()) {
+    match run(Cli::parse(), &mut rsage_scenario::Session::default()) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::from(1),
         Err(e) => {

@@ -23,7 +23,12 @@ struct RunReport<'a> {
     range_queries: Option<Vec<rsage_sim::geometry::Query>>,
 }
 
-pub fn run(command: Sim, as_json: bool, timings: bool) -> Result<bool> {
+pub fn run(
+    command: Sim,
+    as_json: bool,
+    timings: bool,
+    session: &mut rsage_scenario::Session,
+) -> Result<bool> {
     let (profile_path, scenario_path) = match &command {
         Sim::Run {
             profile, scenario, ..
@@ -37,7 +42,7 @@ pub fn run(command: Sim, as_json: bool, timings: bool) -> Result<bool> {
         initial,
         fingerprint,
     } = timed(timings, "sim.prepare", || {
-        rsage_scenario::load(profile_path, scenario_path)
+        rsage_scenario::load_with_vfs(session.mount(profile_path)?, scenario_path)
     })?;
     match command {
         Sim::Run { trace, .. } => {

@@ -118,25 +118,10 @@ The first milestone delivers a headless asset and compatibility toolkit. Bring f
 
 Historical online-service replacements, WorldBuilder, and external utilities are deferred. Full parity remains a release objective requiring executable evidence; passing the foundation tests alone does not establish it.
 
-## Current checkpoint and next delivery
+## Current checkpoint
 
-The foundation, combat probes, live diagrams, stock terrain and Ranger base-pose
-inspection are available. See [STATUS.md](STATUS.md) for current state and
-[the parity checklist](docs/PARITY.md) for evidence boundaries. Canonical feature
-details live in [COMBAT](docs/COMBAT.md), [ATTACK](docs/ATTACK.md),
-[SCHEDULER](docs/SCHEDULER.md), [VIEWER](docs/VIEWER.md),
-[TERRAIN](docs/TERRAIN.md) and [MODELS](docs/MODELS.md).
-
-1. Add the original Ranger rifle-fire clip and source-traced condition binding to
-   the textured idle/combat views. The bounded contract is [NEXT.md](docs/NEXT.md);
-   verify animation data/poses headlessly and give the user visual review commands.
-2. Extend original death animation alongside target legality/LOS,
-   approach/normal command/outer-AI and movement providers. Fixed positions and
-   source-derived range queries now exist as a separate probe; avoid unrelated polish.
-3. Continue the milestones above, retaining a runnable CLI verification route and
-   a cumulative visual demo for each gameplay increment. Keep the full-unit gate
-   open until all original dependencies and executable evidence are satisfied.
-
-Use [WORKFLOW.md](docs/WORKFLOW.md) for verification, demos and session handoffs.
-Keep completed implementation history out of this roadmap; update the relevant
-feature document, STATUS and parity row at meaningful boundaries.
+[STATUS](STATUS.md) indexes available capabilities; [PARITY](docs/PARITY.md)
+owns coverage and evidence boundaries. [NEXT](docs/NEXT.md) owns the active bounded
+task, acceptance and visual checkpoint. [WORKFLOW](docs/WORKFLOW.md) owns development
+commands and documentation ownership. Continue the milestones above while retaining
+both headless verification and cumulative user demos.

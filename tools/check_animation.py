@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import struct
 import subprocess
+from headless import check_output
 import sys
 
 from workflow import ROOT, DEFAULT_MODEL
@@ -25,8 +26,8 @@ def children(data):
 
 def verify(profile):
     cli=str(ROOT/'target/release/rsage')
-    def read(path):return subprocess.check_output([cli,'assets','read','--profile',str(profile),path],cwd=ROOT,timeout=60)
-    def report(arguments):return json.loads(subprocess.check_output([cli,'--json','assets',*arguments,'--profile',str(profile)],cwd=ROOT,timeout=60))
+    def read(path):return check_output([cli,'assets','read','--profile',str(profile),path],cwd=ROOT,timeout=60)
+    def report(arguments):return json.loads(check_output([cli,'--json','assets',*arguments,'--profile',str(profile)],cwd=ROOT,timeout=60))
     model=report(['model',DEFAULT_MODEL]);files=[list(children(read(info['path']))) for info in model['files']]
     raw=read(DEFAULT_CLIP);root=dict(children(raw));nested=list(children(root[0x200]));header=next(v for k,v in nested if k==0x201)
     version=struct.unpack_from('<I',header)[0];name=header[4:20].split(b'\0')[0].decode();tree_name=header[20:36].split(b'\0')[0].decode()
@@ -62,7 +63,7 @@ def verify(profile):
         'frame_bits':struct.unpack('<I',struct.pack('<f',f))[0],'delta_bits':0,'advance':False} for f in frames]
     oracle=ROOT/'target/reference/animation/oracle'
     assert oracle.exists(),'Run python3 tools/reference/animation.py --check first'
-    expected=json.loads(subprocess.check_output([str(oracle)],input=request(cases),text=True,timeout=60))
+    expected=json.loads(check_output([str(oracle)],input=request(cases),text=True,timeout=60))
     for pose,value in zip(animation['poses'],expected,strict=True):
         assert pose['sampled_frame']==value['sampled_frame']
         assert pose['transforms_sha256']==hashlib.sha256(b''.join(struct.pack('<12I',*m) for m in value['transforms'])).hexdigest()

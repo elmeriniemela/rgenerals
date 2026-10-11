@@ -8,8 +8,11 @@ bounded presentation slice; movement, death animation/lifecycle, random idle
 selection and the full original draw-module condition machinery remain separate.
 
 Raw idle decoding/playback is implemented; [MODELS](MODELS.md) owns scope/evidence.
-The user accepted the textured view. Idle-animation visual review is pending.
-User commands (agents must not execute):
+
+## Visual review
+
+The user accepted the combat, range, textured and explicit idle-animation demos.
+New rifle-fire playback is not implemented yet. User commands (agents must not execute):
 
 ```bash
 python3 tools/demo.py model
@@ -59,6 +62,11 @@ python3 tools/demo.py model --base-pose
   Update MODELS/parity/source index and this brief; avoid unrelated renderer polish.
 
 ## Follow-up
+
+The user wants demos to increasingly resemble the original game. Preserve that
+priority: terrain textures/blending, original effects and animation are useful
+visible increments alongside gameplay. No decision to defer visuals until the
+production object world is complete has been made.
 
 Original death-condition binding/callbacks, terrain tile textures/blending, normal
 attack approach/legality/LOS and movement remain open. Preserve the full-unit

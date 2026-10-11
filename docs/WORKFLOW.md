@@ -49,7 +49,26 @@ tails, return nonzero and leave later steps marked `not_run`; timeout and Ctrl-C
 also stop the runner's child process group. Default timeout is 600 seconds per
 step; change it with `--timeout`. `--output` accepts a new directory under
 `artifacts/` and refuses existing directories. `--dry-run` executes nothing and
-creates no files. There is no verification cache or automatic pass reuse.
+creates no files. There is no persistent verification cache or pass reuse.
+
+Installed suites run together through `tools/check_batch.py`. Each CLI/viewer host
+verifies each profile once per process and reuses its read-only VFS; world state is
+fresh for every simulation request/repeat. Profiles, scenarios and installation files must remain unchanged
+during a run; restart verification after changing inputs. Independent C++ source
+oracles and the installation Rust tests still execute. CLI asset reports and traced
+scenario baselines are shared in memory within the run; plain/timed/benchmark runs
+always execute independently. The viewer executes every requested presentation.
+Decoded viewer scenes are still rebuilt per request; this first batch optimization
+removes repeated mount/hash/process costs without sharing mutable presentation state.
+
+The report groups installed suites into one `installed-batch` step. Its log records
+RUN/PASS and elapsed time for each suite; failure stops the batch and remaining
+suites never print PASS. The outer timeout covers the entire installed batch.
+Lower-level scripts use the same host batching when run individually.
+
+```bash
+python3 tools/check_batch.py --profile artifacts/stock.json --suite combat --suite viewer
+```
 
 The report's revision/dirty indicator is context, not proof of identical dirty
 file contents. Profile/content hashes and per-tick comparisons remain the actual
@@ -81,7 +100,7 @@ directly; Python workflow scripts are development tools, not part of that archiv
 
 ## Work cadence and context budget
 
-1. Start with STATUS and NEXT. Retrieve the listed Rust/original symbols with `rg`
+1. Start with `python3 tools/context.py`. Retrieve the listed Rust/original symbols with `rg`
    and bounded reads; consult only relevant PLAN/source-index/decision sections.
 2. Implement one coherent end-to-end increment with explicit parity boundaries.
    Reuse proven small helpers when duplication is evident; avoid new frameworks.
@@ -104,3 +123,50 @@ Keep commentary focused on findings, uncertainty and the next verification.
 Token measurements may be recorded if exposed by the host; no fixed savings
 percentage is assumed. Compare useful capability delivered and verification time
 per checkpoint using the saved reports before tuning workflow further.
+
+## Documentation ownership
+
+| Document | Owns | Update when |
+|---|---|---|
+| NEXT | Active outcome, first reads, acceptance, user visual-review state | Task or review state changes |
+| STATUS | Compact capability/link index | Available capabilities change |
+| PLAN | Milestones and long-term architecture requirements | Roadmap changes |
+| Feature docs | Detailed supported behavior, limitations and evidence | That feature changes |
+| PARITY | Coverage status and evidence links | Coverage changes |
+| SOURCE_INDEX | Original/Rust entry points and verification links | Source mapping changes |
+| DECISIONS | Durable choices and their tradeoffs | A new choice is settled |
+| README | Setup and entry points | Setup/entry points change |
+
+Do not copy the current task, visual-review state, or verification journal across
+these documents. Preserve historical evidence with its original scope/date.
+`tools/check_docs.py` enforces brief budgets and required links/headings; it does
+not attempt to infer semantic duplication from prose.
+
+## Bounded task context
+
+```bash
+python3 tools/context.py
+python3 tools/context.py --section docs/WORKFLOW.md 'Documentation ownership'
+python3 tools/context.py --symbol crates/rsage-scenario/src/lib.rs load_with_vfs
+python3 tools/context.py --output target/context/current.md
+```
+
+Packets include current file SHA-256 and numbered lines. Optional sections end at
+the next sibling heading; symbol searches show at most three short anchors. Missing
+anchors fail instead of silently using stale line numbers. Default budgets are 260
+lines/24,000 characters; truncation is explicit. Original source is opt-in via an
+exact file/symbol, never copied into committed task fixtures. Output files stay in
+`target/`. Rebuild packets after relevant edits; they are context, not parity proof.
+Default `rg` excludes assets/reference trees through `.rgignore`; explicitly use
+`rg --no-ignore <pattern> assets/<tree>/<path>` for targeted original-source reads.
+
+## Batching checkpoint evidence
+
+The full headless run on 2026-10-11 passed all suites in 20.183 seconds:
+`artifacts/verification/20261011T125230Z-6abbd942/summary.json`. Its 16 outer steps
+include the same six installed suites under one batch, plus the new documentation
+check. The installed batch took 7.481 seconds; all seven scenario checksums and
+per-tick presentation/animation comparisons passed. The preceding checkpoint took
+118.886 seconds with separate installed steps. These are local run observations,
+not controlled benchmarks or token measurements; build/filesystem cache state can
+vary. No stock-executable evidence or new visual behavior was added.

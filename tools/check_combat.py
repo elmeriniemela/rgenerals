@@ -3,7 +3,7 @@
 import argparse
 import json
 from pathlib import Path
-import subprocess
+from headless import check_output
 
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
@@ -13,7 +13,7 @@ exe = ROOT / 'target/release/rsage'
 scenario = ROOT / 'scenarios/ranger-weapon-body.json'
 
 def invoke(subcommand, *extra):
-    return json.loads(subprocess.check_output([str(exe), '--json', 'sim', subcommand,
+    return json.loads(check_output([str(exe), '--json', 'sim', subcommand,
         '--profile', args.profile, str(scenario), *extra], cwd=ROOT))
 
 plain = invoke('run')

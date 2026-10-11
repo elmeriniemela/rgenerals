@@ -29,9 +29,10 @@ class WorkflowTests(unittest.TestCase):
         self.assertFalse(any(n.startswith('local-') or n == 'scenario-viewer' for n in names))
         plan = verify.build_plan(verify.parse_args(['--full', '--profile', 'stock.json']))
         self.assertEqual(sum(s.name == 'release-build' for s in plan), 1)
-        for name in ('installation', 'combat', 'terrain', 'model', 'animation'):
-            self.assertIn(f'local-{name}', [s.name for s in plan])
-        self.assertIn('scenario-viewer', [s.name for s in plan])
+        batch = next(s for s in plan if s.name == 'installed-batch')
+        for name in ('installation', 'combat', 'terrain', 'model', 'animation', 'viewer'):
+            self.assertIn(name, batch.command)
+        self.assertEqual(batch.command.count('--suite'), 6)
         for component in (None, *verify.COMPONENTS):
             argv = ['--full'] if component is None else ['--component', component]
             if component != 'compat': argv += ['--profile', 'stock.json']
@@ -45,9 +46,12 @@ class WorkflowTests(unittest.TestCase):
         plan = verify.build_plan(verify.parse_args(['--component', 'models', '--profile', 'stock.json']))
         names = [s.name for s in plan]
         self.assertIn('reference-w3d', names)
-        self.assertIn('local-model', names)
+        self.assertIn('installed-batch', names)
+        batch = next(s.command for s in plan if s.name == 'installed-batch')
+        self.assertIn('model', batch)
+        self.assertIn('animation', batch)
+        self.assertNotIn('viewer', batch)
         self.assertIn('reference-animation', names)
-        self.assertIn('local-animation', names)
         self.assertNotIn('reference-terrain', names)
         self.assertNotIn('release-tests', names)
         self.assertNotIn('scenario-viewer', names)

@@ -13,6 +13,7 @@ use render::Renderer;
 use scene::Action;
 use std::{
     error::Error,
+    io::BufRead,
     path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
@@ -28,6 +29,8 @@ use winit::{
 #[derive(Parser)]
 #[command(about = "Live scenario playback and stock terrain/model inspection")]
 struct Args {
+    #[arg(long, help = "Read headless-only JSON-line argument arrays from stdin")]
+    headless_batch: bool,
     #[arg(long)]
     profile: PathBuf,
     #[arg(
@@ -327,40 +330,60 @@ impl ApplicationHandler for App {
 }
 fn main() -> Result<(), Box<dyn Error>> {
     let args = Args::parse();
+    let mut session = rsage_scenario::Session::default();
+    if args.headless_batch {
+        for line in std::io::stdin().lock().lines() {
+            let arguments: Vec<String> = serde_json::from_str(&line?)?;
+            let request =
+                Args::try_parse_from(std::iter::once("rsage-viewer".to_owned()).chain(arguments))?;
+            require_headless_request(&request)?;
+            execute(request, &mut session)?;
+        }
+        return Ok(());
+    }
+    execute(args, &mut session)
+}
+
+fn require_headless_request(args: &Args) -> Result<(), Box<dyn Error>> {
+    if args.headless_batch || !(args.inspect_scene || args.headless_run) {
+        return Err("batch requires --inspect-scene or --headless-run".into());
+    }
+    Ok(())
+}
+
+fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<dyn Error>> {
     if args.animation.is_some() && !args.world_view && args.model.is_none() {
         return Err("--animation requires --model or --world-view".into());
     }
     let (player, mut terrain, name) = if let Some(path) = args.map {
-        let profile = rsage_assets::profile::Profile::load(&args.profile)?;
-        let vfs = rsage_assets::vfs::VirtualFileSystem::mount(&profile)?;
-        let loaded = rsage_assets::map::load(&vfs, &path)?;
+        let vfs = session.mount(&args.profile)?;
+        let loaded = rsage_assets::map::load(vfs, &path)?;
         let model = args
             .model
             .as_deref()
-            .map(|p| rsage_assets::w3d::load(&vfs, p))
+            .map(|p| rsage_assets::w3d::load(vfs, p))
             .transpose()?;
         let mut view = terrain::View::new(loaded, model);
         if let Some(path) = &args.animation {
             let model = view.model.as_ref().ok_or("--animation requires a model")?;
-            view.attach_animation(rsage_assets::w3d::animation::load(&vfs, path, model)?)?;
+            view.attach_animation(rsage_assets::w3d::animation::load(vfs, path, model)?)?;
         }
         (None, Some(view), path)
     } else {
         let path = args
             .scenario
             .unwrap_or_else(|| "scenarios/ranger-scheduled-duel.json".into());
-        let prepared = rsage_scenario::load(&args.profile, &path)?;
+        let prepared = rsage_scenario::load_with_vfs(session.mount(&args.profile)?, &path)?;
         let mut player = Playback::new(prepared, args.headless_run);
         player.paused = args.paused;
         let terrain = if args.world_view {
-            let profile = rsage_assets::profile::Profile::load(&args.profile)?;
-            let vfs = rsage_assets::vfs::VirtualFileSystem::mount(&profile)?;
-            let map = rsage_assets::map::load(&vfs, &args.scene_map)?;
-            let model = rsage_assets::w3d::load(&vfs, &args.scene_model)?;
+            let vfs = session.mount(&args.profile)?;
+            let map = rsage_assets::map::load(vfs, &args.scene_map)?;
+            let model = rsage_assets::w3d::load(vfs, &args.scene_model)?;
             let mut view = terrain::View::new(map, Some(model));
             if let Some(path) = &args.animation {
                 view.attach_animation(rsage_assets::w3d::animation::load(
-                    &vfs,
+                    vfs,
                     path,
                     view.model.as_ref().unwrap(),
                 )?)?;
@@ -464,6 +487,26 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 #[cfg(test)]
 mod shader_tests {
+    #[test]
+    fn batch_gate_rejects_graphical_and_nested_requests_before_execution() {
+        use clap::Parser;
+        for (flags, allowed) in [
+            (vec![], false),
+            (vec!["--map", "example.map"], false),
+            (vec!["--headless-batch"], false),
+            (vec!["--headless-run"], true),
+            (vec!["--world-view", "--inspect-scene"], true),
+        ] {
+            let args = super::Args::try_parse_from(
+                ["viewer", "--profile", "missing.json"]
+                    .into_iter()
+                    .chain(flags),
+            )
+            .unwrap();
+            assert_eq!(super::require_headless_request(&args).is_ok(), allowed);
+        }
+    }
+
     #[test]
     fn shaders_parse_and_validate_without_a_device() {
         for source in [include_str!("terrain.wgsl"), include_str!("shader.wgsl")] {

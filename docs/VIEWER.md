@@ -81,8 +81,7 @@ scope: [MODELS](MODELS.md), [TERRAIN](TERRAIN.md). Death scope: [SCHEDULER](SCHE
 
 AI agents run only automated headless tests/scenarios. They must not launch a
 window, capture screenshots or interact with the desktop. Visual verification
-belongs to the user. The user accepted the combat, fixed-position range and textured views.
-The new idle animation view remains pending.
+belongs to the user. [NEXT](NEXT.md) owns current user visual-review state.
 
 ```bash
 python3 tools/verify.py --component viewer --profile artifacts/stock.json

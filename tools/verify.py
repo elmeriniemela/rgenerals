@@ -59,6 +59,7 @@ def build_plan(args):
         steps.append(Step(name, tuple(map(str, command))))
 
     add('workflow-tests', sys.executable, '-m', 'unittest', 'discover', '-s', 'tools/tests', '-p', 'test_*.py')
+    add('documentation', sys.executable, 'tools/check_docs.py')
     if args.full or args.component is None:
         add('fast-checks', 'bash', 'tools/check.sh')
         references = REFERENCES if args.full else ()
@@ -80,10 +81,12 @@ def build_plan(args):
     if args.full or args.profile:
         add('release-build', 'cargo', 'build', '--release', '--locked')
     if args.profile:
-        for name in integrations:
-            add(f'local-{name}', sys.executable, f'tools/check_{name}.py', '--profile', args.profile)
+        suites = list(integrations)
         if args.full or args.component in ('combat', 'viewer'):
-            add('scenario-viewer', sys.executable, 'tools/check_viewer.py', '--profile', args.profile)
+            suites.append('viewer')
+        if suites:
+            add('installed-batch', sys.executable, 'tools/check_batch.py', '--profile', args.profile,
+                *(flag for name in suites for flag in ('--suite', name)))
     return steps
 
 

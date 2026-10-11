@@ -59,9 +59,7 @@ W3DModelDraw selects AIRngr_SKN; HLOD names AIRngr_SKL. Draw-state selection is
 traced only, not ported.
 
 Implemented host-only combat model instances: `rsage-viewer/src/{presentation,terrain,scene}.rs`.
-Placement and tint are display choices, not additional original behavior. Headless
-asset/presentation and per-tick comparisons cover all seven probes; the user accepted
-the combat and fixed-position range views. Textured view accepted; idle animation review is pending. Agents never run GPU/window or screenshot checks.
+Presentation scope/evidence: [VIEWER](VIEWER.md); active task/review state: [NEXT](NEXT.md).
 
 Implemented Ranger material/texture subset: `WW3D2/w3d_file.h`: material/pass,
 shader, vertex-material, texture-name and UV wire records; `meshmdlio.cpp`:
@@ -117,3 +115,7 @@ predicates, `GameLogic/Object/Body/ActiveBody.cpp` callbacks and
 `GameLogic/Object/Behavior/SlowDeathBehavior.cpp`. See [ATTACK.md](ATTACK.md) for the
 ordering/RNG findings and the exact fixture boundary. Continue from these symbols
 rather than scanning all AI state files.
+
+Host batching: `rsage-scenario/src/lib.rs`: `Session::mount`, `load_with_vfs`;
+`rsage-cli/src/main.rs`: `Command::HeadlessBatch`; `rsage-viewer/src/main.rs`:
+`execute`, `Args::headless_batch`. Host-only reuse, no additional original behavior.

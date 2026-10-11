@@ -114,3 +114,9 @@
   base-pose inspection with `--base-pose`. Both diagnostic actors share the clip
   and phase until per-actor combat/death draw conditions are implemented. Source
   agreement covers CPU sampling, not original clock/random/draw-module parity.
+
+- **D17 — Run-local headless verification reuse.** Batch read-only CLI/viewer
+  requests to reuse verified mounts and CLI asset/trace baselines during one run
+  with unchanged inputs. Construct fresh simulation worlds; retain independent
+  plain/timed/benchmark execution, C++ oracles and every viewer presentation check.
+  No persistent pass cache. [WORKFLOW](WORKFLOW.md) owns commands and constraints.

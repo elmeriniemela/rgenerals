@@ -3,7 +3,7 @@
 import argparse
 import json
 import os
-import subprocess
+from headless import check_output
 
 from workflow import ROOT, DEFAULT_MAP, DEFAULT_MODEL
 
@@ -23,7 +23,7 @@ for variable in ('DISPLAY', 'WAYLAND_DISPLAY'):
 
 
 def run(command):
-    return json.loads(subprocess.check_output(command, cwd=ROOT, timeout=60, env=headless_env))
+    return json.loads(check_output(command, cwd=ROOT, timeout=60, env=headless_env))
 
 
 # Fail serialization/loading mismatches before creating any GPU or window.

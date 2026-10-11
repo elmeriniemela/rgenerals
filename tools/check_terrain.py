@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import struct
 import subprocess
+from headless import check_output
 
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
@@ -14,9 +15,9 @@ parser.add_argument('--map', default='maps/tournament desert/tournament desert.m
 args = parser.parse_args()
 cli = str(ROOT / 'target/release/rsage')
 base = [cli, '--json', 'assets']
-report = json.loads(subprocess.check_output(
+report = json.loads(check_output(
     base + ['map', '--profile', args.profile, args.map], cwd=ROOT, timeout=60))
-stored = subprocess.check_output([cli, 'assets', 'read', '--profile', args.profile, args.map],
+stored = check_output([cli, 'assets', 'read', '--profile', args.profile, args.map],
                                  cwd=ROOT, timeout=60)
 oracle = ROOT / 'target/reference/terrain/oracle'
 if not oracle.exists():
@@ -24,7 +25,7 @@ if not oracle.exists():
 
 def original(kind, data, version):
     request = f'1\n{kind} {len(data)} {version}\n' + ' '.join(map(str, data)) + '\n'
-    return json.loads(subprocess.check_output([str(oracle)], input=request, text=True,
+    return json.loads(check_output([str(oracle)], input=request, text=True,
                                               cwd=ROOT, timeout=60))[0]
 
 def sha(data):

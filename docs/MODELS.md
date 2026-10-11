@@ -74,8 +74,7 @@ window or GPU check; the user runs the visual commands above separately.
 The installed Ranger passes the source-derived static-pose and UV/DXT1 CPU checks,
 and independent TGA/material wire checks. Its posed hash remains
 `3d49239e122ea0d8976d67bd9cfeb41d1854b881c0be07fc3e8ef54e4aba3dff`.
-The user accepted earlier combat and fixed-position range views; the texture view is also accepted. Visual review of
-the new idle-animation view is pending. Earlier GPU
+User visual-review state is recorded only in [NEXT](NEXT.md). Earlier GPU
 and base-pose inspection evidence predates the headless-only rule. This is not
 stock-executable, original renderer or idle-animation compatibility.
 
@@ -260,11 +259,10 @@ animated combat tick for all seven scenarios, preserving all core traces. Clock
 tests cover pause, batched redraws, speed-independent ticks and restart; shaders
 and upload layout are checked without a GPU. These are source-derived CPU and
 headless presentation checks, not GPU/stock executable or full original animation
-system compatibility. The user accepted the textured view; idle-animation visual
-review is pending.
+system compatibility. User visual-review state lives in [NEXT](NEXT.md).
 
 Current full headless acceptance on 2026-10-11 passed all 20 steps:
 `artifacts/verification/20261011T121928Z-29174cc1/summary.json`. This includes all
 175 installed animation samples and every-tick CLI/animated-viewer agreement for
 all seven scenarios. All core checksums and the static base-pose hash remain
-unchanged. Idle-animation visual review is pending; no agent GPU/window checks ran.
+unchanged. No agent GPU/window checks ran.

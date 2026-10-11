@@ -18,10 +18,8 @@ normal attack commands/outer AI, full module lifecycle/sleep calculation and
 original death/experience callbacks. Draw-state selection, broader materials, fire/death animation
 and full map semantics remain open. See [PARITY](docs/PARITY.md) for coverage.
 
-Next: Start with [the bounded task and acceptance contract](docs/NEXT.md); read only its linked
-source/code sections. Keep temporary placement explicit and preserve every probe
-checksum. AI verification is headless only. The user accepted the combat and fixed-position
-range and textured views; visual verification of the new idle animation is pending. No current implementation blocker is recorded.
+Next: [bounded task and user visual-review state](docs/NEXT.md).
+Start with `python3 tools/context.py`; [PARITY](docs/PARITY.md) owns coverage.
 
 From the repository root:
 

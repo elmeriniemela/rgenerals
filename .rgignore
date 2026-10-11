@@ -1,0 +1,2 @@
+# Reference trees are opt-in: rg --no-ignore <pattern> assets/<tree>/<path>
+/assets/
