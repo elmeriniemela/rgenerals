@@ -180,6 +180,8 @@ fn original_blend_parser_packing_and_quadrant_uv_bits_match() {
                 *values
             );
         }
+        assert_eq!(json!(blend.blend_indices), expected["blend_indices"]);
+        assert_eq!(tiles::rotate([0, 1, 2, 3]), [1, 2, 3, 0]);
         for (index, bits) in blend
             .indices
             .iter()
@@ -195,6 +197,49 @@ fn original_blend_parser_packing_and_quadrant_uv_bits_match() {
                 json!(uv.iter().flatten().map(|v| v.to_bits()).collect::<Vec<_>>()),
                 *bits
             );
+        }
+        for (sample, overlay) in (0..blend.indices.len())
+            .map(|sample| (sample, tiles::primary_blend(&blend, sample, false)))
+        {
+            assert_eq!(
+                json!(
+                    overlay
+                        .uv
+                        .iter()
+                        .flatten()
+                        .map(|v| v.to_bits())
+                        .collect::<Vec<_>>()
+                ),
+                expected["blend_uv_bits"][sample]
+            );
+            assert_eq!(json!(overlay.alpha), expected["blend_alpha"][sample]);
+            assert_eq!(
+                overlay.flip,
+                expected["blend_flip"][sample].as_u64().unwrap() == 1
+            );
+            assert_eq!(
+                overlay.custom_edge,
+                expected["blend_custom"][sample].as_u64().unwrap() == 1
+            );
+        }
+        if case["name"] == "primary-blends" {
+            let overlay = tiles::primary_blend(&blend, 0, false);
+            assert_eq!(overlay.alpha, [255, 0, 0, 255]);
+            assert!(!overlay.flip && !overlay.custom_edge);
+            let right = tiles::primary_blend(&blend, 2, false);
+            assert_eq!((right.alpha, right.flip), ([0, 0, 255, 0], true));
+            let custom = tiles::primary_blend(&blend, 7, false);
+            assert!(custom.custom_edge && !custom.flip && custom.alpha == [0; 4]);
+            assert_ne!(custom.uv, tiles::primary_blend(&blend, 4, false).uv);
+            let both = tiles::primary_blend(&blend, 8, false);
+            assert_eq!((both.alpha, both.flip), ([255, 255, 0, 255], true));
+            let flag = 0x7ada0000u32.to_le_bytes();
+            let pos = data.windows(4).position(|w| w == flag).unwrap();
+            for tile in [-1_i32, 64] {
+                let mut bad = data.clone();
+                bad[pos - 14..pos - 10].copy_from_slice(&tile.to_le_bytes());
+                assert!(tiles::decode(&bad, version, &map).is_err(), "{tile}");
+            }
         }
         for len in 0..data.len() {
             assert!(
@@ -298,5 +343,81 @@ fn original_terrain_tga_stored_rows_and_complete_packed_atlas_match() {
         vectors["atlas_test"]["packed_sha256"]
     );
     assert_eq!(atlas.cell_uvs.len(), 12);
+    assert_eq!(atlas.flipped_cells, 0);
+    assert_eq!(atlas.custom_edge_cells, 0);
+    assert_eq!(atlas.blend_uv_sha256, atlas.cell_uv_sha256);
+    let rich = vectors["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["name"] == "primary-blends")
+        .unwrap();
+    let width = rich["width"].as_u64().unwrap() as u32;
+    let height = rich["height"].as_u64().unwrap() as u32;
+    let rich_map = map::HeightMap {
+        width,
+        height,
+        border: 0,
+        boundaries: vec![],
+        samples: vec![0; (width * height) as usize],
+        blend: None,
+    };
+    let rich_bytes = rich["input"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b.as_u64().unwrap() as u8)
+        .collect::<Vec<_>>();
+    let rich_blend = map::tiles::decode(&rich_bytes, 8, &rich_map).unwrap();
+    let rich_atlas = map::tiles::load(&vfs, &rich_map, &rich_blend).unwrap();
+    let expected = &rich["expected"];
+    assert_eq!(
+        rich_atlas.cell_uv_sha256,
+        upload_sha(expected, "uv_bits", width, height, false)
+    );
+    assert_eq!(
+        rich_atlas.blend_uv_sha256,
+        upload_sha(expected, "blend_uv_bits", width, height, false)
+    );
+    assert_eq!(
+        rich_atlas.blend_alpha_sha256,
+        upload_sha(expected, "blend_alpha", width, height, true)
+    );
+    assert_eq!(rich_atlas.flipped_cells, 5);
+    assert_eq!(rich_atlas.custom_edge_cells, 1);
     std::fs::remove_dir_all(root).unwrap();
+}
+fn upload_sha(expected: &Value, key: &str, width: u32, height: u32, alpha: bool) -> String {
+    let rows = expected[key].as_array().unwrap();
+    let flips = expected["blend_flip"].as_array().unwrap();
+    let mut coords = vec![];
+    let mut alphas = vec![];
+    for y in 0..height - 1 {
+        for x in 0..width - 1 {
+            let sample = (y * width + x) as usize;
+            let row = rows[sample].as_array().unwrap();
+            let order = map::tiles::upload_order(flips[sample].as_u64().unwrap() == 1);
+            if alpha {
+                let values = row
+                    .iter()
+                    .map(|v| v.as_u64().unwrap() as f32 / 255.0)
+                    .collect::<Vec<_>>();
+                alphas.extend(order.map(|corner| values[corner]));
+            } else {
+                let mut uv = [[0.0; 2]; 4];
+                for corner in 0..4 {
+                    uv[corner] = [
+                        f32::from_bits(row[corner * 2].as_u64().unwrap() as u32),
+                        f32::from_bits(row[corner * 2 + 1].as_u64().unwrap() as u32),
+                    ];
+                }
+                coords.extend(order.map(|corner| uv[corner]));
+            }
+        }
+    }
+    if alpha {
+        map::tiles::alpha_sha256(alphas.into_iter())
+    } else {
+        map::tiles::uv_sha256(coords.into_iter())
+    }
 }

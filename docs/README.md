@@ -153,8 +153,8 @@ Explore Tournament Desert's original heights and base terrain textures:
 ```
 
 WASD pans, Q/E or left drag orbits, the wheel zooms, and R resets. This checkpoint
-shows original base terrain textures; blend overlays, water and props remain
-open. A textured Ranger idle-animation preview is available below. CLI inspection
+shows original base tiles and primary blend overlays. Custom edges, extra
+blends, cliffs, water and props remain open. A textured Ranger idle-animation preview is available below. CLI inspection
 and headless original-routine verification are documented in
 [stock terrain preview](TERRAIN.md). Existing combat demos remain available.
 

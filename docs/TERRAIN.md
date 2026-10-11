@@ -81,7 +81,8 @@ Map inspection now also loads `BlendTileData` versions 7–8. This preserves sig
 16-bit tile/blend/cliff references, texture-class order, and version 7's short cliff
 bitmask row. Unsupported versions, malformed references, missing textures, class
 dimensions and atlas overflow fail explicitly. Blend/extra/cliff records are
-validated and counted; their rendering is excluded from this base-tile checkpoint.
+validated and counted. Primary records feed the overlay below. Extra-blend
+drawing and cliff UV replacement stay out of the base atlas.
 
 Terrain names resolve through `Data/INI/Terrain.ini`. Original repeated Terrain
 blocks reuse the named type and later Texture fields overwrite earlier fields.
@@ -106,15 +107,16 @@ flipped V quadrant; the base `getUVForTileIndex` corner order is preserved.
 `terrain_texture` reports file provenance/hashes, atlas identities, UV identity and
 coverage without pixel arrays. Both hosts load the same atlas. The viewer's CPU
 draw plan uses four vertices per cell to retain UV discontinuities; its UV hash
-is computed from actual upload coordinates. It preserves fixed triangle diagonals
-and diagnostic normals/lighting. Geometry and textures upload once; neither enters
+is computed from actual upload coordinates. Unflipped cells keep the accepted
+diagonal, and flipped cells use the rotation in the next section. Diagnostic
+normals/lighting remain. Geometry and textures upload once; neither enters
 simulation or its checksums. Maps without BlendTileData retain untextured preview.
 
 `tools/reference/terrain_tiles.py` extracts whole original `ParseBlendTileData`,
 `updateTileTexturePositions`, `getUVForNdx`, `countTiles`, `readTiles`, and
 `TerrainTextureClass::update` methods. The harness supplies image bytes, named
 classes, fake texture memory and no-op mip/services; it opens no graphics device.
-Four synthetic parser/UV cases cover v7/v8, quadrants, class ordering and multiple
+Synthetic parser/UV cases cover v7/v8, quadrants, class ordering, multiple
 sizes. An RLE stored-row case and complete packed-atlas hash exercise orientation,
 quantization and border copies independently of Rust. Truncation/reference tests
 and Naga shader/vertex-layout validation also run without a device.
@@ -137,10 +139,45 @@ python3 tools/demo.py model
 python3 tools/demo.py combat --scenario scenarios/ranger-object-world.json --paused
 ```
 
+## Primary blend overlays
+
+`ParseBlendTileData` keeps each primary record at its original width: blend
+tile, horizontal, vertical and diagonal flags, inverted and long-diagonal bits,
+and custom-edge class. Stock `Use3WayTerrainBlends` is 1, so `FLIPPED_MASK`
+remains on the inverted byte. `getAlphaUVData` writes corner alpha and takes
+second-tile UVs from the base `getUVForTileIndex` branch. Stock
+`AdjustCliffTextures` is off, so cliff height stretch and cliff UV replacement
+do not run. A custom edge clears alpha and the flip; the cell still stores the
+blend-tile UVs and draws the base tile only. Extra-blend drawing is not ported.
+
+When `FLIP_TRIANGLES` requests a flip, the four vertices rotate in the
+`HeightMap.cpp` order. Position, normal, base UV, blend UV and alpha stay
+together. Other cells keep the current diagonal. That diagonal matches the
+original flipped diagonal; the original index buffer is still open, so a
+diagonal blend does not yet sit on the original world edge.
+
+One draw samples the base atlas twice and mixes
+`base * (1 - alpha) + blend * alpha`, the effective result of
+`TerrainShader2Stage` passes 0 and 1. Alpha 0 shows the base tile. Diagnostic
+lighting and the top mip remain; clouds and noise stay out. Upload hashes use
+the rotated corner order. Scenario checksums do not include this mesh.
+
+The tile oracle now runs `getAlphaUVData` with the base UV branch stubbed and
+cliff height rejected if reached. The added synthetic case covers horizontal,
+vertical, both diagonals, the long diagonal, the flip bit and a custom edge.
+Installed Tournament Desert matches post-flip base UVs, blend UVs and corner
+alpha on every render cell: 4,058 flipped cells and 0 custom-edge cells. Stored
+references remain 18,580 primary, 463 extra and 0 cliff, including the final
+sample row and column. The packed atlas hash is unchanged:
+`e9e203c8419930f9e85eb79b21de5068a2c36f5ec3dac482996c03b32d08a8cd`.
+Evidence is source-derived and local integration, not GPU or stock-executable
+verification. User visual review is pending in [NEXT](NEXT.md).
+
 ## Remaining scope
 
-Blend overlays, custom blend edges, cliff UV adjustment/triangulation, original
-lighting/mipmaps, water, objects/props and complete map semantics remain open.
+Custom blend edges, extra-blend drawing, cliff UV adjustment/triangulation, the
+original unflipped triangle order, original lighting/mipmaps, water,
+objects/props and complete map semantics remain open.
 No terrain interpolation, collision, movement or LOS queries enter gameplay.
 The existing textured/animated Ranger and shared-core combat demos remain available;
 [MODELS](MODELS.md) and [OBJECTS](OBJECTS.md) own their respective boundaries.

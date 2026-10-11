@@ -142,3 +142,10 @@
   per-cell UV seams in the upload plan. Preserve fixed diagonals and diagnostic
   lighting until their own source-backed ports. [TERRAIN](TERRAIN.md) owns evidence
   and remaining scope; the atlas stays outside authoritative simulation.
+
+- **D21 — Primary vertex-alpha blends before edges, cliffs and index order.**
+  Apply `getAlphaUVData` corner alpha and second-tile UVs on the base atlas,
+  then the `FLIP_TRIANGLES` four-vertex rotation. Stock `Use3WayTerrainBlends`
+  stays 1. Custom edges, extra blends and cliff UV stay out. Unflipped cells
+  keep the current diagonal until the original index buffer is ported.
+  [TERRAIN](TERRAIN.md) owns evidence. Blends stay outside simulation.

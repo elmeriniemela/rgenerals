@@ -11,7 +11,7 @@ still incomplete. No stock executable has been run as an oracle.
 | Object/module world with shared templates and condition inputs | [OBJECTS](OBJECTS.md) |
 | Fixed positions and original 2D Ranger range queries | [GEOMETRY](GEOMETRY.md) |
 | Live shared-core scenarios; Ranger combat view on stock terrain | [VIEWER](VIEWER.md) |
-| Stock map heights, base-tile textures and camera | [TERRAIN](TERRAIN.md) |
+| Stock map heights, base tiles, primary blends and camera | [TERRAIN](TERRAIN.md) |
 | Stock Ranger textures, base pose and per-actor idle/fire previews | [MODELS](MODELS.md) |
 
 Remaining gameplay dependencies: position lifecycle/movement, gameplay terrain/LOS,

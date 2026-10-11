@@ -137,3 +137,13 @@ Original `WorldHeightMap.cpp`: `ParseBlendTileData`, `readTexClass`, `countTiles
 `tools/reference/terrain_tiles.py` builds headless original-method oracles;
 `tools/check_terrain.py` compares installed class/UV/atlas identities;
 `tools/check_viewer.py` checks actual upload UVs. [TERRAIN](TERRAIN.md) owns limits.
+
+Primary blend overlays: `map/tiles.rs`: `primary_blend`, `upload_order`;
+`viewer/terrain.rs`: `prepare`; `terrain.wgsl`: `fs_terrain`.
+`WorldHeightMap.cpp`: `getAlphaUVData` on the base `getUVForTileIndex` branch
+(`getAlphaUVData` at 2066–2158). `HeightMap.cpp` / `HeightMap.h`:
+`FLIP_TRIANGLES` vertex rotation at `HeightMap.cpp` 494–502.
+`TileData.h`: `INVERTED_MASK` `0x1`, `FLIPPED_MASK` `0x2`.
+`W3DShaderManager.cpp`: `TerrainShader2Stage::set` passes 0 and 1 at 1672–1707.
+Custom edges, extra blends, cliff stretch and the original index fill at
+`HeightMap.cpp` 1339–1352 stay open.

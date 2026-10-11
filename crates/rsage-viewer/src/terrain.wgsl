@@ -9,6 +9,8 @@ struct Out {
     @location(2) color: vec3<f32>,
     @location(3) uv: vec2<f32>,
     @location(4) effect_visible: f32,
+    @location(5) blend_uv: vec2<f32>,
+    @location(6) blend_alpha: f32,
 };
 fn project(position: vec3<f32>, normal: vec3<f32>) -> Out {
     let delta = position - camera.eye.xyz;
@@ -24,11 +26,15 @@ fn project(position: vec3<f32>, normal: vec3<f32>) -> Out {
     out.color = vec3<f32>(0.50,0.66,0.85);
     out.uv = vec2<f32>(0.0);
     out.effect_visible = 0.0;
+    out.blend_uv = vec2<f32>(0.0);
+    out.blend_alpha = 0.0;
     return out;
 }
-@vertex fn vs_main(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>) -> Out {
+@vertex fn vs_main(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) blend_uv: vec2<f32>, @location(4) blend_alpha: f32) -> Out {
     var out=project(position, normal);
     out.uv=uv;
+    out.blend_uv=blend_uv;
+    out.blend_alpha=blend_alpha;
     return out;
 }
 @fragment fn fs_main(in: Out) -> @location(0) vec4<f32> {
@@ -67,5 +73,8 @@ struct Material { diffuse: vec4<f32>, emissive: vec4<f32>, effect: vec4<f32>, };
 @group(2) @binding(1) var terrain_sampler: sampler;
 @fragment fn fs_terrain(in:Out)->@location(0) vec4<f32>{
     let light=0.3+0.7*max(0.0,dot(normalize(in.normal),normalize(vec3<f32>(-0.4,0.9,-0.5))));
-    return vec4<f32>(textureSample(terrain_texture,terrain_sampler,in.uv).rgb*light,1.0);
+    let base=textureSample(terrain_texture,terrain_sampler,in.uv);
+    let blend=textureSample(terrain_texture,terrain_sampler,in.blend_uv);
+    // One draw of the original two-pass SRCALPHA/INVSRCALPHA mix. Alpha 0 is base only.
+    return vec4<f32>(mix(base.rgb,blend.rgb,in.blend_alpha)*light,1.0);
 }

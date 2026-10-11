@@ -10,6 +10,9 @@ use sha2::{Digest, Sha256};
 pub const ATLAS_WIDTH: usize = 2048;
 const TILE: usize = 64;
 const OFFSET: usize = 8;
+/// TileData.h masks. Stock Use3WayTerrainBlends is 1, so FLIPPED_MASK is kept.
+const INVERTED_MASK: u8 = 0x1;
+const FLIPPED_MASK: u8 = 0x2;
 #[derive(Debug, Clone, Serialize)]
 pub struct Class {
     pub first_tile: usize,
@@ -17,6 +20,17 @@ pub struct Class {
     pub width: usize,
     pub name: String,
     pub origin: [usize; 2],
+}
+#[derive(Debug, Clone, Serialize)]
+pub struct BlendTile {
+    pub tile: i32,
+    pub horiz: u8,
+    pub vert: u8,
+    pub right_diagonal: u8,
+    pub left_diagonal: u8,
+    pub inverted: u8,
+    pub long_diagonal: u8,
+    pub custom_edge: i32,
 }
 #[derive(Debug, Serialize)]
 pub struct Blend {
@@ -30,8 +44,13 @@ pub struct Blend {
     pub extra_blended_cells: usize,
     pub cliff_cells: usize,
     pub tile_indices_sha256: String,
+    pub blend_indices_sha256: String,
     #[serde(skip)]
     pub indices: Vec<i16>,
+    #[serde(skip)]
+    pub blend_indices: Vec<i16>,
+    #[serde(skip)]
+    pub records: Vec<BlendTile>,
     #[serde(skip)]
     pub positions: Vec<[usize; 2]>,
     pub atlas_height: usize,
@@ -116,10 +135,34 @@ pub fn decode(data: &[u8], version: u16, map: &HeightMap) -> Result<Blend> {
     let edge_tiles = count(&mut r, 2047)?;
     let edge_classes = count(&mut r, 199)?;
     classes_fn_edge(&mut r, edge_classes, edge_tiles)?;
-    for _ in 1..blended_tiles {
-        r.i32()?;
-        r.take(6)?;
-        r.i32()?;
+    let mut records = vec![
+        BlendTile {
+            tile: 0,
+            horiz: 0,
+            vert: 0,
+            right_diagonal: 0,
+            left_diagonal: 0,
+            inverted: 0,
+            long_diagonal: 0,
+            custom_edge: -1,
+        };
+        blended_tiles
+    ];
+    for record in records.iter_mut().skip(1) {
+        let tile = r.i32()?;
+        if tile < 0 || (tile as usize >> 2) >= bitmap_tiles {
+            return Err(Error("terrain blend tile outside catalog".into()));
+        }
+        *record = BlendTile {
+            tile,
+            horiz: r.byte()?,
+            vert: r.byte()?,
+            right_diagonal: r.byte()?,
+            left_diagonal: r.byte()?,
+            inverted: r.byte()?,
+            long_diagonal: r.byte()?,
+            custom_edge: r.i32()?,
+        };
         if r.u32()? != 0x7ada0000 {
             return Err(Error("invalid terrain blend record sentinel".into()));
         }
@@ -164,7 +207,15 @@ pub fn decode(data: &[u8], version: u16, map: &HeightMap) -> Result<Blend> {
         extra_blended_cells: extra.iter().filter(|&&i| i != 0).count(),
         cliff_cells: cliff.iter().filter(|&&i| i != 0).count(),
         tile_indices_sha256: hash(index_bytes),
+        blend_indices_sha256: hash(
+            &blend
+                .iter()
+                .flat_map(|v| v.to_le_bytes())
+                .collect::<Vec<_>>(),
+        ),
         indices,
+        blend_indices: blend,
+        records,
         positions,
         atlas_height,
     })
@@ -249,6 +300,113 @@ pub fn uv(index: i16, position: [usize; 2], height: usize, full: bool) -> [[f32;
         [lo[0], lo[1]],
     ]
 }
+/// HeightMap.cpp rotates v0<-v1<-v2<-v3<-v0 when FLIP_TRIANGLES requests a flip.
+pub fn rotate<T: Copy>(values: [T; 4]) -> [T; 4] {
+    let [a, b, c, d] = values;
+    [b, c, d, a]
+}
+pub fn upload_order(flip: bool) -> [usize; 4] {
+    if flip { [1, 2, 3, 0] } else { [0, 1, 2, 3] }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct Overlay {
+    pub uv: [[f32; 2]; 4],
+    pub alpha: [u8; 4],
+    pub flip: bool,
+    pub custom_edge: bool,
+}
+/// getAlphaUVData with the stock base getUVForTileIndex branch. Cliff stretch
+/// stays false because AdjustCliffTextures is off. Flag tests are separate ifs.
+pub fn primary_blend(blend: &Blend, sample: usize, full: bool) -> Overlay {
+    let base = blend.indices[sample];
+    let mut blend_index = blend.blend_indices[sample];
+    if full {
+        blend_index = 0;
+    }
+    let corners = |index: i16| {
+        uv(
+            index,
+            blend.positions[index as usize >> 2],
+            blend.atlas_height,
+            full,
+        )
+    };
+    if blend_index == 0 {
+        return Overlay {
+            uv: corners(base),
+            alpha: [0; 4],
+            flip: false,
+            custom_edge: false,
+        };
+    }
+    let record = &blend.records[blend_index as usize];
+    let mut alpha = [0; 4];
+    let mut flip = false;
+    let inverted = record.inverted;
+    if record.horiz != 0 {
+        flip = inverted & FLIPPED_MASK != 0;
+        if inverted & INVERTED_MASK != 0 {
+            alpha[0] = 255;
+            alpha[3] = 255;
+        } else {
+            alpha[1] = 255;
+            alpha[2] = 255;
+        }
+    }
+    if record.vert != 0 {
+        flip = inverted & FLIPPED_MASK != 0;
+        if inverted & INVERTED_MASK != 0 {
+            alpha[0] = 255;
+            alpha[1] = 255;
+        } else {
+            alpha[2] = 255;
+            alpha[3] = 255;
+        }
+    }
+    if record.right_diagonal != 0 {
+        if inverted & INVERTED_MASK != 0 {
+            alpha[1] = 255;
+            if record.long_diagonal != 0 {
+                alpha[0] = 255;
+                alpha[2] = 255;
+            }
+        } else {
+            flip = true;
+            alpha[2] = 255;
+            if record.long_diagonal != 0 {
+                alpha[1] = 255;
+                alpha[3] = 255;
+            }
+        }
+    }
+    if record.left_diagonal != 0 {
+        if inverted & INVERTED_MASK != 0 {
+            flip = true;
+            alpha[0] = 255;
+            if record.long_diagonal != 0 {
+                alpha[1] = 255;
+                alpha[3] = 255;
+            }
+        } else {
+            alpha[3] = 255;
+            if record.long_diagonal != 0 {
+                alpha[0] = 255;
+                alpha[2] = 255;
+            }
+        }
+    }
+    let custom_edge = record.custom_edge >= 0;
+    if custom_edge {
+        alpha = [0; 4];
+        flip = false;
+    }
+    Overlay {
+        uv: corners(record.tile as i16),
+        alpha,
+        flip,
+        custom_edge,
+    }
+}
 #[derive(Debug, Serialize)]
 pub struct TerrainTexture {
     pub class: String,
@@ -265,12 +423,22 @@ pub struct Atlas {
     pub packed_a1r5g5b5_sha256: String,
     pub rgba_sha256: String,
     pub cell_uv_sha256: String,
+    pub blend_uv_sha256: String,
+    pub blend_alpha_sha256: String,
+    pub flipped_cells: usize,
+    pub custom_edge_cells: usize,
     pub textures: Vec<TerrainTexture>,
     pub coverage: &'static str,
     #[serde(skip)]
     pub rgba: Vec<u8>,
     #[serde(skip)]
     pub cell_uvs: Vec<[[f32; 2]; 4]>,
+    #[serde(skip)]
+    pub cell_blend_uvs: Vec<[[f32; 2]; 4]>,
+    #[serde(skip)]
+    pub cell_blend_alpha: Vec<[f32; 4]>,
+    #[serde(skip)]
+    pub cell_flips: Vec<bool>,
 }
 /// readTiles reads stored rows verbatim, unlike the model TGA loader. No DDS
 /// replacement, descriptor-driven flips or image-ID offsets occur on this path.
@@ -408,16 +576,62 @@ pub fn load(vfs: &VirtualFileSystem, map: &HeightMap, blend: &Blend) -> Result<A
         ]);
     }
     let mut cell_uvs = vec![];
+    let mut cell_blend_uvs = vec![];
+    let mut cell_blend_alpha = vec![];
+    let mut cell_flips = vec![];
+    let mut flipped_cells = 0;
+    let mut custom_edge_cells = 0;
     for y in 0..map.height - 1 {
         for x in 0..map.width - 1 {
-            let index = blend.indices[(y * map.width + x) as usize];
+            let sample = (y * map.width + x) as usize;
+            let index = blend.indices[sample];
             let position = blend.positions[index as usize >> 2];
             if position == [0, 0] {
                 return Err(Error("terrain cell references missing base tile".into()));
             }
+            let blend_index = blend.blend_indices[sample];
+            if blend_index != 0 {
+                let tile = blend.records[blend_index as usize].tile as usize;
+                if blend.positions[tile >> 2] == [0, 0] {
+                    return Err(Error("terrain cell references missing blend tile".into()));
+                }
+            }
+            let overlay = primary_blend(blend, sample, false);
+            if overlay.flip {
+                flipped_cells += 1;
+            }
+            if overlay.custom_edge {
+                custom_edge_cells += 1;
+            }
             cell_uvs.push(uv(index, position, blend.atlas_height, false));
+            cell_blend_uvs.push(overlay.uv);
+            cell_blend_alpha.push(overlay.alpha.map(|a| f32::from(a) / 255.0));
+            cell_flips.push(overlay.flip);
         }
     }
+    let (cell_uv_sha256, blend_uv_sha256, blend_alpha_sha256) = {
+        let upload_uv = |cells: &[[[f32; 2]; 4]]| {
+            uv_sha256(cells.iter().zip(&cell_flips).flat_map(|(uv, flip)| {
+                upload_order(*flip)
+                    .into_iter()
+                    .map(move |corner| uv[corner])
+            }))
+        };
+        (
+            upload_uv(&cell_uvs),
+            upload_uv(&cell_blend_uvs),
+            alpha_sha256(
+                cell_blend_alpha
+                    .iter()
+                    .zip(&cell_flips)
+                    .flat_map(|(alpha, flip)| {
+                        upload_order(*flip)
+                            .into_iter()
+                            .map(move |corner| alpha[corner])
+                    }),
+            ),
+        )
+    };
     Ok(Atlas {
         width: ATLAS_WIDTH,
         height: blend.atlas_height,
@@ -428,28 +642,32 @@ pub fn load(vfs: &VirtualFileSystem, map: &HeightMap, blend: &Blend) -> Result<A
                 .collect::<Vec<_>>(),
         ),
         rgba_sha256: hash(&rgba),
-        cell_uv_sha256: hash(
-            &cell_uvs
-                .iter()
-                .flatten()
-                .flatten()
-                .flat_map(|v| v.to_le_bytes())
-                .collect::<Vec<_>>(),
-        ),
+        cell_uv_sha256,
+        blend_uv_sha256,
+        blend_alpha_sha256,
+        flipped_cells,
+        custom_edge_cells,
         textures,
-        coverage: "base tiles only; blend overlays, cliff UV adjustments/diagonals and mipmaps excluded",
+        coverage: "primary blend overlays on base tiles; custom edges, extra blends, cliff UV/stretch and mipmaps excluded",
         rgba,
         cell_uvs,
+        cell_blend_uvs,
+        cell_blend_alpha,
+        cell_flips,
     })
 }
 
-/// Identity of actual upload coordinates, in original cell/corner/f32-bit order.
+/// Identity of actual upload coordinates, in cell order after the vertex flip.
 pub fn uv_sha256(coords: impl Iterator<Item = [f32; 2]>) -> String {
+    f32_sha256(coords.flatten())
+}
+pub fn alpha_sha256(values: impl Iterator<Item = f32>) -> String {
+    f32_sha256(values)
+}
+fn f32_sha256(values: impl Iterator<Item = f32>) -> String {
     let mut hash = Sha256::new();
-    for uv in coords {
-        for v in uv {
-            hash.update(v.to_le_bytes());
-        }
+    for value in values {
+        hash.update(value.to_le_bytes());
     }
     hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }

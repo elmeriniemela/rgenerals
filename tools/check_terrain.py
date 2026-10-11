@@ -87,9 +87,27 @@ blend=summary['blend'];atlas=report['terrain_texture']
 assert original_tiles['height']==atlas['height']==blend['atlas_height']
 assert original_tiles['classes']==[[c[k] for k in ('first_tile','num_tiles','width','name')]+c['origin'] for c in blend['classes']]
 assert sha(struct.pack(f"<{len(original_tiles['indices'])}h",*original_tiles['indices']))==blend['tile_indices_sha256']
-uv_bytes=b''.join(struct.pack('<8I',*original_tiles['uv_bits'][y*summary['width']+x])
-    for y in range(summary['height']-1) for x in range(summary['width']-1))
-assert sha(uv_bytes)==atlas['cell_uv_sha256']
+def rotate_bits(values, flip):
+    return values[2:]+values[:2] if flip else values
+def rotate_alpha(values, flip):
+    return values[1:]+values[:1] if flip else values
+cell_uv=b'';blend_uv=b'';blend_alpha=b'';flipped=custom=0
+for y in range(summary['height']-1):
+    for x in range(summary['width']-1):
+        sample=y*summary['width']+x
+        flip=original_tiles['blend_flip'][sample]
+        uv=rotate_bits(original_tiles['uv_bits'][sample], flip)
+        second=rotate_bits(original_tiles['blend_uv_bits'][sample], flip)
+        alpha=rotate_alpha(original_tiles['blend_alpha'][sample], flip)
+        cell_uv+=struct.pack('<8I',*uv)
+        blend_uv+=struct.pack('<8I',*second)
+        blend_alpha+=b''.join(struct.pack('<f', v/255) for v in alpha)
+        flipped+=flip;custom+=original_tiles['blend_custom'][sample]
+assert sha(cell_uv)==atlas['cell_uv_sha256']
+assert sha(blend_uv)==atlas['blend_uv_sha256']
+assert sha(blend_alpha)==atlas['blend_alpha_sha256']
+assert flipped==atlas['flipped_cells'] and custom==atlas['custom_edge_cells']
+assert sha(struct.pack(f"<{len(original_tiles['blend_indices'])}h",*original_tiles['blend_indices']))==blend['blend_indices_sha256']
 request='2 '+prefix
 for texture in atlas['textures']:
     image=check_output([cli,'assets','read','--profile',args.profile,texture['path']],cwd=ROOT,timeout=60)
@@ -103,6 +121,6 @@ for (pixel,) in struct.iter_unpack('<H',packed):
         v=(pixel>>shift)&31;rgba.append((v<<3)|(v>>2))
     rgba.append(255 if pixel&0x8000 else 0)
 assert sha(rgba)==atlas['rgba_sha256']
-result = {'base_atlas_original_routines_match':True,'evidence': 'source-derived whole original routines on local installed data; not stock executable',
+result = {'base_atlas_original_routines_match':True,'primary_blends_original_routines_match':True,'flipped_cells':flipped,'custom_edge_cells':custom,'evidence': 'source-derived whole original routines on local installed data; not stock executable',
           'map': report, 'original_routines_match': True}
 print(json.dumps(result, indent=2))

@@ -11,9 +11,11 @@ struct Vertex {
     position: [f32; 3],
     normal: [f32; 3],
     uv: [f32; 2],
+    blend_uv: [f32; 2],
+    blend_alpha: f32,
 }
-const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 3] =
-    wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x2];
+const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 5] =
+    wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x2,3=>Float32x2,4=>Float32];
 fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
@@ -126,6 +128,10 @@ pub struct Plan {
     pub vertex_count: usize,
     pub triangle_count: usize,
     pub cell_uv_sha256: Option<String>,
+    pub blend_uv_sha256: Option<String>,
+    pub blend_alpha_sha256: Option<String>,
+    pub flipped_cells: Option<usize>,
+    pub custom_edge_cells: Option<usize>,
     pub coverage: &'static str,
     #[serde(skip)]
     vertices: Vec<Vertex>,
@@ -143,11 +149,14 @@ fn prepare(map: &LoadedMap) -> Plan {
     for y in 0..heights.height - 1 {
         for x in 0..heights.width - 1 {
             let cell = (y * (heights.width - 1) + x) as usize;
-            let uv = map
-                .terrain_texture
-                .as_ref()
-                .map_or([[0.0; 2]; 4], |a| a.cell_uvs[cell]);
+            let texture = map.terrain_texture.as_ref();
+            let uv = texture.map_or([[0.0; 2]; 4], |a| a.cell_uvs[cell]);
+            let blend_uv = texture.map_or([[0.0; 2]; 4], |a| a.cell_blend_uvs[cell]);
+            let blend_alpha = texture.map_or([0.0; 4], |a| a.cell_blend_alpha[cell]);
+            let order =
+                rsage_assets::map::tiles::upload_order(texture.is_some_and(|a| a.cell_flips[cell]));
             let base = vertices.len() as u32;
+            let mut corners = Vec::with_capacity(4);
             for (i, (cx, cy)) in [(x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1)]
                 .into_iter()
                 .enumerate()
@@ -160,7 +169,7 @@ fn prepare(map: &LoadedMap) -> Plan {
                     (sample(right, cy) - sample(left, cy)) / ((right - left) as f32 * XY_SCALE);
                 let dy =
                     (sample(cx, top) - sample(cx, bottom)) / ((top - bottom) as f32 * XY_SCALE);
-                vertices.push(Vertex {
+                corners.push(Vertex {
                     position: [
                         (cx as f32 - heights.border as f32) * XY_SCALE,
                         sample(cx, cy),
@@ -168,19 +177,30 @@ fn prepare(map: &LoadedMap) -> Plan {
                     ],
                     normal: [-dx, 1.0, -dy],
                     uv: uv[i],
+                    blend_uv: blend_uv[i],
+                    blend_alpha: blend_alpha[i],
                 });
+            }
+            for corner in order {
+                vertices.push(corners[corner]);
             }
             indices.extend([base, base + 3, base + 1, base + 1, base + 3, base + 2]);
         }
     }
+    let texture = map.terrain_texture.as_ref();
     Plan {
         vertex_count: vertices.len(),
         triangle_count: indices.len() / 3,
-        cell_uv_sha256: map
-            .terrain_texture
-            .as_ref()
+        cell_uv_sha256: texture
             .map(|_| rsage_assets::map::tiles::uv_sha256(vertices.iter().map(|v| v.uv))),
-        coverage: "base tiles; fixed diagonals and diagnostic normals/lighting; no blend/cliff layers",
+        blend_uv_sha256: texture
+            .map(|_| rsage_assets::map::tiles::uv_sha256(vertices.iter().map(|v| v.blend_uv))),
+        blend_alpha_sha256: texture.map(|_| {
+            rsage_assets::map::tiles::alpha_sha256(vertices.iter().map(|v| v.blend_alpha))
+        }),
+        flipped_cells: texture.map(|a| a.flipped_cells),
+        custom_edge_cells: texture.map(|a| a.custom_edge_cells),
+        coverage: "primary blends; unflipped cells keep the current diagonal; diagnostic normals/lighting; custom edges, extra blends and cliff UV/stretch excluded",
         vertices,
         indices,
     }
@@ -477,7 +497,7 @@ impl View {
                 self.map.summary.height,
                 self.map.summary.border,
                 if self.map.terrain_texture.is_some() {
-                    "BASE TERRAIN TEXTURES"
+                    "BASE TILES + PRIMARY BLENDS"
                 } else {
                     "UNTEXTURED TERRAIN"
                 }
@@ -496,7 +516,7 @@ impl View {
             24.0,
             HEIGHT - 38.0,
             1.5,
-            if self.animation.is_some() {"EXPLICIT IDLE CLIP / PREVIEW LOOP / DISPLAY PLACEMENT / NO DRAW-STATE SELECTION"} else if self.model.is_some() {"STOCK TEXTURES / STATIC BASE POSE / DISPLAY PLACEMENT / NO ANIMATION OR GAMEPLAY POSITIONS"} else {"TERRAIN INSPECTION / NO BLEND OVERLAYS WATER PROPS OR GAMEPLAY TERRAIN QUERIES"},
+            if self.animation.is_some() {"EXPLICIT IDLE CLIP / PREVIEW LOOP / DISPLAY PLACEMENT / NO DRAW-STATE SELECTION"} else if self.model.is_some() {"STOCK TEXTURES / STATIC BASE POSE / DISPLAY PLACEMENT / NO ANIMATION OR GAMEPLAY POSITIONS"} else {"TERRAIN INSPECTION / PRIMARY BLENDS / NO CUSTOM EDGES EXTRA BLENDS CLIFF UV WATER PROPS OR GAMEPLAY QUERIES"},
             [0.45, 0.65, 0.75],
         );
         c.text(
@@ -683,7 +703,7 @@ impl Gpu {
             source: wgpu::ShaderSource::Wgsl(include_str!("terrain.wgsl").into()),
         });
         let vertex_layout = wgpu::VertexBufferLayout {
-            array_stride: 32,
+            array_stride: std::mem::size_of::<Vertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &VERTEX_ATTRIBUTES,
         };
@@ -838,32 +858,41 @@ mod tests {
             .iter()
             .find(|e| e.name == "vs_main")
             .unwrap();
-        assert_eq!(vertex.function.arguments.len(), 3);
+        assert_eq!(vertex.function.arguments.len(), 5);
         for (arg, attribute) in vertex.function.arguments.iter().zip(VERTEX_ATTRIBUTES) {
             assert!(
                 matches!(arg.binding,Some(naga::Binding::Location{location,..}) if location==attribute.shader_location)
             );
-            let naga::TypeInner::Vector { size, scalar } = module.types[arg.ty].inner else {
-                panic!("terrain vector input");
+            let scalar = match module.types[arg.ty].inner {
+                naga::TypeInner::Vector { size, scalar } => {
+                    assert_eq!(
+                        size,
+                        if matches!(attribute.shader_location, 2 | 3) {
+                            naga::VectorSize::Bi
+                        } else {
+                            naga::VectorSize::Tri
+                        }
+                    );
+                    scalar
+                }
+                naga::TypeInner::Scalar(scalar) => {
+                    assert_eq!(attribute.shader_location, 4);
+                    scalar
+                }
+                _ => panic!("terrain vertex input"),
             };
             assert_eq!(scalar.width, 4);
             assert_eq!(scalar.kind, naga::ScalarKind::Float);
-            assert_eq!(
-                size,
-                if attribute.shader_location == 2 {
-                    naga::VectorSize::Bi
-                } else {
-                    naga::VectorSize::Tri
-                }
-            );
         }
-        assert_eq!(size_of::<Vertex>(), 32);
+        assert_eq!(size_of::<Vertex>(), 44);
         assert_eq!(
             VERTEX_ATTRIBUTES.map(|v| v.offset),
             [
                 std::mem::offset_of!(Vertex, position) as u64,
                 std::mem::offset_of!(Vertex, normal) as u64,
-                std::mem::offset_of!(Vertex, uv) as u64
+                std::mem::offset_of!(Vertex, uv) as u64,
+                std::mem::offset_of!(Vertex, blend_uv) as u64,
+                std::mem::offset_of!(Vertex, blend_alpha) as u64
             ]
         );
         let bindings = module

@@ -33,8 +33,14 @@ inspection = run(viewer + [scenarios[0], '--world-view', '--inspect-scene'])
 assert inspection['passed'] and inspection['rendered_frames'] == 0 and inspection['adapter'] is None
 terrain_plan=inspection['terrain_draw_plan'];map_asset=assets['map'];cells=(map_asset['summary']['width']-1)*(map_asset['summary']['height']-1)
 assert terrain_plan['vertex_count']==cells*4 and terrain_plan['triangle_count']==cells*2
-assert terrain_plan['cell_uv_sha256']==map_asset['terrain_texture']['cell_uv_sha256']
-assert 'blend overlays' in map_asset['terrain_texture']['coverage']
+texture=map_asset['terrain_texture']
+assert terrain_plan['cell_uv_sha256']==texture['cell_uv_sha256']
+assert terrain_plan['blend_uv_sha256']==texture['blend_uv_sha256']
+assert terrain_plan['blend_alpha_sha256']==texture['blend_alpha_sha256']
+assert terrain_plan['flipped_cells']==texture['flipped_cells']
+assert terrain_plan['custom_edge_cells']==texture['custom_edge_cells']
+coverage=texture['coverage']
+assert 'primary blend' in coverage and 'custom edges' in coverage and 'extra blends' in coverage and 'cliff' in coverage
 
 for kind in assets:
     assert inspection[kind] == assets[kind], f'headless scene {kind} metadata differs from CLI'
