@@ -7,6 +7,9 @@ published routines; **local integration** = supplied game data; **stock-executab
 CI initializes the pinned original-source submodule to reproduce source-derived
 vectors; this does not add stock-executable evidence.
 
+[Workflow efficiency rules](WORKFLOW.md#work-cadence-and-context-budget) preserve
+these evidence requirements; documentation-only changes add no gameplay coverage.
+
 | Capability | Status | Evidence / limitation |
 |---|---|---|
 | Linux CLI and JSON reports | Implemented | CLI regression tests and local runs |

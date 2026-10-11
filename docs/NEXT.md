@@ -12,11 +12,13 @@ orders, collision callbacks and full locomotor lifecycle remain open.
 
 ## Outcome
 
-Port the original ground movement subsystem using the logical terrain provider:
-Locomotor/PhysicsBehavior, collision response and Pathfinder,
-then connect AI_MOVE_TO and attack approach/chase. Deliver the two-unit
-move-and-attack acceptance scenario through the existing GameMessage path.
-Keep simulation authoritative and independent of presentation, clocks and I/O.
+Next acceptance: select a stock Ranger, issue an ordinary move GameMessage, follow
+an original terrain-valid route, then stop/complete through the normal AI path.
+Include necessary search/route, locomotor lifecycle and collision prerequisites;
+keep unsupported branches explicit. Reuse the current combat demo and diagnostics;
+defer new overlays and presentation work. Then close step 4 with attack approach/chase
+and the two-unit move-and-attack scenario. Keep simulation authoritative and
+independent of presentation, clocks and I/O.
 
 ## Active contract
 
@@ -37,9 +39,9 @@ Keep simulation authoritative and independent of presentation, clocks and I/O.
 - Keep installations and reference source read-only. Generated reports belong
   in artifacts/, build/test outputs in target/. No proprietary fixture copies.
 
-The next bounded subsystem is original ground Pathfinder search/route lifecycle,
-using this classification and retaining explicit boundaries for object occupancy,
-layers and animated grid water until those original providers are ported.
+Start with original ground Pathfinder search/route lifecycle, then connect it to
+normal move orders within the active outcome. Retain explicit boundaries for object
+occupancy, layers and animated grid water until their original providers are ported.
 
 ## First reads
 

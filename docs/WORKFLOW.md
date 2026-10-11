@@ -102,27 +102,42 @@ directly; Python workflow scripts are development tools, not part of that archiv
 
 1. Start with `python3 tools/context.py`. Retrieve the listed Rust/original symbols with `rg`
    and bounded reads; consult only relevant PLAN/source-index/decision sections.
+   After that packet, retrieve only missing context or changed diffs. Batch independent
+   reads with bounded output; narrow truncated queries instead of repeating broad reads.
 2. Implement one coherent end-to-end increment with explicit parity boundaries.
-   Reuse proven small helpers when duplication is evident; avoid new frameworks.
-3. Run affected checks while editing. Compare shared data/serialization headlessly
-   without windows or a GPU. Save full logs and expose only failure details.
+   Prefer a usable gameplay command/outcome; include its necessary prerequisites.
+   An isolated provider or diagnostic demo is not the default stopping point. If a
+   dependency prevents integration, record the exact boundary and next connection.
+   Reuse existing demos/diagnostics; defer new overlays and presentation work unless
+   necessary for the active outcome. Preserve original semantics without shortcuts.
+   Reuse extracted oracle harnesses and generate repetitive bindings mechanically;
+   reuse proven small helpers when duplication is evident, without new frameworks.
+3. Check affected interface/schema/vertex-layout contracts first, then run focused
+   component checks while editing. Compare shared data/serialization headlessly
+   without windows or a GPU. Save full logs and expose only bounded failure details.
 4. Run full acceptance once substantive changes settle. Repeat only checks affected
    by a new change, failure or unresolved concern; packaging-only/doc edits do not
-   require rerunning unrelated oracles. Give the user commands to visually inspect
-   each new presentation slice; agent acceptance stays headless.
+   require rerunning unrelated oracles. Documentation-only edits use
+   `python3 tools/check_docs.py`; changed packaging needs its affected checks.
+   Give the user commands to inspect new behavior in the existing demo;
+   agent acceptance stays headless and user visual review remains pending.
 5. Update the canonical feature document and parity row when behavior changes;
    keep README as an entry point, PLAN as a roadmap, STATUS as compact current
    state, NEXT as the next contract, and DECISIONS for actual settled choices.
 
-A handoff needs current capability, next task, relevant symbols, acceptance
-commands and open questions. NEXT owns that brief; refresh it at task completion.
+A compact handoff needs the active outcome, changed files/relevant symbols, remaining
+boundaries, latest check results/report paths and one next action. NEXT owns the
+active contract; refresh it at task completion. Keep detailed evidence in feature
+docs/artifacts and include acceptance commands only where needed to resume.
 Do not copy investigation transcripts, temporary commands or all historical
 checksums into every document. Avoid dumping generated vectors or stock byte
 arrays into context; summarize hashes/counts and retrieve only failing cases.
 Keep commentary focused on findings, uncertainty and the next verification.
 Token measurements may be recorded if exposed by the host; no fixed savings
 percentage is assumed. Compare useful capability delivered and verification time
-per checkpoint using the saved reports before tuning workflow further.
+per checkpoint using the saved reports before tuning workflow further. Distinguish
+token costs (context reads, carried summaries, handwritten scaffolding) from elapsed
+verification time; neither justifies weakening compatibility checks.
 
 ## Repository documents
 
