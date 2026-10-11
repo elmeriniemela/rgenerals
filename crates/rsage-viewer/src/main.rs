@@ -1,3 +1,4 @@
+mod animation;
 mod font;
 mod model;
 mod playback;
@@ -64,6 +65,11 @@ struct Args {
         help = "Place a textured W3D base pose on the map"
     )]
     model: Option<String>,
+    #[arg(
+        long,
+        help = "Explicit raw idle clip; preview loop, no original state selection"
+    )]
+    animation: Option<String>,
     #[arg(long, help = "Start paused for inspection/single stepping")]
     paused: bool,
     #[arg(long, conflicts_with_all = ["map", "paused"], help = "Run the scenario and presentation preparation without a window, GPU or playback clock")]
@@ -74,6 +80,8 @@ struct InspectionReport<'a> {
     map: &'a rsage_assets::map::LoadedMap,
     model: Option<&'a rsage_assets::w3d::LoadedModel>,
     model_draw_plan: Option<&'a model::Plan>,
+    animation: Option<&'a rsage_assets::w3d::animation::LoadedClip>,
+    animation_pose: Option<&'a rsage_assets::w3d::animation::Pose>,
     rendered_frames: u32,
     adapter: Option<&'a str>,
     passed: bool,
@@ -89,6 +97,9 @@ struct ScenarioReport<'a> {
     map: Option<&'a rsage_assets::map::LoadedMap>,
     model: Option<&'a rsage_assets::w3d::LoadedModel>,
     model_draw_plan: Option<&'a model::Plan>,
+    animation: Option<&'a rsage_assets::w3d::animation::LoadedClip>,
+    animation_pose: Option<&'a rsage_assets::w3d::animation::Pose>,
+    animation_trace: &'a [animation::Frame],
     actors: Vec<presentation::ActorView>,
     placement: &'static str,
     range_queries: Option<Vec<rsage_sim::geometry::Query>>,
@@ -254,10 +265,21 @@ impl ApplicationHandler for App {
                 }
                 if let Some(t) = &mut self.terrain {
                     t.camera.advance(elapsed.as_secs_f32());
+                    if let Err(error) = t.update_animation(
+                        self.player.as_ref().map(|p| p.world.tick()),
+                        elapsed.as_secs_f32(),
+                    ) {
+                        self.fail(event_loop, error);
+                        return;
+                    }
                 }
                 self.last = now;
                 let canvas = if let (Some(_), Some(player)) = (&self.terrain, &self.player) {
-                    scene::draw_combat(player, &self.name)
+                    scene::draw_combat(
+                        player,
+                        &self.name,
+                        self.terrain.as_ref().is_some_and(|t| t.animation.is_some()),
+                    )
                 } else if let Some(t) = &self.terrain {
                     t.canvas()
                 } else {
@@ -273,6 +295,11 @@ impl ApplicationHandler for App {
                         &canvas,
                         self.terrain.as_ref().map(|t| &t.camera),
                         &instances,
+                        self.terrain
+                            .as_ref()
+                            .filter(|t| t.animation.is_some())
+                            .and_then(|t| t.model_plan.as_ref())
+                            .map(|p| p.vertices.as_slice()),
                     ) {
                         Ok(_) => {}
                         Err(error) => {
@@ -300,7 +327,10 @@ impl ApplicationHandler for App {
 }
 fn main() -> Result<(), Box<dyn Error>> {
     let args = Args::parse();
-    let (player, terrain, name) = if let Some(path) = args.map {
+    if args.animation.is_some() && !args.world_view && args.model.is_none() {
+        return Err("--animation requires --model or --world-view".into());
+    }
+    let (player, mut terrain, name) = if let Some(path) = args.map {
         let profile = rsage_assets::profile::Profile::load(&args.profile)?;
         let vfs = rsage_assets::vfs::VirtualFileSystem::mount(&profile)?;
         let loaded = rsage_assets::map::load(&vfs, &path)?;
@@ -309,7 +339,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             .as_deref()
             .map(|p| rsage_assets::w3d::load(&vfs, p))
             .transpose()?;
-        (None, Some(terrain::View::new(loaded, model)), path)
+        let mut view = terrain::View::new(loaded, model);
+        if let Some(path) = &args.animation {
+            let model = view.model.as_ref().ok_or("--animation requires a model")?;
+            view.attach_animation(rsage_assets::w3d::animation::load(&vfs, path, model)?)?;
+        }
+        (None, Some(view), path)
     } else {
         let path = args
             .scenario
@@ -323,6 +358,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             let map = rsage_assets::map::load(&vfs, &args.scene_map)?;
             let model = rsage_assets::w3d::load(&vfs, &args.scene_model)?;
             let mut view = terrain::View::new(map, Some(model));
+            if let Some(path) = &args.animation {
+                view.attach_animation(rsage_assets::w3d::animation::load(
+                    &vfs,
+                    path,
+                    view.model.as_ref().unwrap(),
+                )?)?;
+            }
             view.combat = true;
             view.focus_positions(player.world.positions());
             Some(view)
@@ -339,6 +381,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                 map: &t.map,
                 model: t.model.as_ref(),
                 model_draw_plan: t.model_plan.as_ref(),
+                animation: t.animation.as_ref(),
+                animation_pose: t.animation_pose.as_ref(),
                 rendered_frames: 0,
                 adapter: None,
                 passed: true,
@@ -348,12 +392,22 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     if args.headless_run {
         let mut player = player.unwrap();
+        let mut animation_trace = vec![];
         while !player.finished() {
             player.single_step();
-            if let Some(t) = &terrain {
+            if let Some(t) = &mut terrain {
+                t.update_animation(Some(player.world.tick()), 0.0)?;
+                if let Some(pose) = &t.animation_pose {
+                    animation_trace.push(animation::Frame {
+                        tick: player.world.tick(),
+                        requested_frame: pose.requested_frame,
+                        sampled_frame: pose.sampled_frame,
+                        geometry_sha256: pose.geometry_sha256.clone(),
+                    });
+                }
                 let _ = t.instances(Some(&player));
                 let _ = t.camera.uniform();
-                let _ = scene::draw_combat(&player, &name);
+                let _ = scene::draw_combat(&player, &name, t.animation.is_some());
             } else {
                 let _ = scene::draw(&player, &name);
             }
@@ -370,6 +424,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                 map: terrain.as_ref().map(|t| &t.map),
                 model: terrain.as_ref().and_then(|t| t.model.as_ref()),
                 model_draw_plan: terrain.as_ref().and_then(|t| t.model_plan.as_ref()),
+                animation: terrain.as_ref().and_then(|t| t.animation.as_ref()),
+                animation_pose: terrain.as_ref().and_then(|t| t.animation_pose.as_ref()),
+                animation_trace: &animation_trace,
                 actors: presentation::actors(&player),
                 range_queries: player.world.range_queries(),
                 placement: if player.world.positions().is_some() {

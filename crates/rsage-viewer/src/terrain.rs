@@ -124,6 +124,9 @@ pub struct View {
     pub model_plan: Option<crate::model::Plan>,
     pub camera: Camera,
     pub combat: bool,
+    pub animation: Option<rsage_assets::w3d::animation::LoadedClip>,
+    pub animation_pose: Option<rsage_assets::w3d::animation::Pose>,
+    animation_clock: crate::animation::Clock,
 }
 impl View {
     pub fn new(map: LoadedMap, model: Option<LoadedModel>) -> Self {
@@ -134,9 +137,49 @@ impl View {
             camera,
             model,
             combat: false,
+            animation: None,
+            animation_pose: None,
+            animation_clock: Default::default(),
         };
         view.reset_camera();
         view
+    }
+    pub fn attach_animation(
+        &mut self,
+        animation: rsage_assets::w3d::animation::LoadedClip,
+    ) -> rsage_assets::Result<()> {
+        self.animation = Some(animation);
+        self.update_animation(Some(0), 0.0)
+    }
+    pub fn update_animation(
+        &mut self,
+        tick: Option<u32>,
+        seconds: f32,
+    ) -> rsage_assets::Result<()> {
+        let Some(animation) = &self.animation else {
+            return Ok(());
+        };
+        if let Some(tick) = tick {
+            self.animation_clock.seek_tick(
+                tick,
+                animation.clip.frame_rate,
+                animation.clip.frame_count,
+            );
+        } else {
+            self.animation_clock.advance_seconds(
+                seconds,
+                animation.clip.frame_rate,
+                animation.clip.frame_count,
+            );
+        }
+        let pose = rsage_assets::w3d::animation::sample(
+            self.model.as_ref().unwrap(),
+            &animation.clip,
+            self.animation_clock.frame,
+        )?;
+        self.model_plan.as_mut().unwrap().update_pose(&pose);
+        self.animation_pose = Some(pose);
+        Ok(())
     }
     pub fn instances(&self, player: Option<&crate::playback::Playback>) -> Vec<Instance> {
         let Some(model) = &self.model else {
@@ -234,7 +277,11 @@ impl View {
             18.0,
             3.0,
             if self.model.is_some() {
-                "RSAGE / STOCK MODEL BASE POSE"
+                if self.animation.is_some() {
+                    "RSAGE / STOCK RANGER IDLE CLIP"
+                } else {
+                    "RSAGE / STOCK MODEL BASE POSE"
+                }
             } else {
                 "RSAGE / STOCK TERRAIN PREVIEW"
             },
@@ -263,7 +310,7 @@ impl View {
             24.0,
             HEIGHT - 38.0,
             1.5,
-            if self.model.is_some() {"STOCK TEXTURES / STATIC BASE POSE / DISPLAY PLACEMENT / NO ANIMATION OR GAMEPLAY POSITIONS"} else {"TERRAIN INSPECTION / NO WATER TEXTURES PROPS UNITS OR GAMEPLAY TERRAIN QUERIES"},
+            if self.animation.is_some() {"EXPLICIT IDLE CLIP / PREVIEW LOOP / DISPLAY PLACEMENT / NO DRAW-STATE SELECTION"} else if self.model.is_some() {"STOCK TEXTURES / STATIC BASE POSE / DISPLAY PLACEMENT / NO ANIMATION OR GAMEPLAY POSITIONS"} else {"TERRAIN INSPECTION / NO WATER TEXTURES PROPS UNITS OR GAMEPLAY TERRAIN QUERIES"},
             [0.45, 0.65, 0.75],
         );
         c.text(
@@ -291,6 +338,10 @@ fn model_anchor(map: &HeightMap, model: &LoadedModel) -> [f32; 3] {
             + 0.5,
         (y as f32 - map.border as f32) * XY_SCALE,
     ]
+}
+pub struct ModelFrame<'a> {
+    pub instances: &'a [Instance],
+    pub vertices: Option<&'a [crate::model::Vertex]>,
 }
 pub struct Gpu {
     model: Option<crate::model::Gpu>,
@@ -465,8 +516,12 @@ impl Gpu {
         view: &wgpu::TextureView,
         camera: &Camera,
         viewport: (f32, f32, f32),
-        instances: &[Instance],
+        model_frame: ModelFrame<'_>,
     ) {
+        let ModelFrame {
+            instances,
+            vertices: animation_vertices,
+        } = model_frame;
         queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&camera.uniform()));
         if let Some(model) = &self.model {
             assert!(
@@ -474,6 +529,9 @@ impl Gpu {
                 "combat probes support two display actors"
             );
             queue.write_buffer(&model.instances, 0, bytemuck::cast_slice(instances));
+            if let Some(vertices) = animation_vertices {
+                model.update_pose(queue, vertices);
+            }
         }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("stock height terrain"),

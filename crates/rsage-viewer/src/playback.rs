@@ -267,7 +267,7 @@ mod tests {
         let checksum = p.world.checksum();
         while !p.finished() {
             p.single_step();
-            let _ = crate::scene::draw_combat(&p, "synthetic");
+            let _ = crate::scene::draw_combat(&p, "synthetic", false);
         }
         assert!(p.passed());
         assert!(p.world.actors().iter().all(|a| a.shots == 0));

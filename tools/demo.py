@@ -15,6 +15,8 @@ def main(argv=None):
     parser.add_argument('--map', default=DEFAULT_MAP)
     parser.add_argument('--model', default=DEFAULT_MODEL)
     parser.add_argument('--scenario', default=DEFAULT_SCENARIO)
+    parser.add_argument('--animation', default='art/w3d/airngr_sta.w3d')
+    parser.add_argument('--base-pose',action='store_true',help='Keep the static inspection pose')
     parser.add_argument('--paused', action='store_true')
     parser.add_argument('--build', action='store_true', help='Build the release viewer before opening it')
     parser.add_argument('--dry-run', action='store_true')
@@ -30,6 +32,8 @@ def main(argv=None):
         command += ['--map', args.map]
         if args.demo == 'model':
             command += ['--model', args.model]
+    if args.demo in ('model','combat') and not args.base_pose:
+        command += ['--animation',args.animation]
     build = ['cargo', 'build', '--release', '--locked', '-p', 'rsage-viewer']
     if args.dry_run:
         if args.build:

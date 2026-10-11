@@ -9,6 +9,8 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
+pub mod animation;
+
 const MAX_BYTES: usize = 32 * 1024 * 1024;
 const MAX_VERTICES: usize = 500_000;
 const MAX_TRIANGLES: usize = 500_000;
@@ -217,7 +219,7 @@ pub fn texture_coordinate(u: f32, v: f32) -> [f32; 2] {
 }
 fn only(chunk: &Chunk<'_>, allowed: &[u32]) -> Result<()> {
     if chunk.children.iter().any(|c| !allowed.contains(&c.id)) {
-        return Err(Error("unsupported W3D material chunk".into()));
+        return Err(Error("unsupported W3D child chunk".into()));
     }
     Ok(())
 }
@@ -393,13 +395,7 @@ impl Hierarchy {
                 .parent
                 .filter(|v| *v < i)
                 .ok_or_else(|| Error("W3D parent must precede child".into()))?;
-            // Literal read_pivots order: identity, Translate, postmultiply rotation.
-            let mut translation = identity();
-            let t = transform(identity(), p.translation, false);
-            for r in 0..3 {
-                translation[r][3] = t[r];
-            }
-            let base = multiply(translation, rotation(p.quaternion, [0.0; 3]));
+            let base = local_transform(p);
             out.push(multiply(out[parent], base));
         }
         if out.iter().flatten().flatten().any(|v| !v.is_finite()) {
@@ -407,6 +403,15 @@ impl Hierarchy {
         }
         Ok(out)
     }
+}
+fn local_transform(p: &Pivot) -> Matrix {
+    // Literal read_pivots: identity, Translate, postmultiply quaternion matrix.
+    let mut translation = identity();
+    let t = transform(identity(), p.translation, false);
+    for r in 0..3 {
+        translation[r][3] = t[r];
+    }
+    multiply(translation, rotation(p.quaternion, [0.0; 3]))
 }
 #[derive(Debug, Serialize)]
 pub struct SubObject {

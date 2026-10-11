@@ -49,11 +49,16 @@ for mesh in model['meshes']:
         offset+=(end-first)*3;first=end
 expected.sort(key=lambda b:b['additive'])
 assert plan['batches']==expected, 'headless material draw preparation differs'
+# Batch-sample the same explicit idle clip in the CLI once. Compare the viewer's
+# pose at every tick, including loop resets, with that headless asset sampler.
+clip_path='art/w3d/airngr_sta.w3d'
+animated=run(cli+['assets','animation','--profile',args.profile,clip_path]+[str(v) for f in range(168) for v in ('--frame',f)])
+pose_by_frame={p['sampled_frame']:p['geometry_sha256'] for p in animated['poses']}
 results = []
 if not args.headless_only:
     for scenario in scenarios:
         headless = run(cli + ['sim', 'run', '--profile', args.profile, scenario, '--trace'])
-        for mode, flags in [('diagram', []), ('combat', ['--world-view'])]:
+        for mode, flags in [('diagram', []), ('combat', ['--world-view','--animation',clip_path])]:
             viewed = run(viewer + [scenario, '--headless-run'] + flags)
             assert headless['passed'] and viewed['passed'], (scenario, mode)
             assert viewed['rendered_frames'] == 0 and viewed['adapter'] is None, (scenario, mode)
@@ -61,6 +66,15 @@ if not args.headless_only:
                 assert viewed[key] == headless[key], f'{scenario}/{mode}: viewer changed {key}'
             if mode == 'combat':
                 assert viewed['model_draw_plan']==plan
+                assert viewed['animation']==animated['animation']
+                assert len(viewed['animation_trace'])==viewed['ticks']
+                for tick,pose in enumerate(viewed['animation_trace'],1):
+                    assert pose['tick']==tick
+                    # Installed clip has 30fps; one frame per 30Hz simulation tick.
+                    expected_frame=tick%(animated['animation']['clip']['frame_count']-1)
+                    assert pose['requested_frame']==expected_frame and pose['sampled_frame']==expected_frame
+                    assert pose['geometry_sha256']==pose_by_frame[expected_frame]
+                assert viewed['animation_pose']['geometry_sha256']==viewed['animation_trace'][-1]['geometry_sha256']
             else:
                 assert viewed['model_draw_plan'] is None
             if mode == 'combat':

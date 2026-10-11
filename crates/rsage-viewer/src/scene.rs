@@ -250,7 +250,7 @@ fn controls(c: &mut Canvas, player: &Playback) {
     );
 }
 
-pub fn draw_combat(player: &Playback, name: &str) -> Canvas {
+pub fn draw_combat(player: &Playback, name: &str, animated: bool) -> Canvas {
     let mut c = Canvas::default();
     c.rect(0.0, 0.0, 1200.0, 154.0, PANEL);
     c.text(24.0, 16.0, 3.0, "RSAGE / LIVE RANGER COMBAT PROBE", WHITE);
@@ -270,7 +270,11 @@ pub fn draw_combat(player: &Playback, name: &str) -> Canvas {
         24.0,
         94.0,
         1.5,
-        "STOCK TEXTURES / GRAY = HEALTH ZERO / GOLD = HIT / MUZZLE = SHOT / STATIC POSE",
+        if animated {
+            "EXPLICIT IDLE LOOP / GRAY = HEALTH ZERO / GOLD = HIT / NO COMBAT ANIMATION STATES"
+        } else {
+            "STOCK TEXTURES / GRAY = HEALTH ZERO / GOLD = HIT / MUZZLE = SHOT / STATIC POSE"
+        },
         MUTED,
     );
     c.text(

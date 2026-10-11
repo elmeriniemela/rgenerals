@@ -1,7 +1,8 @@
 # Stock Ranger model checkpoint
 
 The viewer can now display the original Ranger mesh with its original skeleton
-with its stock diffuse textures in a static base pose on Tournament Desert. The CLI and viewer use the same
+with its stock diffuse textures and a selected original idle clip on Tournament
+Desert. Static base-pose inspection remains available with `--base-pose`. The CLI and viewer use the same
 bounded W3D reader and base-pose builder, outside authoritative gameplay.
 
 ```bash
@@ -12,7 +13,7 @@ python3 tools/demo.py combat --scenario scenarios/ranger-range-boundary.json --p
   art/w3d/airngr_skn.w3d
 ./target/release/rsage-viewer --profile artifacts/stock.json \
   --map 'maps/tournament desert/tournament desert.map' \
-  --model art/w3d/airngr_skn.w3d
+  --model art/w3d/airngr_skn.w3d --animation art/w3d/airngr_sta.w3d
 ```
 
 The camera starts near the model. WASD/right drag pans, Q/E/left drag orbits,
@@ -31,8 +32,8 @@ The local model contains a 172-vertex / 155-triangle skinned body and a
 collision `PICKBOX` is inventoried and omitted from drawing. Original Ranger
 materials and textures are supported as described below. The muzzle mesh is hidden
 in standalone inspection and shown during the combat shot indicator; this timing
-is diagnostic, not original draw-module/recoil timing. The base pose still has
-outstretched arms rather than an idle-animation frame.
+is diagnostic, not original draw-module/recoil timing. The retained base-pose mode has
+outstretched arms; the explicit idle mode uses the original animation data below.
 
 ## CLI and original-routine verification
 
@@ -73,8 +74,8 @@ window or GPU check; the user runs the visual commands above separately.
 The installed Ranger passes the source-derived static-pose and UV/DXT1 CPU checks,
 and independent TGA/material wire checks. Its posed hash remains
 `3d49239e122ea0d8976d67bd9cfeb41d1854b881c0be07fc3e8ef54e4aba3dff`.
-The user accepted earlier combat and fixed-position range views; visual review of
-the new textures is pending. Earlier GPU
+The user accepted earlier combat and fixed-position range views; the texture view is also accepted. Visual review of
+the new idle-animation view is pending. Earlier GPU
 and base-pose inspection evidence predates the headless-only rule. This is not
 stock-executable, original renderer or idle-animation compatibility.
 
@@ -113,7 +114,7 @@ remain open; the material subset below does not establish renderer parity.
 
 The combat viewer now reuses this geometry for two instances following shared-core
 health/attack events, with display-only placement; see [VIEWER](VIEWER.md).
-Broader materials and idle/fire/death animation remain open alongside normal
+Broader materials and full idle/fire/death condition selection remain open alongside normal
 attack legality and movement providers.
 
 ## Original Ranger material and texture subset
@@ -183,4 +184,87 @@ Full headless acceptance on 2026-10-11 passed all 18 steps:
 `artifacts/verification/20261011T115319Z-978b46ae/summary.json`. All seven scenario
 traces remain unchanged; headless CLI/viewer texture metadata and draw bindings
 agree. The release viewer includes the updated texture/status labels. New visual
-review remains pending; agents performed no GPU/window/screenshot verification.
+texture review was subsequently accepted by the user; agents performed no
+GPU/window/screenshot verification.
+
+## Original raw idle animation subset
+
+The explicit preview selects installed `AIRngr_SKL.AIRngr_STA` from
+`art/w3d/airngr_sta.w3d`: raw W3D animation 4.1, 168 frames at 30 fps, 48 channels
+(X/Y/Z/quaternion on 12 pivots). Stock Ranger default W3DModelDraw references this
+clip alongside other idles with `AnimationMode = ONCE`. The preview deliberately
+selects and loops one clip; original weighted/random idle choice, ONCE completion
+and reselection are not claimed. It is not an original attack or death pose.
+
+```bash
+python3 tools/demo.py model
+python3 tools/demo.py combat --scenario scenarios/ranger-range-boundary.json --paused
+python3 tools/demo.py model --base-pose
+# Sample selected poses headlessly (repeat --frame to batch samples):
+./target/release/rsage --json assets animation --profile artifacts/stock.json \
+  --frame 0 --frame 30 --frame 83.5 art/w3d/airngr_sta.w3d
+python3 tools/reference/animation.py --check
+python3 tools/check_animation.py --profile artifacts/stock.json \
+  > artifacts/animation-parity.json
+```
+
+`Animatable3DObjClass::Anim_Update` dispatches raw clips to the specialized
+`HTreeClass::Anim_Update(HRawAnimClass*)`. This path rounds frame with nearest-even
+`Float_To_Long`, resets rounded frames >= NumFrames to zero and performs no
+interpolation. Root-local animation is ignored. Each later pivot composes its
+parent with the original base transform, applies channel translation in local
+axes at scale one and postmultiplies a channel quaternion matrix if present.
+Quaternions are not normalized. Missing/out-of-window translation channels use
+zero; out-of-window quaternion channels use identity. Duplicate channel bindings
+retain the last assignment. Original channel loading skips exporter excess bytes;
+reported padding/trailing bytes are not mistaken for samples. The original
+`Do_Data_Compression` returns immediately, so its inactive conversion is excluded.
+
+The preview's LOOP progression retains the original NumFrames-1 subtraction and
+second-overrun reset. Combat feeds deterministic frame-rate/30 deltas for every
+observed simulation tick, even when several ticks pass between redraws. Pause,
+single-step, playback speed and restart therefore produce the same poses at the
+same ticks. Standalone viewing supplies a presentation clock only. The existing
+base pose, scale, texture bindings and core positions stay available; one shared
+clip/phase and posed vertex upload serve both diagnostic actors. CPU-deformed
+positions/normals update the existing vertex buffer; original UVs and triangle
+bindings are retained. Attack/death state selection and independent actor phases
+remain subsequent host work, outside authoritative simulation.
+
+`assets animation` reports verified clip source/file hashes, names, frame rate,
+channel spans/types/pivots and exporter-excess lengths, plus requested/rounded
+sample frames, transform/geometry hashes and posed bounds. Samples contain no
+serialized stock vertex/channel arrays. It supports at most 512 requested samples
+and four million total sampled vertices per batch. Raw files are limited to 32 MiB,
+65,536 frames, 240 fps and 16,384 channels. Only 4.1 raw X/Y/Z and quaternion
+channels are supported; compressed, Euler, bit/visibility, pre-3.0 fixup, missing
+pivot and mismatched-hierarchy paths reject explicitly. This is bounded subset
+handling, not original malformed-file recovery parity. Original visibility is
+implicitly true for this clip, which has no visibility channels.
+
+`tools/reference/animation.py` reuses the extracted original pivot/matrix/skin
+harness and adds whole original MotionChannel loader/vector/quaternion readers,
+raw HTree update and the selected LOOP branch. Its nearest-even conversion service
+is a host stub; original numeric/x87 behavior is separately covered by the
+foundation oracle. Capture, scale changes and visibility channels are inactive.
+Twenty synthetic cases cover signed zeros, non-unit rotations, parent composition,
+partial/missing/root/duplicate channels, exporter excess, rounding ties and loop
+reset quirks. Rust compares transform/vertex/normal bits and upload layout; source
+hashes/compiler flags accompany synthetic vectors.
+
+The independent installation checker passes actual pivot/channel/geometry bytes
+in memory through those original C++ routines. All 168 integer frames and seven
+fractional/reset samples must match Rust transform/geometry hashes; stock arrays
+are never committed. The viewer comparator checks CLI pose agreement at every
+animated combat tick for all seven scenarios, preserving all core traces. Clock
+tests cover pause, batched redraws, speed-independent ticks and restart; shaders
+and upload layout are checked without a GPU. These are source-derived CPU and
+headless presentation checks, not GPU/stock executable or full original animation
+system compatibility. The user accepted the textured view; idle-animation visual
+review is pending.
+
+Current full headless acceptance on 2026-10-11 passed all 20 steps:
+`artifacts/verification/20261011T121928Z-29174cc1/summary.json`. This includes all
+175 installed animation samples and every-tick CLI/animated-viewer agreement for
+all seven scenarios. All core checksums and the static base-pose hash remain
+unchanged. Idle-animation visual review is pending; no agent GPU/window checks ran.

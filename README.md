@@ -112,7 +112,8 @@ The first graphical preview runs the same simulation and JSON scenario as the CL
 Space pauses, Right advances one tick, R restarts, and -/+ changes playback speed.
 Buttons provide the same controls. Add `--paused` to start with single stepping.
 Add `--world-view` for stock terrain and Ranger instances; omit it for the earlier
-diagram. Placement is labeled display-only; gameplay positions remain pending.
+diagram. Old-probe placement is labeled display-only; range probes use fixed authoritative
+positions. Movement and gameplay terrain remain open.
 Every scenario tick is compared headlessly. See [viewer controls and verification](docs/VIEWER.md).
 
 ## Development and profiling
@@ -153,20 +154,21 @@ Explore Tournament Desert's original heights now:
 
 WASD pans, Q/E or left drag orbits, the wheel zooms, and R resets. This checkpoint
 shows an untextured terrain mesh; textures, water and props remain
-next work; a separate Ranger base-pose preview is available below. CLI inspection and headless original-routine verification are documented in
+next work; a textured Ranger idle-animation preview is available below. CLI inspection and headless original-routine verification are documented in
 [stock terrain preview](docs/TERRAIN.md). Existing combat demos remain available.
 
 ## Stock Ranger preview
 
-Inspect the actual Ranger mesh, skeleton and original textures in a static base pose:
+Inspect the actual Ranger mesh, skeleton, textures and selected original idle clip:
 
 ```bash
 ./target/release/rsage-viewer --profile artifacts/stock.json \
   --map 'maps/tournament desert/tournament desert.map' \
-  --model art/w3d/airngr_skn.w3d
+  --model art/w3d/airngr_skn.w3d --animation art/w3d/airngr_sta.w3d
 ```
 
 The camera starts near the unit; controls match terrain inspection. The model
 retains its original scale, with presentation-only placement. See [model scope
-and CLI/source checks](docs/MODELS.md). Animations and stock materials remain
-next work.
+and CLI/source checks](docs/MODELS.md). `python3 tools/demo.py model` launches
+the same explicit idle preview; add `--base-pose` for static inspection. Random
+idle choices, combat/death animation states and broader rendering remain open.

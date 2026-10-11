@@ -29,7 +29,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertFalse(any(n.startswith('local-') or n == 'scenario-viewer' for n in names))
         plan = verify.build_plan(verify.parse_args(['--full', '--profile', 'stock.json']))
         self.assertEqual(sum(s.name == 'release-build' for s in plan), 1)
-        for name in ('installation', 'combat', 'terrain', 'model'):
+        for name in ('installation', 'combat', 'terrain', 'model', 'animation'):
             self.assertIn(f'local-{name}', [s.name for s in plan])
         self.assertIn('scenario-viewer', [s.name for s in plan])
         for component in (None, *verify.COMPONENTS):
@@ -46,6 +46,8 @@ class WorkflowTests(unittest.TestCase):
         names = [s.name for s in plan]
         self.assertIn('reference-w3d', names)
         self.assertIn('local-model', names)
+        self.assertIn('reference-animation', names)
+        self.assertIn('local-animation', names)
         self.assertNotIn('reference-terrain', names)
         self.assertNotIn('release-tests', names)
         self.assertNotIn('scenario-viewer', names)
@@ -112,6 +114,16 @@ class WorkflowTests(unittest.TestCase):
             run.assert_not_called()
             self.assertIn(required, output.getvalue())
             self.assertNotIn(absent, output.getvalue())
+
+    def test_demo_idle_clip_is_explicit_and_base_pose_stays_available(self):
+        for mode in ('model','combat'):
+            for base in (False,True):
+                output=io.StringIO()
+                with contextlib.redirect_stdout(output),patch.object(demo.subprocess,'run') as run:
+                    self.assertEqual(demo.main([mode,'--dry-run']+(['--base-pose'] if base else [])),0)
+                run.assert_not_called()
+                self.assertEqual('--animation' in output.getvalue(),not base)
+                if not base:self.assertIn('art/w3d/airngr_sta.w3d',output.getvalue())
 
 
 if __name__ == '__main__':

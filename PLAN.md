@@ -127,10 +127,10 @@ details live in [COMBAT](docs/COMBAT.md), [ATTACK](docs/ATTACK.md),
 [SCHEDULER](docs/SCHEDULER.md), [VIEWER](docs/VIEWER.md),
 [TERRAIN](docs/TERRAIN.md) and [MODELS](docs/MODELS.md).
 
-1. Add original Ranger animation decoding and explicit idle-clip playback to the
-   textured model/combat views. The bounded contract is [NEXT.md](docs/NEXT.md);
+1. Add the original Ranger rifle-fire clip and source-traced condition binding to
+   the textured idle/combat views. The bounded contract is [NEXT.md](docs/NEXT.md);
    verify animation data/poses headlessly and give the user visual review commands.
-2. Extend original fire/death animation alongside target legality/LOS,
+2. Extend original death animation alongside target legality/LOS,
    approach/normal command/outer-AI and movement providers. Fixed positions and
    source-derived range queries now exist as a separate probe; avoid unrelated polish.
 3. Continue the milestones above, retaining a runnable CLI verification route and

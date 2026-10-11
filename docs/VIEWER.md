@@ -1,10 +1,10 @@
 # Live scenario viewer
 
 The Linux viewer runs the same scenario, stock definitions and authoritative
-`World` as `rsage sim run`. The combat view adds actual Ranger base-pose instances
+`World` as `rsage sim run`. The combat view adds actual textured Ranger instances
 on stock terrain. It remains a scoped combat probe: old-probe placements, colors and HUD are
 presentation choices. New [range probes](GEOMETRY.md) supply fixed authoritative
-positions; movement and original animation remain open. Ranger textures/material
+positions; movement and full animation-state selection remain open. Ranger textures/material
 bindings are supported; original scene lighting and broader materials remain open. Health zero is not original death animation or object destruction.
 
 ## User visual verification
@@ -15,7 +15,8 @@ From the repository root, after a release build:
 python3 tools/demo.py combat --paused
 # Direct/package equivalent (use ./rsage-viewer in an extracted release):
 ./target/release/rsage-viewer --profile artifacts/stock.json \
-  scenarios/ranger-scheduled-duel.json --world-view --paused
+  scenarios/ranger-scheduled-duel.json --world-view --paused \
+  --animation art/w3d/airngr_sta.w3d
 ```
 
 Add `--build` to the Python command after changing code. Use `--scenario` to select
@@ -24,11 +25,14 @@ viewer defaults; the launcher uses `--map` / `--model`. Defaults are Tournament
 Desert and AIRngr_SKN. A Linux desktop and Vulkan driver are needed for manual
 viewing; automated verification does not need either. Packages: [ARCH](../ARCH.md).
 
-The user can verify two textured static Rangers with actor-colored HUD bars, terrain, health bars,
+The user can verify two textured Rangers playing an explicit idle clip, terrain,
+actor-colored HUD bars, health bars,
 shots/ammo, aim/fire indicators, recent damage, checksum and completion status.
 Space starts the paused duel. Actor 1 reaches health zero and becomes gray; actor
 2 survives at health 5 at tick 340. At tick 400 the HUD should show COMPLETE / PASS
-and state `5B3A4104`. Models retain the base pose throughout; shot events reveal the additive muzzle mesh for the diagnostic indicator period;
+and state `5B3A4104`. The demo loops the selected idle clip for both actors,
+including after health zero; original attack/death condition binding remains open.
+Shot events reveal the additive muzzle mesh for the diagnostic indicator period;
 hits tint the model gold. Gray takes precedence at health zero.
 
 | Control | Action |
@@ -77,8 +81,8 @@ scope: [MODELS](MODELS.md), [TERRAIN](TERRAIN.md). Death scope: [SCHEDULER](SCHE
 
 AI agents run only automated headless tests/scenarios. They must not launch a
 window, capture screenshots or interact with the desktop. Visual verification
-belongs to the user. The user accepted the earlier combat view; the new
-fixed-position range view is accepted. The new textured view remains pending.
+belongs to the user. The user accepted the combat, fixed-position range and textured views.
+The new idle animation view remains pending.
 
 ```bash
 python3 tools/verify.py --component viewer --profile artifacts/stock.json
@@ -96,7 +100,8 @@ model draw plan is checked against original contiguous triangle/texture bindings
 counters across CLI execution, diagram preparation and terrain/model scene
 preparation for all seven probes. `--scenario` narrows the check. Range probes additionally compare authoritative positions and range queries.
 The headless viewer
-prepares indicators, HUD geometry, model instances and camera data each tick, then
+prepares indicators, HUD geometry, model instances, camera and selected animation
+poses each tick, then
 emits JSON; it creates no event loop, window, adapter or GPU device. Display
 environment variables are removed in the comparator. Normal viewing retains no
 per-tick trace. Assertions failing in headless execution return an error.
@@ -116,5 +121,27 @@ readout. Fixed authoritative XY and relative Z replace old display anchors, with
 an explicitly labeled common terrain display height offset; no terrain collision
 or range/LOS data comes from the map. User commands and exact expected outcomes:
 [GEOMETRY](GEOMETRY.md#evidence-and-user-visual-check). Ranger texture support and
-its source-derived CPU checks are documented in [MODELS](MODELS.md); animation is
-the next bounded presentation task.
+its source-derived CPU checks are documented in [MODELS](MODELS.md); raw idle playback is implemented, and attack/death presentation is next.
+
+## Explicit idle animation preview
+
+`tools/demo.py model` and `combat` now pass `--animation art/w3d/airngr_sta.w3d`.
+Add `--base-pose` to either launcher mode to preserve the static inspection view.
+The direct viewer defaults to static unless `--animation` is supplied. The chosen
+raw clip and original rounded-frame sampling are shared with `assets animation`.
+Original idle selection/randomness and the default condition's ONCE/reselection
+behavior are not implemented by this explicit LOOP preview.
+
+Combat animation advances from observed authoritative ticks at 30 ticks/second,
+independent of redraw count or elapsed wall time. Pause retains the pose; step
+advances one tick; restart returns to frame zero. Speed controls change pacing,
+not the pose at a tick. Both actors share the clip and phase in this preview;
+per-actor attack/death selection is next. Standalone inspection uses a host clock.
+Decoded assets and poses stay outside the simulation, and animation does not
+change positions, attacks, RNG, health or checksums.
+
+The headless comparator batch-samples the idle clip through the CLI and compares
+pose hashes at every tick of all seven animated combat probes, including loop
+boundaries. It retains static scene inspection and all diagram/CLI comparisons.
+Source-derived installed-frame checks and unsupported-format limits are in
+[MODELS](MODELS.md#original-raw-idle-animation-subset).

@@ -15,15 +15,15 @@ import uuid
 
 from workflow import ROOT, cargo_environment
 
-REFERENCES = ('generate', 'combat', 'state_machine', 'attack', 'scheduler', 'terrain', 'w3d', 'geometry', 'materials')
+REFERENCES = ('generate', 'combat', 'state_machine', 'attack', 'scheduler', 'terrain', 'w3d', 'geometry', 'materials', 'animation')
 COMPONENTS = {
-    'assets': (('rsage-assets', 'rsage-cli'), None, ('generate', 'terrain', 'w3d', 'materials'), ('installation', 'terrain', 'model')),
+    'assets': (('rsage-assets', 'rsage-cli'), None, ('generate', 'terrain', 'w3d', 'materials', 'animation'), ('installation', 'terrain', 'model', 'animation')),
     'compat': (('rsage-compat', 'rsage-cli'), None, ('generate',), ()),
     'combat': (('rsage-sim', 'rsage-scenario', 'rsage-cli'), None,
-               ('combat', 'state_machine', 'attack', 'scheduler', 'geometry'), ('combat',)),
+               ('combat', 'state_machine', 'attack', 'scheduler', 'geometry', 'animation'), ('combat',)),
     'terrain': (('rsage-assets', 'rsage-cli', 'rsage-viewer'), 'terrain', ('terrain',), ('terrain',)),
-    'models': (('rsage-assets', 'rsage-cli', 'rsage-viewer'), 'w3d', ('w3d', 'materials'), ('model',)),
-    'viewer': (('rsage-viewer',), None, ('terrain', 'w3d', 'materials'), ('terrain', 'model')),
+    'models': (('rsage-assets', 'rsage-cli', 'rsage-viewer'), 'w3d', ('w3d', 'materials', 'animation'), ('model', 'animation')),
+    'viewer': (('rsage-viewer',), None, ('terrain', 'w3d', 'materials', 'animation'), ('terrain', 'model', 'animation')),
 }
 
 
@@ -62,7 +62,7 @@ def build_plan(args):
     if args.full or args.component is None:
         add('fast-checks', 'bash', 'tools/check.sh')
         references = REFERENCES if args.full else ()
-        integrations = ('installation', 'combat', 'terrain', 'model') if args.full else ()
+        integrations = ('installation', 'combat', 'terrain', 'model', 'animation') if args.full else ()
     else:
         packages, test, references, integrations = COMPONENTS[args.component]
         flags = tuple(flag for package in packages for flag in ('-p', package))

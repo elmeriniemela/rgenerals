@@ -432,3 +432,132 @@ fn per_triangle_textures_and_duplicate_stages_are_checked() {
     duplicate.extend(materials(&[0, 1], &uv, shader));
     assert!(w3d::decode(&chunk(0, &duplicate, true)).is_err());
 }
+
+fn raw_animation(channels: &[Vec<u8>], frames: u32) -> Vec<u8> {
+    let mut h = words(&[0x40001]);
+    h.extend(name("IDLE", 16));
+    h.extend(name("SKL", 16));
+    h.extend(words(&[frames, 30]));
+    let mut data = chunk(0x201, &h, false);
+    for c in channels {
+        data.extend(chunk(0x202, c, false));
+    }
+    chunk(0x200, &data, true)
+}
+#[test]
+fn original_raw_animation_sampling_pose_bits_and_loop_quirks_match() {
+    use w3d::animation;
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../../../tools/reference/animation_vectors.json"
+    ))
+    .unwrap();
+    let bytes = |value: &Value| {
+        value
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap() as u8)
+            .collect::<Vec<_>>()
+    };
+    let common = &vectors["inputs"];
+    let pivots = bytes(&common["pivots"]);
+    let tree = w3d::decode(&hierarchy(&pivots, (pivots.len() / 60) as u32)).unwrap();
+    for case in vectors["cases"].as_array().unwrap() {
+        let channels = case
+            .get("channels")
+            .unwrap_or(&common["channels"])
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(bytes)
+            .collect::<Vec<_>>();
+        let clip = animation::decode(&raw_animation(&channels, 4)).unwrap();
+        let mut frame = f32::from_bits(case["frame_bits"].as_u64().unwrap() as u32);
+        if case["advance"].as_bool().unwrap() {
+            frame = animation::advance_loop(
+                frame,
+                f32::from_bits(case["delta_bits"].as_u64().unwrap() as u32),
+                4,
+            );
+        }
+        assert_eq!(
+            frame.to_bits(),
+            case["expected"]["frame_bits"].as_u64().unwrap() as u32
+        );
+        let (sampled, transforms) =
+            animation::transforms(&clip, &tree.hierarchies[0], frame).unwrap();
+        assert_eq!(json!(sampled), case["expected"]["sampled_frame"]);
+        let bits = transforms
+            .iter()
+            .map(|m| m.iter().flatten().map(|v| v.to_bits()).collect::<Vec<_>>())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            json!(bits),
+            case["expected"]["transforms"],
+            "{}",
+            case["name"]
+        );
+        let mut vertices = vec![];
+        for v in common["vertices"].as_array().unwrap() {
+            let bone = v[0].as_u64().unwrap() as usize;
+            let f = v.as_array().unwrap()[1..]
+                .iter()
+                .map(|v| f32::from_bits(v.as_u64().unwrap() as u32))
+                .collect::<Vec<_>>();
+            vertices.push(
+                w3d::transform(transforms[bone], f[..3].try_into().unwrap(), false)
+                    .into_iter()
+                    .chain(w3d::transform(
+                        transforms[bone],
+                        f[3..].try_into().unwrap(),
+                        true,
+                    ))
+                    .map(f32::to_bits)
+                    .collect::<Vec<_>>(),
+            );
+        }
+        assert_eq!(
+            json!(vertices),
+            case["expected"]["vertices"],
+            "{}",
+            case["name"]
+        );
+    }
+}
+#[test]
+fn raw_animation_rejects_malformed_channels_and_retains_exporter_excess() {
+    use w3d::animation;
+    let mut channel = [0u16, 1, 1, 0, 1, 0]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect::<Vec<_>>();
+    channel.extend(floats(&[1.0, 2.0]));
+    let good = raw_animation(&[channel.clone()], 2);
+    assert_eq!(
+        animation::decode(&good).unwrap().channels[0].value(1)[0],
+        2.0
+    );
+    for len in 0..good.len() {
+        assert!(animation::decode(&good[..len]).is_err(), "truncation {len}");
+    }
+    for (offset, v) in [(0, 2u16), (2, 2), (4, 4), (6, 3)] {
+        let mut bad = channel.clone();
+        bad[offset..offset + 2].copy_from_slice(&v.to_le_bytes());
+        assert!(animation::decode(&raw_animation(&[bad], 2)).is_err());
+    }
+    let mut nonfinite = channel.clone();
+    nonfinite[12..16].copy_from_slice(&f32::NAN.to_le_bytes());
+    assert!(animation::decode(&raw_animation(&[nonfinite], 2)).is_err());
+    channel.extend(b"exporter excess");
+    assert_eq!(
+        animation::decode(&raw_animation(&[channel], 2))
+            .unwrap()
+            .channels[0]
+            .ignored_trailing_bytes,
+        15
+    );
+    assert!(animation::decode(&raw_animation(&[], 0)).is_err());
+    let mut bad = good.clone();
+    bad[..4].copy_from_slice(&0x280u32.to_le_bytes());
+    assert!(animation::decode(&bad).is_err());
+}

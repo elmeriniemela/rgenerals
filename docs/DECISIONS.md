@@ -103,3 +103,14 @@
   and shot-indicator gating of additive effects are presentation limits, not full
   original renderer/draw-state parity. Keep normal body texture color neutral,
   with diagnostic gold-hit/gray-health-zero overlays and actor-colored HUD bars.
+
+- **D16 — Explicit raw idle clip before draw-state integration.** Preserve Generals'
+  raw-animation dispatch to the specialized HTree overload: nearest-even whole
+  frames, no interpolation and literal base/translation/quaternion composition.
+  Preview one selected stock idle clip using the original LOOP wrap branch;
+  original default ONCE/random idle reselection remains open. Combat observes
+  authoritative ticks for repeatable pose timing; standalone inspection may use
+  a host clock. Keep animation assets/pose buffers outside simulation and preserve
+  base-pose inspection with `--base-pose`. Both diagnostic actors share the clip
+  and phase until per-actor combat/death draw conditions are implemented. Source
+  agreement covers CPU sampling, not original clock/random/draw-module parity.

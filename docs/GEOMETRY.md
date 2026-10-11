@@ -84,6 +84,6 @@ Space plays; Right steps; R restarts; C resets the camera. Both show IN/OUT OF R
 and edge distance/effective maximum. The models use authoritative XY and relative
 Z with a common presentation height offset to put the diagnostic scene near stock
 terrain. That offset never enters simulation and is not terrain collision. The
-old probes retain labeled display-only placement. Ranger textures are now implemented;
-see [MODELS](MODELS.md) for their separate verification boundary. Original animation
-and full stock visual parity remain open.
+old probes retain labeled display-only placement. Ranger textures and explicit idle animation are now implemented;
+see [MODELS](MODELS.md) for their separate verification boundary. Original combat
+animation-state selection and full stock visual parity remain open.

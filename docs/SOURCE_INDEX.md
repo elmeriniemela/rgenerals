@@ -61,7 +61,7 @@ traced only, not ported.
 Implemented host-only combat model instances: `rsage-viewer/src/{presentation,terrain,scene}.rs`.
 Placement and tint are display choices, not additional original behavior. Headless
 asset/presentation and per-tick comparisons cover all seven probes; the user accepted
-the combat and fixed-position range views. Textured view verification is pending. Agents never run GPU/window or screenshot checks.
+the combat and fixed-position range views. Textured view accepted; idle animation review is pending. Agents never run GPU/window or screenshot checks.
 
 Implemented Ranger material/texture subset: `WW3D2/w3d_file.h`: material/pass,
 shader, vertex-material, texture-name and UV wire records; `meshmdlio.cpp`:
@@ -76,11 +76,23 @@ only; the host uses diagnostic shot-event gating pending draw-module integration
 Source-derived UV/DXT1 CPU vectors, synthetic TGA/bounds/binding tests and
 independent installed record/pixel checks; [MODELS](MODELS.md).
 
-For the next visible asset dependency read `WW3D2/hanim.cpp`, `htree.cpp`: `Anim_Update`, and W3D animation
-channel structs for idle/fire/death presentation. Trace draw-condition selection
-in `GameEngineDevice/Source/W3DDevice/GameClient/Drawable/Draw/W3DModelDraw.cpp` before
-binding it. Preserve RNG stream distinctions when original random idle choices
-are implemented. The next bounded task uses an explicitly selected idle clip.
+Implemented raw idle animation: `WW3D2/w3d_file.h`: `W3dAnimHeaderStruct`,
+`W3dAnimChannelStruct`; `hrawanim.cpp`: `Load`, `read_channel`, `add_channel`;
+`motchan.cpp`: whole `MotionChannelClass::Load_W3D`, inactive `Do_Data_Compression`;
+`motchan.h`: whole `set_identity`, `Get_Vector`, `Get_Vector_As_Quat`;
+`animobj.h`: `Animatable3DObjClass::Anim_Update` raw/non-raw dispatch;
+`htree.cpp`: whole specialized `Anim_Update(HRawAnimClass*)`;
+`animobj.cpp`: `Compute_Current_Frame` selected `ANIM_MODE_LOOP` branch.
+Twenty synthetic source-derived cases and 175 installed Ranger pose samples;
+[MODELS](MODELS.md#original-raw-idle-animation-subset). Generic interpolated,
+compressed, bit/visibility, capture, scale and blended animation paths are excluded.
+
+Next visible dependency: inspect the stock Ranger primary rifle ATTACKING draw
+condition and its clip(s), then `W3DModelDraw.cpp` animation selection/playback and
+Drawable model-condition flag providers. Extend the original animation reader
+only if the selected clip requires a different format. Keep the diagnostic
+fixture-to-presentation adapter distinct from original condition/module lifecycle.
+Original death selection/callbacks and random idle choice remain separate tasks.
 
 Remaining integration dependency: target legality/LOS and original approach AI.
 The bounded fixed-position distance/range query probe above is implemented.

@@ -162,6 +162,7 @@ impl Renderer {
         canvas: &Canvas,
         camera: Option<&crate::terrain::Camera>,
         instances: &[crate::terrain::Instance],
+        animation_vertices: Option<&[crate::model::Vertex]>,
     ) -> Result<bool, Box<dyn Error>> {
         let (frame, suboptimal) = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) => (frame, false),
@@ -218,7 +219,10 @@ impl Renderer {
                 &view,
                 camera,
                 self.viewport(),
-                instances,
+                crate::terrain::ModelFrame {
+                    instances,
+                    vertices: animation_vertices,
+                },
             );
         }
         {

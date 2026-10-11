@@ -29,6 +29,23 @@ pub struct Plan {
     pub indices: Vec<u32>,
     pub batches: Vec<Batch>,
 }
+impl Plan {
+    pub fn update_pose(&mut self, pose: &rsage_assets::w3d::animation::Pose) {
+        let mut index = 0;
+        for mesh in &pose.meshes {
+            for (p, n) in mesh.positions.iter().zip(&mesh.normals) {
+                self.vertices[index].position = [p[0], p[2], p[1]];
+                self.vertices[index].normal = [n[0], n[2], n[1]];
+                index += 1;
+            }
+        }
+        assert_eq!(
+            index,
+            self.vertices.len(),
+            "animation vertex layout mismatch"
+        );
+    }
+}
 pub fn prepare(model: &LoadedModel) -> Plan {
     let mut out = Plan {
         vertices: vec![],
@@ -296,7 +313,7 @@ impl Gpu {
             vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("stock posed vertices with original UV"),
                 contents: bytemuck::cast_slice(&plan.vertices),
-                usage: wgpu::BufferUsages::VERTEX,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             }),
             indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("stock material triangles"),
@@ -310,6 +327,9 @@ impl Gpu {
                 mapped_at_creation: false,
             }),
         }
+    }
+    pub fn update_pose(&self, queue: &wgpu::Queue, vertices: &[Vertex]) {
+        queue.write_buffer(&self.vertices, 0, bytemuck::cast_slice(vertices));
     }
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, instances: u32) {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
@@ -326,6 +346,60 @@ impl Gpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn original_animation_vertex_bits_reach_existing_upload_layout_with_uvs_retained() {
+        let vectors: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../tools/reference/animation_vectors.json"
+        ))
+        .unwrap();
+        let expected = &vectors["cases"][7]["expected"]["vertices"][1];
+        let bits: Vec<u32> = expected
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap() as u32)
+            .collect();
+        let values: Vec<f32> = bits.iter().map(|v| f32::from_bits(*v)).collect();
+        let pose = rsage_assets::w3d::animation::Pose {
+            requested_frame: 0.0,
+            sampled_frame: 0,
+            transforms_sha256: String::new(),
+            geometry_sha256: String::new(),
+            bounds_min: [0.0; 3],
+            bounds_max: [0.0; 3],
+            meshes: vec![rsage_assets::w3d::animation::PoseMesh {
+                name: "synthetic".into(),
+                positions: vec![values[..3].try_into().unwrap()],
+                normals: vec![values[3..].try_into().unwrap()],
+            }],
+        };
+        let mut plan = Plan {
+            vertices: vec![Vertex {
+                position: [0.0; 3],
+                normal: [0.0; 3],
+                uv: [0.25, 0.75],
+            }],
+            indices: vec![0, 0, 0],
+            batches: vec![],
+        };
+        plan.update_pose(&pose);
+        let uploaded: &[u32] = bytemuck::cast_slice(&plan.vertices);
+        assert_eq!(
+            uploaded,
+            &[
+                bits[0],
+                bits[2],
+                bits[1],
+                bits[3],
+                bits[5],
+                bits[4],
+                0.25f32.to_bits(),
+                0.75f32.to_bits()
+            ]
+        );
+        assert_eq!(plan.indices, [0, 0, 0]);
+        assert!(plan.batches.is_empty());
+    }
     #[test]
     fn shader_and_host_material_layouts_agree_without_a_device() {
         let module = naga::front::wgsl::parse_str(include_str!("terrain.wgsl")).unwrap();

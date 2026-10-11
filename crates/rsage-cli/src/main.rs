@@ -94,6 +94,16 @@ enum Assets {
         profile: PathBuf,
         path: String,
     },
+    /// Inspect a selected raw animation and sample the original non-interpolated pose.
+    Animation {
+        #[arg(long)]
+        profile: PathBuf,
+        #[arg(long, default_value = "art/w3d/airngr_skn.w3d")]
+        model: String,
+        #[arg(long, default_value = "0", allow_hyphen_values = true)]
+        frame: Vec<f32>,
+        path: String,
+    },
     /// Inspect original INI line processing and tokens (not game-definition schemas).
     Ini {
         #[arg(long)]
@@ -236,7 +246,8 @@ fn run(cli: Cli) -> Result<bool> {
                 | Assets::Read { profile, .. }
                 | Assets::Ini { profile, .. }
                 | Assets::Map { profile, .. }
-                | Assets::Model { profile, .. } => profile,
+                | Assets::Model { profile, .. }
+                | Assets::Animation { profile, .. } => profile,
                 _ => unreachable!(),
             };
             let profile = Profile::load(path)?;
@@ -277,6 +288,36 @@ fn run(cli: Cli) -> Result<bool> {
                         vfs.copy_to(&path, &mut io::stdout().lock())?;
                     }
                 }
+                Assets::Animation {
+                    path, model, frame, ..
+                } => {
+                    let model = rsage_assets::w3d::load(&vfs, &model)?;
+                    let animation = rsage_assets::w3d::animation::load(&vfs, &path, &model)?;
+                    let vertices: usize = model.meshes.iter().map(|m| m.vertex_count).sum();
+                    if frame.len() > 512 || vertices.saturating_mul(frame.len()) > 4_000_000 {
+                        return Err(Error("animation sample batch limit".into()));
+                    }
+                    let poses = frame
+                        .iter()
+                        .map(|frame| {
+                            rsage_assets::w3d::animation::sample(&model, &animation.clip, *frame)
+                        })
+                        .collect::<rsage_assets::Result<Vec<_>>>()?;
+                    if cli.json {
+                        json(&rsage_assets::w3d::animation::Inspection {
+                            animation: &animation,
+                            poses,
+                        })?;
+                    } else {
+                        for pose in poses {
+                            println!(
+                                "{} / frame {} / SHA256 {}",
+                                animation.clip.name, pose.sampled_frame, pose.geometry_sha256
+                            );
+                        }
+                    }
+                }
+
                 Assets::Model { path, .. } => {
                     let model = timed(cli.timings, "assets.model", || {
                         rsage_assets::w3d::load(&vfs, &path)
