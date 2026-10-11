@@ -53,3 +53,12 @@
   have no positions, so use labeled diagram symbols. Add stock terrain before
   complete headless combat acceptance; keep the full-unit parity gate intact.
   Per-tick CLI/viewer agreement is required as scenarios evolve.
+
+- **D10 — Share original map data before gameplay terrain.** CLI and viewer use
+  one bounded asset decoder; validate compression and heights against extracted
+  original routines before GPU presentation. Use static GPU mesh buffers and a
+  host-only camera. Preview fixed diagonals, normals and shading are diagnostic;
+  blend/cliff topology and gameplay queries require their own literal ports.
+  Skip/inventory unimplemented chunks without interpreting their contents. Keep
+  stock bytes out of committed fixtures, and retain scenario/terrain mode boundaries
+  until real geometry providers exist. Next prioritize a static W3D unit model.

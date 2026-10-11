@@ -82,6 +82,12 @@ enum Assets {
         #[arg(long)]
         output: Option<PathBuf>,
     },
+    /// Decode stock map height data and report hashes, dimensions and chunk inventory.
+    Map {
+        #[arg(long)]
+        profile: PathBuf,
+        path: String,
+    },
     /// Inspect original INI line processing and tokens (not game-definition schemas).
     Ini {
         #[arg(long)]
@@ -222,7 +228,8 @@ fn run(cli: Cli) -> Result<bool> {
             let path = match &command {
                 Assets::List { profile, .. }
                 | Assets::Read { profile, .. }
-                | Assets::Ini { profile, .. } => profile,
+                | Assets::Ini { profile, .. }
+                | Assets::Map { profile, .. } => profile,
                 _ => unreachable!(),
             };
             let profile = Profile::load(path)?;
@@ -261,6 +268,33 @@ fn run(cli: Cli) -> Result<bool> {
                         )?;
                     } else {
                         vfs.copy_to(&path, &mut io::stdout().lock())?;
+                    }
+                }
+                Assets::Map { path, .. } => {
+                    let loaded = timed(cli.timings, "assets.map", || {
+                        rsage_assets::map::load(&vfs, &path)
+                    })?;
+                    if cli.json {
+                        json(&loaded)?;
+                    } else {
+                        println!(
+                            "{}: {} x {} samples, border {}, {}",
+                            loaded.path,
+                            loaded.summary.width,
+                            loaded.summary.height,
+                            loaded.summary.border,
+                            loaded.summary.compression
+                        );
+                        println!(
+                            "Heights {}..{}; SHA-256 {}",
+                            loaded.summary.min_height_sample,
+                            loaded.summary.max_height_sample,
+                            loaded.summary.heights_sha256
+                        );
+                        println!(
+                            "{} top-level chunks. Height samples decoded; other map systems remain unsupported.",
+                            loaded.summary.chunks.len()
+                        );
                     }
                 }
                 Assets::Ini { path, .. } => {

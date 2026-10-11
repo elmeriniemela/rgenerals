@@ -23,14 +23,22 @@ Early presentation now uses `rsage-viewer` and the same `rsage-scenario` loader 
 the CLI; see [VIEWER.md](VIEWER.md). Its diagnostic layout has no original renderer
 parity claim. The existing simulation rows above remain its authoritative sources.
 
-Next visible dependency (located, not ported):
-`GameEngine/Source/Common/System/DataChunk.cpp`: `DataChunkInput::parse`,
-`openDataChunk`, `readInt`, `readByte`, `readArrayOfBytes`;
-`GameEngine/Source/Common/System/Compression.cpp`: compression header/decompression
-providers; `GameEngineDevice/Source/W3DDevice/GameClient/WorldHeightMap.cpp`:
-`ParseHeightMapDataChunk`, `ParseHeightMapData`, `ParseSizeOnly`, constructor chunk
-registration around `HeightMapData`; matching `WorldHeightMap.h`. Implement bounded
-map/height readers in assets and CLI metadata checks before terrain rendering.
+Implemented terrain inspection: `GameEngine/Source/Common/System/DataChunk.cpp`:
+`DataChunkInput::parse`, `openDataChunk`, `readInt`, `readByte`, `readArrayOfBytes`;
+`GameEngine/Source/Common/System/Compression.cpp` and
+`Libraries/Source/Compression/CompressionManager.cpp`: wrapper identification;
+`Libraries/Source/Compression/EAC/refdecode.cpp`: whole `REF_decode`;
+`GameEngineDevice/Source/W3DDevice/GameClient/WorldHeightMap.cpp`:
+whole `ParseHeightMapData` for versions 2–4; `GameEngine/Include/Common/MapObject.h`:
+`MAP_XY_FACTOR`, `MAP_HEIGHT_SCALE`. Forty-three source-derived synthetic cases and
+local installed-data original-routine/GPU checks; see [TERRAIN.md](TERRAIN.md).
+Other map chunks are inventory only; original diagonal/blend/cliff rules remain.
+
+Next visible dependency: `Libraries/Source/WWVegas/WW3D2/w3d_file.h`,
+`meshmdl.cpp`, `meshgeometry.cpp`, `hlod.cpp`, `htree.cpp`;
+`Libraries/Source/WWVegas/WWLib/chunkio.cpp`:
+mesh vertex/index chunks, HLOD hierarchy, pivots and chunk loading. Trace one
+stock Ranger draw/model definition before implementing a bounded W3D reader.
 
 Next bounded dependency: controlled geometry and target legality/range/LOS.
 Read `GameEngine/Source/GameLogic/AI/AIStates.cpp`: attack aim/fire/approach

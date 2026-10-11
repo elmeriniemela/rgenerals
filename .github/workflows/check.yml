@@ -27,5 +27,7 @@ jobs:
         run: python3 tools/reference/attack.py --check
       - name: Reproduce scheduler C++ vectors
         run: python3 tools/reference/scheduler.py --check
+      - name: Reproduce terrain C++ vectors
+        run: python3 tools/reference/terrain.py --check
       - name: Release arithmetic checks
         run: cargo test --workspace --release --locked

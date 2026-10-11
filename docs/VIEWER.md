@@ -45,8 +45,9 @@ there is no interactive unit selection, movement or command authoring yet.
 Actors currently appear as original diagnostic symbols in a fixed diagram. These
 probes have no authoritative positions, range providers, map or terrain. The diagram
 is labeled accordingly and introduces no gameplay coordinates. Colors, flashes,
-UI glyphs and layout are presentation choices, not stock graphics. This is not yet
-a terrain viewer or playable combat sandbox. Health zero is still distinct from
+UI glyphs and layout are presentation choices, not stock graphics. This scenario mode is not yet
+a playable combat sandbox. A separate stock terrain inspection mode is available;
+see [TERRAIN.md](TERRAIN.md). Health zero is still distinct from
 complete original death behavior; see [SCHEDULER.md](SCHEDULER.md).
 
 `rsage-scenario` centralizes read-only profile verification, definition loading,
@@ -78,12 +79,13 @@ Local checks passed for all four scenarios on Intel Graphics (MTL), with identic
 400-tick checksum sequences and final checksums. This is local GPU/window and
 shared-core agreement, not original-executable or retail visual verification.
 
-## Next visible increment
+## Stock maps and next visible increment
 
-Load original stock map chunks and height samples through `rsage-assets`, expose
-terrain metadata to CLI checks, and draw an untextured terrain mesh in this client
-with pan/zoom. Add textures afterward. Keep map inspection and combat diagrams
-clearly separated until scenarios contain real authoritative positions and terrain
-queries. The longer-term goal is a single client showing the same scenario terrain,
-units and commands used for headless testing; new simulation slices must remain
-available through both hosts and preserve their tick/checksum agreement.
+The separate `--map` mode now loads actual stock heights and shows an untextured
+3D terrain with pan/orbit/zoom. See [launch, controls and CLI/GPU checks](TERRAIN.md).
+Map inspection and combat diagrams remain separate until scenarios have real
+authoritative positions and terrain queries. Next add one actual stock W3D unit
+in a static pose on the terrain, before terrain texturing and polish. Then drive
+model instances from existing shared-core combat events, labeling any temporary
+presentation placement. Every simulation slice remains comparable through both
+hosts at every tick.

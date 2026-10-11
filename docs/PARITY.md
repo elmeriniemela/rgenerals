@@ -25,7 +25,8 @@ vectors; this does not add stock-executable evidence.
 | Resident sleepy-update heap and scheduled fixture | Implemented subset | Six original-method/fragment cases; priority/phase/tie/wake/erase checks; stock-data attack/duel fixtures. Full AI sleep/module lifecycle integration remains open |
 | Full typed objects and two-unit gameplay | In progress | Milestone 2 targeting, terrain, full AI/module integration, callbacks and death behaviors remain |
 | Live scenario viewer | Implemented preview | Shared scenario loader/core; pause/step/restart/speed; synthetic pacing tests and local GPU agreement at every tick for all four probes. Diagram symbols only |
-| Stock terrain/map explorer and original rendering | Unavailable | Next visible increment; original map chunks/height samples and camera pending |
+| Stock map heights and terrain explorer | Implemented preview | Bounded containers/chunks, height versions 2–4, 43 source-derived cases; local installed-map original-routine hash agreement and GPU rendering. Untextured fixed-diagonal display only |
+| Stock models, textures and original rendering | Unavailable | W3D static unit is the next visible increment; water/props/animations and gameplay terrain queries remain |
 | Movement, economy, construction, stock AI | Unavailable | Later gameplay milestones |
 | Campaigns and Generals Challenge | Unavailable | Later content milestones |
 | Original saves/replays and LAN/direct IP | Unavailable | Later interoperability milestone |

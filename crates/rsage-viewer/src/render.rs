@@ -58,6 +58,7 @@ pub struct Renderer {
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     pipeline: wgpu::RenderPipeline,
+    terrain: Option<crate::terrain::Gpu>,
     pub adapter: String,
 }
 impl Renderer {
@@ -112,6 +113,7 @@ impl Renderer {
             cache: None,
         });
         Ok(Self {
+            terrain: None,
             instance,
             window,
             surface,
@@ -122,8 +124,20 @@ impl Renderer {
             adapter: adapter_name,
         })
     }
+    pub fn set_terrain(&mut self, map: &rsage_assets::map::HeightMap) {
+        self.terrain = Some(crate::terrain::Gpu::new(
+            &self.device,
+            self.config.format,
+            self.config.width,
+            self.config.height,
+            map,
+        ));
+    }
     pub fn resize(&mut self, width: u32, height: u32) {
         if width > 0 && height > 0 {
+            if let Some(t) = &mut self.terrain {
+                t.resize(&self.device, width, height);
+            }
             self.config.width = width;
             self.config.height = height;
             self.surface.configure(&self.device, &self.config);
@@ -141,7 +155,11 @@ impl Renderer {
             (self.config.height as f32 - HEIGHT * scale) / 2.0,
         )
     }
-    pub fn draw(&mut self, canvas: &Canvas) -> Result<bool, Box<dyn Error>> {
+    pub fn draw(
+        &mut self,
+        canvas: &Canvas,
+        camera: Option<&crate::terrain::Camera>,
+    ) -> Result<bool, Box<dyn Error>> {
         let (frame, suboptimal) = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) => (frame, false),
             wgpu::CurrentSurfaceTexture::Suboptimal(frame) => (frame, true),
@@ -171,8 +189,8 @@ impl Renderer {
             });
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("viewer"),
+            let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("background"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     depth_slice: None,
@@ -184,6 +202,24 @@ impl Renderer {
                             b: 0.038,
                             a: 1.0,
                         }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+        }
+        if let (Some(terrain), Some(camera)) = (&self.terrain, camera) {
+            terrain.draw(&mut encoder, &self.queue, &view, camera, self.viewport());
+        }
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("viewer"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
                         store: wgpu::StoreOp::Store,
                     },
                 })],

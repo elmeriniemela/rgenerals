@@ -161,7 +161,7 @@ the viewer. Live playback invokes `World::step` for each exact tick. Pause, spee
 render frequency and restart never change gameplay inputs or random states.
 The first preview is a labeled combat diagram for all four shipped scenarios,
 with no invented positions or retail rendering claim. Stock map/heightmap loading
-and terrain pan/zoom are the next visible increment, alongside target geometry
+and terrain pan/orbit/zoom are now a separate runnable inspection mode, alongside target geometry
 and the remaining headless combat dependencies. New simulation slices must remain
 launchable and comparable in both clients. See `docs/VIEWER.md`.
 
@@ -187,3 +187,21 @@ Deliver separate runnable previews in this order, alongside headless parity work
 
 These previews use original installation assets through production readers, not
 replacement art. Each adds reusable engine capability and retains earlier demos.
+
+### Delivered stock terrain checkpoint
+
+`rsage assets map` and `rsage-viewer --map` now share bounded CkMp container,
+RefPack/zlib and height-version 2–4 readers. Tournament Desert loads from the
+read-only stock VFS and displays original samples/scales with diagnostic shading,
+static mesh buffers, depth and a host-only camera. CLI reports provenance,
+content/sample hashes and chunk inventory. Forty-three source-derived synthetic
+cases, malformed-input tests, installed-data original-routine comparisons and a
+30-frame local GPU metadata agreement check accompany the runnable preview;
+see `docs/TERRAIN.md`. All four combat scenarios retain every headless/viewer tick
+checksum. This closes immediate visual priority 1's inspection slice; gameplay
+terrain, original triangle rules and complete map semantics remain open.
+
+For subsequent increments, ship a CLI inspection/verification route and a viewer
+launch route together. Preserve earlier demos and explain the visible change and
+remaining parity scope. Immediate priority 2 is one actual stock W3D unit in a
+static pose on the terrain; prioritize recognition before terrain texture polish.

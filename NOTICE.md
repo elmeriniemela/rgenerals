@@ -14,6 +14,10 @@ Its compatibility routines are translated from the published source in
 - `GameEngine/Source/GameLogic/Object/Weapon.cpp`, `Armor.cpp`, and `Body/ActiveBody.cpp`
 - `GameEngineDevice/Source/Win32Device/Common/Win32BIGFileSystem.cpp`
 - `Libraries/Source/WWVegas/WWMath/wwmath.h`
+- `Libraries/Source/Compression/EAC/refdecode.cpp` and `Libraries/Source/Compression/CompressionManager.cpp`
+- `GameEngine/Source/Common/System/{DataChunk,Compression}.cpp`
+- `GameEngine/Include/Common/MapObject.h`
+- `GameEngineDevice/Source/W3DDevice/GameClient/WorldHeightMap.cpp`
 
 Original source copyright 2025 Electronic Arts Inc.; original engine notices also
 credit Electronic Arts for 2001–2003. The GPL v3 license and additional Section 7

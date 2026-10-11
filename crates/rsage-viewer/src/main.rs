@@ -2,6 +2,7 @@ mod font;
 mod playback;
 mod render;
 mod scene;
+mod terrain;
 
 use clap::Parser;
 use playback::Playback;
@@ -16,7 +17,7 @@ use std::{
 use winit::{
     application::ApplicationHandler,
     dpi::LogicalSize,
-    event::{ElementState, MouseButton, WindowEvent},
+    event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::{KeyCode, PhysicalKey},
     window::{Window, WindowId},
@@ -26,8 +27,10 @@ use winit::{
 struct Args {
     #[arg(long)]
     profile: PathBuf,
-    #[arg(default_value = "scenarios/ranger-scheduled-duel.json")]
-    scenario: PathBuf,
+    #[arg(conflicts_with = "map")]
+    scenario: Option<PathBuf>,
+    #[arg(long, conflicts_with = "paused")]
+    map: Option<String>,
     #[arg(long, help = "Start paused for inspection/single stepping")]
     paused: bool,
     #[arg(
@@ -37,7 +40,9 @@ struct Args {
     smoke_test: bool,
 }
 struct App {
-    player: Playback,
+    player: Option<Playback>,
+    terrain: Option<terrain::View>,
+    dragging: [bool; 2],
     name: String,
     window: Option<Arc<Window>>,
     renderer: Option<Renderer>,
@@ -55,12 +60,15 @@ impl App {
         event_loop.exit();
     }
     fn action(&mut self, action: Action) {
+        let Some(player) = &mut self.player else {
+            return;
+        };
         match action {
-            Action::Pause => self.player.toggle_pause(),
-            Action::Step => self.player.single_step(),
-            Action::Restart => self.player.restart(),
-            Action::Slower => self.player.slower(),
-            Action::Faster => self.player.faster(),
+            Action::Pause => player.toggle_pause(),
+            Action::Step => player.single_step(),
+            Action::Restart => player.restart(),
+            Action::Slower => player.slower(),
+            Action::Faster => player.faster(),
         }
         self.last = Instant::now();
     }
@@ -79,7 +87,10 @@ impl ApplicationHandler for App {
                         .with_min_inner_size(LogicalSize::new(720.0, 480.0)),
                 )?,
             );
-            let renderer = pollster::block_on(Renderer::new(window.clone()))?;
+            let mut renderer = pollster::block_on(Renderer::new(window.clone()))?;
+            if let Some(terrain) = &self.terrain {
+                renderer.set_terrain(&terrain.map.terrain);
+            }
             Ok((window, renderer))
         })();
         match result {
@@ -102,23 +113,66 @@ impl ApplicationHandler for App {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 if let Some(renderer) = &self.renderer {
-                    self.cursor = renderer.logical_position(position.x, position.y);
+                    let next = renderer.logical_position(position.x, position.y);
+                    if let Some(terrain) = &mut self.terrain {
+                        let dx = next[0] - self.cursor[0];
+                        let dy = next[1] - self.cursor[1];
+                        if self.dragging[0] {
+                            terrain.camera.orbit(dx, dy);
+                        }
+                        if self.dragging[1] {
+                            terrain.camera.pan(dx / 1200.0, dy / 800.0);
+                        }
+                    }
+                    self.cursor = next;
                 }
             }
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button: MouseButton::Left,
-                ..
-            } => {
-                if let Some(action) = scene::hit_test(self.cursor) {
+            WindowEvent::Focused(false) => {
+                self.dragging = [false; 2];
+                if let Some(t) = &mut self.terrain {
+                    t.camera.clear_keys();
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                if let Some(t) = &mut self.terrain {
+                    let amount = match delta {
+                        MouseScrollDelta::LineDelta(_, y) => y,
+                        MouseScrollDelta::PixelDelta(p) => p.y as f32 / 80.0,
+                    };
+                    t.camera.zoom(amount);
+                }
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                let down = state == ElementState::Pressed;
+                match button {
+                    MouseButton::Left => self.dragging[0] = down,
+                    MouseButton::Right => self.dragging[1] = down,
+                    _ => {}
+                }
+                if self.terrain.is_none()
+                    && down
+                    && button == MouseButton::Left
+                    && let Some(action) = scene::hit_test(self.cursor)
+                {
                     self.action(action);
                 }
             }
-            WindowEvent::KeyboardInput { event, .. }
-                if event.state == ElementState::Pressed && !event.repeat =>
-            {
-                if event.physical_key == PhysicalKey::Code(KeyCode::Escape) {
-                    event_loop.exit();
+            WindowEvent::KeyboardInput { event, .. } => {
+                let down = event.state == ElementState::Pressed;
+                if let PhysicalKey::Code(code) = event.physical_key {
+                    if code == KeyCode::Escape && down {
+                        event_loop.exit();
+                        return;
+                    }
+                    if let Some(t) = &mut self.terrain {
+                        t.camera.key(code, down);
+                        if code == KeyCode::KeyR && down {
+                            t.camera = terrain::Camera::new(&t.map.terrain);
+                        }
+                        return;
+                    }
+                }
+                if !down || event.repeat {
                     return;
                 }
                 let action = match event.physical_key {
@@ -137,11 +191,26 @@ impl ApplicationHandler for App {
             }
             WindowEvent::RedrawRequested => {
                 let now = Instant::now();
-                self.player.advance(now.duration_since(self.last));
+                let elapsed = now.duration_since(self.last);
+                if let Some(player) = &mut self.player {
+                    player.advance(elapsed);
+                }
+                if let Some(t) = &mut self.terrain {
+                    t.camera.advance(elapsed.as_secs_f32());
+                    if self.smoke_test {
+                        t.camera.orbit(0.5, 0.1);
+                        t.camera.zoom(0.01);
+                        t.camera.pan(0.0001, 0.0);
+                    }
+                }
                 self.last = now;
-                let canvas = scene::draw(&self.player, &self.name);
+                let canvas = if let Some(t) = &self.terrain {
+                    t.canvas()
+                } else {
+                    scene::draw(self.player.as_ref().unwrap(), &self.name)
+                };
                 if let Some(renderer) = &mut self.renderer {
-                    match renderer.draw(&canvas) {
+                    match renderer.draw(&canvas, self.terrain.as_ref().map(|t| &t.camera)) {
                         Ok(true) => self.frames += 1,
                         Ok(false) => {}
                         Err(error) => {
@@ -150,13 +219,17 @@ impl ApplicationHandler for App {
                         }
                     }
                 }
-                if self.smoke_test && self.player.finished() && self.frames > 0 {
-                    println!(
-                        "{}",
-                        serde_json::json!({"ticks":self.player.world.tick(),"checksum":self.player.world.checksum(),
-                        "passed":self.player.passed(),"tick_checksums":self.player.checksums,"rendered_frames":self.frames,
-                        "adapter":self.renderer.as_ref().map(|r| &r.adapter)})
-                    );
+                if self.smoke_test
+                    && self.frames > 0
+                    && (self.player.as_ref().is_some_and(|p| p.finished())
+                        || (self.terrain.is_some() && self.frames >= 30))
+                {
+                    let report = if let Some(p) = &self.player {
+                        serde_json::json!({"ticks":p.world.tick(),"checksum":p.world.checksum(),"passed":p.passed(),"tick_checksums":p.checksums,"rendered_frames":self.frames,"adapter":self.renderer.as_ref().map(|r| &r.adapter)})
+                    } else {
+                        serde_json::json!({"map":self.terrain.as_ref().unwrap().map,"rendered_frames":self.frames,"adapter":self.renderer.as_ref().map(|r| &r.adapter),"passed":true})
+                    };
+                    println!("{report}");
                     self.reported = true;
                     event_loop.exit();
                 }
@@ -183,22 +256,30 @@ fn main() -> Result<(), Box<dyn Error>> {
     if args.paused && args.smoke_test {
         return Err("--paused and --smoke-test cannot be combined".into());
     }
-    let prepared = rsage_scenario::load(&args.profile, &args.scenario)?;
-    let mut player = Playback::new(prepared, args.smoke_test);
-    player.paused = args.paused;
-    if args.smoke_test {
-        for _ in 0..3 {
-            player.faster();
+    let (player, terrain, name) = if let Some(path) = args.map {
+        let profile = rsage_assets::profile::Profile::load(&args.profile)?;
+        let vfs = rsage_assets::vfs::VirtualFileSystem::mount(&profile)?;
+        let loaded = rsage_assets::map::load(&vfs, &path)?;
+        (None, Some(terrain::View::new(loaded)), path)
+    } else {
+        let path = args
+            .scenario
+            .unwrap_or_else(|| "scenarios/ranger-scheduled-duel.json".into());
+        let prepared = rsage_scenario::load(&args.profile, &path)?;
+        let mut player = Playback::new(prepared, args.smoke_test);
+        player.paused = args.paused;
+        if args.smoke_test {
+            for _ in 0..3 {
+                player.faster();
+            }
         }
-    }
+        (Some(player), None, path.display().to_string())
+    };
     let mut app = App {
         player,
-        name: args
-            .scenario
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into(),
+        terrain,
+        name,
+        dragging: [false; 2],
         window: None,
         renderer: None,
         last: Instant::now(),
@@ -213,7 +294,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     if let Some(error) = app.error {
         return Err(error.into());
     }
-    if args.smoke_test && (!app.reported || !app.player.passed()) {
+    if args.smoke_test && (!app.reported || app.player.as_ref().is_some_and(|p| !p.passed())) {
         return Err("viewer smoke test did not finish successfully".into());
     }
     Ok(())

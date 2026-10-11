@@ -14,3 +14,4 @@ winit = "0.30.13"
 wgpu = { version = "29.0.4", default-features = false, features = ["std", "parking_lot", "vulkan", "wgsl"] }
 pollster = "0.4"
 bytemuck = { version = "1.25", features = ["derive"] }
+rsage-assets = { path = "../rsage-assets" }

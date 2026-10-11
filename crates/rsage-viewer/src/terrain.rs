@@ -1,0 +1,362 @@
+//! Presentation-only mesh and camera; original samples/scales come from assets.
+use crate::render::{Canvas, HEIGHT, WIDTH};
+use rsage_assets::map::{HEIGHT_SCALE, HeightMap, LoadedMap, XY_SCALE};
+use wgpu::util::DeviceExt;
+use winit::keyboard::KeyCode;
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Vertex {
+    position: [f32; 3],
+    normal: [f32; 3],
+}
+fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+fn normalized(a: [f32; 3]) -> [f32; 3] {
+    let len = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
+    [a[0] / len, a[1] / len, a[2] / len]
+}
+#[derive(Clone)]
+pub struct Camera {
+    target: [f32; 3],
+    distance: f32,
+    yaw: f32,
+    elevation: f32,
+    span: f32,
+    keys: [bool; 6],
+}
+impl Camera {
+    pub fn new(map: &HeightMap) -> Self {
+        let span = map.width.max(map.height) as f32 * XY_SCALE;
+        let min = *map.samples.iter().min().unwrap() as f32 * HEIGHT_SCALE;
+        let max = *map.samples.iter().max().unwrap() as f32 * HEIGHT_SCALE;
+        Self {
+            target: [
+                ((map.width - 1) as f32 / 2.0 - map.border as f32) * XY_SCALE,
+                (min + max) / 2.0,
+                ((map.height - 1) as f32 / 2.0 - map.border as f32) * XY_SCALE,
+            ],
+            distance: span * 1.25,
+            yaw: 0.8,
+            elevation: 0.85,
+            span,
+            keys: [false; 6],
+        }
+    }
+    pub fn key(&mut self, code: KeyCode, down: bool) {
+        let index = match code {
+            KeyCode::KeyA => 0,
+            KeyCode::KeyD => 1,
+            KeyCode::KeyW => 2,
+            KeyCode::KeyS => 3,
+            KeyCode::KeyQ => 4,
+            KeyCode::KeyE => 5,
+            _ => return,
+        };
+        self.keys[index] = down;
+    }
+    pub fn clear_keys(&mut self) {
+        self.keys = [false; 6];
+    }
+    pub fn advance(&mut self, seconds: f32) {
+        let dt = seconds.min(0.1);
+        let x = i32::from(self.keys[1]) - i32::from(self.keys[0]);
+        let y = i32::from(self.keys[2]) - i32::from(self.keys[3]);
+        self.pan(x as f32 * dt * 0.5, y as f32 * dt * 0.5);
+        self.yaw += (i32::from(self.keys[5]) - i32::from(self.keys[4])) as f32 * dt;
+    }
+    pub fn orbit(&mut self, dx: f32, dy: f32) {
+        self.yaw -= dx * 0.006;
+        self.elevation = (self.elevation + dy * 0.006).clamp(0.15, 1.5);
+    }
+    pub fn pan(&mut self, x: f32, y: f32) {
+        let (sin, cos) = self.yaw.sin_cos();
+        self.target[0] += (-sin * x - cos * y) * self.distance;
+        self.target[2] += (cos * x - sin * y) * self.distance;
+    }
+    pub fn zoom(&mut self, delta: f32) {
+        self.distance =
+            (self.distance * (-delta * 0.12).exp()).clamp(self.span * 0.05, self.span * 6.0);
+    }
+    pub fn uniform(&self) -> [[f32; 4]; 5] {
+        let eye = [
+            self.target[0] + self.distance * self.yaw.cos() * self.elevation.cos(),
+            self.target[1] + self.distance * self.elevation.sin(),
+            self.target[2] + self.distance * self.yaw.sin() * self.elevation.cos(),
+        ];
+        let forward = normalized(sub(self.target, eye));
+        let right = normalized(cross(forward, [0.0, 1.0, 0.0]));
+        let up = cross(right, forward);
+        let v = |a: [f32; 3]| [a[0], a[1], a[2], 0.0];
+        [
+            v(eye),
+            v(right),
+            v(up),
+            v(forward),
+            [
+                1.7320508 / (WIDTH / HEIGHT),
+                1.7320508,
+                self.span * 0.001,
+                self.span * 20.0,
+            ],
+        ]
+    }
+}
+pub struct View {
+    pub map: LoadedMap,
+    pub camera: Camera,
+}
+impl View {
+    pub fn new(map: LoadedMap) -> Self {
+        let camera = Camera::new(&map.terrain);
+        Self { map, camera }
+    }
+    pub fn canvas(&self) -> Canvas {
+        let mut c = Canvas::default();
+        c.rect(0.0, 0.0, WIDTH, 92.0, [0.018, 0.025, 0.038]);
+        c.text(
+            24.0,
+            18.0,
+            3.0,
+            "RSAGE / STOCK TERRAIN PREVIEW",
+            [0.80, 0.87, 0.92],
+        );
+        c.text(24.0, 53.0, 1.5, &self.map.path, [0.45, 0.65, 0.75]);
+        c.text(
+            24.0,
+            74.0,
+            1.5,
+            &format!(
+                "{} X {} / BORDER {} / ORIGINAL HEIGHT SAMPLES / UNTEXTURED",
+                self.map.summary.width, self.map.summary.height, self.map.summary.border
+            ),
+            [0.95, 0.65, 0.18],
+        );
+        c.rect(0.0, HEIGHT - 76.0, WIDTH, 76.0, [0.018, 0.025, 0.038]);
+        c.text(
+            24.0,
+            HEIGHT - 62.0,
+            1.5,
+            "WASD PAN / Q E OR LEFT DRAG ORBIT / RIGHT DRAG PAN / WHEEL ZOOM / R RESET / ESC EXIT",
+            [0.80, 0.87, 0.92],
+        );
+        c.text(
+            24.0,
+            HEIGHT - 38.0,
+            1.5,
+            "TERRAIN INSPECTION / NO WATER TEXTURES PROPS UNITS OR GAMEPLAY TERRAIN QUERIES",
+            [0.45, 0.65, 0.75],
+        );
+        c.text(
+            24.0,
+            HEIGHT - 17.0,
+            1.2,
+            &format!("HEIGHT DATA SHA256 {}", self.map.summary.heights_sha256),
+            [0.45, 0.65, 0.75],
+        );
+        c
+    }
+}
+
+pub struct Gpu {
+    pipeline: wgpu::RenderPipeline,
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    uniform: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
+    count: u32,
+    depth: wgpu::TextureView,
+}
+impl Gpu {
+    pub fn new(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        width: u32,
+        height: u32,
+        map: &HeightMap,
+    ) -> Self {
+        let mut vertices = Vec::with_capacity(map.samples.len());
+        let mut indices =
+            Vec::<u32>::with_capacity((map.width as usize - 1) * (map.height as usize - 1) * 6);
+        let sample =
+            |x: u32, y: u32| f32::from(map.samples[(y * map.width + x) as usize]) * HEIGHT_SCALE;
+        for y in 0..map.height {
+            for x in 0..map.width {
+                let left = x.saturating_sub(1);
+                let right = (x + 1).min(map.width - 1);
+                let bottom = y.saturating_sub(1);
+                let top = (y + 1).min(map.height - 1);
+                let dx = (sample(right, y) - sample(left, y)) / ((right - left) as f32 * XY_SCALE);
+                let dy = (sample(x, top) - sample(x, bottom)) / ((top - bottom) as f32 * XY_SCALE);
+                vertices.push(Vertex {
+                    position: [
+                        (x as f32 - map.border as f32) * XY_SCALE,
+                        sample(x, y),
+                        (y as f32 - map.border as f32) * XY_SCALE,
+                    ],
+                    normal: [-dx, 1.0, -dy],
+                });
+                if x + 1 < map.width && y + 1 < map.height {
+                    let a = y * map.width + x;
+                    let b = a + 1;
+                    let c = a + map.width;
+                    let d = c + 1;
+                    indices.extend([a, c, b, b, c, d]);
+                }
+            }
+        }
+        let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("stock height vertices"),
+            contents: bytemuck::cast_slice(&vertices),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("terrain preview triangles"),
+            contents: bytemuck::cast_slice(&indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("presentation camera"),
+            size: 80,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("terrain camera layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("terrain camera"),
+            layout: &layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform.as_entire_binding(),
+            }],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("terrain pipeline layout"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("heightmap preview"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("terrain.wgsl").into()),
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("terrain depth shaded"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: 24,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3],
+                }],
+            },
+            primitive: Default::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(format.into())],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        Self {
+            pipeline,
+            vertices: vertex_buffer,
+            indices: index_buffer,
+            uniform,
+            bind_group,
+            count: indices.len() as u32,
+            depth: Self::depth(device, width, height),
+        }
+    }
+    fn depth(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureView {
+        device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("terrain depth"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Depth32Float,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            })
+            .create_view(&Default::default())
+    }
+    pub fn resize(&mut self, device: &wgpu::Device, width: u32, height: u32) {
+        self.depth = Self::depth(device, width, height);
+    }
+    pub fn draw(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        queue: &wgpu::Queue,
+        view: &wgpu::TextureView,
+        camera: &Camera,
+        viewport: (f32, f32, f32),
+    ) {
+        queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&camera.uniform()));
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("stock height terrain"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &self.depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
+            }),
+            ..Default::default()
+        });
+        let (scale, x, y) = viewport;
+        pass.set_viewport(x, y, WIDTH * scale, HEIGHT * scale, 0.0, 1.0);
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.set_vertex_buffer(0, self.vertices.slice(..));
+        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+        pass.draw_indexed(0..self.count, 0, 0..1);
+    }
+}

@@ -128,12 +128,16 @@ python3 tools/reference/combat.py --check
 python3 tools/reference/state_machine.py --check
 python3 tools/reference/attack.py --check
 python3 tools/reference/scheduler.py --check
+python3 tools/reference/terrain.py --check
 cargo test --workspace --release --locked
 cargo build --release --locked
 python3 tools/check_installation.py --profile artifacts/stock.json
 python3 tools/check_combat.py --profile artifacts/stock.json
 # Optional graphical integration; requires a desktop and Vulkan GPU:
 python3 tools/check_viewer.py --profile artifacts/stock.json
+python3 tools/check_terrain.py --profile artifacts/stock.json
+# Also open a short terrain preview (requires display/Vulkan):
+python3 tools/check_terrain.py --profile artifacts/stock.json --viewer
 ```
 
 The normal check uses synthetic fixtures and committed reference vectors, so it
@@ -150,3 +154,17 @@ bash tools/package-linux.sh
 ```
 
 See [NOTICE.md](NOTICE.md) and [LICENSE.md](LICENSE.md) for source origin and terms.
+
+## Stock map preview
+
+Explore Tournament Desert's original heights now:
+
+```bash
+./target/release/rsage-viewer --profile artifacts/stock.json \
+  --map 'maps/tournament desert/tournament desert.map'
+```
+
+WASD pans, Q/E or left drag orbits, the wheel zooms, and R resets. This checkpoint
+shows an untextured terrain mesh; stock models, textures, water and props remain
+next work. CLI inspection and original-routine/GPU verification are documented in
+[stock terrain preview](docs/TERRAIN.md). Existing combat demos remain available.

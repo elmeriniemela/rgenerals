@@ -66,3 +66,10 @@ cost. Viewer profiling includes host pacing, diagnostic text geometry and Vulkan
 presentation. The initial renderer has no GPU timestamp or frame-time report yet;
 its smoke-test rendered-frame count is functional evidence, not a performance
 benchmark. Both hosts share read-only preparation and the same simulation core.
+
+Terrain inspection adds the optional CLI `assets.map` timing phase. For example,
+`rsage --timings assets map --profile artifacts/stock.json 'maps/tournament desert/tournament desert.map'`
+separates map read/decode/hash work from profile/VFS setup. The viewer uploads the
+height mesh once; camera updates write an 80-byte uniform each frame. Terrain has
+no simulation tick cost. GPU/frame profiling remains future host work; use the
+profiling build and system profiler to investigate load or camera/render stalls.
