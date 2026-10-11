@@ -472,7 +472,7 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
             if player
                 .world
                 .core()
-                .is_some_and(|w| !w.force_inputs().is_empty())
+                .is_some_and(|w| !w.force_inputs().is_empty() || !w.locomotor_probes().is_empty())
             {
                 view.widen_for_force_demo();
             }

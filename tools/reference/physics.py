@@ -11,7 +11,7 @@ SRC=ROOT/'assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/GameEngine/Source/GameLo
 OUT=ROOT/'tools/reference/physics_vectors.json'
 
 
-def generate():
+def harness():
     source=SRC.read_text()
     code=r'''
 #include <cmath>
@@ -108,6 +108,12 @@ float Sin(float v){return sinf(v);}
                 'void PhysicsBehavior::applyGravitationalForces()', 'void PhysicsBehavior::applyFrictionalForces()',
                 'UpdateSleepTime PhysicsBehavior::update()', 'UpdateSleepTime PhysicsBehavior::calcSleepTime() const']:
         code+=function(source,sig)
+    return code
+
+
+def generate():
+    source=SRC.read_text()
+    code=harness()
     code+=r'''
 void bits(float v){std::cout<<std::bit_cast<uint32_t>(v);}
 int main(){

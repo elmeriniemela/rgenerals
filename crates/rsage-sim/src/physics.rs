@@ -54,6 +54,7 @@ pub struct Snapshot {
 pub struct Physics {
     definition: Definition,
     state: Snapshot,
+    locomotor_braking: bool,
 }
 #[derive(Debug, Clone, Copy, Default, Deserialize)]
 pub struct Inputs {
@@ -81,6 +82,8 @@ pub struct ObjectReport {
 pub struct Report {
     pub objects: Vec<ObjectReport>,
     pub forces: Vec<ForceRecord>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locomotors: Option<crate::locomotor::Report>,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct Frame {
@@ -95,6 +98,7 @@ impl Physics {
         Ok(Self {
             definition,
             state: Snapshot::default(),
+            locomotor_braking: false,
         })
     }
     pub fn definition(&self) -> &Definition {
@@ -102,6 +106,35 @@ impl Physics {
     }
     pub fn snapshot(&self) -> &Snapshot {
         &self.state
+    }
+    pub fn locomotor_braking(&self) -> bool {
+        self.locomotor_braking
+    }
+    pub fn set_locomotor_braking(&mut self, value: bool) {
+        self.locomotor_braking = value;
+    }
+    /// Original quirk: signed sqrt of the squared component-wise products,
+    /// rather than the signed dot product's magnitude.
+    pub fn forward_speed_2d(&self, direction: [f32; 2]) -> f32 {
+        let vx = self.state.velocity[0] * direction[0];
+        let vy = self.state.velocity[1] * direction[1];
+        let speed = (vx * vx + vy * vy).sqrt();
+        if vx + vy >= 0.0 { speed } else { -speed }
+    }
+    pub fn scrub_velocity_2d(&mut self, mut desired: f32) {
+        if desired < 0.001 {
+            self.state.velocity[0] = 0.0;
+            self.state.velocity[1] = 0.0;
+        } else {
+            let v = self.state.velocity;
+            let current = (v[0] * v[0] + v[1] * v[1]).sqrt();
+            if desired > current {
+                return;
+            }
+            desired /= current;
+            self.state.velocity[0] *= desired;
+            self.state.velocity[1] *= desired;
+        }
     }
     pub fn motive(&self, now: u32) -> bool {
         self.state.motive_expires > now

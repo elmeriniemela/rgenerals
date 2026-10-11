@@ -4,9 +4,10 @@ PLAN "Gameplay-first sequence" step 4 (D22). The frame/command/outer-AI subset
 is implemented; [OBJECTS](OBJECTS.md) owns its scope and checksum-v3 migration.
 The logical ground terrain provider is now available; [GAMEPLAY_TERRAIN](GAMEPLAY_TERRAIN.md)
 owns its scope/evidence. Position registration, deferred coverage and ordered overlap
-candidates are available; [PARTITION](PARTITION.md) owns that scope. Locomotion,
-collision callbacks and Pathfinder remain open. [PHYSICS](PHYSICS.md) owns the
-force/friction/translation path and its visible diagnostic demo.
+candidates are available; [PARTITION](PARTITION.md) owns that scope.
+[PHYSICS](PHYSICS.md) owns force/friction/translation; [LOCOMOTOR](LOCOMOTOR.md)
+owns the infantry controller and diagnostic goals. Pathfinder, normal movement
+orders, collision callbacks and full locomotor lifecycle remain open.
 
 ## Outcome
 
@@ -26,7 +27,8 @@ Keep simulation authoritative and independent of presentation, clocks and I/O.
 - Use the implemented PhysicsBehavior force path; extend explicit unsupported
   collision/fall callbacks as needed. Generate tables from original source. Port whole
   ground movement paths, not a constant-speed interpolation or fixture shortcut.
-- Connect private move commands, move-state completion/stop and attack approach
+- Integrate normal locomotor creation/RNG timing and damage/status inputs.
+  Connect private move commands, move-state completion/stop and attack approach
   to locomotor/pathfinder results. Keep unported branches explicit.
 - Extend the shared object core; retain the seven frozen legacy probes. Document
   intentional changes to object fixtures separately from checksum schema changes.
@@ -38,7 +40,7 @@ Keep simulation authoritative and independent of presentation, clocks and I/O.
 - `python3 tools/context.py`; PLAN "Gameplay-first sequence"; D22, D24 and D25.
 - [SOURCE_INDEX](SOURCE_INDEX.md): frame/command AI, scheduler and range rows.
 - [GAMEPLAY_TERRAIN](GAMEPLAY_TERRAIN.md), [OBJECTS](OBJECTS.md),
-  [GEOMETRY](GEOMETRY.md), [PARTITION](PARTITION.md), [PHYSICS](PHYSICS.md), inputs in
+  [GEOMETRY](GEOMETRY.md), [PARTITION](PARTITION.md), [PHYSICS](PHYSICS.md), [LOCOMOTOR](LOCOMOTOR.md); inputs in
   [TERRAIN](TERRAIN.md); `sim/src/{ai,objects,scheduler}.rs` and
   `scenario/src/{factory,world}.rs` under crates/rsage-*.
 - Original `AIUpdate.cpp`: `privateMoveToPosition`, `doLocomotor`, path/goal and
@@ -66,28 +68,22 @@ Keep simulation authoritative and independent of presentation, clocks and I/O.
 
 ## Visual review
 
-The user accepted the command-path HUD and AI badges on 2026-10-11. Agents must
-not launch windows, GPU checks, screenshots or graphical demos. To revisit:
+The user accepted the command-path HUD/AI badges and physics-force demo on
+2026-10-11. Terrain/partition prerequisites need no repeat review. Terrain primary
+blends still await user review: `python3 tools/demo.py terrain`.
+
+The new locomotor-goal demo has pending user visual review. Agents must not launch
+windows, GPU checks, screenshots or graphical demos; verification stays headless.
 
 ```bash
-python3 tools/demo.py scenario --scenario scenarios/ranger-command-path.json --paused
-python3 tools/demo.py combat --scenario scenarios/ranger-command-path.json --paused
+python3 tools/demo.py combat --scenario scenarios/ranger-locomotor-goals.json --paused
 ```
 
-Check the command list, selected tags, attack/move (holding)/idle/dead badges and
-NOT PORTED YET notes. Movement currently holds at its explicit boundary.
-Terrain primary blends also await user review: `python3 tools/demo.py terrain`.
-Terrain/partition prerequisites need no repeat review. The new physics-force demo
-has pending user visual review (headless verification only):
-
-```bash
-python3 tools/demo.py combat --scenario scenarios/ranger-physics-forces.json --paused
-```
-
-Space plays; Right steps; R restarts; C resets the camera. Look for outward/return
-sliding at ticks 60/180, diagonal/return motion at 300/420, changing range and
-re-attack bursts at 240/480. FORCE rows are diagnostic inputs, not move commands.
-Normal movement/approach and walking animation remain unported.
-
-For movement, provide its new manual demo only after headless checks pass;
-keep that review pending until the user reports results.
+Space plays; Right steps; R restarts; C resets the camera. At 1 second unit 1 turns
+and accelerates toward its first goal; at 6 seconds it holds. At 8 seconds it turns
+toward another goal, returns at 14 seconds and holds/fires at 20 seconds. LOCO rows
+are diagnostic goals, separate from GameMessages; AI badges still report real AI.
+Watch direction changes, stopping, terrain contact and range. The original explicit
+braking correction is retained; this demo is not obstacle routing or normal move
+orders. Walking-animation selection, approach/chase and collision response remain
+unported. Keep this review pending until the user reports results.

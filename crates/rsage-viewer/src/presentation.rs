@@ -98,7 +98,7 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
 /// AI state label for an object world actor, or None for legacy probes.
 pub fn ai_label(player: &Playback, id: u32) -> Option<(String, Option<&'static str>)> {
     let view = player.world.ai_views()?.into_iter().find(|v| v.id == id)?;
-    Some(match view.state {
+    let mut label = match view.state {
         None => ("AI NOT PORTED".into(), None),
         Some("AI_ATTACK_OBJECT") => (
             format!("AI ATTACK > {}", view.goal_object.unwrap_or(0)),
@@ -119,7 +119,15 @@ pub fn ai_label(player: &Playback, id: u32) -> Option<(String, Option<&'static s
                 + "",
             None,
         ),
-    })
+    };
+    if let Some(goal) = player.world.core()?.locomotor_probe_goal(id) {
+        label.0 += if goal.is_some() {
+            " / LOCO GOAL"
+        } else {
+            " / LOCO HOLD"
+        };
+    }
+    Some(label)
 }
 pub fn selected(player: &Playback, id: u32) -> bool {
     player
@@ -140,12 +148,25 @@ pub fn command_feed(player: &Playback, count: usize) -> Option<CommandFeed> {
             f.tick, f.object, f.force[0], f.force[1], f.force[2]
         )
     };
+    let loco_text = |p: &rsage_sim::locomotor::ProbeRecord| match p.goal {
+        Some(g) => format!(
+            "T{} LOCO {} GOAL {:.0} {:.0} / PROBE",
+            p.tick, p.object, g[0], g[1]
+        ),
+        None => format!("T{} LOCO {} HOLD / PROBE", p.tick, p.object),
+    };
     let mut executed: Vec<_> = done.iter().map(|m| (m.tick, message_text(m))).collect();
     executed.extend(
         core.force_inputs()
             .iter()
             .filter(|f| f.tick < player.world.tick())
             .map(|f| (f.tick, force_text(f))),
+    );
+    executed.extend(
+        core.locomotor_probes()
+            .iter()
+            .filter(|p| p.tick < player.world.tick())
+            .map(|p| (p.tick, loco_text(p))),
     );
     executed.sort_by_key(|(tick, _)| *tick);
     let lines = executed
@@ -164,6 +185,12 @@ pub fn command_feed(player: &Playback, count: usize) -> Option<CommandFeed> {
             .iter()
             .find(|f| f.tick >= player.world.tick())
             .map(|f| (f.tick, force_text(f))),
+    );
+    pending.extend(
+        core.locomotor_probes()
+            .iter()
+            .find(|p| p.tick >= player.world.tick())
+            .map(|p| (p.tick, loco_text(p))),
     );
     pending.sort_by_key(|(tick, _)| *tick);
     let next = pending.into_iter().next().map(|(_, text)| text);

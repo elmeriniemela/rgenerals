@@ -405,7 +405,13 @@ pub fn draw_combat(player: &Playback, name: &str, animated: bool) -> Canvas {
         24.0,
         72.0,
         1.5,
-        if player.world.core().is_some_and(|w| w.has_physics()) {
+        if player
+            .world
+            .core()
+            .is_some_and(|w| !w.locomotor_probes().is_empty())
+        {
+            "LEGS TURN / ACCELERATION / BRAKING / DIAGNOSTIC GOALS / PATHFINDER NOT PORTED"
+        } else if player.world.core().is_some_and(|w| w.has_physics()) {
             "AUTHORITATIVE PHYSICS / TERRAIN CONTACT / DIAGNOSTIC FORCES / MOVE ORDERS NOT PORTED"
         } else if player.world.positions().is_some() {
             "FIXED AUTHORITATIVE XY/Z / COMMON DISPLAY HEIGHT OFFSET / NO TERRAIN COLLISION"
@@ -517,7 +523,7 @@ pub fn draw_combat(player: &Playback, name: &str, animated: bool) -> Canvas {
     }
     // Original GameMessages as they execute.
     if let Some((lines, next)) = crate::presentation::command_feed(player, 4) {
-        c.text(790.0, 16.0, 1.4, "COMMANDS / FORCES = PROBE INPUTS", MUTED);
+        c.text(790.0, 16.0, 1.4, "COMMANDS / FORCE+LOCO = PROBES", MUTED);
         for (row, (text, now)) in lines.iter().enumerate() {
             c.text(
                 790.0,

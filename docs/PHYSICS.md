@@ -49,8 +49,8 @@ zero/ground/motive predicates permit sleep forever. Partition coverage updates
 follow module updates. Physics consumes no RNG draws; destruction removes its
 state and pending inputs to destroyed recipients are safely ignored.
 
-World integration currently supplies the ordinary nonheld, nonbraking ground
-flags. Projectiles/aircraft, bouncing and kill-on-rest definitions are rejected in
+World integration supplies ordinary ground flags except in the opt-in
+[infantry-controller diagnostic](LOCOMOTOR.md), which sets braking/stick/friction options. Projectiles/aircraft, bouncing and kill-on-rest definitions are rejected in
 terrain-backed worlds. Rotations, containment, object collision response, extra
 friction, freefall/stun state, deck/layer handling, fall-damage application and
 landing callbacks remain open. The core calculates source falling-damage amounts

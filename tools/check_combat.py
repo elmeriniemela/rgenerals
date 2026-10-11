@@ -220,6 +220,31 @@ assert invoke('run') == invoke('run', '--timings')
 assert invoke('bench', '--repeats', '3')['checksum'] == physics['checksum']
 print(f"Physics force demo: displaced/returned, 36 shots; checksum {physics['checksum']:08x}.")
 
+# Source LEGS controller provider: explicit diagnostic goals, no pathfinder bypass.
+scenario = ROOT / 'scenarios/ranger-locomotor-goals.json'
+loco = invoke('run', '--trace')
+assert loco['passed'] and loco['checksum_schema'] == 'rsage-object-world-locomotor-v1'
+assert len(loco['tick_physics']) == loco['ticks'] == 780
+positions = [{e['id']: e['position'] for e in f['report']['objects']} for f in loco['tick_partition']]
+assert positions[30][1] == [950.0, 1350.0, 11.25]
+assert positions[32][1][0] > 950.0 and positions[32][1][1] > 1350.0
+assert positions[179][1][:2] == positions[239][1][:2] == [1010.0, 1400.0]
+assert positions[419][1][:2] == [920.0, 1420.0]
+assert positions[599][1] == positions[-1][1] == [950.0, 1350.0, 11.25]
+assert all(p[2] == [1040.0, 1350.0, 13.75] for p in positions)
+controller = loco['physics']['locomotors']['objects'][0]
+d = controller['definition']
+assert abs(d['speed'] - 20.0/30.0) < 0.000001
+assert abs(d['acceleration'] - 100.0/900.0) < 0.000001
+assert abs(d['turn_rate'] - 500.0*3.141592653589793/180.0/30.0) < 0.000001
+assert d['stick_to_ground'] and controller['goal'] is None
+assert loco['physics']['objects'][0]['state']['velocity'] == [0.0, 0.0, 0.0]
+assert any(f['report']['locomotors']['objects'][0]['state']['turning'] != 0 for f in loco['tick_physics'])
+assert loco['shots'] == 18 and all(e['tick'] >= 600 for e in loco['events'])
+assert invoke('run') == invoke('run', '--timings')
+assert invoke('bench', '--repeats', '3')['checksum'] == loco['checksum']
+print(f"Locomotor demo: turn/hold/return and 18 shots; checksum {loco['checksum']:08x}.")
+
 # ThingFactory coverage: every stock template constructed in one world.
 factory = json.loads(check_output([str(ROOT/'target/release/rsage'), '--json', 'sim', 'factory', '--profile', str(args.profile)], cwd=ROOT))
 assert not factory['failures'] and factory['objects'] == factory['templates'] > 2000

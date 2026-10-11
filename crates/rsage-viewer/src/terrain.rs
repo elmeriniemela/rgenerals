@@ -414,7 +414,13 @@ impl View {
                             .position
                             .map(|p| [p[0], self.placement_offset(model, anchor[1]) + p[2], p[1]])
                             .unwrap_or(display_position),
-                        yaw: if i == 0 {
+                        yaw: if let Some(core) = player.world.core()
+                            && core.locomotor_probes().iter().any(|p| p.object == actor.id)
+                        {
+                            // Swap game XY/Z into view XZ/Y: positive game Z
+                            // rotation becomes negative view Y rotation.
+                            -core.partition().unwrap().entry(actor.id).unwrap().angle
+                        } else if i == 0 {
                             -std::f32::consts::FRAC_PI_2
                         } else {
                             std::f32::consts::FRAC_PI_2

@@ -129,6 +129,7 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
             tick_limit: 400,
             terrain: None,
             forces: vec![],
+            locomotor_probes: vec![],
             objects,
             messages: vec![
                 select(0, 1, &[91]),
@@ -686,10 +687,8 @@ fn authoritative_position_lifecycle_changes_range_immediately_and_coverage_after
     assert_eq!(w.random().logic, clone.random().logic);
 }
 
-#[test]
-fn physics_inputs_wake_sleeping_modules_and_move_shared_positions_without_random_draws() {
+fn ground_world() -> World {
     use rsage_sim::partition::{Geometry, Shape};
-    use rsage_sim::physics::{Definition, ForceRecord};
     let (mut s, t) = setup();
     s.messages.clear();
     s.objects.truncate(2);
@@ -733,6 +732,13 @@ fn physics_inputs_wake_sleeping_modules_and_move_shared_positions_without_random
         }],
     )
     .unwrap();
+    w
+}
+
+#[test]
+fn physics_inputs_wake_sleeping_modules_and_move_shared_positions_without_random_draws() {
+    use rsage_sim::physics::{Definition, ForceRecord};
+    let mut w = ground_world();
     let d = Definition {
         mass: 5.0,
         gravity: -0.1,
@@ -799,4 +805,113 @@ fn physics_inputs_wake_sleeping_modules_and_move_shared_positions_without_random
     w.step(|_| {});
     w.step(|_| {}); // Pending force to destroyed object is safe.
     assert_eq!(w.physics_report().unwrap().objects.len(), 1);
+}
+
+#[test]
+fn locomotor_probe_wakes_ai_before_physics_holds_and_clones_without_draws_per_tick() {
+    use rsage_sim::{
+        locomotor::{Definition, ProbeRecord},
+        physics,
+    };
+    let mut w = ground_world();
+    w.enable_physics(
+        &[Some(physics::Definition {
+            mass: 5.0,
+            gravity: -0.1,
+            forward_friction: 0.15,
+            lateral_friction: 0.15,
+            aerodynamic_friction: 0.0,
+            min_fall_speed: 2.0,
+            fall_damage_factor: 1.0,
+        })],
+        &[],
+    )
+    .unwrap();
+    let d = Definition {
+        speed: 1.0,
+        damaged_speed: 0.5,
+        turn_rate: 0.2,
+        damaged_turn_rate: 0.1,
+        acceleration: 0.1,
+        damaged_acceleration: 0.05,
+        braking: 0.1,
+        wander_width: 0.0,
+        wander_length: 1.0,
+        downhill_only: false,
+        allow_airborne_motive: false,
+        stick_to_ground: true,
+        airborne_friction: false,
+    };
+    let before = w.random().clone();
+    let crc = w.checksum();
+    assert!(
+        w.enable_locomotor_probes(
+            &[Some(d.clone())],
+            &[ProbeRecord {
+                tick: 5,
+                object: 999,
+                goal: Some([120.0, 30.0, 0.0]),
+            }]
+        )
+        .is_err()
+    );
+    assert_eq!(w.checksum(), crc);
+    assert_eq!(*w.random(), before);
+    w.enable_locomotor_probes(
+        &[Some(d)],
+        &[
+            ProbeRecord {
+                tick: 5,
+                object: 7,
+                goal: Some([120.0, 30.0, 0.0]),
+            },
+            ProbeRecord {
+                tick: 70,
+                object: 7,
+                goal: None,
+            },
+            ProbeRecord {
+                tick: 90,
+                object: 7,
+                goal: Some([100.0, 0.0, 0.0]),
+            },
+        ],
+    )
+    .unwrap();
+    let mut draws = before.logic;
+    draws.real(-std::f32::consts::PI / 6.0, std::f32::consts::PI / 6.0);
+    draws.real(0.8, 1.2);
+    draws.int(0, 1);
+    assert_eq!(w.random().logic, draws);
+    assert_eq!(w.random().client, before.client);
+    let mut clone = w.clone();
+    let mut held = None;
+    for tick in 0..90 {
+        w.step(|_| {});
+        clone.step(|_| {});
+        assert_eq!(w.checksum(), clone.checksum());
+        if tick == 6 {
+            assert!(w.partition().unwrap().entry(7).unwrap().angle > 0.0);
+        }
+        if tick == 7 {
+            assert!(w.object(7).unwrap().position[0] > 100.0);
+        }
+        if tick == 71 {
+            held = Some(w.object(7).unwrap().position);
+        }
+        if tick > 71 {
+            assert_eq!(Some(w.object(7).unwrap().position), held);
+        }
+    }
+    w.destroy(7).unwrap();
+    w.step(|_| {}); // pending diagnostic goal to destroyed object
+    assert!(
+        w.physics_report()
+            .unwrap()
+            .locomotors
+            .unwrap()
+            .objects
+            .is_empty()
+    );
+    assert_eq!(w.checksum_schema(), "rsage-object-world-locomotor-v1");
 }

@@ -39,6 +39,81 @@ impl Store {
     pub fn partition_cell_size(&self) -> f32 {
         self.globals.partition_cell_size
     }
+    pub fn legs_locomotor(&self, name: &str) -> Result<rsage_sim::locomotor::Definition> {
+        use rsage_assets::data::table;
+        let thing = self.thing(name)?;
+        let loco = thing
+            .locomotors
+            .iter()
+            .find(|s| s.first().is_some_and(|v| v == "SET_NORMAL"))
+            .and_then(|s| s.get(1))
+            .ok_or_else(|| Error(format!("no normal locomotor for {name}")))?;
+        let blocks = self.catalog.definitions("Locomotor", loco);
+        let field = |token: &str| {
+            blocks
+                .iter()
+                .flat_map(|b| b.fields.iter())
+                .rev()
+                .find(|e| e.token == token)
+                .map(|e| &e.value)
+        };
+        let scalar = |token, default| -> Result<f32> {
+            match field(token) {
+                None => Ok(default),
+                Some(Value::Real(v)) => Ok(*v),
+                _ => Err(Error(format!("unsupported locomotor scalar {token}"))),
+            }
+        };
+        let named = |token: &str, list: &str, default: &str| -> Result<String> {
+            match field(token) {
+                None => Ok(default.to_string()),
+                Some(Value::Index(i)) => table::names(list)
+                    .and_then(|v| v.get(*i as usize))
+                    .map(|v| v.to_string())
+                    .ok_or_else(|| Error(format!("invalid locomotor {token}"))),
+                _ => Err(Error(format!("unsupported locomotor {token}"))),
+            }
+        };
+        let ground_surfaces = matches!(field("Surfaces"), Some(Value::Flags(v))
+            if v.iter().any(|s| s == "GROUND") && v.iter().all(|s| matches!(s.as_str(), "GROUND" | "RUBBLE")));
+        if !ground_surfaces
+            || thing.is_kind_of("IMMOBILE")
+            || named("Appearance", "TheLocomotorAppearanceNames", "OTHER")? != "TWO_LEGS"
+            || named(
+                "ZAxisBehavior",
+                "TheLocomotorBehaviorZNames",
+                "NO_Z_MOTIVE_FORCE",
+            )? != "NO_Z_MOTIVE_FORCE"
+            || ["MinSpeed", "TurnPivotOffset", "Extra2DFriction"]
+                .iter()
+                .any(|t| field(t).is_some_and(|v| !matches!(v, Value::Real(v) if *v == 0.0)))
+        {
+            return Err(Error(format!("unsupported ground legs locomotor {loco}")));
+        }
+        let boolean = |token| matches!(field(token), Some(Value::Bool(true)));
+        let speed = scalar("Speed", 0.0)?;
+        let turn_rate = scalar("TurnRate", 0.0)?;
+        let acceleration = scalar("Acceleration", 0.0)?;
+        let damaged = |token, normal| -> Result<f32> {
+            let v = scalar(token, -1.0)?;
+            Ok(if v < 0.0 { normal } else { v })
+        };
+        Ok(rsage_sim::locomotor::Definition {
+            speed,
+            damaged_speed: damaged("SpeedDamaged", speed)?,
+            turn_rate,
+            damaged_turn_rate: damaged("TurnRateDamaged", turn_rate)?,
+            acceleration,
+            damaged_acceleration: damaged("AccelerationDamaged", acceleration)?,
+            braking: scalar("Braking", 99999.0)?,
+            wander_width: scalar("WanderWidthFactor", 0.0)?,
+            wander_length: scalar("WanderLengthFactor", 1.0)?,
+            downhill_only: boolean("DownhillOnly"),
+            allow_airborne_motive: boolean("AllowMotiveForceWhileAirborne"),
+            stick_to_ground: boolean("StickToGround"),
+            airborne_friction: boolean("Apply2DFrictionWhenAirborne"),
+        })
+    }
     pub fn physics(&self, name: &str) -> Result<Option<rsage_sim::physics::Definition>> {
         let thing = self.thing(name)?;
         let Some(m) = thing

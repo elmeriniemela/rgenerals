@@ -1,0 +1,110 @@
+{
+  "schema_version": 2,
+  "rules": "zero_hour_1_04_source_subset_v1",
+  "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
+  "seed": 1,
+  "tick_limit": 780,
+  "messages": [
+    {
+      "tick": 0,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          1
+        ]
+      }
+    },
+    {
+      "tick": 600,
+      "player": 1,
+      "message": {
+        "type": "do_attack_object",
+        "target": 2
+      }
+    }
+  ],
+  "assertions": [
+    {
+      "kind": "health",
+      "actor": 1,
+      "value": 180.0
+    }
+  ],
+  "objects": [
+    {
+      "player": 1,
+      "unit": "AmericaInfantryRanger",
+      "position": [
+        950.0,
+        1350.0,
+        11.25
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 2,
+      "unit": "AmericaInfantryRanger",
+      "position": [
+        1040.0,
+        1350.0,
+        13.75
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    }
+  ],
+  "terrain": {
+    "map": "maps/tournament desert/tournament desert.map",
+    "active_boundary": 0
+  },
+  "locomotor_probes": [
+    {
+      "tick": 30,
+      "object": 1,
+      "goal": [
+        1010,
+        1400,
+        0
+      ]
+    },
+    {
+      "tick": 180,
+      "object": 1,
+      "goal": null
+    },
+    {
+      "tick": 240,
+      "object": 1,
+      "goal": [
+        920,
+        1420,
+        0
+      ]
+    },
+    {
+      "tick": 420,
+      "object": 1,
+      "goal": [
+        950,
+        1350,
+        0
+      ]
+    },
+    {
+      "tick": 600,
+      "object": 1,
+      "goal": null
+    }
+  ]
+}

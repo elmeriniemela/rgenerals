@@ -194,6 +194,8 @@ pub struct Scenario {
     pub terrain: Option<TerrainSetup>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub forces: Vec<crate::physics::ForceRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locomotor_probes: Vec<crate::locomotor::ProbeRecord>,
     pub objects: Vec<Setup>,
     pub messages: Vec<MessageRecord>,
     #[serde(default)]
@@ -269,6 +271,9 @@ pub struct World {
     physics: BTreeMap<u32, (Handle, crate::physics::Physics)>,
     forces: Vec<crate::physics::ForceRecord>,
     next_force: usize,
+    locomotors: BTreeMap<u32, (crate::locomotor::Locomotor, Option<[f32; 3]>)>,
+    locomotor_probes: Vec<crate::locomotor::ProbeRecord>,
+    next_locomotor_probe: usize,
     stub_updates: u64,
     boundaries: Vec<Boundary>,
 }
@@ -382,6 +387,9 @@ impl World {
             physics_enabled: false,
             physics: BTreeMap::new(),
             forces: vec![],
+            locomotors: BTreeMap::new(),
+            locomotor_probes: vec![],
+            next_locomotor_probe: 0,
             next_force: 0,
             stub_updates: 0,
             boundaries: vec![],
@@ -773,6 +781,20 @@ impl World {
                 })
                 .collect(),
             forces: self.forces.clone(),
+            locomotors: (!self.locomotor_probes.is_empty()).then(|| crate::locomotor::Report {
+                objects: self
+                    .locomotors
+                    .iter()
+                    .map(|(&id, (l, goal))| crate::locomotor::ObjectReport {
+                        id,
+                        definition: l.definition().clone(),
+                        state: l.snapshot().clone(),
+                        goal: *goal,
+                        object_braking: self.physics[&id].1.locomotor_braking(),
+                    })
+                    .collect(),
+                probes: self.locomotor_probes.clone(),
+            }),
         })
     }
     pub fn has_physics(&self) -> bool {
@@ -781,8 +803,129 @@ impl World {
     pub fn force_inputs(&self) -> &[crate::physics::ForceRecord] {
         &self.forces
     }
+    /// Opt-in diagnostic controller provider, initialized after object creation.
+    /// This deliberately does not claim original locomotor creation timing or
+    /// bypass the unported Pathfinder for GameMessages.
+    pub fn enable_locomotor_probes(
+        &mut self,
+        definitions: &[Option<crate::locomotor::Definition>],
+        probes: &[crate::locomotor::ProbeRecord],
+    ) -> Result<(), String> {
+        if !self.physics_enabled
+            || self.tick != 0
+            || !self.locomotor_probes.is_empty()
+            || definitions.len() != self.templates.len()
+            || probes.is_empty()
+        {
+            return Err("locomotor probes require fresh physics world and nonempty inputs".into());
+        }
+        let mut previous = 0;
+        let mut wanted = BTreeMap::new();
+        for p in probes {
+            let o = self
+                .object(p.object)
+                .ok_or("missing locomotor probe object")?;
+            if p.tick < previous
+                || !self.physics.contains_key(&p.object)
+                || o.ai.is_none()
+                || p.goal
+                    .is_some_and(|v| v.iter().any(|v| !v.is_finite() || v.abs() > 100_000.0))
+            {
+                return Err("invalid locomotor probe input".into());
+            }
+            let d = definitions[o.template]
+                .clone()
+                .ok_or("missing legs locomotor definition")?;
+            if !d.validate() {
+                return Err("invalid legs locomotor definition".into());
+            }
+            wanted.insert(p.object, d);
+            previous = p.tick;
+        }
+        let mut identity = Crc::default();
+        identity.update(&self.config_crc.to_le_bytes());
+        identity.update(b"legs-locomotor-probe-v1");
+        identity.update(&serde_json::to_vec(&(definitions, probes)).map_err(|e| e.to_string())?);
+        for (id, d) in wanted {
+            self.locomotors.insert(
+                id,
+                (
+                    crate::locomotor::Locomotor::new(d, &mut self.random.logic)?,
+                    None,
+                ),
+            );
+        }
+        self.config_crc = identity.value();
+        self.locomotor_probes = probes.to_vec();
+        Ok(())
+    }
+    pub fn locomotor_probes(&self) -> &[crate::locomotor::ProbeRecord] {
+        &self.locomotor_probes
+    }
+    pub fn locomotor_probe_goal(&self, id: u32) -> Option<Option<[f32; 3]>> {
+        self.locomotors.get(&id).map(|(_, goal)| *goal)
+    }
+    fn update_locomotor_probe(&mut self, id: u32) -> u32 {
+        let Some((loco, goal)) = self.locomotors.get_mut(&id) else {
+            return SLEEP_FOREVER;
+        };
+        let (handle, physics) = self.physics.get_mut(&id).unwrap();
+        let (position, angle) = {
+            let p = self.partition.as_ref().unwrap().entry(id).unwrap();
+            (p.position, p.angle)
+        };
+        let alive = self.objects[self.lookup[id as usize].unwrap() as usize]
+            .as_ref()
+            .unwrap()
+            .actor
+            .health
+            > 0.0;
+        let result = if let Some(goal) = goal.filter(|_| alive) {
+            let ground = self
+                .terrain
+                .as_ref()
+                .unwrap()
+                .sample(position[0], position[1])
+                .unwrap()
+                .height;
+            Some(loco.step(
+                self.tick,
+                position,
+                angle,
+                physics,
+                ground,
+                crate::locomotor::Inputs {
+                    goal,
+                    path_distance: 0.0,
+                    desired_speed: loco.max_speed(false),
+                    damaged: false,
+                    blocked: false,
+                    stunned: false,
+                    no_slow_down: false,
+                },
+            ))
+        } else {
+            if alive {
+                loco.maintain(self.tick, physics);
+            }
+            None
+        };
+        let handle = *handle;
+        if let Some(r) = result {
+            self.set_position(id, r.position)
+                .expect("bounded locomotor position");
+            self.set_orientation(id, r.angle)
+                .expect("bounded locomotor angle");
+            self.scheduler.set_wake_delay(handle, self.tick, SLEEP_NONE);
+            SLEEP_NONE
+        } else {
+            SLEEP_FOREVER
+        }
+    }
     pub fn checksum_schema(&self) -> &'static str {
-        if self.physics_enabled {
+        if !self.locomotor_probes.is_empty() {
+            "rsage-object-world-locomotor-v1"
+        } else if self.physics_enabled {
             "rsage-object-world-physics-v1"
         } else if self.partition.is_some() {
             "rsage-object-world-spatial-v1"
@@ -877,6 +1020,7 @@ impl World {
             p.unregister(id);
         }
         self.physics.remove(&id);
+        self.locomotors.remove(&id);
         Ok(())
     }
     fn boundary(&mut self, object: u32, note: &'static str) {
@@ -1134,6 +1278,30 @@ impl World {
             }
             self.next_force += 1;
         }
+        while let Some(p) = self
+            .locomotor_probes
+            .get(self.next_locomotor_probe)
+            .filter(|p| p.tick == self.tick)
+            .cloned()
+        {
+            if let Some((_, goal)) = self.locomotors.get_mut(&p.object) {
+                *goal = p.goal;
+                let o = self.object(p.object).unwrap();
+                let handle = o
+                    .handles
+                    .iter()
+                    .copied()
+                    .find(|&h| {
+                        matches!(
+                            o.modules[self.module_refs[h].slot],
+                            ModuleData::AiUpdate { .. }
+                        )
+                    })
+                    .unwrap();
+                self.scheduler.wake_ai(handle, self.tick);
+            }
+            self.next_locomotor_probe += 1;
+        }
         while let Some(handle) = self.scheduler.begin_due(self.tick) {
             let reference = &self.module_refs[handle];
             let index = self
@@ -1183,11 +1351,17 @@ impl World {
         let id = o.actor.id;
         let angle = self.partition.as_ref().unwrap().entry(id).unwrap().angle;
         let terrain = self.terrain.as_ref().unwrap();
+        let mut inputs = crate::physics::Inputs::default();
+        if let Some((l, _)) = self.locomotors.get(&id) {
+            inputs.stick_to_ground = l.definition().stick_to_ground;
+            inputs.friction_when_airborne = l.definition().airborne_friction;
+            inputs.braking = self.physics[&id].1.locomotor_braking();
+        }
         let result = self.physics.get_mut(&id).unwrap().1.step(
             self.tick,
             o.position,
             [angle.cos(), angle.sin()],
-            crate::physics::Inputs::default(),
+            inputs,
             |x, y| terrain.sample(x, y).expect("bounded core position").height,
         );
         self.set_position(id, result.position)
@@ -1221,7 +1395,7 @@ impl World {
         if let Some(target) = effects.fired {
             self.fire(index, target, emit);
         }
-        sleep
+        sleep.min(self.update_locomotor_probe(id))
     }
     /// The ported weapon/body arithmetic for one shot.
     fn fire(&mut self, index: usize, target: u32, emit: &mut impl FnMut(Event)) {
@@ -1408,6 +1582,23 @@ impl World {
                 crc.update(&id.to_le_bytes());
                 crc.update(&(*handle as u32).to_le_bytes());
                 physics.hash_state(&mut crc);
+            }
+        }
+        if !self.locomotor_probes.is_empty() {
+            crc.update(b"legs-locomotor-probe-v1");
+            crc.update(&(self.next_locomotor_probe as u32).to_le_bytes());
+            for (&id, (l, goal)) in &self.locomotors {
+                crc.update(&id.to_le_bytes());
+                l.hash_state(&mut crc);
+                crc.update(&[
+                    u8::from(self.physics[&id].1.locomotor_braking()),
+                    u8::from(goal.is_some()),
+                ]);
+                if let Some(goal) = goal {
+                    for v in goal {
+                        crc.update(&v.to_bits().to_le_bytes());
+                    }
+                }
             }
         }
         crc.value()

@@ -2,6 +2,7 @@
 pub mod ai;
 pub mod attack;
 pub mod geometry;
+pub mod locomotor;
 pub mod partition;
 pub mod physics;
 pub mod scheduler;

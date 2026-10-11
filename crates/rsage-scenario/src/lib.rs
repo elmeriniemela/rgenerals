@@ -102,7 +102,27 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             initial
                 .enable_physics(&physics, &source.forces)
                 .map_err(Error)?;
-        } else if !source.forces.is_empty() {
+            if !source.locomotor_probes.is_empty() {
+                if source
+                    .locomotor_probes
+                    .iter()
+                    .any(|p| p.tick >= source.tick_limit)
+                {
+                    return Err(Error("locomotor probe tick exceeds scenario limit".into()));
+                }
+                let mut locomotors = vec![None; templates.len()];
+                for p in &source.locomotor_probes {
+                    let o = initial
+                        .object(p.object)
+                        .ok_or_else(|| Error("missing locomotor probe object".into()))?;
+                    locomotors[o.template] =
+                        Some(store.legs_locomotor(&templates[o.template].name)?);
+                }
+                initial
+                    .enable_locomotor_probes(&locomotors, &source.locomotor_probes)
+                    .map_err(Error)?;
+            }
+        } else if !source.forces.is_empty() || !source.locomotor_probes.is_empty() {
             return Err(Error(
                 "diagnostic force inputs require logical terrain".into(),
             ));
@@ -204,6 +224,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
     let scenario = Objects {
         terrain: None,
         forces: vec![],
+        locomotor_probes: vec![],
         schema_version: 2,
         rules: rsage_sim::RULES.into(),
         content_fingerprint: vfs.fingerprint.clone(),
