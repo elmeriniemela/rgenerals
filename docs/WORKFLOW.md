@@ -124,6 +124,13 @@ Token measurements may be recorded if exposed by the host; no fixed savings
 percentage is assumed. Compare useful capability delivered and verification time
 per checkpoint using the saved reports before tuning workflow further.
 
+## Repository documents
+
+Markdown and legal documents live in `docs/`; only `AGENTS.md` stays at the root.
+Commands run from the repository root. Use repository-relative paths in tools and
+relative links within docs. Linux packages retain this `docs/` layout, including
+LICENSE and NOTICE. `tools/check_docs.py` checks root placement and local links.
+
 ## Documentation ownership
 
 | Document | Owns | Update when |

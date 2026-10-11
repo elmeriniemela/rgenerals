@@ -1,5 +1,6 @@
-//! Shot-event preview binding, not the original Drawable model-condition system.
-use rsage_assets::{Error, Result, ini, vfs::VirtualFileSystem, w3d::animation::advance_loop};
+//! Client tracks for object condition inputs and legacy shot-event probe previews.
+//! Full original Drawable model-condition matching remains unimplemented.
+use rsage_assets::{Error, Result, w3d::animation::advance_loop};
 
 #[derive(Clone, Copy)]
 pub struct Config {
@@ -40,6 +41,23 @@ impl Binding {
             track.last_shot = None;
         }
     }
+    pub fn step_conditions(&mut self, conditions: &[rsage_sim::objects::Conditions]) {
+        assert_eq!(self.tracks.len(), conditions.len());
+        for (track, condition) in self.tracks.iter_mut().zip(conditions) {
+            let firing = condition.using_primary;
+            if firing != track.firing {
+                track.frame = 0.0;
+            } else {
+                let (fps, frames) = if firing {
+                    (self.config.fire_fps, self.config.fire_frames)
+                } else {
+                    (self.config.idle_fps, self.config.idle_frames)
+                };
+                track.frame = advance_loop(track.frame, fps as f32 / 30.0, frames);
+            }
+            track.firing = firing;
+        }
+    }
     pub fn step(&mut self, tick: u32, actors: &[rsage_sim::Actor], shots: &[u32]) {
         let hold = (self.config.fire_frames * 30).div_ceil(self.config.fire_fps);
         for (track, actor) in self.tracks.iter_mut().zip(actors) {
@@ -64,79 +82,21 @@ impl Binding {
     }
 }
 
-/// Resolve only the first Ranger W3D draw's plain primary-weapon condition.
-/// This explicit inspection does not implement condition matching/inheritance.
-pub fn resolve(vfs: &VirtualFileSystem, model: &str) -> Result<String> {
-    resolve_bytes(&vfs.read("data/ini/object/americainfantry.ini")?, model)
-}
-fn resolve_bytes(bytes: &[u8], model: &str) -> Result<String> {
-    let lines = ini::lines(bytes, "AmericaInfantry.ini")?;
-    let tokens: Vec<Vec<&str>> = lines
-        .iter()
-        .map(|l| ini::Tokens::new(&l.text).collect())
-        .collect();
-    let object = tokens
-        .iter()
-        .position(|t| {
-            t.len() == 2
-                && t[0].eq_ignore_ascii_case("Object")
-                && t[1].eq_ignore_ascii_case("AmericaInfantryRanger")
-        })
-        .ok_or_else(|| Error("rifle preview requires AmericaInfantryRanger".into()))?;
-    let draw = tokens[object + 1..]
-        .iter()
-        .position(|t| t.first().is_some_and(|v| v.eq_ignore_ascii_case("Draw")))
-        .map(|i| i + object + 1)
-        .ok_or_else(|| Error("missing Ranger draw".into()))?;
-    if tokens[draw].get(1) != Some(&"W3DModelDraw") {
-        return Err(Error("unsupported Ranger draw".into()));
-    }
-    let mut state = "";
-    let mut default_model = None;
-    let mut animation = None;
-    let mut mode = None;
-    for t in &tokens[draw + 1..] {
-        if t.is_empty() {
-            continue;
-        }
-        match t[0] {
-            "DefaultConditionState" => state = "default",
-            "ConditionState" | "TransitionState" => {
-                state = if t.len() == 2 && t[0] == "ConditionState" && t[1] == "USING_WEAPON_A" {
-                    "fire"
-                } else {
-                    "other"
-                };
-            }
-            "End" => {
-                if state.is_empty() {
-                    break;
-                }
-                state = "";
-            }
-            "Model" if state == "default" && t.len() == 2 => default_model = Some(t[1]),
-            "Animation" if state == "fire" => {
-                if t.len() != 2 || animation.is_some() {
-                    return Err(Error("unsupported rifle animation selection".into()));
-                }
-                animation = Some(t[1]);
-            }
-            "AnimationMode" if state == "fire" && t.len() == 2 => mode = Some(t[1]),
-            _ => {}
-        }
-    }
-    if !default_model.is_some_and(|m| m.eq_ignore_ascii_case(model)) || mode != Some("LOOP") {
+/// Read the shared typed template; no second INI parser in the viewer.
+pub fn resolve(draw: &rsage_sim::objects::DrawData, model: &str) -> Result<String> {
+    if !draw.model.eq_ignore_ascii_case(model) || draw.primary_mode.as_deref() != Some("LOOP") {
         return Err(Error(
-            "rifle preview requires stock Ranger model and primary LOOP condition".into(),
+            "rifle preview requires Ranger model and primary LOOP condition".into(),
         ));
     }
-    let name = animation
+    let name = draw
+        .primary_animation
+        .as_ref()
         .and_then(|s| s.split_once('.').map(|(_, a)| a))
         .filter(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_'))
-        .ok_or_else(|| Error("missing/unsupported rifle animation name".into()))?;
+        .ok_or_else(|| Error("missing/unsupported primary animation".into()))?;
     Ok(format!("art/w3d/{}.w3d", name.to_ascii_lowercase()))
 }
-
 #[derive(Clone, serde::Serialize)]
 pub struct PoseReport {
     pub id: u32,
@@ -211,21 +171,18 @@ mod tests {
         assert!(binding.tracks.iter().all(|t| !t.firing && t.frame == 0.0));
     }
     #[test]
-    fn stock_condition_subset_resolves_and_rejects_other_modes_and_models() {
-        let input = b"Object AmericaInfantryRanger\nDraw = W3DModelDraw X\nDefaultConditionState\nModel = AIRngr_SKN\nEnd\nConditionState = USING_WEAPON_A\nAnimation = AIRngr_SKL.AIRngr_ATA\nAnimationMode = LOOP\nEnd\nEnd\nEnd\n";
+    fn shared_draw_data_resolves_and_rejects_other_modes_and_models() {
+        let mut draw = rsage_sim::objects::DrawData {
+            model: "AIRngr_SKN".into(),
+            primary_animation: Some("AIRngr_SKL.AIRngr_ATA".into()),
+            primary_mode: Some("LOOP".into()),
+        };
         assert_eq!(
-            resolve_bytes(input, "AIRNGR_SKN").unwrap(),
+            resolve(&draw, "AIRNGR_SKN").unwrap(),
             "art/w3d/airngr_ata.w3d"
         );
-        assert!(resolve_bytes(input, "Other").is_err());
-        assert!(
-            resolve_bytes(
-                &String::from_utf8_lossy(input)
-                    .replace("LOOP", "ONCE")
-                    .into_bytes(),
-                "AIRngr_SKN"
-            )
-            .is_err()
-        );
+        assert!(resolve(&draw, "Other").is_err());
+        draw.primary_mode = Some("ONCE".into());
+        assert!(resolve(&draw, "AIRngr_SKN").is_err());
     }
 }

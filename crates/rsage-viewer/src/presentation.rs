@@ -35,7 +35,9 @@ pub fn actors(player: &Playback) -> Vec<ActorView> {
             };
             ActorView {
                 position: player.world.positions().map(|p| p[i]),
-                within_range: queries.as_ref().map(|q| q[i].within_range),
+                within_range: queries
+                    .as_ref()
+                    .and_then(|q| q.iter().find(|q| q.source == a.id).map(|q| q.within_range)),
                 id: a.id,
                 player: a.player,
                 health: a.health,

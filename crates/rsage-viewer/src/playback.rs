@@ -1,6 +1,6 @@
 //! Host-only pacing/controls. Every accepted tick calls the authoritative World.
-use rsage_scenario::Prepared;
-use rsage_sim::{Event, Scenario, World};
+use rsage_scenario::{Prepared, World};
+use rsage_sim::{Event, Scenario};
 use std::time::Duration;
 
 const SPEEDS: [(u32, u32); 6] = [(1, 4), (1, 2), (1, 1), (2, 1), (4, 1), (8, 1)];
@@ -11,6 +11,7 @@ pub struct Playback {
     pub paused: bool,
     pub recent: Vec<Event>,
     pub rifle: Option<crate::rifle::Binding>,
+    pub templates: std::sync::Arc<[rsage_sim::objects::ThingTemplate]>,
     pub checksums: Option<Vec<u32>>,
     initial: World,
     credit: u128,
@@ -25,6 +26,7 @@ impl Playback {
             paused: false,
             recent: vec![],
             rifle: None,
+            templates: prepared.templates,
             checksums: verify.then(Vec::new),
             credit: 0,
             speed: 2,
@@ -98,7 +100,11 @@ impl Playback {
             self.recent.push(event);
         });
         if let Some(rifle) = &mut self.rifle {
-            rifle.step(self.world.tick(), self.world.actors(), &shots);
+            if let Some(conditions) = self.world.conditions() {
+                rifle.step_conditions(&conditions);
+            } else {
+                rifle.step(self.world.tick(), self.world.actors(), &shots);
+            }
         }
         // Presentation history only; no event feeds back into the world.
         if self.recent.len() > 12 {
@@ -113,7 +119,7 @@ impl Playback {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsage_sim::{Definitions, SCHEDULED_SCOPE};
+    use rsage_sim::{Definitions, SCHEDULED_SCOPE, World};
 
     fn playback() -> Playback {
         let mut scenario: Scenario = serde_json::from_str(include_str!(
@@ -140,11 +146,79 @@ mod tests {
         Playback::new(
             Prepared {
                 scenario,
-                initial,
+                initial: initial.into(),
+                templates: vec![].into(),
                 fingerprint: "synthetic".into(),
             },
             true,
         )
+    }
+    #[test]
+    fn object_hud_handles_paused_start_stop_and_restart_without_range_queries() {
+        use rsage_sim::{Command, Order, geometry::RangeDefinition, objects};
+        let mut source: objects::Scenario =
+            serde_json::from_str(include_str!("../../../scenarios/ranger-object-world.json"))
+                .unwrap();
+        source.content_fingerprint = "synthetic".into();
+        source.assertions.clear();
+        source.commands.push(Command {
+            tick: 1,
+            player: 1,
+            actor: 91,
+            order: Order::Stop,
+        });
+        let baseline = playback();
+        let mut definitions = baseline.world.definitions().clone();
+        definitions.range = Some(RangeDefinition {
+            attack_range: 100.0,
+            minimum_range: 0.0,
+            bounding_circle_radius: 7.0,
+        });
+        let templates: std::sync::Arc<[_]> = vec![objects::ThingTemplate {
+            definitions,
+            draw: None,
+            modules: vec![
+                objects::ModuleData::ActiveBody {
+                    tag: "ModuleTag_03".into(),
+                },
+                objects::ModuleData::AttackUpdate {
+                    tag: "ModuleTag_06".into(),
+                },
+            ],
+        }]
+        .into();
+        let core = objects::World::new(&source, templates.clone(), "synthetic").unwrap();
+        let mut player = Playback::new(
+            Prepared {
+                scenario: baseline.scenario,
+                initial: core.into(),
+                templates,
+                fingerprint: "synthetic".into(),
+            },
+            true,
+        );
+        player.toggle_pause();
+        let draw = |player: &Playback| {
+            let checksum = player.world.checksum();
+            for animated in [false, true] {
+                let _ = crate::scene::draw_combat(player, "synthetic objects", animated);
+            }
+            let _ = crate::scene::draw(player, "synthetic objects");
+            assert_eq!(player.world.checksum(), checksum);
+        };
+        assert!(player.world.range_queries().unwrap().is_empty());
+        draw(&player);
+        player.advance(Duration::from_secs(1));
+        assert_eq!(player.world.tick(), 0);
+        player.single_step();
+        assert_eq!(player.world.range_queries().unwrap().len(), 1);
+        draw(&player);
+        player.single_step();
+        assert!(player.world.range_queries().unwrap().is_empty());
+        draw(&player);
+        player.restart();
+        assert!(player.world.range_queries().unwrap().is_empty());
+        draw(&player);
     }
     #[test]
     fn pacing_pause_step_speed_restart_and_presentation_match_every_headless_tick() {
@@ -255,7 +329,8 @@ mod tests {
         player = Playback::new(
             Prepared {
                 scenario,
-                initial,
+                initial: initial.into(),
+                templates: vec![].into(),
                 fingerprint: "synthetic".into(),
             },
             true,
@@ -321,7 +396,8 @@ mod tests {
         p = Playback::new(
             Prepared {
                 scenario,
-                initial,
+                initial: initial.into(),
+                templates: vec![].into(),
                 fingerprint: "synthetic".into(),
             },
             true,

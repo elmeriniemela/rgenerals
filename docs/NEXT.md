@@ -10,20 +10,19 @@ Avoid guessed mappings or substitute textures. Full map/gameplay parity stays op
 
 ## Visual review
 
-Per-actor Ranger rifle-fire preview is ready for user review. Prior combat, range,
-textured and shared-idle demos were accepted. Agents must not run these launches:
+The prior per-actor rifle preview was accepted. Object-world condition-driven
+animation awaits visual review after fixing the reported paused-start HUD crash.
+Headless checks now cover tick zero and restart; agents must not launch it:
 
 ```bash
-python3 tools/demo.py combat --paused
-python3 tools/demo.py combat --scenario scenarios/ranger-range-boundary.json --paused
-python3 tools/demo.py combat --scenario scenarios/ranger-range-outside.json --paused
-python3 tools/demo.py combat --idle-only --paused
+python3 tools/demo.py combat --scenario scenarios/ranger-object-world.json --paused
 ```
 
-Space starts/pauses, Right arrow steps, R restarts. In the boundary probe only the attacking
-Ranger should use the rifle clip; outside range both remain idle. Death remains
-gray/idle. The shot-event timeout is a preview choice, not original condition
-matching. [MODELS](MODELS.md#per-actor-rifle-fire-preview) owns scope and evidence.
+Space starts/pauses, Right arrow steps, R restarts. Three Rangers should appear;
+only the attacking Ranger uses the rifle loop, including through reload. The
+third stays idle. Health-zero gray/idle remains diagnostic. [OBJECTS](OBJECTS.md)
+owns the scenario's partial AI/module/condition scope. Existing legacy demos remain
+available; `--idle-only` selects shared idle, `--base-pose` selects static units.
 
 ## First reads
 
@@ -52,7 +51,8 @@ matching. [MODELS](MODELS.md#per-actor-rifle-fire-preview) owns scope and eviden
 - Synthetic/source-derived mapping and installed texture/index checks pass headlessly.
 - CLI and headless viewer expose matching texture identities, UV/draw metadata and
   bounds; unsupported blend/cliff coverage is explicit.
-- All seven scenario checksums and diagram/shared-idle/rifle traces stay unchanged.
+- All seven legacy scenario checksums stay unchanged; preserve the object scenario
+  and per-tick diagram/shared-idle/rifle CLI/viewer comparisons.
 - `python3 tools/verify.py --full --profile artifacts/stock.json` passes.
 - Give user terrain/model/combat commands for visual review; update TERRAIN,
   affected parity/source mappings and this brief. No agent GPU/window checks.

@@ -7,12 +7,13 @@ Read the listed symbols first rather than scanning entire source trees.
 |---|---|---|
 | BIGF | `GameEngineDevice/Source/Win32Device/Common/Win32BIGFileSystem.cpp`: `openArchiveFile`, `loadBigFilesFromDirectory` | Synthetic mixed-endian/bounds tests; clean installation indexing |
 | VFS | `GameEngine/Source/Common/System/{FileSystem,ArchiveFileSystem,ArchiveFile}.cpp`: `openFile`, `loadIntoDirectoryTree`, `addFile`; `GameEngine/Include/Common/FileSystem.h`: `FilenameList` | Synthetic precedence, duplicates, fallback, case, and allowlist tests |
-| INI | `GameEngine/Source/Common/INI/INI.cpp`: `readLine`, `getNextToken`, `loadDirectory`, `scanInt`, `scanUnsignedInt`, `scanReal`, `scanPercentToReal`, `scanBool` | Extracted C++ line/token/scalar vectors; lexical error tests |
+| INI | `GameEngine/Source/Common/INI/INI.cpp`: `readLine`, `getNextToken`, `loadDirectory`, `scanInt`, `scanUnsignedInt`, `scanReal`, `scanPercentToReal`, `scanBool`, `parseDurationUnsignedInt` | Extracted C++ line/token/scalar vectors; lexical error tests |
 | RNG | `GameEngine/Source/Common/RandomValue.cpp`: `ADC`, `seedRandom`, `randomValue`, `GetGameLogicRandomValue`, `GetGameLogicRandomValueReal` | Extracted C++ sequences, range/state/CRC vectors, stream isolation |
 | Checksums | `GameEngine/Include/Common/CRC.h`; `GameEngine/Source/Common/{crc.cpp,System/XferCRC.cpp}`: `computeCRC`, `xferImplementation`, `getCRC` | Extracted C++ vectors for 0–256 bytes and different call boundaries |
 | Numbers | `GameEngine/Source/GameLogic/System/GameLogic.cpp`: `setFPMode`; `Libraries/Source/WWVegas/WWMath/wwmath.h`: `Float_To_Long`, `Float_To_Int_Chop`, `Float_To_Int_Floor` | x87 24-bit, nearest-even and bit-conversion vectors |
 | Attack-state core | `GameEngine/Source/Common/StateMachine.cpp`: `initDefaultState`, `updateStateMachine`, `internalSetState`, `friend_checkForTransitions`, `friend_checkForSleepTransitions`; `GameEngine/Source/GameLogic/AI/AIStates.cpp`: `AIAttackAimAtTargetState`, `AIAttackFireWeaponState`, `AttackStateMachine`; `GameEngine/Include/GameLogic/AIStateMachine.h` | Seven entire-method state cases and five selected-branch AI cases; non-reentrant fixture bindings only |
 | Sleepy-update scheduler | `GameEngine/Source/GameLogic/System/GameLogic.cpp`: `isLowerPriority`, `rebalanceParentSleepyUpdate`, `rebalanceChildSleepyUpdate`, `rebalanceSleepyUpdate`, `remakeSleepyUpdate`, `pushSleepyUpdate`, `peekSleepyUpdate`, `popSleepyUpdate`, `eraseSleepyUpdate`, `friend_awakenUpdateModule`, `registerObject`, `UPDATE`; `GameEngine/Include/GameLogic/Module/UpdateModule.h`; `GameEngine/Source/GameLogic/Object/Update/{UpdateModule,AIUpdate}.cpp`: `getWakeFrame`, `setWakeFrame`, `wakeUpNow` | Six original-method/fragment cases; index-based original child branch, synthetic modules and dispatch. Scheduled attack fixture returns one-frame sleeps; full AI sleep provider excluded |
+| Object/template foundation | `GameEngine/Source/Common/Thing/ThingTemplate.cpp`: `ThingTemplate::copyFrom`, `ModuleInfo::addModuleInfo`, `ThingTemplate::removeModuleInfo`; `GameEngine/Source/GameLogic/Object/Object.cpp`: `adjustModelConditionForWeaponStatus`; `GameEngine/Source/GameLogic/Object/WeaponSet.cpp`: `getModelConditionForWeaponSlot` | `sim/src/objects.rs`, `scenario/src/templates.rs`; [OBJECTS](OBJECTS.md). Factory/inheritance and full condition providers remain open |
 | Weapon/body probe | `GameEngine/Source/GameLogic/Object/{Weapon,Armor}.cpp`; `GameEngine/Include/GameLogic/Weapon.h`; `GameEngine/Source/Common/Thing/ThingTemplate.cpp`; `GameEngine/Source/GameLogic/Object/Body/ActiveBody.cpp` | Weapon cadence/reload/status and Armor/ActiveBody arithmetic fragments verified; full fire path, update modules, callbacks and death behavior remain |
 
 Implemented fixed-position range subset: `GameEngine/Source/GameLogic/Object/PartitionManager.cpp`:
@@ -27,7 +28,7 @@ Bridge/contact paths, bonuses, LOS and approach/normal attack integration remain
 
 The reference generator records exact SHA-256 hashes of files it extracts.
 The original-source tree is a pinned Git submodule; initialize it using the
-command in [README.md](../README.md#development-and-profiling) before regeneration.
+command in [README.md](README.md#development-and-profiling) before regeneration.
 
 Early presentation now uses `rsage-viewer` and the same `rsage-scenario` loader as
 the CLI; see [VIEWER.md](VIEWER.md). Its diagnostic layout has no original renderer

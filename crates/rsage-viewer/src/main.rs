@@ -94,6 +94,10 @@ struct InspectionReport<'a> {
 }
 #[derive(serde::Serialize)]
 struct ScenarioReport<'a> {
+    checksum_schema: &'static str,
+    conditions: Option<Vec<rsage_sim::objects::Conditions>>,
+    tick_conditions: Vec<rsage_scenario::ConditionFrame>,
+    module_refs: Option<&'a [rsage_sim::objects::ModuleRef]>,
     ticks: u32,
     checksum: u32,
     passed: bool,
@@ -375,6 +379,7 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
             .map(|p| rsage_assets::w3d::load(vfs, p))
             .transpose()?;
         let mut view = terrain::View::new(loaded, model);
+        view.inspect = args.headless_run || args.inspect_scene;
         if let Some(path) = &args.animation {
             let model = view.model.as_ref().ok_or("--animation requires a model")?;
             view.attach_animation(rsage_assets::w3d::animation::load(vfs, path, model)?)?;
@@ -392,6 +397,7 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
             let map = rsage_assets::map::load(vfs, &args.scene_map)?;
             let model = rsage_assets::w3d::load(vfs, &args.scene_model)?;
             let mut view = terrain::View::new(map, Some(model));
+            view.inspect = args.headless_run || args.inspect_scene;
             if let Some(path) = &args.animation {
                 view.attach_animation(rsage_assets::w3d::animation::load(
                     vfs,
@@ -400,10 +406,26 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
                 )?)?;
             }
             if args.rifle_fire {
+                if player.templates.iter().any(|t| {
+                    t.draw.as_ref().map(|d| d.model.to_ascii_lowercase())
+                        != player.templates[0]
+                            .draw
+                            .as_ref()
+                            .map(|d| d.model.to_ascii_lowercase())
+                }) {
+                    return Err("viewer requires one shared model; heterogeneous templates need separate draw groups".into());
+                }
+
                 let model = view.model.as_ref().unwrap();
                 let clip = rsage_assets::w3d::animation::load(
                     vfs,
-                    &rifle::resolve(vfs, &model.name)?,
+                    &rifle::resolve(
+                        player.templates[0]
+                            .draw
+                            .as_ref()
+                            .ok_or("template has no W3D draw")?,
+                        &model.name,
+                    )?,
                     model,
                 )?;
                 let idle = &view.animation.as_ref().unwrap().clip;
@@ -448,8 +470,25 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         let mut player = player.unwrap();
         let mut animation_trace = vec![];
         let mut actor_animation_trace = vec![];
+        let mut condition_trace = vec![];
+        // Exercise the actual paused-start presentation before any command runs.
+        if let Some(t) = &mut terrain {
+            t.update_animation(Some(0), 0.0)?;
+            t.update_actor_poses(&player)?;
+            let _ = t.instances(Some(&player));
+            let _ = t.camera.uniform();
+            let _ = scene::draw_combat(&player, &name, t.animation.is_some());
+        } else {
+            let _ = scene::draw(&player, &name);
+        }
         while !player.finished() {
             player.single_step();
+            if let Some(objects) = player.world.conditions() {
+                condition_trace.push(rsage_scenario::ConditionFrame {
+                    tick: player.world.tick(),
+                    objects,
+                });
+            }
             if let Some(t) = &mut terrain {
                 t.update_animation(Some(player.world.tick()), 0.0)?;
                 t.update_actor_poses(&player)?;
@@ -477,6 +516,10 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         println!(
             "{}",
             serde_json::to_string(&ScenarioReport {
+                checksum_schema: player.world.checksum_schema(),
+                conditions: player.world.conditions(),
+                tick_conditions: condition_trace,
+                module_refs: player.world.module_refs(),
                 ticks: player.world.tick(),
                 checksum: player.world.checksum(),
                 passed: player.passed(),
@@ -492,7 +535,10 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
                 rifle_clip: terrain.as_ref().and_then(|t| t.rifle_clip.as_ref()),
                 actor_animation_trace: &actor_animation_trace,
                 actor_poses: terrain.as_ref().map_or(&[], |t| t.actor_poses.as_slice()),
-                animation_binding: if player.rifle.is_some() {
+                animation_binding: if player.world.conditions().is_some() && player.rifle.is_some()
+                {
+                    "object condition projection: primary LOOP; original outer AI/Drawable transition machinery excluded"
+                } else if player.rifle.is_some() {
                     "shot-event preview: per-actor LOOP, one clip-length hold after last shot; no original condition matching/transitions"
                 } else {
                     "explicit shared clip/base pose"

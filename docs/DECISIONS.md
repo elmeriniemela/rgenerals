@@ -127,3 +127,11 @@
   immutable resources but upload independent poses. The clip-length idle timeout
   is explicitly synthetic; do not promote it to original draw-condition behavior.
   Preserve single-clip and base-pose inspection. [MODELS](MODELS.md) owns details.
+
+- **D19 — Separate frozen probes from extensible objects.** Schema-1 probes remain
+  algorithm regression fixtures. New gameplay uses one object/module table and
+  shared typed templates; scheduler handles identify owner and slot. Death and
+  explicit destruction are separate. Client animation consumes object conditions;
+  diagnostic shot-timeout binding stays on old probes. [OBJECTS](OBJECTS.md) owns
+  the implemented boundary and evidence. Fixture CRCs may migrate explicitly when
+  stronger evidence corrects behavior; unchanged bits are not runtime parity.

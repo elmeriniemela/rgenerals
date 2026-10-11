@@ -18,7 +18,7 @@ class ContextTests(unittest.TestCase):
         self.assertIn('docs/NEXT.md SHA256', result)
         self.assertLessEqual(len(result.splitlines()), 260)
         self.assertLessEqual(len(result), 24000)
-        self.assertNotIn('ADVESERIAL_REVIEW', result)
+        self.assertNotIn('ADVERSARIAL_REVIEW', result)
 
     def test_sections_end_at_sibling_and_missing_anchors_fail(self):
         lines = ['# Title', '## Wanted', 'x', '### Child', 'y', '## Other', 'z']
@@ -36,4 +36,4 @@ class ContextTests(unittest.TestCase):
         result = context.packet(sections=[('docs/WORKFLOW.md', 'Documentation ownership')])
         self.assertIn('docs/WORKFLOW.md SHA256', result)
         with self.assertRaises(ValueError):
-            context.packet(symbols=[('STATUS.md', 'missing symbol marker')])
+            context.packet(symbols=[('docs/STATUS.md', 'missing symbol marker')])

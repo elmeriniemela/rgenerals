@@ -270,7 +270,9 @@ pub fn draw_combat(player: &Playback, name: &str, animated: bool) -> Canvas {
         24.0,
         94.0,
         1.5,
-        if player.rifle.is_some() {
+        if player.rifle.is_some() && player.world.conditions().is_some() {
+            "OBJECT CONDITION INPUTS / PRIMARY LOOP / OUTER AI AND DRAW TRANSITIONS INCOMPLETE"
+        } else if player.rifle.is_some() {
             "PER-ACTOR IDLE/FIRE PREVIEW / SHOT-EVENT BINDING / NO ORIGINAL DRAW-STATE MATCHING"
         } else if animated {
             "EXPLICIT IDLE LOOP / GRAY = HEALTH ZERO / GOLD = HIT / NO COMBAT ANIMATION STATES"
@@ -337,8 +339,12 @@ pub fn draw_combat(player: &Playback, name: &str, animated: bool) -> Canvas {
             GREEN,
         );
     }
-    if let Some(queries) = player.world.range_queries() {
-        let q = &queries[0];
+    if let Some(q) = player
+        .world
+        .range_queries()
+        .as_ref()
+        .and_then(|queries| queries.first())
+    {
         let r = player.world.definitions().range.as_ref().unwrap();
         c.text(
             40.0,

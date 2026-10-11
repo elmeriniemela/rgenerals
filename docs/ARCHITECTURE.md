@@ -36,7 +36,14 @@ reads are capped at 256 MiB; streaming copies are available for larger entries.
 Profiles assume the installation remains unchanged during a mounted session;
 hash verification is not a lock or a transactional filesystem snapshot.
 
-## Implemented milestone 2 precursor
+## Object/module path
+
+New gameplay uses the object table and typed template catalog documented in
+[OBJECTS](OBJECTS.md). The host facade selects schema-1 frozen probes or schema-2
+object worlds during preparation; the object core has no scope switches. Both
+clients share the same core. Read OBJECTS for current lifecycle/provider limits.
+
+## Frozen milestone 2 probes
 
 `rsage-sim` implements the explicit `weapon_body_probe_v1` boundary described in
 [COMBAT.md](COMBAT.md), with owned worlds, stable IDs, queued tick commands,

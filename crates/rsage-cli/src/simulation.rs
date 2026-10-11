@@ -19,6 +19,14 @@ struct SchedulerFrame {
 struct RunReport<'a> {
     #[serde(flatten)]
     report: serde_json::Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    templates: Option<&'a [rsage_sim::objects::ThingTemplate]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    module_refs: Option<&'a [rsage_sim::objects::ModuleRef]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    conditions: Option<Vec<rsage_sim::objects::Conditions>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tick_conditions: Option<Vec<rsage_scenario::ConditionFrame>>,
     positions: Option<&'a [[f32; 3]]>,
     range_queries: Option<Vec<rsage_sim::geometry::Query>>,
 }
@@ -41,6 +49,7 @@ pub fn run(
         scenario,
         initial,
         fingerprint,
+        templates,
     } = timed(timings, "sim.prepare", || {
         rsage_scenario::load_with_vfs(session.mount(profile_path)?, scenario_path)
     })?;
@@ -51,6 +60,7 @@ pub fn run(
             let mut checksums = vec![];
             let mut attack_trace = vec![];
             let mut scheduler_trace = vec![];
+            let mut condition_trace = vec![];
             let mut shots = 0_u32;
             timed(timings, "sim.ticks", || {
                 for _ in 0..scenario.tick_limit {
@@ -61,6 +71,12 @@ pub fn run(
                         }
                     });
                     if trace {
+                        if let Some(objects) = world.conditions() {
+                            condition_trace.push(rsage_scenario::ConditionFrame {
+                                tick: world.tick(),
+                                objects,
+                            });
+                        }
                         if let Some(scheduler) = world.scheduler() {
                             scheduler_trace.push(SchedulerFrame {
                                 tick: world.tick() - 1,
@@ -94,7 +110,7 @@ pub fn run(
                         "content_fingerprint": fingerprint, "seed": scenario.seed,
                         "logic_hz": rsage_compat::LOGIC_FRAMES_PER_SECOND,
                         "termination": "tick_limit", "ticks": world.tick(),
-                        "checksum_schema": "rsage-weapon-body-state-v1", "checksum": world.checksum(),
+                        "checksum_schema": world.checksum_schema(), "checksum": world.checksum(),
                         "definitions": world.definitions(), "actors": world.actors(),
                         "commands": world.commands(), "random": world.random(),
                         "attack_states": world.attack_states(),
@@ -104,6 +120,10 @@ pub fn run(
                         "tick_attack_states": attack_trace,
                         "tick_schedulers": scheduler_trace,
                     }),
+                    templates: world.module_refs().map(|_| templates.as_ref()),
+                    module_refs: world.module_refs(),
+                    conditions: world.conditions(),
+                    tick_conditions: world.module_refs().map(|_| condition_trace),
                     positions: world.positions(),
                     range_queries: world.range_queries(),
                 })?;

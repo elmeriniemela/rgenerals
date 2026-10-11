@@ -212,13 +212,14 @@ impl Renderer {
                 ..Default::default()
             });
         }
-        if let (Some(terrain), Some(camera)) = (&self.terrain, camera) {
+        let viewport = self.viewport();
+        if let (Some(terrain), Some(camera)) = (&mut self.terrain, camera) {
             terrain.draw(
                 &mut encoder,
-                &self.queue,
+                (&self.device, &self.queue),
                 &view,
                 camera,
-                self.viewport(),
+                viewport,
                 crate::terrain::ModelFrame {
                     instances,
                     vertices: animation_vertices,

@@ -277,8 +277,8 @@ The installed Ranger's first W3DModelDraw selects `AIRngr_SKL.AIRngr_ATA` with
 `AnimationMode = LOOP` for plain `USING_WEAPON_A`. Its raw clip has six frames at
 30 fps, 50 channels, SHA-256
 `ddb0cdd9bb281e73df3549de6551ceee274f9140cedce1bd79174b9f3b554036`.
-The viewer resolves this reference and mode from VFS INI data; its small inspector
-rejects another model/mode or ambiguous animation list. It does not implement
+The shared typed template loader resolves this reference and mode from VFS INI
+data; the viewer consumes its draw data and rejects another model/mode. It does not implement
 condition matching/inheritance. No new animation format is required.
 
 Source boundary: `Object::adjustModelConditionForWeaponStatus` combines weapon
@@ -317,3 +317,8 @@ Full headless acceptance for this slice passed all 16 outer steps in 16.868 seco
 `artifacts/verification/20261011T130540Z-810c4dce/summary.json`. All seven core
 checksums stayed unchanged; 21 scenario/presentation runs and 188 installed pose
 samples passed. This is source-derived/local headless evidence only.
+
+The schema-2 object scenario now consumes object condition inputs instead of the
+shot-event timeout. It shares the same raw clips/sampler and per-actor buffer
+layout. Normal redraws reuse pose buffers and omit hashes; inspection retains
+hashes for comparison. [OBJECTS](OBJECTS.md) owns that path's scope and evidence.

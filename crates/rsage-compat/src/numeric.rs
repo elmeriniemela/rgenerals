@@ -1,6 +1,6 @@
 //! Selected MSVC/x86 arithmetic compatibility. These are named operations, not a
 //! blanket assertion of floating-point parity for the eventual simulation.
-//! WWMath translations: original source copyright Electronic Arts; see LICENSE.md.
+//! WWMath translations: original source copyright Electronic Arts; see docs/LICENSE.md.
 
 /// x87 FISTP under the original round-to-nearest, ties-to-even mode. Out-of-range
 /// values and NaNs return the x86 integer-indefinite result, unlike Rust casts.
@@ -40,4 +40,10 @@ pub fn float_to_int_floor(value: f32) -> i32 {
         & (expsign ^ (a.wrapping_sub(1) >> 31))
         & sign;
     ((r & expsign) ^ sign).wrapping_add(correction)
+}
+
+/// INI::parseDurationUnsignedInt: unsigned milliseconds -> ceilf(logic frames).
+/// Callers validate the supported finite/range domain before this conversion.
+pub fn milliseconds_to_frames(ms: u32) -> u32 {
+    (ms as f32 * (30.0_f32 / 1000.0)).ceil() as u32
 }

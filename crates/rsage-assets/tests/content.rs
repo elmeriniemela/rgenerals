@@ -256,3 +256,29 @@ fn capture_excludes_symlinks_and_embedded_base_copy() {
     );
     assert!(audit.issues.iter().any(|i| i.contains("symbolic link")));
 }
+
+#[test]
+fn retained_archive_handle_serializes_concurrent_reads_without_cursor_leakage() {
+    let temp = Temp::new();
+    let path = temp.write(
+        "cached.big",
+        &big(&[("a", b"first"), ("b", b"second-longer")]),
+    );
+    let archive = std::sync::Arc::new(BigArchive::open(path).unwrap());
+    std::thread::scope(|scope| {
+        for n in 0..8 {
+            let archive = archive.clone();
+            scope.spawn(move || {
+                for i in 0..50 {
+                    let index = (n + i) % 2;
+                    let expected: &[u8] = if index == 0 {
+                        b"first"
+                    } else {
+                        b"second-longer"
+                    };
+                    assert_eq!(archive.read(&archive.entries[index]).unwrap(), expected);
+                }
+            });
+        }
+    });
+}

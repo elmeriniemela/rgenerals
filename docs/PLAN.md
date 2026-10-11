@@ -120,8 +120,8 @@ Historical online-service replacements, WorldBuilder, and external utilities are
 
 ## Current checkpoint
 
-[STATUS](STATUS.md) indexes available capabilities; [PARITY](docs/PARITY.md)
-owns coverage and evidence boundaries. [NEXT](docs/NEXT.md) owns the active bounded
-task, acceptance and visual checkpoint. [WORKFLOW](docs/WORKFLOW.md) owns development
+[STATUS](STATUS.md) indexes available capabilities; [PARITY](PARITY.md)
+owns coverage and evidence boundaries. [NEXT](NEXT.md) owns the active bounded
+task, acceptance and visual checkpoint. [WORKFLOW](WORKFLOW.md) owns development
 commands and documentation ownership. Continue the milestones above while retaining
 both headless verification and cumulative user demos.

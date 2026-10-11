@@ -14,6 +14,15 @@ pub struct Inputs {
     pub preventing_aim: bool,
     pub weapon_status: WeaponStatus,
 }
+/// Providers are consulted at each callback; production contexts resolve IDs in a world.
+pub trait Context {
+    fn inputs(&self) -> Inputs;
+}
+impl Context for Inputs {
+    fn inputs(&self) -> Inputs {
+        *self
+    }
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WeaponStatus {
     Ready,
@@ -32,13 +41,13 @@ pub struct Attack {
     aiming: bool,
     firing: bool,
 }
-struct Bound<'a> {
+struct Bound<'a, C: Context> {
     aiming: &'a mut bool,
     firing: &'a mut bool,
-    input: Inputs,
+    context: &'a C,
     shot: bool,
 }
-impl Bindings for Bound<'_> {
+impl<C: Context> Bindings for Bound<'_, C> {
     fn enter(&mut self, state: u32) -> i32 {
         if state == AIM {
             *self.aiming = true;
@@ -48,18 +57,20 @@ impl Bindings for Bound<'_> {
         sm::CONTINUE
     }
     fn update(&mut self, state: u32) -> i32 {
-        if !self.input.victim_alive {
+        if !self.context.inputs().victim_alive {
             return sm::FAILURE;
         }
         if state == AIM {
-            let aim_delta = self.input.aim_delta.max(0.035);
-            if self.input.relative_angle.abs() < aim_delta && !self.input.preventing_aim {
+            let aim_delta = self.context.inputs().aim_delta.max(0.035);
+            if self.context.inputs().relative_angle.abs() < aim_delta
+                && !self.context.inputs().preventing_aim
+            {
                 sm::SUCCESS
             } else {
                 sm::CONTINUE
             }
         } else {
-            match self.input.weapon_status {
+            match self.context.inputs().weapon_status {
                 WeaponStatus::PreAttack => sm::CONTINUE,
                 WeaponStatus::NotReady => sm::FAILURE,
                 WeaponStatus::Ready => {
@@ -77,13 +88,18 @@ impl Bindings for Bound<'_> {
         }
     }
     fn condition(&mut self, _: u32, _: u32) -> bool {
-        unreachable!("attack fixture has no dynamic transition predicates")
+        // This fixed graph has no condition edges. Context supplies its update
+        // predicates; configurable graphs are not accepted by this adapter.
+        false
     }
 }
 impl Default for Attack {
     fn default() -> Self {
         Self {
-            machine: Self::machine(),
+            machine: {
+                static GRAPH: std::sync::OnceLock<Machine> = std::sync::OnceLock::new();
+                GRAPH.get_or_init(Self::machine).clone()
+            },
             aiming: false,
             firing: false,
         }
@@ -115,9 +131,12 @@ impl Attack {
         }
     }
     pub fn start(&mut self, now: u32, input: Inputs) {
-        self.stop(now, input);
-        self.machine = Self::machine();
-        if !input.victim_alive {
+        self.start_with(now, &input);
+    }
+    pub fn start_with(&mut self, now: u32, context: &impl Context) {
+        self.stop_with(now, context);
+        self.machine.reset();
+        if !context.inputs().victim_alive {
             return;
         }
         self.machine.initialize(
@@ -125,12 +144,15 @@ impl Attack {
             &mut Bound {
                 aiming: &mut self.aiming,
                 firing: &mut self.firing,
-                input,
+                context,
                 shot: false,
             },
         );
     }
     pub fn stop(&mut self, now: u32, input: Inputs) {
+        self.stop_with(now, &input);
+    }
+    pub fn stop_with(&mut self, now: u32, context: &impl Context) {
         self.machine
             .set(
                 sm::DONE,
@@ -138,22 +160,25 @@ impl Attack {
                 &mut Bound {
                     aiming: &mut self.aiming,
                     firing: &mut self.firing,
-                    input,
+                    context,
                     shot: false,
                 },
             )
             .unwrap();
     }
     pub fn update(&mut self, now: u32, input: Inputs) -> bool {
+        self.update_with(now, &input)
+    }
+    pub fn update_with(&mut self, now: u32, context: &impl Context) -> bool {
         // AIAttackState::update checks dead victims before updating its child.
-        if !input.victim_alive {
-            self.stop(now, input);
+        if !context.inputs().victim_alive {
+            self.stop_with(now, context);
             return false;
         }
         let mut b = Bound {
             aiming: &mut self.aiming,
             firing: &mut self.firing,
-            input,
+            context,
             shot: false,
         };
         self.machine.update(now, &mut b);

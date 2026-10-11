@@ -1,6 +1,6 @@
 //! Original rotating-add checksums, NOT polynomial CRC32.
 //! Translated from Common/CRC.h and System/XferCRC.cpp.
-//! Original source copyright Electronic Arts; see LICENSE.md and NOTICE.md.
+//! Original source copyright Electronic Arts; see docs/LICENSE.md and docs/NOTICE.md.
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Crc(u32);

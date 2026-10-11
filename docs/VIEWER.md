@@ -23,7 +23,7 @@ Add `--build` to the Python command after changing code. Use `--scenario` to sel
 any of the seven shipped probes. `--scene-map` / `--scene-model` override direct
 viewer defaults; the launcher uses `--map` / `--model`. Defaults are Tournament
 Desert and AIRngr_SKN. A Linux desktop and Vulkan driver are needed for manual
-viewing; automated verification does not need either. Packages: [ARCH](../ARCH.md).
+viewing; automated verification does not need either. Packages: [ARCH](ARCH.md).
 
 The user can verify two textured Rangers with per-actor idle/rifle-fire playback, terrain,
 actor-colored HUD bars, health bars,

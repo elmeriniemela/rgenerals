@@ -11,3 +11,4 @@ serde_json.workspace = true
 sha2.workspace = true
 
 flate2 = "1.1.9"
+rsage-compat = { path = "../rsage-compat" }

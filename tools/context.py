@@ -29,7 +29,7 @@ def section(lines, heading):
 
 def packet(sections=(), symbols=(), max_lines=260, max_chars=24000):
     chunks = []
-    for path in ('STATUS.md', 'docs/NEXT.md'):
+    for path in ('docs/STATUS.md', 'docs/NEXT.md'):
         lines, digest = read(path)
         chunks.append((path, digest, lines, range(len(lines))))
     for path, heading in sections:

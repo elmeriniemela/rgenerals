@@ -12,6 +12,7 @@ vectors; this does not add stock-executable evidence.
 | Linux CLI and JSON reports | Implemented | CLI regression tests and local runs |
 | BIGF indexing and streaming | Implemented | Synthetic bounds/endian tests; clean archive inventory |
 | VFS precedence and provenance | Implemented | Synthetic source-order tests; local GameData lookup |
+| Object/template/module foundation | Implemented subset | Three-object schema-2 scenario; module-owned handles/sleeps, explicit destruction, shared typed catalog, world-context attack callbacks and condition inputs. Synthetic and per-tick installed CLI/viewer tests; incomplete AI/factory/lifecycle. [OBJECTS](OBJECTS.md) |
 | Headless verification batches | Implemented tooling | Run-local verified mounts and shared read-only CLI baselines; fresh worlds, independent source oracles, no persistent pass cache; [WORKFLOW](WORKFLOW.md) |
 | Explicit profiles and change detection | Implemented | SHA-256 tests; supplied installation capture |
 | INI line/token/scalar layer | Implemented subset | Source-derived normal decimal/line vectors; exotic CRT numeric forms rejected |

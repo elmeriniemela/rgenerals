@@ -31,21 +31,21 @@ pub struct Plan {
 }
 impl Plan {
     pub fn update_pose(&mut self, pose: &rsage_assets::w3d::animation::Pose) {
-        let mut index = 0;
-        for mesh in &pose.meshes {
-            for (p, n) in mesh.positions.iter().zip(&mesh.normals) {
-                self.vertices[index].position = [p[0], p[2], p[1]];
-                self.vertices[index].normal = [n[0], n[2], n[1]];
-                index += 1;
-            }
-        }
-        assert_eq!(
-            index,
-            self.vertices.len(),
-            "animation vertex layout mismatch"
-        );
+        write_pose(&mut self.vertices, pose);
     }
 }
+pub fn write_pose(vertices: &mut [Vertex], pose: &rsage_assets::w3d::animation::Pose) {
+    let mut index = 0;
+    for mesh in &pose.meshes {
+        for (p, n) in mesh.positions.iter().zip(&mesh.normals) {
+            vertices[index].position = [p[0], p[2], p[1]];
+            vertices[index].normal = [n[0], n[2], n[1]];
+            index += 1;
+        }
+    }
+    assert_eq!(index, vertices.len(), "animation vertex layout mismatch");
+}
+
 pub fn prepare(model: &LoadedModel) -> Plan {
     let mut out = Plan {
         vertices: vec![],
@@ -129,6 +129,7 @@ pub struct Gpu {
     pub instances: wgpu::Buffer,
     draws: Vec<Draw>,
     vertex_count: u32,
+    vertex_capacity: usize,
 }
 impl Gpu {
     pub fn new(
@@ -327,12 +328,11 @@ impl Gpu {
             draws,
             vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("stock posed vertices with original UV"),
-                contents: bytemuck::cast_slice(
-                    &[plan.vertices.as_slice(), plan.vertices.as_slice()].concat(),
-                ),
+                contents: bytemuck::cast_slice(&plan.vertices),
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             }),
             vertex_count: plan.vertices.len() as u32,
+            vertex_capacity: plan.vertices.len(),
             indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("stock material triangles"),
                 contents: bytemuck::cast_slice(&plan.indices),
@@ -340,7 +340,7 @@ impl Gpu {
             }),
             instances: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("shared stock Ranger instances"),
-                size: 64,
+                size: (4096 * std::mem::size_of::<crate::terrain::Instance>()) as u64,
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
@@ -349,8 +349,17 @@ impl Gpu {
     pub fn vertex_count(&self) -> usize {
         self.vertex_count as usize
     }
-    pub fn update_pose(&self, queue: &wgpu::Queue, vertices: &[Vertex]) {
-        queue.write_buffer(&self.vertices, 0, bytemuck::cast_slice(vertices));
+    pub fn update_pose(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, vertices: &[Vertex]) {
+        if vertices.len() > self.vertex_capacity {
+            self.vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("independent actor pose regions"),
+                contents: bytemuck::cast_slice(vertices),
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            });
+            self.vertex_capacity = vertices.len();
+        } else {
+            queue.write_buffer(&self.vertices, 0, bytemuck::cast_slice(vertices));
+        }
     }
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, instances: u32, independent: bool) {
         pass.set_vertex_buffer(0, self.vertices.slice(..));

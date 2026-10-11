@@ -1,6 +1,6 @@
 //! Bounded stock CkMp map/height reader. Translated format/RefPack behavior derives
 //! from EA DataChunk.cpp, CompressionManager.cpp, EAC/refdecode.cpp and
-//! WorldHeightMap.cpp. See NOTICE.md and docs/TERRAIN.md for the exact scope.
+//! WorldHeightMap.cpp. See docs/NOTICE.md and docs/TERRAIN.md for the exact scope.
 use crate::{
     Error, Result, normalize_path,
     vfs::{Source, VirtualFileSystem},

@@ -1,11 +1,12 @@
 //! BIGF reader, based on Win32BIGFileSystem::openArchiveFile.
-//! Original source copyright Electronic Arts; see LICENSE.md and NOTICE.md.
+//! Original source copyright Electronic Arts; see docs/LICENSE.md and docs/NOTICE.md.
 use crate::{Error, Result, normalize_path};
 use serde::Serialize;
 use std::{
     fs::File,
     io::{BufRead, BufReader, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
+    sync::Mutex,
 };
 
 const MAX_INDEX_BYTES: u64 = 64 * 1024 * 1024;
@@ -25,6 +26,7 @@ pub struct BigArchive {
     pub declared_size: u32,
     pub index_end: u32,
     pub entries: Vec<Entry>,
+    file: Mutex<File>,
 }
 
 impl BigArchive {
@@ -84,6 +86,7 @@ impl BigArchive {
             declared_size,
             index_end,
             entries,
+            file: Mutex::new(index.into_inner().into_inner()),
         })
     }
 
@@ -104,9 +107,12 @@ impl BigArchive {
         {
             return Err(Error("entry lies outside archive".into()));
         }
-        let mut file = File::open(&self.path)?;
+        let mut file = self
+            .file
+            .lock()
+            .map_err(|_| Error("archive read lock poisoned".into()))?;
         file.seek(SeekFrom::Start(entry.offset))?;
-        let copied = std::io::copy(&mut file.take(entry.size), output)?;
+        let copied = std::io::copy(&mut (&mut *file).take(entry.size), output)?;
         if copied != entry.size {
             return Err(Error("archive was truncated after indexing".into()));
         }

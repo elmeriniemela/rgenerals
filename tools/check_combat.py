@@ -93,3 +93,17 @@ for name, expected_shots in [('inside',36),('boundary',36),('outside',0)]:
     else:
         assert not result['events'] and result['actors'][1]['health'] == 180
     print(f"Local range {name}: {result['shots']} shots; checksum {result['checksum']:08x}; original 2D predicate, no LOS/approach AI.")
+
+# The additive object-world path combines the algorithms; old probes remain oracles.
+scenario = ROOT / 'scenarios/ranger-object-world.json'
+objects = invoke('run', '--trace')
+assert objects['checksum_schema'] == 'rsage-object-world-state-v1'
+assert len(objects['actors']) == 3 and len(objects['templates']) == 1
+assert objects['module_refs'] == [{'object': i, 'slot': 1} for i in (91, 7, 42)]
+assert objects['passed'] and objects['shots'] == 36
+assert objects['actors'][2]['shots'] == 0 and objects['actors'][2]['health'] == 180
+assert invoke('run') == invoke('run', '--timings')
+assert invoke('bench', '--repeats', '3')['checksum'] == objects['checksum']
+assert all(not f['objects'][2]['using_primary'] for f in objects['tick_conditions'])
+assert any(f['objects'][0]['using_primary'] for f in objects['tick_conditions'])
+print(f"Object world: three stable IDs, typed modules, condition inputs; checksum {objects['checksum']:08x}.")

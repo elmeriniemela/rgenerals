@@ -1538,6 +1538,7 @@ name = "rsage-assets"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "rsage-compat",
  "serde",
  "serde_json",
  "sha2",
@@ -1570,7 +1571,9 @@ name = "rsage-scenario"
 version = "0.1.0"
 dependencies = [
  "rsage-assets",
+ "rsage-compat",
  "rsage-sim",
+ "serde",
  "serde_json",
 ]
 

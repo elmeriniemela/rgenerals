@@ -130,6 +130,13 @@ pub struct View {
     pub rifle_clip: Option<rsage_assets::w3d::animation::LoadedClip>,
     pub actor_poses: Vec<crate::rifle::PoseReport>,
     pub actor_vertices: Vec<crate::model::Vertex>,
+    pub inspect: bool,
+    pose_workspace: rsage_assets::w3d::animation::Workspace,
+    actor_samples: Vec<(
+        rsage_assets::w3d::animation::Workspace,
+        rsage_assets::w3d::animation::Pose,
+    )>,
+    actor_keys: Vec<(bool, u32)>,
 }
 impl View {
     pub fn new(map: LoadedMap, model: Option<LoadedModel>) -> Self {
@@ -146,6 +153,10 @@ impl View {
             rifle_clip: None,
             actor_poses: vec![],
             actor_vertices: vec![],
+            inspect: false,
+            pose_workspace: Default::default(),
+            actor_samples: vec![],
+            actor_keys: vec![],
         };
         view.reset_camera();
         view
@@ -154,6 +165,8 @@ impl View {
         &mut self,
         animation: rsage_assets::w3d::animation::LoadedClip,
     ) -> rsage_assets::Result<()> {
+        self.animation_pose = None;
+        self.animation_clock = Default::default();
         self.animation = Some(animation);
         self.update_animation(Some(0), 0.0)
     }
@@ -162,6 +175,9 @@ impl View {
         tick: Option<u32>,
         seconds: f32,
     ) -> rsage_assets::Result<()> {
+        if self.rifle_clip.is_some() && !self.inspect {
+            return Ok(());
+        }
         let Some(animation) = &self.animation else {
             return Ok(());
         };
@@ -178,13 +194,23 @@ impl View {
                 animation.clip.frame_count,
             );
         }
-        let pose = rsage_assets::w3d::animation::sample(
-            self.model.as_ref().unwrap(),
-            &animation.clip,
-            self.animation_clock.frame,
-        )?;
-        self.model_plan.as_mut().unwrap().update_pose(&pose);
-        self.animation_pose = Some(pose);
+        let pose = self.animation_pose.get_or_insert_default();
+        if pose.meshes.is_empty()
+            || pose.requested_frame.to_bits() != self.animation_clock.frame.to_bits()
+        {
+            let model = self.model.as_ref().unwrap();
+            rsage_assets::w3d::animation::sample_into(
+                model,
+                &animation.clip,
+                self.animation_clock.frame,
+                &mut self.pose_workspace,
+                pose,
+            )?;
+            if self.inspect {
+                rsage_assets::w3d::animation::hash_pose(model, &self.pose_workspace, pose);
+            }
+            self.model_plan.as_mut().unwrap().update_pose(pose);
+        }
         Ok(())
     }
     pub fn update_actor_poses(
@@ -196,26 +222,61 @@ impl View {
         };
         let model = self.model.as_ref().unwrap();
         let plan = self.model_plan.as_mut().unwrap();
-        self.actor_poses.clear();
-        self.actor_vertices.clear();
-        for track in &binding.tracks {
+        let count = binding.tracks.len();
+        let vertices = plan.vertices.len();
+        if self.actor_vertices.len() != count * vertices {
+            self.actor_vertices = (0..count)
+                .flat_map(|_| plan.vertices.iter().copied())
+                .collect();
+            self.actor_samples.resize_with(count, Default::default);
+            self.actor_keys.resize(count, (false, u32::MAX));
+            self.actor_poses
+                .resize_with(count, || crate::rifle::PoseReport {
+                    id: 0,
+                    clip: String::new(),
+                    firing: false,
+                    requested_frame: 0.0,
+                    sampled_frame: 0,
+                    geometry_sha256: String::new(),
+                    vertex_offset: 0,
+                });
+        }
+        for (index, track) in binding.tracks.iter().enumerate() {
+            let key = (track.firing, track.frame.to_bits());
+            if self.actor_keys[index] == key {
+                continue;
+            }
             let clip = if track.firing {
                 self.rifle_clip.as_ref().unwrap()
             } else {
                 self.animation.as_ref().unwrap()
             };
-            let pose = rsage_assets::w3d::animation::sample(model, &clip.clip, track.frame)?;
-            plan.update_pose(&pose);
-            self.actor_poses.push(crate::rifle::PoseReport {
-                id: track.id,
-                clip: clip.path.clone(),
-                firing: track.firing,
-                requested_frame: track.frame,
-                sampled_frame: pose.sampled_frame,
-                geometry_sha256: pose.geometry_sha256,
-                vertex_offset: self.actor_vertices.len() as u32,
-            });
-            self.actor_vertices.extend_from_slice(&plan.vertices);
+            let (workspace, pose) = &mut self.actor_samples[index];
+            rsage_assets::w3d::animation::sample_into(
+                model,
+                &clip.clip,
+                track.frame,
+                workspace,
+                pose,
+            )?;
+            if self.inspect {
+                rsage_assets::w3d::animation::hash_pose(model, workspace, pose);
+            }
+            crate::model::write_pose(
+                &mut self.actor_vertices[index * vertices..(index + 1) * vertices],
+                pose,
+            );
+            let report = &mut self.actor_poses[index];
+            report.id = track.id;
+            if report.clip != clip.path {
+                report.clip.clone_from(&clip.path);
+            }
+            report.firing = track.firing;
+            report.requested_frame = track.frame;
+            report.sampled_frame = pose.sampled_frame;
+            report.geometry_sha256.clone_from(&pose.geometry_sha256);
+            report.vertex_offset = (index * vertices) as u32;
+            self.actor_keys[index] = key;
         }
         Ok(())
     }
@@ -557,27 +618,25 @@ impl Gpu {
         self.depth = Self::depth(device, width, height);
     }
     pub fn draw(
-        &self,
+        &mut self,
         encoder: &mut wgpu::CommandEncoder,
-        queue: &wgpu::Queue,
+        context: (&wgpu::Device, &wgpu::Queue),
         view: &wgpu::TextureView,
         camera: &Camera,
         viewport: (f32, f32, f32),
         model_frame: ModelFrame<'_>,
     ) {
+        let (device, queue) = context;
         let ModelFrame {
             instances,
             vertices: animation_vertices,
         } = model_frame;
         queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&camera.uniform()));
-        if let Some(model) = &self.model {
-            assert!(
-                instances.len() <= 2,
-                "combat probes support two display actors"
-            );
+        if let Some(model) = &mut self.model {
+            assert!(instances.len() <= 4096, "scenario instance limit");
             queue.write_buffer(&model.instances, 0, bytemuck::cast_slice(instances));
             if let Some(vertices) = animation_vertices {
-                model.update_pose(queue, vertices);
+                model.update_pose(device, queue, vertices);
             }
         }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

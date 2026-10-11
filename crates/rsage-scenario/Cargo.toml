@@ -6,6 +6,8 @@ rust-version.workspace = true
 license-file.workspace = true
 
 [dependencies]
+serde.workspace = true
 rsage-assets = { path = "../rsage-assets" }
 rsage-sim = { path = "../rsage-sim" }
 serde_json.workspace = true
+rsage-compat = { path = "../rsage-compat" }

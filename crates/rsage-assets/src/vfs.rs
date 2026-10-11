@@ -35,6 +35,7 @@ pub struct VirtualFile {
 pub struct VirtualFileSystem {
     pub fingerprint: String,
     files: BTreeMap<String, Vec<Source>>,
+    archives: BTreeMap<PathBuf, BigArchive>,
 }
 
 impl VirtualFileSystem {
@@ -47,6 +48,7 @@ impl VirtualFileSystem {
         let mut vfs = Self {
             fingerprint: profile.fingerprint()?,
             files: BTreeMap::new(),
+            archives: BTreeMap::new(),
         };
         let mut files: Vec<_> = profile.files.iter().collect();
         files.sort_by_key(|f| (f.root, normalize_path(&f.path).unwrap_or_default()));
@@ -69,9 +71,10 @@ impl VirtualFileSystem {
             let physical = profile.physical_path(f)?;
             let big = BigArchive::open(&physical)?;
             let mut entries = BTreeMap::new();
-            for e in big.entries {
-                entries.insert(e.path.clone(), e);
+            for e in &big.entries {
+                entries.insert(e.path.clone(), e.clone());
             }
+            vfs.archives.insert(physical.clone(), big);
             for (path, entry) in entries {
                 vfs.files.entry(path).or_default().push(Source {
                     root: f.root,
@@ -127,7 +130,7 @@ impl VirtualFileSystem {
     pub fn copy_to(&self, path: &str, output: &mut impl Write) -> Result<u64> {
         let source = self.source(path)?;
         if source.kind == Kind::Archive {
-            let big = BigArchive::open(&source.physical)?;
+            let big = &self.archives[&source.physical];
             big.copy_to(
                 &Entry {
                     path: normalize_path(path)?,

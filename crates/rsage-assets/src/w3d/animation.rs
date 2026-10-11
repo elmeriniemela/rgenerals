@@ -157,7 +157,7 @@ pub struct PoseMesh {
     #[serde(skip)]
     pub normals: Vec<[f32; 3]>,
 }
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 pub struct Pose {
     pub requested_frame: f32,
     pub sampled_frame: i32,
@@ -169,61 +169,85 @@ pub struct Pose {
 }
 /// Original raw overload rounds with Float_To_Long and resets frames >= NumFrames.
 /// No interpolation, quaternion normalization, or root animation is introduced.
+#[derive(Default)]
+pub struct Workspace {
+    pub transforms: Vec<Matrix>,
+    nodes: Vec<[Option<usize>; 4]>,
+}
 pub fn transforms(clip: &Clip, tree: &Hierarchy, frame: f32) -> Result<(i32, Vec<Matrix>)> {
+    let mut workspace = Workspace::default();
+    let sampled = transforms_into(clip, tree, frame, &mut workspace)?;
+    Ok((sampled, workspace.transforms))
+}
+fn transforms_into(
+    clip: &Clip,
+    tree: &Hierarchy,
+    frame: f32,
+    workspace: &mut Workspace,
+) -> Result<i32> {
     if !frame.is_finite() || frame.abs() > 1_000_000.0 {
         return Err(Error("animation sample frame limit".into()));
     }
     if !clip.hierarchy.eq_ignore_ascii_case(&tree.name) || tree.pivots.is_empty() {
         return Err(Error("animation hierarchy mismatch/empty".into()));
     }
-    let mut sampled = frame.round_ties_even() as i32;
+    let mut sampled = rsage_compat::numeric::float_to_long_nearest(frame);
     if sampled >= clip.frame_count as i32 {
         sampled = 0;
     }
-    let mut nodes = vec![[None; 4]; tree.pivots.len()];
-    for c in &clip.channels {
+    workspace.nodes.clear();
+    workspace.nodes.resize(tree.pivots.len(), [None; 4]);
+    let nodes = &mut workspace.nodes;
+    for (index, c) in clip.channels.iter().enumerate() {
         let node = nodes
             .get_mut(usize::from(c.pivot))
             .ok_or_else(|| Error("animation pivot outside hierarchy unsupported".into()))?;
-        node[if c.kind == 6 { 3 } else { usize::from(c.kind) }] = Some(c); // original last assignment wins
+        node[if c.kind == 6 { 3 } else { usize::from(c.kind) }] = Some(index); // original last assignment wins
     }
-    let mut out = vec![identity()];
+    let out = &mut workspace.transforms;
+    out.clear();
+    out.push(identity());
     for (i, p) in tree.pivots.iter().enumerate().skip(1) {
         let parent = p
             .parent
             .filter(|v| *v < i)
             .ok_or_else(|| Error("animation parent order".into()))?;
         let mut tm = multiply(out[parent], local_transform(p));
-        let trans: [f32; 3] =
-            std::array::from_fn(|axis| nodes[i][axis].map_or(0.0, |c| c.value(sampled)[0]));
+        let trans: [f32; 3] = std::array::from_fn(|axis| {
+            nodes[i][axis].map_or(0.0, |c| clip.channels[c].value(sampled)[0])
+        });
         for row in &mut tm {
             row[3] += row[0] * trans[0] + row[1] * trans[1] + row[2] * trans[2];
         }
         if let Some(q) = nodes[i][3] {
-            tm = multiply(tm, rotation(q.value(sampled), [0.0; 3]));
+            tm = multiply(tm, rotation(clip.channels[q].value(sampled), [0.0; 3]));
         }
         if tm.iter().flatten().any(|v| !v.is_finite()) {
             return Err(Error("animation transform overflow".into()));
         }
         out.push(tm);
     }
-    Ok((sampled, out))
+    Ok(sampled)
 }
-pub fn sample(model: &LoadedModel, clip: &Clip, frame: f32) -> Result<Pose> {
-    let (sampled_frame, transforms) = transforms(clip, hierarchy(model)?, frame)?;
-    let transform_bytes: Vec<u8> = transforms
-        .iter()
-        .flatten()
-        .flatten()
-        .flat_map(|v| v.to_le_bytes())
-        .collect();
-    let mut geometry = vec![];
-    let mut meshes = vec![];
+/// Evaluate into reusable buffers without diagnostics or byte serialization.
+pub fn sample_into(
+    model: &LoadedModel,
+    clip: &Clip,
+    frame: f32,
+    workspace: &mut Workspace,
+    pose: &mut Pose,
+) -> Result<()> {
+    let sampled_frame = transforms_into(clip, hierarchy(model)?, frame, workspace)?;
     let mut bounds_min = [f32::INFINITY; 3];
     let mut bounds_max = [f32::NEG_INFINITY; 3];
     let doc = &model.files[0].document;
     let hlod = &doc.hlods[0];
-    for posed in &model.meshes {
+    pose.meshes.resize_with(model.meshes.len(), || PoseMesh {
+        name: String::new(),
+        positions: vec![],
+        normals: vec![],
+    });
+    for (mesh_index, posed) in model.meshes.iter().enumerate() {
         let source = doc
             .meshes
             .iter()
@@ -233,14 +257,21 @@ pub fn sample(model: &LoadedModel, clip: &Clip, frame: f32) -> Result<Pose> {
             .iter()
             .find(|s| s.name.eq_ignore_ascii_case(&posed.name))
             .ok_or_else(|| Error("animation attachment missing".into()))?;
-        let mut positions = vec![];
-        let mut normals = vec![];
+        let output = &mut pose.meshes[mesh_index];
+        if output.name != posed.name {
+            output.name.clone_from(&posed.name);
+        }
+        let positions = &mut output.positions;
+        let normals = &mut output.normals;
+        positions.clear();
+        normals.clear();
         for i in 0..source.vertex_count {
             let bone = source
                 .bones
                 .as_ref()
                 .map_or(sub.bone, |b| usize::from(b[i]));
-            let tm = *transforms
+            let tm = *workspace
+                .transforms
                 .get(bone)
                 .ok_or_else(|| Error("animation vertex bone out of range".into()))?;
             let p = transform(tm, source.positions[i], false);
@@ -252,32 +283,58 @@ pub fn sample(model: &LoadedModel, clip: &Clip, frame: f32) -> Result<Pose> {
                 bounds_min[j] = bounds_min[j].min(p[j]);
                 bounds_max[j] = bounds_max[j].max(p[j]);
             }
-            for v in p.into_iter().chain(n) {
-                geometry.extend(v.to_le_bytes());
-            }
             positions.push(p);
             normals.push(n);
         }
-        for tri in &source.triangles {
-            for v in tri {
-                geometry.extend(v.to_le_bytes());
+    }
+    pose.requested_frame = frame;
+    pose.sampled_frame = sampled_frame;
+    pose.bounds_min = bounds_min;
+    pose.bounds_max = bounds_max;
+    pose.transforms_sha256.clear();
+    pose.geometry_sha256.clear();
+    Ok(())
+}
+/// Inspection wrapper. Hash incrementally, without expanded geometry byte arrays.
+pub fn hash_pose(model: &LoadedModel, workspace: &Workspace, pose: &mut Pose) {
+    let mut transforms = Sha256::new();
+    for v in workspace.transforms.iter().flatten().flatten() {
+        transforms.update(v.to_le_bytes());
+    }
+    let mut geometry = Sha256::new();
+    for mesh in &pose.meshes {
+        for (p, n) in mesh.positions.iter().zip(&mesh.normals) {
+            for v in p.iter().chain(n) {
+                geometry.update(v.to_le_bytes());
             }
         }
-        meshes.push(PoseMesh {
-            name: posed.name.clone(),
-            positions,
-            normals,
-        });
+        let source = model.files[0]
+            .document
+            .meshes
+            .iter()
+            .find(|m| m.name == mesh.name)
+            .unwrap();
+        for v in source.triangles.iter().flatten() {
+            geometry.update(v.to_le_bytes());
+        }
     }
-    Ok(Pose {
-        requested_frame: frame,
-        sampled_frame,
-        transforms_sha256: hash(&transform_bytes),
-        geometry_sha256: hash(&geometry),
-        bounds_min,
-        bounds_max,
-        meshes,
-    })
+    pose.transforms_sha256 = transforms
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    pose.geometry_sha256 = geometry
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+}
+pub fn sample(model: &LoadedModel, clip: &Clip, frame: f32) -> Result<Pose> {
+    let mut pose = Pose::default();
+    let mut workspace = Workspace::default();
+    sample_into(model, clip, frame, &mut workspace, &mut pose)?;
+    hash_pose(model, &workspace, &mut pose);
+    Ok(pose)
 }
 /// Original ANIM_MODE_LOOP branch subtracts NumFrames-1 once, then resets if
 /// still beyond it. The host supplies deterministic tick deltas instead of clocks.

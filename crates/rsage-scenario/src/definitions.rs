@@ -2,13 +2,53 @@
 use rsage_assets::{Error, Result, ini, vfs::VirtualFileSystem};
 use rsage_sim::Definitions;
 
-type Row = Vec<String>;
-fn rows(vfs: &VirtualFileSystem, path: &str) -> Result<Vec<Row>> {
-    Ok(ini::lines(&vfs.read(path)?, path)?
-        .iter()
-        .map(|line| ini::Tokens::new(&line.text).map(str::to_owned).collect())
-        .filter(|r: &Row| !r.is_empty())
-        .collect())
+pub(crate) type Row = Vec<String>;
+pub struct Sources<'a> {
+    vfs: &'a VirtualFileSystem,
+    rows: std::collections::BTreeMap<String, Vec<Row>>,
+}
+impl<'a> Sources<'a> {
+    pub fn new(vfs: &'a VirtualFileSystem) -> Self {
+        Self {
+            vfs,
+            rows: Default::default(),
+        }
+    }
+    fn rows(&mut self, path: &str) -> Result<Vec<Row>> {
+        let key = rsage_assets::normalize_path(path)?;
+        if !self.rows.contains_key(&key) {
+            let rows = ini::lines(&self.vfs.read(&key)?, &key)?
+                .iter()
+                .map(|line| {
+                    ini::Tokens::new(&line.text)
+                        .map(str::to_owned)
+                        .collect::<Row>()
+                })
+                .filter(|r| !r.is_empty())
+                .collect();
+            self.rows.insert(key.clone(), rows);
+        }
+        Ok(self.rows[&key].clone())
+    }
+    pub(crate) fn locate(&mut self, unit: &str) -> Result<String> {
+        let mut found = None;
+        for path in self.vfs.ini_load_order("data/ini/object")? {
+            if self.rows(&path)?.iter().any(|r| {
+                matches!(r[0].to_ascii_lowercase().as_str(), "object" | "childobject")
+                    && r.get(1).is_some_and(|s| s == unit)
+            }) {
+                if found.is_some() {
+                    return Err(Error(format!("duplicate object definition {unit}")));
+                }
+                found = Some(path);
+            }
+        }
+        found.ok_or_else(|| Error(format!("missing object definition {unit}")))
+    }
+    pub(crate) fn object(&mut self, unit: &str, path: &str) -> Result<Vec<Row>> {
+        let objects = self.rows(path)?;
+        object_rows(&objects, unit)
+    }
 }
 fn flat_blocks<'a>(rows: &'a [Row], kind: &str) -> Result<Vec<(&'a Row, &'a [Row])>> {
     let mut result = vec![];
@@ -55,14 +95,10 @@ fn frames(token: &str) -> Result<u32> {
     if ms > 10_000_000 {
         return Err(Error("duration outside probe domain".into()));
     }
-    Ok((ms as f32 * (30.0_f32 / 1000.0)).ceil() as u32)
+    Ok(rsage_compat::numeric::milliseconds_to_frames(ms))
 }
 
-pub fn load(vfs: &VirtualFileSystem, positioned: bool) -> Result<Definitions> {
-    let unit = "AmericaInfantryRanger";
-    let objects = rows(vfs, "Data/INI/Object/AmericaInfantry.ini")?;
-    // This is a projection, not a generic ThingTemplate parser: select a root
-    // object's span, then only its flat Body/WeaponSet/ArmorSet blocks.
+fn object_rows(objects: &[Row], unit: &str) -> Result<Vec<Row>> {
     let matching: Vec<_> = objects
         .iter()
         .enumerate()
@@ -72,7 +108,7 @@ pub fn load(vfs: &VirtualFileSystem, positioned: bool) -> Result<Definitions> {
         })
         .collect();
     if matching.len() != 1 {
-        return Err(Error("expected one stock Ranger Object definition".into()));
+        return Err(Error(format!("expected one Object definition for {unit}")));
     }
     let (start, header) = matching[0];
     if !header[0].eq_ignore_ascii_case("Object") {
@@ -105,8 +141,17 @@ pub fn load(vfs: &VirtualFileSystem, positioned: bool) -> Result<Definitions> {
             _ => {}
         }
     }
-    let end = end.ok_or_else(|| Error("unterminated Ranger object".into()))?;
-    let object = &objects[start + 1..end];
+    let end = end.ok_or_else(|| Error("unterminated object".into()))?;
+    Ok(objects[start + 1..end].to_vec())
+}
+pub fn load_named(
+    sources: &mut Sources<'_>,
+    unit: &str,
+    path: &str,
+    positioned: bool,
+) -> Result<Definitions> {
+    let object = sources.object(unit, path)?;
+    let object = object.as_slice();
     let bodies = flat_blocks(object, "Body")?;
     if bodies.len() != 1 || bodies[0].0.get(1).map(String::as_str) != Some("ActiveBody") {
         return Err(Error("probe requires one ActiveBody".into()));
@@ -168,7 +213,7 @@ pub fn load(vfs: &VirtualFileSystem, positioned: bool) -> Result<Definitions> {
     }
     let armor = one(armors[0], 2)?.to_owned();
     let weapon = weapons[0][2].clone();
-    let weapon_rows = rows(vfs, "Data/INI/Weapon.ini")?;
+    let weapon_rows = sources.rows("Data/INI/Weapon.ini")?;
     let w = named(&weapon_rows, "Weapon", &weapon)?;
     let mut d = Definitions {
         unit: unit.into(),
@@ -254,7 +299,7 @@ pub fn load(vfs: &VirtualFileSystem, positioned: bool) -> Result<Definitions> {
     if damage_type != "SMALL_ARMS" {
         return Err(Error("probe only supports SMALL_ARMS".into()));
     }
-    let armor_rows = rows(vfs, "Data/INI/Armor.ini")?;
+    let armor_rows = sources.rows("Data/INI/Armor.ini")?;
     for r in named(&armor_rows, "Armor", &d.armor)? {
         if r.len() != 3 || !r[0].eq_ignore_ascii_case("Armor") {
             return Err(Error("unsupported armor field".into()));

@@ -1,6 +1,7 @@
 //! StateMachine.cpp transition/update subset with externally bound state callbacks.
-//! EA copyright; see LICENSE.md and NOTICE.md. No goals, locks or reentrant callbacks yet.
+//! EA copyright; see docs/LICENSE.md and docs/NOTICE.md. No goals, locks or reentrant callbacks yet.
 use serde::Serialize;
+use std::sync::Arc;
 
 pub const CONTINUE: i32 = 0;
 pub const SUCCESS: i32 = -1;
@@ -38,7 +39,7 @@ pub struct Snapshot {
 }
 #[derive(Debug, Clone)]
 pub struct Machine {
-    definitions: Vec<Definition>,
+    definitions: Arc<[Definition]>,
     state: Snapshot,
 }
 impl Machine {
@@ -64,13 +65,21 @@ impl Machine {
             }
         }
         Ok(Self {
-            definitions,
+            definitions: definitions.into(),
             state: Snapshot {
                 current: None,
                 sleep_till: 0,
                 initialized: false,
             },
         })
+    }
+    /// Reset runtime state while retaining the validated immutable graph.
+    pub fn reset(&mut self) {
+        self.state = Snapshot {
+            current: None,
+            sleep_till: 0,
+            initialized: false,
+        };
     }
     pub fn snapshot(&self) -> Snapshot {
         self.state

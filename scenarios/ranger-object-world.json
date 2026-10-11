@@ -1,0 +1,109 @@
+{
+  "schema_version": 2,
+  "rules": "zero_hour_1_04_source_subset_v1",
+  "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
+  "seed": 1,
+  "tick_limit": 400,
+  "commands": [
+    {
+      "tick": 0,
+      "player": 1,
+      "actor": 91,
+      "order": {
+        "action": "engage",
+        "target": 7
+      }
+    }
+  ],
+  "assertions": [
+    {
+      "kind": "health",
+      "actor": 91,
+      "value": 180.0
+    },
+    {
+      "kind": "health",
+      "actor": 7,
+      "value": 0.0
+    },
+    {
+      "kind": "shots",
+      "actor": 91,
+      "count": 36
+    },
+    {
+      "kind": "death_tick",
+      "actor": 7,
+      "tick": 340
+    },
+    {
+      "kind": "health",
+      "actor": 42,
+      "value": 180.0
+    },
+    {
+      "kind": "shots",
+      "actor": 42,
+      "count": 0
+    }
+  ],
+  "objects": [
+    {
+      "id": 91,
+      "player": 1,
+      "unit": "AmericaInfantryRanger",
+      "position": [
+        950.0,
+        1350.0,
+        0.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": [
+        "ModuleTag_03",
+        "ModuleTag_06"
+      ]
+    },
+    {
+      "id": 7,
+      "player": 2,
+      "unit": "AmericaInfantryRanger",
+      "position": [
+        1061.5,
+        1350.0,
+        0.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": [
+        "ModuleTag_03",
+        "ModuleTag_06"
+      ]
+    },
+    {
+      "id": 42,
+      "player": 2,
+      "unit": "AmericaInfantryRanger",
+      "position": [
+        1200.0,
+        1350.0,
+        0.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": [
+        "ModuleTag_03",
+        "ModuleTag_06"
+      ]
+    }
+  ]
+}

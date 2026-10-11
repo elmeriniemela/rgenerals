@@ -1,4 +1,4 @@
-// Harness for extracted EA routines. See generate.py and ../../NOTICE.md.
+// Harness for extracted EA routines. See generate.py and ../../docs/NOTICE.md.
 // No engine logic is reimplemented here; vectors exercise the extracted functions.
 static void fp_mode() {
     asm volatile("fninit");

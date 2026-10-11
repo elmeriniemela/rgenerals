@@ -1,5 +1,5 @@
 //! INI line processing and token cursors, translated from INI.cpp.
-//! Original source copyright Electronic Arts; see LICENSE.md and NOTICE.md.
+//! Original source copyright Electronic Arts; see docs/LICENSE.md and docs/NOTICE.md.
 //! Domain-specific block schemas and inheritance are intentionally not parsed here.
 use crate::{Error, Result};
 use serde::Serialize;

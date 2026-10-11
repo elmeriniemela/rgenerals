@@ -1,6 +1,6 @@
 # rsage implementation guidance
 
-- Start with `python3 tools/context.py` (bounded STATUS/NEXT packet, input hashes). Use `--section PATH HEADING` and `--symbol PATH TEXT` for targeted follow-up reads; never dump generated vectors. Follow `PLAN.md`, reading only relevant sections for the current bounded task. Preserve user edits.
+- Start with `python3 tools/context.py` (bounded STATUS/NEXT packet, input hashes). Use `--section PATH HEADING` and `--symbol PATH TEXT` for targeted follow-up reads; never dump generated vectors. Follow `docs/PLAN.md`, reading only relevant sections for the current bounded task. Preserve user edits.
 - Port original Zero Hour behavior literally before redesigning it. Keep quirks, widths, arithmetic, update order, and random draw counts; do not adopt Reforged gameplay changes.
 - Retrieve relevant symbols/line ranges using `docs/SOURCE_INDEX.md`; consult only relevant decisions in `docs/DECISIONS.md`. Feature docs own detailed scope/evidence; avoid duplicating them in PLAN/STATUS/README. Update only affected canonical documents: feature scope/evidence in feature docs, coverage in PARITY, active contract and user visual-review state in NEXT, durable choices in DECISIONS, symbol mappings in SOURCE_INDEX. STATUS is a capability/link index; PLAN owns milestones. Do not mirror task journals or current visual-review state across docs. `python3 tools/check_docs.py` enforces brief budgets/structure. Reference assets are excluded from default `rg`; opt in with `rg --no-ignore <pattern> assets/<tree>/<path>`.
 - Keep all game installations and reference sources read-only. Store generated reports in `artifacts/` and build/test outputs in `target/`; never bundle proprietary content into fixtures or release archives.
@@ -11,3 +11,4 @@
 - Compare CLI/viewer shared data and presentation preparation headlessly. Run full acceptance once changes settle; repeat checks only for affected changes/failures. Keep simulation/core boundaries and source-derived checks intact.
 - The toolchain is pinned in `rust-toolchain.toml`. If the existing `stable` toolchain is exactly Rust 1.99.0, `RUSTUP_TOOLCHAIN=stable` can run checks without installing an identical named toolchain. Do not modify the live system; document any manual setup commands needed.
 
+- Keep all repository Markdown documents and license/notice files under `docs/`, except root `AGENTS.md`. Use repository-relative paths in commands/tools and document-relative Markdown links. Release packages carry legal documents in `docs/`.

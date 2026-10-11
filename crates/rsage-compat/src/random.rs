@@ -1,6 +1,6 @@
 //! Literal translation of Common/RandomValue.cpp, including the ADC macro's
 //! aliased SUM/A comparison. Do not replace it with a conventional carry chain.
-//! Original source copyright Electronic Arts; see LICENSE.md and NOTICE.md.
+//! Original source copyright Electronic Arts; see docs/LICENSE.md and docs/NOTICE.md.
 use crate::checksum::Crc;
 use serde::{Deserialize, Serialize};
 

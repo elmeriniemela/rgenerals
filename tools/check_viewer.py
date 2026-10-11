@@ -14,7 +14,7 @@ parser.add_argument('--headless-only', action='store_true', help='Compare scene 
 args = parser.parse_args()
 scenarios = args.scenario or [f'scenarios/{name}.json' for name in [
     'ranger-weapon-body', 'ranger-attack-states', 'ranger-scheduled-attack', 'ranger-scheduled-duel',
-    'ranger-range-inside', 'ranger-range-boundary', 'ranger-range-outside']]
+    'ranger-range-inside', 'ranger-range-boundary', 'ranger-range-outside', 'ranger-object-world']]
 cli = [str(ROOT/'target/release/rsage'), '--json']
 viewer = [str(ROOT/'target/release/rsage-viewer'), '--profile', args.profile]
 headless_env = os.environ.copy()
@@ -62,7 +62,13 @@ fire_poses={p['sampled_frame']:p['geometry_sha256'] for p in fire['poses']}
 
 def verify_rifle(viewed, baseline):
     assert viewed['rifle_clip']==fire['animation']
-    assert 'shot-event preview' in viewed['animation_binding']
+    production='tick_conditions' in baseline
+    assert ('object condition projection' if production else 'shot-event preview') in viewed['animation_binding']
+    if production:
+        assert viewed['checksum_schema']==baseline['checksum_schema']
+        assert viewed['module_refs']==baseline['module_refs']
+        assert viewed['conditions']==baseline['conditions']
+        assert viewed['tick_conditions']==baseline['tick_conditions']
     assert len(viewed['actor_animation_trace'])==viewed['ticks']
     assert viewed['actor_poses']==viewed['actor_animation_trace'][-1]['actors']
     tracks={a['id']:{'firing':False,'frame':0,'last':None} for a in baseline['actors']}
@@ -76,7 +82,8 @@ def verify_rifle(viewed, baseline):
             state=tracks[actor['id']]
             if actor['id'] in shots.get(tick,set()): state['last']=tick
             alive=actor['death_tick'] is None or tick<=actor['death_tick']
-            firing=alive and state['last'] is not None and tick-state['last']<6
+            firing=(baseline['tick_conditions'][tick-1]['objects'][index]['using_primary'] if production
+                    else alive and state['last'] is not None and tick-state['last']<6)
             if firing != state['firing']: state['frame']=0
             else:
                 state['frame']+=1
