@@ -57,6 +57,7 @@ for _ in range(count):
     symbols[symbol] = name
 chunks = []
 heights = None
+blend_payload = None
 while position < len(data):
     symbol, version, length = struct.unpack_from('<IHi', data, position)
     position += 10
@@ -64,6 +65,8 @@ while position < len(data):
     position += length
     name = symbols[symbol]
     chunks.append({'name': name, 'version': version, 'bytes': length})
+    if name == 'BlendTileData':
+        blend_payload = (payload, version)
     if name == 'HeightMapData':
         heights = original(1, payload, version)
 assert position == len(data)
@@ -74,6 +77,32 @@ for field in ['width', 'height', 'border', 'boundaries']:
 assert sha(bytes(heights['bytes'])) == summary['heights_sha256']
 assert min(heights['bytes']) == summary['min_height_sample']
 assert max(heights['bytes']) == summary['max_height_sample']
-result = {'evidence': 'source-derived whole original routines on local installed data; not stock executable',
+# Independent original base-atlas packing/UV/TGA paths on the installed data.
+assert blend_payload is not None
+payload,version=blend_payload
+prefix=f"{summary['width']} {summary['height']} {version}\n{len(payload)}\n"+' '.join(map(str,payload))+'\n'
+tile_oracle=ROOT/'target/reference/terrain_tiles/oracle'
+original_tiles=json.loads(check_output([str(tile_oracle)],input='0 '+prefix,text=True,cwd=ROOT,timeout=60))
+blend=summary['blend'];atlas=report['terrain_texture']
+assert original_tiles['height']==atlas['height']==blend['atlas_height']
+assert original_tiles['classes']==[[c[k] for k in ('first_tile','num_tiles','width','name')]+c['origin'] for c in blend['classes']]
+assert sha(struct.pack(f"<{len(original_tiles['indices'])}h",*original_tiles['indices']))==blend['tile_indices_sha256']
+uv_bytes=b''.join(struct.pack('<8I',*original_tiles['uv_bits'][y*summary['width']+x])
+    for y in range(summary['height']-1) for x in range(summary['width']-1))
+assert sha(uv_bytes)==atlas['cell_uv_sha256']
+request='2 '+prefix
+for texture in atlas['textures']:
+    image=check_output([cli,'assets','read','--profile',args.profile,texture['path']],cwd=ROOT,timeout=60)
+    assert sha(image)==texture['sha256']
+    request+=str(len(image))+'\n'+' '.join(map(str,image))+'\n'
+packed=check_output([str(tile_oracle)],input=request.encode(),cwd=ROOT,timeout=60)
+assert sha(packed)==atlas['packed_a1r5g5b5_sha256']
+rgba=bytearray()
+for (pixel,) in struct.iter_unpack('<H',packed):
+    for shift in (10,5,0):
+        v=(pixel>>shift)&31;rgba.append((v<<3)|(v>>2))
+    rgba.append(255 if pixel&0x8000 else 0)
+assert sha(rgba)==atlas['rgba_sha256']
+result = {'base_atlas_original_routines_match':True,'evidence': 'source-derived whole original routines on local installed data; not stock executable',
           'map': report, 'original_routines_match': True}
 print(json.dumps(result, indent=2))

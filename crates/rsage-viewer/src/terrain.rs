@@ -10,7 +10,10 @@ use winit::keyboard::KeyCode;
 struct Vertex {
     position: [f32; 3],
     normal: [f32; 3],
+    uv: [f32; 2],
 }
+const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 3] =
+    wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x2];
 fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
@@ -118,7 +121,73 @@ pub struct Instance {
     color: [f32; 3],
     effect_visible: f32,
 }
+#[derive(serde::Serialize)]
+pub struct Plan {
+    pub vertex_count: usize,
+    pub triangle_count: usize,
+    pub cell_uv_sha256: Option<String>,
+    pub coverage: &'static str,
+    #[serde(skip)]
+    vertices: Vec<Vertex>,
+    #[serde(skip)]
+    indices: Vec<u32>,
+}
+fn prepare(map: &LoadedMap) -> Plan {
+    let heights = &map.terrain;
+    let count = (heights.width as usize - 1) * (heights.height as usize - 1);
+    let mut vertices = Vec::with_capacity(count * 4);
+    let mut indices = Vec::with_capacity(count * 6);
+    let sample = |x: u32, y: u32| {
+        f32::from(heights.samples[(y * heights.width + x) as usize]) * HEIGHT_SCALE
+    };
+    for y in 0..heights.height - 1 {
+        for x in 0..heights.width - 1 {
+            let cell = (y * (heights.width - 1) + x) as usize;
+            let uv = map
+                .terrain_texture
+                .as_ref()
+                .map_or([[0.0; 2]; 4], |a| a.cell_uvs[cell]);
+            let base = vertices.len() as u32;
+            for (i, (cx, cy)) in [(x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1)]
+                .into_iter()
+                .enumerate()
+            {
+                let left = cx.saturating_sub(1);
+                let right = (cx + 1).min(heights.width - 1);
+                let bottom = cy.saturating_sub(1);
+                let top = (cy + 1).min(heights.height - 1);
+                let dx =
+                    (sample(right, cy) - sample(left, cy)) / ((right - left) as f32 * XY_SCALE);
+                let dy =
+                    (sample(cx, top) - sample(cx, bottom)) / ((top - bottom) as f32 * XY_SCALE);
+                vertices.push(Vertex {
+                    position: [
+                        (cx as f32 - heights.border as f32) * XY_SCALE,
+                        sample(cx, cy),
+                        (cy as f32 - heights.border as f32) * XY_SCALE,
+                    ],
+                    normal: [-dx, 1.0, -dy],
+                    uv: uv[i],
+                });
+            }
+            indices.extend([base, base + 3, base + 1, base + 1, base + 3, base + 2]);
+        }
+    }
+    Plan {
+        vertex_count: vertices.len(),
+        triangle_count: indices.len() / 3,
+        cell_uv_sha256: map
+            .terrain_texture
+            .as_ref()
+            .map(|_| rsage_assets::map::tiles::uv_sha256(vertices.iter().map(|v| v.uv))),
+        coverage: "base tiles; fixed diagonals and diagnostic normals/lighting; no blend/cliff layers",
+        vertices,
+        indices,
+    }
+}
+
 pub struct View {
+    pub plan: Plan,
     pub map: LoadedMap,
     pub model: Option<LoadedModel>,
     pub model_plan: Option<crate::model::Plan>,
@@ -141,7 +210,9 @@ pub struct View {
 impl View {
     pub fn new(map: LoadedMap, model: Option<LoadedModel>) -> Self {
         let camera = Camera::new(&map.terrain);
+        let plan = prepare(&map);
         let mut view = Self {
+            plan,
             model_plan: model.as_ref().map(crate::model::prepare),
             map,
             camera,
@@ -401,8 +472,15 @@ impl View {
             74.0,
             1.5,
             &format!(
-                "{} X {} / BORDER {} / ORIGINAL HEIGHT SAMPLES / UNTEXTURED TERRAIN",
-                self.map.summary.width, self.map.summary.height, self.map.summary.border
+                "{} X {} / BORDER {} / ORIGINAL HEIGHT SAMPLES / {}",
+                self.map.summary.width,
+                self.map.summary.height,
+                self.map.summary.border,
+                if self.map.terrain_texture.is_some() {
+                    "BASE TERRAIN TEXTURES"
+                } else {
+                    "UNTEXTURED TERRAIN"
+                }
             ),
             [0.95, 0.65, 0.18],
         );
@@ -418,7 +496,7 @@ impl View {
             24.0,
             HEIGHT - 38.0,
             1.5,
-            if self.animation.is_some() {"EXPLICIT IDLE CLIP / PREVIEW LOOP / DISPLAY PLACEMENT / NO DRAW-STATE SELECTION"} else if self.model.is_some() {"STOCK TEXTURES / STATIC BASE POSE / DISPLAY PLACEMENT / NO ANIMATION OR GAMEPLAY POSITIONS"} else {"TERRAIN INSPECTION / NO WATER TEXTURES PROPS UNITS OR GAMEPLAY TERRAIN QUERIES"},
+            if self.animation.is_some() {"EXPLICIT IDLE CLIP / PREVIEW LOOP / DISPLAY PLACEMENT / NO DRAW-STATE SELECTION"} else if self.model.is_some() {"STOCK TEXTURES / STATIC BASE POSE / DISPLAY PLACEMENT / NO ANIMATION OR GAMEPLAY POSITIONS"} else {"TERRAIN INSPECTION / NO BLEND OVERLAYS WATER PROPS OR GAMEPLAY TERRAIN QUERIES"},
             [0.45, 0.65, 0.75],
         );
         c.text(
@@ -460,6 +538,8 @@ pub struct Gpu {
     bind_group: wgpu::BindGroup,
     count: u32,
     depth: wgpu::TextureView,
+    texture_bind: wgpu::BindGroup,
+    empty_bind: wgpu::BindGroup,
 }
 impl Gpu {
     pub fn new(
@@ -468,47 +548,19 @@ impl Gpu {
         format: wgpu::TextureFormat,
         width: u32,
         height: u32,
-        map: &HeightMap,
-        model: Option<(&LoadedModel, &crate::model::Plan)>,
+        view: &View,
     ) -> Self {
-        let mut vertices = Vec::with_capacity(map.samples.len());
-        let mut indices =
-            Vec::<u32>::with_capacity((map.width as usize - 1) * (map.height as usize - 1) * 6);
-        let sample =
-            |x: u32, y: u32| f32::from(map.samples[(y * map.width + x) as usize]) * HEIGHT_SCALE;
-        for y in 0..map.height {
-            for x in 0..map.width {
-                let left = x.saturating_sub(1);
-                let right = (x + 1).min(map.width - 1);
-                let bottom = y.saturating_sub(1);
-                let top = (y + 1).min(map.height - 1);
-                let dx = (sample(right, y) - sample(left, y)) / ((right - left) as f32 * XY_SCALE);
-                let dy = (sample(x, top) - sample(x, bottom)) / ((top - bottom) as f32 * XY_SCALE);
-                vertices.push(Vertex {
-                    position: [
-                        (x as f32 - map.border as f32) * XY_SCALE,
-                        sample(x, y),
-                        (y as f32 - map.border as f32) * XY_SCALE,
-                    ],
-                    normal: [-dx, 1.0, -dy],
-                });
-                if x + 1 < map.width && y + 1 < map.height {
-                    let a = y * map.width + x;
-                    let b = a + 1;
-                    let c = a + map.width;
-                    let d = c + 1;
-                    indices.extend([a, c, b, b, c, d]);
-                }
-            }
-        }
+        let vertices = &view.plan.vertices;
+        let indices = &view.plan.indices;
+        let model = view.model.as_ref().zip(view.model_plan.as_ref());
         let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("stock height vertices"),
-            contents: bytemuck::cast_slice(&vertices),
+            contents: bytemuck::cast_slice(vertices),
             usage: wgpu::BufferUsages::VERTEX,
         });
         let index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("terrain preview triangles"),
-            contents: bytemuck::cast_slice(&indices),
+            contents: bytemuck::cast_slice(indices),
             usage: wgpu::BufferUsages::INDEX,
         });
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
@@ -538,9 +590,92 @@ impl Gpu {
                 resource: uniform.as_entire_binding(),
             }],
         });
+        let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("terrain atlas layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let (tw, th, rgba) = view
+            .map
+            .terrain_texture
+            .as_ref()
+            .map_or((1, 1, &[255u8; 4][..]), |a| {
+                (a.width as u32, a.height as u32, a.rgba.as_slice())
+            });
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("stock terrain base atlas"),
+            size: wgpu::Extent3d {
+                width: tw,
+                height: th,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            texture.as_image_copy(),
+            rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(tw * 4),
+                rows_per_image: Some(th),
+            },
+            texture.size(),
+        );
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("terrain atlas linear top mip"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let texture_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("terrain atlas"),
+            layout: &texture_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(
+                        &texture.create_view(&Default::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+            ],
+        });
+        let empty_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("unused model material slot"),
+            entries: &[],
+        });
+        let empty_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("terrain unused material slot"),
+            layout: &empty_layout,
+            entries: &[],
+        });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("terrain pipeline layout"),
-            bind_group_layouts: &[Some(&layout)],
+            bind_group_layouts: &[Some(&layout), Some(&empty_layout), Some(&texture_layout)],
             immediate_size: 0,
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -548,9 +683,9 @@ impl Gpu {
             source: wgpu::ShaderSource::Wgsl(include_str!("terrain.wgsl").into()),
         });
         let vertex_layout = wgpu::VertexBufferLayout {
-            array_stride: 24,
+            array_stride: 32,
             step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3],
+            attributes: &VERTEX_ATTRIBUTES,
         };
         let make_pipeline = |entry| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -581,12 +716,18 @@ impl Gpu {
                 cache: None,
             })
         };
-        let pipeline = make_pipeline("fs_main");
+        let pipeline = make_pipeline(if view.map.terrain_texture.is_some() {
+            "fs_terrain"
+        } else {
+            "fs_main"
+        });
         let model = model.map(|(m, plan)| {
             crate::model::Gpu::new(device, queue, format, &layout, &shader, m, plan)
         });
         Self {
             model,
+            texture_bind,
+            empty_bind,
             pipeline,
             vertices: vertex_buffer,
             indices: index_buffer,
@@ -663,6 +804,8 @@ impl Gpu {
         let (scale, x, y) = viewport;
         pass.set_viewport(x, y, WIDTH * scale, HEIGHT * scale, 0.0, 1.0);
         pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(1, &self.empty_bind, &[]);
+        pass.set_bind_group(2, &self.texture_bind, &[]);
         pass.set_bind_group(0, &self.bind_group, &[]);
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -675,5 +818,61 @@ impl Gpu {
                     .is_some_and(|v| v.len() > self.model.as_ref().unwrap().vertex_count()),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn terrain_shader_vertex_and_atlas_bindings_validate_headlessly() {
+        let module = naga::front::wgsl::parse_str(include_str!("terrain.wgsl")).unwrap();
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .unwrap();
+        let vertex = module
+            .entry_points
+            .iter()
+            .find(|e| e.name == "vs_main")
+            .unwrap();
+        assert_eq!(vertex.function.arguments.len(), 3);
+        for (arg, attribute) in vertex.function.arguments.iter().zip(VERTEX_ATTRIBUTES) {
+            assert!(
+                matches!(arg.binding,Some(naga::Binding::Location{location,..}) if location==attribute.shader_location)
+            );
+            let naga::TypeInner::Vector { size, scalar } = module.types[arg.ty].inner else {
+                panic!("terrain vector input");
+            };
+            assert_eq!(scalar.width, 4);
+            assert_eq!(scalar.kind, naga::ScalarKind::Float);
+            assert_eq!(
+                size,
+                if attribute.shader_location == 2 {
+                    naga::VectorSize::Bi
+                } else {
+                    naga::VectorSize::Tri
+                }
+            );
+        }
+        assert_eq!(size_of::<Vertex>(), 32);
+        assert_eq!(
+            VERTEX_ATTRIBUTES.map(|v| v.offset),
+            [
+                std::mem::offset_of!(Vertex, position) as u64,
+                std::mem::offset_of!(Vertex, normal) as u64,
+                std::mem::offset_of!(Vertex, uv) as u64
+            ]
+        );
+        let bindings = module
+            .global_variables
+            .iter()
+            .filter_map(|(_, v)| v.binding.as_ref())
+            .filter(|b| b.group == 2)
+            .map(|b| b.binding)
+            .collect::<Vec<_>>();
+        assert_eq!(bindings, [0, 1]);
     }
 }

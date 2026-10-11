@@ -9,6 +9,8 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
+pub mod tiles;
+
 pub const MAX_MAP_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_SAMPLES: usize = 4 * 1024 * 1024;
 pub const XY_SCALE: f32 = 10.0;
@@ -21,6 +23,7 @@ pub struct HeightMap {
     pub border: u32,
     pub boundaries: Vec<[i32; 2]>,
     pub samples: Vec<u8>,
+    pub blend: Option<tiles::Blend>,
 }
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ChunkSummary {
@@ -45,6 +48,7 @@ pub struct MapSummary {
     pub xy_scale: f32,
     pub height_scale: f32,
     pub chunks: Vec<ChunkSummary>,
+    pub blend: Option<serde_json::Value>,
 }
 #[derive(Debug, Serialize)]
 pub struct LoadedMap {
@@ -52,6 +56,7 @@ pub struct LoadedMap {
     pub content_fingerprint: String,
     pub source: Source,
     pub summary: MapSummary,
+    pub terrain_texture: Option<tiles::Atlas>,
     #[serde(skip)]
     pub terrain: HeightMap,
 }
@@ -62,12 +67,18 @@ pub fn load(vfs: &VirtualFileSystem, path: &str) -> Result<LoadedMap> {
         return Err(Error("map exceeds stored size limit".into()));
     }
     let (terrain, summary) = decode(&vfs.read(&path)?)?;
+    let terrain_texture = terrain
+        .blend
+        .as_ref()
+        .map(|blend| tiles::load(vfs, &terrain, blend))
+        .transpose()?;
     Ok(LoadedMap {
         path,
         content_fingerprint: vfs.fingerprint.clone(),
         source,
         summary,
         terrain,
+        terrain_texture,
     })
 }
 fn hash(data: &[u8]) -> String {
@@ -261,6 +272,7 @@ pub fn decode(stored: &[u8]) -> Result<(HeightMap, MapSummary)> {
     }
     let mut chunks = vec![];
     let mut height = None;
+    let mut blend = None;
     while !r.done() {
         if chunks.len() >= 4096 {
             return Err(Error("too many map chunks".into()));
@@ -282,14 +294,28 @@ pub fn decode(stored: &[u8]) -> Result<(HeightMap, MapSummary)> {
             }
             height = Some(read_heights(payload, version)?);
         }
+        if name == "BlendTileData" {
+            if blend.is_some() {
+                return Err(Error("duplicate BlendTileData".into()));
+            }
+            blend = Some((payload, version));
+        }
         chunks.push(ChunkSummary {
             name,
             version,
             bytes: size as u32,
         });
     }
-    let terrain = height.ok_or_else(|| Error("map has no HeightMapData".into()))?;
+    let mut terrain = height.ok_or_else(|| Error("map has no HeightMapData".into()))?;
+    terrain.blend = blend
+        .map(|(data, version)| tiles::decode(data, version, &terrain))
+        .transpose()?;
     let summary = MapSummary {
+        blend: terrain
+            .blend
+            .as_ref()
+            .map(serde_json::to_value)
+            .transpose()?,
         compression,
         stored_bytes: stored.len(),
         decoded_bytes: data.len(),
@@ -354,5 +380,6 @@ fn read_heights(data: &[u8], version: u16) -> Result<HeightMap> {
         border: border as u32,
         boundaries,
         samples,
+        blend: None,
     })
 }

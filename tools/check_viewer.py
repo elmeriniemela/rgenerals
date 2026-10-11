@@ -31,6 +31,11 @@ assets = {kind: run(cli + ['assets', kind, '--profile', args.profile, path])
           for kind, path in [('map', DEFAULT_MAP), ('model', DEFAULT_MODEL)]}
 inspection = run(viewer + [scenarios[0], '--world-view', '--inspect-scene'])
 assert inspection['passed'] and inspection['rendered_frames'] == 0 and inspection['adapter'] is None
+terrain_plan=inspection['terrain_draw_plan'];map_asset=assets['map'];cells=(map_asset['summary']['width']-1)*(map_asset['summary']['height']-1)
+assert terrain_plan['vertex_count']==cells*4 and terrain_plan['triangle_count']==cells*2
+assert terrain_plan['cell_uv_sha256']==map_asset['terrain_texture']['cell_uv_sha256']
+assert 'blend overlays' in map_asset['terrain_texture']['coverage']
+
 for kind in assets:
     assert inspection[kind] == assets[kind], f'headless scene {kind} metadata differs from CLI'
 # The very same immutable plan feeds GPU buffers/bindings. Check every original
@@ -115,6 +120,7 @@ if not args.headless_only:
                 assert viewed[key] == headless[key], f'{scenario}/{mode}: viewer changed {key}'
             if mode in ('combat','rifle'):
                 assert viewed['model_draw_plan']==plan
+                assert viewed['terrain_draw_plan']==terrain_plan
                 assert viewed['animation']==animated['animation']
                 assert len(viewed['animation_trace'])==viewed['ticks']
                 for tick,pose in enumerate(viewed['animation_trace'],1):

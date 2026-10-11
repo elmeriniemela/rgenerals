@@ -83,6 +83,7 @@ struct Args {
 }
 #[derive(serde::Serialize)]
 struct InspectionReport<'a> {
+    terrain_draw_plan: &'a terrain::Plan,
     map: &'a rsage_assets::map::LoadedMap,
     model: Option<&'a rsage_assets::w3d::LoadedModel>,
     model_draw_plan: Option<&'a model::Plan>,
@@ -94,6 +95,7 @@ struct InspectionReport<'a> {
 }
 #[derive(serde::Serialize)]
 struct ScenarioReport<'a> {
+    terrain_draw_plan: Option<&'a terrain::Plan>,
     checksum_schema: &'static str,
     conditions: Option<Vec<rsage_sim::objects::Conditions>>,
     tick_conditions: Vec<rsage_scenario::ConditionFrame>,
@@ -454,6 +456,7 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         println!(
             "{}",
             serde_json::to_string(&InspectionReport {
+                terrain_draw_plan: &t.plan,
                 map: &t.map,
                 model: t.model.as_ref(),
                 model_draw_plan: t.model_plan.as_ref(),
@@ -526,6 +529,7 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
                 tick_checksums: &player.checksums,
                 rendered_frames: 0,
                 adapter: None,
+                terrain_draw_plan: terrain.as_ref().map(|t| &t.plan),
                 map: terrain.as_ref().map(|t| &t.map),
                 model: terrain.as_ref().and_then(|t| t.model.as_ref()),
                 model_draw_plan: terrain.as_ref().and_then(|t| t.model_plan.as_ref()),

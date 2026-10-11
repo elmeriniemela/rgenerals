@@ -26,8 +26,10 @@ fn project(position: vec3<f32>, normal: vec3<f32>) -> Out {
     out.effect_visible = 0.0;
     return out;
 }
-@vertex fn vs_main(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>) -> Out {
-    return project(position, normal);
+@vertex fn vs_main(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>) -> Out {
+    var out=project(position, normal);
+    out.uv=uv;
+    return out;
 }
 @fragment fn fs_main(in: Out) -> @location(0) vec4<f32> {
     let light = 0.3 + 0.7 * max(0.0, dot(normalize(in.normal), normalize(vec3<f32>(-0.4, 0.9, -0.5))));
@@ -59,4 +61,11 @@ struct Material { diffuse: vec4<f32>, emissive: vec4<f32>, effect: vec4<f32>, };
     let light = 0.35 + 0.65 * max(0.0, dot(normalize(in.normal), normalize(vec3<f32>(0.4, 0.9, 0.5))));
     return vec4<f32>(texel.rgb*(material.diffuse.rgb*light+material.emissive.rgb)*in.color,
         texel.a*material.diffuse.a);
+}
+
+@group(2) @binding(0) var terrain_texture: texture_2d<f32>;
+@group(2) @binding(1) var terrain_sampler: sampler;
+@fragment fn fs_terrain(in:Out)->@location(0) vec4<f32>{
+    let light=0.3+0.7*max(0.0,dot(normalize(in.normal),normalize(vec3<f32>(-0.4,0.9,-0.5))));
+    return vec4<f32>(textureSample(terrain_texture,terrain_sampler,in.uv).rgb*light,1.0);
 }

@@ -145,7 +145,7 @@ See [NOTICE.md](NOTICE.md) and [LICENSE.md](LICENSE.md) for source origin and te
 
 ## Stock map preview
 
-Explore Tournament Desert's original heights now:
+Explore Tournament Desert's original heights and base terrain textures:
 
 ```bash
 ./target/release/rsage-viewer --profile artifacts/stock.json \
@@ -153,8 +153,9 @@ Explore Tournament Desert's original heights now:
 ```
 
 WASD pans, Q/E or left drag orbits, the wheel zooms, and R resets. This checkpoint
-shows an untextured terrain mesh; textures, water and props remain
-next work; a textured Ranger idle-animation preview is available below. CLI inspection and headless original-routine verification are documented in
+shows original base terrain textures; blend overlays, water and props remain
+open. A textured Ranger idle-animation preview is available below. CLI inspection
+and headless original-routine verification are documented in
 [stock terrain preview](TERRAIN.md). Existing combat demos remain available.
 
 ## Stock Ranger preview

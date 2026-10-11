@@ -135,3 +135,10 @@
   diagnostic shot-timeout binding stays on old probes. [OBJECTS](OBJECTS.md) owns
   the implemented boundary and evidence. Fixture CRCs may migrate explicitly when
   stronger evidence corrects behavior; unchanged bits are not runtime parity.
+
+- **D20 — Original base atlas before blend/cliff layers.** Follow terrain-specific
+  TGA loading, class packing, 16-bit quantization and quarter-tile UVs before
+  original blend overlays. Share one CPU atlas/preparation across hosts and keep
+  per-cell UV seams in the upload plan. Preserve fixed diagonals and diagnostic
+  lighting until their own source-backed ports. [TERRAIN](TERRAIN.md) owns evidence
+  and remaining scope; the atlas stays outside authoritative simulation.

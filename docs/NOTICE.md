@@ -21,7 +21,9 @@ Its compatibility routines are translated from the published source in
 - `Libraries/Source/Compression/EAC/refdecode.cpp` and `Libraries/Source/Compression/CompressionManager.cpp`
 - `GameEngine/Source/Common/System/{DataChunk,Compression}.cpp`
 - `GameEngine/Include/Common/MapObject.h`
-- `GameEngineDevice/Source/W3DDevice/GameClient/WorldHeightMap.cpp`
+- `GameEngineDevice/Source/W3DDevice/GameClient/{WorldHeightMap,TerrainTex}.cpp`
+- `GameEngineDevice/Include/W3DDevice/GameClient/{TileData,TerrainTex}.h`
+- `GameEngine/Source/Common/INI/INITerrain.cpp`
 
 Original source copyright 2025 Electronic Arts Inc.; original engine notices also
 credit Electronic Arts for 2001–2003. The GPL v3 license and additional Section 7

@@ -133,3 +133,170 @@ fn malformed_refpack_dimensions_borders_versions_and_chunk_sizes_reject_without_
     negative_chunk[32..36].copy_from_slice(&(-1_i32).to_le_bytes());
     assert!(map::decode(&negative_chunk).is_err());
 }
+
+#[test]
+fn original_blend_parser_packing_and_quadrant_uv_bits_match() {
+    use map::tiles;
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../../../tools/reference/terrain_tiles_vectors.json"
+    ))
+    .unwrap();
+    for case in vectors["cases"].as_array().unwrap() {
+        let w = case["width"].as_u64().unwrap() as u32;
+        let h = case["height"].as_u64().unwrap() as u32;
+        let map = map::HeightMap {
+            width: w,
+            height: h,
+            border: 0,
+            boundaries: vec![],
+            samples: vec![0; (w * h) as usize],
+            blend: None,
+        };
+        let data = case["input"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| b.as_u64().unwrap() as u8)
+            .collect::<Vec<_>>();
+        let version = case["version"].as_u64().unwrap() as u16;
+        let blend = tiles::decode(&data, version, &map).unwrap();
+        let expected = &case["expected"];
+        assert_eq!(json!(blend.atlas_height), expected["height"]);
+        assert_eq!(json!(blend.indices), expected["indices"]);
+        for (class, values) in blend
+            .classes
+            .iter()
+            .zip(expected["classes"].as_array().unwrap())
+        {
+            assert_eq!(
+                json!([
+                    class.first_tile,
+                    class.num_tiles,
+                    class.width,
+                    class.name,
+                    class.origin[0],
+                    class.origin[1]
+                ]),
+                *values
+            );
+        }
+        for (index, bits) in blend
+            .indices
+            .iter()
+            .zip(expected["uv_bits"].as_array().unwrap())
+        {
+            let uv = tiles::uv(
+                *index,
+                blend.positions[*index as usize >> 2],
+                blend.atlas_height,
+                false,
+            );
+            assert_eq!(
+                json!(uv.iter().flatten().map(|v| v.to_bits()).collect::<Vec<_>>()),
+                *bits
+            );
+        }
+        for len in 0..data.len() {
+            assert!(
+                tiles::decode(&data[..len], version, &map).is_err(),
+                "truncation {len}"
+            );
+        }
+        assert!(tiles::decode(&data, 6, &map).is_err());
+        let mut invalid = data.clone();
+        invalid[4..6].copy_from_slice(&(-1i16).to_le_bytes());
+        assert!(tiles::decode(&invalid, version, &map).is_err());
+    }
+}
+fn tile_tga(side: usize) -> Vec<u8> {
+    let mut data = vec![0; 18];
+    data[2] = 10;
+    data[12..14].copy_from_slice(&(side as u16).to_le_bytes());
+    data[14..16].copy_from_slice(&(side as u16).to_le_bytes());
+    data[16] = 24;
+    data[17] = 32;
+    for y in 0..side {
+        for x in 0..side / 64 {
+            data.extend([
+                191,
+                ((y * 3 + x) % 256) as u8,
+                ((y * 5 + x) % 256) as u8,
+                ((y * 7 + x) % 256) as u8,
+            ]);
+        }
+    }
+    data
+}
+#[test]
+fn original_terrain_tga_stored_rows_and_complete_packed_atlas_match() {
+    use rsage_assets::{profile, vfs::VirtualFileSystem};
+    use sha2::{Digest, Sha256};
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../../../tools/reference/terrain_tiles_vectors.json"
+    ))
+    .unwrap();
+    let tga = tile_tga(64);
+    let (_, _, pixels) = map::tiles::read_tga(&tga).unwrap();
+    let bgra = pixels
+        .iter()
+        .flat_map(|p| [p[2], p[1], p[0], p[3]])
+        .collect::<Vec<_>>();
+    assert_eq!(
+        Sha256::digest(&bgra)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>(),
+        vectors["tga_test"]["bgra_sha256"]
+    );
+    for len in 0..tga.len() {
+        assert!(map::tiles::read_tga(&tga[..len]).is_err());
+    }
+    let mut crossing = tga.clone();
+    crossing[18] = 255;
+    assert!(map::tiles::read_tga(&crossing).is_err());
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/test-terrain-tiles/{}",
+        std::process::id()
+    ));
+    let zh = root.join("zh");
+    let generals = root.join("generals");
+    std::fs::create_dir_all(zh.join("art/terrain")).unwrap();
+    std::fs::create_dir_all(zh.join("data/ini")).unwrap();
+    std::fs::create_dir_all(&generals).unwrap();
+    // Duplicate definitions reuse the existing terrain, updating Texture last.
+    std::fs::write(
+        zh.join("data/ini/terrain.ini"),
+        "Terrain Test\nTexture = missing.tga\nEnd\nTerrain Test\nTexture = test.tga\nEnd\n",
+    )
+    .unwrap();
+    std::fs::write(zh.join("art/terrain/test.tga"), tile_tga(128)).unwrap();
+    let vfs = VirtualFileSystem::mount(
+        &profile::audit(&generals, &zh, "synthetic terrain tiles".into())
+            .unwrap()
+            .profile,
+    )
+    .unwrap();
+    let case = &vectors["cases"][0];
+    let bytes = case["input"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b.as_u64().unwrap() as u8)
+        .collect::<Vec<_>>();
+    let map = map::HeightMap {
+        width: 5,
+        height: 4,
+        border: 0,
+        boundaries: vec![],
+        samples: vec![0; 20],
+        blend: None,
+    };
+    let blend = map::tiles::decode(&bytes, 8, &map).unwrap();
+    let atlas = map::tiles::load(&vfs, &map, &blend).unwrap();
+    assert_eq!(
+        atlas.packed_a1r5g5b5_sha256,
+        vectors["atlas_test"]["packed_sha256"]
+    );
+    assert_eq!(atlas.cell_uvs.len(), 12);
+    std::fs::remove_dir_all(root).unwrap();
+}

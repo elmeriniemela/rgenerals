@@ -126,3 +126,14 @@ rather than scanning all AI state files.
 Host batching: `rsage-scenario/src/lib.rs`: `Session::mount`, `load_with_vfs`;
 `rsage-cli/src/main.rs`: `Command::HeadlessBatch`; `rsage-viewer/src/main.rs`:
 `execute`, `Args::headless_batch`. Host-only reuse, no additional original behavior.
+
+Implemented terrain base atlas: `map/tiles.rs`: `decode`, `pack`, `uv`, `read_tga`,
+`load`; `viewer/terrain.rs`: `prepare`, `Gpu::new`; `terrain.wgsl`: `fs_terrain`.
+Original `WorldHeightMap.cpp`: `ParseBlendTileData`, `readTexClass`, `countTiles`,
+`readTiles`, `updateTileTexturePositions`, `getUVForNdx`, `getUVForTileIndex`,
+`getTerrainTexture`; `TerrainTex.cpp`: `TerrainTextureClass::update`;
+`TileData.h`/`TerrainTex.h`: tile/atlas constants;
+`GameEngine/Source/Common/INI/INITerrain.cpp`: `parseTerrainDefinition`.
+`tools/reference/terrain_tiles.py` builds headless original-method oracles;
+`tools/check_terrain.py` compares installed class/UV/atlas identities;
+`tools/check_viewer.py` checks actual upload UVs. [TERRAIN](TERRAIN.md) owns limits.

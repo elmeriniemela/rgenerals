@@ -11,8 +11,8 @@ Avoid guessed mappings or substitute textures. Full map/gameplay parity stays op
 ## Visual review
 
 The prior per-actor rifle preview was accepted. Object-world condition-driven
-animation awaits visual review after fixing the reported paused-start HUD crash.
-Headless checks now cover tick zero and restart; agents must not launch it:
+animation and the paused-start crash fix were visually accepted by the user.
+The existing checkpoint remains available; agents must not launch it:
 
 ```bash
 python3 tools/demo.py combat --scenario scenarios/ranger-object-world.json --paused

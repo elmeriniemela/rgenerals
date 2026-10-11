@@ -131,8 +131,7 @@ impl Renderer {
             self.config.format,
             self.config.width,
             self.config.height,
-            &view.map.terrain,
-            view.model.as_ref().zip(view.model_plan.as_ref()),
+            view,
         ));
     }
     pub fn resize(&mut self, width: u32, height: u32) {
