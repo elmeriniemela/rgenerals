@@ -358,7 +358,8 @@ fn original_occupancy_adjustment_cost_and_point_on_path() {
                         Victim {
                             position: positions[v as usize],
                             bounding_radius: f(&o["radius"]),
-                            height: o.get("height").map_or(12.0, f),
+                            // The oracle's cylinder stub: center at half height.
+                            center_offset: o.get("height").map_or(12.0, f) * 0.5,
                         }
                     });
                     let mut victim_pos = victim.map_or(p(3), |v| v.position);

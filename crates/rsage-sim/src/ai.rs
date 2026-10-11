@@ -39,6 +39,8 @@ pub trait World {
     fn attack_inputs(&self, id: u32, victim: u32) -> attack::Inputs;
     /// Whether the ported weapon/attack subset can drive this object's attacks.
     fn can_attack(&self, id: u32) -> bool;
+    /// Weapon/victim inputs of attack movement for a ground mover.
+    fn attack_target(&self, id: u32, victim: u32) -> Option<motion::AttackTarget>;
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -93,6 +95,7 @@ struct Bound<'a, 'c, W: World> {
     effects: &'a mut Effects,
     motion: Option<&'a mut Motion>,
     ctx: Option<&'a mut motion::Ctx<'c>>,
+    last_source: Option<CommandSource>,
 }
 /// The AI fields other than the machines (split from them for borrowing).
 #[derive(Debug, Clone)]
@@ -111,6 +114,8 @@ struct AiState {
     attacking: bool,
     /// AIData ForceIdleMSEC (frames).
     force_idle_frames: u32,
+    /// The AI_MOVE_TO state's AIInternalMoveToState instance.
+    move_to: motion::MoveState,
 }
 
 struct VictimContext<'a, W: World> {
@@ -122,6 +127,28 @@ impl<W: World> attack::Context for VictimContext<'_, W> {
     fn inputs(&self) -> attack::Inputs {
         self.world.attack_inputs(self.id, self.victim)
     }
+}
+
+/// Movement services for the mobile attack machine (disjoint Bound borrows).
+fn mobile<'x, 'c, W: World>(
+    machine_is_mobile: bool,
+    world: &W,
+    id: u32,
+    victim: u32,
+    last_source: Option<CommandSource>,
+    motion: Option<&'x mut Motion>,
+    ctx: Option<&'x mut motion::Ctx<'c>>,
+) -> Option<attack::Mobile<'x, 'c>> {
+    if !machine_is_mobile {
+        return None;
+    }
+    let target = world.attack_target(id, victim)?;
+    Some(attack::Mobile {
+        motion: motion?,
+        ctx: ctx?,
+        target,
+        from_ai: last_source == Some(CommandSource::Ai),
+    })
 }
 
 impl<'c, W: World> Bound<'_, 'c, W> {
@@ -147,8 +174,8 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             }
             AI_MOVE_TO => {
                 let goal = self.ai.goal_position;
-                if let Some((m, c)) = self.moving() {
-                    return m.enter_move_to(c, goal);
+                if let (Some(m), Some(c)) = (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
+                    return m.enter_move_to(&mut self.ai.move_to, c, goal);
                 }
                 // Without movement services the unit holds position.
                 self.effects
@@ -176,7 +203,16 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                     id: self.id,
                     victim,
                 };
-                let status = self.attack.begin(now, &context);
+                let mut mobile = mobile(
+                    self.attack.is_mobile(),
+                    self.world,
+                    self.id,
+                    victim,
+                    self.last_source,
+                    self.motion.as_deref_mut(),
+                    self.ctx.as_deref_mut(),
+                );
+                let status = self.attack.begin(now, &context, mobile.as_mut());
                 if status == sm::CONTINUE {
                     self.ai.attacking = true;
                 }
@@ -211,9 +247,9 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 }
                 time_to_sleep as i32
             }
-            AI_MOVE_TO => match self.moving() {
-                Some((m, c)) => m.update_move_to(c),
-                None => sm::CONTINUE,
+            AI_MOVE_TO => match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
+                (Some(m), Some(c)) => m.update_move_to(&mut self.ai.move_to, c),
+                _ => sm::CONTINUE,
             },
             // AIDeadState::update: no locomotor goal, stays effectively dead.
             AI_DEAD => sm::CONTINUE,
@@ -230,11 +266,21 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                     id: self.id,
                     victim,
                 };
-                let (status, fired) = self.attack.step(now, &context);
+                let mobile_machine = self.attack.is_mobile();
+                let mut mobile = mobile(
+                    self.attack.is_mobile(),
+                    self.world,
+                    self.id,
+                    victim,
+                    self.last_source,
+                    self.motion.as_deref_mut(),
+                    self.ctx.as_deref_mut(),
+                );
+                let (status, fired) = self.attack.step(now, &context, mobile.as_mut());
                 if fired {
                     self.effects.fired = Some(victim);
                 }
-                if status == sm::FAILURE {
+                if status == sm::FAILURE && !mobile_machine {
                     // The original AttackStateMachine would approach/chase a living
                     // victim that is out of range or not yet aimed at.
                     self.effects
@@ -251,20 +297,27 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
         if state == AI_MOVE_TO
             && let Some(m) = self.motion.as_deref_mut()
         {
-            m.exit_move_to();
+            self.ai.move_to.on_exit(m);
         }
         if state == AI_ATTACK_OBJECT {
             // AIAttackState::onExit deletes the child machine and clears attack state.
             let now = self.world.now();
             let victim = self.ai.goal_object.unwrap_or(0);
-            self.attack.stop_with(
-                now,
-                &VictimContext {
-                    world: self.world,
-                    id: self.id,
-                    victim,
-                },
+            let context = VictimContext {
+                world: self.world,
+                id: self.id,
+                victim,
+            };
+            let mut mobile = mobile(
+                self.attack.is_mobile(),
+                self.world,
+                self.id,
+                victim,
+                self.last_source,
+                self.motion.as_deref_mut(),
+                self.ctx.as_deref_mut(),
             );
+            self.attack.stop_with(now, &context, mobile.as_mut());
             self.ai.attacking = false;
             self.ai.current_victim = None;
             self.ai.goal_object = None;
@@ -302,6 +355,7 @@ impl Ai {
                 randomly_offset_mood: false,
                 attacking: false,
                 force_idle_frames,
+                move_to: motion::MoveState::default(),
             },
             attack: Attack::default(),
             last_source: None,
@@ -313,14 +367,23 @@ impl Ai {
     /// Give this AI a ground locomotor set (chooseLocomotorSet(SET_NORMAL)).
     pub fn set_motion(&mut self, motion: Motion) {
         self.motion = Some(motion);
+        self.attack = Attack::mobile();
+    }
+    /// Movement state words for the world checksum.
+    pub fn hash_motion(&self, crc: &mut rsage_compat::checksum::Crc) {
+        if let Some(m) = &self.motion {
+            m.hash_state(crc);
+            self.s.move_to.hash_state(crc);
+            self.attack.hash_state(crc);
+        }
     }
     pub fn motion(&self) -> Option<&Motion> {
         self.motion.as_ref()
     }
     /// AIUpdateInterface::doPathfind, from the pathfind queue.
-    pub fn do_pathfind(&mut self, ctx: &mut motion::Ctx) {
+    pub fn do_pathfind(&mut self, ctx: &mut motion::Ctx, target: Option<&motion::AttackTarget>) {
         if let Some(m) = &mut self.motion {
-            m.do_pathfind(ctx);
+            m.do_pathfind(ctx, target);
         }
     }
     pub fn snapshot(&self) -> Snapshot {
@@ -378,6 +441,7 @@ impl Ai {
             effects,
             motion: self.motion.as_mut(),
             ctx,
+            last_source: self.last_source,
         };
         f(&mut self.machine, &mut b)
     }

@@ -58,6 +58,8 @@ pub struct Globals {
     force_idle_frames: u32,
     pub partition_cell_size: f32,
     pub gravity: f32,
+    /// AIData AttackUsesLineOfSight (TAiData default true).
+    pub attack_uses_line_of_sight: bool,
 }
 impl Globals {
     pub fn new(catalog: &Catalog) -> Self {
@@ -79,6 +81,7 @@ impl Globals {
             force_idle_frames: uint(&ai, "ForceIdleMSEC", 1),
             partition_cell_size: real(&game, "PartitionCellSize", 0.0),
             gravity: real(&game, "Gravity", -1.0),
+            attack_uses_line_of_sight: boolean(&ai, "AttackUsesLineOfSight", true),
         }
     }
 }
@@ -432,6 +435,7 @@ mod tests {
             force_idle_frames: 1,
             partition_cell_size: 0.0,
             gravity: -1.0,
+            attack_uses_line_of_sight: true,
         };
         // Draw/client-update modules belong to the client Drawable (not built here;
         // W3DPoliceCarDraw draws from the client stream there).

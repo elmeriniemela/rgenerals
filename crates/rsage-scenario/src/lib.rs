@@ -131,7 +131,13 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                     .iter()
                     .map(|t| store.move_spec(&t.name))
                     .collect::<Result<Vec<_>>>()?;
-                initial.enable_movement(&specs, &grid).map_err(Error)?;
+                let heights = templates
+                    .iter()
+                    .map(|t| store.geometry_heights(&t.name))
+                    .collect::<Result<Vec<_>>>()?;
+                initial
+                    .enable_movement(&specs, &heights, &grid)
+                    .map_err(Error)?;
             }
         } else if source.movement {
             return Err(Error("ground movement requires logical terrain".into()));

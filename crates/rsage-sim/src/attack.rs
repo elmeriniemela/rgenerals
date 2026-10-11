@@ -1,11 +1,27 @@
-//! Non-turret, already aligned/in-range attack-state bindings from AIStates.cpp.
-//! Predicates are explicit fixture inputs; geometry, chase and player messages
-//! are not implemented by these bindings. See docs/ATTACK.md.
-use crate::state_machine::{self as sm, Bindings, Definition, Machine};
+//! Non-turret attack-state bindings from AIStates.cpp. The fixed graph keeps aim and
+//! fire with explicit predicate inputs; the mobile graph (ground movers) adds the
+//! original range conditions, pass-through chase and approach. See docs/ATTACK.md.
+use crate::motion::{Approach, AttackTarget, Ctx, Motion};
+use crate::state_machine::{self as sm, Bindings, Definition, Machine, Transition};
 use serde::Serialize;
 
+pub const CHASE: u32 = 0;
+pub const APPROACH: u32 = 1;
 pub const AIM: u32 = 2;
 pub const FIRE: u32 = 3;
+/// AttackStateMachine object conditions (normal order).
+const OUT_OF_RANGE: u32 = 0;
+const WANT_TO_SQUISH: u32 = 1;
+const CANNOT_ATTACK: u32 = 2;
+
+/// Movement services for a ground mover's attack machine.
+pub struct Mobile<'a, 'c> {
+    pub motion: &'a mut Motion,
+    pub ctx: &'a mut Ctx<'c>,
+    pub target: AttackTarget,
+    /// getLastCommandSource() == CMD_FROM_AI.
+    pub from_ai: bool,
+}
 #[derive(Debug, Clone, Copy)]
 pub struct Inputs {
     pub victim_alive: bool,
@@ -40,15 +56,29 @@ pub struct Attack {
     machine: Machine,
     aiming: bool,
     firing: bool,
+    mobile: bool,
+    approach: Approach,
 }
-struct Bound<'a, C: Context> {
+struct Bound<'a, 'm, 'c, C: Context> {
     aiming: &'a mut bool,
     firing: &'a mut bool,
     context: &'a C,
     shot: bool,
+    approach: &'a mut Approach,
+    mobile: Option<&'a mut Mobile<'m, 'c>>,
 }
-impl<C: Context> Bindings for Bound<'_, C> {
+impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
     fn enter(&mut self, state: u32) -> i32 {
+        if state == CHASE {
+            // AIAttackPursueTargetState::onEnter: without a turret canPursue is false
+            // (and AI-sourced human commands also pass), so it succeeds at once.
+            return sm::SUCCESS;
+        }
+        if state == APPROACH {
+            let m = self.mobile.as_deref_mut().expect("approach needs movement");
+            let target = m.target;
+            return self.approach.on_enter(m.motion, m.ctx, &target, m.from_ai);
+        }
         if state == AIM {
             *self.aiming = true;
         } else {
@@ -57,6 +87,14 @@ impl<C: Context> Bindings for Bound<'_, C> {
         sm::CONTINUE
     }
     fn update(&mut self, state: u32) -> i32 {
+        if state == CHASE {
+            return sm::SUCCESS;
+        }
+        if state == APPROACH {
+            let m = self.mobile.as_deref_mut().expect("approach needs movement");
+            let target = m.target;
+            return self.approach.update(m.motion, m.ctx, &target);
+        }
         if !self.context.inputs().victim_alive {
             return sm::FAILURE;
         }
@@ -81,16 +119,44 @@ impl<C: Context> Bindings for Bound<'_, C> {
         }
     }
     fn exit(&mut self, state: u32) {
-        if state == AIM {
-            *self.aiming = false;
-        } else {
-            *self.firing = false;
+        match state {
+            AIM => *self.aiming = false,
+            FIRE => *self.firing = false,
+            CHASE | APPROACH => {
+                let m = self
+                    .mobile
+                    .as_deref_mut()
+                    .expect("movement exits need movement");
+                if state == CHASE {
+                    // AIAttackPursueTargetState::onExit -> AIInternalMoveToState::onExit.
+                    m.motion.ending_move_from_state();
+                } else {
+                    self.approach.on_exit(m.motion, m.ctx);
+                }
+            }
+            _ => {}
         }
     }
-    fn condition(&mut self, _: u32, _: u32) -> bool {
-        // This fixed graph has no condition edges. Context supplies its update
-        // predicates; configurable graphs are not accepted by this adapter.
-        false
+    fn condition(&mut self, _: u32, condition: u32) -> bool {
+        // Only the mobile graph has condition edges.
+        let Some(m) = self.mobile.as_deref_mut() else {
+            return false;
+        };
+        match condition {
+            // outOfWeaponRangeObject: ground mover, non-contact, victim on the ground.
+            OUT_OF_RANGE => {
+                m.ctx
+                    .finder
+                    .attack_view_blocked(&m.target.query, m.ctx.position)
+                    || !m.target.within_range
+            }
+            // wantToSquishTarget needs a turret weapon.
+            WANT_TO_SQUISH => false,
+            // cannotPossiblyAttackObject: a living enemy is ATTACKRESULT_POSSIBLE for
+            // the ported unit/weapon subset.
+            CANNOT_ATTACK => false,
+            _ => false,
+        }
     }
 }
 impl Default for Attack {
@@ -102,10 +168,76 @@ impl Default for Attack {
             },
             aiming: false,
             firing: false,
+            mobile: false,
+            approach: Approach::default(),
         }
     }
 }
 impl Attack {
+    /// The AttackStateMachine of a mobile ground attacker of objects.
+    pub fn mobile() -> Self {
+        static GRAPH: std::sync::OnceLock<Machine> = std::sync::OnceLock::new();
+        let conditions = || {
+            vec![
+                Transition {
+                    condition: OUT_OF_RANGE,
+                    destination: CHASE,
+                },
+                Transition {
+                    condition: WANT_TO_SQUISH,
+                    destination: CHASE,
+                },
+                Transition {
+                    condition: CANNOT_ATTACK,
+                    destination: sm::EXIT_FAILURE,
+                },
+            ]
+        };
+        let machine = GRAPH
+            .get_or_init(|| {
+                Machine::new(vec![
+                    Definition {
+                        id: AIM,
+                        success: FIRE,
+                        failure: sm::EXIT_FAILURE,
+                        transitions: conditions(),
+                    },
+                    Definition {
+                        id: FIRE,
+                        success: AIM,
+                        failure: AIM,
+                        transitions: conditions(),
+                    },
+                    Definition {
+                        id: CHASE,
+                        success: APPROACH,
+                        failure: APPROACH,
+                        transitions: vec![],
+                    },
+                    Definition {
+                        id: APPROACH,
+                        success: AIM,
+                        failure: sm::EXIT_FAILURE,
+                        transitions: vec![],
+                    },
+                ])
+                .unwrap()
+            })
+            .clone();
+        Self {
+            machine,
+            aiming: false,
+            firing: false,
+            mobile: true,
+            approach: Approach::default(),
+        }
+    }
+    pub fn is_mobile(&self) -> bool {
+        self.mobile
+    }
+    pub fn hash_state(&self, crc: &mut rsage_compat::checksum::Crc) {
+        self.approach.hash_state(crc);
+    }
     fn machine() -> Machine {
         Machine::new(vec![
             Definition {
@@ -134,7 +266,7 @@ impl Attack {
         self.start_with(now, &input);
     }
     pub fn start_with(&mut self, now: u32, context: &impl Context) {
-        self.stop_with(now, context);
+        self.stop_with(now, context, None);
         self.machine.reset();
         if !context.inputs().victim_alive {
             return;
@@ -146,14 +278,17 @@ impl Attack {
                 firing: &mut self.firing,
                 context,
                 shot: false,
+                approach: &mut self.approach,
+                mobile: None,
             },
         );
     }
     /// AttackStateMachine construction + initDefaultState (AIAttackState::onEnter).
-    pub fn begin(&mut self, now: u32, context: &impl Context) -> i32 {
+    pub fn begin(&mut self, now: u32, context: &impl Context, mobile: Option<&mut Mobile>) -> i32 {
         self.machine.reset();
         self.aiming = false;
         self.firing = false;
+        self.approach = Approach::default();
         self.machine.initialize(
             now,
             &mut Bound {
@@ -161,24 +296,34 @@ impl Attack {
                 firing: &mut self.firing,
                 context,
                 shot: false,
+                approach: &mut self.approach,
+                mobile,
             },
         )
     }
     /// updateStateMachine of the child machine; returns its status and whether it fired.
-    pub fn step(&mut self, now: u32, context: &impl Context) -> (i32, bool) {
+    pub fn step(
+        &mut self,
+        now: u32,
+        context: &impl Context,
+        mobile: Option<&mut Mobile>,
+    ) -> (i32, bool) {
         let mut b = Bound {
             aiming: &mut self.aiming,
             firing: &mut self.firing,
             context,
             shot: false,
+            approach: &mut self.approach,
+            mobile,
         };
         let status = self.machine.update(now, &mut b);
         (status, b.shot)
     }
     pub fn stop(&mut self, now: u32, input: Inputs) {
-        self.stop_with(now, &input);
+        self.stop_with(now, &input, None);
     }
-    pub fn stop_with(&mut self, now: u32, context: &impl Context) {
+    /// Deleting the child machine exits its current state.
+    pub fn stop_with(&mut self, now: u32, context: &impl Context, mobile: Option<&mut Mobile>) {
         self.machine
             .set(
                 sm::DONE,
@@ -188,6 +333,8 @@ impl Attack {
                     firing: &mut self.firing,
                     context,
                     shot: false,
+                    approach: &mut self.approach,
+                    mobile,
                 },
             )
             .unwrap();
@@ -198,7 +345,7 @@ impl Attack {
     pub fn update_with(&mut self, now: u32, context: &impl Context) -> bool {
         // AIAttackState::update checks dead victims before updating its child.
         if !context.inputs().victim_alive {
-            self.stop_with(now, context);
+            self.stop_with(now, context, None);
             return false;
         }
         let mut b = Bound {
@@ -206,6 +353,8 @@ impl Attack {
             firing: &mut self.firing,
             context,
             shot: false,
+            approach: &mut self.approach,
+            mobile: None,
         };
         self.machine.update(now, &mut b);
         b.shot

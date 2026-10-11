@@ -15,7 +15,7 @@ still incomplete. No stock executable has been run as an oracle.
 | Ground force/friction/translation physics and visible force demo | [PHYSICS](PHYSICS.md) |
 | Infantry turning/acceleration/braking controller and goal demo | [LOCOMOTOR](LOCOMOTOR.md) |
 | Static ground classification, original route search and occupancy | [PATHFINDING](PATHFINDING.md) |
-| Single-unit ground move orders along original routes | [MOVEMENT](MOVEMENT.md) |
+| Single-unit move orders and attack approach along original routes | [MOVEMENT](MOVEMENT.md), [ATTACK](ATTACK.md) |
 | Live shared-core scenarios; Ranger combat view on stock terrain | [VIEWER](VIEWER.md) |
 | Logical ground height/normal/cliff/extent and terrain LOS provider | [GAMEPLAY_TERRAIN](GAMEPLAY_TERRAIN.md) |
 | Stock map heights, base tiles, primary blends and camera | [TERRAIN](TERRAIN.md) |
@@ -28,7 +28,7 @@ death animation and full map semantics remain open. See [PARITY](PARITY.md) for 
 
 Priority (D22): gameplay breadth before presentation. Terrain/model polish is
 parked; definitions, object creation and the command path are available.
-Single-unit move orders follow original routes; next is attack approach/chase.
+Step 4 closed: stock two-unit move/stop/attack scenario. Next is step 5: map objects.
 
 Next: [bounded task and user visual-review state](NEXT.md).
 Executive overview: [project progress](progress.html).

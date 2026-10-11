@@ -920,21 +920,20 @@ fn locomotor_probe_wakes_ai_before_physics_holds_and_clones_without_draws_per_ti
 /// A flat 1200x1200 synthetic map with a full-height cliff wall at x = 600,
 /// optionally with one gap.
 fn movement_world(gap: bool) -> World {
+    movement_world_with(
+        gap,
+        Message::DoMoveTo {
+            position: [903.0, 297.0, 0.0],
+        },
+    )
+}
+fn movement_world_with(gap: bool, command: Message) -> World {
     use rsage_sim::partition::{Geometry, Shape};
     let (mut s, t) = setup();
     s.objects.truncate(2);
     s.objects[0].position = [300.0, 300.0, 0.0]; // 91, player 1
     s.objects[1].position = [900.0, 650.0, 0.0]; // 7, player 2
-    s.messages = vec![
-        select(0, 1, &[91]),
-        order(
-            20,
-            1,
-            Message::DoMoveTo {
-                position: [903.0, 297.0, 0.0],
-            },
-        ),
-    ];
+    s.messages = vec![select(0, 1, &[91]), order(20, 1, command)];
     s.tick_limit = 2400;
     s.movement = true;
     s.terrain = Some(TerrainSetup {
@@ -1023,7 +1022,9 @@ fn movement_world(gap: bool) -> World {
             surfaces: rsage_sim::pathfinding::LOCOMOTORSURFACE_GROUND,
             bounding_radius: 7.0,
             infantry: true,
+            line_of_sight: true,
         })],
+        &[[12.0, 6.0]],
         &grid,
     )
     .unwrap();
@@ -1132,4 +1133,34 @@ fn unreachable_move_reports_closest_path_boundary_and_returns_to_idle() {
         (p[0] - 300.5).abs() < 0.001 && (p[1] - 300.5).abs() < 0.001,
         "{p:?} {start:?}"
     );
+}
+
+#[test]
+fn attack_order_approaches_through_the_gap_then_fires() {
+    use rsage_sim::ai::AI_ATTACK_OBJECT;
+    // Attack the out-of-range unit across the wall on frame 20.
+    let mut w = movement_world_with(true, Message::DoAttackObject { target: 7 });
+    let mut clone = w.clone();
+    let start = w.object(91).unwrap().position;
+    let mut first_shot = None;
+    let mut moved_while_attacking = false;
+    for tick in 0..2400 {
+        let mut shots = vec![];
+        w.step(|e| shots.push(e.tick));
+        clone.step(|_| {});
+        assert_eq!(w.checksum(), clone.checksum(), "tick {tick}");
+        let ai = w.object(91).unwrap().ai().unwrap();
+        if ai.state() == Some(AI_ATTACK_OBJECT) && w.object(91).unwrap().position != start {
+            moved_while_attacking = true;
+        }
+        if first_shot.is_none() && !shots.is_empty() {
+            first_shot = Some(tick);
+            assert!(w.query(91, 7).unwrap().within_range);
+        }
+    }
+    assert!(moved_while_attacking);
+    let first_shot = first_shot.expect("the approach reached firing range");
+    assert!(first_shot > 300, "{first_shot}");
+    let p = w.object(91).unwrap().position;
+    assert!(p[0] > 600.0, "crossed the wall through the gap: {p:?}");
 }

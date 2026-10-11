@@ -271,6 +271,26 @@ assert invoke('run') == invoke('run', '--timings')
 assert invoke('bench', '--repeats', '3')['checksum'] == move['checksum']
 print(f"Move order: original route followed, idle at tick {arrived + 1}; checksum {move['checksum']:08x}.")
 
+# Two-unit move, stop and attack: original findAttackPath approach, then a duel.
+scenario = ROOT / 'scenarios/ranger-move-attack.json'
+duel = invoke('run', '--trace')
+assert duel['passed'] and duel['checksum_schema'] == 'rsage-object-world-movement-v1'
+pos = lambda i, id: next(e['position'] for e in duel['tick_partition'][i]['report']['objects'] if e['id'] == id)
+state = lambda i, id: next(e['state'] for e in duel['tick_ai'][i]['objects'] if e['id'] == id)
+assert state(100, 1) == 'AI_MOVE_TO' and state(299, 1) == 'AI_IDLE'  # moved, then stopped at 300
+stopped = pos(299, 1)
+assert stopped[:2] != [1010.5, 650.5] and pos(329, 1) == stopped
+first = duel['events'][0]
+assert state(331, 1) == 'AI_ATTACK_OBJECT' and pos(400, 1) != stopped  # approach out of range
+assert first['source'] == 1 and first['tick'] > 400
+assert pos(first['tick'] - 1, 2)[:2] == [1250.5, 1050.5]  # the victim never moves
+assert any(e['source'] == 2 and e['tick'] >= 600 for e in duel['events'])  # in range: no approach
+assert [(a['id'], a['health'], a['shots']) for a in duel['actors']] == [(1, 30.0, 36), (2, 0.0, 30)]
+assert [b['note'] for b in duel['boundaries']] == ['death: die modules not ported']
+assert invoke('run') == invoke('run', '--timings')
+assert invoke('bench', '--repeats', '3')['checksum'] == duel['checksum']
+print(f"Move/stop/attack: approach fires at tick {first['tick']}, Ranger 2 dies; checksum {duel['checksum']:08x}.")
+
 # ThingFactory coverage: every stock template constructed in one world.
 factory = json.loads(check_output([str(ROOT/'target/release/rsage'), '--json', 'sim', 'factory', '--profile', str(args.profile)], cwd=ROOT))
 assert not factory['failures'] and factory['objects'] == factory['templates'] > 2000

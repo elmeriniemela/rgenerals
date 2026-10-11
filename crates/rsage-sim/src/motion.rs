@@ -6,7 +6,7 @@
 //! Explicit boundaries: quick (air/off-map/non-final) paths, findClosestPath,
 //! patchPath, moveAllies' aiMoveAwayFromUnit, blocked/collision handling, bridges,
 //! ultra-accurate locomotors and move sounds are recorded, never approximated.
-use crate::route::{LAYER_GROUND, Mover, Path, Pathfinder, Units};
+use crate::route::{AttackQuery, LAYER_GROUND, Mover, Path, Pathfinder, Units};
 use rsage_compat::checksum::Crc;
 use serde::Serialize;
 
@@ -65,7 +65,7 @@ pub struct Snapshot {
     pub path_nodes: usize,
     pub path_last: Option<[f32; 3]>,
     pub requested_destination: [f32; 3],
-    pub goal: [f32; 3],
+    pub attack_path: bool,
     pub moving: bool,
     pub model_moving: bool,
     pub path_timestamp: u32,
@@ -95,14 +95,8 @@ pub struct Motion {
     bump_speed_limit: f32,
     cur_max_blocked_speed: f32,
     model_moving: bool,
-    // AIInternalMoveToState fields for the single AI_MOVE_TO state instance.
-    goal: [f32; 3],
-    path_goal: [f32; 3],
-    state_waiting: bool,
-    try_one_more_repath: bool,
-    state_path_timestamp: u32,
-    blocked_repath_timestamp: u32,
-    adjusts_destination: bool,
+    is_attack_path: bool,
+    requested_victim: u32,
 }
 
 impl Motion {
@@ -129,13 +123,8 @@ impl Motion {
             bump_speed_limit: FAST_AS_POSSIBLE,
             cur_max_blocked_speed: 0.0,
             model_moving: false,
-            goal: [0.0; 3],
-            path_goal: [0.0; 3],
-            state_waiting: false,
-            try_one_more_repath: false,
-            state_path_timestamp: 0,
-            blocked_repath_timestamp: 0,
-            adjusts_destination: false,
+            is_attack_path: false,
+            requested_victim: 0,
         }
     }
     pub fn snapshot(&self) -> Snapshot {
@@ -145,7 +134,7 @@ impl Motion {
             path_nodes: self.path.as_ref().map_or(0, |p| p.nodes.len()),
             path_last: self.path.as_ref().map(|p| p.last().pos),
             requested_destination: self.requested_destination,
-            goal: self.goal,
+            attack_path: self.is_attack_path,
             moving: self.moving,
             model_moving: self.model_moving,
             path_timestamp: self.path_timestamp,
@@ -166,9 +155,7 @@ impl Motion {
             self.blocked_and_stuck,
             self.retry_path,
             self.model_moving,
-            self.state_waiting,
-            self.try_one_more_repath,
-            self.adjusts_destination,
+            self.is_attack_path,
         ] {
             word(v as u32);
         }
@@ -176,8 +163,7 @@ impl Motion {
             self.path_timestamp,
             self.queue_for_path_frame,
             self.blocked_frames,
-            self.state_path_timestamp,
-            self.blocked_repath_timestamp,
+            self.requested_victim,
         ] {
             word(v);
         }
@@ -189,9 +175,9 @@ impl Motion {
         ] {
             word(v.to_bits());
         }
-        for p in [self.requested_destination, self.goal, self.path_goal] {
-            p.iter().for_each(|v| word(v.to_bits()));
-        }
+        self.requested_destination
+            .iter()
+            .for_each(|v| word(v.to_bits()));
         word(
             self.path
                 .as_ref()
@@ -219,6 +205,10 @@ impl Motion {
         self.blocked_frames = 0;
         self.blocked_and_stuck = false;
     }
+    /// friend_endingMove from an AIInternalMoveToState subclass outside this module.
+    pub fn ending_move_from_state(&mut self) {
+        self.ending_move();
+    }
     fn ending_move(&mut self) {
         self.movement_complete = true;
         self.moving = false;
@@ -240,6 +230,8 @@ impl Motion {
     fn request_path(&mut self, ctx: &mut Ctx, destination: [f32; 3], final_goal: bool) {
         self.requested_destination = destination;
         self.final_goal = final_goal;
+        self.is_attack_path = false;
+        self.requested_victim = 0;
         self.waiting_for_path = true;
         if self.path_timestamp > ctx.now.wrapping_sub(3) {
             self.set_queue_for_path_time(ctx, LOGICFRAMES_PER_SECOND);
@@ -254,12 +246,33 @@ impl Motion {
         }
         ctx.finder.queue_for_path(self.mover.id);
     }
-    /// AIUpdateInterface::doPathfind (move requests only).
-    pub fn do_pathfind(&mut self, ctx: &mut Ctx) {
+    /// AIUpdateInterface::doPathfind (move and attack requests).
+    pub fn do_pathfind(&mut self, ctx: &mut Ctx, target: Option<&AttackTarget>) {
         if !self.waiting_for_path {
             return;
         }
         self.waiting_for_path = false;
+        if self.is_attack_path {
+            let victim = target.filter(|t| t.exists && t.victim == self.requested_victim);
+            if let Some(t) = victim
+                && self.compute_attack_path(ctx, t)
+            {
+                if let Some(p) = &self.path {
+                    let last = p.last();
+                    let (pos, layer) = (last.pos, last.layer);
+                    ctx.finder.update_goal(&self.mover, pos, layer);
+                }
+                self.is_attack_path = true;
+                return;
+            }
+            self.is_attack_path = false;
+            if let Some(t) = victim {
+                self.requested_destination = t.query.victim.unwrap().position;
+                ctx.boundaries
+                    .push("move: adjustToPossibleDestination not ported");
+                self.mover.ignored_obstacle = t.victim;
+            }
+        }
         let destination = self.requested_destination;
         self.compute_path(ctx, destination);
         if self.final_goal
@@ -496,113 +509,378 @@ impl Motion {
         self.goal_type = GoalType::None;
     }
 
-    // ---- AIMoveToState / AIInternalMoveToState -------------------------------
-    /// computePath (state version): request a path to m_goalPosition.
-    fn state_compute_path(&mut self, ctx: &mut Ctx) -> bool {
-        self.state_waiting = true;
-        let goal = self.goal;
-        let adjusts = self.adjusts_destination;
-        self.request_path(ctx, goal, adjusts);
-        self.starting_move();
-        true
+    // ---- AIMoveToState -------------------------------------------------------
+    /// AIMoveToState::onEnter (no goal object) on the AI_MOVE_TO state instance.
+    pub fn enter_move_to(&mut self, st: &mut MoveState, ctx: &mut Ctx, goal: [f32; 3]) -> i32 {
+        st.adjusts_destination = true;
+        st.goal = goal;
+        st.on_enter(self, ctx, &mut PlainRepath)
     }
-    pub fn enter_move_to(&mut self, ctx: &mut Ctx, goal_position: [f32; 3]) -> i32 {
-        // AIMoveToState::onEnter: no goal object.
-        self.adjusts_destination = true;
-        self.goal = goal_position;
-        // AIInternalMoveToState::onEnter
-        self.state_waiting = self.waiting_for_path;
+    pub fn update_move_to(&mut self, st: &mut MoveState, ctx: &mut Ctx) -> i32 {
+        st.update(self, ctx, &mut PlainRepath)
+    }
+
+    // ---- attack paths -------------------------------------------------------
+    pub fn is_attack_path(&self) -> bool {
+        self.is_attack_path
+    }
+    /// The victim of a pending attack-path request.
+    pub fn requested_victim(&self) -> Option<u32> {
+        (self.is_attack_path && self.requested_victim != 0).then_some(self.requested_victim)
+    }
+    /// AIUpdateInterface::requestAttackPath.
+    fn request_attack_path(&mut self, ctx: &mut Ctx, victim: u32, position: [f32; 3]) {
+        self.requested_destination = position;
+        self.requested_victim = victim;
+        self.is_attack_path = true;
+        self.waiting_for_path = true;
+        if self.path_timestamp > ctx.now.wrapping_sub(3) {
+            self.set_queue_for_path_time(ctx, 2 * LOGICFRAMES_PER_SECOND);
+            self.goal_type = GoalType::None;
+            return;
+        }
+        ctx.finder.queue_for_path(self.mover.id);
+    }
+    /// AIUpdateInterface::computeAttackPath for a land-bound, non-contact weapon.
+    fn compute_attack_path(&mut self, ctx: &mut Ctx, target: &AttackTarget) -> bool {
+        if self.path_timestamp >= ctx.now.wrapping_sub(2)
+            && self.path.is_some()
+            && self.blocked_and_stuck
+        {
+            ctx.boundaries
+                .push("move: ignore-collision time not ported");
+            self.blocked_frames = 0;
+            self.blocked = false;
+            self.blocked_and_stuck = false;
+            return true;
+        }
+        if target.within_range && !ctx.finder.attack_view_blocked(&target.query, ctx.position) {
+            self.destroy_path();
+            return true;
+        }
+        self.destroy_path();
+        let mover = self.mover;
+        self.path = ctx
+            .finder
+            .find_attack_path(&mover, ctx.units, ctx.position, &target.query);
+        if let Some(path) = &self.path {
+            let goal = path.last().pos;
+            if !target.query.goal_within_range(goal) {
+                let (dx, dy, dz) = (
+                    goal[0] - ctx.position[0],
+                    goal[1] - ctx.position[1],
+                    goal[2] - ctx.position[2],
+                );
+                if (dx * dx + dy * dy + dz * dz).sqrt() < 3.0 * CELL {
+                    self.destroy_path();
+                    ctx.boundaries.push("move: findClosestPath not ported");
+                }
+                if self.path.is_none() {
+                    return false;
+                }
+            }
+            let path = self.path.as_ref().unwrap();
+            let last = path.last();
+            let (goal, layer, blocked) = (last.pos, last.layer, path.blocked_by_ally);
+            ctx.finder.update_goal(&mover, goal, layer);
+            if blocked {
+                ctx.boundaries
+                    .push("move: moveAllies/aiMoveAwayFromUnit not ported");
+            }
+        }
+        self.path_timestamp = ctx.now;
+        self.blocked_frames = 0;
+        self.blocked_and_stuck = false;
+        self.path.is_some()
+    }
+}
+
+/// The current weapon/victim inputs of attack movement for one callback chain.
+#[derive(Debug, Clone, Copy)]
+pub struct AttackTarget {
+    pub victim: u32,
+    /// The goal object still exists (isGoalObjectDestroyed is false).
+    pub exists: bool,
+    pub query: AttackQuery,
+    /// Weapon::isWithinAttackRange from the attacker's current position.
+    pub within_range: bool,
+    /// The victim's getCenterPosition (requestAttackPath's destination).
+    pub center: [f32; 3],
+}
+
+/// AIInternalMoveToState fields; each move-type state owns one instance.
+#[derive(Debug, Clone, Default)]
+pub struct MoveState {
+    pub goal: [f32; 3],
+    path_goal: [f32; 3],
+    waiting: bool,
+    try_one_more_repath: bool,
+    path_timestamp: u32,
+    blocked_repath_timestamp: u32,
+    adjusts_destination: bool,
+}
+impl MoveState {
+    pub fn hash_state(&self, crc: &mut Crc) {
+        let mut word = |v: u32| crc.update(&v.to_le_bytes());
+        for p in [self.goal, self.path_goal] {
+            p.iter().for_each(|v| word(v.to_bits()));
+        }
+        for v in [
+            self.waiting,
+            self.try_one_more_repath,
+            self.adjusts_destination,
+        ] {
+            word(v as u32);
+        }
+        word(self.path_timestamp);
+        word(self.blocked_repath_timestamp);
+    }
+    /// AIInternalMoveToState::onEnter.
+    fn on_enter(&mut self, m: &mut Motion, ctx: &mut Ctx, repath: &mut dyn Repath) -> i32 {
+        self.waiting = m.waiting_for_path;
         // Locomotor::startMove only resets the donut timer (unported donut logic).
         self.try_one_more_repath = true;
-        self.starting_move();
-        // A motive physics object would set MOVING/CLIMBING here; the unit is at rest.
+        m.starting_move();
+        // A motive physics object would set MOVING/CLIMBING (presentation only).
         if self.adjusts_destination {
             let mut goal = self.goal;
             if !ctx
                 .finder
-                .adjust_destination(&self.mover, ctx.units, ctx.position, &mut goal, None)
+                .adjust_destination(&m.mover, ctx.units, ctx.position, &mut goal, None)
             {
                 goal = ctx
                     .finder
-                    .snap_closest_goal_position(&self.mover, ctx.units, goal);
+                    .snap_closest_goal_position(&m.mover, ctx.units, goal);
             }
             self.goal = goal;
-            ctx.finder.update_goal(&self.mover, goal, LAYER_GROUND);
+            ctx.finder.update_goal(&m.mover, goal, LAYER_GROUND);
         }
-        self.state_compute_path(ctx);
-        self.path_extra_distance = 0.0;
-        self.desired_speed = FAST_AS_POSSIBLE;
+        if !repath.compute_path(self, m, ctx) {
+            m.ending_move();
+            return crate::state_machine::FAILURE;
+        }
+        m.path_extra_distance = 0.0;
+        m.desired_speed = FAST_AS_POSSIBLE;
         crate::state_machine::CONTINUE
     }
-    pub fn exit_move_to(&mut self) {
-        self.ending_move();
+    /// AIInternalMoveToState::onExit (no ultra-accurate locomotors).
+    pub fn on_exit(&mut self, m: &mut Motion) {
+        m.ending_move();
     }
-    pub fn update_move_to(&mut self, ctx: &mut Ctx) -> i32 {
+    /// AIInternalMoveToState::update.
+    fn update(&mut self, m: &mut Motion, ctx: &mut Ctx, repath: &mut dyn Repath) -> i32 {
         use crate::state_machine::{CONTINUE, FAILURE, SUCCESS};
-        if self.state_waiting {
-            self.state_path_timestamp = ctx.now;
-            if self.waiting_for_path {
+        if self.waiting {
+            self.path_timestamp = ctx.now;
+            if m.waiting_for_path {
                 return CONTINUE;
             }
-            let Some(path) = &self.path else {
+            let Some(path) = &m.path else {
                 return FAILURE;
             };
-            self.state_waiting = false;
+            self.waiting = false;
             self.path_goal = self.goal;
             if self.adjusts_destination {
                 let last = path.last();
                 let (pos, layer) = (last.pos, last.layer);
-                ctx.finder.update_goal(&self.mover, pos, layer);
+                ctx.finder.update_goal(&m.mover, pos, layer);
             } else {
-                ctx.finder.remove_goal(&self.mover);
+                ctx.finder.remove_goal(&m.mover);
             }
-            if !self.retry_path {
+            if !m.retry_path {
                 self.try_one_more_repath = false;
             }
         }
-        let mut force_recompute = self.path.is_none();
-        if self.blocked_and_stuck || self.blocked_frames > 2 * LOGICFRAMES_PER_SECOND {
+        let mut force_recompute = m.path.is_none();
+        if m.blocked_and_stuck || m.blocked_frames > 2 * LOGICFRAMES_PER_SECOND {
             force_recompute = true;
             self.blocked_repath_timestamp = ctx.now;
         }
         // Model condition: MOVING unless blocked > 1/4 second. CLIMBING/RAPPELLING
         // on unpinched cliff cells are presentation flags and are not tracked.
-        self.model_moving = self.blocked_frames <= LOGICFRAMES_PER_SECOND / 4;
-        if self.path.is_some() {
-            self.goal_type = GoalType::OnPath;
+        m.model_moving = m.blocked_frames <= LOGICFRAMES_PER_SECOND / 4;
+        if m.path.is_some() {
+            m.goal_type = GoalType::OnPath;
         }
-        if force_recompute || ctx.now.wrapping_sub(self.state_path_timestamp) > MIN_REPATH_TIME {
-            let same = {
-                let (cur, prev, pos) = (self.goal, self.path_goal, ctx.position);
-                let diff = [cur[0] - prev[0], cur[1] - prev[1]];
-                let to = [cur[0] - pos[0], cur[1] - pos[1]];
-                let tolerance = (to[0] * to[0] + to[1] * to[1]) * (1.0 / (10.0 * 10.0));
-                diff[0] * diff[0] + diff[1] * diff[1] <= tolerance
-            };
+        if force_recompute || ctx.now.wrapping_sub(self.path_timestamp) > MIN_REPATH_TIME {
+            let same = is_same_position(ctx.position, self.path_goal, self.goal);
             if force_recompute || !same {
-                if !self.state_compute_path(ctx) {
+                if !repath.compute_path(self, m, ctx) {
                     return FAILURE;
                 }
-                if self.path.is_some() {
-                    self.goal_type = GoalType::OnPath;
+                if m.path.is_some() {
+                    m.goal_type = GoalType::OnPath;
                 } else {
                     return CONTINUE;
                 }
             }
         }
-        let distance = self.distance_to_goal(ctx);
-        if distance < self.close_enough {
+        let distance = m.distance_to_goal(ctx);
+        if distance < m.close_enough {
             // isDoingGroundMovement
-            let goal = self.path.as_ref().map_or(self.goal, |p| p.last().pos);
+            let goal = m.path.as_ref().map_or(self.goal, |p| p.last().pos);
             let (dx, dy) = (ctx.position[0] - goal[0], ctx.position[1] - goal[1]);
             if (dx * dx + dy * dy).sqrt() > 4.0 * CELL {
                 return CONTINUE;
             }
             if self.adjusts_destination {
-                self.goal_type = GoalType::None;
+                m.goal_type = GoalType::None;
             }
             return SUCCESS;
         }
         CONTINUE
+    }
+}
+
+/// AIStates.cpp isSamePosition: 2D, tolerance (distance/10) squared.
+fn is_same_position(ours: [f32; 3], prev: [f32; 3], cur: [f32; 3]) -> bool {
+    let diff = [cur[0] - prev[0], cur[1] - prev[1]];
+    let to = [cur[0] - ours[0], cur[1] - ours[1]];
+    let tolerance = (to[0] * to[0] + to[1] * to[1]) * (1.0 / (10.0 * 10.0));
+    diff[0] * diff[0] + diff[1] * diff[1] <= tolerance
+}
+
+/// The virtual computePath of AIInternalMoveToState subclasses.
+trait Repath {
+    fn compute_path(&mut self, st: &mut MoveState, m: &mut Motion, ctx: &mut Ctx) -> bool;
+}
+/// AIInternalMoveToState::computePath.
+struct PlainRepath;
+impl Repath for PlainRepath {
+    fn compute_path(&mut self, st: &mut MoveState, m: &mut Motion, ctx: &mut Ctx) -> bool {
+        st.waiting = true;
+        m.request_path(ctx, st.goal, st.adjusts_destination);
+        m.starting_move();
+        true
+    }
+}
+
+/// AIAttackApproachTargetState (follow off, attacking an object, non-turret,
+/// non-contact weapon) with its own AIInternalMoveToState instance.
+#[derive(Debug, Clone, Default)]
+pub struct Approach {
+    st: MoveState,
+    fields: ApproachFields,
+}
+#[derive(Debug, Clone, Default)]
+struct ApproachFields {
+    prev_victim: [f32; 3],
+    approach_timestamp: u32,
+    stop_if_in_range: bool,
+}
+/// AIAttackApproachTargetState MIN_RECOMPUTE_TIME.
+const MIN_RECOMPUTE_TIME: u32 = 10;
+struct ApproachRepath<'a> {
+    f: &'a mut ApproachFields,
+    target: &'a AttackTarget,
+}
+impl Repath for ApproachRepath<'_> {
+    fn compute_path(&mut self, st: &mut MoveState, m: &mut Motion, ctx: &mut Ctx) -> bool {
+        let mut force = m.blocked_and_stuck;
+        if st.waiting {
+            return true;
+        }
+        if !force && m.path.is_none() && !m.waiting_for_path {
+            force = true;
+        }
+        if !force && ctx.now.wrapping_sub(self.f.approach_timestamp) < MIN_RECOMPUTE_TIME {
+            return true;
+        }
+        self.f.approach_timestamp = ctx.now;
+        let victim = self.target.query.victim.unwrap().position;
+        if !force && is_same_position(ctx.position, self.f.prev_victim, victim) {
+            return true;
+        }
+        self.f.prev_victim = victim;
+        // canPursue is false without a turret; no contact weapons.
+        st.adjusts_destination = true;
+        st.goal = self.f.prev_victim;
+        st.waiting = true;
+        m.request_attack_path(ctx, self.target.victim, self.target.center);
+        self.f.stop_if_in_range = false;
+        true
+    }
+}
+impl Approach {
+    pub fn hash_state(&self, crc: &mut Crc) {
+        self.st.hash_state(crc);
+        self.fields
+            .prev_victim
+            .iter()
+            .for_each(|v| crc.update(&v.to_bits().to_le_bytes()));
+        crc.update(&self.fields.approach_timestamp.to_le_bytes());
+        crc.update(&[self.fields.stop_if_in_range as u8]);
+    }
+    /// The approach view-blocked test (ground mover, victim not above terrain).
+    fn in_clear_range(ctx: &mut Ctx, target: &AttackTarget) -> bool {
+        target.within_range && !ctx.finder.attack_view_blocked(&target.query, ctx.position)
+    }
+    pub fn on_enter(
+        &mut self,
+        m: &mut Motion,
+        ctx: &mut Ctx,
+        target: &AttackTarget,
+        from_ai: bool,
+    ) -> i32 {
+        use crate::state_machine::{FAILURE, SUCCESS};
+        if !target.exists {
+            return SUCCESS; // already killed victim
+        }
+        self.fields.prev_victim = [0.0; 3];
+        self.fields.approach_timestamp = 0u32.wrapping_sub(MIN_RECOMPUTE_TIME);
+        if Self::in_clear_range(ctx, target) {
+            return SUCCESS;
+        }
+        if from_ai {
+            // isAllowedToChase gates AI-sourced chases of human units (not ported).
+            ctx.boundaries
+                .push("attack: AI-sourced chase permission not ported");
+            return FAILURE;
+        }
+        let mut repath = ApproachRepath {
+            f: &mut self.fields,
+            target,
+        };
+        if !repath.compute_path(&mut self.st, m, ctx) {
+            return FAILURE;
+        }
+        self.st.adjusts_destination = false;
+        let ret = self.st.on_enter(m, ctx, &mut repath);
+        self.st.adjusts_destination = true;
+        ret
+    }
+    pub fn update(&mut self, m: &mut Motion, ctx: &mut Ctx, target: &AttackTarget) -> i32 {
+        use crate::state_machine::{CONTINUE, FAILURE, SUCCESS};
+        if !target.exists {
+            return FAILURE; // notifyVictimIsDead
+        }
+        self.fields.stop_if_in_range = !m.is_attack_path;
+        if self.fields.stop_if_in_range && Self::in_clear_range(ctx, target) {
+            return SUCCESS;
+        }
+        let mut repath = ApproachRepath {
+            f: &mut self.fields,
+            target,
+        };
+        if !repath.compute_path(&mut self.st, m, ctx) {
+            return SUCCESS;
+        }
+        let code = self.st.update(m, ctx, &mut repath);
+        if code != CONTINUE {
+            return SUCCESS; // state failure would exit the attack
+        }
+        code
+    }
+    pub fn on_exit(&mut self, m: &mut Motion, ctx: &mut Ctx) {
+        self.st.on_exit(m);
+        m.mover.ignored_obstacle = 0;
+        // isDoingGroundMovement: snap onto the goal when within an eighth of a cell.
+        let (dx, dy) = (
+            self.st.goal[0] - ctx.position[0],
+            self.st.goal[1] - ctx.position[1],
+        );
+        if dx * dx + dy * dy < CELL * CELL * 0.125 {
+            ctx.set_position = Some(self.st.goal);
+        }
     }
 }

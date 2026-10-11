@@ -284,6 +284,11 @@ pub struct World {
     movement_enabled: bool,
     /// GlobalData m_partitionCellSize (setGoalPositionClipped's fudge).
     partition_cell_size: f32,
+    /// Per template: max height above position, center offset and attack
+    /// line-of-sight requirement (movement).
+    attack_geometry: Arc<[(f32, f32, bool)]>,
+    /// Per template: has a movement spec (AI objects of it are ground movers).
+    movers: Arc<[bool]>,
     stub_updates: u64,
     boundaries: Vec<Boundary>,
 }
@@ -298,6 +303,8 @@ pub struct MoveSpec {
     pub surfaces: u32,
     pub bounding_radius: f32,
     pub infantry: bool,
+    /// KINDOF_ATTACK_NEEDS_LINE_OF_SIGHT && AIData AttackUsesLineOfSight.
+    pub line_of_sight: bool,
 }
 
 /// The pathfinder's object queries. All distinct players are enemies.
@@ -360,6 +367,9 @@ impl ai::World for View<'_> {
                 .as_ref()
                 .is_some_and(|d| d.range.is_some())
         })
+    }
+    fn attack_target(&self, id: u32, victim: u32) -> Option<motion::AttackTarget> {
+        self.0.attack_target(id, victim)
     }
 }
 
@@ -453,6 +463,8 @@ impl World {
             pathfinder: None,
             movement_enabled: false,
             partition_cell_size: 0.0,
+            attack_geometry: Arc::new([]),
+            movers: Arc::new([]),
             next_force: 0,
             stub_updates: 0,
             boundaries: vec![],
@@ -936,6 +948,7 @@ impl World {
     pub fn enable_movement(
         &mut self,
         specs: &[Option<MoveSpec>],
+        heights: &[[f32; 2]],
         grid: &crate::pathfinding::GroundGrid,
     ) -> Result<(), String> {
         if !self.physics_enabled
@@ -943,6 +956,11 @@ impl World {
             || !self.locomotor_probes.is_empty()
             || self.movement_enabled
             || specs.len() != self.templates.len()
+            || heights.len() != self.templates.len()
+            || heights
+                .iter()
+                .flatten()
+                .any(|h| !h.is_finite() || !(0.0..=10_000.0).contains(h))
             || self.terrain.as_ref().map(|t| t.identity()) != Some(grid.terrain().identity())
         {
             return Err("movement requires a fresh physics world on the same terrain".into());
@@ -952,7 +970,13 @@ impl World {
         identity.update(&self.config_crc.to_le_bytes());
         identity.update(b"ground-movement-v1");
         identity.update(&grid.summary().identity.to_le_bytes());
-        identity.update(&serde_json::to_vec(specs).map_err(|e| e.to_string())?);
+        identity.update(&serde_json::to_vec(&(specs, heights)).map_err(|e| e.to_string())?);
+        self.attack_geometry = heights
+            .iter()
+            .zip(specs)
+            .map(|(&[top, center], s)| (top, center, s.as_ref().is_some_and(|s| s.line_of_sight)))
+            .collect();
+        self.movers = specs.iter().map(Option::is_some).collect();
         for index in 0..self.objects.len() {
             let Some(o) = &self.objects[index] else {
                 continue;
@@ -1082,9 +1106,13 @@ impl World {
             if let Some(index) = self.index(id)
                 && let Some(mut module) = self.objects[index].as_mut().unwrap().ai.take()
             {
+                let target = module
+                    .motion()
+                    .and_then(|m| m.requested_victim())
+                    .and_then(|v| self.attack_target(id, v));
                 let ((), outcome) = self.with_motion(index, false, |_, ctx| {
                     if let Some(ctx) = ctx {
-                        module.do_pathfind(ctx);
+                        module.do_pathfind(ctx, target.as_ref());
                     }
                 });
                 self.objects[index].as_mut().unwrap().ai = Some(module);
@@ -1273,10 +1301,72 @@ impl World {
             within_range: geometry::within_range(distance_squared, r.attack_range, r.minimum_range),
         })
     }
+    /// computeAttackPath/approach/condition inputs for a ground mover's attack.
+    fn attack_target(&self, id: u32, victim: u32) -> Option<motion::AttackTarget> {
+        // The AI module may be lent out during its own update: use the template.
+        let o = self.object(id)?;
+        if !self.movers.get(o.template).copied().unwrap_or(false) || !self.physics.contains_key(&id)
+        {
+            return None;
+        }
+        let range = self.templates[o.template]
+            .definitions
+            .as_ref()?
+            .range
+            .as_ref()?;
+        let (shooter_height, _, line_of_sight) = self.attack_geometry[o.template];
+        let mut query = crate::route::AttackQuery {
+            attack_range: geometry::effective_range(range.attack_range),
+            minimum_range: geometry::effective_range(range.minimum_range),
+            shooter_radius: range.bounding_circle_radius,
+            shooter_height,
+            line_of_sight,
+            victim: None,
+            victim_pos: [0.0; 3],
+        };
+        let Some(v) = self.object(victim) else {
+            return Some(motion::AttackTarget {
+                victim,
+                exists: false,
+                query,
+                within_range: false,
+                center: [0.0; 3],
+            });
+        };
+        let victim_radius = self.templates[v.template]
+            .definitions
+            .as_ref()
+            .and_then(|d| d.range.as_ref())
+            .map_or(0.0, |r| r.bounding_circle_radius);
+        let center_offset = self.attack_geometry[v.template].1;
+        // computeAttackPath's localVictimPos: victim XY at its layer (ground) height.
+        let ground = self
+            .terrain
+            .as_ref()?
+            .sample(v.position[0], v.position[1])
+            .map(|s| s.height)
+            .unwrap_or(0.0);
+        query.victim = Some(crate::route::Victim {
+            position: v.position,
+            bounding_radius: victim_radius,
+            center_offset,
+        });
+        query.victim_pos = [v.position[0], v.position[1], ground];
+        Some(motion::AttackTarget {
+            victim,
+            exists: true,
+            query,
+            within_range: self.query(id, victim).is_some_and(|q| q.within_range),
+            center: [v.position[0], v.position[1], v.position[2] + center_offset],
+        })
+    }
     fn attack_inputs(&self, id: u32, victim: u32) -> attack::Inputs {
         let o = self.object(id).unwrap();
+        // Ground movers leave range to the attack machine's conditions and approach.
+        let mobile =
+            self.movers.get(o.template).copied().unwrap_or(false) && self.physics.contains_key(&id);
         let victim_alive = self.object(victim).is_some_and(|t| t.actor.health > 0.0)
-            && self.query(id, victim).is_some_and(|q| q.within_range);
+            && (mobile || self.query(id, victim).is_some_and(|q| q.within_range));
         attack::Inputs {
             victim_alive,
             relative_angle: o.aim.relative_angle,
@@ -2006,12 +2096,8 @@ impl World {
                 crc.update(&id.to_le_bytes());
                 l.hash_state(&mut crc);
                 crc.update(&[u8::from(self.physics[&id].1.locomotor_braking())]);
-                if let Some(m) = self
-                    .object(id)
-                    .and_then(|o| o.ai.as_ref())
-                    .and_then(Ai::motion)
-                {
-                    m.hash_state(&mut crc);
+                if let Some(ai) = self.object(id).and_then(|o| o.ai.as_ref()) {
+                    ai.hash_motion(&mut crc);
                 }
             }
         }

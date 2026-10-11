@@ -170,7 +170,24 @@ impl Store {
             surfaces: mask,
             bounding_radius,
             infantry: thing.is_kind_of("INFANTRY"),
+            line_of_sight: self.globals.attack_uses_line_of_sight
+                && thing.is_kind_of("ATTACK_NEEDS_LINE_OF_SIGHT"),
         }))
+    }
+    /// GeometryInfo getMaxHeightAbovePosition and getZDeltaToCenterPosition
+    /// (template default: sphere, radius/height 1).
+    pub fn geometry_heights(&self, name: &str) -> Result<[f32; 2]> {
+        use rsage_sim::partition::Shape;
+        let g = self.geometry(name)?;
+        let height = self
+            .thing(name)?
+            .field("GeometryHeight")
+            .and_then(Value::real)
+            .unwrap_or(1.0);
+        Ok(match g.shape {
+            Shape::Sphere => [g.major, 0.0],
+            _ => [height, height * 0.5],
+        })
     }
     pub fn physics(&self, name: &str) -> Result<Option<rsage_sim::physics::Definition>> {
         let thing = self.thing(name)?;

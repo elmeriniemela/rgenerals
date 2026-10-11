@@ -119,3 +119,24 @@ alongside this work; see [VIEWER.md](VIEWER.md).
 Local stock-data regression: 36 shots; target health reaches zero at tick 339;
 checksum `3d89568d`. Seven whole-method state cases and five selected AI-branch
 cases are source-derived evidence, not retail runtime comparison.
+
+## Approach and chase for ground movers
+
+Ground movers (see [MOVEMENT](MOVEMENT.md)) use the full non-turret
+AttackStateMachine graph: AIM/FIRE carry the original object conditions in order
+(`outOfWeaponRangeObject` → CHASE, `wantToSquishTarget`, `cannotPossiblyAttackObject`),
+CHASE is AIAttackPursueTargetState (it passes straight to APPROACH without a turret,
+and its exit still calls `friend_endingMove`), and APPROACH is
+AIAttackApproachTargetState with its own AIInternalMoveToState instance:
+`requestAttackPath` toward the victim's center, `doPathfind`'s attack branch and
+`computeAttackPath` with `findAttackPath`, MIN_RECOMPUTE_TIME/isSamePosition
+repaths, stop-if-in-range only without an attack path, and the eighth-cell goal snap
+on exit. Range is the original `isWithinAttackRange`; the out-of-range condition also
+checks terrain firing line of sight. Movers' aim input is alive-only (range is a
+condition, not a failed aim). `cannotPossiblyAttackObject` is false for the ported
+living-enemy subset; aiming still uses the scenario's explicit angle inputs because
+locomotor angle goals are unported. AI-sourced human chases (`isAllowedToChase`),
+`adjustToPossibleDestination` and `findClosestPath` fallbacks are recorded boundaries.
+
+`scenarios/ranger-move-attack.json` exercises it on stock data; `check_combat.py`
+asserts the move/stop, approach, first shot, return fire and outcome.

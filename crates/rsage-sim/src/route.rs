@@ -581,12 +581,13 @@ impl Units for NoUnits {
     }
 }
 
-/// A victim object's geometry for attack range and line of sight (cylinders).
+/// A victim object's geometry for attack range and line of sight.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Victim {
     pub position: [f32; 3],
     pub bounding_radius: f32,
-    pub height: f32,
+    /// GeometryInfo::getZDeltaToCenterPosition (0 for spheres, height/2 otherwise).
+    pub center_offset: f32,
 }
 /// The current weapon and geometry inputs of findAttackPath/isAttackViewBlockedByObstacle.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -596,7 +597,7 @@ pub struct AttackQuery {
     /// WeaponTemplate::getMinimumAttackRange.
     pub minimum_range: f32,
     pub shooter_radius: f32,
-    /// GeometryInfo::getMaxHeightAbovePosition of the cylinder shooter.
+    /// GeometryInfo::getMaxHeightAbovePosition of the shooter.
     pub shooter_height: f32,
     /// AIData AttackUsesLineOfSight && KINDOF_ATTACK_NEEDS_LINE_OF_SIGHT.
     pub line_of_sight: bool,
@@ -2464,7 +2465,11 @@ impl Pathfinder {
             attacker_pos[2] + q.shooter_height,
         ];
         let target = match q.victim {
-            Some(v) => [v.position[0], v.position[1], v.position[2] + v.height * 0.5],
+            Some(v) => [
+                v.position[0],
+                v.position[1],
+                v.position[2] + v.center_offset,
+            ],
             None => q.victim_pos,
         };
         // An off-map or non-finite ray is treated as clear, like the terrain provider.

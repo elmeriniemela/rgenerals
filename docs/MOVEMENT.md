@@ -45,13 +45,27 @@ each mover's position is registered in the pathfinder.
 - AIIdleState::doInitIdleState moves ground units onto their goal cell on frames 0–1.
 - Every position change updates pathfinder position occupancy; destruction removes it.
 
+## Attack approach
+
+Attack orders approach out-of-range targets through the same services; see
+[ATTACK](ATTACK.md#approach-and-chase-for-ground-movers). Two-unit demo:
+
+```bash
+python3 tools/demo.py combat --build --scenario scenarios/ranger-move-attack.json --paused
+```
+
+Ranger 1 walks north-east (1 s), stops at 10 s, is ordered at 11 s to attack Ranger 2
+out of range, walks to a firing spot near (1240, 950) and fires from about 18 s.
+Ranger 2 fires back from 20 s without moving and dies at about 29.5 s; Ranger 1 ends
+with 30 health.
+
 ## Boundaries
 
 Recorded as diagnostics and never approximated: multi-unit/formation/column/gather
 moves, quick paths (air, off-map, non-final goals), `findClosestPath`, `patchPath`,
 `moveAllies`, blocked/stuck recovery (collisions are unported, so units never block),
 tightenPath's uninitialized position read, damaged locomotor speeds and climbing
-model conditions. Attack approach/chase is the next step.
+model conditions.
 
 ## Evidence
 
