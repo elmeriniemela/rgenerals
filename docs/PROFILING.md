@@ -73,3 +73,8 @@ separates map read/decode/hash work from profile/VFS setup. The viewer uploads t
 height mesh once; camera updates write an 80-byte uniform each frame. Terrain has
 no simulation tick cost. GPU/frame profiling remains future host work; use the
 profiling build and system profiler to investigate load or camera/render stalls.
+
+Model inspection adds `assets.model` for asset reads, dependency resolution and
+base-pose building. The viewer uploads the posed model once into static GPU
+buffers and draws it with the existing host camera/depth pass. No model loading,
+bone updates or diagnostic rendering enter authoritative simulation ticks.

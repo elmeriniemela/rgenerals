@@ -4,6 +4,7 @@ pub mod ini;
 pub mod map;
 pub mod profile;
 pub mod vfs;
+pub mod w3d;
 
 use std::{fmt, io};
 

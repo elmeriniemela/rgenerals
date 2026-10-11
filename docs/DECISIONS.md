@@ -62,3 +62,12 @@
   Skip/inventory unimplemented chunks without interpreting their contents. Keep
   stock bytes out of committed fixtures, and retain scenario/terrain mode boundaries
   until real geometry providers exist. Next prioritize a static W3D unit model.
+
+- **D11 — Verify W3D base pose before animation.** Resolve HLOD hierarchy assets
+  through the verified VFS and retain single-bone influences, root-local transform
+  quirks, parent order and original quaternion/matrix arithmetic. Share inspection
+  and pose building in assets; keep GPU uploads/camera/diagnostic shading outside
+  simulation. Report omitted collision/hidden subobjects and reject unresolved
+  model dependencies. Preview placement aligns to a grid sample without adding a
+  gameplay terrain provider. Preserve original scale and label static base-pose
+  rendering; do not confuse it with idle animation or original material fidelity.

@@ -88,6 +88,12 @@ enum Assets {
         profile: PathBuf,
         path: String,
     },
+    /// Inspect a W3D HLOD model, resolve its hierarchy and build a static base pose.
+    Model {
+        #[arg(long)]
+        profile: PathBuf,
+        path: String,
+    },
     /// Inspect original INI line processing and tokens (not game-definition schemas).
     Ini {
         #[arg(long)]
@@ -229,7 +235,8 @@ fn run(cli: Cli) -> Result<bool> {
                 Assets::List { profile, .. }
                 | Assets::Read { profile, .. }
                 | Assets::Ini { profile, .. }
-                | Assets::Map { profile, .. } => profile,
+                | Assets::Map { profile, .. }
+                | Assets::Model { profile, .. } => profile,
                 _ => unreachable!(),
             };
             let profile = Profile::load(path)?;
@@ -268,6 +275,22 @@ fn run(cli: Cli) -> Result<bool> {
                         )?;
                     } else {
                         vfs.copy_to(&path, &mut io::stdout().lock())?;
+                    }
+                }
+                Assets::Model { path, .. } => {
+                    let model = timed(cli.timings, "assets.model", || {
+                        rsage_assets::w3d::load(&vfs, &path)
+                    })?;
+                    if cli.json {
+                        json(&model)?;
+                    } else {
+                        println!(
+                            "{} / {} / {} posed meshes / SHA256 {}",
+                            model.name,
+                            model.hierarchy,
+                            model.meshes.len(),
+                            model.posed_geometry_sha256
+                        );
                     }
                 }
                 Assets::Map { path, .. } => {

@@ -108,9 +108,9 @@ Geometry, full AI sleep calculation and death callbacks remain open. See
 The first graphical preview runs the same simulation and JSON scenario as the CLI.
 Space pauses, Right advances one tick, R restarts, and -/+ changes playback speed.
 Buttons provide the same controls. Add `--paused` to start with single stepping.
-The current preview uses labeled diagram symbols and live health/attack displays;
-stock terrain and unit models are still pending. Every tick matches the headless
-runner. See [viewer controls, verification and next steps](docs/VIEWER.md).
+This scenario mode uses labeled diagram symbols and live health/attack displays.
+Separate map/Ranger inspection modes are available below; authoritative gameplay
+positions remain pending. Every scenario tick matches the headless runner. See [viewer controls, verification and next steps](docs/VIEWER.md).
 
 ## Development and profiling
 
@@ -129,6 +129,7 @@ python3 tools/reference/state_machine.py --check
 python3 tools/reference/attack.py --check
 python3 tools/reference/scheduler.py --check
 python3 tools/reference/terrain.py --check
+python3 tools/reference/w3d.py --check
 cargo test --workspace --release --locked
 cargo build --release --locked
 python3 tools/check_installation.py --profile artifacts/stock.json
@@ -138,6 +139,8 @@ python3 tools/check_viewer.py --profile artifacts/stock.json
 python3 tools/check_terrain.py --profile artifacts/stock.json
 # Also open a short terrain preview (requires display/Vulkan):
 python3 tools/check_terrain.py --profile artifacts/stock.json --viewer
+python3 tools/check_model.py --profile artifacts/stock.json
+python3 tools/check_model.py --profile artifacts/stock.json --viewer
 ```
 
 The normal check uses synthetic fixtures and committed reference vectors, so it
@@ -165,6 +168,21 @@ Explore Tournament Desert's original heights now:
 ```
 
 WASD pans, Q/E or left drag orbits, the wheel zooms, and R resets. This checkpoint
-shows an untextured terrain mesh; stock models, textures, water and props remain
-next work. CLI inspection and original-routine/GPU verification are documented in
+shows an untextured terrain mesh; textures, water and props remain
+next work; a separate Ranger base-pose preview is available below. CLI inspection and original-routine/GPU verification are documented in
 [stock terrain preview](docs/TERRAIN.md). Existing combat demos remain available.
+
+## Stock Ranger preview
+
+Add the actual Ranger mesh and skeleton in an untextured static base pose:
+
+```bash
+./target/release/rsage-viewer --profile artifacts/stock.json \
+  --map 'maps/tournament desert/tournament desert.map' \
+  --model art/w3d/airngr_skn.w3d
+```
+
+The camera starts near the unit; controls match terrain inspection. The model
+retains its original scale, with presentation-only placement. See [model scope
+and CLI/source/GPU checks](docs/MODELS.md). Animations and stock materials remain
+next work.

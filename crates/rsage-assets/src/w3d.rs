@@ -1,0 +1,662 @@
+//! Bounded W3D 4.x geometry, hierarchy and HLOD inspection/static base pose.
+//! Derived from WW3D2/w3d_file.h, htree.cpp, meshgeometry.cpp and WWMath.
+//! See docs/MODELS.md for unsupported rendering/animation paths.
+use crate::{
+    Error, Result, normalize_path,
+    vfs::{Source, VirtualFileSystem},
+};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
+
+const MAX_BYTES: usize = 32 * 1024 * 1024;
+const MAX_VERTICES: usize = 500_000;
+const MAX_TRIANGLES: usize = 500_000;
+const MAX_PIVOTS: usize = 4096;
+pub type Matrix = [[f32; 4]; 3];
+pub fn identity() -> Matrix {
+    [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+    ]
+}
+/// Original Build_Matrix3D mixed float products/double constants; no normalization.
+pub fn rotation(q: [f32; 4], t: [f32; 3]) -> Matrix {
+    let [x, y, z, w] = q;
+    [
+        [
+            (1.0 - 2.0 * f64::from(y * y + z * z)) as f32,
+            (2.0 * f64::from(x * y - z * w)) as f32,
+            (2.0 * f64::from(z * x + y * w)) as f32,
+            t[0],
+        ],
+        [
+            (2.0 * f64::from(x * y + z * w)) as f32,
+            (1.0 - f64::from(2.0f32 * (z * z + x * x))) as f32,
+            (2.0 * f64::from(y * z - x * w)) as f32,
+            t[1],
+        ],
+        [
+            (2.0 * f64::from(z * x - y * w)) as f32,
+            (2.0 * f64::from(y * z + x * w)) as f32,
+            (1.0 - 2.0 * f64::from(y * y + x * x)) as f32,
+            t[2],
+        ],
+    ]
+}
+pub fn multiply(a: Matrix, b: Matrix) -> Matrix {
+    let mut out = [[0.0; 4]; 3];
+    for r in 0..3 {
+        for c in 0..4 {
+            out[r][c] = a[r][0] * b[0][c] + a[r][1] * b[1][c] + a[r][2] * b[2][c];
+            if c == 3 {
+                out[r][c] += a[r][3];
+            }
+        }
+    }
+    out
+}
+pub fn transform(m: Matrix, v: [f32; 3], normal: bool) -> [f32; 3] {
+    let mut out = [0.0; 3];
+    for r in 0..3 {
+        out[r] =
+            m[r][0] * v[0] + m[r][1] * v[1] + m[r][2] * v[2] + if normal { 0.0 } else { m[r][3] };
+    }
+    out
+}
+fn hash(data: &[u8]) -> String {
+    Sha256::digest(data)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+struct Reader<'a> {
+    data: &'a [u8],
+    pos: usize,
+}
+impl<'a> Reader<'a> {
+    fn new(data: &'a [u8]) -> Self {
+        Self { data, pos: 0 }
+    }
+    fn take(&mut self, n: usize) -> Result<&'a [u8]> {
+        let end = self
+            .pos
+            .checked_add(n)
+            .ok_or_else(|| Error("W3D offset overflow".into()))?;
+        let out = self
+            .data
+            .get(self.pos..end)
+            .ok_or_else(|| Error("truncated W3D".into()))?;
+        self.pos = end;
+        Ok(out)
+    }
+    fn u32(&mut self) -> Result<u32> {
+        Ok(u32::from_le_bytes(self.take(4)?.try_into().unwrap()))
+    }
+    fn float(&mut self) -> Result<f32> {
+        let v = f32::from_bits(self.u32()?);
+        if !v.is_finite() {
+            return Err(Error("non-finite W3D value".into()));
+        }
+        Ok(v)
+    }
+    fn vec3(&mut self) -> Result<[f32; 3]> {
+        Ok([self.float()?, self.float()?, self.float()?])
+    }
+    fn name(&mut self, n: usize) -> Result<String> {
+        let b = self.take(n)?;
+        let end = b
+            .iter()
+            .position(|v| *v == 0)
+            .ok_or_else(|| Error("unterminated W3D name".into()))?;
+        if !b[..end].is_ascii() {
+            return Err(Error("non-ASCII W3D name unsupported".into()));
+        }
+        Ok(String::from_utf8(b[..end].to_vec()).unwrap())
+    }
+    fn done(&self) -> Result<()> {
+        if self.pos != self.data.len() {
+            return Err(Error("unexpected W3D payload size".into()));
+        }
+        Ok(())
+    }
+}
+#[derive(Debug, Serialize)]
+pub struct ChunkInfo {
+    pub id: u32,
+    pub bytes: usize,
+    pub container: bool,
+    pub children: Vec<ChunkInfo>,
+}
+struct Chunk<'a> {
+    id: u32,
+    data: &'a [u8],
+    children: Vec<Chunk<'a>>,
+    container: bool,
+}
+fn chunks<'a>(data: &'a [u8], depth: usize, budget: &mut usize) -> Result<Vec<Chunk<'a>>> {
+    if depth > 16 {
+        return Err(Error("W3D nesting limit".into()));
+    }
+    let mut r = Reader::new(data);
+    let mut out = vec![];
+    while r.pos < data.len() {
+        if *budget == 0 {
+            return Err(Error("W3D chunk limit".into()));
+        }
+        *budget -= 1;
+        let id = r.u32()?;
+        let size = r.u32()?;
+        let container = size & 0x80000000 != 0;
+        let payload = r.take((size & 0x7fffffff) as usize)?;
+        let children = if container {
+            chunks(payload, depth + 1, budget)?
+        } else {
+            vec![]
+        };
+        out.push(Chunk {
+            id,
+            data: payload,
+            children,
+            container,
+        });
+    }
+    Ok(out)
+}
+impl Chunk<'_> {
+    fn info(&self) -> ChunkInfo {
+        ChunkInfo {
+            id: self.id,
+            bytes: self.data.len(),
+            container: self.container,
+            children: self.children.iter().map(Self::info).collect(),
+        }
+    }
+    fn one(&self, id: u32) -> Result<&Chunk<'_>> {
+        let mut iter = self.children.iter().filter(|c| c.id == id);
+        let v = iter
+            .next()
+            .ok_or_else(|| Error(format!("missing W3D chunk {id:x}")))?;
+        if iter.next().is_some() {
+            return Err(Error(format!("duplicate W3D chunk {id:x}")));
+        }
+        Ok(v)
+    }
+}
+#[derive(Debug, Serialize)]
+pub struct Mesh {
+    pub name: String,
+    pub version: u32,
+    pub attributes: u32,
+    pub vertex_count: usize,
+    pub triangle_count: usize,
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+    pub geometry_sha256: String,
+    #[serde(skip)]
+    pub positions: Vec<[f32; 3]>,
+    #[serde(skip)]
+    pub normals: Vec<[f32; 3]>,
+    #[serde(skip)]
+    pub triangles: Vec<[u32; 3]>,
+    #[serde(skip)]
+    pub bones: Option<Vec<u16>>,
+}
+#[derive(Debug, Serialize)]
+pub struct Pivot {
+    pub name: String,
+    pub parent: Option<usize>,
+    pub translation: [f32; 3],
+    pub quaternion: [f32; 4],
+}
+#[derive(Debug, Serialize)]
+pub struct Hierarchy {
+    pub name: String,
+    pub version: u32,
+    pub pivots: Vec<Pivot>,
+}
+impl Hierarchy {
+    pub fn base_transforms(&self) -> Result<Vec<Matrix>> {
+        if self.pivots.is_empty() {
+            return Err(Error("empty W3D hierarchy".into()));
+        }
+        // Original Base_Update ignores pivot zero's local transform and assigns root.
+        let mut out = vec![identity()];
+        for (i, p) in self.pivots.iter().enumerate().skip(1) {
+            let parent = p
+                .parent
+                .filter(|v| *v < i)
+                .ok_or_else(|| Error("W3D parent must precede child".into()))?;
+            // Literal read_pivots order: identity, Translate, postmultiply rotation.
+            let mut translation = identity();
+            let t = transform(identity(), p.translation, false);
+            for r in 0..3 {
+                translation[r][3] = t[r];
+            }
+            let base = multiply(translation, rotation(p.quaternion, [0.0; 3]));
+            out.push(multiply(out[parent], base));
+        }
+        if out.iter().flatten().flatten().any(|v| !v.is_finite()) {
+            return Err(Error("W3D hierarchy transform overflow".into()));
+        }
+        Ok(out)
+    }
+}
+#[derive(Debug, Serialize)]
+pub struct SubObject {
+    pub bone: usize,
+    pub name: String,
+}
+#[derive(Debug, Serialize)]
+pub struct Hlod {
+    pub name: String,
+    pub version: u32,
+    pub hierarchy: String,
+    pub lods: Vec<Vec<SubObject>>,
+}
+#[derive(Debug, Serialize)]
+pub struct Document {
+    pub box_names: Vec<String>,
+    pub chunks: Vec<ChunkInfo>,
+    pub meshes: Vec<Mesh>,
+    pub hierarchies: Vec<Hierarchy>,
+    pub hlods: Vec<Hlod>,
+}
+fn mesh(chunk: &Chunk<'_>) -> Result<Mesh> {
+    let header = chunk.one(0x1f)?;
+    let mut r = Reader::new(header.data);
+    let version = r.u32()?;
+    if !(0x40001..=0x40002).contains(&version) {
+        return Err(Error("unsupported W3D mesh version".into()));
+    }
+    let attributes = r.u32()?;
+    if !matches!(attributes & 0xff0000, 0 | 0x20000) {
+        return Err(Error("unsupported W3D geometry type".into()));
+    }
+    let name = r.name(16)?;
+    let container = r.name(16)?;
+    let nt = r.u32()? as usize;
+    let nv = r.u32()? as usize;
+    if nv == 0 || nv > MAX_VERTICES || nt == 0 || nt > MAX_TRIANGLES {
+        return Err(Error("W3D mesh count limit".into()));
+    }
+    r.take(7 * 4)?;
+    let min = r.vec3()?;
+    let max = r.vec3()?;
+    r.vec3()?;
+    r.float()?;
+    r.done()?;
+    let read_vectors = |id| -> Result<Vec<[f32; 3]>> {
+        let c = chunk.one(id)?;
+        if c.data.len() != nv * 12 {
+            return Err(Error("W3D vertex/normal count mismatch".into()));
+        }
+        let mut r = Reader::new(c.data);
+        (0..nv).map(|_| r.vec3()).collect()
+    };
+    let positions = read_vectors(2)?;
+    let normals = read_vectors(3)?;
+    let tris = chunk.one(0x20)?;
+    if tris.data.len() != nt * 32 {
+        return Err(Error("W3D triangle count mismatch".into()));
+    }
+    let mut r = Reader::new(tris.data);
+    let mut triangles = vec![];
+    for _ in 0..nt {
+        let tri = [r.u32()?, r.u32()?, r.u32()?];
+        if tri.iter().any(|v| *v as usize >= nv) {
+            return Err(Error("W3D triangle vertex out of range".into()));
+        }
+        r.u32()?;
+        r.vec3()?;
+        r.float()?;
+        triangles.push(tri);
+    }
+    let bones = if attributes & 0xff0000 == 0x20000 {
+        let c = chunk.one(0xe)?;
+        if c.data.len() != nv * 8 {
+            return Err(Error("W3D influence count mismatch".into()));
+        }
+        Some(
+            c.data
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .map(|b| u16::from_le_bytes([b[0], b[1]]))
+                .collect(),
+        )
+    } else {
+        if chunk.children.iter().any(|c| c.id == 0xe) {
+            return Err(Error(
+                "W3D influences on unskinned geometry unsupported".into(),
+            ));
+        }
+        None
+    };
+    let mut bytes = vec![];
+    for id in [2, 3, 0x20, 0xe] {
+        if let Some(c) = chunk.children.iter().find(|c| c.id == id) {
+            bytes.extend(c.data);
+        }
+    }
+    Ok(Mesh {
+        name: format!("{container}.{name}"),
+        version,
+        attributes,
+        vertex_count: nv,
+        triangle_count: nt,
+        min,
+        max,
+        geometry_sha256: hash(&bytes),
+        positions,
+        normals,
+        triangles,
+        bones,
+    })
+}
+fn hierarchy(chunk: &Chunk<'_>) -> Result<Hierarchy> {
+    let mut r = Reader::new(chunk.one(0x101)?.data);
+    let version = r.u32()?;
+    if !(0x30000..=0x40001).contains(&version) {
+        return Err(Error(
+            "unsupported W3D hierarchy version (pre-3.0 fixup excluded)".into(),
+        ));
+    }
+    let name = r.name(16)?;
+    let n = r.u32()? as usize;
+    r.vec3()?;
+    r.done()?;
+    if n == 0 || n > MAX_PIVOTS {
+        return Err(Error("W3D pivot count limit".into()));
+    }
+    let data = chunk.one(0x102)?.data;
+    if data.len() != n * 60 {
+        return Err(Error("W3D pivot count mismatch".into()));
+    }
+    let mut r = Reader::new(data);
+    let mut pivots = vec![];
+    for i in 0..n {
+        let name = r.name(16)?;
+        let parent = r.u32()?;
+        let translation = r.vec3()?;
+        r.vec3()?;
+        let quaternion = [r.float()?, r.float()?, r.float()?, r.float()?];
+        if (i == 0 && parent != u32::MAX) || (i > 0 && parent as usize >= i) {
+            return Err(Error("invalid W3D hierarchy parent order".into()));
+        }
+        pivots.push(Pivot {
+            name,
+            parent: if i == 0 { None } else { Some(parent as usize) },
+            translation,
+            quaternion,
+        });
+    }
+    Ok(Hierarchy {
+        name,
+        version,
+        pivots,
+    })
+}
+fn hlod(chunk: &Chunk<'_>) -> Result<Hlod> {
+    let mut r = Reader::new(chunk.one(0x701)?.data);
+    let version = r.u32()?;
+    if version != 0x10000 {
+        return Err(Error("unsupported W3D HLOD version".into()));
+    }
+    let count = r.u32()? as usize;
+    let name = r.name(16)?;
+    let hierarchy = r.name(16)?;
+    r.done()?;
+    if count == 0 || count > 32 {
+        return Err(Error("W3D LOD count limit".into()));
+    }
+    let mut lods = vec![];
+    for lod in chunk.children.iter().filter(|c| c.id == 0x702) {
+        let mut r = Reader::new(lod.one(0x703)?.data);
+        let n = r.u32()? as usize;
+        r.float()?;
+        r.done()?;
+        if n > 4096 {
+            return Err(Error("W3D subobject limit".into()));
+        }
+        let mut objects = vec![];
+        for c in lod.children.iter().filter(|c| c.id == 0x704) {
+            let mut r = Reader::new(c.data);
+            let bone = r.u32()? as usize;
+            let name = r.name(32)?;
+            r.done()?;
+            objects.push(SubObject { bone, name });
+        }
+        if objects.len() != n {
+            return Err(Error("W3D subobject count mismatch".into()));
+        }
+        lods.push(objects);
+    }
+    if lods.len() != count {
+        return Err(Error("W3D LOD count mismatch".into()));
+    }
+    Ok(Hlod {
+        name,
+        version,
+        hierarchy,
+        lods,
+    })
+}
+pub fn decode(data: &[u8]) -> Result<Document> {
+    if data.is_empty() || data.len() > MAX_BYTES {
+        return Err(Error("W3D file size limit".into()));
+    }
+    let list = chunks(data, 0, &mut 16_384)?;
+    let mut meshes = vec![];
+    let mut hierarchies = vec![];
+    let mut hlods = vec![];
+    let mut box_names = vec![];
+    for c in &list {
+        match c.id {
+            0 => meshes.push(mesh(c)?),
+            0x100 => hierarchies.push(hierarchy(c)?),
+            0x700 => hlods.push(hlod(c)?),
+            0x740 => {
+                let mut r = Reader::new(c.data);
+                if r.u32()? != 0x10000 {
+                    return Err(Error("unsupported W3D box version".into()));
+                }
+                r.u32()?;
+                box_names.push(r.name(32)?);
+                r.u32()?;
+                r.vec3()?;
+                r.vec3()?;
+                r.done()?;
+            }
+            _ => {}
+        }
+    }
+    let mut names = BTreeSet::new();
+    let mut total = 0;
+    for m in &meshes {
+        if !names.insert(m.name.to_ascii_lowercase()) {
+            return Err(Error("duplicate W3D mesh name".into()));
+        }
+        total += m.vertex_count;
+        if total > MAX_VERTICES {
+            return Err(Error("W3D total vertex limit".into()));
+        }
+    }
+    Ok(Document {
+        box_names,
+        chunks: list.iter().map(Chunk::info).collect(),
+        meshes,
+        hierarchies,
+        hlods,
+    })
+}
+#[derive(Debug, Serialize)]
+pub struct FileInfo {
+    pub path: String,
+    pub source: Source,
+    pub bytes: usize,
+    pub sha256: String,
+    pub document: Document,
+}
+fn read(vfs: &VirtualFileSystem, path: &str) -> Result<FileInfo> {
+    let path = normalize_path(path)?;
+    let source = vfs.source(&path)?.clone();
+    if source.size > MAX_BYTES as u64 {
+        return Err(Error("W3D stored size limit".into()));
+    }
+    let data = vfs.read(&path)?;
+    Ok(FileInfo {
+        path,
+        source,
+        bytes: data.len(),
+        sha256: hash(&data),
+        document: decode(&data)?,
+    })
+}
+#[derive(Debug, Serialize)]
+pub struct PosedMesh {
+    pub name: String,
+    pub vertex_count: usize,
+    pub triangle_count: usize,
+    #[serde(skip)]
+    pub positions: Vec<[f32; 3]>,
+    #[serde(skip)]
+    pub normals: Vec<[f32; 3]>,
+    #[serde(skip)]
+    pub triangles: Vec<[u32; 3]>,
+}
+#[derive(Debug, Serialize)]
+pub struct LoadedModel {
+    pub content_fingerprint: String,
+    pub files: Vec<FileInfo>,
+    pub name: String,
+    pub hierarchy: String,
+    pub lod_index: usize,
+    pub meshes: Vec<PosedMesh>,
+    pub omitted_subobjects: Vec<String>,
+    pub bounds_min: [f32; 3],
+    pub bounds_max: [f32; 3],
+    pub posed_geometry_sha256: String,
+}
+/// Resolve the HLOD's referenced hierarchy through the same verified VFS.
+/// Render only supported mesh subobjects; collision boxes are inventory only.
+pub fn load(vfs: &VirtualFileSystem, path: &str) -> Result<LoadedModel> {
+    let mut files = vec![read(vfs, path)?];
+    if files[0].document.hlods.len() != 1 {
+        return Err(Error("model requires exactly one HLOD".into()));
+    }
+    let hname = files[0].document.hlods[0].hierarchy.clone();
+    if !hname.is_empty()
+        && !files[0]
+            .document
+            .hierarchies
+            .iter()
+            .any(|h| h.name.eq_ignore_ascii_case(&hname))
+    {
+        if !hname
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            return Err(Error("unsupported hierarchy asset name".into()));
+        }
+        files.push(read(vfs, &format!("art/w3d/{hname}.w3d"))?);
+    }
+    let hierarchy = files
+        .iter()
+        .flat_map(|f| &f.document.hierarchies)
+        .find(|h| h.name.eq_ignore_ascii_case(&hname));
+    let transforms = if hname.is_empty() {
+        vec![identity()]
+    } else {
+        hierarchy
+            .ok_or_else(|| Error("missing referenced W3D hierarchy".into()))?
+            .base_transforms()?
+    };
+    let hlod = &files[0].document.hlods[0];
+    let lod_index = hlod.lods.len() - 1;
+    let mut meshes = vec![];
+    let mut omitted_subobjects = vec![];
+    let mut bounds_min = [f32::INFINITY; 3];
+    let mut bounds_max = [f32::NEG_INFINITY; 3];
+    let mut geometry = vec![];
+    for sub in &hlod.lods[lod_index] {
+        if sub.bone >= transforms.len() {
+            return Err(Error("W3D subobject bone out of range".into()));
+        }
+        let mesh = files[0]
+            .document
+            .meshes
+            .iter()
+            .find(|m| m.name.eq_ignore_ascii_case(&sub.name));
+        let Some(mesh) = mesh else {
+            // Only known collision box records may be omitted.
+            let boxes = chunks_from_boxes(&files[0].document, &sub.name);
+            if !boxes {
+                return Err(Error(format!("unresolved W3D subobject {}", sub.name)));
+            }
+            omitted_subobjects.push(sub.name.clone());
+            continue;
+        };
+        if mesh.attributes & 0x1000 != 0 {
+            omitted_subobjects.push(sub.name.clone());
+            continue;
+        }
+        let mut positions = vec![];
+        let mut normals = vec![];
+        for i in 0..mesh.vertex_count {
+            let bone = mesh.bones.as_ref().map_or(sub.bone, |b| usize::from(b[i]));
+            let tm = *transforms
+                .get(bone)
+                .ok_or_else(|| Error("W3D vertex bone out of range".into()))?;
+            let p = transform(tm, mesh.positions[i], false);
+            let n = transform(tm, mesh.normals[i], true);
+            if p.iter().chain(n.iter()).any(|v| !v.is_finite()) {
+                return Err(Error("W3D pose overflow".into()));
+            }
+            for j in 0..3 {
+                bounds_min[j] = bounds_min[j].min(p[j]);
+                bounds_max[j] = bounds_max[j].max(p[j]);
+            }
+            for v in p.into_iter().chain(n) {
+                geometry.extend(v.to_le_bytes());
+            }
+            positions.push(p);
+            normals.push(n);
+        }
+        for tri in &mesh.triangles {
+            for index in tri {
+                geometry.extend(index.to_le_bytes());
+            }
+        }
+        meshes.push(PosedMesh {
+            name: mesh.name.clone(),
+            vertex_count: mesh.vertex_count,
+            triangle_count: mesh.triangle_count,
+            positions,
+            normals,
+            triangles: mesh.triangles.clone(),
+        });
+    }
+    if meshes.is_empty() {
+        return Err(Error("W3D model has no visible supported meshes".into()));
+    }
+    Ok(LoadedModel {
+        content_fingerprint: vfs.fingerprint.clone(),
+        name: hlod.name.clone(),
+        hierarchy: hname,
+        lod_index,
+        meshes,
+        omitted_subobjects,
+        bounds_min,
+        bounds_max,
+        posed_geometry_sha256: hash(&geometry),
+        files,
+    })
+}
+fn chunks_from_boxes(document: &Document, name: &str) -> bool {
+    document
+        .box_names
+        .iter()
+        .any(|n| n.eq_ignore_ascii_case(name))
+}

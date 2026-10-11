@@ -23,7 +23,7 @@ use winit::{
     window::{Window, WindowId},
 };
 #[derive(Parser)]
-#[command(about = "Live viewer for the same deterministic scenarios as rsage sim run")]
+#[command(about = "Live scenario playback and stock terrain/model inspection")]
 struct Args {
     #[arg(long)]
     profile: PathBuf,
@@ -31,13 +31,27 @@ struct Args {
     scenario: Option<PathBuf>,
     #[arg(long, conflicts_with = "paused")]
     map: Option<String>,
+    #[arg(
+        long,
+        requires = "map",
+        help = "Place an untextured W3D base pose on the map"
+    )]
+    model: Option<String>,
     #[arg(long, help = "Start paused for inspection/single stepping")]
     paused: bool,
     #[arg(
         long,
-        help = "Render at 8x, exit at tick limit and emit per-tick checksums as JSON"
+        help = "Render scenarios at 8x or map/model for 30 frames, then emit JSON and exit"
     )]
     smoke_test: bool,
+}
+#[derive(serde::Serialize)]
+struct InspectionReport<'a> {
+    map: &'a rsage_assets::map::LoadedMap,
+    model: Option<&'a rsage_assets::w3d::LoadedModel>,
+    rendered_frames: u32,
+    adapter: Option<&'a str>,
+    passed: bool,
 }
 struct App {
     player: Option<Playback>,
@@ -89,7 +103,7 @@ impl ApplicationHandler for App {
             );
             let mut renderer = pollster::block_on(Renderer::new(window.clone()))?;
             if let Some(terrain) = &self.terrain {
-                renderer.set_terrain(&terrain.map.terrain);
+                renderer.set_terrain(&terrain.map.terrain, terrain.model.as_ref());
             }
             Ok((window, renderer))
         })();
@@ -167,7 +181,7 @@ impl ApplicationHandler for App {
                     if let Some(t) = &mut self.terrain {
                         t.camera.key(code, down);
                         if code == KeyCode::KeyR && down {
-                            t.camera = terrain::Camera::new(&t.map.terrain);
+                            t.reset_camera();
                         }
                         return;
                     }
@@ -225,11 +239,26 @@ impl ApplicationHandler for App {
                         || (self.terrain.is_some() && self.frames >= 30))
                 {
                     let report = if let Some(p) = &self.player {
-                        serde_json::json!({"ticks":p.world.tick(),"checksum":p.world.checksum(),"passed":p.passed(),"tick_checksums":p.checksums,"rendered_frames":self.frames,"adapter":self.renderer.as_ref().map(|r| &r.adapter)})
+                        serde_json::to_string(
+                            &serde_json::json!({"ticks":p.world.tick(),"checksum":p.world.checksum(),"passed":p.passed(),"tick_checksums":p.checksums,"rendered_frames":self.frames,"adapter":self.renderer.as_ref().map(|r| &r.adapter)}),
+                        )
                     } else {
-                        serde_json::json!({"map":self.terrain.as_ref().unwrap().map,"rendered_frames":self.frames,"adapter":self.renderer.as_ref().map(|r| &r.adapter),"passed":true})
+                        let t = self.terrain.as_ref().unwrap();
+                        serde_json::to_string(&InspectionReport {
+                            map: &t.map,
+                            model: t.model.as_ref(),
+                            rendered_frames: self.frames,
+                            adapter: self.renderer.as_ref().map(|r| r.adapter.as_str()),
+                            passed: true,
+                        })
                     };
-                    println!("{report}");
+                    match report {
+                        Ok(report) => println!("{report}"),
+                        Err(error) => {
+                            self.fail(event_loop, error);
+                            return;
+                        }
+                    }
                     self.reported = true;
                     event_loop.exit();
                 }
@@ -260,7 +289,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         let profile = rsage_assets::profile::Profile::load(&args.profile)?;
         let vfs = rsage_assets::vfs::VirtualFileSystem::mount(&profile)?;
         let loaded = rsage_assets::map::load(&vfs, &path)?;
-        (None, Some(terrain::View::new(loaded)), path)
+        let model = args
+            .model
+            .as_deref()
+            .map(|p| rsage_assets::w3d::load(&vfs, p))
+            .transpose()?;
+        (None, Some(terrain::View::new(loaded, model)), path)
     } else {
         let path = args
             .scenario

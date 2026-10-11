@@ -13,7 +13,9 @@ Its compatibility routines are translated from the published source in
 - `GameEngine/Source/GameLogic/System/GameLogic.cpp`, `GameEngine/Include/GameLogic/Module/UpdateModule.h`, and `GameEngine/Source/GameLogic/Object/Update/{UpdateModule,AIUpdate}.cpp`
 - `GameEngine/Source/GameLogic/Object/Weapon.cpp`, `Armor.cpp`, and `Body/ActiveBody.cpp`
 - `GameEngineDevice/Source/Win32Device/Common/Win32BIGFileSystem.cpp`
-- `Libraries/Source/WWVegas/WWMath/wwmath.h`
+- `Libraries/Source/WWVegas/WWMath/{wwmath.h,quat.h,matrix3d.h,matrix3d.cpp}`
+- `Libraries/Source/WWVegas/WW3D2/{w3d_file.h,htree.cpp,meshgeometry.cpp,hlod.cpp}`
+- `Libraries/Source/WWVegas/WWLib/{chunkio.cpp,iostruct.h}`
 - `Libraries/Source/Compression/EAC/refdecode.cpp` and `Libraries/Source/Compression/CompressionManager.cpp`
 - `GameEngine/Source/Common/System/{DataChunk,Compression}.cpp`
 - `GameEngine/Include/Common/MapObject.h`

@@ -1593,6 +1593,7 @@ dependencies = [
  "rsage-assets",
  "rsage-scenario",
  "rsage-sim",
+ "serde",
  "serde_json",
  "wgpu",
  "winit",

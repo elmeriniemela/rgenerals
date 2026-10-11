@@ -26,7 +26,8 @@ vectors; this does not add stock-executable evidence.
 | Full typed objects and two-unit gameplay | In progress | Milestone 2 targeting, terrain, full AI/module integration, callbacks and death behaviors remain |
 | Live scenario viewer | Implemented preview | Shared scenario loader/core; pause/step/restart/speed; synthetic pacing tests and local GPU agreement at every tick for all four probes. Diagram symbols only |
 | Stock map heights and terrain explorer | Implemented preview | Bounded containers/chunks, height versions 2–4, 43 source-derived cases; local installed-map original-routine hash agreement and GPU rendering. Untextured fixed-diagonal display only |
-| Stock models, textures and original rendering | Unavailable | W3D static unit is the next visible increment; water/props/animations and gameplay terrain queries remain |
+| Stock W3D mesh/hierarchy and static Ranger | Implemented preview | Bounded geometry/HLOD/skeleton readers, four source-derived pose cases; installed Ranger original-routine posed geometry agreement and GPU preview. Diagnostic shading and placement only |
+| Stock materials, animation and original rendering | Unavailable | Textures, water/props, animated conditions, original lighting/shadows and runtime LOD remain |
 | Movement, economy, construction, stock AI | Unavailable | Later gameplay milestones |
 | Campaigns and Generals Challenge | Unavailable | Later content milestones |
 | Original saves/replays and LAN/direct IP | Unavailable | Later interoperability milestone |

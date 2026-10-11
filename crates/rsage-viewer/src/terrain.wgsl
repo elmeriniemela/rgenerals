@@ -26,3 +26,8 @@ struct Out {
     let tint = mix(vec3<f32>(0.18,0.24,0.14), vec3<f32>(0.64,0.52,0.30), clamp(in.height/160.0,0.0,1.0));
     return vec4<f32>(tint*light,1.0);
 }
+
+@fragment fn fs_model(in: Out) -> @location(0) vec4<f32> {
+    let light = 0.35 + 0.65 * max(0.0, dot(normalize(in.normal), normalize(vec3<f32>(0.4, 0.9, 0.5))));
+    return vec4<f32>(vec3<f32>(0.50,0.66,0.85)*light,1.0);
+}

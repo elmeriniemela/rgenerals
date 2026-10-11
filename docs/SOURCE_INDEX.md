@@ -34,11 +34,27 @@ whole `ParseHeightMapData` for versions 2–4; `GameEngine/Include/Common/MapObj
 local installed-data original-routine/GPU checks; see [TERRAIN.md](TERRAIN.md).
 Other map chunks are inventory only; original diagonal/blend/cliff rules remain.
 
-Next visible dependency: `Libraries/Source/WWVegas/WW3D2/w3d_file.h`,
-`meshmdl.cpp`, `meshgeometry.cpp`, `hlod.cpp`, `htree.cpp`;
-`Libraries/Source/WWVegas/WWLib/chunkio.cpp`:
-mesh vertex/index chunks, HLOD hierarchy, pivots and chunk loading. Trace one
-stock Ranger draw/model definition before implementing a bounded W3D reader.
+Implemented W3D subset: `Libraries/Source/WWVegas/WW3D2/w3d_file.h`:
+`W3dMeshHeader3Struct`, `W3dTriStruct`, `W3dVertInfStruct`, `W3dPivotStruct`,
+`W3dHierarchyStruct`, HLOD records; `htree.cpp`: whole `read_pivots`, `Base_Update`;
+`meshgeometry.cpp`: `read_vertex_influences`, `get_deformed_vertices`;
+`hlod.cpp`: `HLodDefClass::Load_W3D`, LOD/subobject records;
+`Libraries/Source/WWVegas/WWMath/quat.h`: `Build_Matrix3D`;
+`matrix3d.{h,cpp}`: `Translate`, `Multiply`, `Transform_Vector`;
+`Libraries/Source/WWVegas/WWLib/{chunkio.cpp,iostruct.h}`: chunk lengths and wire
+records. Four original-method synthetic cases plus installed Ranger full posed
+vertex/normal hash agreement and GPU inspection; see [MODELS.md](MODELS.md).
+Stock `data/ini/object/americainfantry.ini`, `AmericaInfantryRanger` default
+W3DModelDraw selects AIRngr_SKN; HLOD names AIRngr_SKL. Draw-state selection is
+traced only, not ported.
+
+Next visible dependency: model instances driven by current shared-core combat
+events (presentation placement only until authoritative geometry arrives).
+Then read `WW3D2/hanim.cpp`, `htree.cpp`: `Anim_Update`, and W3D animation
+channel structs for idle/fire/death presentation. Trace draw-condition selection
+in `GameEngineDevice/Source/W3DDevice/GameClient/Drawable/Draw/W3DModelDraw.cpp` before
+binding it. Preserve RNG stream distinctions when original random idle choices
+are implemented. Texture/material paths remain pending.
 
 Next bounded dependency: controlled geometry and target legality/range/LOS.
 Read `GameEngine/Source/GameLogic/AI/AIStates.cpp`: attack aim/fire/approach

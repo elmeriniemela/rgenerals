@@ -124,13 +124,18 @@ impl Renderer {
             adapter: adapter_name,
         })
     }
-    pub fn set_terrain(&mut self, map: &rsage_assets::map::HeightMap) {
+    pub fn set_terrain(
+        &mut self,
+        map: &rsage_assets::map::HeightMap,
+        model: Option<&rsage_assets::w3d::LoadedModel>,
+    ) {
         self.terrain = Some(crate::terrain::Gpu::new(
             &self.device,
             self.config.format,
             self.config.width,
             self.config.height,
             map,
+            model,
         ));
     }
     pub fn resize(&mut self, width: u32, height: u32) {

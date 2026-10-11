@@ -88,7 +88,7 @@ inventoried/skipped. No terrain interpolation, collision, movement, range or LOS
 queries are added to gameplay by this preview. The combat diagram retains its
 existing checksums and does not invent authoritative map positions.
 
-Next display one actual stock W3D unit in a static pose on the terrain, including
-its hierarchy. Then drive real model instances from the shared-core combat events
+The [stock Ranger base-pose preview](MODELS.md) now adds an actual W3D mesh and
+hierarchy with `--model`. Next drive real model instances from the shared-core combat events
 and add textures/animation as their readers arrive. Keep every supported scenario
 verifiable in the CLI and viewer as authoritative geometry develops.

@@ -84,8 +84,8 @@ shared-core agreement, not original-executable or retail visual verification.
 The separate `--map` mode now loads actual stock heights and shows an untextured
 3D terrain with pan/orbit/zoom. See [launch, controls and CLI/GPU checks](TERRAIN.md).
 Map inspection and combat diagrams remain separate until scenarios have real
-authoritative positions and terrain queries. Next add one actual stock W3D unit
-in a static pose on the terrain, before terrain texturing and polish. Then drive
-model instances from existing shared-core combat events, labeling any temporary
+authoritative positions and terrain queries. A separate `--model` option now adds the actual Ranger mesh and skeleton in
+a static base pose; see [MODELS.md](MODELS.md). Next drive model instances from
+existing shared-core combat events, labeling any temporary
 presentation placement. Every simulation slice remains comparable through both
 hosts at every tick.

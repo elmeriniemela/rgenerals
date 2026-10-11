@@ -205,3 +205,23 @@ For subsequent increments, ship a CLI inspection/verification route and a viewer
 launch route together. Preserve earlier demos and explain the visible change and
 remaining parity scope. Immediate priority 2 is one actual stock W3D unit in a
 static pose on the terrain; prioritize recognition before terrain texture polish.
+
+### Delivered stock Ranger checkpoint
+
+`rsage assets model` and `rsage-viewer --map ... --model ...` now share bounded
+W3D mesh/HLOD/hierarchy loading and original base-pose transforms. The installed
+Ranger resolves its referenced skeleton through the verified VFS and draws body
+and rigid muzzle geometry at original scale on Tournament Desert. Known collision
+and hidden subobjects are omitted and reported. The camera starts near the unit;
+placement/shading are diagnostic and clearly labeled. This completes immediate
+visual priority 2's static-pose slice; textures, animation and original draw-module
+condition/visibility behavior remain open.
+
+Four original-method synthetic cases verify matrix, hierarchy and deformation
+float bits. Local installed Ranger posed geometry matches extracted original
+routines; CLI/viewer map/model metadata agree over 30 changing-camera GPU frames.
+Malformed-input/dependency tests, earlier terrain inspection and all four combat
+checksum demos remain passing. See `docs/MODELS.md` for reproducible commands and
+limits. Next deliver priority 3: actual model instances following shared-core
+combat events, with presentation placement labeled until authoritative geometry
+is implemented; then texture/animation readers alongside the headless parity work.

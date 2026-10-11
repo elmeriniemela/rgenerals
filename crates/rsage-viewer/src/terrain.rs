@@ -1,6 +1,7 @@
 //! Presentation-only mesh and camera; original samples/scales come from assets.
 use crate::render::{Canvas, HEIGHT, WIDTH};
 use rsage_assets::map::{HEIGHT_SCALE, HeightMap, LoadedMap, XY_SCALE};
+use rsage_assets::w3d::LoadedModel;
 use wgpu::util::DeviceExt;
 use winit::keyboard::KeyCode;
 
@@ -83,8 +84,7 @@ impl Camera {
         self.target[2] += (cos * x - sin * y) * self.distance;
     }
     pub fn zoom(&mut self, delta: f32) {
-        self.distance =
-            (self.distance * (-delta * 0.12).exp()).clamp(self.span * 0.05, self.span * 6.0);
+        self.distance = (self.distance * (-delta * 0.12).exp()).clamp(0.5, self.span * 6.0);
     }
     pub fn uniform(&self) -> [[f32; 4]; 5] {
         let eye = [
@@ -104,7 +104,7 @@ impl Camera {
             [
                 1.7320508 / (WIDTH / HEIGHT),
                 1.7320508,
-                self.span * 0.001,
+                (self.distance * 0.001).min(self.span * 0.001),
                 self.span * 20.0,
             ],
         ]
@@ -112,12 +112,29 @@ impl Camera {
 }
 pub struct View {
     pub map: LoadedMap,
+    pub model: Option<LoadedModel>,
     pub camera: Camera,
 }
 impl View {
-    pub fn new(map: LoadedMap) -> Self {
+    pub fn new(map: LoadedMap, model: Option<LoadedModel>) -> Self {
         let camera = Camera::new(&map.terrain);
-        Self { map, camera }
+        let mut view = Self { map, camera, model };
+        view.reset_camera();
+        view
+    }
+    pub fn reset_camera(&mut self) {
+        self.camera = Camera::new(&self.map.terrain);
+        if let Some(model) = &self.model {
+            let anchor = model_anchor(&self.map.terrain, model);
+            let mid = |i: usize| (model.bounds_min[i] + model.bounds_max[i]) * 0.5;
+            self.camera.target = [anchor[0] + mid(0), anchor[1] + mid(2), anchor[2] + mid(1)];
+            let size = (0..3)
+                .map(|i| model.bounds_max[i] - model.bounds_min[i])
+                .fold(1.0, f32::max);
+            self.camera.distance = size * 1.8;
+            self.camera.yaw = 0.8;
+            self.camera.elevation = 0.30;
+        }
     }
     pub fn canvas(&self) -> Canvas {
         let mut c = Canvas::default();
@@ -126,7 +143,11 @@ impl View {
             24.0,
             18.0,
             3.0,
-            "RSAGE / STOCK TERRAIN PREVIEW",
+            if self.model.is_some() {
+                "RSAGE / STOCK MODEL BASE POSE"
+            } else {
+                "RSAGE / STOCK TERRAIN PREVIEW"
+            },
             [0.80, 0.87, 0.92],
         );
         c.text(24.0, 53.0, 1.5, &self.map.path, [0.45, 0.65, 0.75]);
@@ -152,21 +173,43 @@ impl View {
             24.0,
             HEIGHT - 38.0,
             1.5,
-            "TERRAIN INSPECTION / NO WATER TEXTURES PROPS UNITS OR GAMEPLAY TERRAIN QUERIES",
+            if self.model.is_some() {"STATIC BASE POSE / DISPLAY PLACEMENT ONLY / NO TEXTURES ANIMATION OR GAMEPLAY POSITIONS"} else {"TERRAIN INSPECTION / NO WATER TEXTURES PROPS UNITS OR GAMEPLAY TERRAIN QUERIES"},
             [0.45, 0.65, 0.75],
         );
         c.text(
             24.0,
             HEIGHT - 17.0,
             1.2,
-            &format!("HEIGHT DATA SHA256 {}", self.map.summary.heights_sha256),
+            &if let Some(m) = &self.model {
+                format!("MODEL {} / POSE SHA256 {}", m.name, m.posed_geometry_sha256)
+            } else {
+                format!("HEIGHT DATA SHA256 {}", self.map.summary.heights_sha256)
+            },
             [0.45, 0.65, 0.75],
         );
         c
     }
 }
 
+fn model_anchor(map: &HeightMap, model: &LoadedModel) -> [f32; 3] {
+    // Presentation-only placement at an exact grid sample; no gameplay height query.
+    let x = map.width / 2;
+    let y = map.height / 2;
+    [
+        (x as f32 - map.border as f32) * XY_SCALE,
+        f32::from(map.samples[(y * map.width + x) as usize]) * HEIGHT_SCALE - model.bounds_min[2]
+            + 0.5,
+        (y as f32 - map.border as f32) * XY_SCALE,
+    ]
+}
+struct ModelGpu {
+    pipeline: wgpu::RenderPipeline,
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    count: u32,
+}
 pub struct Gpu {
+    model: Option<ModelGpu>,
     pipeline: wgpu::RenderPipeline,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
@@ -182,6 +225,7 @@ impl Gpu {
         width: u32,
         height: u32,
         map: &HeightMap,
+        model: Option<&LoadedModel>,
     ) -> Self {
         let mut vertices = Vec::with_capacity(map.samples.len());
         let mut indices =
@@ -259,38 +303,73 @@ impl Gpu {
             label: Some("heightmap preview"),
             source: wgpu::ShaderSource::Wgsl(include_str!("terrain.wgsl").into()),
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("terrain depth shaded"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: 24,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3],
-                }],
-            },
-            primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(format.into())],
-            }),
-            multiview_mask: None,
-            cache: None,
+        let make_pipeline = |entry| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("terrain depth shaded"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: Default::default(),
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: 24,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3],
+                    }],
+                },
+                primitive: Default::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(format.into())],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let pipeline = make_pipeline("fs_main");
+        let model = model.map(|m| {
+            let anchor = model_anchor(map, m);
+            let mut vertices = vec![];
+            let mut indices = vec![];
+            for mesh in &m.meshes {
+                let base = vertices.len() as u32;
+                for (p, n) in mesh.positions.iter().zip(&mesh.normals) {
+                    vertices.push(Vertex {
+                        position: [anchor[0] + p[0], anchor[1] + p[2], anchor[2] + p[1]],
+                        normal: [n[0], n[2], n[1]],
+                    });
+                }
+                for tri in &mesh.triangles {
+                    indices.extend(tri.map(|i| base + i));
+                }
+            }
+            ModelGpu {
+                pipeline: make_pipeline("fs_model"),
+                vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("stock base pose"),
+                    contents: bytemuck::cast_slice(&vertices),
+                    usage: wgpu::BufferUsages::VERTEX,
+                }),
+                indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("stock model triangles"),
+                    contents: bytemuck::cast_slice(&indices),
+                    usage: wgpu::BufferUsages::INDEX,
+                }),
+                count: indices.len() as u32,
+            }
         });
         Self {
+            model,
             pipeline,
             vertices: vertex_buffer,
             indices: index_buffer,
@@ -358,5 +437,11 @@ impl Gpu {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         pass.draw_indexed(0..self.count, 0, 0..1);
+        if let Some(m) = &self.model {
+            pass.set_pipeline(&m.pipeline);
+            pass.set_vertex_buffer(0, m.vertices.slice(..));
+            pass.set_index_buffer(m.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..m.count, 0, 0..1);
+        }
     }
 }

@@ -10,6 +10,7 @@ rsage-scenario = { path = "../rsage-scenario" }
 rsage-sim = { path = "../rsage-sim" }
 clap.workspace = true
 serde_json.workspace = true
+serde.workspace = true
 winit = "0.30.13"
 wgpu = { version = "29.0.4", default-features = false, features = ["std", "parking_lot", "vulkan", "wgsl"] }
 pollster = "0.4"

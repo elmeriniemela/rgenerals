@@ -12,6 +12,9 @@ See [viewer launch and scope](docs/VIEWER.md).
 A separate `--map` mode now shows actual Tournament Desert height samples as
 untextured 3D terrain with pan/orbit/zoom. CLI map metadata and original-routine
 checks share the same asset reader; see [terrain preview](docs/TERRAIN.md).
+Add `--model art/w3d/airngr_skn.w3d` to inspect the actual Ranger mesh and skeleton
+in an untextured static base pose. CLI inspection and original-routine posed
+geometry checks accompany this preview; see [model checkpoint](docs/MODELS.md).
 This is not yet full two-unit gameplay. See [weapon/body scope](docs/COMBAT.md),
 [attack-state scope](docs/ATTACK.md), and [scheduler scope](docs/SCHEDULER.md).
 
@@ -28,7 +31,7 @@ are inventory evidence, not executable/version authentication.
 ## Checks and evidence
 
 - CI explicitly initializes the pinned original-source submodule before C++
-  reference regeneration; local fast checks and all six reference generators pass.
+  reference regeneration; local fast checks and all seven reference generators pass.
 - Existing source-derived primitive verifier: 1,618 comparisons pass.
 - Six extracted C++ combat fragment cases match Rust cadence, armor adjustment,
   health clipping, clip exhaustion/reload, final ammo and next-shot frame.
@@ -39,7 +42,7 @@ are inventory evidence, not executable/version authentication.
   methods and registration/rescheduling fragments, including phases, equality,
   erasure, self-wakes, due-now preservation, saturation and signed sleep fallback.
   The oracle selects the original preserved index-based child-rebalance branch.
-- 32 normal tests pass in debug/release, including synthetic CLI fixtures, command
+- 35 normal tests pass in debug/release, including synthetic CLI fixtures, command
   validation, stop/re-engage, declared probe ordering, cloned worlds, immutable
   configuration in checksums, fixed-delay RNG isolation and trace/timing invariance.
   Scheduled tests verify heap/registration order and Stop before a due Fire update.
@@ -62,7 +65,16 @@ are inventory evidence, not executable/version authentication.
   The local Intel Vulkan preview renders 30 changing-camera frames and agrees
   with CLI metadata; terrain was visually inspected. Reports:
   `artifacts/terrain-parity.json`, `artifacts/terrain-viewer-parity.json`.
-- Formatting/Clippy, six original C++ reference generators, release build and
+- Four W3D source-derived cases verify original pivot/base updates, matrix
+  arithmetic and skinning float bits, including ignored root-local transforms and
+  signed zero. Installed Ranger files resolve 16 pivots, 184 vertices and 161
+  triangles across body/muzzle meshes; full posed geometry matches the extracted
+  original routines (SHA-256
+  `3d49239e122ea0d8976d67bd9cfeb41d1854b881c0be07fc3e8ef54e4aba3dff`).
+  CLI/model-viewer metadata agree over 30 Intel Vulkan frames; model was visually
+  inspected. Reports: `artifacts/model-parity.json`,
+  `artifacts/model-viewer-parity.json`. Collision PICKBOX is omitted and reported.
+- Formatting/Clippy, seven original C++ reference generators, release build and
   release tests pass. Profiling/package checks are documented in README.
 - Earlier content integration: 25,484 effective files and 136 INIs / 549,544
   processed lines. No content readers changed in the combat precursor.
@@ -94,20 +106,22 @@ include timer overhead/idle ticks, and do not establish full-game performance.
 Scenario viewing remains a diagram with no authoritative positions. Separate map
 inspection loads stock heights only: fixed display diagonals and diagnostic
 shading; no gameplay terrain queries, blend/cliff topology, textures, water,
-objects or unit models. Original UI/graphics, bots, snapshot persistence,
+objects. The separate Ranger model preview uses base-pose bone transforms,
+original scale and diagnostic shading; material/texture sampling, animations,
+model conditions, original visibility/LOD/shadow behavior and gameplay placement
+remain open. Original UI/graphics, bots, snapshot persistence,
 retail saves/replays and networking remain open.
 
 ## Next bounded tasks
 
-Next display one actual stock W3D unit model in a static pose on the loaded
-terrain, including the hierarchy needed to recognize the unit. Keep a headless
-model metadata/hash inspection command and source-derived synthetic parsing
-checks alongside the visual preview. Prioritize that model before terrain textures
-and polish, then drive real model instances from the existing shared-core combat
-events. Temporary presentation placement must remain labeled until authoritative
-geometry exists. Preserve the map/CLI/original-routine verification checkpoint
-and all four scenario demos. See PLAN.md, `docs/TERRAIN.md`, `docs/VIEWER.md` and
-`docs/SOURCE_INDEX.md`.
+Next show actual Ranger model instances driven by the existing shared-core
+combat events, with headless execution and unchanged per-tick CLI/viewer checksums.
+Keep presentation-only placement explicit until controlled geometry, range and
+LOS providers exist. Retain standalone map/model inspection and their original-
+routine/hash checks. Then add minimum original texture/material and idle/fire/death
+animation readers so state changes are easier to inspect. Continue literal ports
+and source-derived checks before expanding each supported slice; see PLAN.md,
+`docs/MODELS.md`, `docs/VIEWER.md` and `docs/SOURCE_INDEX.md`.
 
 Continue the headless combat track alongside this: controlled target geometry and
 original attack legality/range/LOS predicates, starting with the Ranger non-turret
