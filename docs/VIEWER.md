@@ -1,91 +1,106 @@
 # Live scenario viewer
 
-The first Linux graphical preview is available now. It runs the same scenario
-JSON, content profile, stock definition projection and authoritative `World` as
-`rsage sim run`. It does not play a previously generated trace or implement a
-second combat model. The user brought this preview forward alongside unfinished
-headless combat work so simulation progress stays visible.
+The Linux viewer runs the same scenario, stock definitions and authoritative
+`World` as `rsage sim run`. The combat view adds actual Ranger base-pose instances
+on stock terrain. It remains a scoped combat probe: placements, colors and HUD are
+presentation choices, without gameplay positions, movement, original materials
+or animation. Health zero is not original death animation or object destruction.
 
-Build both executables and launch the supplied duel from the repository root:
+## User visual verification
+
+From the repository root, after a release build:
 
 ```bash
-RUSTUP_TOOLCHAIN=stable cargo build --release --locked
+python3 tools/demo.py combat --paused
+# Direct/package equivalent (use ./rsage-viewer in an extracted release):
 ./target/release/rsage-viewer --profile artifacts/stock.json \
-  scenarios/ranger-scheduled-duel.json
+  scenarios/ranger-scheduled-duel.json --world-view --paused
 ```
 
-The release package also includes `rsage-viewer`; use `./rsage-viewer` after
-extracting it. The same arguments work for each of the four supplied scenarios.
-Add `--paused` to inspect the initial state before advancing. Required system
-packages are in [ARCH.md](../ARCH.md). The initial client uses Vulkan and supports
-Linux Wayland/X11; Windows/macOS clients remain later work. A graphical desktop
-and working Vulkan driver are required to launch the window. The CLI remains
-usable without either (`cargo build -p rsage-cli --release --locked`).
+Add `--build` to the Python command after changing code. Use `--scenario` to select
+any of the four shipped probes. `--scene-map` / `--scene-model` override direct
+viewer defaults; the launcher uses `--map` / `--model`. Defaults are Tournament
+Desert and AIRngr_SKN. A Linux desktop and Vulkan driver are needed for manual
+viewing; automated verification does not need either. Packages: [ARCH](../ARCH.md).
 
-The window displays live health, shots, ammo, aim/fire state, readiness, recent
-damage, tick progress, assertion outcome and state checksum. In the supplied duel,
-actor 2 survives at health 5 at tick 340; the scenario continues to its declared
-400-tick limit before showing COMPLETE / PASS. Completion stays visible until
-you restart or close the window.
+The user can verify two differently colored static Rangers, terrain, health bars,
+shots/ammo, aim/fire indicators, recent damage, checksum and completion status.
+Space starts the paused duel. Actor 1 reaches health zero and becomes gray; actor
+2 survives at health 5 at tick 340. At tick 400 the HUD should show COMPLETE / PASS
+and state `5B3A4104`. Models retain the base pose throughout; flashes tint the whole
+model white for shots or gold for hits. Gray takes precedence at health zero.
 
 | Control | Action |
 |---|---|
-| Space or Pause/Play button | Pause/resume |
-| Right arrow or Step button | Pause and advance exactly one simulation tick |
-| R or Restart button | Restore the initial world, RNG and command cursor |
-| Minus / Plus or Slower/Faster | Select 0.25x, 0.5x, 1x, 2x, 4x or 8x playback |
-| Escape or window close | Exit |
+| Space or Pause/Play | Pause/resume |
+| Right arrow or Step | Pause and advance exactly one simulation tick |
+| R or Restart | Restore initial world, RNG, command cursor and event indicators |
+| Minus / Plus or Slower/Faster | 0.25x, 0.5x, 1x, 2x, 4x or 8x playback |
+| WASD / right drag | Pan camera |
+| Q/E / left drag | Orbit camera |
+| Wheel | Zoom |
+| C | Reset combat camera |
+| Escape / window close | Exit |
 
-Restart retains the current pause and speed settings. Window resizing preserves
-the diagram's aspect ratio and button coordinates. Controls affect playback only;
-there is no interactive unit selection, movement or command authoring yet.
-
-## Presentation and parity boundary
-
-Actors currently appear as original diagnostic symbols in a fixed diagram. These
-probes have no authoritative positions, range providers, map or terrain. The diagram
-is labeled accordingly and introduces no gameplay coordinates. Colors, flashes,
-UI glyphs and layout are presentation choices, not stock graphics. This scenario mode is not yet
-a playable combat sandbox. A separate stock terrain inspection mode is available;
-see [TERRAIN.md](TERRAIN.md). Health zero is still distinct from
-complete original death behavior; see [SCHEDULER.md](SCHEDULER.md).
-
-`rsage-scenario` centralizes read-only profile verification, definition loading,
-JSON parsing and initial-world validation for both hosts. The viewer's host-only
-playback layer schedules exact `World::step` calls; clocks, render frames, speed,
-pausing and event history never enter authoritative state. Wall-time stalls slow
-playback rather than skipping simulation ticks. Restart clones the same initial
-world. Existing scenario scopes and checksums stay unchanged.
-
-Synthetic tests compare every tick against headless execution while varying frame
-pacing, pause, single-step, speed, presentation reads and restart. Fast checks
-compile the renderer and run these tests without requiring a display or GPU.
-Local graphical integration additionally renders each stock-data fixture and
-compares every tick checksum with CLI trace output:
+Restart retains pause/speed settings and camera. Buttons share the diagram's
+coordinates; clicking one does not begin camera dragging. Standalone inspection
+retains R for camera reset. Earlier demos remain available:
 
 ```bash
-python3 tools/check_viewer.py --profile artifacts/stock.json \
-  > artifacts/viewer-parity.json
+python3 tools/demo.py scenario --paused   # original diagnostic diagram
+python3 tools/demo.py terrain            # map explorer
+python3 tools/demo.py model              # single Ranger asset inspection
 ```
 
-This command requires a display and Vulkan GPU and opens four short-lived windows.
-Use `--scenario scenarios/ranger-scheduled-duel.json` to check just the duel.
-The viewer's `--smoke-test` mode runs at 8x, exits after the tick limit and emits a
-JSON verification report with per-tick checksums and rendered-frame count.
-It fails if assertions fail or the window closes before completion. This mode
-collects verification data; normal viewing does not retain per-tick traces.
+## Host/core boundary
 
-Local checks passed for all four scenarios on Intel Graphics (MTL), with identical
-400-tick checksum sequences and final checksums. This is local GPU/window and
-shared-core agreement, not original-executable or retail visual verification.
+`rsage-scenario` shares profile verification, definitions, JSON parsing and initial
+world validation between hosts. Playback schedules exact `World::step` calls;
+clocks, camera, asset reads and presentation never enter authoritative state.
+Stalls slow playback instead of skipping ticks; restart clones the initial world.
 
-## Stock maps and next visible increment
+`presentation.rs` reads actor IDs/players, health, shots, ammo and attack snapshots.
+Shot/hit flashes read damage events up to four simulation ticks old, freezing on
+pause and clearing on restart. IDs are taken from the world, not hard-coded 1/2.
+Both mesh instances share one immutable posed geometry buffer and use a small
+per-instance GPU buffer for offset, yaw and diagnostic color, at original scale.
 
-The separate `--map` mode now loads actual stock heights and shows an untextured
-3D terrain with pan/orbit/zoom. See [launch, controls and CLI/GPU checks](TERRAIN.md).
-Map inspection and combat diagrams remain separate until scenarios have real
-authoritative positions and terrain queries. A separate `--model` option now adds the actual Ranger mesh and skeleton in
-a static base pose; see [MODELS.md](MODELS.md). Next drive model instances from
-existing shared-core combat events, labeling any temporary
-presentation placement. Every simulation slice remains comparable through both
-hosts at every tick.
+For these positionless probes, display anchors are exact height-grid samples
+three cells either side of the map center (clamped for small maps), aligned to
+minimum model Z with a 0.5-unit display clearance. Opposite display yaw faces the
+models across that gap. These coordinates are never supplied to range, targeting,
+RNG or checksums. The HUD explicitly labels this boundary. Asset format/pose
+scope: [MODELS](MODELS.md), [TERRAIN](TERRAIN.md). Death scope: [SCHEDULER](SCHEDULER.md).
+
+## Automated headless verification
+
+AI agents run only automated headless tests/scenarios. They must not launch a
+window, capture screenshots or interact with the desktop. Visual verification
+belongs to the user; the new combat view's visual verification is pending.
+
+```bash
+python3 tools/verify.py --component viewer --profile artifacts/stock.json
+python3 tools/check_viewer.py --profile artifacts/stock.json
+# Asset serialization alone, without stepping or a GPU:
+python3 tools/check_viewer.py --profile artifacts/stock.json --headless-only
+# Headless viewer host/presentation preparation for one probe:
+./target/release/rsage-viewer --profile artifacts/stock.json \
+  scenarios/ranger-scheduled-duel.json --world-view --headless-run
+```
+
+The comparator first requires typed CLI/viewer map/model metadata agreement,
+including f32 serialization. It then compares every tick checksum and final actor
+counters across CLI execution, diagram preparation and terrain/model scene
+preparation for all four probes. `--scenario` narrows the check. The headless viewer
+prepares indicators, HUD geometry, model instances and camera data each tick, then
+emits JSON; it creates no event loop, window, adapter or GPU device. Display
+environment variables are removed in the comparator. Normal viewing retains no
+per-tick trace. Assertions failing in headless execution return an error.
+
+Synthetic tests vary pacing, pause, speed, step, presentation reads and restart;
+an additional mapping test uses IDs 41/42 and checks event indicators, authoritative
+health/counters, paused persistence and restart. Both WGSL shaders parse and
+validate through Naga without a GPU. These checks establish synthetic/stock-data
+shared-core and asset agreement, not GPU execution, visual fidelity or stock
+executable compatibility. Earlier GPU evidence predates the headless-only rule
+and does not verify this new scene.

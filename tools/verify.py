@@ -39,19 +39,14 @@ def parse_args(argv=None):
     scope.add_argument('--component', choices=COMPONENTS)
     scope.add_argument('--full', action='store_true', help='Fast checks, all references, release tests/build')
     parser.add_argument('--profile', type=Path, help='Also check supplied local game content')
-    parser.add_argument('--viewer', action='store_true', help='Also open applicable GPU smoke previews')
     parser.add_argument('--output', type=Path, help='New report directory under artifacts/; defaults to a unique run')
     parser.add_argument('--timeout', type=float, default=600, help='Maximum seconds per step (default: 600)')
     parser.add_argument('--dry-run', action='store_true', help='Print the plan without running checks or creating files')
     args = parser.parse_args(argv)
-    if args.viewer and args.profile is None:
-        parser.error('--viewer requires --profile')
-    if not args.full and args.component is None and (args.profile or args.viewer):
-        parser.error('--profile/--viewer require --full or --component')
-    if args.component == 'compat' and (args.profile or args.viewer):
-        parser.error('compat checks are content-independent; omit --profile/--viewer')
-    if args.component == 'combat' and args.viewer:
-        pass  # All shipped combat scenarios have a graphical checksum comparison.
+    if not args.full and args.component is None and args.profile:
+        parser.error('--profile requires --full or --component')
+    if args.component == 'compat' and args.profile:
+        parser.error('compat checks are content-independent; omit --profile')
     if args.timeout <= 0 or not args.timeout < float('inf'):
         parser.error('--timeout must be finite and positive')
     return args
@@ -86,15 +81,14 @@ def build_plan(args):
         add('release-build', 'cargo', 'build', '--release', '--locked')
     if args.profile:
         for name in integrations:
-            extra = ('--viewer',) if args.viewer and name in ('terrain', 'model') else ()
-            add(f'local-{name}', sys.executable, f'tools/check_{name}.py', '--profile', args.profile, *extra)
-        if args.viewer and (args.full or args.component in ('combat', 'viewer')):
+            add(f'local-{name}', sys.executable, f'tools/check_{name}.py', '--profile', args.profile)
+        if args.full or args.component in ('combat', 'viewer'):
             add('scenario-viewer', sys.executable, 'tools/check_viewer.py', '--profile', args.profile)
     return steps
 
 
 def stop_process(process):
-    """Stop only this runner's process group, including a possible viewer child."""
+    """Stop only this runner's process group, including headless scenario children."""
     try:
         os.killpg(process.pid, signal.SIGTERM)
         process.wait(timeout=5)
@@ -195,7 +189,7 @@ def main(argv=None):
     env = cargo_environment()
     code = run_steps(steps, directory, env, args.timeout, {
         'scope': 'full' if args.full else args.component or 'fast',
-        'profile': str(args.profile) if args.profile else None, 'viewer': args.viewer,
+        'profile': str(args.profile) if args.profile else None, 'headless': True,
         'started_utc': datetime.now(timezone.utc).isoformat(), 'revision': revision(),
         'toolchain_override': env.get('RUSTUP_TOOLCHAIN'),
         'evidence': 'synthetic/source-derived/local integration as selected; no stock executable oracle',

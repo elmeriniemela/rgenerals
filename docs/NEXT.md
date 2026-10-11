@@ -1,60 +1,64 @@
-# Next task: show shared-core combat with actual Ranger models
+# Next task: controlled positions and original Ranger attack-range queries
 
 ## Outcome
 
-Watch the existing Ranger attack/duel scenarios on stock terrain with real model
-instances following authoritative health and attack events. Run/verify the same
-scenarios headlessly and retain identical per-tick checksums. Deliver this as one
-visible gameplay increment; do not expand unrelated asset formats or polish.
+Add a new explicitly scoped two-Ranger headless probe with fixed authoritative
+positions and literal original range predicates. Make in-range/out-of-range cases
+reproducible from the CLI and prepare the same positions for the viewer. Preserve
+the four existing positionless probes and every existing checksum. This is a
+bounded geometry/range increment, not movement, full targeting or complete combat.
 
-## Existing dependencies and first reads
+The current combat-model checkpoint is implemented and passes focused headless
+checks. Its user visual verification is pending. User launch:
+`python3 tools/demo.py combat --paused`. See [VIEWER](VIEWER.md) for controls and
+expected outcome; agents must not execute that launch.
 
-- `crates/rsage-viewer/src/main.rs`: separate scenario/inspection modes, input,
-  smoke reports. Preserve typed asset serialization (f32 JSON must match CLI).
-- `crates/rsage-viewer/src/playback.rs`: exact World stepping and restart;
-  `scene.rs`: current health/attack diagnostics and controls.
-- `crates/rsage-viewer/src/terrain.rs`, `render.rs`: static terrain/model buffers,
-  camera/depth pass and asset inspection. Extend presentation to multiple instances.
-- `crates/rsage-assets/src/w3d.rs`: shared original base-pose geometry and metadata.
-- `crates/rsage-scenario/src/lib.rs`: shared loading/initial world;
-  `crates/rsage-sim/src/`: retrieve actor/event/checksum APIs by symbol search.
-- `tools/check_viewer.py`: every-tick CLI/viewer comparator;
-  `tools/check_model.py`: original static-pose and asset-metadata comparison.
-- Scope details only as needed: [VIEWER](VIEWER.md), [MODELS](MODELS.md),
-  [SCHEDULER](SCHEDULER.md). Original symbols: relevant rows in
-  [SOURCE_INDEX](SOURCE_INDEX.md); settled host/core separation: decision D9/D11.
+## First reads
 
-The asset formats and static pose are already ported; new original source research
-is needed only for behavior actually added. Do not reopen settled arithmetic or
-architecture choices without evidence.
+- `crates/rsage-sim/src/lib.rs`: scenario validation, World, attack bindings,
+  checksum and existing scope boundaries. `attack.rs`: geometry/query stubs.
+- `docs/SOURCE_INDEX.md`: controlled geometry/range entry points. Retrieve
+  original `Weapon.cpp` / `WeaponSet.cpp` predicates and partition/target geometry
+  dependencies by symbol, plus the Ranger non-turret callers in `AIStates.cpp`.
+- `docs/ATTACK.md`, relevant D5–D8 in `docs/DECISIONS.md`: existing selected-branch
+  bindings and excluded target legality. Trace behavior before designing providers.
+- `crates/rsage-scenario/src/lib.rs`: shared preparation.
+- `crates/rsage-viewer/src/{presentation,terrain,main}.rs`: headless presentation
+  preparation and display-only anchors. `tools/check_viewer.py`: every-tick checks.
 
 ## Required behavior
 
-1. Add a documented scenario launch/demo option with terrain and Ranger instances;
-   retain diagnostic diagrams and standalone map/model inspection.
-2. Load presentation assets through the existing verified VFS. Maintain original
-   model scale; explicitly label temporary display placement. No invented positions
-   may enter simulation, RNG, attack legality or checksums.
-3. Drive displayed health/attack indicators from the current World/events. A
-   health-zero indicator is not an original death animation or object destruction.
-4. Preserve pause, step, speed, camera, restart and scenario assertions. Rendering
-   frequency/asset reads must never alter authoritative stepping.
+1. Identify the smallest original Ranger range query and its exact position,
+   geometry, width/arithmetic and boundary semantics. Port supported branches
+   literally; document unimplemented legality/LOS and dependencies explicitly.
+2. Add fixed scenario positions through a new scope/explicit version boundary,
+   keeping graphics, assets, clocks and diagnostics outside simulation. Reject
+   unsupported position/geometry inputs rather than silently using preview data.
+3. Exercise just-inside, exact-boundary and just-outside range cases with controlled
+   target geometry. Add a source-derived oracle for the actual routines ported.
+   No movement/pathfinding, normal command/outer-AI or full-unit parity is implied.
+4. Headless viewer preparation for the new probe reads authoritative positions.
+   Existing probes retain labeled display-only placement. Document user launch
+   commands and a visible range/position distinction after headless checks pass.
+
+If the original predicates need a broader provider than this bounded task can
+honestly implement, narrow the probe to those queries first and record the exact
+blocked integration dependency; do not invent gameplay semantics.
 
 ## Acceptance
 
-- Compare CLI/viewer asset report serialization headlessly before GPU integration;
-  reuse the original model/terrain checks. Add meaningful tests for new mapping
-  or restart logic, rather than tests that duplicate drawing implementation.
-- `python3 tools/verify.py --full --profile artifacts/stock.json --viewer` passes;
-  extend its checks to exercise the new graphical mode across shipped probes.
-- Every scenario tick matches the headless trace. Keep old scenarios/probe scopes
-  unchanged; prior demos remain launchable.
-- Inspect the documented demo visually. Record new scope/evidence in the canonical
-  feature doc and parity row; replace this brief with the next bounded task.
+- Meaningful synthetic/source-derived geometry/range cases and unsupported-input
+  rejection. Label source-derived agreement separately from stock-executable evidence.
+- New CLI/headless-viewer per-tick agreement; existing four traces unchanged.
+- `python3 tools/verify.py --full --profile artifacts/stock.json` passes with no
+  window, GPU device, screenshots or desktop inspection. Extend focused/integration
+  checks only for the implemented scope. Keep shaders validated headlessly.
+- Give the user ready commands for visual verification; record it as pending until
+  they report results. Update canonical feature scope, parity row, source index and
+  this brief at completion. Do not duplicate investigation logs across documents.
 
-## Exclusions and follow-up
+## Follow-up
 
-No stock material/animation fidelity, object creation, movement or terrain/range/
-LOS parity is implied. Next pair minimal original materials/animation with the
-headless controlled-geometry/attack-legality track. Source entry points for that
-track are indexed in SOURCE_INDEX; full-unit acceptance stays open.
+Original Ranger materials/textures and idle/fire/death animation remain the next
+presentation track alongside target legality/LOS, command/outer-AI and movement.
+Avoid unrelated formats or preview polish; keep full-unit acceptance open.

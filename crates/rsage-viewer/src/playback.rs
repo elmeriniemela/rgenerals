@@ -170,4 +170,72 @@ mod tests {
         }
         assert_eq!(player.checksums.as_ref().unwrap(), &expected);
     }
+    #[test]
+    fn combat_indicators_follow_events_and_restart_without_mutating_world() {
+        let mut player = playback();
+        let mut scenario = player.scenario.clone();
+        for actor in &mut scenario.actors {
+            actor.id += 40;
+        }
+        for command in &mut scenario.commands {
+            command.actor += 40;
+            if let rsage_sim::Order::Engage { target } = &mut command.order {
+                *target += 40;
+            }
+        }
+        scenario.assertions.clear();
+        let initial =
+            World::new(&scenario, player.world.definitions().clone(), "synthetic").unwrap();
+        player = Playback::new(
+            Prepared {
+                scenario,
+                initial,
+                fingerprint: "synthetic".into(),
+            },
+            true,
+        );
+        let start = crate::presentation::actors(&player);
+        assert_eq!(start.iter().map(|a| a.id).collect::<Vec<_>>(), [41, 42]);
+        assert!(start.iter().all(|a| !a.shot_flash && !a.hit_flash));
+        let mut headless = player.world.clone();
+        while player.recent.is_empty() {
+            player.single_step();
+            headless.step(|_| {});
+        }
+        let event = player.recent.last().unwrap().clone();
+        let shot = crate::presentation::actors(&player);
+        assert!(
+            shot.iter()
+                .find(|a| a.id == event.source)
+                .unwrap()
+                .shot_flash
+        );
+        let hit = shot.iter().find(|a| a.id == event.target).unwrap();
+        assert!(hit.hit_flash);
+        assert_eq!(hit.health, event.health);
+        player.advance(Duration::from_secs(10)); // single-step paused the host
+        assert_eq!(crate::presentation::actors(&player), shot);
+        while !player.finished() {
+            player.single_step();
+            headless.step(|_| {});
+            let before = player.world.checksum();
+            let shown = crate::presentation::actors(&player);
+            for (shown, actual) in shown.iter().zip(player.world.actors()) {
+                assert_eq!(
+                    (shown.id, shown.health, shown.shots, shown.ammo),
+                    (actual.id, actual.health, actual.shots, actual.ammo)
+                );
+                assert_eq!(shown.phase == "HEALTH ZERO", actual.health == 0.0);
+            }
+            assert_eq!(player.world.checksum(), before);
+            assert_eq!(before, headless.checksum());
+        }
+        assert!(
+            crate::presentation::actors(&player)
+                .iter()
+                .all(|a| !a.shot_flash && !a.hit_flash)
+        );
+        player.restart();
+        assert_eq!(crate::presentation::actors(&player), start);
+    }
 }

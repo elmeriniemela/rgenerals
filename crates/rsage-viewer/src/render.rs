@@ -164,6 +164,7 @@ impl Renderer {
         &mut self,
         canvas: &Canvas,
         camera: Option<&crate::terrain::Camera>,
+        instances: &[crate::terrain::Instance],
     ) -> Result<bool, Box<dyn Error>> {
         let (frame, suboptimal) = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) => (frame, false),
@@ -214,7 +215,14 @@ impl Renderer {
             });
         }
         if let (Some(terrain), Some(camera)) = (&self.terrain, camera) {
-            terrain.draw(&mut encoder, &self.queue, &view, camera, self.viewport());
+            terrain.draw(
+                &mut encoder,
+                &self.queue,
+                &view,
+                camera,
+                self.viewport(),
+                instances,
+            );
         }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

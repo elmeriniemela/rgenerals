@@ -38,8 +38,6 @@ bash tools/check.sh
 python3 tools/reference/w3d.py --check
 python3 tools/check_model.py --profile artifacts/stock.json \
   > artifacts/model-parity.json
-python3 tools/check_model.py --profile artifacts/stock.json --viewer \
-  > artifacts/model-viewer-parity.json
 ```
 
 The CLI reports both asset sources/hashes, recursive chunk inventory, mesh counts,
@@ -61,16 +59,13 @@ flags accompany the committed synthetic vectors. No stock bytes enter fixtures.
 The local integration checker independently walks the installed wire records,
 checks asset/mesh hashes and passes actual pivot bytes and local vertices/normals
 through the extracted original routines. Its full posed-geometry hash must equal
-the Rust CLI. `--viewer` additionally opens a 30-frame changing-camera preview and
-requires exact model and map metadata agreement between CLI and viewer. It needs
-a graphical desktop and working Vulkan driver. The headless comparison needs
-neither; its current scope is a model with a referenced hierarchy.
+the Rust CLI. `tools/check_viewer.py` additionally compares typed map/model
+metadata and combat presentation preparation headlessly. Agents never launch a
+window or GPU check; the user runs the visual commands above separately.
 
-The installed Ranger passes these checks on Intel Graphics (MTL), and the rendered
-base pose has been visually inspected. This is **source-derived** and **local
-integration** evidence, not stock-executable, original renderer or idle-animation
-compatibility. Earlier terrain and every-tick scenario checks remain available
-through `tools/check_terrain.py` and `tools/check_viewer.py`.
+The installed Ranger passes the source-derived static-pose checks. Earlier GPU
+and base-pose inspection evidence predates the headless-only rule. This is not
+stock-executable, original renderer or idle-animation compatibility.
 
 ## Supported format and limits
 
@@ -104,7 +99,7 @@ shading never enter simulation state. Materials, texture sampling, original
 lighting, shadows, runtime LOD selection, animation, model-condition changes and
 full render-object behavior remain open.
 
-Next use real model instances to show shared-core combat events, keeping temporary
-placement explicit and all CLI/viewer tick checks identical. Texture and idle/fire/
-death animation support then make those scenarios easier to inspect as original
-geometry, attack legality and movement providers are ported.
+The combat viewer now reuses this geometry for two instances following shared-core
+health/attack events, with display-only placement; see [VIEWER](VIEWER.md).
+Stock materials and idle/fire/death animation remain open alongside original
+geometry, attack legality and movement providers.

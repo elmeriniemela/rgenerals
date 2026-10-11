@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local W3D format/static-pose comparison; optional real viewer integration."""
+"""Local W3D format/static-pose comparison; headless only."""
 import argparse
 import hashlib
 import json
@@ -12,7 +12,6 @@ p=argparse.ArgumentParser()
 p.add_argument('--profile',required=True)
 p.add_argument('--model',default='art/w3d/airngr_skn.w3d')
 p.add_argument('--map',default='maps/tournament desert/tournament desert.map')
-p.add_argument('--viewer',action='store_true')
 args=p.parse_args()
 cli=str(ROOT/'target/release/rsage')
 report=json.loads(subprocess.check_output([cli,'--json','assets','model','--profile',args.profile,args.model],cwd=ROOT,timeout=60))
@@ -86,11 +85,4 @@ assert omitted==report['omitted_subobjects']
 assert hashlib.sha256(geometry).hexdigest()==report['posed_geometry_sha256'], 'original posed geometry differs'
 result={'evidence':'local installed W3D wire records and source-derived original static-pose routines; not stock executable or retail visual parity',
         'original_pose_matches':True,'model':report}
-if args.viewer:
-    viewed=json.loads(subprocess.check_output([str(ROOT/'target/release/rsage-viewer'),'--profile',args.profile,
-        '--map',args.map,'--model',args.model,'--smoke-test'],cwd=ROOT,timeout=60))
-    terrain=json.loads(subprocess.check_output([cli,'--json','assets','map','--profile',args.profile,args.map],cwd=ROOT,timeout=60))
-    assert viewed['passed'] and viewed['rendered_frames']>=30
-    assert viewed['model']==report and viewed['map']==terrain
-    result['viewer']={k:viewed[k] for k in ['passed','rendered_frames','adapter']}
 print(json.dumps(result,indent=2))

@@ -18,7 +18,7 @@ from workflow import ROOT
 
 
 class WorkflowTests(unittest.TestCase):
-    def test_full_plan_preserves_every_suite_and_gpu_is_explicit(self):
+    def test_full_plan_preserves_every_suite_and_is_always_headless(self):
         plan = verify.build_plan(verify.parse_args(['--full']))
         names = [s.name for s in plan]
         self.assertIn('fast-checks', names)
@@ -27,14 +27,19 @@ class WorkflowTests(unittest.TestCase):
         for name in verify.REFERENCES:
             self.assertIn(f'reference-{name}', names)
         self.assertFalse(any(n.startswith('local-') or n == 'scenario-viewer' for n in names))
-        plan = verify.build_plan(verify.parse_args(['--full', '--profile', 'stock.json', '--viewer']))
+        plan = verify.build_plan(verify.parse_args(['--full', '--profile', 'stock.json']))
         self.assertEqual(sum(s.name == 'release-build' for s in plan), 1)
         for name in ('installation', 'combat', 'terrain', 'model'):
             self.assertIn(f'local-{name}', [s.name for s in plan])
         self.assertIn('scenario-viewer', [s.name for s in plan])
-        for step in plan:
-            if step.name in ('local-model', 'local-terrain'):
-                self.assertEqual(step.command.count('--viewer'), 1)
+        for component in (None, *verify.COMPONENTS):
+            argv = ['--full'] if component is None else ['--component', component]
+            if component != 'compat': argv += ['--profile', 'stock.json']
+            for step in verify.build_plan(verify.parse_args(argv)):
+                self.assertNotIn('--viewer', step.command)
+                self.assertNotIn('--smoke-test', step.command)
+                self.assertNotIn('tools/demo.py', step.command)
+                self.assertNotIn('rsage-viewer', Path(step.command[0]).name)
 
     def test_targeted_model_plan_checks_source_and_skips_unrelated_suites(self):
         plan = verify.build_plan(verify.parse_args(['--component', 'models', '--profile', 'stock.json']))
@@ -97,7 +102,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertFalse(report['passed'])
 
     def test_demo_dry_run_routes_modes_without_starting_processes(self):
-        for mode, required, absent in [('model', '--model', '--paused'),
+        for mode, required, absent in [('combat', '--world-view', '--smoke-test'),
+                                       ('model', '--model', '--paused'),
                                        ('terrain', '--map', '--model'),
                                        ('scenario', 'ranger-scheduled-duel.json', '--map')]:
             output = io.StringIO()

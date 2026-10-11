@@ -3,7 +3,7 @@
 A Rust reimplementation targeting stock Zero Hour 1.04, Linux first. The current
 release includes the **compatibility toolkit and milestone 2 weapon/body,
 attack-state and scheduled combat probes**, plus a live Linux scenario viewer. It reads game data and runs deterministic combat scenarios;
-full matches and map rendering are not implemented. See [PLAN.md](PLAN.md), [STATUS.md](STATUS.md), and the
+Stock terrain and static Ranger combat presentation are available; full matches are not implemented. See [PLAN.md](PLAN.md), [STATUS.md](STATUS.md), and the
 [parity checklist](docs/PARITY.md).
 
 ## Build and try it
@@ -102,15 +102,15 @@ Geometry, full AI sleep calculation and death callbacks remain open. See
 
 ```bash
 ./target/release/rsage-viewer --profile artifacts/stock.json \
-  scenarios/ranger-scheduled-duel.json
+  scenarios/ranger-scheduled-duel.json --world-view --paused
 ```
 
 The first graphical preview runs the same simulation and JSON scenario as the CLI.
 Space pauses, Right advances one tick, R restarts, and -/+ changes playback speed.
 Buttons provide the same controls. Add `--paused` to start with single stepping.
-This scenario mode uses labeled diagram symbols and live health/attack displays.
-Separate map/Ranger inspection modes are available below; authoritative gameplay
-positions remain pending. Every scenario tick matches the headless runner. See [viewer controls, verification and next steps](docs/VIEWER.md).
+Add `--world-view` for stock terrain and Ranger instances; omit it for the earlier
+diagram. Placement is labeled display-only; gameplay positions remain pending.
+Every scenario tick is compared headlessly. See [viewer controls and verification](docs/VIEWER.md).
 
 ## Development and profiling
 
@@ -119,16 +119,15 @@ From the repository root:
 ```bash
 python3 tools/verify.py
 python3 tools/verify.py --component models
-python3 tools/verify.py --full --profile artifacts/stock.json --viewer
-python3 tools/demo.py model --build
+python3 tools/verify.py --full --profile artifacts/stock.json
+python3 tools/demo.py combat --build --paused  # user visual verification
 ```
 
 The verification runner saves full logs and per-check timings under `artifacts/`
-and prints short results. Focused checks need no game content or GPU unless
-selected explicitly. Full local visual acceptance requires the original-source
-submodule, installed game profile and graphical desktop/Vulkan driver.
-[WORKFLOW.md](docs/WORKFLOW.md) is the canonical setup, command, report and
-session-handoff guide. Existing direct checks and viewer launches remain supported.
+and prints short results. All automated/agent verification is headless; it never
+opens windows or captures screenshots. Full local checks need the original-source
+submodule and installed game profile. The user runs graphical demos separately.
+[WORKFLOW.md](docs/WORKFLOW.md) owns commands, reports and session handoffs.
 
 Use `--timings` for coarse JSON phase measurements on stderr; stdout and
 compatibility results remain unchanged. See [profiling](docs/PROFILING.md) for
@@ -151,7 +150,7 @@ Explore Tournament Desert's original heights now:
 
 WASD pans, Q/E or left drag orbits, the wheel zooms, and R resets. This checkpoint
 shows an untextured terrain mesh; textures, water and props remain
-next work; a separate Ranger base-pose preview is available below. CLI inspection and original-routine/GPU verification are documented in
+next work; a separate Ranger base-pose preview is available below. CLI inspection and headless original-routine verification are documented in
 [stock terrain preview](docs/TERRAIN.md). Existing combat demos remain available.
 
 ## Stock Ranger preview
@@ -166,5 +165,5 @@ Add the actual Ranger mesh and skeleton in an untextured static base pose:
 
 The camera starts near the unit; controls match terrain inspection. The model
 retains its original scale, with presentation-only placement. See [model scope
-and CLI/source/GPU checks](docs/MODELS.md). Animations and stock materials remain
+and CLI/source checks](docs/MODELS.md). Animations and stock materials remain
 next work.

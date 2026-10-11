@@ -31,7 +31,7 @@ Implemented terrain inspection: `GameEngine/Source/Common/System/DataChunk.cpp`:
 `GameEngineDevice/Source/W3DDevice/GameClient/WorldHeightMap.cpp`:
 whole `ParseHeightMapData` for versions 2–4; `GameEngine/Include/Common/MapObject.h`:
 `MAP_XY_FACTOR`, `MAP_HEIGHT_SCALE`. Forty-three source-derived synthetic cases and
-local installed-data original-routine/GPU checks; see [TERRAIN.md](TERRAIN.md).
+local installed-data original-routine checks (earlier GPU evidence is historical); see [TERRAIN.md](TERRAIN.md).
 Other map chunks are inventory only; original diagonal/blend/cliff rules remain.
 
 Implemented W3D subset: `Libraries/Source/WWVegas/WW3D2/w3d_file.h`:
@@ -43,14 +43,17 @@ Implemented W3D subset: `Libraries/Source/WWVegas/WW3D2/w3d_file.h`:
 `matrix3d.{h,cpp}`: `Translate`, `Multiply`, `Transform_Vector`;
 `Libraries/Source/WWVegas/WWLib/{chunkio.cpp,iostruct.h}`: chunk lengths and wire
 records. Four original-method synthetic cases plus installed Ranger full posed
-vertex/normal hash agreement and GPU inspection; see [MODELS.md](MODELS.md).
+vertex/normal hash agreement (earlier GPU inspection is historical); see [MODELS.md](MODELS.md).
 Stock `data/ini/object/americainfantry.ini`, `AmericaInfantryRanger` default
 W3DModelDraw selects AIRngr_SKN; HLOD names AIRngr_SKL. Draw-state selection is
 traced only, not ported.
 
-Next visible dependency: model instances driven by current shared-core combat
-events (presentation placement only until authoritative geometry arrives).
-Then read `WW3D2/hanim.cpp`, `htree.cpp`: `Anim_Update`, and W3D animation
+Implemented host-only combat model instances: `rsage-viewer/src/{presentation,terrain,scene}.rs`.
+Placement and tint are display choices, not additional original behavior. Headless
+asset/presentation and per-tick comparisons cover all four probes; user visual
+verification is pending. Agents never run GPU/window or screenshot checks.
+
+For the next visible asset dependency read `WW3D2/hanim.cpp`, `htree.cpp`: `Anim_Update`, and W3D animation
 channel structs for idle/fire/death presentation. Trace draw-condition selection
 in `GameEngineDevice/Source/W3DDevice/GameClient/Drawable/Draw/W3DModelDraw.cpp` before
 binding it. Preserve RNG stream distinctions when original random idle choices

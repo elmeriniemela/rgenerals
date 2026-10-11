@@ -1589,6 +1589,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "clap",
+ "naga",
  "pollster",
  "rsage-assets",
  "rsage-scenario",

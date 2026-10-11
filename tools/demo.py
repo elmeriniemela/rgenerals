@@ -10,7 +10,7 @@ from workflow import ROOT, DEFAULT_MAP, DEFAULT_MODEL, DEFAULT_SCENARIO, cargo_e
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('demo', choices=('model', 'terrain', 'scenario'), nargs='?', default='model')
+    parser.add_argument('demo', choices=('combat', 'model', 'terrain', 'scenario'), nargs='?', default='model')
     parser.add_argument('--profile', default='artifacts/stock.json')
     parser.add_argument('--map', default=DEFAULT_MAP)
     parser.add_argument('--model', default=DEFAULT_MODEL)
@@ -19,11 +19,13 @@ def main(argv=None):
     parser.add_argument('--build', action='store_true', help='Build the release viewer before opening it')
     parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args(argv)
-    if args.paused and args.demo != 'scenario':
+    if args.paused and args.demo not in ('scenario', 'combat'):
         parser.error('--paused applies only to scenario playback')
     command = [str(ROOT / 'target/release/rsage-viewer'), '--profile', args.profile]
-    if args.demo == 'scenario':
+    if args.demo in ('scenario', 'combat'):
         command += [args.scenario] + (['--paused'] if args.paused else [])
+        if args.demo == 'combat':
+            command += ['--world-view', '--scene-map', args.map, '--scene-model', args.model]
     else:
         command += ['--map', args.map]
         if args.demo == 'model':

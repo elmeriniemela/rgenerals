@@ -1,31 +1,57 @@
 #!/usr/bin/env python3
-"""Local display integration: render scenarios and compare every CLI/viewer tick."""
+"""Headless CLI/diagram/model-scene comparison; never creates a window or GPU."""
 import argparse
 import json
-from pathlib import Path
+import os
 import subprocess
 
-ROOT = Path(__file__).resolve().parents[1]
+from workflow import ROOT, DEFAULT_MAP, DEFAULT_MODEL
+
 parser = argparse.ArgumentParser()
 parser.add_argument('--profile', required=True)
 parser.add_argument('--scenario', action='append', help='Defaults to all four shipped probes')
+parser.add_argument('--headless-only', action='store_true', help='Compare scene assets without opening a window')
 args = parser.parse_args()
 scenarios = args.scenario or [f'scenarios/{name}.json' for name in [
     'ranger-weapon-body', 'ranger-attack-states', 'ranger-scheduled-attack', 'ranger-scheduled-duel']]
+cli = [str(ROOT/'target/release/rsage'), '--json']
+viewer = [str(ROOT/'target/release/rsage-viewer'), '--profile', args.profile]
+headless_env = os.environ.copy()
+for variable in ('DISPLAY', 'WAYLAND_DISPLAY'):
+    headless_env.pop(variable, None)
+
+
+def run(command):
+    return json.loads(subprocess.check_output(command, cwd=ROOT, timeout=60, env=headless_env))
+
+
+# Fail serialization/loading mismatches before creating any GPU or window.
+assets = {kind: run(cli + ['assets', kind, '--profile', args.profile, path])
+          for kind, path in [('map', DEFAULT_MAP), ('model', DEFAULT_MODEL)]}
+inspection = run(viewer + [scenarios[0], '--world-view', '--inspect-scene'])
+assert inspection['passed'] and inspection['rendered_frames'] == 0 and inspection['adapter'] is None
+for kind in assets:
+    assert inspection[kind] == assets[kind], f'headless scene {kind} metadata differs from CLI'
 results = []
-for scenario in scenarios:
-    headless = json.loads(subprocess.check_output([
-        str(ROOT/'target/release/rsage'), '--json', 'sim', 'run',
-        '--profile', args.profile, scenario, '--trace'], cwd=ROOT, timeout=60))
-    viewed = json.loads(subprocess.check_output([
-        str(ROOT/'target/release/rsage-viewer'), '--profile', args.profile,
-        scenario, '--smoke-test'], cwd=ROOT, timeout=60))
-    assert headless['passed'] and viewed['passed'], scenario
-    assert viewed['rendered_frames'] > 0, scenario
-    for key in ['ticks', 'checksum', 'tick_checksums']:
-        assert viewed[key] == headless[key], f'{scenario}: viewer changed {key}'
-    results.append({'scenario': scenario, 'ticks': viewed['ticks'],
-        'checksum': f"{viewed['checksum']:08x}", 'rendered_frames': viewed['rendered_frames'],
-        'adapter': viewed['adapter'], 'passed': True})
-print(json.dumps({'evidence': 'local GPU/window integration and shared-core tick agreement; not stock executable',
-    'results': results}, indent=2))
+if not args.headless_only:
+    for scenario in scenarios:
+        headless = run(cli + ['sim', 'run', '--profile', args.profile, scenario, '--trace'])
+        for mode, flags in [('diagram', []), ('combat', ['--world-view'])]:
+            viewed = run(viewer + [scenario, '--headless-run'] + flags)
+            assert headless['passed'] and viewed['passed'], (scenario, mode)
+            assert viewed['rendered_frames'] == 0 and viewed['adapter'] is None, (scenario, mode)
+            for key in ['ticks', 'checksum', 'tick_checksums']:
+                assert viewed[key] == headless[key], f'{scenario}/{mode}: viewer changed {key}'
+            if mode == 'combat':
+                for kind in assets:
+                    assert viewed[kind] == assets[kind], f'headless scene {kind} metadata differs from CLI'
+                assert 'display-only' in viewed['placement']
+            # Both presentations must show final authoritative actor counters.
+            for shown, actual in zip(viewed['actors'], headless['actors'], strict=True):
+                for key in ['id', 'player', 'health', 'shots', 'ammo']:
+                    assert shown[key] == actual[key], f'{scenario}/{mode}: actor {key} differs'
+            results.append({'scenario': scenario, 'mode': mode, 'ticks': viewed['ticks'],
+                'checksum': f"{viewed['checksum']:08x}", 'rendered_frames': viewed['rendered_frames'],
+                'adapter': viewed['adapter'], 'passed': True})
+print(json.dumps({'evidence': 'headless asset/presentation preparation and shared-core tick agreement; no GPU or stock executable',
+    'headless_assets_match': True, 'results': results}, indent=2))

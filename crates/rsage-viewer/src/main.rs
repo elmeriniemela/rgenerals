@@ -1,5 +1,6 @@
 mod font;
 mod playback;
+mod presentation;
 mod render;
 mod scene;
 mod terrain;
@@ -27,6 +28,31 @@ use winit::{
 struct Args {
     #[arg(long)]
     profile: PathBuf,
+    #[arg(
+        long,
+        conflicts_with = "map",
+        help = "Show live scenario Rangers on stock terrain (display placement only)"
+    )]
+    world_view: bool,
+    #[arg(
+        long,
+        requires = "world_view",
+        default_value = "maps/tournament desert/tournament desert.map"
+    )]
+    scene_map: String,
+    #[arg(
+        long,
+        requires = "world_view",
+        default_value = "art/w3d/airngr_skn.w3d"
+    )]
+    scene_model: String,
+    #[arg(
+        long,
+        requires = "world_view",
+        conflicts_with = "headless_run",
+        help = "Emit typed scene asset metadata without a window or GPU"
+    )]
+    inspect_scene: bool,
     #[arg(conflicts_with = "map")]
     scenario: Option<PathBuf>,
     #[arg(long, conflicts_with = "paused")]
@@ -39,11 +65,8 @@ struct Args {
     model: Option<String>,
     #[arg(long, help = "Start paused for inspection/single stepping")]
     paused: bool,
-    #[arg(
-        long,
-        help = "Render scenarios at 8x or map/model for 30 frames, then emit JSON and exit"
-    )]
-    smoke_test: bool,
+    #[arg(long, conflicts_with_all = ["map", "paused"], help = "Run the scenario and presentation preparation without a window, GPU or playback clock")]
+    headless_run: bool,
 }
 #[derive(serde::Serialize)]
 struct InspectionReport<'a> {
@@ -52,6 +75,19 @@ struct InspectionReport<'a> {
     rendered_frames: u32,
     adapter: Option<&'a str>,
     passed: bool,
+}
+#[derive(serde::Serialize)]
+struct ScenarioReport<'a> {
+    ticks: u32,
+    checksum: u32,
+    passed: bool,
+    tick_checksums: &'a Option<Vec<u32>>,
+    rendered_frames: u32,
+    adapter: Option<&'a str>,
+    map: Option<&'a rsage_assets::map::LoadedMap>,
+    model: Option<&'a rsage_assets::w3d::LoadedModel>,
+    actors: Vec<presentation::ActorView>,
+    placement: &'static str,
 }
 struct App {
     player: Option<Playback>,
@@ -63,10 +99,8 @@ struct App {
     last: Instant,
     next_redraw: Instant,
     cursor: [f32; 2],
-    smoke_test: bool,
-    frames: u32,
+
     error: Option<String>,
-    reported: bool,
 }
 impl App {
     fn fail(&mut self, event_loop: &ActiveEventLoop, error: impl ToString) {
@@ -163,11 +197,12 @@ impl ApplicationHandler for App {
                     MouseButton::Right => self.dragging[1] = down,
                     _ => {}
                 }
-                if self.terrain.is_none()
+                if self.player.is_some()
                     && down
                     && button == MouseButton::Left
                     && let Some(action) = scene::hit_test(self.cursor)
                 {
+                    self.dragging[0] = false;
                     self.action(action);
                 }
             }
@@ -180,10 +215,12 @@ impl ApplicationHandler for App {
                     }
                     if let Some(t) = &mut self.terrain {
                         t.camera.key(code, down);
-                        if code == KeyCode::KeyR && down {
+                        if down
+                            && (code == KeyCode::KeyC
+                                || (code == KeyCode::KeyR && self.player.is_none()))
+                        {
                             t.reset_camera();
                         }
-                        return;
                     }
                 }
                 if !down || event.repeat {
@@ -211,56 +248,31 @@ impl ApplicationHandler for App {
                 }
                 if let Some(t) = &mut self.terrain {
                     t.camera.advance(elapsed.as_secs_f32());
-                    if self.smoke_test {
-                        t.camera.orbit(0.5, 0.1);
-                        t.camera.zoom(0.01);
-                        t.camera.pan(0.0001, 0.0);
-                    }
                 }
                 self.last = now;
-                let canvas = if let Some(t) = &self.terrain {
+                let canvas = if let (Some(_), Some(player)) = (&self.terrain, &self.player) {
+                    scene::draw_combat(player, &self.name)
+                } else if let Some(t) = &self.terrain {
                     t.canvas()
                 } else {
                     scene::draw(self.player.as_ref().unwrap(), &self.name)
                 };
                 if let Some(renderer) = &mut self.renderer {
-                    match renderer.draw(&canvas, self.terrain.as_ref().map(|t| &t.camera)) {
-                        Ok(true) => self.frames += 1,
-                        Ok(false) => {}
+                    let instances = self
+                        .terrain
+                        .as_ref()
+                        .map(|t| t.instances(self.player.as_ref()))
+                        .unwrap_or_default();
+                    match renderer.draw(
+                        &canvas,
+                        self.terrain.as_ref().map(|t| &t.camera),
+                        &instances,
+                    ) {
+                        Ok(_) => {}
                         Err(error) => {
                             self.fail(event_loop, error);
-                            return;
                         }
                     }
-                }
-                if self.smoke_test
-                    && self.frames > 0
-                    && (self.player.as_ref().is_some_and(|p| p.finished())
-                        || (self.terrain.is_some() && self.frames >= 30))
-                {
-                    let report = if let Some(p) = &self.player {
-                        serde_json::to_string(
-                            &serde_json::json!({"ticks":p.world.tick(),"checksum":p.world.checksum(),"passed":p.passed(),"tick_checksums":p.checksums,"rendered_frames":self.frames,"adapter":self.renderer.as_ref().map(|r| &r.adapter)}),
-                        )
-                    } else {
-                        let t = self.terrain.as_ref().unwrap();
-                        serde_json::to_string(&InspectionReport {
-                            map: &t.map,
-                            model: t.model.as_ref(),
-                            rendered_frames: self.frames,
-                            adapter: self.renderer.as_ref().map(|r| r.adapter.as_str()),
-                            passed: true,
-                        })
-                    };
-                    match report {
-                        Ok(report) => println!("{report}"),
-                        Err(error) => {
-                            self.fail(event_loop, error);
-                            return;
-                        }
-                    }
-                    self.reported = true;
-                    event_loop.exit();
                 }
             }
             _ => {}
@@ -282,9 +294,6 @@ impl ApplicationHandler for App {
 }
 fn main() -> Result<(), Box<dyn Error>> {
     let args = Args::parse();
-    if args.paused && args.smoke_test {
-        return Err("--paused and --smoke-test cannot be combined".into());
-    }
     let (player, terrain, name) = if let Some(path) = args.map {
         let profile = rsage_assets::profile::Profile::load(&args.profile)?;
         let vfs = rsage_assets::vfs::VirtualFileSystem::mount(&profile)?;
@@ -300,15 +309,72 @@ fn main() -> Result<(), Box<dyn Error>> {
             .scenario
             .unwrap_or_else(|| "scenarios/ranger-scheduled-duel.json".into());
         let prepared = rsage_scenario::load(&args.profile, &path)?;
-        let mut player = Playback::new(prepared, args.smoke_test);
+        let mut player = Playback::new(prepared, args.headless_run);
         player.paused = args.paused;
-        if args.smoke_test {
-            for _ in 0..3 {
-                player.faster();
+        let terrain = if args.world_view {
+            let profile = rsage_assets::profile::Profile::load(&args.profile)?;
+            let vfs = rsage_assets::vfs::VirtualFileSystem::mount(&profile)?;
+            let map = rsage_assets::map::load(&vfs, &args.scene_map)?;
+            let model = rsage_assets::w3d::load(&vfs, &args.scene_model)?;
+            let mut view = terrain::View::new(map, Some(model));
+            view.combat = true;
+            view.reset_camera();
+            Some(view)
+        } else {
+            None
+        };
+        (Some(player), terrain, path.display().to_string())
+    };
+    if args.inspect_scene {
+        let t = terrain.as_ref().unwrap();
+        println!(
+            "{}",
+            serde_json::to_string(&InspectionReport {
+                map: &t.map,
+                model: t.model.as_ref(),
+                rendered_frames: 0,
+                adapter: None,
+                passed: true,
+            })?
+        );
+        return Ok(());
+    }
+    if args.headless_run {
+        let mut player = player.unwrap();
+        while !player.finished() {
+            player.single_step();
+            if let Some(t) = &terrain {
+                let _ = t.instances(Some(&player));
+                let _ = t.camera.uniform();
+                let _ = scene::draw_combat(&player, &name);
+            } else {
+                let _ = scene::draw(&player, &name);
             }
         }
-        (Some(player), None, path.display().to_string())
-    };
+        println!(
+            "{}",
+            serde_json::to_string(&ScenarioReport {
+                ticks: player.world.tick(),
+                checksum: player.world.checksum(),
+                passed: player.passed(),
+                tick_checksums: &player.checksums,
+                rendered_frames: 0,
+                adapter: None,
+                map: terrain.as_ref().map(|t| &t.map),
+                model: terrain.as_ref().and_then(|t| t.model.as_ref()),
+                actors: presentation::actors(&player),
+                placement: if terrain.is_some() {
+                    "display-only grid samples; no gameplay positions"
+                } else {
+                    "diagram only"
+                },
+            })?
+        );
+        if !player.passed() {
+            return Err("headless scenario assertions failed".into());
+        }
+        return Ok(());
+    }
     let mut app = App {
         player,
         terrain,
@@ -319,17 +385,27 @@ fn main() -> Result<(), Box<dyn Error>> {
         last: Instant::now(),
         next_redraw: Instant::now(),
         cursor: [0.0; 2],
-        smoke_test: args.smoke_test,
-        frames: 0,
         error: None,
-        reported: false,
     };
     EventLoop::new()?.run_app(&mut app)?;
     if let Some(error) = app.error {
         return Err(error.into());
     }
-    if args.smoke_test && (!app.reported || app.player.as_ref().is_some_and(|p| !p.passed())) {
-        return Err("viewer smoke test did not finish successfully".into());
-    }
     Ok(())
+}
+
+#[cfg(test)]
+mod shader_tests {
+    #[test]
+    fn shaders_parse_and_validate_without_a_device() {
+        for source in [include_str!("terrain.wgsl"), include_str!("shader.wgsl")] {
+            let module = naga::front::wgsl::parse_str(source).unwrap();
+            naga::valid::Validator::new(
+                naga::valid::ValidationFlags::all(),
+                naga::valid::Capabilities::all(),
+            )
+            .validate(&module)
+            .unwrap();
+        }
+    }
 }

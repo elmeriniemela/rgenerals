@@ -6,8 +6,9 @@ struct Out {
     @builtin(position) position: vec4<f32>,
     @location(0) normal: vec3<f32>,
     @location(1) height: f32,
+    @location(2) color: vec3<f32>,
 };
-@vertex fn vs_main(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>) -> Out {
+fn project(position: vec3<f32>, normal: vec3<f32>) -> Out {
     let delta = position - camera.eye.xyz;
     let z = dot(delta, camera.forward.xyz);
     let near = camera.projection.z;
@@ -18,7 +19,11 @@ struct Out {
         far/(far-near)*z - near*far/(far-near), z);
     out.normal = normal;
     out.height = position.y;
+    out.color = vec3<f32>(0.50,0.66,0.85);
     return out;
+}
+@vertex fn vs_main(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>) -> Out {
+    return project(position, normal);
 }
 @fragment fn fs_main(in: Out) -> @location(0) vec4<f32> {
     let light = 0.3 + 0.7 * max(0.0, dot(normalize(in.normal), normalize(vec3<f32>(-0.4, 0.9, -0.5))));
@@ -27,7 +32,15 @@ struct Out {
     return vec4<f32>(tint*light,1.0);
 }
 
+@vertex fn vs_model(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>,
+    @location(2) offset: vec3<f32>, @location(3) yaw: f32,
+    @location(4) color: vec3<f32>, @location(5) padding: f32) -> Out {
+    let rot = mat3x3<f32>(vec3<f32>(cos(yaw),0,-sin(yaw)), vec3<f32>(0,1,0), vec3<f32>(sin(yaw),0,cos(yaw)));
+    var out = project(rot*p+offset, rot*n);
+    out.color = color;
+    return out;
+}
 @fragment fn fs_model(in: Out) -> @location(0) vec4<f32> {
     let light = 0.35 + 0.65 * max(0.0, dot(normalize(in.normal), normalize(vec3<f32>(0.4, 0.9, 0.5))));
-    return vec4<f32>(vec3<f32>(0.50,0.66,0.85)*light,1.0);
+    return vec4<f32>(in.color*light,1.0);
 }

@@ -24,7 +24,7 @@ The first milestone delivers a headless asset and compatibility toolkit. Bring f
 - Maintain a compact source index mapping Rust subsystems to original entry points, dependencies, formats, and relevant tests. Store paths and symbols rather than copied source excerpts; use targeted searches and reads instead of loading large source trees into context.
 - Keep `AGENTS.md` for working rules, `STATUS.md` for compact current state, and `docs/NEXT.md` for the next task and acceptance contract. Feature docs own detailed evidence/limits; `docs/SOURCE_INDEX.md` owns source symbols and `docs/DECISIONS.md` owns settled choices. Link to canonical details instead of copying them.
 - Keep task specifications bounded and dependency-aware: state required behavior, reference symbols, prerequisites, acceptance tests, and exclusions. Resolve only the design decisions needed for the current slice; record settled decisions so later sessions do not reopen them without new evidence.
-- Use focused verification while developing and full acceptance once substantive changes settle. Save complete logs and per-check timings, print short summaries, and report the first differing tick/field/random state. Compare CLI/viewer data serialization headlessly before GPU checks. See `docs/WORKFLOW.md`.
+- Use focused verification while developing and full acceptance once substantive changes settle. Save complete logs and per-check timings, print short summaries, and report the first differing tick/field/random state. AI agents run automated headless verification only, including CLI/viewer data and presentation preparation. Provide ready-to-run demo commands for the user to verify visually; never launch windows or capture screenshots during agent checks. See `docs/WORKFLOW.md`.
 - Generate repetitive inventories, source mappings, and suitable enums or dispatch tables mechanically using reproducible scripts. Validate generated results against the source; reserve manual reasoning for behavior, integration, and ambiguous semantics.
 
 ## Headless scenarios and AI evaluation
@@ -101,7 +101,7 @@ The first milestone delivers a headless asset and compatibility toolkit. Bring f
 - As simulation capabilities arrive, require identical checksums for the same initial state and recorded commands across repeated runs, debug/release builds, and serial/parallel batches. Once the graphical client exists, require agreement between graphical and headless runs. Verify that diagnostics and rendering do not change simulation random states or outcomes.
 - Add scenario tests for movement, targeting, combat, resource collection, construction, fog-of-war observations, invalid commands, victory, and tick-limit termination as those systems become available. Verify that a captured bot match can be reproduced from its initial state and recorded commands, and that experimental controller runs cannot be mistaken for stock compatibility evidence.
 - Verify that enabling profiling preserves command traces, random states, and simulation checksums, and that profiling/release builds agree. Check benchmark repeatability and report completeness; keep timing thresholds separate from functional correctness tests.
-- Require the runnable build, ready-made starting point, feature/parity checklist, and reproducibility artifacts appropriate to each milestone. For graphical demos, smoke-test their documented launch flow and previously delivered interactions on Linux.
+- Require the runnable build, ready-made starting point, feature/parity checklist, and reproducibility artifacts appropriate to each milestone. For graphical demos, agents verify code/data headlessly and provide Linux launch/interaction commands for the user. User visual verification remains a separate, explicitly pending step.
 
 ## Subsequent milestones and release gate
 
@@ -127,12 +127,12 @@ details live in [COMBAT](docs/COMBAT.md), [ATTACK](docs/ATTACK.md),
 [SCHEDULER](docs/SCHEDULER.md), [VIEWER](docs/VIEWER.md),
 [TERRAIN](docs/TERRAIN.md) and [MODELS](docs/MODELS.md).
 
-1. Next show real Ranger model instances following existing shared-core combat
-   events; retain presentation-only placement until authoritative geometry exists.
+1. Add controlled authoritative positions and source-derived Ranger range queries
+   in a new explicit probe; keep old positionless scopes/checksums unchanged.
    The bounded acceptance contract is [NEXT.md](docs/NEXT.md).
 2. Add minimum original materials/textures and idle/fire/death animation alongside
-   controlled target geometry, original attack legality/range/LOS and normal
-   command/outer-AI paths. Avoid unrelated preview polish.
+   target legality/LOS and normal command/outer-AI paths. Retain the current
+   display-only Ranger combat checkpoint; avoid unrelated preview polish.
 3. Continue the milestones above, retaining a runnable CLI verification route and
    a cumulative visual demo for each gameplay increment. Keep the full-unit gate
    open until all original dependencies and executable evidence are satisfied.

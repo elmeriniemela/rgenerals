@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare installed map bytes to extracted original routines; optionally render."""
+"""Compare installed map bytes to extracted original routines; headless only."""
 import argparse
 import hashlib
 import json
@@ -11,7 +11,6 @@ ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument('--profile', required=True)
 parser.add_argument('--map', default='maps/tournament desert/tournament desert.map')
-parser.add_argument('--viewer', action='store_true', help='Also verify a real GPU/window preview')
 args = parser.parse_args()
 cli = str(ROOT / 'target/release/rsage')
 base = [cli, '--json', 'assets']
@@ -76,10 +75,4 @@ assert min(heights['bytes']) == summary['min_height_sample']
 assert max(heights['bytes']) == summary['max_height_sample']
 result = {'evidence': 'source-derived whole original routines on local installed data; not stock executable',
           'map': report, 'original_routines_match': True}
-if args.viewer:
-    viewed = json.loads(subprocess.check_output([str(ROOT/'target/release/rsage-viewer'),
-        '--profile', args.profile, '--map', args.map, '--smoke-test'], cwd=ROOT, timeout=60))
-    assert viewed['passed'] and viewed['rendered_frames'] >= 30
-    assert viewed['map'] == report, 'viewer and CLI loaded different map data'
-    result['viewer'] = {key: viewed[key] for key in ['passed', 'rendered_frames', 'adapter']}
 print(json.dumps(result, indent=2))

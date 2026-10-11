@@ -8,7 +8,7 @@ still incomplete. No stock executable has been run as an oracle.
 |---|---|
 | Verified VFS/BIG/INI, RNG/numeric/CRC primitives | [FOUNDATION](docs/FOUNDATION.md) |
 | Weapon/body, attack-state and scheduled attack/duel probes | [COMBAT](docs/COMBAT.md), [ATTACK](docs/ATTACK.md), [SCHEDULER](docs/SCHEDULER.md) |
-| Live shared-core scenarios with pause/step/restart/speed | [VIEWER](docs/VIEWER.md) |
+| Live shared-core scenarios; Ranger combat view on stock terrain | [VIEWER](docs/VIEWER.md) |
 | Stock map heights and camera; untextured terrain | [TERRAIN](docs/TERRAIN.md) |
 | Stock Ranger mesh/skeleton; untextured static base pose | [MODELS](docs/MODELS.md) |
 
@@ -19,14 +19,15 @@ and full map semantics remain open. See [PARITY](docs/PARITY.md) for coverage.
 
 Next: Start with [the bounded task and acceptance contract](docs/NEXT.md); read only its linked
 source/code sections. Keep temporary placement explicit and preserve every probe
-checksum. No current blocker is recorded.
+checksum. AI verification is headless only; user visual verification of the new combat
+view is pending. No current implementation blocker is recorded.
 
 From the repository root:
 
 ```bash
-python3 tools/demo.py model                 # current visible checkpoint
-python3 tools/verify.py --component models   # focused development checks
-python3 tools/verify.py --full --profile artifacts/stock.json --viewer
+python3 tools/demo.py combat --paused       # user visual verification; pending
+python3 tools/verify.py --component viewer   # headless development checks
+python3 tools/verify.py --full --profile artifacts/stock.json
 ```
 
 Release binaries are under `target/release/`; the local content profile is

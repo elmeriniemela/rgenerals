@@ -58,25 +58,21 @@ bash tools/check.sh
 python3 tools/reference/terrain.py --check
 python3 tools/check_terrain.py --profile artifacts/stock.json \
   > artifacts/terrain-parity.json
-python3 tools/check_terrain.py --profile artifacts/stock.json --viewer \
-  > artifacts/terrain-viewer-parity.json
 ```
 
-The first integration command requires installation content and a release CLI,
+The integration command requires installation content and a release CLI,
 but no display. It passes actual installed RefPack bytes and height payloads
 through the extracted original routines and compares decoded/sample hashes,
 metadata and chunk inventory with the Rust CLI. Bytes stay in memory and are
 never added to fixtures. This integration currently requires an EAR/RefPack map;
-raw/zlib containers are covered by synthetic tests. The second command also needs
-a graphical desktop/Vulkan driver: it renders 30 frames while changing orbit,
-pan and zoom, then compares the viewer's complete loaded-map metadata with CLI
-output. Closing before completion returns failure. This checks data agreement
-and successful GPU presentation; it cannot establish visual fidelity by itself.
+raw/zlib containers are covered by synthetic tests. CLI/viewer metadata is compared
+headlessly by `tools/check_viewer.py`; agents never open graphical previews.
+The user can use the launch above to verify terrain visually.
 
-Tournament Desert locally passes both checks on Intel Graphics (MTL): 270 × 340
+Tournament Desert passes the installed-data check: 270 × 340
 samples, border 35, height bytes 3–255, sample SHA-256
 `6ee202903db4ef3cde9b9576636a587c7687f5da71ea5522d2e38bc283709e15`.
-Its terrain preview has also been visually inspected. Evidence is source-derived
+Historical preview evidence predates the headless-only workflow. Evidence is source-derived
 and local integration, with no stock-executable or retail visual comparison.
 
 ## Remaining scope

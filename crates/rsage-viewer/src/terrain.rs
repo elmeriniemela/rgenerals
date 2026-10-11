@@ -110,17 +110,78 @@ impl Camera {
         ]
     }
 }
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Instance {
+    position: [f32; 3],
+    yaw: f32,
+    color: [f32; 3],
+    padding: f32,
+}
 pub struct View {
     pub map: LoadedMap,
     pub model: Option<LoadedModel>,
     pub camera: Camera,
+    pub combat: bool,
 }
 impl View {
     pub fn new(map: LoadedMap, model: Option<LoadedModel>) -> Self {
         let camera = Camera::new(&map.terrain);
-        let mut view = Self { map, camera, model };
+        let mut view = Self {
+            map,
+            camera,
+            model,
+            combat: false,
+        };
         view.reset_camera();
         view
+    }
+    pub fn instances(&self, player: Option<&crate::playback::Playback>) -> Vec<Instance> {
+        let Some(model) = &self.model else {
+            return vec![];
+        };
+        let anchor = model_anchor(&self.map.terrain, model);
+        if let Some(player) = player {
+            crate::presentation::actors(player)
+                .iter()
+                .enumerate()
+                .map(|(i, actor)| {
+                    // Exact grid samples +/- three cells from map center. Display only.
+                    let center = self.map.terrain.width / 2;
+                    let x = if i == 0 {
+                        center.saturating_sub(3)
+                    } else {
+                        (center + 3).min(self.map.terrain.width - 1)
+                    };
+                    let y = self.map.terrain.height / 2;
+                    Instance {
+                        position: [
+                            (x as f32 - self.map.terrain.border as f32) * XY_SCALE,
+                            f32::from(
+                                self.map.terrain.samples[(y * self.map.terrain.width + x) as usize],
+                            ) * HEIGHT_SCALE
+                                - model.bounds_min[2]
+                                + 0.5,
+                            anchor[2],
+                        ],
+                        yaw: if i == 0 {
+                            -std::f32::consts::FRAC_PI_2
+                        } else {
+                            std::f32::consts::FRAC_PI_2
+                        },
+                        color: crate::presentation::color(actor, i),
+                        padding: 0.0,
+                    }
+                })
+                .collect()
+        } else {
+            vec![Instance {
+                position: anchor,
+                yaw: 0.0,
+                color: [0.5, 0.66, 0.85],
+                padding: 0.0,
+            }]
+        }
     }
     pub fn reset_camera(&mut self) {
         self.camera = Camera::new(&self.map.terrain);
@@ -134,6 +195,11 @@ impl View {
             self.camera.distance = size * 1.8;
             self.camera.yaw = 0.8;
             self.camera.elevation = 0.30;
+            if self.combat {
+                self.camera.distance = 150.0;
+                self.camera.elevation = 0.65;
+                self.camera.yaw = 1.45;
+            }
         }
     }
     pub fn canvas(&self) -> Canvas {
@@ -207,6 +273,7 @@ struct ModelGpu {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     count: u32,
+    instances: wgpu::Buffer,
 }
 pub struct Gpu {
     model: Option<ModelGpu>,
@@ -303,19 +370,29 @@ impl Gpu {
             label: Some("heightmap preview"),
             source: wgpu::ShaderSource::Wgsl(include_str!("terrain.wgsl").into()),
         });
-        let make_pipeline = |entry| {
+        let vertex_layout = wgpu::VertexBufferLayout {
+            array_stride: 24,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3],
+        };
+        let instance_layout = wgpu::VertexBufferLayout {
+            array_stride: 32,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![2=>Float32x3,3=>Float32,4=>Float32x3,5=>Float32],
+        };
+        let make_pipeline = |entry, instanced| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("terrain depth shaded"),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some("vs_main"),
+                    entry_point: Some(if instanced { "vs_model" } else { "vs_main" }),
                     compilation_options: Default::default(),
-                    buffers: &[wgpu::VertexBufferLayout {
-                        array_stride: 24,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3],
-                    }],
+                    buffers: &if instanced {
+                        vec![vertex_layout.clone(), instance_layout.clone()]
+                    } else {
+                        vec![vertex_layout.clone()]
+                    },
                 },
                 primitive: Default::default(),
                 depth_stencil: Some(wgpu::DepthStencilState {
@@ -336,16 +413,15 @@ impl Gpu {
                 cache: None,
             })
         };
-        let pipeline = make_pipeline("fs_main");
+        let pipeline = make_pipeline("fs_main", false);
         let model = model.map(|m| {
-            let anchor = model_anchor(map, m);
             let mut vertices = vec![];
             let mut indices = vec![];
             for mesh in &m.meshes {
                 let base = vertices.len() as u32;
                 for (p, n) in mesh.positions.iter().zip(&mesh.normals) {
                     vertices.push(Vertex {
-                        position: [anchor[0] + p[0], anchor[1] + p[2], anchor[2] + p[1]],
+                        position: [p[0], p[2], p[1]],
                         normal: [n[0], n[2], n[1]],
                     });
                 }
@@ -354,7 +430,7 @@ impl Gpu {
                 }
             }
             ModelGpu {
-                pipeline: make_pipeline("fs_model"),
+                pipeline: make_pipeline("fs_model", true),
                 vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("stock base pose"),
                     contents: bytemuck::cast_slice(&vertices),
@@ -366,6 +442,12 @@ impl Gpu {
                     usage: wgpu::BufferUsages::INDEX,
                 }),
                 count: indices.len() as u32,
+                instances: device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("display-only Ranger instances"),
+                    size: 64,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                }),
             }
         });
         Self {
@@ -407,8 +489,16 @@ impl Gpu {
         view: &wgpu::TextureView,
         camera: &Camera,
         viewport: (f32, f32, f32),
+        instances: &[Instance],
     ) {
         queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&camera.uniform()));
+        if let Some(model) = &self.model {
+            assert!(
+                instances.len() <= 2,
+                "combat probes support two display actors"
+            );
+            queue.write_buffer(&model.instances, 0, bytemuck::cast_slice(instances));
+        }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("stock height terrain"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -440,8 +530,9 @@ impl Gpu {
         if let Some(m) = &self.model {
             pass.set_pipeline(&m.pipeline);
             pass.set_vertex_buffer(0, m.vertices.slice(..));
+            pass.set_vertex_buffer(1, m.instances.slice(..));
             pass.set_index_buffer(m.indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..m.count, 0, 0..1);
+            pass.draw_indexed(0..m.count, 0, 0..instances.len() as u32);
         }
     }
 }

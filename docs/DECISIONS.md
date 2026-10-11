@@ -71,3 +71,17 @@
   model dependencies. Preview placement aligns to a grid sample without adding a
   gameplay terrain provider. Preserve original scale and label static base-pose
   rendering; do not confuse it with idle animation or original material fidelity.
+
+- **D12 — Display combat before authoritative positions.** Reuse the verified
+  stock terrain and Ranger base pose for two shared-core actor instances. Fixed
+  grid-sample anchors, yaw and colors belong to the viewer only, with an explicit
+  placement label; no coordinate affects simulation or attack legality. This
+  brings combined presentation forward from D9/D10 without claiming gameplay
+  terrain. Retain diagrams and standalone inspections.
+
+- **D13 — Agent verification is headless only.** At the user's instruction, remove
+  automated graphical launches from verification. Agents run tests, source oracles
+  and CLI/headless scenarios, including viewer presentation preparation and shader
+  validation without a device. Give visual launch commands to the user only when
+  ready; keep visual verification pending until the user reports it. Historical
+  GPU evidence remains historical and cannot verify new graphical changes.

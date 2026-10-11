@@ -205,6 +205,25 @@ pub fn draw(player: &Playback, name: &str) -> Canvas {
         8.0,
         BLUE,
     );
+    controls(&mut c, player);
+    c.text(
+        40.0,
+        748.0,
+        1.5,
+        "SPACE PAUSE / RIGHT STEP / R RESTART / - + SPEED / ESC CLOSE",
+        MUTED,
+    );
+    c.text(
+        40.0,
+        774.0,
+        1.5,
+        "SOURCE-DERIVED PROBE / STOCK EXECUTABLE UNVERIFIED / FULL GAMEPLAY PENDING",
+        MUTED,
+    );
+    c
+}
+
+fn controls(c: &mut Canvas, player: &Playback) {
     for (x, width, action) in BUTTONS {
         c.rect(x, 674.0, width, 48.0, [0.065, 0.11, 0.15]);
         let label = match action {
@@ -229,18 +248,117 @@ pub fn draw(player: &Playback, name: &str) -> Canvas {
         &format!("SPEED {}", player.speed_label()),
         GOLD,
     );
+}
+
+pub fn draw_combat(player: &Playback, name: &str) -> Canvas {
+    let mut c = Canvas::default();
+    c.rect(0.0, 0.0, 1200.0, 154.0, PANEL);
+    c.text(24.0, 16.0, 3.0, "RSAGE / LIVE RANGER COMBAT PROBE", WHITE);
+    c.text(24.0, 48.0, 1.5, name, MUTED);
     c.text(
-        40.0,
-        748.0,
+        24.0,
+        72.0,
         1.5,
-        "SPACE PAUSE / RIGHT STEP / R RESTART / - + SPEED / ESC CLOSE",
+        "STOCK MAP / ORIGINAL BASE POSE / DISPLAY PLACEMENT ONLY / NO GAMEPLAY POSITIONS",
+        GOLD,
+    );
+    c.text(
+        24.0,
+        94.0,
+        1.5,
+        "GRAY = HEALTH ZERO / WHITE = SHOT / GOLD = HIT / NO ORIGINAL ANIMATION OR MATERIALS",
         MUTED,
     );
     c.text(
-        40.0,
-        774.0,
+        24.0,
+        122.0,
+        2.0,
+        &format!(
+            "TICK {} / {} / STATE {:08X} / {}",
+            player.world.tick(),
+            player.scenario.tick_limit,
+            player.world.checksum(),
+            if player.finished() {
+                if player.passed() {
+                    "COMPLETE / PASS"
+                } else {
+                    "COMPLETE / FAIL"
+                }
+            } else if player.paused {
+                "PAUSED"
+            } else {
+                "RUNNING"
+            }
+        ),
+        WHITE,
+    );
+    c.rect(0.0, 558.0, 1200.0, 242.0, PANEL);
+    for (i, actor) in crate::presentation::actors(player).iter().enumerate() {
+        let x = 40.0 + i as f32 * 600.0;
+        c.text(
+            x,
+            570.0,
+            2.0,
+            &format!(
+                "ACTOR {} / PLAYER {} / {}",
+                actor.id, actor.player, actor.phase
+            ),
+            crate::presentation::color(actor, i),
+        );
+        c.text(
+            x,
+            596.0,
+            1.5,
+            &format!(
+                "HEALTH {:.0} / {:.0} / SHOTS {} / AMMO {}",
+                actor.health,
+                player.world.definitions().max_health,
+                actor.shots,
+                actor.ammo
+            ),
+            WHITE,
+        );
+        c.rect(x, 618.0, 500.0, 8.0, MUTED);
+        c.rect(
+            x,
+            618.0,
+            500.0 * actor.health / player.world.definitions().max_health,
+            8.0,
+            GREEN,
+        );
+    }
+    if let Some(e) = player.recent.last() {
+        c.text(
+            40.0,
+            644.0,
+            1.5,
+            &format!(
+                "LAST HIT / TICK {} / {} > {} / DAMAGE {:.0} / HEALTH {:.0}",
+                e.tick, e.source, e.target, e.clipped_damage, e.health
+            ),
+            GOLD,
+        );
+    }
+    controls(&mut c, player);
+    c.text(
+        24.0,
+        742.0,
         1.5,
-        "SOURCE-DERIVED PROBE / STOCK EXECUTABLE UNVERIFIED / FULL GAMEPLAY PENDING",
+        "SPACE PAUSE / RIGHT STEP / R RESTART / - + SPEED / C CAMERA RESET / ESC EXIT",
+        WHITE,
+    );
+    c.text(
+        24.0,
+        764.0,
+        1.5,
+        "WASD PAN / Q E OR LEFT DRAG ORBIT / RIGHT DRAG PAN / WHEEL ZOOM",
+        MUTED,
+    );
+    c.text(
+        24.0,
+        786.0,
+        1.2,
+        "SOURCE-DERIVED PROBE / STOCK EXECUTABLE UNVERIFIED / HEALTH ZERO IS NOT ORIGINAL DEATH",
         MUTED,
     );
     c
