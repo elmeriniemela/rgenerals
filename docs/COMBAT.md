@@ -78,6 +78,9 @@ compares the installed-data trace to those source vectors and checks tracing,
 timings and benchmark repeat invariance. Normal tests use constructed data and
 committed vectors without requiring a game installation.
 
+A second fixture now implements selected aim/fire state transitions; see
+[ATTACK.md](ATTACK.md). The weapon-only workload remains a lower-layer regression.
+
 To meet milestone 2 acceptance, trace and port normal attack command processing,
 AIUpdate attack states and readiness/pre-fire timing, object update scheduling,
 controlled terrain/range/line-of-sight requirements, required ActiveBody callbacks,

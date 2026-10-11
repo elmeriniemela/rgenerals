@@ -3,6 +3,12 @@ use rsage_assets::{Error, Result, profile::Profile, vfs::VirtualFileSystem};
 use rsage_sim::{Scenario, World};
 use std::{fs, time::Instant};
 
+#[derive(serde::Serialize)]
+struct AttackFrame {
+    tick: u32,
+    states: Vec<rsage_sim::attack::Snapshot>,
+}
+
 pub fn run(command: Sim, as_json: bool, timings: bool) -> Result<bool> {
     let (profile_path, scenario_path) = match &command {
         Sim::Run {
@@ -24,6 +30,7 @@ pub fn run(command: Sim, as_json: bool, timings: bool) -> Result<bool> {
             let mut world = initial;
             let mut events = vec![];
             let mut checksums = vec![];
+            let mut attack_trace = vec![];
             let mut shots = 0_u32;
             timed(timings, "sim.ticks", || {
                 for _ in 0..scenario.tick_limit {
@@ -35,6 +42,12 @@ pub fn run(command: Sim, as_json: bool, timings: bool) -> Result<bool> {
                     });
                     if trace {
                         checksums.push(world.checksum());
+                        if let Some(states) = world.attack_states() {
+                            attack_trace.push(AttackFrame {
+                                tick: world.tick() - 1,
+                                states,
+                            });
+                        }
                     }
                 }
                 Ok(())
@@ -50,19 +63,22 @@ pub fn run(command: Sim, as_json: bool, timings: bool) -> Result<bool> {
                     "schema_version": 1, "engine_version": env!("CARGO_PKG_VERSION"),
                     "build": {"debug_assertions": cfg!(debug_assertions), "os": std::env::consts::OS, "arch": std::env::consts::ARCH},
                     "scope": scenario.scope, "rules": scenario.rules,
-                    "evidence": "source-derived weapon/body subset; stock executable unverified",
+                    "evidence": "source-derived scoped simulation; stock executable unverified",
                     "content_fingerprint": vfs.fingerprint, "seed": scenario.seed,
                     "logic_hz": rsage_compat::LOGIC_FRAMES_PER_SECOND,
                     "termination": "tick_limit", "ticks": world.tick(),
                     "checksum_schema": "rsage-weapon-body-state-v1", "checksum": world.checksum(),
                     "definitions": world.definitions(), "actors": world.actors(),
                     "commands": world.commands(), "random": world.random(),
+                    "attack_states": world.attack_states(),
                     "shots": shots, "assertions": assertions, "passed": passed,
                     "trace_enabled": trace, "events": events, "tick_checksums": checksums,
+                    "tick_attack_states": attack_trace,
                 }))?;
             } else {
                 println!(
-                    "Weapon/body probe: {} ticks, {shots} shots, checksum {:08x}",
+                    "{}: {} ticks, {shots} shots, checksum {:08x}",
+                    scenario.scope,
                     world.tick(),
                     world.checksum()
                 );
@@ -73,7 +89,7 @@ pub fn run(command: Sim, as_json: bool, timings: bool) -> Result<bool> {
                     );
                 }
                 println!(
-                    "Assertions: {}. Full object modules/AI/death effects are excluded.",
+                    "Assertions: {}. Full-unit gameplay remains unsupported.",
                     if passed { "PASS" } else { "FAIL" }
                 );
             }

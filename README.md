@@ -2,7 +2,7 @@
 
 A Rust reimplementation targeting stock Zero Hour 1.04, Linux first. The current
 release includes the **compatibility toolkit and first milestone 2 weapon/body
-probe**. It reads game data and runs deterministic combat arithmetic scenarios;
+and attack-state probes**. It reads game data and runs deterministic combat arithmetic scenarios;
 full matches and map rendering are not implemented. See [PLAN.md](PLAN.md), [STATUS.md](STATUS.md), and the
 [parity checklist](docs/PARITY.md).
 
@@ -63,7 +63,7 @@ Exit codes: `0` success, `1` audit findings or failed reference comparisons, `2`
 invalid arguments or an operation error. Authenticity remains explicitly
 unverified even when all captured hashes match.
 
-## Try the first combat probe
+## Try the combat probes
 
 ```bash
 ./target/release/rsage sim run --profile artifacts/stock.json \
@@ -75,7 +75,16 @@ unverified even when all captured hashes match.
 The supplied stock-data probe fires 36 shots and reaches zero target health at tick
 303. Add `--json --trace` to `sim run` for events and per-tick checksums. It isolates
 weapon/body behavior; full unit modules and targeting AI are excluded explicitly.
-See [scope, evidence and remaining milestone work](docs/COMBAT.md).
+See [weapon/body scope and evidence](docs/COMBAT.md). The next layer is runnable as:
+
+```bash
+./target/release/rsage sim run --profile artifacts/stock.json \
+  scenarios/ranger-attack-states.json
+```
+
+This fixture adds the original aim/fire state sequence, producing shots at 1, 5,
+9, 31 and zero target health at tick 339. Geometry/range and scheduling are still
+fixture assumptions. See [attack-state boundary and remaining work](docs/ATTACK.md).
 
 ## Development and profiling
 
@@ -90,6 +99,8 @@ git submodule update --init --depth 1 -- assets/CnC_Generals_Zero_Hour
 bash tools/check.sh
 python3 tools/reference/generate.py --check
 python3 tools/reference/combat.py --check
+python3 tools/reference/state_machine.py --check
+python3 tools/reference/attack.py --check
 cargo test --workspace --release --locked
 cargo build --release --locked
 python3 tools/check_installation.py --profile artifacts/stock.json

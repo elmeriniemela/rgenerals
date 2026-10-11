@@ -1,10 +1,14 @@
-//! Deterministic weapon/body probe; not a complete object/AI simulation.
+//! Deterministic weapon/body and attack-state probes, not complete object/AI simulation.
 //! Timing/damage translations derive from EA's Weapon.cpp, Armor.cpp and ActiveBody.cpp.
 //! See LICENSE.md, NOTICE.md and docs/COMBAT.md for scope and attribution.
+pub mod attack;
+pub mod state_machine;
+
 use rsage_compat::{checksum::Crc, random::RandomStreams};
 use serde::{Deserialize, Serialize};
 
 pub const SCOPE: &str = "weapon_body_probe_v1";
+pub const ATTACK_SCOPE: &str = "attack_state_probe_v1";
 pub const RULES: &str = "zero_hour_1_04_source_subset_v1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -65,7 +69,7 @@ pub struct ActorSetup {
     pub player: u32,
     pub unit: String,
 }
-/// Explicit test-driver input to the weapon layer. Does not emulate AI attack orders.
+/// Explicit fixture commands for weapon/attack bindings, not original player messages.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Order {
@@ -113,6 +117,7 @@ pub struct World {
     tick: u32,
     config_crc: Crc,
     actors: Vec<Actor>,
+    attacks: Option<Vec<attack::Attack>>,
     random: RandomStreams,
     definitions: Definitions,
     commands: Vec<Command>,
@@ -121,9 +126,12 @@ pub struct World {
 impl World {
     pub fn new(s: &Scenario, definitions: Definitions, fingerprint: &str) -> Result<Self, String> {
         definitions.validate()?;
-        if s.schema_version != 1 || s.scope != SCOPE || s.rules != RULES {
+        if s.schema_version != 1
+            || !matches!(s.scope.as_str(), SCOPE | ATTACK_SCOPE)
+            || s.rules != RULES
+        {
             return Err(
-                "unsupported scenario schema/scope/rules; only weapon_body_probe_v1 is implemented"
+                "unsupported scenario schema/scope/rules; only weapon_body_probe_v1 and attack_state_probe_v1 are implemented"
                     .into(),
             );
         }
@@ -212,10 +220,13 @@ impl World {
         let mut config_crc = Crc::default();
         config_crc.update(b"rsage-weapon-body-state-v1");
         config_crc.update(&config_identity);
+        let attacks =
+            (s.scope == ATTACK_SCOPE).then(|| vec![attack::Attack::default(); actors.len()]);
         Ok(Self {
             tick: 0,
             config_crc,
             actors,
+            attacks,
             random: RandomStreams::new(s.seed),
             definitions,
             commands: s.commands.clone(),
@@ -227,6 +238,11 @@ impl World {
     }
     pub fn actors(&self) -> &[Actor] {
         &self.actors
+    }
+    pub fn attack_states(&self) -> Option<Vec<attack::Snapshot>> {
+        self.attacks
+            .as_ref()
+            .map(|a| a.iter().map(attack::Attack::snapshot).collect())
     }
     pub fn random(&self) -> &RandomStreams {
         &self.random
@@ -245,18 +261,32 @@ impl World {
             .get(self.next_command)
             .filter(|c| c.tick == self.tick)
         {
-            let a = self.actors.iter_mut().find(|a| a.id == c.actor).unwrap();
-            if a.health > 0.0 {
-                a.target = match c.order {
+            let i = self.actors.iter().position(|a| a.id == c.actor).unwrap();
+            if self.actors[i].health > 0.0 {
+                self.actors[i].target = match c.order {
                     Order::Engage { target } => Some(target),
                     Order::Stop => None,
                 };
+                let alive = self.actors[i]
+                    .target
+                    .and_then(|target| self.actors.iter().find(|a| a.id == target))
+                    .is_some_and(|a| a.health > 0.0);
+                if let Some(attacks) = &mut self.attacks {
+                    let input = fixture_input(alive, self.tick, self.actors[i].ready_at);
+                    match c.order {
+                        Order::Engage { .. } => attacks[i].start(self.tick, input),
+                        Order::Stop => attacks[i].stop(self.tick, input),
+                    }
+                }
             }
             self.next_command += 1;
         }
         for i in 0..self.actors.len() {
             let source = &self.actors[i];
-            if source.health <= 0.0 || self.tick < source.ready_at {
+            if source.health <= 0.0 {
+                if let Some(attacks) = &mut self.attacks {
+                    attacks[i].stop(self.tick, fixture_input(false, self.tick, source.ready_at));
+                }
                 continue;
             }
             let Some(j) = source
@@ -265,7 +295,14 @@ impl World {
             else {
                 continue;
             };
-            if self.actors[j].health <= 0.0 {
+            if let Some(attacks) = &mut self.attacks {
+                if !attacks[i].update(
+                    self.tick,
+                    fixture_input(self.actors[j].health > 0.0, self.tick, source.ready_at),
+                ) {
+                    continue;
+                }
+            } else if self.tick < source.ready_at || self.actors[j].health <= 0.0 {
                 continue;
             }
             // ArmorTemplate::adjustDamage followed by ActiveBody damage scalar 1.
@@ -327,6 +364,21 @@ impl World {
                 word(v);
             }
         }
+        if let Some(attacks) = &self.attacks {
+            word(0x41545431); // Separate versioned attack-binding state extension.
+            for a in attacks {
+                let s = a.snapshot();
+                for v in [
+                    s.machine.current.unwrap_or(state_machine::DONE),
+                    s.machine.sleep_till,
+                    u32::from(s.machine.initialized),
+                    u32::from(s.aiming),
+                    u32::from(s.firing),
+                ] {
+                    word(v);
+                }
+            }
+        }
         for stream in [&self.random.logic, &self.random.client, &self.random.audio] {
             word(stream.base_seed);
             for v in stream.state() {
@@ -353,5 +405,19 @@ impl World {
                 .find(|a| a.id == actor)
                 .is_some_and(|a| a.shots == count),
         }
+    }
+}
+
+fn fixture_input(victim_alive: bool, tick: u32, ready_at: u32) -> attack::Inputs {
+    attack::Inputs {
+        victim_alive,
+        relative_angle: 0.0,
+        aim_delta: 0.0,
+        preventing_aim: false,
+        weapon_status: if tick >= ready_at {
+            attack::WeaponStatus::Ready
+        } else {
+            attack::WeaponStatus::NotReady
+        },
     }
 }

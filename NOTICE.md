@@ -8,6 +8,9 @@ Its compatibility routines are translated from the published source in
 - `GameEngine/Include/Common/CRC.h` and `GameEngine/Source/Common/crc.cpp`
 - `GameEngine/Source/Common/System/XferCRC.cpp`
 - `GameEngine/Source/Common/INI/INI.cpp`
+- `GameEngine/Source/Common/StateMachine.cpp`
+- `GameEngine/Source/GameLogic/AI/AIStates.cpp` and `GameEngine/Include/GameLogic/AIStateMachine.h`
+- `GameEngine/Source/GameLogic/Object/Weapon.cpp`, `Armor.cpp`, and `Body/ActiveBody.cpp`
 - `GameEngineDevice/Source/Win32Device/Common/Win32BIGFileSystem.cpp`
 - `Libraries/Source/WWVegas/WWMath/wwmath.h`
 

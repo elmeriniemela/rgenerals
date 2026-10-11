@@ -1,0 +1,110 @@
+# Attack-state implementation checkpoint
+
+`attack_state_probe_v1` adds the original non-turret aim/fire state sequence to the
+existing weapon/body fixture. It is a second milestone 2 precursor, not full-unit
+combat. Full-unit scenarios still fail validation.
+
+```bash
+./target/release/rsage sim run --profile artifacts/stock.json \
+  scenarios/ranger-attack-states.json
+./target/release/rsage --json sim run --profile artifacts/stock.json \
+  scenarios/ranger-attack-states.json --trace > artifacts/ranger-attack-trace.json
+./target/release/rsage --json sim bench --profile artifacts/stock.json \
+  scenarios/ranger-attack-states.json --warmup 2 --repeats 100
+```
+
+With the captured stock definition values, shots occur at 1, 5, 9, 31, 35, 39,
+and the 36th shot reduces target health to zero at tick 339. The lower-level
+weapon/body fixture remains at tick 303. These are different scoped workloads;
+the new timing does not replace the weapon-only regression expectation.
+
+## Original path and implemented boundary
+
+The source path is `GameLogicDispatch.cpp::MSG_DO_ATTACK_OBJECT` →
+`AIGroup::groupAttackObjectPrivate` → `AIUpdateInterface::privateAttackObject` →
+`AIAttackState` → `AttackStateMachine` → aim/fire states. The command dispatcher
+resolves the victim and selected group, releases temporary weapon locks, and
+uses `CMD_FROM_PLAYER`. Group code handles membership/target ordering; private
+attack sets the goal/source, enters attack state, then sets max shot count.
+These command/group/outer-state paths have been traced, not implemented yet.
+
+The implementation covers the child state transitions and selected callbacks:
+
+| Original path | Implemented behavior | Scope |
+|---|---|---|
+| `StateMachine.cpp` | Initialization, update, entry/exit, ordinary and sleeping transitions, first matching condition, terminal codes and recursion guards | Owned non-reentrant callback bindings; goals/locks and callback-triggered state changes remain open |
+| `AIStates.cpp::AttackStateMachine` | Aim success enters Fire; Fire success/failure enters Aim; Aim failure exits | Chase/approach and dynamic range/legality predicates excluded |
+| `AIAttackAimAtTargetState` | Aiming flag, strict `abs(angle) < max(AimDelta, 0.035f)`, aim-prevention predicate | Non-contact, turn-in-place, no turret/container; turning itself excluded |
+| `AIAttackFireWeaponState` | Firing flag, pre-attack wait, ready check, one-shot success, exit cleanup | Stock Ranger pre-attack delay zero; weapon-slot/target-transfer/continuation paths excluded |
+| `AIAttackState::update` | Dead-victim early exit in fixture wrapper | Weapon choice, max-shot checks and remaining outer behavior excluded |
+
+A transition calls the new state's `onEnter` immediately, but does not run its
+`update` immediately. Thus a ready weapon can still miss its earliest ready frame
+while the machine alternates aim/fire updates. The engine also preserves the
+conditional-exit quirk: a condition returning EXIT_MACHINE_* returns a terminal
+code without setting the machine to DONE or calling `onExit`. Ordinary terminal
+success/failure does set DONE and exit. Seven source-derived tests cover these
+semantics, including sleeping interruption/order and the 20-check recursion guard.
+
+State IDs AIM=2/FIRE=3 follow `GameEngine/Include/GameLogic/AIStateMachine.h`.
+Definitions are immutable; snapshots expose current state, sleep deadline and
+initialization flag. The machine allocates during construction, not tick updates.
+Callbacks cannot reenter their machine; the original pointer-change branches and
+cross-machine global guard interaction are not claimed as supported yet.
+
+## Fixture assumptions and authoritative state
+
+The scenario still uses privileged, instantly loaded actors. `engage`/`stop` are
+fixture commands, not retail player messages. Each active actor is updated once
+per fixture tick in ascending stable ID order. The fixture supplies angle zero,
+aim delta zero, an alive victim, and no aim prevention; its range/legality predicates
+are explicitly held valid. No positions, terrain, LOS, turn simulation, turrets,
+weapon selection, auto-acquisition, or player selection/group state are fabricated.
+All excluded stock Behavior modules are still listed in the result.
+
+Actor flags/state are owned by `rsage-sim`; trace mode and host profiling remain
+outside it. Attack states extend the existing checksum layout with an ATT1 tag
+and current state/sleep/init/aim/fire fields. Different scenario scopes also enter
+the immutable configuration identity. World clones and recorded fixture commands
+reproduce the run. JSON results include final `attack_states`; `--trace` also buffers per-tick
+`tick_attack_states`, damage events and checksums. The CLI serializes the buffered
+snapshots after stepping; default runs and benchmarks do not collect them. The earlier scope has no attack-state
+extension and retains its existing checksum.
+
+The fixture wrapper cancels attacks when a victim dies or on Stop. That is not a
+port of normal AI_IDLE/AI_DEAD transitions, death module selection or object
+removal. Pre-attack status is a tested waiting input to the binding; generating
+and cancelling nonzero pre-attack delays in a full object remains unsupported.
+Health-zero still has none of the original death callback side effects.
+
+## Verification and remaining dependency order
+
+`tools/reference/state_machine.py` compiles entire original transition/update/
+entry/initialization methods with synthetic callbacks. `tools/reference/attack.py`
+combines those methods with original weapon methods and selected non-turret AI
+branches; it explicitly stubs movement, geometry, mood/team and audiovisual paths.
+Five cases compare every tick's state, aim/fire flags, shot indicator, ammo and
+ready frame, including strict angle equality and aim prevention. Source hashes
+and compiler flags accompany committed vectors. This is source-derived evidence,
+not stock executable verification. Run both generators with `--check`.
+
+`tools/check_combat.py --profile artifacts/stock.json` verifies both stock-data
+fixtures, tracing/timing invariance and fresh-world benchmark repeats. Synthetic
+CLI fixtures exercise the new scope without requiring installation data.
+
+Next implement the real sleepy-update scheduler before treating per-frame actor
+order as retail behavior: `GameLogic.cpp` processes commands before its update
+heap; priority is the packed `(frame << 2) | phase` value from `UpdateModule.h`.
+Equal priorities use the original heap's structure/rebalance behavior, not an
+invented actor-ID tie breaker. Registration replaces zero wake frames with frame
+1 during frame-zero setup. These rules can affect initial fire and mutual kills.
+Then bind controlled geometry/range/LOS and normal command/outer-state processing.
+Keep the angle/range assumptions explicit until their real providers exist.
+
+Death callbacks follow that scheduler work. `SlowDeathBehavior::onDie` marks the AI
+dead and consumes a weighted selection draw. `beginSlowDeath` consumes sink and
+destruction variance draws even when each variance is zero, then a midpoint draw;
+phase-effect lists may consume more. A singleton random range still draws in this
+engine. Simply adding a corpse timer would lose authoritative RNG state. Port
+those dependencies with reference checks, plus kill/experience callbacks, before
+closing milestone 2 and moving to the map explorer.

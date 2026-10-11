@@ -30,3 +30,10 @@
   to implement original attack messages, AI scheduling, terrain or death callbacks.
   Unsupported full-unit scope fails validation. Keep milestone 2 open until those
   dependencies and its original acceptance contract are fulfilled.
+
+- **D7 — Port attack timing before binding geometry.** The separate
+  `attack_state_probe_v1` fixture composes source-derived aim/fire transitions with
+  the existing weapon math. Keep weapon-only and attack-state traces independently
+  verified; their cadence differs by design. New state-machine bindings explicitly
+  exclude reentrancy/locks/goals. Port real update-heap order and targeting predicates
+  before promoting a full-unit scenario; stable-ID fixture order is not retail order.

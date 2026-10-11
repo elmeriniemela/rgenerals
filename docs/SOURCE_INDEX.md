@@ -11,15 +11,27 @@ Read the listed symbols first rather than scanning entire source trees.
 | RNG | `GameEngine/Source/Common/RandomValue.cpp`: `ADC`, `seedRandom`, `randomValue`, `GetGameLogicRandomValue`, `GetGameLogicRandomValueReal` | Extracted C++ sequences, range/state/CRC vectors, stream isolation |
 | Checksums | `GameEngine/Include/Common/CRC.h`; `GameEngine/Source/Common/{crc.cpp,System/XferCRC.cpp}`: `computeCRC`, `xferImplementation`, `getCRC` | Extracted C++ vectors for 0–256 bytes and different call boundaries |
 | Numbers | `GameEngine/Source/GameLogic/System/GameLogic.cpp`: `setFPMode`; `Libraries/Source/WWVegas/WWMath/wwmath.h`: `Float_To_Long`, `Float_To_Int_Chop`, `Float_To_Int_Floor` | x87 24-bit, nearest-even and bit-conversion vectors |
+| Attack-state core | `GameEngine/Source/Common/StateMachine.cpp`: `initDefaultState`, `updateStateMachine`, `internalSetState`, `friend_checkForTransitions`, `friend_checkForSleepTransitions`; `GameEngine/Source/GameLogic/AI/AIStates.cpp`: `AIAttackAimAtTargetState`, `AIAttackFireWeaponState`, `AttackStateMachine`; `GameEngine/Include/GameLogic/AIStateMachine.h` | Seven entire-method state cases and five selected-branch AI cases; non-reentrant fixture bindings only |
 | Weapon/body probe | `GameEngine/Source/GameLogic/Object/{Weapon,Armor}.cpp`; `GameEngine/Include/GameLogic/Weapon.h`; `GameEngine/Source/Common/Thing/ThingTemplate.cpp`; `GameEngine/Source/GameLogic/Object/Body/ActiveBody.cpp` | Weapon cadence/reload/status and Armor/ActiveBody arithmetic fragments verified; full fire path, update modules, callbacks and death behavior remain |
 
 The reference generator records exact SHA-256 hashes of files it extracts.
 The original-source tree is a pinned Git submodule; initialize it using the
 command in [README.md](../README.md#development-and-profiling) before regeneration.
 
-Next targeted reads for full-unit combat: `GameLogic/Object/Update/AIUpdate.cpp`
-and its `AIUpdate/` state files; `GameLogic/Object/WeaponSet.cpp`;
-`GameLogic/Object/Behavior/SlowDeathBehavior.cpp`; `GameLogic/System/GameLogic.cpp`.
-All paths use the same `GameEngine/Source/` prefix as the table. Start from the
-Ranger module/tag inventory emitted by `sim run --json`, not whole-tree scans.
-See [COMBAT.md](COMBAT.md) for the current boundary and reference harness exclusions.
+Next bounded dependency: `GameEngine/Source/GameLogic/System/GameLogic.cpp`:
+`isLowerPriority`, `rebalanceParentSleepyUpdate`, `rebalanceChildSleepyUpdate`,
+`rebalanceSleepyUpdate`, `pushSleepyUpdate`, `removeSleepyUpdate`, `registerObject`,
+`UPDATE`; `GameEngine/Include/GameLogic/Module/UpdateModule.h`: packed frame/phase
+priority; `GameEngine/Source/GameLogic/Object/Update/AIUpdate.cpp`:
+`friend_notifyStateMachineChanged`, `wakeUpNow`, `update`.
+
+Command path traced but not ported: `GameLogic/System/GameLogicDispatch.cpp`:
+`MSG_DO_ATTACK_OBJECT`; `GameLogic/AI/AIGroup.cpp`: `groupAttackObjectPrivate`;
+`GameLogic/Object/Update/AIUpdate.cpp`: `privateAttackObject`; `GameLogic/AI/AIStates.cpp`:
+`AIAttackState::onEnter/update`. These paths use the `GameEngine/Source/` prefix.
+
+Later dependencies: `GameLogic/Object/WeaponSet.cpp`, partition/weapon range
+predicates, `GameLogic/Object/Body/ActiveBody.cpp` callbacks and
+`GameLogic/Object/Behavior/SlowDeathBehavior.cpp`. See [ATTACK.md](ATTACK.md) for the
+ordering/RNG findings and the exact fixture boundary. Continue from these symbols
+rather than scanning all AI state files.

@@ -20,7 +20,7 @@ use std::{
 #[command(
     name = "rsage",
     version,
-    about = "Zero Hour compatibility toolkit and headless weapon/body probe"
+    about = "Zero Hour compatibility toolkit and headless combat probes"
 )]
 struct Cli {
     #[arg(long, global = true, help = "Emit machine-readable JSON reports")]
@@ -92,7 +92,7 @@ enum Assets {
 }
 #[derive(Subcommand)]
 enum Sim {
-    /// Run a deterministic weapon/body probe (full unit modules and AI excluded).
+    /// Run a deterministic combat probe (full-unit gameplay is unsupported).
     Run {
         #[arg(long)]
         profile: PathBuf,

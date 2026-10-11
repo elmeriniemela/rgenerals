@@ -93,6 +93,38 @@ fn synthetic_probe_cli_traces_timings_bench_and_failure_codes() {
     assert!(bench.status.success());
     let bench: serde_json::Value = serde_json::from_slice(&bench.stdout).unwrap();
     assert_eq!(bench["checksum"], plain["checksum"]);
+    scenario["scope"] = rsage_sim::ATTACK_SCOPE.into();
+    scenario["assertions"][0]["tick"] = 7.into();
+    fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
+    let attack = invoke(&["--trace"], "run");
+    assert!(
+        attack.status.success(),
+        "{}",
+        String::from_utf8_lossy(&attack.stderr)
+    );
+    let attack: serde_json::Value = serde_json::from_slice(&attack.stdout).unwrap();
+    let firing_ticks: Vec<_> = attack["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["tick"].as_u64().unwrap())
+        .collect();
+    assert_eq!(firing_ticks, [1, 3, 7]);
+    assert_eq!(attack["tick_attack_states"].as_array().unwrap().len(), 10);
+    assert_eq!(
+        attack["tick_attack_states"][0]["states"][0]["machine"]["current"],
+        rsage_sim::attack::FIRE
+    );
+    assert_eq!(
+        attack["tick_attack_states"][1]["states"][0]["machine"]["current"],
+        rsage_sim::attack::AIM
+    );
+    assert_ne!(attack["checksum"], plain["checksum"]);
+    assert!(attack["attack_states"][0]["machine"]["current"].is_null());
+    let attack_bench = invoke(&["--repeats", "2"], "bench");
+    assert!(attack_bench.status.success());
+    let attack_bench: serde_json::Value = serde_json::from_slice(&attack_bench.stdout).unwrap();
+    assert_eq!(attack_bench["checksum"], attack["checksum"]);
     scenario["assertions"][0]["tick"] = 5.into();
     fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
     assert_eq!(invoke(&[], "run").status.code(), Some(1));

@@ -21,6 +21,7 @@ vectors; this does not add stock-executable evidence.
 | Original executable version/runtime oracle | Unverified | Clean files supplied; no stock-executable comparison yet |
 | Weapon/body projection and scenario probe | Implemented subset | Six C++ fragment cases, synthetic command tests, local stock-data trace; full object/AI modules excluded |
 | Exact-tick probe benchmark and optional traces | Implemented | Fresh-world repeats and tracing/timing invariance; toy workload only |
+| State transitions and attack-state fixture | Implemented subset | Seven original-method cases and five selected AI-branch cases; real scheduling/targeting/outer AI remain open |
 | Full typed objects and two-unit gameplay | In progress | Milestone 2 attack states, terrain, scheduling, callbacks and death behaviors remain |
 | Map explorer and rendering | Unavailable | Milestone 3 onward |
 | Movement, economy, construction, stock AI | Unavailable | Later gameplay milestones |

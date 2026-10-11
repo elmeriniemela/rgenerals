@@ -21,5 +21,9 @@ jobs:
         run: python3 tools/reference/generate.py --check
       - name: Reproduce combat C++ vectors
         run: python3 tools/reference/combat.py --check
+      - name: Reproduce state-machine C++ vectors
+        run: python3 tools/reference/state_machine.py --check
+      - name: Reproduce attack-state C++ vectors
+        run: python3 tools/reference/attack.py --check
       - name: Release arithmetic checks
         run: cargo test --workspace --release --locked

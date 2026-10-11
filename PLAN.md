@@ -130,3 +130,11 @@ retail scheduling, experience and death callbacks. Full-unit scenario scope is
 rejected. Complete these dependencies and their comparisons before marking
 milestone 2 complete or moving to the map explorer. Keep the probe as a regression
 fixture when the surrounding modules arrive.
+
+The next checkpoint adds `attack_state_probe_v1` and
+`scenarios/ranger-attack-states.json`: verified ordinary/sleeping state transitions
+and selected aim/fire callbacks layered over the weapon/body fixture. Its stock-data
+fixture reaches health zero at tick 339, independently of the weapon-only tick-303
+regression. See `docs/ATTACK.md`. Next port the original update heap and bind real
+controlled range/LOS and command/outer-AI paths; death and experience dependencies
+remain required before closing milestone 2. Neither fixture is full-unit gameplay.
