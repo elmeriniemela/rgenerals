@@ -4,6 +4,7 @@ pub mod attack;
 pub mod geometry;
 pub mod scheduler;
 pub mod state_machine;
+pub mod terrain;
 
 pub mod objects;
 mod probe;

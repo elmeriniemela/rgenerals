@@ -160,6 +160,37 @@ fn original_blend_parser_packing_and_quadrant_uv_bits_match() {
             .collect::<Vec<_>>();
         let version = case["version"].as_u64().unwrap() as u16;
         let blend = tiles::decode(&data, version, &map).unwrap();
+        assert_eq!(
+            serde_json::to_value(&blend.cliff_state).unwrap(),
+            case["expected"]["cliff_state"]
+        );
+        // Nonzero packed bits and the version-7 short row survive in the gameplay data.
+        let mut flagged = data.clone();
+        let stride = if version == 7 {
+            (map.width as usize + 1) / 8
+        } else {
+            (map.width as usize).div_ceil(8)
+        };
+        let offset = 4 + map.samples.len() * 8;
+        for y in 0..map.height as usize {
+            for x in 0..stride {
+                flagged[offset + y * stride + x] = (y * 31 + x + 1) as u8;
+            }
+        }
+        let flags = tiles::decode(&flagged, version, &map).unwrap().cliff_state;
+        let expanded = (map.width as usize).div_ceil(8);
+        for y in 0..map.height as usize {
+            assert_eq!(
+                &flags[y * expanded..y * expanded + stride],
+                &flagged[offset + y * stride..offset + (y + 1) * stride]
+            );
+            assert!(
+                flags[y * expanded + stride..(y + 1) * expanded]
+                    .iter()
+                    .all(|b| *b == 0)
+            );
+        }
+
         let expected = &case["expected"];
         assert_eq!(json!(blend.atlas_height), expected["height"]);
         assert_eq!(json!(blend.indices), expected["indices"]);

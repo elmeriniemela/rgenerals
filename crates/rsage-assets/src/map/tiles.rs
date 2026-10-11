@@ -34,6 +34,9 @@ pub struct BlendTile {
 }
 #[derive(Debug, Serialize)]
 pub struct Blend {
+    /// Original packed gameplay cliff bits, expanded to the corrected row stride.
+    #[serde(skip)]
+    pub cliff_state: Vec<u8>,
     pub version: u16,
     pub bitmap_tiles: usize,
     pub blended_tiles: usize,
@@ -123,7 +126,13 @@ pub fn decode(data: &[u8], version: u16, map: &HeightMap) -> Result<Blend> {
     } else {
         (map.width as usize).div_ceil(8)
     };
-    r.take(stride * map.height as usize)?;
+    let saved_cliff = r.take(stride * map.height as usize)?;
+    let cliff_stride = (map.width as usize).div_ceil(8);
+    let mut cliff_state = vec![0; cliff_stride * map.height as usize];
+    for y in 0..map.height as usize {
+        cliff_state[y * cliff_stride..y * cliff_stride + stride]
+            .copy_from_slice(&saved_cliff[y * stride..(y + 1) * stride]);
+    }
     let bitmap_tiles = count(&mut r, 2047)?;
     let blended_tiles = count(&mut r, 65536)?;
     let cliff_records = count(&mut r, 65536)?;
@@ -197,6 +206,7 @@ pub fn decode(data: &[u8], version: u16, map: &HeightMap) -> Result<Blend> {
     }
     let (positions, atlas_height) = pack(&mut classes, bitmap_tiles)?;
     Ok(Blend {
+        cliff_state,
         version,
         bitmap_tiles,
         blended_tiles,

@@ -50,6 +50,29 @@ impl World {
             Self::Objects { core, .. } => Some(core),
         }
     }
+    pub fn terrain_report(&self) -> Option<crate::terrain::Report> {
+        let core = self.core()?;
+        let terrain = core.terrain()?;
+        let points: Vec<_> = core
+            .objects()
+            .map(|o| [o.position[0], o.position[1]])
+            .collect();
+        let rays: Vec<_> = core
+            .objects()
+            .filter_map(|o| {
+                let target = core.object(o.actor.target?)?;
+                Some([
+                    o.position[0],
+                    o.position[1],
+                    o.position[2],
+                    target.position[0],
+                    target.position[1],
+                    target.position[2],
+                ])
+            })
+            .collect();
+        Some(crate::terrain::inspect(terrain, &points, &rays).expect("validated core coordinates"))
+    }
     pub fn ai_views(&self) -> Option<Vec<AiView>> {
         let core = self.core()?;
         Some(

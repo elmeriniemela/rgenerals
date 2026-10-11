@@ -13,6 +13,7 @@ still incomplete. No stock executable has been run as an oracle.
 | GameMessages, selections and idle/move/attack/dead AI subset | [OBJECTS](OBJECTS.md), [ATTACK](ATTACK.md) |
 | Fixed positions and original 2D Ranger range queries | [GEOMETRY](GEOMETRY.md) |
 | Live shared-core scenarios; Ranger combat view on stock terrain | [VIEWER](VIEWER.md) |
+| Logical ground height/normal/cliff/extent and terrain LOS provider | [GAMEPLAY_TERRAIN](GAMEPLAY_TERRAIN.md) |
 | Stock map heights, base tiles, primary blends and camera | [TERRAIN](TERRAIN.md) |
 | Stock Ranger textures, base pose and per-actor idle/fire previews | [MODELS](MODELS.md) |
 
@@ -23,7 +24,7 @@ death animation and full map semantics remain open. See [PARITY](PARITY.md) for 
 
 Priority (D22): gameplay breadth before presentation. Terrain/model polish is
 parked; definitions, object creation and the command path are available.
-Next is gameplay terrain and movement.
+Next is ground movement and its remaining terrain/passability dependencies.
 
 Next: [bounded task and user visual-review state](NEXT.md).
 Start with `python3 tools/context.py`; [PARITY](PARITY.md) owns coverage.

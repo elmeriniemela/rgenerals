@@ -41,6 +41,10 @@ struct RunReport<'a> {
     tick_ai: Option<Vec<AiFrame>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     boundaries: Option<&'a [rsage_sim::objects::Boundary]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    terrain: Option<rsage_scenario::terrain::Report>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tick_terrain: Vec<rsage_scenario::terrain::Frame>,
     positions: Option<&'a [[f32; 3]]>,
     range_queries: Option<Vec<rsage_sim::geometry::Query>>,
 }
@@ -102,6 +106,7 @@ pub fn run(
             let mut scheduler_trace = vec![];
             let mut condition_trace = vec![];
             let mut ai_trace = vec![];
+            let mut terrain_trace = vec![];
             let mut shots = 0_u32;
             timed(timings, "sim.ticks", || {
                 for _ in 0..scenario.tick_limit {
@@ -112,6 +117,12 @@ pub fn run(
                         }
                     });
                     if trace {
+                        if let Some(report) = world.terrain_report() {
+                            terrain_trace.push(rsage_scenario::terrain::Frame {
+                                tick: world.tick(),
+                                report,
+                            });
+                        }
                         if let Some(objects) = world.ai_views() {
                             ai_trace.push(AiFrame {
                                 tick: world.tick(),
@@ -175,6 +186,8 @@ pub fn run(
                     ai: world.ai_views(),
                     tick_ai: world.core().filter(|_| trace).map(|_| ai_trace),
                     boundaries: world.core().map(|c| c.boundaries()),
+                    terrain: world.terrain_report(),
+                    tick_terrain: terrain_trace,
                     positions: world.positions(),
                     range_queries: world.range_queries(),
                 })?;

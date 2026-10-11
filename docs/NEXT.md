@@ -1,12 +1,13 @@
-# Next task: Gameplay terrain and movement
+# Next task: Ground movement (step 4 in progress)
 
 PLAN "Gameplay-first sequence" step 4 (D22). The frame/command/outer-AI subset
 is implemented; [OBJECTS](OBJECTS.md) owns its scope and checksum-v3 migration.
-Full headless acceptance passed; evidence is linked from OBJECTS.
+The logical ground terrain provider is now available; [GAMEPLAY_TERRAIN](GAMEPLAY_TERRAIN.md)
+owns its scope/evidence. Movement, position lifecycle and Pathfinder remain open.
 
 ## Outcome
 
-Port the original ground movement subsystem: gameplay terrain queries,
+Port the original ground movement subsystem using the logical terrain provider:
 PartitionManager position lifecycle, Locomotor/PhysicsBehavior and Pathfinder,
 then connect AI_MOVE_TO and attack approach/chase. Deliver the two-unit
 move-and-attack acceptance scenario through the existing GameMessage path.
@@ -15,7 +16,8 @@ Keep simulation authoritative and independent of presentation, clocks and I/O.
 ## Active contract
 
 - Trace original terrain height/surface/passability and map extent inputs before
-  using display terrain as gameplay data. Decode only required stock map semantics.
+  using display terrain as gameplay data. Height/normal/cliff/extent/terrain-LOS
+  queries are ported; water, surface types and full passability remain open.
 - Port position registration/update/removal and collision/partition queries;
   preserve original arithmetic, widths, update order and RNG consumption.
 - Generate repetitive locomotor/physics tables from original source. Port whole
@@ -31,7 +33,8 @@ Keep simulation authoritative and independent of presentation, clocks and I/O.
 
 - `python3 tools/context.py`; PLAN "Gameplay-first sequence"; D22, D24 and D25.
 - [SOURCE_INDEX](SOURCE_INDEX.md): frame/command AI, scheduler and range rows.
-- [OBJECTS](OBJECTS.md), [GEOMETRY](GEOMETRY.md), relevant gameplay inputs in
+- [GAMEPLAY_TERRAIN](GAMEPLAY_TERRAIN.md), [OBJECTS](OBJECTS.md),
+  [GEOMETRY](GEOMETRY.md), relevant gameplay inputs in
   [TERRAIN](TERRAIN.md); `sim/src/{ai,objects,scheduler}.rs` and
   `scenario/src/{factory,world}.rs` under crates/rsage-*.
 - Original `AIUpdate.cpp`: `privateMoveToPosition`, `doLocomotor`, path/goal and
@@ -59,9 +62,8 @@ Keep simulation authoritative and independent of presentation, clocks and I/O.
 
 ## Visual review
 
-Pending user review of the command-path HUD and AI badges. Agents must not launch
-windows, GPU checks, screenshots or graphical demos. After headless acceptance,
-the user can run:
+The user accepted the command-path HUD and AI badges on 2026-10-11. Agents must
+not launch windows, GPU checks, screenshots or graphical demos. To revisit:
 
 ```bash
 python3 tools/demo.py scenario --scenario scenarios/ranger-command-path.json --paused
@@ -71,5 +73,11 @@ python3 tools/demo.py combat --scenario scenarios/ranger-command-path.json --pau
 Check the command list, selected tags, attack/move (holding)/idle/dead badges and
 NOT PORTED YET notes. Movement currently holds at its explicit boundary.
 Terrain primary blends also await user review: `python3 tools/demo.py terrain`.
-Keep review pending until the user reports results. For the movement task, provide
-its new manual demo command only after implementation and headless checks pass.
+Terrain-attached scenario review is pending (the provider adds no new rendering):
+
+```bash
+python3 tools/demo.py combat --scenario scenarios/ranger-gameplay-terrain.json --paused
+```
+
+For movement, provide its new manual demo only after headless checks pass;
+keep that review pending until the user reports results.

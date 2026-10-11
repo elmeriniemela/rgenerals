@@ -15,15 +15,15 @@ import uuid
 
 from workflow import ROOT, cargo_environment
 
-REFERENCES = ('generate', 'combat', 'state_machine', 'attack', 'scheduler', 'terrain', 'w3d', 'geometry', 'materials', 'animation', 'terrain_tiles', 'ini_tables')
+REFERENCES = ('generate', 'combat', 'state_machine', 'attack', 'scheduler', 'terrain', 'w3d', 'geometry', 'materials', 'animation', 'terrain_tiles', 'ini_tables', 'gameplay_terrain')
 COMPONENTS = {
-    'assets': (('rsage-assets', 'rsage-cli'), None, ('generate', 'terrain', 'w3d', 'materials', 'animation', 'terrain_tiles', 'ini_tables'), ('installation', 'terrain', 'model', 'animation')),
+    'assets': (('rsage-assets', 'rsage-cli'), None, ('generate', 'terrain', 'w3d', 'materials', 'animation', 'terrain_tiles', 'ini_tables', 'gameplay_terrain'), ('installation', 'terrain', 'model', 'animation')),
     'compat': (('rsage-compat', 'rsage-cli'), None, ('generate',), ()),
     'combat': (('rsage-sim', 'rsage-scenario', 'rsage-cli'), None,
-               ('combat', 'state_machine', 'attack', 'scheduler', 'geometry', 'animation', 'ini_tables'), ('combat',)),
-    'terrain': (('rsage-assets', 'rsage-cli', 'rsage-viewer'), 'terrain', ('terrain', 'terrain_tiles'), ('terrain',)),
+               ('combat', 'state_machine', 'attack', 'scheduler', 'geometry', 'animation', 'ini_tables', 'gameplay_terrain'), ('combat',)),
+    'terrain': (('rsage-assets', 'rsage-cli', 'rsage-viewer'), 'terrain', ('terrain', 'terrain_tiles', 'gameplay_terrain'), ('terrain',)),
     'models': (('rsage-assets', 'rsage-cli', 'rsage-viewer'), 'w3d', ('w3d', 'materials', 'animation'), ('model', 'animation')),
-    'viewer': (('rsage-viewer',), None, ('terrain', 'w3d', 'materials', 'animation', 'terrain_tiles'), ('terrain', 'model', 'animation')),
+    'viewer': (('rsage-viewer',), None, ('terrain', 'w3d', 'materials', 'animation', 'terrain_tiles', 'gameplay_terrain'), ('terrain', 'model', 'animation')),
 }
 
 
@@ -72,6 +72,8 @@ def build_plan(args):
         if test:
             add('component-tests', 'cargo', 'test', '-p', 'rsage-assets', '--test', test, '--locked')
             add('viewer-tests', 'cargo', 'test', '-p', 'rsage-viewer', '--locked')
+            if 'gameplay_terrain' in references:
+                add('gameplay-terrain-tests', 'cargo', 'test', '-p', 'rsage-sim', '--test', 'terrain', '--locked')
         else:
             add('component-tests', 'cargo', 'test', *flags, '--locked')
     for name in references:

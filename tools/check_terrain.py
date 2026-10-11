@@ -124,3 +124,34 @@ assert sha(rgba)==atlas['rgba_sha256']
 result = {'base_atlas_original_routines_match':True,'primary_blends_original_routines_match':True,'flipped_cells':flipped,'custom_edge_cells':custom,'evidence': 'source-derived whole original routines on local installed data; not stock executable',
           'map': report, 'original_routines_match': True}
 print(json.dumps(result, indent=2))
+
+# Gameplay queries use immutable logical data, independently of texture preparation.
+from reference.gameplay_terrain import request as terrain_request
+points = [[0,0],[950,1350],[1061.5,1350],[-0.001,0],[-1000,-1000],
+          [summary['width']*10,summary['height']*10]]
+points += [[x*10+2.5,y*10+7.5] for y in range(0,summary['height'],max(1,summary['height']//9))
+           for x in range(0,summary['width'],max(1,summary['width']//9))]
+rays = [[950,1350,0,1061.5,1350,0],[950,1350,200,1061.5,1350,200],
+        [0,0,0,0,0,-100],[-1000,-1000,0,950,1350,0],
+        [0,0,0,1000,1000,160],[1000,1000,160,0,0,0]]
+case = dict(width=summary['width'],height=summary['height'],border=summary['border'],
+            boundaries=summary['boundaries'],active_boundary=0,heights=heights['bytes'],
+            cliff=original_tiles['cliff_state'],points=points,rays=rays)
+expected = json.loads(check_output([str(ROOT/'target/reference/gameplay_terrain/oracle')],
+    input=terrain_request([case]),text=True,cwd=ROOT,timeout=60))[0]
+command = base + ['terrain','--profile',args.profile,args.map]
+for point in points: command += ['--point', *map(str,point)]
+for ray in rays: command += ['--ray', *map(str,ray)]
+logical = json.loads(check_output(command,cwd=ROOT,timeout=60))
+def float_bits(values):
+    return [struct.unpack('<I',struct.pack('<f',v))[0] for v in values]
+info = logical['terrain']
+for name,key in [('extent','extent'),('maximum_pathfind_extent','maximum')]:
+    assert float_bits(info[name]['lo']+info[name]['hi']) == expected[key]
+assert float_bits(sum(info['extent_including_border'],[])) == expected['border']
+for point,wanted in zip(logical['points'],expected['samples'],strict=True):
+    sample=point['sample']
+    actual = float_bits([sample['height'],*sample['normal'],sample['max_cell_height']])+[int(sample['cliff'])]
+    assert actual == wanted, (point['position'], actual, wanted)
+assert [int(ray['clear']) for ray in logical['rays']] == expected['los']
+print(f"Logical terrain: {len(points)} installed height/normal/cliff samples and {len(rays)} LOS rays match original routines; source-derived, no stock executable.")

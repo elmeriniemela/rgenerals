@@ -127,6 +127,7 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
             content_fingerprint: "synthetic".into(),
             seed: 7,
             tick_limit: 400,
+            terrain: None,
             objects,
             messages: vec![
                 select(0, 1, &[91]),
@@ -565,4 +566,46 @@ fn slow_death_marks_and_locks_ai_after_update_and_deselects_the_victim() {
     assert!(ai.last_source.is_none());
     assert_eq!(victim.actor.shots, 0);
     assert_eq!(victim.position, [100.0, 0.0, 0.0]);
+}
+
+#[test]
+fn logical_terrain_is_prepared_by_hosts_and_hashed_without_changing_object_setup() {
+    let (mut s, templates) = setup();
+    let plain = World::new(&s, templates.clone(), "synthetic").unwrap();
+    s.terrain = Some(TerrainSetup {
+        map: "synthetic.map".into(),
+        active_boundary: 0,
+    });
+    assert!(World::new(&s, templates.clone(), "synthetic").is_err());
+    let terrain = |height| {
+        Arc::new(
+            rsage_sim::terrain::Terrain::new(
+                5,
+                5,
+                1,
+                vec![height; 25],
+                vec![0; 5],
+                vec![[3, 3]],
+                0,
+            )
+            .unwrap(),
+        )
+    };
+    let mut a = World::with_terrain(&s, templates.clone(), "synthetic", Some(terrain(10))).unwrap();
+    let b = World::with_terrain(&s, templates, "synthetic", Some(terrain(11))).unwrap();
+    assert_ne!(a.checksum(), b.checksum());
+    assert_ne!(a.checksum(), plain.checksum());
+    assert_eq!(
+        a.object(91).unwrap().position,
+        plain.object(91).unwrap().position
+    );
+    assert_eq!(a.random().logic, plain.random().logic);
+    assert_eq!(a.random().client, plain.random().client);
+    let mut clone = a.clone();
+    for _ in 0..10 {
+        a.step(|_| {});
+        clone.step(|_| {});
+        assert_eq!(a.checksum(), clone.checksum());
+        assert_eq!(a.terrain().unwrap().sample(0.0, 0.0).unwrap().height, 6.25);
+    }
 }

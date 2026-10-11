@@ -15,7 +15,7 @@ args = parser.parse_args()
 scenarios = args.scenario or [f'scenarios/{name}.json' for name in [
     'ranger-weapon-body', 'ranger-attack-states', 'ranger-scheduled-attack', 'ranger-scheduled-duel',
     'ranger-range-inside', 'ranger-range-boundary', 'ranger-range-outside', 'ranger-object-world',
-    'three-faction-objects', 'ranger-command-path']]
+    'three-faction-objects', 'ranger-command-path', 'ranger-gameplay-terrain']]
 cli = [str(ROOT/'target/release/rsage'), '--json']
 viewer = [str(ROOT/'target/release/rsage-viewer'), '--profile', args.profile]
 headless_env = os.environ.copy()
@@ -133,6 +133,9 @@ if not args.headless_only:
                 assert viewed[key] == headless[key], f'{scenario}/{mode}: viewer changed {key}'
             if 'tick_ai' in headless:
                 for key in ['ai', 'tick_ai', 'messages', 'boundaries']:
+                    assert viewed[key] == headless[key], f'{scenario}/{mode}: viewer changed {key}'
+            if 'terrain' in headless:
+                for key in ['terrain', 'tick_terrain']:
                     assert viewed[key] == headless[key], f'{scenario}/{mode}: viewer changed {key}'
             if mode in ('combat','rifle'):
                 assert viewed['model_draw_plan']==plan

@@ -89,6 +89,18 @@ enum Assets {
         profile: PathBuf,
         path: String,
     },
+    /// Query original logical ground heights, normals, cliffs, extents and terrain LOS.
+    Terrain {
+        #[arg(long)]
+        profile: PathBuf,
+        path: String,
+        #[arg(long, default_value_t = 0)]
+        active_boundary: usize,
+        #[arg(long, num_args = 2, allow_hyphen_values = true)]
+        point: Vec<f32>,
+        #[arg(long, num_args = 6, allow_hyphen_values = true)]
+        ray: Vec<f32>,
+    },
     /// Inspect a W3D HLOD model, resolve its hierarchy and build a static base pose.
     Model {
         #[arg(long)]
@@ -232,6 +244,7 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                             command: Assets::List { .. }
                                 | Assets::Read { output: None, .. }
                                 | Assets::Map { .. }
+                                | Assets::Terrain { .. }
                                 | Assets::Model { .. }
                                 | Assets::Animation { .. }
                                 | Assets::Ini { .. }
@@ -295,6 +308,7 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                 | Assets::Ini { profile, .. }
                 | Assets::Definitions { profile, .. }
                 | Assets::Map { profile, .. }
+                | Assets::Terrain { profile, .. }
                 | Assets::Model { profile, .. }
                 | Assets::Animation { profile, .. } => profile,
                 _ => unreachable!(),
@@ -443,6 +457,19 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                             model.posed_geometry_sha256
                         );
                     }
+                }
+                Assets::Terrain {
+                    path,
+                    active_boundary,
+                    point,
+                    ray,
+                    ..
+                } => {
+                    let terrain = rsage_scenario::terrain::load(vfs, &path, active_boundary)?;
+                    let points = point.as_chunks::<2>().0;
+                    let rays = ray.as_chunks::<6>().0;
+                    let report = rsage_scenario::terrain::inspect(&terrain, points, rays)?;
+                    json(&report)?;
                 }
                 Assets::Map { path, .. } => {
                     let loaded = timed(cli.timings, "assets.map", || {

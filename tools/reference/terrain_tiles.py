@@ -107,6 +107,7 @@ int main(){int kind;std::cin>>kind;
  std::cout<<"{\"height\":"<<m.m_terrainTexHeight<<",\"classes\":[";
  for(int i=0;i<m.m_numTextureClasses;i++){if(i)std::cout<<",";auto &c=m.m_textureClasses[i];std::cout<<"["<<c.firstTile<<","<<c.numTiles<<","<<c.width<<",\""<<c.name<<"\","<<c.positionInTexture.x<<","<<c.positionInTexture.y<<"]";}
  std::cout<<"],\"indices\":[";for(int i=0;i<m.m_dataSize;i++){if(i)std::cout<<",";std::cout<<m.m_tileNdxes[i];}
+ std::cout<<"],\"cliff_state\":[";for(int i=0;i<m.m_flipStateWidth*m.m_height;i++){if(i)std::cout<<",";std::cout<<(int)m.m_cellCliffState[i];}
  std::cout<<"],\"uv_bits\":[";
  for(int i=0;i<m.m_dataSize;i++){if(i)std::cout<<",";float a,b,c,d;m.getUVForNdx(m.m_tileNdxes[i],&a,&b,&c,&d,false);std::cout<<"["<<std::bit_cast<uint32_t>(a)<<","<<std::bit_cast<uint32_t>(d)<<","<<std::bit_cast<uint32_t>(c)<<","<<std::bit_cast<uint32_t>(d)<<","<<std::bit_cast<uint32_t>(c)<<","<<std::bit_cast<uint32_t>(b)<<","<<std::bit_cast<uint32_t>(a)<<","<<std::bit_cast<uint32_t>(b)<<"]";}
  std::cout<<"],\"blend_indices\":[";for(int i=0;i<m.m_dataSize;i++){if(i)std::cout<<",";std::cout<<m.m_blendTileNdxes[i];}

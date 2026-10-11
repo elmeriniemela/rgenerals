@@ -3,6 +3,7 @@
 mod definitions;
 pub mod factory;
 pub mod templates;
+pub mod terrain;
 
 use rsage_assets::{Error, Result, profile::Profile, vfs::VirtualFileSystem};
 use rsage_sim::Scenario;
@@ -71,8 +72,18 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         }
         data.sort_by(|a, b| a.name.cmp(&b.name));
         let templates: Arc<[_]> = data.into();
-        let initial = rsage_sim::objects::World::new(&source, templates.clone(), &vfs.fingerprint)
-            .map_err(Error)?;
+        let terrain = source
+            .terrain
+            .as_ref()
+            .map(|s| terrain::load(vfs, &s.map, s.active_boundary).map(Arc::new))
+            .transpose()?;
+        let initial = rsage_sim::objects::World::with_terrain(
+            &source,
+            templates.clone(),
+            &vfs.fingerprint,
+            terrain,
+        )
+        .map_err(Error)?;
         // Common host report/playback configuration; production core has no scope flags.
         let scenario = Scenario {
             schema_version: 2,
@@ -168,6 +179,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
         })
         .collect();
     let scenario = Objects {
+        terrain: None,
         schema_version: 2,
         rules: rsage_sim::RULES.into(),
         content_fingerprint: vfs.fingerprint.clone(),

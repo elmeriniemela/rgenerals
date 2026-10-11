@@ -177,12 +177,21 @@ pub struct MessageRecord {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct TerrainSetup {
+    pub map: String,
+    #[serde(default)]
+    pub active_boundary: usize,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Scenario {
     pub schema_version: u32,
     pub rules: String,
     pub content_fingerprint: String,
     pub seed: u32,
     pub tick_limit: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terrain: Option<TerrainSetup>,
     pub objects: Vec<Setup>,
     pub messages: Vec<MessageRecord>,
     #[serde(default)]
@@ -252,6 +261,7 @@ pub struct World {
     tick: u32,
     next_message: usize,
     config_crc: u32,
+    terrain: Option<Arc<crate::terrain::Terrain>>,
     stub_updates: u64,
     boundaries: Vec<Boundary>,
 }
@@ -287,6 +297,24 @@ impl World {
         templates: Arc<[ThingTemplate]>,
         fingerprint: &str,
     ) -> Result<Self, String> {
+        Self::with_terrain(s, templates, fingerprint, None)
+    }
+    pub fn with_terrain(
+        s: &Scenario,
+        templates: Arc<[ThingTemplate]>,
+        fingerprint: &str,
+        terrain: Option<Arc<crate::terrain::Terrain>>,
+    ) -> Result<Self, String> {
+        if s.terrain.is_some() != terrain.is_some()
+            || s.terrain
+                .as_ref()
+                .zip(terrain.as_ref())
+                .is_some_and(|(setup, data)| setup.active_boundary != data.info().active_boundary)
+        {
+            return Err(
+                "scenario terrain must be prepared by the host with its active boundary".into(),
+            );
+        }
         if s.schema_version != 2
             || s.rules != RULES
             || s.content_fingerprint != fingerprint
@@ -324,6 +352,10 @@ impl World {
             })
             .collect();
         config.update(&serde_json::to_vec(&(s, identity)).map_err(|e| e.to_string())?);
+        if let Some(t) = &terrain {
+            config.update(b"logical-terrain-v1");
+            config.update(&t.identity().to_le_bytes());
+        }
         let mut world = Self {
             objects: vec![],
             lookup: vec![],
@@ -338,6 +370,7 @@ impl World {
             tick: 0,
             next_message: 0,
             config_crc: config.value(),
+            terrain,
             stub_updates: 0,
             boundaries: vec![],
         };
@@ -614,6 +647,9 @@ impl World {
     }
     fn effectively_dead(o: &Object) -> bool {
         o.has_body && o.actor.health <= 0.0
+    }
+    pub fn terrain(&self) -> Option<&crate::terrain::Terrain> {
+        self.terrain.as_deref()
     }
     pub fn tick(&self) -> u32 {
         self.tick

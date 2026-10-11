@@ -107,6 +107,8 @@ struct ScenarioReport<'a> {
     tick_conditions: Vec<rsage_scenario::ConditionFrame>,
     ai: Option<Vec<rsage_scenario::AiView>>,
     tick_ai: Vec<AiFrame>,
+    terrain: Option<rsage_scenario::terrain::Report>,
+    tick_terrain: Vec<rsage_scenario::terrain::Frame>,
     messages: Option<&'a [rsage_sim::objects::MessageRecord]>,
     boundaries: Option<&'a [rsage_sim::objects::Boundary]>,
     module_refs: Option<&'a [rsage_sim::objects::ModuleRef]>,
@@ -485,6 +487,7 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         let mut actor_animation_trace = vec![];
         let mut condition_trace = vec![];
         let mut ai_trace = vec![];
+        let mut terrain_trace = vec![];
         // Exercise the actual paused-start presentation before any command runs.
         if let Some(t) = &mut terrain {
             t.update_animation(Some(0), 0.0)?;
@@ -497,6 +500,12 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         }
         while !player.finished() {
             player.single_step();
+            if let Some(report) = player.world.terrain_report() {
+                terrain_trace.push(rsage_scenario::terrain::Frame {
+                    tick: player.world.tick(),
+                    report,
+                });
+            }
             if let Some(objects) = player.world.ai_views() {
                 ai_trace.push(AiFrame {
                     tick: player.world.tick(),
@@ -541,6 +550,8 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
                 tick_conditions: condition_trace,
                 ai: player.world.ai_views(),
                 tick_ai: ai_trace,
+                terrain: player.world.terrain_report(),
+                tick_terrain: terrain_trace,
                 messages: player.world.core().map(|w| w.executed_messages()),
                 boundaries: player.world.core().map(|w| w.boundaries()),
                 module_refs: player.world.module_refs(),

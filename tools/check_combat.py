@@ -171,6 +171,21 @@ for key in ['actors', 'messages', 'random', 'checksum', 'ai', 'boundaries']:
 assert invoke('bench', '--repeats', '3')['checksum'] == command['checksum']
 print(f"Command path: attack/move/stop/re-attack/dead states; checksum {command['checksum']:08x}.")
 
+# Attaching the immutable terrain provider changes identity, not gameplay yet.
+scenario = ROOT / 'scenarios/ranger-gameplay-terrain.json'
+terrain_world = invoke('run', '--trace')
+assert terrain_world['passed'] and terrain_world['checksum'] != command['checksum']
+for key in ['events', 'actors', 'random', 'messages', 'ai', 'tick_ai', 'tick_conditions']:
+    assert terrain_world[key] == command[key], f'terrain attachment changed {key}'
+assert len(terrain_world['tick_terrain']) == terrain_world['ticks']
+assert terrain_world['terrain'] == terrain_world['tick_terrain'][-1]['report']
+assert terrain_world['terrain']['terrain']['active_boundary'] == 0
+assert len(terrain_world['terrain']['points']) == 3
+assert terrain_world['tick_terrain'][0]['report']['rays']
+assert invoke('run') == invoke('run', '--timings')
+assert invoke('bench', '--repeats', '3')['checksum'] == terrain_world['checksum']
+print(f"Logical terrain attachment: command trace unchanged; checksum {terrain_world['checksum']:08x}.")
+
 # ThingFactory coverage: every stock template constructed in one world.
 factory = json.loads(check_output([str(ROOT/'target/release/rsage'), '--json', 'sim', 'factory', '--profile', str(args.profile)], cwd=ROOT))
 assert not factory['failures'] and factory['objects'] == factory['templates'] > 2000
