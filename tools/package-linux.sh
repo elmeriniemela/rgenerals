@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "$0")/.."
+cargo build --release --locked
+mkdir -p target/dist/rsage-linux-x86_64/docs
+cp target/release/rsage README.md LICENSE.md NOTICE.md ARCH.md PLAN.md STATUS.md target/dist/rsage-linux-x86_64/
+cp docs/*.md target/dist/rsage-linux-x86_64/docs/
+tar -czf target/dist/rsage-linux-x86_64.tar.gz -C target/dist rsage-linux-x86_64
+printf '%s\n' 'Built target/dist/rsage-linux-x86_64.tar.gz (no game content).'

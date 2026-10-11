@@ -1,0 +1,22 @@
+name: Linux compatibility foundation
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
+      - name: Fast checks
+        run: bash tools/check.sh
+      - name: Reproduce original C++ vectors
+        run: python3 tools/reference/generate.py --check
+      - name: Release arithmetic checks
+        run: cargo test --workspace --release --locked
+

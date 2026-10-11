@@ -1,0 +1,60 @@
+# Architecture and the next simulation boundary
+
+## Implemented dependency direction
+
+`rsage-cli` depends on `rsage-assets` and `rsage-compat`. Assets contain the read-only
+BIGF reader, explicit profiles, virtual filesystem, and INI lexical/scalar layer.
+Compatibility contains random streams, selected numeric conversions, rotating-add
+checksums, and committed vector verification. Neither library initializes a
+window, GPU, audio device, clock, or network connection. The CLI owns host I/O and
+optional phase timings. Asset hashes identify captured bytes, not retail versions.
+
+Profiles have schema version 1, absolute installation roots, descriptive provenance,
+and explicitly listed files with root, relative path, kind, size, and SHA-256. Their
+fingerprints use sorted, normalized content identities, excluding host roots and
+descriptive provenance. Mounting validates all listed files before exposing data;
+extra files are excluded. Capturing excludes symlinks and an embedded base-game
+copy when the base-game root is explicit. Archive entries remain raw bytes; map
+decompression and domain-specific INI semantics arrive with their consumers.
+
+Lookup priority is Zero Hour loose files, case-insensitively sorted Zero Hour
+archives, then sorted Generals archives. The first archive containing a path wins.
+Duplicate entries within an archive use the final entry, matching ArchiveFile.
+Virtual paths use ASCII case folding and canonical `/` separators; absolute paths
+and parent traversal are rejected. Non-ASCII host paths must be valid UTF-8;
+archive/INI byte text is exposed as Latin-1 for diagnostics. INI checksum bytes
+remain in the original single-byte encoding.
+
+Malformed input is rejected with bounded directory/name reads. In-memory entry
+reads are capped at 256 MiB; streaming copies are available for larger entries.
+Profiles assume the installation remains unchanged during a mounted session;
+hash verification is not a lock or a transactional filesystem snapshot.
+
+## Simulation contract for milestone 2
+
+Add an `rsage-sim` library only when implementing the combat slice. Load immutable
+typed definitions through assets, then construct an owned world. It exposes
+initialization, tick-indexed command submission, single-tick stepping, state/event
+inspection, and authoritative checksum calculation. Keep object IDs stable, update
+ordering explicit, and random streams owned by each world. No gameplay system may
+depend on map iteration order from randomized hash maps or presentation events.
+
+Start with a versioned JSON scenario containing profile fingerprint, stock rules
+identifier, seed, tick limit, two players, a declared synthetic terrain setup,
+stock unit definition names/positions, attack commands, and assertions. Results
+include engine/content identities, termination reason, tick count, state checksum,
+assertions, and command/event traces. Reject unsupported units and modules before
+tick zero. Do not invent movement or combat approximations to make a demo pass.
+
+Scenario setup is privileged initialization, separate from gameplay commands.
+The shared command pipeline handles player and future bot orders. The scenario
+runner owns output and benchmarks; the world advances exact ticks without sleeping.
+Controllers later consume observations and emit tick-indexed commands; stock AI
+retains its historical information access. Experimental controllers have separate
+random state. Record all accepted commands so the resulting world can be reproduced
+without running the controller again.
+
+Rendering later consumes snapshots/events without changing simulation state.
+Instrumentation observes subsystem boundaries without entering snapshots or CRCs.
+Profile timing, command capture, and renderer enablement must not alter outcomes.
+

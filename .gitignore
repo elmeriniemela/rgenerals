@@ -1,0 +1,5 @@
+*.log
+/target/
+/artifacts/
+assets/ZeroHour/
+assets/Generals/

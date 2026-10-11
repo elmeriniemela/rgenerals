@@ -1,0 +1,24 @@
+# Decisions
+
+- **D1 — Rust, stock Zero Hour 1.04, Linux x86_64 first.** Original executable is
+  the runtime authority; published source guides implementation. Reforged is a
+  platform/format reference, not the gameplay baseline. No ECS or renderer dependency
+  is needed for the foundation.
+- **D2 — Explicit content allowlists.** Profiles pin captured files by SHA-256 and
+  expose lookup provenance. User-supplied clean data is recorded as such, without
+  automatically certifying version or authenticity. Content writes target separate
+  locations and never overwrite existing files.
+- **D3 — Preserve source quirks.** RNG ADC aliasing, per-call XferCRC padding, endian
+  handling, and separate logic/client/audio streams are deliberate compatibility
+  behavior. CRC here is rotating-add, not CRC32. Keep a 30 Hz authoritative clock.
+- **D4 — Scoped numeric evidence.** Source-derived GCC/x87 24-bit vectors cover
+  selected finite RNG ranges, scalar parsing, and named conversions. x87 extended
+  exponent behavior, Windows CRT edge cases, transcendental math, and retail
+  executable agreement remain open. Bit-based WWMath shift behavior explicitly
+  models x86 shift counts; it is not assumed to be portable C++ semantics.
+- **D5 — Minimal dependencies and reproducible checks.** Serde/JSON for reports and
+  profiles, SHA-256 for content identities, Clap for the CLI. Pinned toolchain and
+  committed lockfile; synthetic tests in CI, proprietary content only in local
+  integration checks. Generated oracle code stays in target; reviewed vectors are
+  committed with source hashes and compiler flags.
+

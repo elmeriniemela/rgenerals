@@ -1,0 +1,21 @@
+# Origin and notices
+
+rsage is a modified Rust reimplementation, not the original Electronic Arts program.
+Its compatibility routines are translated from the published source in
+`assets/original_src/GeneralsMD/Code`:
+
+- `GameEngine/Source/Common/RandomValue.cpp`
+- `GameEngine/Include/Common/CRC.h` and `GameEngine/Source/Common/crc.cpp`
+- `GameEngine/Source/Common/System/XferCRC.cpp`
+- `GameEngine/Source/Common/INI/INI.cpp`
+- `GameEngineDevice/Source/Win32Device/Common/Win32BIGFileSystem.cpp`
+- `Libraries/Source/WWVegas/WWMath/wwmath.h`
+
+Original source copyright 2025 Electronic Arts Inc.; original engine notices also
+credit Electronic Arts for 2001–2003. The GPL v3 license and additional Section 7
+terms are reproduced unchanged in `LICENSE.md`. Generated reference programs
+extract original routines and retain the same origin and licensing.
+
+The project claims no affiliation with Electronic Arts. Proprietary game content
+is supplied separately by the user and is not included in rsage release packages.
+

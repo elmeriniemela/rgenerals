@@ -1,0 +1,328 @@
+use clap::{Parser, Subcommand};
+use rsage_assets::{
+    Error, Result, ini,
+    profile::{self, Profile},
+    vfs::VirtualFileSystem,
+};
+use serde::Serialize;
+use std::{
+    fs::{self, OpenOptions},
+    io::{self, Write},
+    path::{Path, PathBuf},
+    process::ExitCode,
+    time::Instant,
+};
+
+#[derive(Parser)]
+#[command(
+    name = "rsage",
+    version,
+    about = "Read-only Zero Hour compatibility toolkit (milestone 1)"
+)]
+struct Cli {
+    #[arg(long, global = true, help = "Emit machine-readable JSON reports")]
+    json: bool,
+    #[arg(
+        long,
+        global = true,
+        help = "Emit coarse phase timings as JSON lines on stderr"
+    )]
+    timings: bool,
+    #[command(subcommand)]
+    command: Command,
+}
+#[derive(Subcommand)]
+enum Command {
+    Assets {
+        #[command(subcommand)]
+        command: Assets,
+    },
+    Compat {
+        #[command(subcommand)]
+        command: Compat,
+    },
+}
+#[derive(Subcommand)]
+enum Assets {
+    /// Inventory and hash installations; optionally capture an explicit allowlist.
+    Audit {
+        #[arg(long)]
+        generals: PathBuf,
+        #[arg(long)]
+        zero_hour: PathBuf,
+        #[arg(
+            long,
+            help = "Write a new profile; existing files are never overwritten"
+        )]
+        output: Option<PathBuf>,
+        #[arg(
+            long,
+            default_value = "User-supplied installation; stock executable authenticity unverified"
+        )]
+        provenance: String,
+    },
+    /// List effective virtual files, their winning source, and shadowed sources.
+    List {
+        #[arg(long)]
+        profile: PathBuf,
+        #[arg(default_value = "")]
+        prefix: String,
+    },
+    /// Copy a virtual file to stdout or a new output file; JSON uses hex bytes.
+    Read {
+        #[arg(long)]
+        profile: PathBuf,
+        path: String,
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
+    /// Inspect original INI line processing and tokens (not game-definition schemas).
+    Ini {
+        #[arg(long)]
+        profile: PathBuf,
+        path: String,
+    },
+}
+#[derive(Subcommand)]
+enum Compat {
+    Verify,
+}
+
+fn json(value: &impl Serialize) -> Result<()> {
+    let mut out = io::stdout().lock();
+    serde_json::to_writer_pretty(&mut out, value)?;
+    writeln!(out)?;
+    Ok(())
+}
+
+fn timed<T>(enabled: bool, phase: &str, work: impl FnOnce() -> Result<T>) -> Result<T> {
+    if !enabled {
+        return work();
+    }
+    let start = Instant::now();
+    let result = work();
+    eprintln!(
+        "{}",
+        serde_json::json!({"phase": phase, "elapsed_ns": start.elapsed().as_nanos(), "success": result.is_ok()})
+    );
+    result
+}
+
+fn new_output(path: &Path, profile: &Profile) -> Result<std::fs::File> {
+    let absolute = if path.is_absolute() {
+        path.to_owned()
+    } else {
+        std::env::current_dir()?.join(path)
+    };
+    if absolute
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err(Error("output paths cannot contain parent traversal".into()));
+    }
+    let parent = absolute
+        .parent()
+        .ok_or_else(|| Error("output has no parent directory".into()))?;
+    // Resolve the existing ancestor before creating directories. This also catches
+    // symlinked output directories and parent components pointing into input roots.
+    let mut ancestor = parent;
+    while !ancestor.exists() {
+        ancestor = ancestor
+            .parent()
+            .ok_or_else(|| Error("invalid output parent".into()))?;
+    }
+    let ancestor = fs::canonicalize(ancestor)?;
+    for root in [&profile.zero_hour, &profile.generals] {
+        if ancestor.starts_with(fs::canonicalize(root)?) {
+            return Err(Error("outputs must be outside game installations".into()));
+        }
+    }
+    fs::create_dir_all(parent)?;
+    let canonical_parent = fs::canonicalize(parent)?;
+    for root in [&profile.zero_hour, &profile.generals] {
+        if canonical_parent.starts_with(fs::canonicalize(root)?) {
+            return Err(Error("outputs must be outside game installations".into()));
+        }
+    }
+    Ok(OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(absolute)?)
+}
+
+fn run(cli: Cli) -> Result<bool> {
+    match cli.command {
+        Command::Assets {
+            command:
+                Assets::Audit {
+                    generals,
+                    zero_hour,
+                    output,
+                    provenance,
+                },
+        } => {
+            let start = Instant::now();
+            let audit = timed(cli.timings, "assets.audit", || {
+                profile::audit(&generals, &zero_hour, provenance)
+            })?;
+            if let Some(output) = output {
+                let mut file = new_output(&output, &audit.profile)?;
+                serde_json::to_writer_pretty(&mut file, &audit.profile)?;
+                writeln!(file)?;
+            }
+            if cli.json {
+                json(&audit)?;
+            } else {
+                println!(
+                    "{} archives / {} entries; {} loose files",
+                    audit.archive_count, audit.archive_entries, audit.loose_count
+                );
+                println!("Fingerprint: {}", audit.fingerprint);
+                println!(
+                    "{} overridden virtual paths (inspect --json or assets list for provenance)",
+                    audit.overrides.len()
+                );
+                println!("Baseline: {}", audit.baseline_status);
+                for issue in &audit.issues {
+                    println!("Issue: {issue}");
+                }
+                println!("Audit elapsed: {:.3}s", start.elapsed().as_secs_f64());
+            }
+            Ok(audit.issues.is_empty())
+        }
+        Command::Assets { command } => {
+            let path = match &command {
+                Assets::List { profile, .. }
+                | Assets::Read { profile, .. }
+                | Assets::Ini { profile, .. } => profile,
+                _ => unreachable!(),
+            };
+            let profile = Profile::load(path)?;
+            let vfs = timed(cli.timings, "assets.verify_and_mount", || {
+                VirtualFileSystem::mount(&profile)
+            })?;
+            match command {
+                Assets::List { prefix, .. } => {
+                    let files = vfs.list(&prefix)?;
+                    if cli.json {
+                        json(&serde_json::json!({"fingerprint": vfs.fingerprint, "files": files}))?;
+                    } else {
+                        for f in files {
+                            println!(
+                                "{}\t{} bytes\t{:?}:{}\t{} shadowed",
+                                f.path,
+                                f.winner.size,
+                                f.winner.root,
+                                f.winner.file,
+                                f.shadowed.len()
+                            );
+                        }
+                    }
+                }
+                Assets::Read { path, output, .. } => {
+                    if cli.json && output.is_some() {
+                        return Err(Error("choose JSON stdout or --output, not both".into()));
+                    }
+                    if let Some(output) = output {
+                        vfs.copy_to(&path, &mut new_output(&output, &profile)?)?;
+                    } else if cli.json {
+                        let bytes = vfs.read(&path)?;
+                        let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+                        json(
+                            &serde_json::json!({"path": path, "source": vfs.source(&path)?, "encoding": "hex", "data": hex}),
+                        )?;
+                    } else {
+                        vfs.copy_to(&path, &mut io::stdout().lock())?;
+                    }
+                }
+                Assets::Ini { path, .. } => {
+                    let lines = timed(cli.timings, "assets.ini", || {
+                        ini::lines(&vfs.read(&path)?, &path)
+                    })?;
+                    let processed: Vec<_> = lines.iter().map(|line| serde_json::json!({"line": line.number, "text": line.text, "tokens": ini::Tokens::new(&line.text).collect::<Vec<_>>()})).collect();
+                    if cli.json {
+                        json(
+                            &serde_json::json!({"path": path, "source": vfs.source(&path)?, "lines": processed}),
+                        )?;
+                    } else {
+                        for line in lines {
+                            println!("{:5}: {}", line.number, line.text);
+                        }
+                    }
+                }
+                _ => unreachable!(),
+            }
+            Ok(true)
+        }
+        Command::Compat {
+            command: Compat::Verify,
+        } => {
+            let report = timed(cli.timings, "compat.verify", || {
+                Ok(rsage_compat::verify::verify())
+            })?;
+            if cli.json {
+                json(&report)?;
+            } else {
+                println!(
+                    "{} comparisons; {}",
+                    report.checks,
+                    if report.failures.is_empty() {
+                        "PASS"
+                    } else {
+                        "FAIL"
+                    }
+                );
+                println!("Evidence: {}", report.evidence);
+                for failure in &report.failures {
+                    println!("First mismatch: {failure}");
+                }
+            }
+            Ok(report.failures.is_empty())
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    match run(Cli::parse()) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::from(1),
+        Err(e) => {
+            eprintln!("rsage: {e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn output_protection_and_no_overwrite() {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../target/test-cli/{}", std::process::id()));
+        let zh = base.join("zh");
+        let generals = base.join("gen");
+        fs::create_dir_all(&zh).unwrap();
+        fs::create_dir_all(&generals).unwrap();
+        let profile = Profile {
+            schema_version: 1,
+            zero_hour: fs::canonicalize(&zh).unwrap(),
+            generals: fs::canonicalize(&generals).unwrap(),
+            provenance: "synthetic".into(),
+            files: vec![],
+        };
+        let base = fs::canonicalize(&base).unwrap();
+        assert!(new_output(&profile.zero_hour.join("new/report.json"), &profile).is_err());
+        assert!(!profile.zero_hour.join("new").exists());
+        assert!(new_output(&base.join("../escape.json"), &profile).is_err());
+        let output = base.join("reports/report.json");
+        drop(new_output(&output, &profile).unwrap());
+        assert!(new_output(&output, &profile).is_err());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&profile.zero_hour, base.join("linked")).unwrap();
+            assert!(new_output(&base.join("linked/report.json"), &profile).is_err());
+        }
+        fs::remove_dir_all(base).unwrap();
+    }
+}
