@@ -1,48 +1,42 @@
 # Adversarial review of the port workflow
 
-The clean-room Rust port is the right end state. The failure mode is that probe checksums, viewer adapters, and the next-task contract are freezing a two-Ranger world before an object exists to hang that behavior on.
+Recheck of the earlier findings. Four are fixed on the new object path. Three are only partly fixed. The old four-scope probe world remains in `probe.rs`; D19 keeps it as a frozen fixture.
 
 ## Highest-impact issues
 
-1. **High | Simulation object model**
-   Four scope strings are separate checksum dialects. Range, attack state, and the sleepy heap cannot all be on at once, and the world rejects any actor count other than two. The next behavior becomes another `Option` and another frozen CRC.
-   Evidence: `crates/rsage-sim/src/lib.rs` (`SCOPE`, `ATTACK_SCOPE`, `SCHEDULED_SCOPE`, `RANGE_SCOPE`); `World::new` requires `actors.len() == 2` and gates `positions`, `attacks`, and `scheduler` by scope; `range_queries` uses `let j = 1 - i`.
-   Direction: Freeze the four schemas as algorithm oracles. New gameplay goes on one object table that always has a position and a module list.
+1. **Fixed for new gameplay | Simulation object model**
+   Schema-2 `objects::World` allows 1 to 4096 objects, always stores a position, and rejects unknown modules by name. The two-actor scopes and `let j = 1 - i` remain in `probe.rs`.
+   Evidence: `crates/rsage-sim/src/objects.rs` `World::new`; `crates/rsage-sim/src/probe.rs` scope gates and `range_queries`. `docs/DECISIONS.md` D19.
+   Still open: each new object must have exactly one body, one attack update, and range data (`objects.rs`, the `bodies != 1 || updates != 1` check).
 
-2. **High | Update-module identity**
-   The heap handle is the sorted actor index. Sleep is hard-wired to one frame, while the state machine keeps a second `sleep_till` the heap never reads. A second module, a death, or a real AI sleep return indexes the wrong actor or runs both clocks.
-   Evidence: `lib.rs` registers `index` from the sorted actor list, then `begin_due` feeds `update_actor(i)` and `finish_update(self.tick, 1)`. `scheduler.rs` `Handle = usize`; `Module` stores only priority, phase, and heap index. `state_machine.rs` `Snapshot::sleep_till`.
-   Direction: Each heap entry stores an object id and a module slot and returns that module’s sleep. Drop dead modules. Keep the packed-priority heap; it already matches the original ordering quirks.
+2. **Partial | Update-module identity**
+   A heap handle now indexes `ModuleRef { object, slot }`, and `step` passes that module’s sleep into `finish_update`. The scheduler `Module` itself is still only priority, phase, and heap index. Health zero does not unregister modules. `destroy` does, and only outside an update. D19 documents that split, so the earlier “drop dead modules” direction was not taken.
+   Evidence: `objects.rs` `ModuleRef`, `step`, `destroy`; `scheduler.rs` `Module`.
 
-3. **High | Template data**
-   There is no `ThingTemplate`. The sim and the viewer each special-case one Ranger with their own INI walk. The next unit, weapon, or `ChildObject` is another parser, and the two parsers will drift.
-   Evidence: `crates/rsage-scenario/src/definitions.rs` hardcodes `AmericaInfantryRanger`, rejects `ChildObject`, and stores behaviors as `excluded_modules` strings. `crates/rsage-viewer/src/rifle.rs` `resolve` reads `americainfantry.ini` again.
-   Direction: One template and module-data store. Instantiate modules from it. Stop extending `Definitions`.
+3. **Fixed | Template data**
+   `templates::Store` is the shared catalog, and `rifle::resolve` reads `DrawData` instead of parsing `americainfantry.ini` again. `ChildObject` is still rejected, and `excluded_modules` remains on the probe definition type.
+   Evidence: `crates/rsage-scenario/src/templates.rs` `Store`; `crates/rsage-viewer/src/rifle.rs` `resolve`; `definitions.rs` `ChildObject` rejection.
 
-4. **High | Draw state and skinning**
-   Rifle fire is a viewer binding on shot events. Original conditions come from the object and the drawable. The only pose function also allocates new vertex and normal buffers, byte-expands the mesh, and SHA-256s it on every sample. Redraw does that once per actor and copies the vertices again.
-   Evidence: `rifle.rs` `Binding::step` (last shot tick plus health). `crates/rsage-assets/src/w3d/animation.rs` `sample` (geometry `Vec`, `geometry_sha256`). `crates/rsage-viewer/src/terrain.rs` `update_actor_poses`.
-   Direction: Condition flags live on the object. The view only reads them. Skin into a reused buffer. Hash on the inspect path.
+4. **Fixed on the object path | Draw state and skinning**
+   `Conditions` live on the object. The viewer’s `step_conditions` reads `using_primary`. `sample_into` no longer hashes; `hash_pose` runs only when `inspect` is set, and the actor vertex buffer is reused. The shot-event `Binding::step` remains for old probes. Pose meshes, the upload plan, and `actor_vertices` are still separate copies.
+   Evidence: `objects.rs` `Conditions`; `rifle.rs` `step_conditions` and `step`; `crates/rsage-assets/src/w3d/animation.rs` `sample_into` and `hash_pose`; `crates/rsage-viewer/src/terrain.rs` `update_actor_poses`.
 
-5. **Medium | Asset reads**
-   Mount already stores archive path, offset, and size. Every read opens the BIG and reparses every filename. Model, texture, and INI loads multiply that by the dependency count. The decoded mesh is then owned again by the pose, the upload plan, and the GPU buffer.
-   Evidence: `crates/rsage-assets/src/vfs.rs` `copy_to` calls `BigArchive::open`. `big.rs` `open` rebuilds every entry `String`. `w3d.rs`, `texture.rs`, and `definitions.rs` each call `vfs.read`.
-   Direction: Keep one directory and one file handle per archive after mount. Keep one CPU mesh owner.
+5. **Fixed | Asset reads**
+   Mount keeps each `BigArchive`, including its `Mutex<File>`. `copy_to` seeks that handle. It does not reopen the archive or rebuild the directory.
+   Evidence: `crates/rsage-assets/src/vfs.rs` `archives` and `copy_to`; `crates/rsage-assets/src/big.rs` `file: Mutex<File>`.
 
-6. **Medium | Numeric lock-in**
-   Damage, range, and millisecond-to-frame conversion are native `f32`. `numeric.rs` only covers named integer conversions. Probe CRCs and pose hashes record those IEEE bits, and the current task requires the seven scenario checksums to stay unchanged. No stock executable has been used as an oracle, so these fixture bits will be defended as compatibility. A later x87 match is a schema break. First-party crates have no `unsafe`; the risk is defined float behavior, not memory safety.
-   Evidence: `definitions.rs` `frames` (`ms as f32 * (30.0 / 1000.0)`). `lib.rs` damage multiply and the `checksum` comment that this is not a retail snapshot. `geometry.rs` `boundary_distance`. `docs/DECISIONS.md` D4. `STATUS.md`. `docs/NEXT.md`.
-   Direction: Label probe CRCs as fixture locks. Route original `Float_To_*` sites through `numeric.rs`. Stay on IEEE `f32` until an executable oracle exists. No fast-math and no SIMD pass over these scalars.
+6. **Partial | Numeric lock-in**
+   `definitions::frames` calls `numeric::milliseconds_to_frames`. `OBJECTS.md` labels both probe CRCs and `rsage-object-world-state-v1` as fixture locks, and `STATUS.md` still says no stock executable has been an oracle. The new `objects::World::checksum` runs `serde_json::to_vec` over the world on every call, so the new schema is JSON on the checksum path.
+   Evidence: `crates/rsage-compat/src/numeric.rs` `milliseconds_to_frames`; `docs/OBJECTS.md`; `objects.rs` `checksum`.
 
-7. **Medium | Attack bindings and agent surface**
-   Each engage rebuilds a private two-state graph. Callbacks see a copied `Inputs` with angle forced to 0, and dynamic conditions are `unreachable!`. That cannot grow into AI state callbacks. Each slice also adds a scope string, a decision, and the same exclusion list in `DECISIONS`, `ARCHITECTURE`, `NEXT`, `PARITY`, and `SOURCE_INDEX`, so later agents re-read the boundary instead of an object model.
-   Evidence: `attack.rs` `Attack::start` (`self.machine = Self::machine()`) and `condition` → `unreachable!`. `lib.rs` `fixture_input`. D6–D16 and the feature docs.
-   Direction: One shared immutable state graph per template, with callbacks receiving object and world indices. One scope contract: an index row plus a parity cell. Feature docs keep evidence only.
+7. **Partial | Attack bindings and agent surface**
+   Engage calls `machine.reset()` on a graph stored in a `OnceLock`, and the object path passes `ObjectContext { world, id }`. `condition` returns `false` instead of panicking. The graph is still the global two-state AIM/FIRE clone, not one graph per template, and probes still use `fixture_input` with angle 0. D19 and `OBJECTS.md` are the single contract for this boundary. The older feature docs still carry their own exclusion lists.
+   Evidence: `crates/rsage-sim/src/attack.rs` `GRAPH`, `reset`, `condition`; `objects.rs` `ObjectContext`; `probe.rs` `fixture_input`.
 
 ## Biggest structural risk
 
-Behavior is being frozen before the object that owns it exists. `World` is optional, index-aligned arrays capped at two Rangers. Checksums, the rifle-fire adapter, and the next-task contract all treat that shape as authoritative. The packed-priority heap in `scheduler.rs` is the one piece already shaped like the original update loop. An ECS or generational slot map would be a second non-original layout on top of the probe layout. A hybrid link to `GameLogic` is worse: it is hundreds of files tied to Win32, x87 mode, and a pointer heap this port already had to avoid (D8), and it would pull templates, the module factory, and `Drawable` across the boundary.
+The two-Ranger probe world is no longer the only world, but the object world is still a Ranger-shaped shell: one body, one attack update, required range, a linear id scan, and a JSON checksum. Health zero keeps modules registered. The packed-priority heap remains the right update structure.
 
 ## Highest-leverage change
 
-Freeze the four probes as regression oracles. Add one object slot table and a module list, with positions always present and unknown modules rejected by name. Point heap handles at modules, and move the existing weapon, body, and attack code onto those slots. Delete scope flags. Point the viewer at object conditions, stop hashing inside `sample`, and cache the BIG directory at mount. The next agent then reads one object model and one template store.
+Keep the schema-1 probes frozen. Let the object world accept more than one body and one attack update without a new scope string. Put object id and module slot where the heap entry can name them, and return real module sleep. Replace the per-call JSON checksum with the existing word CRC. Share one immutable attack graph per template, and point new viewers only at object conditions.
