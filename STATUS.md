@@ -17,6 +17,8 @@ are inventory evidence, not executable/version authentication.
 
 ## Checks and evidence
 
+- CI explicitly initializes the pinned original-source submodule before C++
+  reference regeneration; local fast checks and both generators pass after the fix.
 - Existing source-derived primitive verifier: 1,618 comparisons pass.
 - Six extracted C++ combat fragment cases match Rust cadence, armor adjustment,
   health clipping, clip exhaustion/reload, final ammo and next-shot frame.

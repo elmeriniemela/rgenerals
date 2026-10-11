@@ -4,6 +4,9 @@ Evidence labels: **synthetic** = constructed fixtures; **source-derived** = isol
 published routines; **local integration** = supplied game data; **stock-executable**
 = comparison against the original game runtime. These labels are not interchangeable.
 
+CI initializes the pinned original-source submodule to reproduce source-derived
+vectors; this does not add stock-executable evidence.
+
 | Capability | Status | Evidence / limitation |
 |---|---|---|
 | Linux CLI and JSON reports | Implemented | CLI regression tests and local runs |

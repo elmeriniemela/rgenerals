@@ -14,6 +14,8 @@ Read the listed symbols first rather than scanning entire source trees.
 | Weapon/body probe | `GameEngine/Source/GameLogic/Object/{Weapon,Armor}.cpp`; `GameEngine/Include/GameLogic/Weapon.h`; `GameEngine/Source/Common/Thing/ThingTemplate.cpp`; `GameEngine/Source/GameLogic/Object/Body/ActiveBody.cpp` | Weapon cadence/reload/status and Armor/ActiveBody arithmetic fragments verified; full fire path, update modules, callbacks and death behavior remain |
 
 The reference generator records exact SHA-256 hashes of files it extracts.
+The original-source tree is a pinned Git submodule; initialize it using the
+command in [README.md](../README.md#development-and-profiling) before regeneration.
 
 Next targeted reads for full-unit combat: `GameLogic/Object/Update/AIUpdate.cpp`
 and its `AIUpdate/` state files; `GameLogic/Object/WeaponSet.cpp`;

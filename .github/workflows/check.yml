@@ -11,6 +11,8 @@ jobs:
           persist-credentials: false
           lfs: false
           submodules: false
+      - name: Check out original source reference
+        run: git submodule update --init --depth 1 -- assets/CnC_Generals_Zero_Hour
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
       - name: Fast checks
@@ -21,4 +23,3 @@ jobs:
         run: python3 tools/reference/combat.py --check
       - name: Release arithmetic checks
         run: cargo test --workspace --release --locked
-

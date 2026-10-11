@@ -79,6 +79,13 @@ See [scope, evidence and remaining milestone work](docs/COMBAT.md).
 
 ## Development and profiling
 
+Initialize the original-source submodule before running the C++ reference checks
+(CI runs the same command):
+
+```bash
+git submodule update --init --depth 1 -- assets/CnC_Generals_Zero_Hour
+```
+
 ```bash
 bash tools/check.sh
 python3 tools/reference/generate.py --check
