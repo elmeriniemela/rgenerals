@@ -1,55 +1,60 @@
 ---
 name: adversarial-review
 description: >
-  Adversarial architecture review of the rsage Zero Hour C++ to Rust port.
-  Checks whether a change or the current design extends frozen combat probes
-  instead of an object and module model, and whether hot paths add allocations,
-  checksum lock-in, or a second source of truth. Use when the user asks for an
-  adversarial review, port review, architecture review, or /adversarial-review.
-  This is not the diff or pull-request /review skill.
+  Adversarial architecture review of the system design and codebase evolution.
+  Identifies structural risks, architectural drift, boundary violations, second
+  sources of truth, unnecessary complexity, or performance hazards in hot paths.
+  Use when the user asks for an adversarial review, architecture review, or
+  /adversarial-review. This is not the diff or pull-request /review skill.
 ---
 
-# Adversarial port review
+# Adversarial architecture review
 
-Review the port. Do not edit game code. Do not launch a window, GPU, screenshot, or desktop check. Write `docs/ADVERSARIAL_REVIEW.md` only when the user asks to save the review.
+Review the architecture and design integrity. Do not edit code. Do not launch graphical or interactive checks. Store the results into `docs/ADVERSARIAL_REVIEW.md`.
 
-The built-in `/review` skill owns branch, local, and pull-request diffs. This skill owns the question: will this design still be a literal Zero Hour port after the next slice?
+The standard `/review` skill handles local diffs, patch reviews, and pull requests. This skill acts as an adversarial architect: it evaluates whether the current design or proposed changes are structurally sound, cohesive, maintainable, and aligned with core architectural principles.
 
-## Read first
+## Preparation
 
-1. Run `python3 tools/context.py`. Use `--section` and `--symbol` for follow-ups. Do not dump generated vectors or trees under `assets/`. That tree is gitignored; search it with `rg --no-ignore` only for a named symbol.
-2. Read `docs/ARCHITECTURE.md` and the decision entries the change depends on. Read a feature doc only for the subsystem under review. `docs/PARITY.md` owns coverage. `docs/SOURCE_INDEX.md` owns symbol mappings. Do not restate those docs in the review.
-3. Treat `docs/ADVERSARIAL_REVIEW.md` as the previous review. Re-open every cited file before repeating a finding. Drop a finding the code no longer supports.
+1. Review relevant high-level architecture documentation, design decisions, and subsystem specifications before inspecting changes.
+2. Focus on structural design, contracts, and module boundaries rather than transient files or generated fixtures.
+3. If a previous review exists in `docs/ADVERSARIAL_REVIEW.md`, verify cited findings against the current codebase before repeating them.
 
 ## What to inspect
 
-Stay on architecture, key modules, and hot paths. Spawn at most three explore subagents in parallel, then verify their highest-severity claims yourself:
+Focus on structural cohesion, system boundaries, and critical execution paths:
 
-- Simulation and scenario: `crates/rsage-sim`, `crates/rsage-scenario`. Object identity, module ownership, update order, scope flags.
-- Hot path and soundness: tick, checksum, asset read, pose sample. Allocations, copies, hashing, `unsafe`.
-- Strategy and agent context: whether the change adds a scope, adapter, or a repeated exclusion list.
+- **Subsystem boundaries and ownership**: Separation of concerns, explicit ownership hierarchies, and strict isolation between core logic and presentation or external I/O.
+- **State management and single source of truth**: Authoritative state models, avoiding duplicate registries, shadow states, or parallel representations.
+- **Execution and invariant soundness**: Adherence to established scheduling models, update order invariants, and deterministic behavior.
+- **Critical and hot paths**: Avoiding hidden runtime overhead, redundant allocations, unnecessary transformations, or unjustified complexity in performance-sensitive paths.
+- **Architectural drift**: Identifying ad-hoc workarounds, leaky abstractions, or shortcuts that compromise long-term extensibility.
 
 ## Judge these questions
 
-- Does the change add a scope string or an `Option` on `World`, or does it hang off one object table and a module list? Probe checksums are fixture oracles. A new behavior that must preserve every old scope CRC is extending the probe.
-- Is a scheduler handle also an actor index? Does the heap return a constant sleep while another clock (`sleep_till` or similar) exists? Keep the packed-priority heap. Do not replace it with an ECS or a generational arena.
-- Does a new INI or definition walk duplicate `definitions.rs` or `rifle.rs`? Templates should be one store. Unknown modules fail by name.
-- Does the viewer invent a condition, placement, or event binding the simulation does not own? Presentation reads object state. It does not feed it.
-- Does a hot path allocate, hash, or reopen a BIG whose offset mount already stored? Hash and JSON belong to inspect, trace, and startup, not to each tick or pose sample.
-- Does a new checksum or pose hash freeze IEEE `f32` or a private schema that `docs/DECISIONS.md` D4 still calls short of a stock-executable oracle? Say so. Do not prescribe fast-math, SIMD, or `unsafe` for speed.
-- Does the doc edit copy an exclusion already owned by `PARITY`, `DECISIONS`, or `SOURCE_INDEX`?
-- A hybrid link to the original `GameLogic` is out of scope. The engine is tied to Win32, x87, and a pointer heap. C++ reference programs stay oracles.
+- **Architectural integrity vs. ad-hoc extensions**: Does the change introduce special-cased branches, auxiliary bypasses, or secondary state rather than integrating cleanly into the primary domain model?
+- **Separation of concerns**: Do peripheral or presentation layers strictly observe domain state, or do they leak into or influence core logic?
+- **Single source of truth**: Is there a single authoritative source for configurations and entities, or are data models duplicated across subsystems?
+- **Execution invariants and determinism**: Does the design preserve required update order, reference invariants, and deterministic execution without competing control flows?
+- **Hot-path efficiency**: Are hot paths free of unnecessary allocations, repeated lookups, redundant serializations, or heavy runtime overhead that belongs in initialization or diagnostics?
+- **Simplicity vs. over-engineering**: Does the design introduce premature abstractions, unnecessary layers of indirection, or speculative generality where a straightforward, direct solution suffices?
 
-A literal port of original widths, order, and quirks is not a finding. Neither is single-threaded simulation, a headless core, or the absence of `unsafe`.
+Intentionally chosen baseline constraints (such as deliberate single-threaded execution, reference-accurate quirks and arithmetic, or avoidance of unsafe constructs) represent architectural decisions, not defects.
 
 ## Output
 
-Five to eight issues, highest severity first. For each issue use one tight block:
+Report the highest-severity issues (typically five to eight items), ordered from highest to lowest severity. Format each issue using:
 
 `Severity | Area | Why it matters | Evidence | Direction`
 
-Severity is `High`, `Medium`, or `Low`. Evidence is a repo path plus a symbol or line range you opened. Direction is one sentence.
+- **Severity**: `High`, `Medium`, or `Low`.
+- **Area**: The affected subsystem or architectural boundary.
+- **Why it matters**: The structural or operational risk introduced.
+- **Evidence**: Specific file path, symbol, or interface inspected.
+- **Direction**: A concise, actionable recommendation (one sentence).
 
-Then one short paragraph for the biggest structural risk, and one short paragraph for the highest-leverage change.
+Conclude with:
+1. One short paragraph summarizing the **biggest structural risk**.
+2. One short paragraph identifying the **highest-leverage improvement**.
 
-Do not rewrite code in the review. Do not list issues you could not tie to a file you opened.
+Store the results into `docs/ADVERSARIAL_REVIEW.md`. Do not rewrite code in the review. Anchor every finding directly to concrete evidence in the codebase.
