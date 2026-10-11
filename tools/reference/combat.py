@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / 'assets/original_src/GeneralsMD/Code/GameEngine/Source/GameLogic/Object'
+SOURCE = ROOT / 'assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/GameEngine/Source/GameLogic/Object'
 OUT = ROOT / 'tools/reference/combat_vectors.json'
 
 def function(text, signature):

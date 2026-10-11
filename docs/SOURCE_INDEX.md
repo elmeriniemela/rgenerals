@@ -1,6 +1,6 @@
 # Source index
 
-All original paths below are relative to `assets/original_src/GeneralsMD/Code`.
+All original paths below are relative to `assets/CnC_Generals_Zero_Hour/GeneralsMD/Code`.
 Read the listed symbols first rather than scanning entire source trees.
 
 | Rust capability | Original file / symbols | Verification |

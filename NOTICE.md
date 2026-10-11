@@ -2,7 +2,7 @@
 
 rsage is a modified Rust reimplementation, not the original Electronic Arts program.
 Its compatibility routines are translated from the published source in
-`assets/original_src/GeneralsMD/Code`:
+`assets/CnC_Generals_Zero_Hour/GeneralsMD/Code`:
 
 - `GameEngine/Source/Common/RandomValue.cpp`
 - `GameEngine/Include/Common/CRC.h` and `GameEngine/Source/Common/crc.cpp`

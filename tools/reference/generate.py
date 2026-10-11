@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "assets/original_src/GeneralsMD/Code"
+SOURCE = ROOT / "assets/CnC_Generals_Zero_Hour/GeneralsMD/Code"
 BUILD = ROOT / "target/reference"
 
 
