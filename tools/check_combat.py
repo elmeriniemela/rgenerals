@@ -245,6 +245,32 @@ assert invoke('run') == invoke('run', '--timings')
 assert invoke('bench', '--repeats', '3')['checksum'] == loco['checksum']
 print(f"Locomotor demo: turn/hold/return and 18 shots; checksum {loco['checksum']:08x}.")
 
+# Ordinary move order: original group dispatch, pathfind queue, A* route and path following.
+scenario = ROOT / 'scenarios/ranger-move-route.json'
+move = invoke('run', '--trace')
+assert move['passed'] and move['checksum_schema'] == 'rsage-object-world-movement-v1'
+assert move['boundaries'] == []
+positions = [next(e['position'] for e in f['report']['objects'] if e['id'] == 1) for f in move['tick_partition']]
+states = [next(e['state'] for e in f['objects'] if e['id'] == 1) for f in move['tick_ai']]
+bystander = [next(e['position'] for e in f['report']['objects'] if e['id'] == 2) for f in move['tick_partition']]
+assert positions[0][:2] == [1010.0, 649.0]
+# AIIdleState::doInitIdleState settles ground units onto their goal cell on frames 0-1.
+assert positions[29][:2] == [1010.5, 650.5] and states[29] == 'AI_IDLE'
+assert states[30] == 'AI_MOVE_TO' and positions[40][:2] != [1010.5, 650.5]
+arrived = states.index('AI_IDLE', 30)
+goal = next(e['goal_position'] for e in move['tick_ai'][arrived - 1]['objects'] if e['id'] == 1)
+assert bystander[29][:2] == bystander[-1][:2] == [1960.5, 1640.5]
+assert goal[:2] == [1890.5, 1580.5]
+assert all(abs(a - b) < 1.0 for a, b in zip(positions[arrived][:2], goal[:2]))
+# The route turns at the cliff band instead of heading straight for the goal.
+turn = positions[(30 + arrived) // 2]
+assert turn[0] > 1200.0 and turn[1] < 1300.0
+assert positions[-1] == positions[arrived]
+assert all(o['state']['velocity'] == [0.0, 0.0, 0.0] for o in move['physics']['objects'])
+assert invoke('run') == invoke('run', '--timings')
+assert invoke('bench', '--repeats', '3')['checksum'] == move['checksum']
+print(f"Move order: original route followed, idle at tick {arrived + 1}; checksum {move['checksum']:08x}.")
+
 # ThingFactory coverage: every stock template constructed in one world.
 factory = json.loads(check_output([str(ROOT/'target/release/rsage'), '--json', 'sim', 'factory', '--profile', str(args.profile)], cwd=ROOT))
 assert not factory['failures'] and factory['objects'] == factory['templates'] > 2000

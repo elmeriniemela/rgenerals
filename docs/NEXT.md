@@ -1,89 +1,69 @@
-# Next task: Ground locomotion and pathfinding (step 4 in progress)
+# Next task: Attack approach/chase (closing step 4)
 
 PLAN "Gameplay-first sequence" step 4 (D22). [STATUS](STATUS.md) indexes implemented
 prerequisites; [PARITY](PARITY.md) owns coverage and feature-doc links.
 
 ## Outcome
 
-Next acceptance: select a stock Ranger, issue an ordinary move GameMessage, follow
-an original terrain-valid route, then stop/complete through the normal AI path.
-Include necessary search/route, locomotor lifecycle and collision prerequisites;
-keep unsupported branches explicit. Reuse the current combat demo and diagnostics;
-defer new overlays and presentation work. Then close step 4 with attack approach/chase
-and the two-unit move-and-attack scenario. Keep simulation authoritative and
-independent of presentation, clocks and I/O.
+Single-unit move orders now follow original routes ([MOVEMENT](MOVEMENT.md)). Next
+acceptance: a Ranger ordered to attack an out-of-range enemy approaches through the
+original attack path (AIAttackState approach/chase, `requestAttackPath`/
+`computeAttackPath`, `findAttackPath`), reaches range and fires; then the two-unit
+stock scenario selects, moves, stops and attacks through messages. Keep simulation
+authoritative and independent of presentation, clocks and I/O.
 
 ## Active contract
 
-- Trace original terrain height/surface/passability and map extent inputs before
-  using display terrain as gameplay data. Height/normal/cliff/extent/terrain-LOS
-  queries and static polygon water/surface classification are ported; grid water,
-  occupancy/layers/zones and full route passability remain open.
-- Consume the implemented position/partition lifecycle. Port narrow collision
-  queries/response needed by movement; preserve arithmetic, widths, order and RNG.
-- Use the implemented PhysicsBehavior force path; extend explicit unsupported
-  collision/fall callbacks as needed. Generate tables from original source. Port whole
-  ground movement paths, not a constant-speed interpolation or fixture shortcut.
-- Integrate normal locomotor creation/RNG timing and damage/status inputs.
-  Connect private move commands, move-state completion/stop and attack approach
-  to locomotor/pathfinder results. Keep unported branches explicit.
+- Reuse `route::Pathfinder`, `motion::Motion` and the pathfind queue. Port
+  `findAttackPath` (attack-distance A* branch of `examineNeighboringCells`) and
+  `findClosestPath` where the attack/approach states need them, with oracle vectors
+  extending `tools/reference/route.py`.
+- Port the AttackStateMachine approach/chase states that replace today's
+  "attack: approach/chase not ported" boundary; preserve update order, sleeps and RNG.
+- Keep explicit boundaries for multi-unit/formation moves, collisions/blocked
+  recovery, obstacles, layers and animated grid water.
 - Extend the shared object core; retain the seven frozen legacy probes. Document
   intentional changes to object fixtures separately from checksum schema changes.
-
-Original ground search, unit occupancy, destination adjustment, path cost and
-point-on-path (`route::Pathfinder`) are ported and oracle-checked. Next connect them to
-normal move orders: group move dispatch, the pathfind queue,
-`requestPath`/`doPathfind`/`computePath`, AIInternalMoveToState and doLocomotor path
-following. Retain explicit boundaries for obstacles, layers and animated grid water.
 
 ## First reads
 
 - `python3 tools/context.py`; PLAN "Gameplay-first sequence"; D22, D24 and D25.
-- [SOURCE_INDEX](SOURCE_INDEX.md): frame/command AI, scheduler and range rows.
-- [GAMEPLAY_TERRAIN](GAMEPLAY_TERRAIN.md), [OBJECTS](OBJECTS.md),
-  [GEOMETRY](GEOMETRY.md), [PARTITION](PARTITION.md), [PHYSICS](PHYSICS.md),
-  [LOCOMOTOR](LOCOMOTOR.md), [PATHFINDING](PATHFINDING.md); inputs in
-  [TERRAIN](TERRAIN.md); `sim/src/{ai,objects,scheduler}.rs` and
-  `scenario/src/{factory,world}.rs` under crates/rsage-*.
-- Original `AIUpdate.cpp`: `privateMoveToPosition`, `doLocomotor`, path/goal and
-  final-position methods; `AIStates.cpp`: `AIMoveToState`, internal move and
-  attack approach/chase states. Resolve exact symbols/line ranges before reading.
-- Locate original PartitionManager, Locomotor, PhysicsBehavior, AIPathfind and
-  TerrainLogic implementations through targeted source searches; add source-index
-  anchors only when implemented scope establishes durable facts.
+- [MOVEMENT](MOVEMENT.md), [PATHFINDING](PATHFINDING.md#route-search),
+  [ATTACK](ATTACK.md), [OBJECTS](OBJECTS.md); `sim/src/{ai,motion,route,attack}.rs`
+  under crates/rsage-*.
+- Original `AIStates.cpp`: AIAttackState, AttackStateMachine approach/chase states;
+  `AIUpdate.cpp`: `requestAttackPath`, `computeAttackPath`; `AIPathfind.cpp`:
+  `findAttackPath`, `findClosestPath`. Resolve exact symbols/line ranges first.
 
 ## Acceptance
 
-- Synthetic/source-derived checks cover terrain inputs, position lifecycle,
-  path/collision rules, acceleration/turn/stop/completion and sleep ordering.
-  Use C++ oracles where arithmetic must match exactly.
-- Stock-data two-unit scenario selects, moves, stops and attacks through messages;
-  positions actually change, range changes accordingly, and approach reaches fire.
-- CLI/viewer agree every tick on authoritative positions, AI, conditions and
-  checksums; compare presentation preparation headlessly. Extend command-path
-  regression expectations for intentional movement behavior changes.
-- Use `python3 tools/verify.py --component combat --profile artifacts/stock.json`
-  during development, then full acceptance once changes settle:
-  `python3 tools/verify.py --full --profile artifacts/stock.json`.
+- Source-derived attack-path/closest-path vectors; synthetic approach tests with
+  clone lockstep; existing route/movement checks unchanged.
+- Stock-data two-unit scenario: select, move, stop and attack through messages;
+  positions change, range changes accordingly, and approach reaches fire.
+- CLI/viewer agree every tick on positions, AI, conditions and checksums.
+- `python3 tools/verify.py --component combat --profile artifacts/stock.json` during
+  development, then `python3 tools/verify.py --full --profile artifacts/stock.json`.
 
 ## Visual review
 
 The user accepted the command-path HUD/AI badges, physics-force demo and
 locomotor-goal demo on 2026-10-11. Terrain/partition prerequisites need no repeat
-review. Terrain primary blends still await user review: `python3 tools/demo.py terrain`.
+review. Still pending user review: terrain primary blends
+(`python3 tools/demo.py terrain`) and the static classification overlay
+(`python3 tools/demo.py terrain --pathfind-grid`, also with
+`--map 'maps/tournament island/tournament island.map'`).
 
-The new static classification overlay has pending user visual review. Agents must
-not launch windows, GPU checks, screenshots or graphical demos; verification stays
-headless. Use either map preview, or add `--pathfind-grid` to the accepted combat demo:
+New, pending user review — the original-route move order (agents must not launch
+windows, GPU checks, screenshots or graphical demos; verification stays headless):
 
 ```bash
-python3 tools/demo.py terrain --pathfind-grid
-python3 tools/demo.py terrain --pathfind-grid --map 'maps/tournament island/tournament island.map'
-python3 tools/demo.py combat --scenario scenarios/ranger-locomotor-goals.json --pathfind-grid --paused
+python3 tools/demo.py combat --build --scenario scenarios/ranger-move-route.json --paused
+python3 tools/demo.py combat --scenario scenarios/ranger-move-route.json --pathfind-grid --paused
 ```
 
-Look for green ground, red expanded cliffs, amber pinched margins and blue polygon
-water on Tournament Island. Outside the maximum pathfind extent remains textured.
-The legend states polygon water only/no routes. Locomotor goals still move as in
-the accepted demo; route search, collision and ordinary move orders remain unported.
-Keep this overlay review pending until the user reports results.
+Look for Ranger 1 snapping half a unit onto its cell at start, walking north-east
+from 1 second, turning east at the cliff band around (1216, 1134), facing its
+direction of travel, and stopping near Ranger 2 at about 55 seconds. With the grid
+overlay the path should stay on green/amber cells. Walking animation is not ported
+(idle pose slides). Keep these reviews pending until the user reports results.

@@ -130,6 +130,7 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
             terrain: None,
             forces: vec![],
             locomotor_probes: vec![],
+            movement: false,
             objects,
             messages: vec![
                 select(0, 1, &[91]),
@@ -914,4 +915,221 @@ fn locomotor_probe_wakes_ai_before_physics_holds_and_clones_without_draws_per_ti
             .is_empty()
     );
     assert_eq!(w.checksum_schema(), "rsage-object-world-locomotor-v1");
+}
+
+/// A flat 1200x1200 synthetic map with a full-height cliff wall at x = 600,
+/// optionally with one gap.
+fn movement_world(gap: bool) -> World {
+    use rsage_sim::partition::{Geometry, Shape};
+    let (mut s, t) = setup();
+    s.objects.truncate(2);
+    s.objects[0].position = [300.0, 300.0, 0.0]; // 91, player 1
+    s.objects[1].position = [900.0, 650.0, 0.0]; // 7, player 2
+    s.messages = vec![
+        select(0, 1, &[91]),
+        order(
+            20,
+            1,
+            Message::DoMoveTo {
+                position: [903.0, 297.0, 0.0],
+            },
+        ),
+    ];
+    s.tick_limit = 2400;
+    s.movement = true;
+    s.terrain = Some(TerrainSetup {
+        map: "synthetic.map".into(),
+        active_boundary: 0,
+    });
+    let mut templates = t.to_vec();
+    templates[0].kind_of.push("INFANTRY".into());
+    templates[0].modules.push(spec(
+        ModuleData::Stub {
+            tag: "physics".into(),
+            name: "PhysicsBehavior".into(),
+        },
+        MODULEINTERFACE_UPDATE,
+        Phase::Physics,
+        vec![ConstructStep::Wake {
+            phase: Phase::Physics,
+            delay: 1,
+        }],
+    ));
+    let (width, border) = (122usize, 1usize);
+    let mut cliff = vec![0u8; 16 * width];
+    for y in 0..121 {
+        if !(gap && (80..86).contains(&y)) {
+            let (hx, hy) = (60 + border, y + border);
+            cliff[hy * 16 + hx / 8] |= 1 << (hx % 8);
+        }
+    }
+    let terrain = Arc::new(
+        rsage_sim::terrain::Terrain::new(
+            122,
+            122,
+            1,
+            vec![0; 122 * 122],
+            cliff,
+            vec![[120, 120]],
+            0,
+        )
+        .unwrap(),
+    );
+    let grid =
+        rsage_sim::pathfinding::GroundGrid::new(terrain.clone(), Default::default()).unwrap();
+    let mut w = World::with_terrain(&s, templates.into(), "synthetic", Some(terrain)).unwrap();
+    w.enable_partition(
+        40.0,
+        &[Geometry {
+            shape: Shape::Cylinder,
+            small: true,
+            major: 7.0,
+            minor: 7.0,
+        }],
+    )
+    .unwrap();
+    w.enable_physics(
+        &[Some(rsage_sim::physics::Definition {
+            mass: 5.0,
+            gravity: -0.1,
+            forward_friction: 0.15,
+            lateral_friction: 0.15,
+            aerodynamic_friction: 0.0,
+            min_fall_speed: 2.0,
+            fall_damage_factor: 1.0,
+        })],
+        &[],
+    )
+    .unwrap();
+    let before = w.random().clone();
+    w.enable_movement(
+        &[Some(rsage_sim::objects::MoveSpec {
+            locomotor: rsage_sim::locomotor::Definition {
+                speed: 1.0,
+                damaged_speed: 0.5,
+                turn_rate: 0.3,
+                damaged_turn_rate: 0.1,
+                acceleration: 0.1,
+                damaged_acceleration: 0.05,
+                braking: 0.1,
+                wander_width: 0.0,
+                wander_length: 1.0,
+                downhill_only: false,
+                allow_airborne_motive: false,
+                stick_to_ground: true,
+                airborne_friction: false,
+            },
+            close_enough: 1.0,
+            surfaces: rsage_sim::pathfinding::LOCOMOTORSURFACE_GROUND,
+            bounding_radius: 7.0,
+            infantry: true,
+        })],
+        &grid,
+    )
+    .unwrap();
+    // Three constructor draws per mover, in object order.
+    let mut draws = before.logic;
+    for _ in 0..2 {
+        draws.real(-std::f32::consts::PI / 6.0, std::f32::consts::PI / 6.0);
+        draws.real(0.8, 1.2);
+        draws.int(0, 1);
+    }
+    assert_eq!(w.random().logic, draws);
+    w
+}
+
+#[test]
+fn move_order_routes_through_the_cliff_gap_arrives_and_settles() {
+    use rsage_sim::ai::{AI_IDLE, AI_MOVE_TO};
+    let mut w = movement_world(true);
+    assert_eq!(w.checksum_schema(), "rsage-object-world-movement-v1");
+    // Initial position occupancy: radius-1 non-centered footprints (2x2 cells).
+    let finder = w.pathfinder().unwrap();
+    assert_eq!(finder.unit_cells(91).current, [30, 30]);
+    assert_eq!(finder.occupancy().len(), 8);
+    let mut clone = w.clone();
+    let mut max_y: f32 = 0.0;
+    let mut arrived = None;
+    for tick in 0..2400 {
+        w.step(|_| {});
+        clone.step(|_| {});
+        assert_eq!(w.checksum(), clone.checksum(), "tick {tick}");
+        let p = w.object(91).unwrap().position;
+        max_y = max_y.max(p[1]);
+        if tick == 5 {
+            // doInitIdleState settles onto the goal cell on frames 0-1.
+            assert_eq!(p[..2], [300.5, 300.5]);
+            assert_eq!(w.object(7).unwrap().position[..2], [900.5, 650.5]);
+        }
+        let state = w.object(91).unwrap().ai().unwrap().state();
+        if tick == 21 {
+            assert_eq!(state, Some(AI_MOVE_TO));
+        }
+        if tick > 21 && state == Some(AI_IDLE) && arrived.is_none() {
+            arrived = Some(tick);
+        }
+        // The straight line crosses the wall; the unit never does.
+        assert!(
+            !(p[0] > 590.0 && p[0] < 620.0 && p[1] < 790.0),
+            "tick {tick} {p:?}"
+        );
+    }
+    let arrived = arrived.expect("unit returned to idle");
+    assert!(
+        arrived > 1000,
+        "the route detours through the gap: {arrived}"
+    );
+    assert!(max_y > 790.0 && max_y < 880.0, "{max_y}");
+    let p = w.object(91).unwrap().position;
+    let goal = w.object(91).unwrap().ai().unwrap().goal_position();
+    assert!(
+        (p[0] - goal[0]).abs() < 1.0 && (p[1] - goal[1]).abs() < 1.0,
+        "{p:?} {goal:?}"
+    );
+    assert!(w.boundaries().is_empty(), "{:?}", w.boundaries());
+    let finder = w.pathfinder().unwrap();
+    // Goal occupancy stays on the arrival cell; the unit is UNIT_PRESENT_FIXED there.
+    let cells = finder.unit_cells(91);
+    assert_eq!(cells.goal, cells.current);
+    assert!(
+        finder
+            .occupancy()
+            .iter()
+            .any(|o| o.flags == 3 && o.pos_unit == 91)
+    );
+}
+
+#[test]
+fn unreachable_move_reports_closest_path_boundary_and_returns_to_idle() {
+    use rsage_sim::ai::{AI_IDLE, AI_MOVE_TO};
+    let mut w = movement_world(false);
+    let start = w.object(91).unwrap().position;
+    for tick in 0..120 {
+        w.step(|_| {});
+        let state = w.object(91).unwrap().ai().unwrap().state();
+        // Ordered on frame 20; the queue fails the search at the end of that frame
+        // and the state machine fails back to idle on the next update.
+        if tick == 20 {
+            assert_eq!(state, Some(AI_MOVE_TO));
+        }
+        if tick > 20 {
+            assert_eq!(state, Some(AI_IDLE), "tick {tick}");
+        }
+    }
+    // The group adjustment's tightenPath crosses into the other zone, where the
+    // original reads an uninitialized position; zones differ, findPath fails and the
+    // original falls back to findClosestPath. Both are explicit boundaries.
+    let notes: Vec<_> = w.boundaries().iter().map(|b| b.note).collect();
+    assert_eq!(
+        notes,
+        [
+            "move: tightenPath uninitialized position read",
+            "move: findClosestPath not ported"
+        ]
+    );
+    let p = w.object(91).unwrap().position;
+    assert!(
+        (p[0] - 300.5).abs() < 0.001 && (p[1] - 300.5).abs() < 0.001,
+        "{p:?} {start:?}"
+    );
 }

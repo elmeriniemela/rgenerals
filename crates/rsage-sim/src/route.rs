@@ -688,6 +688,7 @@ impl Path {
     }
 }
 
+#[derive(Clone)]
 pub struct Pathfinder {
     terrain: Arc<Terrain>,
     cells: Vec<Cell>,
@@ -704,7 +705,14 @@ pub struct Pathfinder {
     units: std::collections::BTreeMap<u32, UnitCells>,
     /// Times tightenPath reached checkForAdjust's read of an uninitialized position.
     uninitialized_reads: u32,
+    /// m_queuedPathfindRequests ring (PATHFIND_QUEUE_LEN) with head/tail.
+    queue: Vec<u32>,
+    queue_head: usize,
+    queue_tail: usize,
 }
+const PATHFIND_QUEUE_LEN: usize = 512;
+/// PATHFIND_CELLS_PER_FRAME.
+pub const PATHFIND_CELLS_PER_FRAME: i32 = 5000;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ZoneReport {
@@ -723,6 +731,16 @@ pub struct Occupancy {
     pub flags: u8,
     pub goal_unit: u32,
     pub pos_unit: u32,
+}
+
+impl std::fmt::Debug for Pathfinder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Pathfinder")
+            .field("extent", &self.extent)
+            .field("free_cell_infos", &self.free_cell_infos())
+            .field("units", &self.units)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Pathfinder {
@@ -794,6 +812,9 @@ impl Pathfinder {
             zones,
             units: Default::default(),
             uninitialized_reads: 0,
+            queue: vec![0; PATHFIND_QUEUE_LEN],
+            queue_head: 0,
+            queue_tail: 0,
         })
     }
 
@@ -865,6 +886,36 @@ impl Pathfinder {
     pub fn reset_cumulative_cells(&mut self) {
         self.cumulative_cells = 0;
     }
+    /// Pathfinder::queueForPath.
+    pub fn queue_for_path(&mut self, id: u32) -> bool {
+        let mut slot = self.queue_head;
+        while slot != self.queue_tail {
+            if self.queue[slot] == id {
+                return true;
+            }
+            slot = (slot + 1) % PATHFIND_QUEUE_LEN;
+        }
+        let next = (self.queue_tail + 1) % PATHFIND_QUEUE_LEN;
+        if next == self.queue_head {
+            return false; // ran out of queue slots
+        }
+        self.queue[self.queue_tail] = id;
+        self.queue_tail = next;
+        true
+    }
+    /// processPathfindQueue: the next request while the per-frame budget lasts.
+    /// The slot is cleared first; call `finish_queued` after doPathfind.
+    pub fn begin_queued(&mut self) -> Option<u32> {
+        if self.cumulative_cells >= PATHFIND_CELLS_PER_FRAME || self.queue_tail == self.queue_head {
+            return None;
+        }
+        let id = self.queue[self.queue_head];
+        self.queue[self.queue_head] = 0;
+        Some(id)
+    }
+    pub fn finish_queued(&mut self) {
+        self.queue_head = (self.queue_head + 1) % PATHFIND_QUEUE_LEN;
+    }
     pub fn uninitialized_reads(&self) -> u32 {
         self.uninitialized_reads
     }
@@ -901,8 +952,13 @@ impl Pathfinder {
                 crc.update(&v.to_le_bytes());
             }
         }
-        for b in &self.zones.blocks {
-            crc.update(&[b.marked_passable as u8]);
+        // Zone-block passable flags are per-search scratch, reset by every findPath.
+        crc.update(&(self.queue_head as u32).to_le_bytes());
+        crc.update(&(self.queue_tail as u32).to_le_bytes());
+        let mut slot = self.queue_head;
+        while slot != self.queue_tail {
+            crc.update(&self.queue[slot].to_le_bytes());
+            slot = (slot + 1) % PATHFIND_QUEUE_LEN;
         }
         for (id, u) in &self.units {
             for v in [

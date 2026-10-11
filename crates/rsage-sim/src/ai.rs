@@ -5,9 +5,11 @@
 //!
 //! Explicit boundaries (recorded as diagnostics, never approximated):
 //! idle target acquisition (`getNextMoodTarget`, repulsors, crates) needs the
-//! partition manager; AI_MOVE_TO needs locomotors and the pathfinder, so a moving
-//! unit holds position; attacks need the ported weapon subset.
+//! partition manager; AI_MOVE_TO follows original ground paths when the world
+//! lends movement services (see `motion`), otherwise the unit holds position;
+//! attacks need the ported weapon subset.
 use crate::attack::{self, Attack};
+use crate::motion::{self, Motion};
 use crate::scheduler::{SLEEP_FOREVER, SLEEP_NONE};
 use crate::state_machine::{self as sm, Bindings, Definition, Machine};
 use rsage_compat::random::Random;
@@ -55,6 +57,8 @@ pub struct Snapshot {
     pub attacking: bool,
     pub last_source: Option<CommandSource>,
     pub attack: attack::Snapshot,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub motion: Option<motion::Snapshot>,
 }
 
 #[derive(Debug, Clone)]
@@ -66,23 +70,29 @@ pub struct Ai {
     /// m_isAiDead (markAsDead) and the machine lock taken when entering AI_DEAD.
     dead: bool,
     locked: bool,
+    /// Ground movement state (AIUpdateInterface path/locomotor goal fields).
+    motion: Option<Motion>,
 }
 
 /// Outputs of one callback chain that the caller applies to the world.
 #[derive(Debug, Default)]
 pub struct Effects {
     pub fired: Option<u32>,
+    /// doLocomotor's command and sleep for a ground mover.
+    pub loco: Option<(motion::LocoCommand, u32)>,
     /// Diagnostic boundary notes (not authoritative state).
     pub boundaries: Vec<&'static str>,
 }
 
-struct Bound<'a, W: World> {
+struct Bound<'a, 'c, W: World> {
     ai: &'a mut AiState,
     attack: &'a mut Attack,
     world: &'a W,
     id: u32,
     rng: &'a mut Random,
     effects: &'a mut Effects,
+    motion: Option<&'a mut Motion>,
+    ctx: Option<&'a mut motion::Ctx<'c>>,
 }
 /// The AI fields other than the machines (split from them for borrowing).
 #[derive(Debug, Clone)]
@@ -114,7 +124,16 @@ impl<W: World> attack::Context for VictimContext<'_, W> {
     }
 }
 
-impl<W: World> Bindings for Bound<'_, W> {
+impl<'c, W: World> Bound<'_, 'c, W> {
+    fn moving(&mut self) -> Option<(&mut Motion, &mut motion::Ctx<'c>)> {
+        match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
+            (Some(m), Some(c)) => Some((m, c)),
+            _ => None,
+        }
+    }
+}
+
+impl<W: World> Bindings for Bound<'_, '_, W> {
     fn enter(&mut self, state: u32) -> i32 {
         let now = self.world.now();
         match state {
@@ -127,8 +146,11 @@ impl<W: World> Bindings for Bound<'_, W> {
                 sm::CONTINUE
             }
             AI_MOVE_TO => {
-                // AIMoveToState::onEnter -> AIInternalMoveToState::onEnter requests a
-                // locomotor goal and a path: not ported, so the unit holds position.
+                let goal = self.ai.goal_position;
+                if let Some((m, c)) = self.moving() {
+                    return m.enter_move_to(c, goal);
+                }
+                // Without movement services the unit holds position.
                 self.effects
                     .boundaries
                     .push("move: locomotor/pathfinder not ported");
@@ -167,9 +189,12 @@ impl<W: World> Bindings for Bound<'_, W> {
         let now = self.world.now();
         match state {
             AI_IDLE => {
-                // doInitIdleState: no ground movement to settle in this subset.
+                // doInitIdleState: ground movers settle onto their goal cell.
                 if self.ai.idle_inited {
                     self.ai.idle_inited = false;
+                    if let Some((m, c)) = self.moving() {
+                        m.settle_idle(c);
+                    }
                     self.ai.current_victim = None;
                 }
                 let mut time_to_sleep = IDLE_COUNTDOWN_DELAY + u32::from(self.ai.idle_sleep_offset);
@@ -186,8 +211,12 @@ impl<W: World> Bindings for Bound<'_, W> {
                 }
                 time_to_sleep as i32
             }
+            AI_MOVE_TO => match self.moving() {
+                Some((m, c)) => m.update_move_to(c),
+                None => sm::CONTINUE,
+            },
             // AIDeadState::update: no locomotor goal, stays effectively dead.
-            AI_MOVE_TO | AI_DEAD => sm::CONTINUE,
+            AI_DEAD => sm::CONTINUE,
             AI_ATTACK_OBJECT => {
                 let Some(victim) = self.ai.goal_object else {
                     return sm::SUCCESS;
@@ -219,6 +248,11 @@ impl<W: World> Bindings for Bound<'_, W> {
         }
     }
     fn exit(&mut self, state: u32) {
+        if state == AI_MOVE_TO
+            && let Some(m) = self.motion.as_deref_mut()
+        {
+            m.exit_move_to();
+        }
         if state == AI_ATTACK_OBJECT {
             // AIAttackState::onExit deletes the child machine and clears attack state.
             let now = self.world.now();
@@ -273,6 +307,20 @@ impl Ai {
             last_source: None,
             dead: false,
             locked: false,
+            motion: None,
+        }
+    }
+    /// Give this AI a ground locomotor set (chooseLocomotorSet(SET_NORMAL)).
+    pub fn set_motion(&mut self, motion: Motion) {
+        self.motion = Some(motion);
+    }
+    pub fn motion(&self) -> Option<&Motion> {
+        self.motion.as_ref()
+    }
+    /// AIUpdateInterface::doPathfind, from the pathfind queue.
+    pub fn do_pathfind(&mut self, ctx: &mut motion::Ctx) {
+        if let Some(m) = &mut self.motion {
+            m.do_pathfind(ctx);
         }
     }
     pub fn snapshot(&self) -> Snapshot {
@@ -292,6 +340,7 @@ impl Ai {
             attacking: self.s.attacking,
             last_source: self.last_source,
             attack: self.attack.snapshot(),
+            motion: self.motion.as_ref().map(Motion::snapshot),
         }
     }
     pub fn attack_snapshot(&self) -> attack::Snapshot {
@@ -317,6 +366,7 @@ impl Ai {
         id: u32,
         rng: &mut Random,
         effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
         f: impl FnOnce(&mut Machine, &mut Bound<W>) -> R,
     ) -> R {
         let mut b = Bound {
@@ -326,6 +376,8 @@ impl Ai {
             id,
             rng,
             effects,
+            motion: self.motion.as_mut(),
+            ctx,
         };
         f(&mut self.machine, &mut b)
     }
@@ -339,7 +391,7 @@ impl Ai {
     /// AIUpdateInterface::onObjectCreated: makeStateMachine + initDefaultState.
     pub fn on_object_created<W: World>(&mut self, world: &W, id: u32, rng: &mut Random) {
         let mut effects = Effects::default();
-        self.with(world, id, rng, &mut effects, |m, b| {
+        self.with(world, id, rng, &mut effects, None, |m, b| {
             m.initialize(world.now(), b)
         });
     }
@@ -352,22 +404,36 @@ impl Ai {
         rng: &mut Random,
         loco_sleep: u32,
         effects: &mut Effects,
+        mut ctx: Option<&mut motion::Ctx>,
     ) -> u32 {
         // The state machine runs first: a unit marked dead can still complete an
         // attack step in this update before it enters AI_DEAD.
-        let status = self.with(world, id, rng, effects, |m, b| m.update(world.now(), b));
+        let status = self.with(world, id, rng, effects, ctx.as_deref_mut(), |m, b| {
+            m.update(world.now(), b)
+        });
         let mut sleep = if status > 0 {
             (status as u32).min(SLEEP_FOREVER)
         } else {
             SLEEP_NONE
         };
+        if let (Some(m), Some(c)) = (self.motion.as_mut(), ctx.as_deref_mut()) {
+            m.after_state_machine(c);
+            if let Some(delta) = m.queue_timing(c) {
+                sleep = sleep.min(delta);
+            }
+        }
         if self.dead && self.state() != Some(AI_DEAD) {
-            self.with(world, id, rng, effects, |m, b| {
+            self.with(world, id, rng, effects, ctx.as_deref_mut(), |m, b| {
                 m.clear(b);
                 m.set(AI_DEAD, world.now(), b).unwrap();
             });
             self.locked = true;
             sleep = SLEEP_NONE;
+        }
+        if let (Some(m), Some(c)) = (self.motion.as_mut(), ctx) {
+            let (command, loco) = m.locomotor(c, self.dead);
+            effects.loco = Some((command, loco));
+            return sleep.min(loco);
         }
         // doLocomotor: a dead AI's locomotor (not WorksWhenDead) keeps constant calling.
         let loco_sleep = if self.dead && loco_sleep != SLEEP_FOREVER {
@@ -390,6 +456,7 @@ impl Ai {
         id: u32,
         rng: &mut Random,
         effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
         source: CommandSource,
         state: u32,
         setup: impl FnOnce(&mut AiState),
@@ -397,7 +464,7 @@ impl Ai {
         if self.locked {
             return; // StateMachine::clear/setState ignore a locked machine
         }
-        self.with(world, id, rng, effects, |m, b| {
+        self.with(world, id, rng, effects, ctx, |m, b| {
             m.clear(b);
             // internalClear: goals reset before the command sets its own.
             b.ai.goal_object = None;
@@ -415,6 +482,7 @@ impl Ai {
         id: u32,
         rng: &mut Random,
         effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
         victim: u32,
         forbid_player: bool,
         source: CommandSource,
@@ -422,9 +490,16 @@ impl Ai {
         if !self.allowed(world.effectively_dead(id), forbid_player, source) {
             return false;
         }
-        self.command(world, id, rng, effects, source, AI_ATTACK_OBJECT, |s| {
-            s.goal_object = Some(victim)
-        });
+        self.command(
+            world,
+            id,
+            rng,
+            effects,
+            ctx,
+            source,
+            AI_ATTACK_OBJECT,
+            |s| s.goal_object = Some(victim),
+        );
         true
     }
     /// privateMoveToPosition (player/script branch; clipping needs map extents).
@@ -435,6 +510,7 @@ impl Ai {
         id: u32,
         rng: &mut Random,
         effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
         position: [f32; 3],
         mobile: bool,
         forbid_player: bool,
@@ -443,7 +519,7 @@ impl Ai {
         if !self.allowed(world.effectively_dead(id), forbid_player, source) || !mobile {
             return false;
         }
-        self.command(world, id, rng, effects, source, AI_MOVE_TO, |s| {
+        self.command(world, id, rng, effects, ctx, source, AI_MOVE_TO, |s| {
             s.goal_position = position
         });
         true
@@ -456,6 +532,7 @@ impl Ai {
         id: u32,
         rng: &mut Random,
         effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
         projectile: bool,
         forbid_player: bool,
         source: CommandSource,
@@ -463,7 +540,7 @@ impl Ai {
         if !self.allowed(world.effectively_dead(id), forbid_player, source) || projectile {
             return false;
         }
-        self.command(world, id, rng, effects, source, AI_IDLE, |_| {});
+        self.command(world, id, rng, effects, ctx, source, AI_IDLE, |_| {});
         true
     }
 }

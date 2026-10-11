@@ -15,7 +15,8 @@ args = parser.parse_args()
 scenarios = args.scenario or [f'scenarios/{name}.json' for name in [
     'ranger-weapon-body', 'ranger-attack-states', 'ranger-scheduled-attack', 'ranger-scheduled-duel',
     'ranger-range-inside', 'ranger-range-boundary', 'ranger-range-outside', 'ranger-object-world',
-    'three-faction-objects', 'ranger-command-path', 'ranger-gameplay-terrain', 'ranger-physics-forces', 'ranger-locomotor-goals']]
+    'three-faction-objects', 'ranger-command-path', 'ranger-gameplay-terrain', 'ranger-physics-forces', 'ranger-locomotor-goals',
+    'ranger-move-route']]
 cli = [str(ROOT/'target/release/rsage'), '--json']
 viewer = [str(ROOT/'target/release/rsage-viewer'), '--profile', args.profile]
 headless_env = os.environ.copy()
@@ -167,7 +168,7 @@ if not args.headless_only:
                             by_id = {e['id']: e['position'] for e in partition['report']['objects']}
                             for actor, instance in zip(headless['actors'], frame['instances'], strict=True):
                                 p = by_id[actor['id']]
-                                if actor['id'] in {p['object'] for p in source.get('locomotor_probes', [])}:
+                                if source.get('movement') or actor['id'] in {p['object'] for p in source.get('locomotor_probes', [])}:
                                     angle = next(e['angle'] for e in partition['report']['objects'] if e['id'] == actor['id'])
                                     assert instance['yaw'] == -angle
                                 expected = [p[0], p[2] + offset, p[1]]

@@ -453,7 +453,11 @@ impl View {
                             .map(|p| [p[0], self.placement_offset(model, anchor[1]) + p[2], p[1]])
                             .unwrap_or(display_position),
                         yaw: if let Some(core) = player.world.core()
-                            && core.locomotor_probes().iter().any(|p| p.object == actor.id)
+                            && (core.locomotor_probes().iter().any(|p| p.object == actor.id)
+                                || core
+                                    .object(actor.id)
+                                    .and_then(|o| o.ai())
+                                    .is_some_and(|a| a.motion().is_some()))
                         {
                             // Swap game XY/Z into view XZ/Y: positive game Z
                             // rotation becomes negative view Y rotation.
@@ -512,7 +516,10 @@ impl View {
     }
     pub fn focus_positions(&mut self, positions: Option<&[[f32; 3]]>) {
         self.reset_camera();
-        if let (Some(p), Some(model)) = (positions, &self.model) {
+        if let (Some(all), Some(model)) = (positions, &self.model)
+            && let (Some(first), Some(last)) = (all.first(), all.last())
+        {
+            let p = [*first, *last];
             let anchor = model_anchor(&self.map.terrain, model);
             self.camera.target = [
                 (p[0][0] + p[1][0]) * 0.5,

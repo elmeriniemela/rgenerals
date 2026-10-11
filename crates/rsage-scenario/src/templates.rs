@@ -114,6 +114,64 @@ impl Store {
             airborne_friction: boolean("Apply2DFrictionWhenAirborne"),
         })
     }
+    /// Ground movement inputs: SET_NORMAL legs locomotor, CloseEnoughDist, Surfaces
+    /// and the bounding circle radius. None without a normal locomotor set.
+    pub fn move_spec(&self, name: &str) -> Result<Option<rsage_sim::objects::MoveSpec>> {
+        let thing = self.thing(name)?;
+        let Some(loco) = thing
+            .locomotors
+            .iter()
+            .find(|s| s.first().is_some_and(|v| v == "SET_NORMAL"))
+            .and_then(|s| s.get(1))
+        else {
+            return Ok(None);
+        };
+        let locomotor = self.legs_locomotor(name)?;
+        let blocks = self.catalog.definitions("Locomotor", loco);
+        let field = |token: &str| {
+            blocks
+                .iter()
+                .flat_map(|b| b.fields.iter())
+                .rev()
+                .find(|e| e.token == token)
+                .map(|e| &e.value)
+        };
+        if matches!(field("CloseEnoughDist3D"), Some(Value::Bool(true)))
+            || thing
+                .field("CrusherLevel")
+                .is_some_and(|v| !matches!(v, Value::Int(0)))
+        {
+            return Err(Error(format!("unsupported ground mover {name}")));
+        }
+        let close_enough = match field("CloseEnoughDist") {
+            None => 1.0,
+            Some(Value::Real(v)) => *v,
+            _ => return Err(Error("unsupported CloseEnoughDist".into())),
+        };
+        let Some(Value::Flags(surfaces)) = field("Surfaces") else {
+            return Err(Error("missing locomotor surfaces".into()));
+        };
+        let mut mask = 0;
+        for s in surfaces {
+            mask |= match s.as_str() {
+                "GROUND" => rsage_sim::pathfinding::LOCOMOTORSURFACE_GROUND,
+                "RUBBLE" => rsage_sim::pathfinding::LOCOMOTORSURFACE_RUBBLE,
+                _ => return Err(Error(format!("unsupported locomotor surface {s}"))),
+            };
+        }
+        let g = self.geometry(name)?;
+        let bounding_radius = match g.shape {
+            rsage_sim::partition::Shape::Box => (g.major * g.major + g.minor * g.minor).sqrt(),
+            _ => g.major,
+        };
+        Ok(Some(rsage_sim::objects::MoveSpec {
+            locomotor,
+            close_enough,
+            surfaces: mask,
+            bounding_radius,
+            infantry: thing.is_kind_of("INFANTRY"),
+        }))
+    }
     pub fn physics(&self, name: &str) -> Result<Option<rsage_sim::physics::Definition>> {
         let thing = self.thing(name)?;
         let Some(m) = thing

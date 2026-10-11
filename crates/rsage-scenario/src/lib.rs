@@ -82,7 +82,7 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             &source,
             templates.clone(),
             &vfs.fingerprint,
-            terrain,
+            terrain.clone(),
         )
         .map_err(Error)?;
         if source.terrain.is_some() {
@@ -123,6 +123,18 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                     .enable_locomotor_probes(&locomotors, &source.locomotor_probes)
                     .map_err(Error)?;
             }
+            if source.movement
+                && let Some(setup) = &source.terrain
+            {
+                let grid = pathfinding::with_terrain(vfs, &setup.map, terrain.clone().unwrap())?;
+                let specs = templates
+                    .iter()
+                    .map(|t| store.move_spec(&t.name))
+                    .collect::<Result<Vec<_>>>()?;
+                initial.enable_movement(&specs, &grid).map_err(Error)?;
+            }
+        } else if source.movement {
+            return Err(Error("ground movement requires logical terrain".into()));
         } else if !source.forces.is_empty() || !source.locomotor_probes.is_empty() {
             return Err(Error(
                 "diagnostic force inputs require logical terrain".into(),
@@ -226,6 +238,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
         terrain: None,
         forces: vec![],
         locomotor_probes: vec![],
+        movement: false,
         schema_version: 2,
         rules: rsage_sim::RULES.into(),
         content_fingerprint: vfs.fingerprint.clone(),

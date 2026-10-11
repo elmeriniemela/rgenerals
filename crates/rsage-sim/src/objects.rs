@@ -5,6 +5,8 @@
 //! stub whose constructor effects on shared state (wake frames, random draws) are
 //! still applied. No scope switches; frozen probes live separately in probe.rs.
 use crate::ai::{self, Ai, CommandSource};
+use crate::motion::{self, LocoCommand, Motion};
+use crate::route::{Mover, Pathfinder, Units};
 use crate::{Actor, Assertion, Definitions, Event, RULES, attack, geometry, scheduler};
 use rsage_compat::{checksum::Crc, random::RandomStreams};
 use scheduler::{Handle, Phase, SLEEP_FOREVER, SLEEP_NONE};
@@ -196,6 +198,9 @@ pub struct Scenario {
     pub forces: Vec<crate::physics::ForceRecord>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub locomotor_probes: Vec<crate::locomotor::ProbeRecord>,
+    /// Ground movement: SET_NORMAL legs locomotors and the original Pathfinder.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub movement: bool,
     pub objects: Vec<Setup>,
     pub messages: Vec<MessageRecord>,
     #[serde(default)]
@@ -274,8 +279,57 @@ pub struct World {
     locomotors: BTreeMap<u32, (crate::locomotor::Locomotor, Option<[f32; 3]>)>,
     locomotor_probes: Vec<crate::locomotor::ProbeRecord>,
     next_locomotor_probe: usize,
+    /// TheAI->pathfinder() when ground movement is enabled (lent out during callbacks).
+    pathfinder: Option<Pathfinder>,
+    movement_enabled: bool,
+    /// GlobalData m_partitionCellSize (setGoalPositionClipped's fudge).
+    partition_cell_size: f32,
     stub_updates: u64,
     boundaries: Vec<Boundary>,
+}
+
+/// Host-prepared ground movement inputs for one template.
+#[derive(Debug, Clone, Serialize)]
+pub struct MoveSpec {
+    pub locomotor: crate::locomotor::Definition,
+    /// Locomotor CloseEnoughDist.
+    pub close_enough: f32,
+    /// Locomotor Surfaces mask.
+    pub surfaces: u32,
+    pub bounding_radius: f32,
+    pub infantry: bool,
+}
+
+/// The pathfinder's object queries. All distinct players are enemies.
+struct UnitsView<'a>(&'a World);
+impl Units for UnitsView<'_> {
+    fn exists(&self, id: u32) -> bool {
+        self.0.object(id).is_some()
+    }
+    fn allies(&self, a: u32, b: u32) -> bool {
+        let player = |id| self.0.object(id).map(|o| o.actor.player);
+        player(a) == player(b)
+    }
+    fn infantry(&self, id: u32) -> bool {
+        self.0
+            .object(id)
+            .is_some_and(|o| self.0.templates[o.template].is_kind_of("INFANTRY"))
+    }
+    fn has_ai(&self, id: u32) -> bool {
+        // The updating object's module is lent out, but the pathfinder skips itself.
+        self.0.object(id).is_some_and(|o| o.ai.is_some())
+    }
+    fn can_crush_or_squish(&self, _: u32, _: u32) -> bool {
+        false // movers are enabled only with CrusherLevel 0
+    }
+}
+
+/// Outputs of the movement services after one AI callback chain.
+struct MotionOutcome {
+    set_position: Option<[f32; 3]>,
+    wake_after: Option<u32>,
+    wake_now: bool,
+    boundaries: Vec<&'static str>,
 }
 
 /// Read-only world view for AI callbacks.
@@ -390,6 +444,9 @@ impl World {
             locomotors: BTreeMap::new(),
             locomotor_probes: vec![],
             next_locomotor_probe: 0,
+            pathfinder: None,
+            movement_enabled: false,
+            partition_cell_size: 0.0,
             next_force: 0,
             stub_updates: 0,
             boundaries: vec![],
@@ -692,6 +749,7 @@ impl World {
             [extent.hi[0], extent.hi[1]],
             cell_size,
         )?;
+        self.partition_cell_size = cell_size;
         for o in self.objects() {
             partition.register(
                 o.actor.id,
@@ -865,6 +923,219 @@ impl World {
     pub fn locomotor_probe_goal(&self, id: u32) -> Option<Option<[f32; 3]>> {
         self.locomotors.get(&id).map(|(_, goal)| *goal)
     }
+    /// Ground movement for every AI object whose template has a spec: legs
+    /// locomotor (three constructor draws, object-ID order, after creation),
+    /// AIUpdateInterface movement state and the original Pathfinder with each
+    /// mover's initial position occupancy.
+    pub fn enable_movement(
+        &mut self,
+        specs: &[Option<MoveSpec>],
+        grid: &crate::pathfinding::GroundGrid,
+    ) -> Result<(), String> {
+        if !self.physics_enabled
+            || self.tick != 0
+            || !self.locomotor_probes.is_empty()
+            || self.movement_enabled
+            || specs.len() != self.templates.len()
+            || self.terrain.as_ref().map(|t| t.identity()) != Some(grid.terrain().identity())
+        {
+            return Err("movement requires a fresh physics world on the same terrain".into());
+        }
+        let mut finder = Pathfinder::new(grid)?;
+        let mut identity = Crc::default();
+        identity.update(&self.config_crc.to_le_bytes());
+        identity.update(b"ground-movement-v1");
+        identity.update(&grid.summary().identity.to_le_bytes());
+        identity.update(&serde_json::to_vec(specs).map_err(|e| e.to_string())?);
+        for index in 0..self.objects.len() {
+            let Some(o) = &self.objects[index] else {
+                continue;
+            };
+            let id = o.actor.id;
+            let Some(spec) = &specs[o.template] else {
+                continue;
+            };
+            if o.ai.is_none() || !self.physics.contains_key(&id) {
+                continue;
+            }
+            if !spec.locomotor.validate() {
+                return Err("invalid legs locomotor definition".into());
+            }
+            let position = o.position;
+            let locomotor =
+                crate::locomotor::Locomotor::new(spec.locomotor.clone(), &mut self.random.logic)?;
+            let mover = Mover {
+                id,
+                bounding_radius: spec.bounding_radius,
+                crusher: false,
+                human: true,
+                infantry: spec.infantry,
+                surfaces: spec.surfaces,
+                downhill_only: spec.locomotor.downhill_only,
+                ignored_obstacle: 0,
+                can_path_through_units: false,
+            };
+            let max_speed = locomotor.max_speed(false);
+            self.objects[index]
+                .as_mut()
+                .unwrap()
+                .ai
+                .as_mut()
+                .unwrap()
+                .set_motion(Motion::new(mover, spec.close_enough, max_speed));
+            self.locomotors.insert(id, (locomotor, None));
+            finder.update_pos(&mover, position);
+        }
+        self.config_crc = identity.value();
+        self.pathfinder = Some(finder);
+        self.movement_enabled = true;
+        Ok(())
+    }
+    pub fn pathfinder(&self) -> Option<&Pathfinder> {
+        self.pathfinder.as_ref()
+    }
+    fn mover(&self, index: usize) -> Option<Mover> {
+        self.objects[index]
+            .as_ref()?
+            .ai
+            .as_ref()?
+            .motion()
+            .map(|m| m.mover)
+    }
+    /// The AIUpdateInterface module handle of an object.
+    fn ai_handle(&self, index: usize) -> Option<Handle> {
+        let o = self.objects[index].as_ref()?;
+        o.handles.iter().copied().find(|&h| {
+            matches!(
+                o.modules[self.module_refs[h].slot],
+                ModuleData::AiUpdate { .. }
+            )
+        })
+    }
+    /// Run `f` with the pathfinder lent as movement services for object `index`.
+    fn with_motion<R>(
+        &mut self,
+        index: usize,
+        in_update: bool,
+        f: impl FnOnce(&World, Option<&mut motion::Ctx>) -> R,
+    ) -> (R, Option<MotionOutcome>) {
+        let mut finder = self.pathfinder.take();
+        let position = self.objects[index].as_ref().unwrap().position;
+        let units = UnitsView(self);
+        let mut ctx = finder.as_mut().map(|finder| motion::Ctx {
+            finder,
+            units: &units,
+            position,
+            now: self.tick,
+            in_update,
+            set_position: None,
+            wake_after: None,
+            wake_now: false,
+            boundaries: vec![],
+        });
+        let r = f(self, ctx.as_mut());
+        let outcome = ctx.map(|c| MotionOutcome {
+            set_position: c.set_position,
+            wake_after: c.wake_after,
+            wake_now: c.wake_now,
+            boundaries: c.boundaries,
+        });
+        self.pathfinder = finder;
+        (r, outcome)
+    }
+    /// Apply movement-service outputs that wake or move the object.
+    fn apply_motion(&mut self, index: usize, outcome: Option<MotionOutcome>) {
+        let Some(outcome) = outcome else { return };
+        let id = self.objects[index].as_ref().unwrap().actor.id;
+        for note in outcome.boundaries {
+            self.boundary(id, note);
+        }
+        if let Some(p) = outcome.set_position {
+            self.set_position(id, p).expect("bounded settle position");
+        }
+        if let Some(handle) = self.ai_handle(index) {
+            if let Some(frames) = outcome.wake_after
+                && self.scheduler.wake_delay(handle, self.tick) > frames
+                && self.scheduler.current() != Some(handle)
+            {
+                self.scheduler.set_wake_delay(handle, self.tick, frames);
+            }
+            if outcome.wake_now {
+                self.scheduler.wake_ai(handle, self.tick);
+            }
+        }
+    }
+    /// TheAI->UPDATE: Pathfinder::processPathfindQueue after the module updates.
+    fn process_pathfind_queue(&mut self) {
+        let Some(finder) = self.pathfinder.as_mut() else {
+            return;
+        };
+        finder.reset_cumulative_cells();
+        while let Some(id) = self.pathfinder.as_mut().unwrap().begin_queued() {
+            if let Some(index) = self.index(id)
+                && let Some(mut module) = self.objects[index].as_mut().unwrap().ai.take()
+            {
+                let ((), outcome) = self.with_motion(index, false, |_, ctx| {
+                    if let Some(ctx) = ctx {
+                        module.do_pathfind(ctx);
+                    }
+                });
+                self.objects[index].as_mut().unwrap().ai = Some(module);
+                self.apply_motion(index, outcome);
+            }
+            self.pathfinder.as_mut().unwrap().finish_queued();
+        }
+    }
+    /// Execute doLocomotor's command with the object's legs locomotor and physics.
+    fn run_locomotor(&mut self, id: u32, command: LocoCommand) {
+        let Some((loco, _)) = self.locomotors.get_mut(&id) else {
+            return;
+        };
+        let (handle, physics) = self.physics.get_mut(&id).unwrap();
+        let (position, angle) = {
+            let p = self.partition.as_ref().unwrap().entry(id).unwrap();
+            (p.position, p.angle)
+        };
+        match command {
+            LocoCommand::Move {
+                goal,
+                path_distance,
+                speed,
+            } => {
+                let ground = self
+                    .terrain
+                    .as_ref()
+                    .unwrap()
+                    .sample(position[0], position[1])
+                    .unwrap()
+                    .height;
+                let r = loco.step(
+                    self.tick,
+                    position,
+                    angle,
+                    physics,
+                    ground,
+                    crate::locomotor::Inputs {
+                        goal,
+                        path_distance,
+                        desired_speed: speed,
+                        damaged: false,
+                        blocked: false,
+                        stunned: false,
+                        no_slow_down: false,
+                    },
+                );
+                let handle = *handle;
+                self.set_position(id, r.position)
+                    .expect("bounded locomotor position");
+                self.set_orientation(id, r.angle)
+                    .expect("bounded locomotor angle");
+                self.scheduler.set_wake_delay(handle, self.tick, SLEEP_NONE);
+            }
+            LocoCommand::Maintain => loco.maintain(self.tick, physics),
+            LocoCommand::Wait | LocoCommand::Nothing => {}
+        }
+    }
     fn update_locomotor_probe(&mut self, id: u32) -> u32 {
         let Some((loco, goal)) = self.locomotors.get_mut(&id) else {
             return SLEEP_FOREVER;
@@ -923,7 +1194,9 @@ impl World {
         }
     }
     pub fn checksum_schema(&self) -> &'static str {
-        if !self.locomotor_probes.is_empty() {
+        if self.movement_enabled {
+            "rsage-object-world-movement-v1"
+        } else if !self.locomotor_probes.is_empty() {
             "rsage-object-world-locomotor-v1"
         } else if self.physics_enabled {
             "rsage-object-world-physics-v1"
@@ -948,6 +1221,12 @@ impl World {
             p.set_transform(id, position, angle)?;
         }
         self.objects[index].as_mut().unwrap().position = position;
+        // setTriggerAreaFlagsForChangeInPosition -> Pathfinder::updatePos.
+        if let Some(mover) = self.mover(index)
+            && let Some(finder) = &mut self.pathfinder
+        {
+            finder.update_pos(&mover, position);
+        }
         Ok(())
     }
     pub fn set_orientation(&mut self, id: u32, angle: f32) -> Result<(), String> {
@@ -1009,6 +1288,13 @@ impl World {
             return Err("defer destruction until update completes".into());
         }
         let index = self.index(id).ok_or("missing object")?;
+        // Object::~Object -> removeObjectFromPathfindMap -> removeUnitFromPathfindMap.
+        if let Some(mover) = self.mover(index)
+            && let Some(finder) = &mut self.pathfinder
+        {
+            finder.remove_pos(&mover);
+            finder.remove_goal(&mover);
+        }
         for &handle in &self.objects[index].as_ref().unwrap().handles {
             if self.scheduler.modules()[handle].index().is_some() {
                 self.scheduler.remove(handle);
@@ -1028,6 +1314,106 @@ impl World {
             tick: self.tick,
             object,
             note,
+        });
+    }
+    /// AIGroup::groupMoveToPosition for a one-member, non-formation player group.
+    fn group_move_to_position(&mut self, members: &[u32], position: [f32; 3]) {
+        let movers: Vec<(usize, Mover)> = members
+            .iter()
+            .filter_map(|&id| {
+                let index = self.index(id)?;
+                Some((index, self.mover(index)?))
+            })
+            .collect();
+        if movers.len() != members.len() || members.len() != 1 {
+            // friend_computeGroundPath's findGroundPath, the infantry column/vehicle
+            // moves, gather/tighten and formation placement are not ported.
+            self.boundary(
+                members[0],
+                "move: multi-unit or non-ground group moves not ported",
+            );
+            return;
+        }
+        let (index, mover) = movers[0];
+        let id = mover.id;
+        let unit = self.objects[index].as_ref().unwrap().position;
+        // friend_computeGroundPath removes every member's goal. Its findGroundPath
+        // result is consumed only by column moves of MinInfantryForGroup (3)
+        // infantry, so a single unit never uses it.
+        self.pathfinder.as_mut().unwrap().remove_goal(&mover);
+        // Click-to-gather: a one-unit rectangle contains only the unit's own point.
+        if position[0] == unit[0] && position[1] == unit[1] {
+            self.boundary(id, "move: groupTightenToPosition not ported");
+            return;
+        }
+        // clampWaypointPosition(position, STD_WAYPOINT_CLAMP_MARGIN = 40).
+        let mut goal = position;
+        let terrain = self.terrain.clone().unwrap();
+        let e = terrain.info().extent;
+        let margin = 40.0;
+        let (lo, hi) = (
+            [e.lo[0] + margin, e.lo[1] + margin],
+            [e.hi[0] - margin, e.hi[1] - margin],
+        );
+        if !(lo[0] < goal[0] && goal[0] < hi[0] && lo[1] < goal[1] && goal[1] < hi[1]) {
+            if goal[0] > hi[0] {
+                goal[0] = hi[0];
+            } else if goal[0] < lo[0] {
+                goal[0] = lo[0];
+            }
+            if goal[1] > hi[1] {
+                goal[1] = hi[1];
+            } else if goal[1] < lo[1] {
+                goal[1] = lo[1];
+            }
+            goal[2] = terrain
+                .sample(goal[0], goal[1])
+                .map(|s| s.height)
+                .unwrap_or(0.0);
+        }
+        self.pathfinder.as_mut().unwrap().remove_goal(&mover);
+        // computeIndividualDestination: the first unit is the center, so its offset
+        // is zero (normalize leaves a zero vector unchanged).
+        let mut dest = [goal[0], goal[1], 0.0];
+        dest[2] = terrain
+            .sample(dest[0], dest[1])
+            .map(|s| s.height)
+            .unwrap_or(0.0);
+        {
+            let mut finder = self.pathfinder.take().unwrap();
+            let units = UnitsView(self);
+            let before = finder.uninitialized_reads();
+            finder.adjust_destination(&mover, &units, unit, &mut dest, Some(goal));
+            finder.update_goal(&mover, dest, crate::route::LAYER_GROUND);
+            let reads = finder.uninitialized_reads() - before;
+            self.pathfinder = Some(finder);
+            if reads > 0 {
+                self.boundary(id, "move: tightenPath uninitialized position read");
+            }
+        }
+        // aiMoveToPosition -> privateMoveToPosition: setGoalPositionClipped (player).
+        let fudge = self.partition_cell_size * 0.5;
+        dest[0] = dest[0].max(e.lo[0] + fudge).min(e.hi[0] - fudge);
+        dest[1] = dest[1].max(e.lo[1] + fudge).min(e.hi[1] - fudge);
+        self.command(id, |ai, view, rng, effects, data, ctx| {
+            let ModuleData::AiUpdate {
+                forbid_player_commands,
+                ..
+            } = *data
+            else {
+                unreachable!()
+            };
+            ai.move_to_position(
+                view,
+                id,
+                rng,
+                effects,
+                ctx,
+                dest,
+                true,
+                forbid_player_commands,
+                CommandSource::Player,
+            )
         });
     }
     /// TheAI->createGroup(): only the ID counter is observable state here.
@@ -1065,6 +1451,7 @@ impl World {
             &mut rsage_compat::random::Random,
             &mut ai::Effects,
             &ModuleData,
+            Option<&mut motion::Ctx>,
         ) -> bool,
     ) {
         let Some(index) = self.index(id) else { return };
@@ -1090,7 +1477,16 @@ impl World {
             .unwrap();
         let mut rng = self.random.logic.clone();
         let mut effects = ai::Effects::default();
-        let notified = f(&mut module, &View(self), &mut rng, &mut effects, &data);
+        let (notified, outcome) = self.with_motion(index, false, |world, ctx| {
+            f(
+                &mut module,
+                &View(world),
+                &mut rng,
+                &mut effects,
+                &data,
+                ctx,
+            )
+        });
         self.random.logic = rng;
         let o = self.objects[index].as_mut().unwrap();
         o.actor.target = module.victim();
@@ -1098,21 +1494,10 @@ impl World {
         for note in effects.boundaries {
             self.boundary(id, note);
         }
+        self.apply_motion(index, outcome);
         if notified {
             // friend_notifyStateMachineChanged -> wakeUpNow on the AI update module.
-            let handle = self.objects[index]
-                .as_ref()
-                .unwrap()
-                .handles
-                .iter()
-                .copied()
-                .find(|&h| {
-                    matches!(
-                        self.objects[index].as_ref().unwrap().modules[self.module_refs[h].slot],
-                        ModuleData::AiUpdate { .. }
-                    )
-                });
-            if let Some(handle) = handle {
+            if let Some(handle) = self.ai_handle(index) {
                 self.scheduler.wake_ai(handle, self.tick);
             }
         }
@@ -1163,7 +1548,7 @@ impl World {
                     if id == target {
                         continue;
                     }
-                    self.command(id, |ai, view, rng, effects, data| {
+                    self.command(id, |ai, view, rng, effects, data, ctx| {
                         let ModuleData::AiUpdate {
                             forbid_player_commands,
                             ..
@@ -1176,6 +1561,7 @@ impl World {
                             id,
                             rng,
                             effects,
+                            ctx,
                             target,
                             forbid_player_commands,
                             CommandSource::Player,
@@ -1185,12 +1571,16 @@ impl World {
             }
             Message::DoMoveTo { position } => {
                 let Some(members) = group else { return };
+                if self.movement_enabled {
+                    self.group_move_to_position(&members, position);
+                    return;
+                }
                 // groupMoveToPosition's formation, gather and pathfinder placement are
                 // not ported: every mobile member receives the clicked destination.
                 for id in members {
                     let o = self.object(id).unwrap();
                     let mobile = !self.templates[o.template].is_kind_of("IMMOBILE");
-                    self.command(id, |ai, view, rng, effects, data| {
+                    self.command(id, |ai, view, rng, effects, data, ctx| {
                         let ModuleData::AiUpdate {
                             forbid_player_commands,
                             ..
@@ -1203,6 +1593,7 @@ impl World {
                             id,
                             rng,
                             effects,
+                            ctx,
                             position,
                             mobile,
                             forbid_player_commands,
@@ -1219,7 +1610,7 @@ impl World {
                 for id in members {
                     let o = self.object(id).unwrap();
                     let projectile = self.templates[o.template].is_kind_of("PROJECTILE");
-                    self.command(id, |ai, view, rng, effects, data| {
+                    self.command(id, |ai, view, rng, effects, data, ctx| {
                         let ModuleData::AiUpdate {
                             forbid_player_commands,
                             ..
@@ -1232,6 +1623,7 @@ impl World {
                             id,
                             rng,
                             effects,
+                            ctx,
                             projectile,
                             forbid_player_commands,
                             CommandSource::Player,
@@ -1330,6 +1722,7 @@ impl World {
             };
             self.scheduler.finish_update(self.tick, sleep as i32);
         }
+        self.process_pathfind_queue();
         if let Some(p) = &mut self.partition {
             p.update();
         }
@@ -1384,7 +1777,16 @@ impl World {
         let mut module = self.objects[index].as_mut().unwrap().ai.take().unwrap();
         let mut rng = self.random.logic.clone();
         let mut effects = ai::Effects::default();
-        let sleep = module.update(&View(self), id, &mut rng, locomotor_sleep, &mut effects);
+        let (sleep, outcome) = self.with_motion(index, true, |world, ctx| {
+            module.update(
+                &View(world),
+                id,
+                &mut rng,
+                locomotor_sleep,
+                &mut effects,
+                ctx,
+            )
+        });
         self.random.logic = rng;
         let o = self.objects[index].as_mut().unwrap();
         o.actor.target = module.victim();
@@ -1392,8 +1794,14 @@ impl World {
         for note in effects.boundaries {
             self.boundary(id, note);
         }
+        // Idle settling happens inside the state machine, before doLocomotor.
+        self.apply_motion(index, outcome);
         if let Some(target) = effects.fired {
             self.fire(index, target, emit);
+        }
+        if let Some((command, _)) = effects.loco {
+            self.run_locomotor(id, command);
+            return sleep;
         }
         sleep.min(self.update_locomotor_probe(id))
     }
@@ -1582,6 +1990,22 @@ impl World {
                 crc.update(&id.to_le_bytes());
                 crc.update(&(*handle as u32).to_le_bytes());
                 physics.hash_state(&mut crc);
+            }
+        }
+        if self.movement_enabled {
+            crc.update(b"ground-movement-v1");
+            self.pathfinder.as_ref().unwrap().hash_state(&mut crc);
+            for (&id, (l, _)) in &self.locomotors {
+                crc.update(&id.to_le_bytes());
+                l.hash_state(&mut crc);
+                crc.update(&[u8::from(self.physics[&id].1.locomotor_braking())]);
+                if let Some(m) = self
+                    .object(id)
+                    .and_then(|o| o.ai.as_ref())
+                    .and_then(Ai::motion)
+                {
+                    m.hash_state(&mut crc);
+                }
             }
         }
         if !self.locomotor_probes.is_empty() {

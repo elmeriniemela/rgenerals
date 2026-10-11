@@ -3,6 +3,7 @@ pub mod ai;
 pub mod attack;
 pub mod geometry;
 pub mod locomotor;
+pub mod motion;
 pub mod partition;
 pub mod pathfinding;
 pub mod physics;

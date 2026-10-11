@@ -136,7 +136,7 @@
     <div class="wrap">
       <p class="eyebrow">rsage · executive progress</p>
       <h1>Building toward a playable Zero Hour.</h1>
-      <p class="lede">A Rust implementation targeting stock Zero Hour 1.04 on Linux. The compatibility toolkit and several gameplay foundations are in place; ordinary routed movement is the next major step toward the combat sandbox.</p>
+      <p class="lede">A Rust implementation targeting stock Zero Hour 1.04 on Linux. The compatibility toolkit and several gameplay foundations are in place; single-unit move orders now follow original routes; attack approach/chase is the next step toward the combat sandbox.</p>
       <p class="snapshot">Project snapshot · 11 October 2026 · based on the roadmap and compatibility checklist</p>
     </div>
   </header>
@@ -150,8 +150,8 @@
       </article>
       <article class="card">
         <p class="label">Current focus</p>
-        <strong>Make move orders work</strong>
-        <p>Connect Pathfinder routes and locomotor lifecycle to ordinary GameMessages, then stop or complete through the normal AI path.</p>
+        <strong>Attack approach and chase</strong>
+        <p>Move orders follow original Pathfinder routes. Next, attack orders approach out-of-range targets through the original attack path.</p>
       </article>
       <article class="card">
         <p class="label">Evidence</p>
@@ -183,7 +183,7 @@
         </article>
         <article class="stage current">
           <span class="number" aria-hidden="true">4</span>
-          <div><h3>Interactive combat sandbox</h3><p>Physics, an infantry controller and static ground classification are available. Next: route an ordinary move order across valid terrain and connect normal stop/completion.</p></div>
+          <div><h3>Interactive combat sandbox</h3><p>Physics, the infantry controller, the original route search and single-unit move orders are available. Next: attack approach/chase and a two-unit move-and-attack scenario.</p></div>
           <span class="tag active">Current milestone</span>
         </article>
         <article class="stage">
@@ -203,7 +203,7 @@
       <div>
         <h2>What is already usable</h2>
         <p>Headless simulation and a shared viewer; stock object creation; message-driven select, attack and stop subsets; position and partition data; ground physics; diagnostic infantry turning and braking; terrain queries; static cliff and polygon-water classification.</p>
-        <p>These are verified subsets. Normal move commands do not yet follow routes, and attack approach/chase, collision response and several object/AI lifecycle branches remain open.</p>
+        <p>These are verified subsets. Multi-unit group moves, attack approach/chase, collision response and several object/AI lifecycle branches remain open.</p>
         <nav class="links" aria-label="Project detail pages">
           <a href="STATUS.md">Capability index</a>
           <a href="PARITY.md">Compatibility evidence</a>
@@ -214,8 +214,8 @@
       </div>
       <aside class="callout">
         <strong>Next visible checkpoint</strong>
-        <p>Use the existing combat demo to see the locomotor while normal move routing is integrated. The latest classification overlay still awaits user visual review.</p>
-        <code class="demo">python3 tools/demo.py combat --scenario scenarios/ranger-locomotor-goals.json --paused</code>
+        <p>See a Ranger follow an original route around the cliffs on Tournament Desert. This demo and the classification overlay await user visual review.</p>
+        <code class="demo">python3 tools/demo.py combat --build --scenario scenarios/ranger-move-route.json --paused</code>
       </aside>
     </section>
   </main>

@@ -14,20 +14,21 @@ still incomplete. No stock executable has been run as an oracle.
 | Authoritative positions, partition coverage and original 2D Ranger range queries | [PARTITION](PARTITION.md), [GEOMETRY](GEOMETRY.md) |
 | Ground force/friction/translation physics and visible force demo | [PHYSICS](PHYSICS.md) |
 | Infantry turning/acceleration/braking controller and goal demo | [LOCOMOTOR](LOCOMOTOR.md) |
-| Static ground classification, polygon water and diagnostic map overlay | [PATHFINDING](PATHFINDING.md) |
+| Static ground classification, original route search and occupancy | [PATHFINDING](PATHFINDING.md) |
+| Single-unit ground move orders along original routes | [MOVEMENT](MOVEMENT.md) |
 | Live shared-core scenarios; Ranger combat view on stock terrain | [VIEWER](VIEWER.md) |
 | Logical ground height/normal/cliff/extent and terrain LOS provider | [GAMEPLAY_TERRAIN](GAMEPLAY_TERRAIN.md) |
 | Stock map heights, base tiles, primary blends and camera | [TERRAIN](TERRAIN.md) |
 | Stock Ranger textures, base pose and per-actor idle/fire previews | [MODELS](MODELS.md) |
 
-Remaining gameplay dependencies: locomotor lifecycle/path search/collision response, grid water/occupancy,
+Remaining gameplay dependencies: group moves, collision response, grid water,
 full targeting/outer AI, module lifecycle/sleep calculation and
 original death/experience callbacks. Full draw-state selection, broader materials,
 death animation and full map semantics remain open. See [PARITY](PARITY.md) for coverage.
 
 Priority (D22): gameplay breadth before presentation. Terrain/model polish is
 parked; definitions, object creation and the command path are available.
-Next is ground movement and its remaining terrain/passability dependencies.
+Single-unit move orders follow original routes; next is attack approach/chase.
 
 Next: [bounded task and user visual-review state](NEXT.md).
 Executive overview: [project progress](progress.html).

@@ -8,6 +8,33 @@ use rsage_sim::{
 use serde::Serialize;
 use std::sync::Arc;
 
+/// The ground grid over an already prepared logical terrain (shared with the world).
+pub fn with_terrain(
+    vfs: &VirtualFileSystem,
+    path: &str,
+    terrain: Arc<Terrain>,
+) -> Result<GroundGrid> {
+    let (map, _) = map::decode(&vfs.read(path)?)?;
+    GroundGrid::new(terrain, water(&map)?).map_err(Error)
+}
+fn water(map: &map::HeightMap) -> Result<Water> {
+    if map.polygons.as_ref().is_some_and(|p| p.version == 1) {
+        return Err(Error(
+            "legacy default water requires GlobalData WaterExtentX/Y; not ported".into(),
+        ));
+    }
+    let polygons = map
+        .polygons
+        .iter()
+        .flat_map(|p| &p.triggers)
+        .filter(|p| p.water)
+        .map(|p| WaterPolygon {
+            id: p.id,
+            points: p.points.clone(),
+        })
+        .collect();
+    Water::new(polygons).map_err(Error)
+}
 pub fn from_map(map: &map::HeightMap, active_boundary: usize) -> Result<GroundGrid> {
     let cliff = map
         .blend
@@ -25,22 +52,7 @@ pub fn from_map(map: &map::HeightMap, active_boundary: usize) -> Result<GroundGr
         active_boundary,
     )
     .map_err(Error)?;
-    if map.polygons.as_ref().is_some_and(|p| p.version == 1) {
-        return Err(Error(
-            "legacy default water requires GlobalData WaterExtentX/Y; not ported".into(),
-        ));
-    }
-    let polygons = map
-        .polygons
-        .iter()
-        .flat_map(|p| &p.triggers)
-        .filter(|p| p.water)
-        .map(|p| WaterPolygon {
-            id: p.id,
-            points: p.points.clone(),
-        })
-        .collect();
-    GroundGrid::new(Arc::new(terrain), Water::new(polygons).map_err(Error)?).map_err(Error)
+    GroundGrid::new(Arc::new(terrain), water(map)?).map_err(Error)
 }
 pub fn load(vfs: &VirtualFileSystem, path: &str, active_boundary: usize) -> Result<GroundGrid> {
     let (map, _) = map::decode(&vfs.read(path)?)?;
