@@ -91,8 +91,11 @@ retail saves/replays and networking remain open.
 The user brought visible progress forward: extend the live scenario client with
 original stock map/heightmap reading and an untextured terrain preview with camera
 pan/zoom. Implement production bounded readers in assets and CLI metadata checks
-first; keep diagram layout separate from authoritative terrain/positions. See
-`docs/VIEWER.md` and the located map symbols in `docs/SOURCE_INDEX.md`.
+first; keep diagram layout separate from authoritative terrain/positions. Then
+prioritize one actual stock W3D unit model in a static pose before terrain textures
+and polish, followed by real model instances driven by the existing shared-core
+combat events. Deliver each as a runnable preview. See PLAN.md's immediate visual
+priorities, `docs/VIEWER.md` and the map symbols in `docs/SOURCE_INDEX.md`.
 
 Continue the headless combat track alongside this: controlled target geometry and
 original attack legality/range/LOS predicates, starting with the Ranger non-turret

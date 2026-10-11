@@ -164,3 +164,26 @@ with no invented positions or retail rendering claim. Stock map/heightmap loadin
 and terrain pan/zoom are the next visible increment, alongside target geometry
 and the remaining headless combat dependencies. New simulation slices must remain
 launchable and comparable in both clients. See `docs/VIEWER.md`.
+
+
+## Immediate visual priorities
+
+The user wants actual maps and units as soon as possible to follow progress.
+Deliver separate runnable previews in this order, alongside headless parity work:
+
+1. Read one documented stock map from the verified VFS, decode its original
+   chunks/height samples, and show an untextured 3D terrain mesh with pan/zoom.
+   Expose the same map metadata through CLI checks.
+2. Load one actual stock W3D unit model, including the hierarchy needed for a
+   static pose, and display it on the terrain. Prioritize a recognizable model
+   before terrain texturing, water, props or animation polish.
+3. Use real model instances to display the existing shared-core combat scenarios,
+   driven by authoritative health/attack events. Until geometry is implemented,
+   label any presentation-only placement; do not imply range/LOS or movement
+   parity. Require unchanged CLI/viewer per-tick checksums.
+4. Add stock terrain/unit textures and the minimum idle/fire/death animation
+   support, then expand real positions, targeting and movement as their original
+   simulation providers are ported.
+
+These previews use original installation assets through production readers, not
+replacement art. Each adds reusable engine capability and retains earlier demos.
