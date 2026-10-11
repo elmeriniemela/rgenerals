@@ -1,8 +1,9 @@
-# Ground Pathfinder terrain classification
+# Ground Pathfinder terrain classification and route search
 
 The pure simulation provider classifies the original maximum pathfind extent into
 10-unit ground cells. This is the static terrain subsystem, exposed through a shared
-CLI/viewer inspector. It does not yet attach to live worlds or create routes.
+CLI/viewer inspector. The original ground search runs over it (see
+[Route search](#route-search)); live move orders do not use it yet.
 Evidence is synthetic/source-derived and local integration; no stock executable
 comparison has run.
 
@@ -37,11 +38,28 @@ occupancy; layers, zones, search, path optimization, goal/unit flags, collision 
 normal move/attack-approach integration remain open. Diagnostic locomotor goals
 still assume legal terrain and are not routed by this provider.
 
+## Route search
+
+`route::Pathfinder` ports `newMap` zone calculation, `clientSafeQuickDoesPathExist`,
+`findPath` with its hierarchical block pass, `internalFindPath` A*, the straight-to-goal
+line probe, `buildActualPath`/`prependCells` and ground `Path::optimize`. It keeps
+the 30,000-entry cell-info pool and free-list, 16-bit costs, 14-bit cell zones,
+the unused layers' zone numbers, the 1.04 hierarchical `hasInfo` early return,
+blocked-diagonal tests, tunneling, `getRadiusAndCenter` footprints and `ClipLine2D`.
+Ranger radius 7 becomes a non-centered radius-1 footprint, so goals land at
+`(cell + 0.05) * 10`.
+
+Unit goal/position occupancy, obstacles/fences, dozer allowances, bridges, walls,
+aircraft, attack/closest/patch/safe searches and the pathfind queue are not ported.
+Their cell state stays empty, so those original branches cannot trigger here.
+
 ## Inspection and demo
 
 ```bash
 target/release/rsage --json assets pathfinding --profile artifacts/stock.json \
   'maps/tournament desert/tournament desert.map' --point 950 1350
+target/release/rsage --json assets pathfinding --profile artifacts/stock.json \
+  'maps/tournament desert/tournament desert.map' --route 1010 649 1899 1597
 python3 tools/demo.py terrain --pathfind-grid
 python3 tools/demo.py terrain --pathfind-grid \
   --map 'maps/tournament island/tournament island.map'
@@ -65,6 +83,15 @@ the logical terrain harness. Grid visual service returns disabled, layers are
 unused and zone calculation is a no-op; this is classification evidence only.
 Original arithmetic uses x87 single precision and wrapping integer operations.
 Generated enums come directly from the source headers.
+
+`tools/reference/route.py` compiles the real `AIPathfind.h` with engine-type stubs and
+extracts the zone, cell-list, search, path-build and optimize methods. Five synthetic
+maps (flat, cliff walls, water islands, cliff noise) compare all cell zones, zone
+equivalency and block tables, then 1,160 sequential queries for three mover sizes and
+eight surface masks: zone screen, block passable flags, free cell infos, cumulative
+cells and every path node's bits, layer, optimize flag and next-optimized segment.
+127 queries find paths (2,953 nodes). The 135-degree turn-cost tie-break is not yet
+sensitive in these vectors.
 
 Twelve synthetic maps compare every classified cell and 2,688 water queries, including
 negative/overlapping/tied water, edge rounding, varying heights, cliff margins and

@@ -235,6 +235,9 @@ impl GroundGrid {
             (y / CELL_SIZE).floor() as i32,
         ))
     }
+    pub fn terrain(&self) -> &Arc<Terrain> {
+        &self.terrain
+    }
     pub fn cells(&self) -> &[u8] {
         &self.cells
     }

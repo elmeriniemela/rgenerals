@@ -30,9 +30,10 @@ independent of presentation, clocks and I/O.
 - Extend the shared object core; retain the seven frozen legacy probes. Document
   intentional changes to object fixtures separately from checksum schema changes.
 
-Start with original ground Pathfinder search/route lifecycle, then connect it to
-normal move orders within the active outcome. Retain explicit boundaries for object
-occupancy, layers and animated grid water until their original providers are ported.
+Original ground search (`route::Pathfinder`: zones, hierarchical pass, A*, build and
+optimize) is ported and oracle-checked. Next connect it to normal move orders: the
+pathfind queue, `requestPath`/`doPathfind`/`computePath`, path following and goal
+occupancy. Retain explicit boundaries for obstacles, layers and animated grid water.
 
 ## First reads
 

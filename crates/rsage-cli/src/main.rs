@@ -112,6 +112,9 @@ enum Assets {
         point: Vec<f32>,
         #[arg(long)]
         cells: bool,
+        /// Original ground findPath for a Ranger-sized infantry mover: FROM_X FROM_Y TO_X TO_Y.
+        #[arg(long, num_args = 4, allow_hyphen_values = true)]
+        route: Vec<f32>,
     },
     /// Inspect a W3D HLOD model, resolve its hierarchy and build a static base pose.
     Model {
@@ -477,6 +480,7 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                     active_boundary,
                     point,
                     cells,
+                    route,
                     ..
                 } => {
                     let grid = rsage_scenario::pathfinding::load(vfs, &path, active_boundary)?;
@@ -484,6 +488,7 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                         &grid,
                         point.as_chunks::<2>().0,
                         cells,
+                        route.as_chunks::<4>().0,
                     )?)?;
                 }
                 Assets::Terrain {

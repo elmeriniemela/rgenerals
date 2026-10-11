@@ -14,7 +14,8 @@ OUT = ROOT / 'tools/reference/pathfinding_vectors.json'
 CONSTANTS = ROOT / 'crates/rsage-sim/src/pathfinding_constants.rs'
 
 
-def build():
+def harness():
+    """Terrain, PolygonTrigger and TerrainLogic water code shared by pathfinder oracles."""
     code, paths = terrain.harness()
     ai_path = CODE/'GameEngine/Source/GameLogic/AI/AIPathfind.cpp'
     polygon_path = CODE/'GameEngine/Source/GameLogic/Map/PolygonTrigger.cpp'
@@ -72,6 +73,11 @@ TerrainLogic* TheTerrainLogic;
 '''
     for sig in ['Bool TerrainLogic::isUnderwater(', 'const WaterHandle* TerrainLogic::getWaterHandle(', 'Real TerrainLogic::getWaterHeight(']:
         code += terrain.extract(water,sig)+'\n'
+    return code, paths, ai, cell_enum, surface_enum, constants
+
+
+def build():
+    code, paths, ai, cell_enum, surface_enum, constants = harness()
     code += surface_enum+';\nusing LocomotorSurfaceTypeMask=int; const int NO_SURFACES=0;\n'
     code += 'enum PathfindLayerEnum {LAYER_GROUND,LAYER_WALL,LAYER_LAST};\nstruct PathfindCell {\n'+cell_enum+';\n'
     code += r'''

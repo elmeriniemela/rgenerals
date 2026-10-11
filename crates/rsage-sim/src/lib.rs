@@ -6,6 +6,7 @@ pub mod locomotor;
 pub mod partition;
 pub mod pathfinding;
 pub mod physics;
+pub mod route;
 pub mod scheduler;
 pub mod state_machine;
 pub mod terrain;

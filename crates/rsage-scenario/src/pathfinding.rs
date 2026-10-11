@@ -2,6 +2,7 @@
 use rsage_assets::{Error, Result, map, vfs::VirtualFileSystem};
 use rsage_sim::{
     pathfinding::{self, GroundGrid, Water, WaterPolygon},
+    route::{Mover, Pathfinder},
     terrain::Terrain,
 };
 use serde::Serialize;
@@ -59,8 +60,58 @@ pub struct Report {
     pub points: Vec<Point>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cells_x_major: Option<Vec<u8>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub routes: Vec<Route>,
 }
-pub fn inspect(grid: &GroundGrid, points: &[[f32; 2]], cells: bool) -> Result<Report> {
+#[derive(Serialize)]
+pub struct Route {
+    from: [f32; 2],
+    to: [f32; 2],
+    zones_connected: bool,
+    /// Every node of the original path; `optimized` follows nextOptimized links.
+    nodes: Option<Vec<[f32; 3]>>,
+    optimized: Option<Vec<[f32; 3]>>,
+}
+/// A ground-layer infantry mover: Ranger GeometryMajorRadius 7, GROUND|RUBBLE.
+pub fn infantry() -> Mover {
+    Mover {
+        bounding_radius: 7.0,
+        crusher: false,
+        human: true,
+        surfaces: pathfinding::LOCOMOTORSURFACE_GROUND | pathfinding::LOCOMOTORSURFACE_RUBBLE,
+        downhill_only: false,
+    }
+}
+pub fn route(finder: &mut Pathfinder, mover: &Mover, from: [f32; 2], to: [f32; 2]) -> Route {
+    let (a, b) = ([from[0], from[1], 0.0], [to[0], to[1], 0.0]);
+    let path = finder.find_path(mover, a, b);
+    let optimized = path.as_ref().map(|p| {
+        let mut out = vec![];
+        let mut n = Some(0);
+        while let Some(i) = n {
+            out.push(p.nodes[i].pos);
+            n = p.nodes[i].next_optimized;
+        }
+        out
+    });
+    Route {
+        from,
+        to,
+        zones_connected: finder.quick_does_path_exist(mover.surfaces, a, b),
+        nodes: path.map(|p| p.nodes.iter().map(|n| n.pos).collect()),
+        optimized,
+    }
+}
+pub fn inspect(
+    grid: &GroundGrid,
+    points: &[[f32; 2]],
+    cells: bool,
+    routes: &[[f32; 4]],
+) -> Result<Report> {
+    let mut finder = (!routes.is_empty())
+        .then(|| Pathfinder::new(grid))
+        .transpose()
+        .map_err(Error)?;
     let acceptable = pathfinding::LOCOMOTORSURFACE_GROUND | pathfinding::LOCOMOTORSURFACE_RUBBLE;
     Ok(Report {
         grid: grid.summary(),
@@ -80,5 +131,16 @@ pub fn inspect(grid: &GroundGrid, points: &[[f32; 2]], cells: bool) -> Result<Re
             })
             .collect::<Result<_>>()?,
         cells_x_major: cells.then(|| grid.cells().to_vec()),
+        routes: routes
+            .iter()
+            .map(|r| {
+                route(
+                    finder.as_mut().unwrap(),
+                    &infantry(),
+                    [r[0], r[1]],
+                    [r[2], r[3]],
+                )
+            })
+            .collect(),
     })
 }
