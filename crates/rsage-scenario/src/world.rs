@@ -73,6 +73,9 @@ impl World {
             .collect();
         Some(crate::terrain::inspect(terrain, &points, &rays).expect("validated core coordinates"))
     }
+    pub fn partition_report(&self) -> Option<rsage_sim::partition::Report> {
+        Some(self.core()?.partition()?.report())
+    }
     pub fn ai_views(&self) -> Option<Vec<AiView>> {
         let core = self.core()?;
         Some(
@@ -120,7 +123,7 @@ impl World {
     pub fn checksum_schema(&self) -> &'static str {
         match self {
             Self::Probe(_) => "rsage-weapon-body-state-v1",
-            Self::Objects { .. } => "rsage-object-world-state-v3",
+            Self::Objects { core, .. } => core.checksum_schema(),
         }
     }
     pub fn actors(&self) -> &[Actor] {

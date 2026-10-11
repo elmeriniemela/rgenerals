@@ -11,13 +11,13 @@ still incomplete. No stock executable has been run as an oracle.
 | All stock INI definitions via generated original tables | [DEFINITIONS](DEFINITIONS.md) |
 | Object factory for every stock template; module world with condition inputs | [OBJECTS](OBJECTS.md) |
 | GameMessages, selections and idle/move/attack/dead AI subset | [OBJECTS](OBJECTS.md), [ATTACK](ATTACK.md) |
-| Fixed positions and original 2D Ranger range queries | [GEOMETRY](GEOMETRY.md) |
+| Authoritative positions, partition coverage and original 2D Ranger range queries | [PARTITION](PARTITION.md), [GEOMETRY](GEOMETRY.md) |
 | Live shared-core scenarios; Ranger combat view on stock terrain | [VIEWER](VIEWER.md) |
 | Logical ground height/normal/cliff/extent and terrain LOS provider | [GAMEPLAY_TERRAIN](GAMEPLAY_TERRAIN.md) |
 | Stock map heights, base tiles, primary blends and camera | [TERRAIN](TERRAIN.md) |
 | Stock Ranger textures, base pose and per-actor idle/fire previews | [MODELS](MODELS.md) |
 
-Remaining gameplay dependencies: position lifecycle/movement, gameplay terrain/LOS,
+Remaining gameplay dependencies: locomotion/pathfinding/collision response, water/passability,
 full targeting/outer AI, module lifecycle/sleep calculation and
 original death/experience callbacks. Full draw-state selection, broader materials,
 death animation and full map semantics remain open. See [PARITY](PARITY.md) for coverage.

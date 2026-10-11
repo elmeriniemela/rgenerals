@@ -262,6 +262,7 @@ pub struct World {
     next_message: usize,
     config_crc: u32,
     terrain: Option<Arc<crate::terrain::Terrain>>,
+    partition: Option<crate::partition::Partition>,
     stub_updates: u64,
     boundaries: Vec<Boundary>,
 }
@@ -371,6 +372,7 @@ impl World {
             next_message: 0,
             config_crc: config.value(),
             terrain,
+            partition: None,
             stub_updates: 0,
             boundaries: vec![],
         };
@@ -651,6 +653,83 @@ impl World {
     pub fn terrain(&self) -> Option<&crate::terrain::Terrain> {
         self.terrain.as_deref()
     }
+    /// Host projects original geometry and GameData cell size; core owns all
+    /// registration, transforms, deferred coverage and destruction thereafter.
+    pub fn enable_partition(
+        &mut self,
+        cell_size: f32,
+        geometries: &[crate::partition::Geometry],
+    ) -> Result<(), String> {
+        if self.partition.is_some() || self.tick != 0 || geometries.len() != self.templates.len() {
+            return Err("partition must be prepared once before simulation".into());
+        }
+        let extent = self
+            .terrain
+            .as_ref()
+            .ok_or("partition requires terrain extent")?
+            .info()
+            .extent;
+        let mut partition = crate::partition::Partition::new(
+            [extent.lo[0], extent.lo[1]],
+            [extent.hi[0], extent.hi[1]],
+            cell_size,
+        )?;
+        for o in self.objects() {
+            partition.register(
+                o.actor.id,
+                o.position,
+                0.0,
+                geometries[o.template],
+                self.templates[o.template].is_kind_of("IMMOBILE"),
+            )?;
+        }
+        // GameLogic::startNewGame primes coverage before the first frame.
+        partition.update();
+        let mut identity = Crc::default();
+        identity.update(&self.config_crc.to_le_bytes());
+        identity.update(b"partition-position-v1");
+        identity.update(
+            &serde_json::to_vec(&(partition.report().config, geometries))
+                .map_err(|e| e.to_string())?,
+        );
+        self.config_crc = identity.value();
+        self.partition = Some(partition);
+        Ok(())
+    }
+    pub fn partition(&self) -> Option<&crate::partition::Partition> {
+        self.partition.as_ref()
+    }
+    pub fn checksum_schema(&self) -> &'static str {
+        if self.partition.is_some() {
+            "rsage-object-world-spatial-v1"
+        } else {
+            "rsage-object-world-state-v3"
+        }
+    }
+    /// Authoritative position setter for the future PhysicsBehavior path.
+    /// Range reads this position immediately; cell membership changes at update.
+    pub fn set_position(&mut self, id: u32, position: [f32; 3]) -> Result<(), String> {
+        if position
+            .iter()
+            .any(|v| !v.is_finite() || v.abs() > 100_000.0)
+        {
+            return Err("invalid object position".into());
+        }
+        let index = self.index(id).ok_or("missing object")?;
+        if let Some(p) = &mut self.partition {
+            let angle = p.entry(id).ok_or("missing partition object")?.angle;
+            p.set_transform(id, position, angle)?;
+        }
+        self.objects[index].as_mut().unwrap().position = position;
+        Ok(())
+    }
+    pub fn set_orientation(&mut self, id: u32, angle: f32) -> Result<(), String> {
+        let position = self.object(id).ok_or("missing object")?.position;
+        self.partition
+            .as_mut()
+            .ok_or("orientation requires partition")?
+            .set_transform(id, position, angle)
+    }
     pub fn tick(&self) -> u32 {
         self.tick
     }
@@ -710,6 +789,9 @@ impl World {
         }
         self.objects[index] = None;
         self.lookup[id as usize] = None;
+        if let Some(p) = &mut self.partition {
+            p.unregister(id);
+        }
         Ok(())
     }
     fn boundary(&mut self, object: u32, note: &'static str) {
@@ -931,7 +1013,7 @@ impl World {
         }
     }
     /// GameLogic::update for the ported subsystems: command list, sleepy updates,
-    /// frame increment. Scripts, terrain, partition, players, radar and victory
+    /// partition position coverage, frame increment. Scripts, players, radar and victory
     /// updates are not ported.
     pub fn step(&mut self, mut emit: impl FnMut(Event)) {
         while let Some(record) = self
@@ -962,6 +1044,9 @@ impl World {
                 ModuleData::ActiveBody { .. } => unreachable!("bodies are not update modules"),
             };
             self.scheduler.finish_update(self.tick, sleep as i32);
+        }
+        if let Some(p) = &mut self.partition {
+            p.update();
         }
         // Source condition input projection after updates; Drawable matching stays client-side.
         for o in self.objects.iter_mut().flatten() {
@@ -1172,6 +1257,10 @@ impl World {
                     }
                 }
             }
+        }
+        if let Some(p) = &self.partition {
+            crc.update(b"partition-position-v1");
+            p.hash_state(&mut crc);
         }
         crc.value()
     }

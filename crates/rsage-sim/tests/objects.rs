@@ -609,3 +609,78 @@ fn logical_terrain_is_prepared_by_hosts_and_hashed_without_changing_object_setup
         assert_eq!(a.terrain().unwrap().sample(0.0, 0.0).unwrap().height, 6.25);
     }
 }
+
+#[test]
+fn authoritative_position_lifecycle_changes_range_immediately_and_coverage_after_updates() {
+    use rsage_sim::partition::{Geometry, Shape};
+    let (mut s, t) = setup();
+    s.terrain = Some(TerrainSetup {
+        map: "synthetic.map".into(),
+        active_boundary: 0,
+    });
+    let terrain = Arc::new(
+        rsage_sim::terrain::Terrain::new(
+            122,
+            122,
+            1,
+            vec![0; 122 * 122],
+            vec![0; 16 * 122],
+            vec![[120, 120]],
+            0,
+        )
+        .unwrap(),
+    );
+    let mut w = World::with_terrain(&s, t.clone(), "synthetic", Some(terrain)).unwrap();
+    let no_partition = w.checksum();
+    let rng = w.random().clone();
+    let g = Geometry {
+        shape: Shape::Cylinder,
+        small: true,
+        major: 7.0,
+        minor: 1.0,
+    };
+    w.enable_partition(50.0, &[g]).unwrap();
+    assert_ne!(w.checksum(), no_partition);
+    assert_eq!(w.checksum_schema(), "rsage-object-world-spatial-v1");
+    assert_eq!(
+        w.partition().unwrap().entry(7).unwrap().center_cell,
+        Some([2, 0])
+    );
+    w.set_position(7, [500.0, 0.0, 0.0]).unwrap();
+    assert!(!w.query(91, 7).unwrap().within_range);
+    assert_eq!(
+        w.partition().unwrap().entry(7).unwrap().center_cell,
+        Some([2, 0])
+    );
+    let dirty_checksum = w.checksum();
+    assert!(w.set_position(7, [f32::NAN; 3]).is_err());
+    assert!(w.set_orientation(7, f32::NAN).is_err());
+    assert_eq!(w.checksum(), dirty_checksum);
+    let mut clone = w.clone();
+    w.step(|_| {});
+    clone.step(|_| {});
+    assert_eq!(w.checksum(), clone.checksum());
+    assert_eq!(
+        w.partition().unwrap().entry(7).unwrap().center_cell,
+        Some([10, 0])
+    );
+    assert_eq!(w.partition().unwrap().report().last_update.processed, [7]);
+    w.set_position(7, [50.0, 0.0, 0.0]).unwrap();
+    assert!(w.query(91, 7).unwrap().within_range);
+    w.set_orientation(7, 1.0).unwrap();
+    assert_eq!(w.partition().unwrap().entry(7).unwrap().angle, 1.0);
+    w.destroy(7).unwrap();
+    assert!(w.partition().unwrap().entry(7).is_none());
+    assert!(
+        !w.partition()
+            .unwrap()
+            .report()
+            .cells
+            .iter()
+            .any(|c| c.objects.contains(&7))
+    );
+    assert!(w.partition().unwrap().report().dirty_order.is_empty());
+    assert_eq!(w.random().client, rng.client);
+    // One AI initial idle draw at tick zero; partition/transform/removal draw none.
+    assert_eq!(w.random().logic, clone.random().logic);
+}

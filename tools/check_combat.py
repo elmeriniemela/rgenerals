@@ -171,7 +171,7 @@ for key in ['actors', 'messages', 'random', 'checksum', 'ai', 'boundaries']:
 assert invoke('bench', '--repeats', '3')['checksum'] == command['checksum']
 print(f"Command path: attack/move/stop/re-attack/dead states; checksum {command['checksum']:08x}.")
 
-# Attaching the immutable terrain provider changes identity, not gameplay yet.
+# Terrain-backed worlds own position/partition state; commands still hold.
 scenario = ROOT / 'scenarios/ranger-gameplay-terrain.json'
 terrain_world = invoke('run', '--trace')
 assert terrain_world['passed'] and terrain_world['checksum'] != command['checksum']
@@ -182,9 +182,20 @@ assert terrain_world['terrain'] == terrain_world['tick_terrain'][-1]['report']
 assert terrain_world['terrain']['terrain']['active_boundary'] == 0
 assert len(terrain_world['terrain']['points']) == 3
 assert terrain_world['tick_terrain'][0]['report']['rays']
+assert terrain_world['checksum_schema'] == 'rsage-object-world-spatial-v1'
+partition = terrain_world['partition']
+assert partition['config']['cell_size'] == 40.0
+assert len(partition['objects']) == 3 and len(terrain_world['tick_partition']) == terrain_world['ticks']
+assert partition == terrain_world['tick_partition'][-1]['report']
+for entry in partition['objects']:
+    assert entry['geometry'] == {'shape': 'Cylinder', 'small': True, 'major': 7.0, 'minor': 7.0}
+    assert entry['dirty'] == 0 and entry['cells']
+    at = entry['center_cell']
+    assert entry['id'] in next(c['objects'] for c in partition['cells'] if c['at'] == at)
+assert all(not f['report']['last_update']['processed'] for f in terrain_world['tick_partition'])
 assert invoke('run') == invoke('run', '--timings')
 assert invoke('bench', '--repeats', '3')['checksum'] == terrain_world['checksum']
-print(f"Logical terrain attachment: command trace unchanged; checksum {terrain_world['checksum']:08x}.")
+print(f"Terrain/partition attachment: stock geometry/cells, command trace unchanged; checksum {terrain_world['checksum']:08x}.")
 
 # ThingFactory coverage: every stock template constructed in one world.
 factory = json.loads(check_output([str(ROOT/'target/release/rsage'), '--json', 'sim', 'factory', '--profile', str(args.profile)], cwd=ROOT))

@@ -135,7 +135,7 @@ if not args.headless_only:
                 for key in ['ai', 'tick_ai', 'messages', 'boundaries']:
                     assert viewed[key] == headless[key], f'{scenario}/{mode}: viewer changed {key}'
             if 'terrain' in headless:
-                for key in ['terrain', 'tick_terrain']:
+                for key in ['terrain', 'tick_terrain', 'partition', 'tick_partition']:
                     assert viewed[key] == headless[key], f'{scenario}/{mode}: viewer changed {key}'
             if mode in ('combat','rifle'):
                 assert viewed['model_draw_plan']==plan

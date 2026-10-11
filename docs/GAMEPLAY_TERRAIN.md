@@ -84,4 +84,5 @@ Full headless acceptance passed all 19 outer steps, including debug/release test
 all source generators and installed suites:
 `artifacts/verification/20261011T172815Z-2afade01/summary.json`. Eleven scenarios
 cover 31 CLI/viewer presentation runs. Existing probe and object-world checksums
-remain unchanged; the terrain-attached fixture ends at `3ea8a2ed`.
+remain unchanged; `3ea8a2ed` was the terrain-only fixture identity.
+[Partition attachment](PARTITION.md) now extends that fixture and its checksum schema.

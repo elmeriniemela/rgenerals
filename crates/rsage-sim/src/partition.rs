@@ -1,0 +1,425 @@
+//! Source-derived PartitionManager position/coverage lifecycle and broad phase.
+//! Narrow-phase collision, onCollide, fog/ghosts and shroud are explicit boundaries.
+use rsage_compat::checksum::Crc;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub enum Shape {
+    Sphere,
+    Cylinder,
+    Box,
+}
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Geometry {
+    pub shape: Shape,
+    pub small: bool,
+    pub major: f32,
+    pub minor: f32,
+}
+impl Geometry {
+    fn valid(self) -> bool {
+        [self.major, self.minor]
+            .iter()
+            .all(|v| v.is_finite() && (0.0..=10_000.0).contains(v))
+    }
+}
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Config {
+    pub lo: [f32; 2],
+    pub hi: [f32; 2],
+    pub cell_size: f32,
+    pub counts: [i32; 2],
+}
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Entry {
+    pub id: u32,
+    pub position: [f32; 3],
+    pub angle: f32,
+    pub geometry: Geometry,
+    pub immobile: bool,
+    /// COI allocation order, never sorted by cell coordinates.
+    pub cells: Vec<[i32; 2]>,
+    pub center_cell: Option<[i32; 2]>,
+    /// Original DirtyStatus: 0 clean, 1 collision only, 2 cells and collision.
+    pub dirty: u8,
+}
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct CellChange {
+    pub id: u32,
+    pub from: Option<[i32; 2]>,
+    pub to: Option<[i32; 2]>,
+}
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct Update {
+    pub processed: Vec<u32>,
+    pub cell_changes: Vec<CellChange>,
+    /// Deduplicated unordered pairs, retaining first encounter orientation and
+    /// reverse insertion order (PartitionContactList's prepend).
+    pub possible_contacts: Vec<[u32; 2]>,
+}
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Cell {
+    pub at: [i32; 2],
+    /// Cell COI linked-list order, newest coverage first.
+    pub objects: Vec<u32>,
+}
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Report {
+    pub config: Config,
+    pub objects: Vec<Entry>,
+    pub cells: Vec<Cell>,
+    pub dirty_order: Vec<u32>,
+    pub last_update: Update,
+}
+#[derive(Debug, Clone, Serialize)]
+pub struct Frame {
+    pub tick: u32,
+    pub report: Report,
+}
+
+#[derive(Debug, Clone)]
+pub struct Partition {
+    config: Config,
+    inv: f32,
+    entries: BTreeMap<u32, Entry>,
+    master: Vec<u32>,
+    dirty: Vec<u32>,
+    // Sparse storage preserves row-major cell identity and per-cell list order.
+    cells: BTreeMap<[i32; 2], Vec<u32>>,
+    last_update: Update,
+}
+impl Partition {
+    pub fn new(lo: [f32; 2], mut hi: [f32; 2], cell_size: f32) -> Result<Self, String> {
+        if !lo
+            .into_iter()
+            .chain(hi)
+            .chain([cell_size])
+            .all(f32::is_finite)
+            || lo.into_iter().chain(hi).any(|v| v.abs() > 100_000.0)
+        {
+            return Err("invalid partition extents/cell size".into());
+        }
+        let cell_size = cell_size.max(1.0);
+        // Original init uses double division followed by Real assignment.
+        let inv = (1.0_f64 / cell_size as f64) as f32;
+        for i in 0..2 {
+            if hi[i] - lo[i] < 1.0 {
+                hi[i] = lo[i] + 1.0;
+            }
+        }
+        let counts = std::array::from_fn(|i| ((hi[i] - lo[i]) * inv).ceil() as i32);
+        if i64::from(counts[0]) * i64::from(counts[1]) > 4_000_000 {
+            return Err("partition grid exceeds host limit".into());
+        }
+        Ok(Self {
+            config: Config {
+                lo,
+                hi,
+                cell_size,
+                counts,
+            },
+            inv,
+            entries: BTreeMap::new(),
+            master: vec![],
+            dirty: vec![],
+            cells: BTreeMap::new(),
+            last_update: Update::default(),
+        })
+    }
+    pub fn world_to_cell(&self, p: [f32; 2]) -> [i32; 2] {
+        std::array::from_fn(|i| ((p[i] - self.config.lo[i]) * self.inv).floor() as i32)
+    }
+    fn valid_cell(&self, c: [i32; 2]) -> bool {
+        (0..self.config.counts[0]).contains(&c[0]) && (0..self.config.counts[1]).contains(&c[1])
+    }
+    pub fn cell_objects(&self, c: [i32; 2]) -> &[u32] {
+        self.cells.get(&c).map_or(&[], Vec::as_slice)
+    }
+    pub fn entry(&self, id: u32) -> Option<&Entry> {
+        self.entries.get(&id)
+    }
+    pub fn register(
+        &mut self,
+        id: u32,
+        position: [f32; 3],
+        angle: f32,
+        geometry: Geometry,
+        immobile: bool,
+    ) -> Result<(), String> {
+        if self.entries.contains_key(&id) {
+            return Ok(());
+        }
+        if !geometry.valid() || !valid_transform(position, angle) {
+            return Err("invalid partition geometry/transform".into());
+        }
+        // Bound work for malformed host data, not a stock geometry restriction.
+        if self.capacity(geometry) > 1_000_000 {
+            return Err("partition coverage exceeds host limit".into());
+        }
+        self.entries.insert(
+            id,
+            Entry {
+                id,
+                position,
+                angle,
+                geometry,
+                immobile,
+                cells: vec![],
+                center_cell: None,
+                dirty: 0,
+            },
+        );
+        self.master.insert(0, id);
+        self.make_dirty(id, true)?;
+        Ok(())
+    }
+    /// Literal Object::reactToTransformChange thresholds: compare with the
+    /// previous transform, including Z; tiny successive changes do not accumulate.
+    pub fn set_transform(&mut self, id: u32, position: [f32; 3], angle: f32) -> Result<(), String> {
+        if !valid_transform(position, angle) {
+            return Err("invalid partition transform".into());
+        }
+        let e = self
+            .entries
+            .get_mut(&id)
+            .ok_or("missing partition object")?;
+        let changed = transform_changed(e.position, e.angle, position, angle);
+        e.position = position;
+        e.angle = angle;
+        if changed {
+            self.make_dirty(id, true)?;
+        }
+        Ok(())
+    }
+    pub fn make_dirty(&mut self, id: u32, cells: bool) -> Result<(), String> {
+        let e = self
+            .entries
+            .get_mut(&id)
+            .ok_or("missing partition object")?;
+        if e.dirty == 0 {
+            self.dirty.insert(0, id);
+        }
+        if cells {
+            e.dirty = 2;
+        } else if e.dirty == 0 {
+            e.dirty = 1;
+        }
+        Ok(())
+    }
+    fn remove_coverage(&mut self, id: u32) {
+        for c in std::mem::take(&mut self.entries.get_mut(&id).unwrap().cells) {
+            let list = self.cells.get_mut(&c).unwrap();
+            list.retain(|&other| other != id);
+            if list.is_empty() {
+                self.cells.remove(&c);
+            }
+        }
+    }
+    pub fn unregister(&mut self, id: u32) {
+        if !self.entries.contains_key(&id) {
+            return;
+        }
+        self.remove_coverage(id);
+        self.entries.remove(&id);
+        self.master.retain(|&other| other != id);
+        self.dirty.retain(|&other| other != id);
+    }
+    /// Position broad phase only. The caller must eventually run original narrow
+    /// collision tests/callbacks; candidates are never treated as collisions here.
+    pub fn update(&mut self) -> &Update {
+        let mut out = Update::default();
+        let mut seen = BTreeSet::new();
+        while !self.dirty.is_empty() {
+            let id = self.dirty.remove(0);
+            let status = self.entries[&id].dirty;
+            self.entries.get_mut(&id).unwrap().dirty = 0;
+            out.processed.push(id);
+            if status == 2 {
+                self.remove_coverage(id);
+                let e = &self.entries[&id];
+                let coverage = self.coverage(e.position, e.angle, e.geometry);
+                for c in &coverage {
+                    self.cells.entry(*c).or_default().insert(0, id);
+                }
+                let c = self.world_to_cell([e.position[0], e.position[1]]);
+                let center = self.valid_cell(c).then_some(c);
+                let e = self.entries.get_mut(&id).unwrap();
+                if center != e.center_cell {
+                    out.cell_changes.push(CellChange {
+                        id,
+                        from: e.center_cell,
+                        to: center,
+                    });
+                }
+                e.center_cell = center;
+                e.cells = coverage;
+            }
+            let e = &self.entries[&id];
+            if status != 0 && !e.immobile {
+                for c in &e.cells {
+                    for &other in self.cell_objects(*c) {
+                        if other != id && seen.insert([id.min(other), id.max(other)]) {
+                            out.possible_contacts.insert(0, [id, other]);
+                        }
+                    }
+                }
+            }
+        }
+        self.last_update = out;
+        &self.last_update
+    }
+    /// calcMaxCoiForShape's sphere/cylinder branch intentionally falls through
+    /// into BOX. isSmall does not reduce the allocation to four in this source.
+    pub fn capacity(&self, g: Geometry) -> i32 {
+        let diagonal = (g.major * g.major + g.minor * g.minor).sqrt();
+        let cells = (diagonal * 2.0 * self.inv).ceil() as i32 + 1;
+        (cells * cells).max(4)
+    }
+    pub fn coverage(&self, p: [f32; 3], angle: f32, g: Geometry) -> Vec<[i32; 2]> {
+        let mut cells = vec![];
+        let capacity = self.capacity(g) as usize;
+        let mut add = |c| {
+            if self.valid_cell(c) && !cells.contains(&c) && cells.len() < capacity {
+                cells.push(c);
+            }
+        };
+        if g.small {
+            let r = g.major.min(self.config.cell_size * 0.5);
+            let a = self.world_to_cell([p[0] - r, p[1] - r]);
+            let b = self.world_to_cell([p[0] + r, p[1] + r]);
+            for x in a[0]..=b[0] {
+                for y in a[1]..=b[1] {
+                    add([x, y]);
+                }
+            }
+        } else if g.shape != Shape::Box {
+            let center = self.world_to_cell([p[0], p[1]]);
+            let r = ((g.major * self.inv).ceil() as i32).max(1);
+            let mut y = r - 1;
+            let mut dec = 3 - 2 * r;
+            for x in 0..r {
+                for (lo, hi, row) in [(-x, x, y), (-x, x, -y), (-y, y, x), (-y, y, -x)] {
+                    for col in lo..=hi {
+                        add([center[0] + col, center[1] + row]);
+                    }
+                }
+                if dec >= 0 {
+                    dec += (1 - y) * 4;
+                    y -= 1;
+                }
+                dec += x * 4 + 6;
+            }
+        } else {
+            let c = angle.cos();
+            let s = angle.sin();
+            let step = self.config.cell_size * 0.5;
+            let ydx = s * step;
+            let ydy = -c * step;
+            let xdx = c * step;
+            let xdy = s * step;
+            let inv2 = 2.0 * (1.0 / step);
+            let nx = (g.major * inv2).ceil() as i32;
+            let ny = (g.minor * inv2).ceil() as i32;
+            let mut tlx = p[0] - g.major * c - g.minor * s;
+            let mut tly = p[1] + g.minor * c - g.major * s;
+            for _ in 0..ny {
+                let mut x = tlx;
+                let mut y = tly;
+                for _ in 0..nx {
+                    add(self.world_to_cell([x, y]));
+                    x += xdx;
+                    y += xdy;
+                }
+                tlx += ydx;
+                tly += ydy;
+            }
+        }
+        cells
+    }
+    pub fn report(&self) -> Report {
+        Report {
+            config: self.config.clone(),
+            objects: self
+                .master
+                .iter()
+                .map(|id| self.entries[id].clone())
+                .collect(),
+            cells: self
+                .cells
+                .iter()
+                .map(|(at, ids)| Cell {
+                    at: *at,
+                    objects: ids.clone(),
+                })
+                .collect(),
+            dirty_order: self.dirty.clone(),
+            last_update: self.last_update.clone(),
+        }
+    }
+    /// Hash future-affecting coverage/list state. Last-update reports are diagnostic.
+    pub fn hash_state(&self, crc: &mut Crc) {
+        let mut word = |v: u32| crc.update(&v.to_le_bytes());
+        for v in self
+            .config
+            .lo
+            .into_iter()
+            .chain(self.config.hi)
+            .chain([self.config.cell_size])
+        {
+            word(v.to_bits());
+        }
+        for c in self.config.counts {
+            word(c as u32);
+        }
+        word(self.master.len() as u32);
+        for &id in &self.master {
+            let e = &self.entries[&id];
+            word(id);
+            for v in e.position {
+                word(v.to_bits());
+            }
+            word(match e.geometry.shape {
+                Shape::Sphere => 0,
+                Shape::Cylinder => 1,
+                Shape::Box => 2,
+            });
+            word(u32::from(e.geometry.small));
+            word(e.geometry.major.to_bits());
+            word(e.geometry.minor.to_bits());
+            word(u32::from(e.immobile));
+            word(e.angle.to_bits());
+            word(e.dirty as u32);
+            word(e.cells.len() as u32);
+            for c in &e.cells {
+                word(c[0] as u32);
+                word(c[1] as u32);
+            }
+            for c in e.center_cell.unwrap_or([-1, -1]) {
+                word(c as u32);
+            }
+        }
+        word(self.dirty.len() as u32);
+        for &id in &self.dirty {
+            word(id);
+        }
+        word(self.cells.len() as u32);
+        for (c, ids) in &self.cells {
+            word(c[0] as u32);
+            word(c[1] as u32);
+            word(ids.len() as u32);
+            for &id in ids {
+                word(id);
+            }
+        }
+    }
+}
+fn valid_transform(p: [f32; 3], angle: f32) -> bool {
+    p.into_iter()
+        .chain([angle])
+        .all(|v| v.is_finite() && v.abs() <= 100_000.0)
+}
+pub fn transform_changed(a: [f32; 3], aa: f32, b: [f32; 3], ba: f32) -> bool {
+    (0..3).any(|i| (a[i] - b[i]).abs() > 0.01) || (aa - ba).abs() > 0.01
+}

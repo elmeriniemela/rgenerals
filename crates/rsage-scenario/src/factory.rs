@@ -56,6 +56,7 @@ pub struct Globals {
     enable_repulsors: bool,
     /// AIData ForceIdleMSEC in frames (TAiData default 1).
     force_idle_frames: u32,
+    pub partition_cell_size: f32,
 }
 impl Globals {
     pub fn new(catalog: &Catalog) -> Self {
@@ -75,6 +76,7 @@ impl Globals {
             ),
             enable_repulsors: boolean(&ai, "EnableRepulsors", false),
             force_idle_frames: uint(&ai, "ForceIdleMSEC", 1),
+            partition_cell_size: real(&game, "PartitionCellSize", 0.0),
         }
     }
 }
@@ -426,6 +428,7 @@ mod tests {
             base_regen_health_percent_per_second: 0.0,
             enable_repulsors: false,
             force_idle_frames: 1,
+            partition_cell_size: 0.0,
         };
         // Draw/client-update modules belong to the client Drawable (not built here;
         // W3DPoliceCarDraw draws from the client stream there).

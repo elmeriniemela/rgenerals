@@ -1,14 +1,16 @@
-# Next task: Ground movement (step 4 in progress)
+# Next task: Ground locomotion and pathfinding (step 4 in progress)
 
 PLAN "Gameplay-first sequence" step 4 (D22). The frame/command/outer-AI subset
 is implemented; [OBJECTS](OBJECTS.md) owns its scope and checksum-v3 migration.
 The logical ground terrain provider is now available; [GAMEPLAY_TERRAIN](GAMEPLAY_TERRAIN.md)
-owns its scope/evidence. Movement, position lifecycle and Pathfinder remain open.
+owns its scope/evidence. Position registration, deferred coverage and ordered overlap
+candidates are available; [PARTITION](PARTITION.md) owns that scope. Locomotion,
+collision callbacks and Pathfinder remain open.
 
 ## Outcome
 
 Port the original ground movement subsystem using the logical terrain provider:
-PartitionManager position lifecycle, Locomotor/PhysicsBehavior and Pathfinder,
+Locomotor/PhysicsBehavior, collision response and Pathfinder,
 then connect AI_MOVE_TO and attack approach/chase. Deliver the two-unit
 move-and-attack acceptance scenario through the existing GameMessage path.
 Keep simulation authoritative and independent of presentation, clocks and I/O.
@@ -18,8 +20,8 @@ Keep simulation authoritative and independent of presentation, clocks and I/O.
 - Trace original terrain height/surface/passability and map extent inputs before
   using display terrain as gameplay data. Height/normal/cliff/extent/terrain-LOS
   queries are ported; water, surface types and full passability remain open.
-- Port position registration/update/removal and collision/partition queries;
-  preserve original arithmetic, widths, update order and RNG consumption.
+- Consume the implemented position/partition lifecycle. Port narrow collision
+  queries/response needed by movement; preserve arithmetic, widths, order and RNG.
 - Generate repetitive locomotor/physics tables from original source. Port whole
   ground movement paths, not a constant-speed interpolation or fixture shortcut.
 - Connect private move commands, move-state completion/stop and attack approach
@@ -34,7 +36,7 @@ Keep simulation authoritative and independent of presentation, clocks and I/O.
 - `python3 tools/context.py`; PLAN "Gameplay-first sequence"; D22, D24 and D25.
 - [SOURCE_INDEX](SOURCE_INDEX.md): frame/command AI, scheduler and range rows.
 - [GAMEPLAY_TERRAIN](GAMEPLAY_TERRAIN.md), [OBJECTS](OBJECTS.md),
-  [GEOMETRY](GEOMETRY.md), relevant gameplay inputs in
+  [GEOMETRY](GEOMETRY.md), [PARTITION](PARTITION.md), relevant gameplay inputs in
   [TERRAIN](TERRAIN.md); `sim/src/{ai,objects,scheduler}.rs` and
   `scenario/src/{factory,world}.rs` under crates/rsage-*.
 - Original `AIUpdate.cpp`: `privateMoveToPosition`, `doLocomotor`, path/goal and
@@ -73,11 +75,8 @@ python3 tools/demo.py combat --scenario scenarios/ranger-command-path.json --pau
 Check the command list, selected tags, attack/move (holding)/idle/dead badges and
 NOT PORTED YET notes. Movement currently holds at its explicit boundary.
 Terrain primary blends also await user review: `python3 tools/demo.py terrain`.
-Terrain-attached scenario review is pending (the provider adds no new rendering):
-
-```bash
-python3 tools/demo.py combat --scenario scenarios/ranger-gameplay-terrain.json --paused
-```
+Terrain/partition attachment adds no new visible behavior; no repeat visual review
+is needed for these prerequisites. Commands still hold at the movement boundary.
 
 For movement, provide its new manual demo only after headless checks pass;
 keep that review pending until the user reports results.

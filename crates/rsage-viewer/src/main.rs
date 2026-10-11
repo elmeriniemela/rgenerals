@@ -109,6 +109,8 @@ struct ScenarioReport<'a> {
     tick_ai: Vec<AiFrame>,
     terrain: Option<rsage_scenario::terrain::Report>,
     tick_terrain: Vec<rsage_scenario::terrain::Frame>,
+    partition: Option<rsage_sim::partition::Report>,
+    tick_partition: Vec<rsage_sim::partition::Frame>,
     messages: Option<&'a [rsage_sim::objects::MessageRecord]>,
     boundaries: Option<&'a [rsage_sim::objects::Boundary]>,
     module_refs: Option<&'a [rsage_sim::objects::ModuleRef]>,
@@ -488,6 +490,7 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         let mut condition_trace = vec![];
         let mut ai_trace = vec![];
         let mut terrain_trace = vec![];
+        let mut partition_trace = vec![];
         // Exercise the actual paused-start presentation before any command runs.
         if let Some(t) = &mut terrain {
             t.update_animation(Some(0), 0.0)?;
@@ -500,6 +503,12 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         }
         while !player.finished() {
             player.single_step();
+            if let Some(report) = player.world.partition_report() {
+                partition_trace.push(rsage_sim::partition::Frame {
+                    tick: player.world.tick(),
+                    report,
+                });
+            }
             if let Some(report) = player.world.terrain_report() {
                 terrain_trace.push(rsage_scenario::terrain::Frame {
                     tick: player.world.tick(),
@@ -552,6 +561,8 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
                 tick_ai: ai_trace,
                 terrain: player.world.terrain_report(),
                 tick_terrain: terrain_trace,
+                partition: player.world.partition_report(),
+                tick_partition: partition_trace,
                 messages: player.world.core().map(|w| w.executed_messages()),
                 boundaries: player.world.core().map(|w| w.boundaries()),
                 module_refs: player.world.module_refs(),

@@ -77,13 +77,22 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             .as_ref()
             .map(|s| terrain::load(vfs, &s.map, s.active_boundary).map(Arc::new))
             .transpose()?;
-        let initial = rsage_sim::objects::World::with_terrain(
+        let mut initial = rsage_sim::objects::World::with_terrain(
             &source,
             templates.clone(),
             &vfs.fingerprint,
             terrain,
         )
         .map_err(Error)?;
+        if source.terrain.is_some() {
+            let geometries = templates
+                .iter()
+                .map(|t| store.geometry(&t.name))
+                .collect::<Result<Vec<_>>>()?;
+            initial
+                .enable_partition(store.partition_cell_size(), &geometries)
+                .map_err(Error)?;
+        }
         // Common host report/playback configuration; production core has no scope flags.
         let scenario = Scenario {
             schema_version: 2,

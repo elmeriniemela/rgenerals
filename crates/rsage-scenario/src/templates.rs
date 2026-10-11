@@ -36,6 +36,28 @@ impl Store {
     pub fn contains(&self, name: &str) -> bool {
         self.things.get(name).is_some()
     }
+    pub fn partition_cell_size(&self) -> f32 {
+        self.globals.partition_cell_size
+    }
+    /// GeometryInfo INI setters assign fields independently (changing Geometry
+    /// does not normalize minor radius as GeometryInfo::set would).
+    pub fn geometry(&self, name: &str) -> Result<rsage_sim::partition::Geometry> {
+        use rsage_sim::partition::{Geometry, Shape};
+        let thing = self.thing(name)?;
+        let shape = match thing.field("Geometry") {
+            None | Some(Value::Index(0)) => Shape::Sphere,
+            Some(Value::Index(1)) => Shape::Cylinder,
+            Some(Value::Index(2)) => Shape::Box,
+            _ => return Err(Error(format!("unsupported geometry for {name}"))),
+        };
+        let real = |token| thing.field(token).and_then(Value::real).unwrap_or(1.0);
+        Ok(Geometry {
+            shape,
+            small: matches!(thing.field("GeometryIsSmall"), Some(Value::Bool(true))),
+            major: real("GeometryMajorRadius"),
+            minor: real("GeometryMinorRadius"),
+        })
+    }
     fn thing(&self, name: &str) -> Result<&rsage_assets::data::ThingTemplate> {
         self.things
             .get(name)
@@ -173,6 +195,16 @@ mod tests {
             300.0
         );
         assert!(store.load_unit("Missing").is_err());
+        assert_eq!(store.partition_cell_size(), 0.0);
+        assert_eq!(
+            store.geometry("First").unwrap(),
+            rsage_sim::partition::Geometry {
+                shape: rsage_sim::partition::Shape::Cylinder,
+                small: false,
+                major: 7.0,
+                minor: 1.0,
+            }
+        );
         // Zero Hour's block table has no ChildObject: INI::load rejects it.
         std::fs::write(
             zh.join("data/ini/object/child.ini"),
