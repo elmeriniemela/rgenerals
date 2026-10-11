@@ -176,3 +176,10 @@
   because skipping them would change RNG streams and heap order for everything.
   A stub's update sleeps forever. Object-world checksums are binary (schema v2).
   [OBJECTS](OBJECTS.md) owns the boundary.
+
+- **D25 — Route object commands through the outer AI.** Recorded GameMessages
+  dispatch before the update heap through player selections/AIGroups and private
+  AI commands. Idle/move/attack/dead states own the child attack machine; missing
+  movement, acquisition and death callbacks are explicit boundaries. Schema v3
+  includes message/group/selection and outer AI state; legacy probe CRCs stay
+  frozen. [OBJECTS](OBJECTS.md) owns scope and migration evidence.

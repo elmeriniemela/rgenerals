@@ -237,15 +237,32 @@ fn object_panels(c: &mut Canvas, player: &Playback) {
         let color = player_color(actor.player);
         c.rect(x, 218.0, width, 252.0, PANEL);
         c.rect(x, 218.0, width, 4.0, color);
-        c.text(x + 16.0, 236.0, 2.5, &format!("UNIT {} / PLAYER {}", actor.id, actor.player), color);
+        c.text(
+            x + 16.0,
+            236.0,
+            2.5,
+            &format!("UNIT {} / PLAYER {}", actor.id, actor.player),
+            color,
+        );
         if selected(player, actor.id) {
             c.rect(x + width - 112.0, 232.0, 96.0, 24.0, GOLD);
             c.text(x + width - 106.0, 238.0, 1.8, "SELECTED", PANEL);
         }
-        let name: String = player.world.unit(actor.id).chars().take(((width - 32.0) / 9.0) as usize).collect();
+        let name: String = player
+            .world
+            .unit(actor.id)
+            .chars()
+            .take(((width - 32.0) / 9.0) as usize)
+            .collect();
         c.text(x + 16.0, 270.0, 1.5, &name, WHITE);
         let max = player.world.max_health(actor.id);
-        c.text(x + 16.0, 296.0, 1.8, &format!("HEALTH {:.0} / {:.0}", actor.health, max), WHITE);
+        c.text(
+            x + 16.0,
+            296.0,
+            1.8,
+            &format!("HEALTH {:.0} / {:.0}", actor.health, max),
+            WHITE,
+        );
         c.rect(x + 16.0, 318.0, width - 32.0, 12.0, [0.07, 0.11, 0.14]);
         if max > 0.0 {
             c.rect(
@@ -256,7 +273,13 @@ fn object_panels(c: &mut Canvas, player: &Playback) {
                 if actor.health > 0.0 { GREEN } else { RED },
             );
         }
-        c.text(x + 16.0, 342.0, 1.8, &format!("SHOTS {} / AMMO {}", actor.shots, actor.ammo.min(999)), MUTED);
+        c.text(
+            x + 16.0,
+            342.0,
+            1.8,
+            &format!("SHOTS {} / AMMO {}", actor.shots, actor.ammo.min(999)),
+            MUTED,
+        );
         // The AI state machine state, as set by the original command path.
         let (label, note) = ai_label(player, actor.id).unwrap_or(("NO AI".into(), None));
         let badge = if actor.health == 0.0 {
@@ -294,17 +317,35 @@ fn object_panels(c: &mut Canvas, player: &Playback) {
                 if e.source == actor.id {
                     c.text(x + 16.0, 446.0, 1.6, &format!("SHOT > {}", e.target), GOLD);
                 } else if e.target == actor.id {
-                    c.text(x + width - 120.0, 446.0, 1.6, &format!("HIT -{:.0}", e.damage), RED);
+                    c.text(
+                        x + width - 120.0,
+                        446.0,
+                        1.6,
+                        &format!("HIT -{:.0}", e.damage),
+                        RED,
+                    );
                 }
             }
         }
     }
     // Command list: original GameMessages, executed in GameLogic::update order.
     c.rect(40.0, 482.0, 680.0, 150.0, PANEL);
-    c.text(56.0, 494.0, 1.8, "COMMAND LIST / GAMEMESSAGE > AIGROUP > AI", MUTED);
+    c.text(
+        56.0,
+        494.0,
+        1.8,
+        "COMMAND LIST / GAMEMESSAGE > AIGROUP > AI",
+        MUTED,
+    );
     if let Some((lines, next)) = command_feed(player, 5) {
         for (row, (text, now)) in lines.iter().enumerate() {
-            c.text(56.0, 518.0 + row as f32 * 18.0, 1.6, text, if *now { GOLD } else { WHITE });
+            c.text(
+                56.0,
+                518.0 + row as f32 * 18.0,
+                1.6,
+                text,
+                if *now { GOLD } else { WHITE },
+            );
         }
         let next = next.map_or("NO MORE MESSAGES".into(), |n| format!("NEXT {n}"));
         c.text(56.0, 612.0, 1.6, &next, MUTED);
@@ -419,7 +460,10 @@ pub fn draw_combat(player: &Playback, name: &str, animated: bool) -> Canvas {
             x,
             568.0,
             if span < 500.0 { 1.6 } else { 2.0 },
-            &format!("ACTOR {} / PLAYER {} / {}", actor.id, actor.player, actor.phase),
+            &format!(
+                "ACTOR {} / PLAYER {} / {}",
+                actor.id, actor.player, actor.phase
+            ),
             crate::presentation::color(actor, i),
         );
         c.text(
@@ -444,7 +488,11 @@ pub fn draw_combat(player: &Playback, name: &str, animated: bool) -> Canvas {
             GREEN,
         );
         if let Some((label, note)) = crate::presentation::ai_label(player, actor.id) {
-            let selected = if crate::presentation::selected(player, actor.id) { " / SELECTED" } else { "" };
+            let selected = if crate::presentation::selected(player, actor.id) {
+                " / SELECTED"
+            } else {
+                ""
+            };
             c.text(x, 622.0, 1.4, &format!("{label}{selected}"), GOLD);
             if let Some(note) = note {
                 c.text(x, 636.0, 1.2, note, MUTED);
@@ -455,7 +503,13 @@ pub fn draw_combat(player: &Playback, name: &str, animated: bool) -> Canvas {
     if let Some((lines, next)) = crate::presentation::command_feed(player, 4) {
         c.text(790.0, 16.0, 1.4, "COMMAND LIST", MUTED);
         for (row, (text, now)) in lines.iter().enumerate() {
-            c.text(790.0, 36.0 + row as f32 * 16.0, 1.2, text, if *now { GOLD } else { WHITE });
+            c.text(
+                790.0,
+                36.0 + row as f32 * 16.0,
+                1.2,
+                text,
+                if *now { GOLD } else { WHITE },
+            );
         }
         if let Some(next) = next {
             c.text(790.0, 104.0, 1.2, &format!("NEXT {next}"), MUTED);

@@ -43,6 +43,10 @@ pub trait World {
 pub struct Snapshot {
     pub state: Option<u32>,
     pub sleep_till: u32,
+    pub initialized: bool,
+    pub dead: bool,
+    pub locked: bool,
+    pub idle_inited: bool,
     pub goal_object: Option<u32>,
     pub goal_position: [f32; 3],
     pub current_victim: Option<u32>,
@@ -204,7 +208,9 @@ impl<W: World> Bindings for Bound<'_, W> {
                 if status == sm::FAILURE {
                     // The original AttackStateMachine would approach/chase a living
                     // victim that is out of range or not yet aimed at.
-                    self.effects.boundaries.push("attack: approach/chase not ported");
+                    self.effects
+                        .boundaries
+                        .push("attack: approach/chase not ported");
                 }
                 // CONVERT_SLEEP_TO_CONTINUE
                 if status > 0 { sm::CONTINUE } else { status }
@@ -274,6 +280,10 @@ impl Ai {
         Snapshot {
             state: m.current,
             sleep_till: m.sleep_till,
+            initialized: m.initialized,
+            dead: self.dead,
+            locked: self.locked,
+            idle_inited: self.s.idle_inited,
             goal_object: self.s.goal_object,
             goal_position: self.s.goal_position,
             current_victim: self.s.current_victim,
@@ -370,9 +380,10 @@ impl Ai {
     }
     /// aiDoCommand gate (isAllowedToRespondToAiCommands for the ported fields).
     fn allowed(&self, dead: bool, forbid_player: bool, source: CommandSource) -> bool {
-        !dead && !(forbid_player && source == CommandSource::Player)
+        !dead && !self.dead && !self.locked && !(forbid_player && source == CommandSource::Player)
     }
     /// AIStateMachine::clear + setState. Returns whether the AI must wake.
+    #[allow(clippy::too_many_arguments)]
     fn command<W: World>(
         &mut self,
         world: &W,

@@ -1,6 +1,6 @@
 use rsage_sim::{
     Definitions, RULES,
-    ai::{AI_ATTACK_OBJECT, AI_IDLE, AI_MOVE_TO},
+    ai::{AI_ATTACK_OBJECT, AI_DEAD, AI_IDLE, AI_MOVE_TO},
     geometry::RangeDefinition,
     objects::*,
     scheduler::{Phase, SLEEP_FOREVER, SLEEP_NONE},
@@ -519,4 +519,50 @@ fn attacks_end_in_idle_when_the_victim_dies_and_the_dead_ignore_orders() {
         w.step(|_| {});
     }
     assert_eq!(w.object(7).unwrap().ai().unwrap().state(), Some(AI_IDLE));
+}
+
+#[test]
+fn slow_death_marks_and_locks_ai_after_update_and_deselects_the_victim() {
+    let (mut s, t) = setup();
+    let mut templates = t.to_vec();
+    templates[0].modules.push(spec(
+        ModuleData::Stub {
+            tag: "death".into(),
+            name: "SlowDeathBehavior".into(),
+        },
+        0,
+        Phase::Normal,
+        vec![],
+    ));
+    s.messages.push(select(0, 2, &[7]));
+    let mut w = World::new(&s, templates.clone().into(), "synthetic").unwrap();
+    while w.object(7).unwrap().actor.death_tick.is_none() {
+        w.step(|_| {});
+    }
+    assert!(w.selection(2).is_empty());
+    assert!(w.object(7).unwrap().ai().unwrap().is_dead());
+    let died = w.object(7).unwrap().actor.death_tick.unwrap();
+    s.messages.extend([
+        select(died + 2, 2, &[7]),
+        order(died + 2, 2, Message::DoAttackObject { target: 91 }),
+        order(
+            died + 3,
+            2,
+            Message::DoMoveTo {
+                position: [50.0, 0.0, 0.0],
+            },
+        ),
+        order(died + 4, 2, Message::DoStop),
+    ]);
+    let mut w = World::new(&s, templates.into(), "synthetic").unwrap();
+    for _ in 0..500 {
+        w.step(|_| {});
+    }
+    let victim = w.object(7).unwrap();
+    let ai = victim.ai().unwrap().snapshot();
+    assert_eq!(ai.state, Some(AI_DEAD));
+    assert!(ai.dead && ai.locked);
+    assert!(ai.last_source.is_none());
+    assert_eq!(victim.actor.shots, 0);
+    assert_eq!(victim.position, [100.0, 0.0, 0.0]);
 }

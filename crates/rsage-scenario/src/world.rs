@@ -37,7 +37,7 @@ pub struct ConditionFrame {
 #[derive(serde::Serialize, Clone, Debug, PartialEq)]
 pub struct AiView {
     pub id: u32,
-    /// AI_IDLE / AI_MOVE_TO / AI_ATTACK_OBJECT, or None without a ported AI.
+    /// AI_IDLE / AI_MOVE_TO / AI_ATTACK_OBJECT / AI_DEAD, or None without a ported AI.
     pub state: Option<&'static str>,
     pub goal_object: Option<u32>,
     pub goal_position: Option<[f32; 3]>,
@@ -60,6 +60,7 @@ impl World {
                         rsage_sim::ai::AI_IDLE => "AI_IDLE",
                         rsage_sim::ai::AI_MOVE_TO => "AI_MOVE_TO",
                         rsage_sim::ai::AI_ATTACK_OBJECT => "AI_ATTACK_OBJECT",
+                        rsage_sim::ai::AI_DEAD => "AI_DEAD",
                         _ => "AI_OTHER",
                     });
                     AiView {

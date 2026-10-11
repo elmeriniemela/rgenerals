@@ -1,12 +1,10 @@
 # Object and module foundation
 
-The schema-2 `ranger-object-world.json` and `three-faction-objects.json` scenarios
-use `rsage_sim::objects::World`.
+The schema-2 object scenarios use `rsage_sim::objects::World`, including
+`ranger-command-path.json` for selection, attack, move and stop messages.
 Frozen schema-1 algorithm probes remain in `probe.rs`, with their existing APIs,
 traces and checksum dialects. New gameplay belongs on the object path; adding a
 probe scope is not a way to extend gameplay.
-
-## Implemented boundary
 
 ## Object factory
 
@@ -33,11 +31,13 @@ FOREVER wake is a no-op. A unit test fails if a generated constructor class has
 no port.
 
 Ported modules are `ActiveBody` (health from its own data) and
-`AIUpdateInterface` as the attack subset, when the probe projection succeeds.
+`AIUpdateInterface` (idle/move/attack/dead outer states). Attacks require the
+weapon/body projection; unsupported weapons record a boundary and return idle.
 Every other module is a `Stub`. A stub is constructed and registered like the
 original; when it updates, it does nothing and sleeps forever, so heap order
-matches the original only until the first stub update. Not ported yet:
-- effects reached through other calls, `onObjectCreated`/`onCreate`;
+matches the original only until the first stub update. AI creation enters idle
+and consumes the original offset draw, including stub AI subclasses. Not ported:
+- effects reached through other calls and general `onCreate`;
 - client Drawable construction (e.g. `W3DPoliceCarDraw`'s client random draw);
 - upgrades given in constructors.
 
@@ -47,21 +47,26 @@ and reports ported and stub counts per module type.
 Objects have IDs with O(1) lookup, fixed positions, template references, module
 data and condition inputs. The scenario's creation order determines module
 registration order. Scheduler handles resolve to `{object, slot}` independently
-of heap position. Each update returns its own sleep; the attack adapter forwards
-the inner state machine's remaining sleep, bounded to at least one frame. This is
-not the original outer AI's complete sleep calculation. Synthetic diagnostic
-sleep modules test multiple updates per object and heap reordering.
+of heap position. Each update returns its own sleep. The outer AI combines
+state-machine sleep with the stationary locomotor sleep; full locomotor,
+path/turret and mood providers remain open. Synthetic diagnostic sleep modules
+test multiple updates per object and heap reordering.
 
 Range, weapon/body arithmetic, attack state and scheduling run together. Damage
-uses the target's armor and maximum health. Health zero stops this attack subset;
-it does not remove the object's modules. Explicit destruction unregisters updates
-and leaves an object-table tombstone without changing other IDs or module handles.
+uses the target's projected armor and maximum health (coefficient 1.0 for targets
+outside that projection). Health zero does not remove the object's modules.
+A SlowDeath stub marks the AI dead; the next scheduled AI update enters and locks
+AI_DEAD after running its existing state. Deselect-on-death is applied, but death
+module applicability, selection RNG, timers and kill/experience callbacks remain
+unported. A filtered object without SlowDeath does not enter AI_DEAD. Explicit
+destruction unregisters updates and leaves an object-table tombstone without
+changing other IDs or module handles.
 This is an explicit lifecycle API, not original death callbacks or full factory
 creation/deletion. There is no ID reuse or dynamic spawning yet.
 
 Attack callbacks receive a world/ID provider, resolving live target life, range
 and weapon readiness. Scenario `aim_inputs` are an explicit synthetic provider
-until original facing/locomotor/outer AI is ported. Out-of-range attacks fail
+until original facing/locomotor providers are ported. Out-of-range attacks fail
 without approaching. State definitions are shared immutable allocations; engage
 resets per-object runtime state without rebuilding the graph.
 
@@ -75,14 +80,13 @@ but inactive, because no bonus condition provider is ported.
 `AIUpdateInterface ModuleTag_06` (helpers are always created); this privileged
 selection does not claim a complete stock Ranger. `three-faction-objects.json`
 creates a Ranger, a Rebel and a Crusader with full stock module lists and
-allocated IDs. The Ranger kills the Rebel, and the Crusader's AI is a stub. The
-viewer compares mixed-template worlds per tick through the diagram view only;
+allocated IDs. The Ranger kills the Rebel; the Crusader has the ported outer AI
+but its weapon is outside the attack subset. The viewer compares mixed-template worlds per tick through the diagram view only;
 its 3D views still require one shared model.
 
 Objects expose attacking/aiming/firing and a primary-weapon condition projection.
 The projection uses last-shot, attack flags and readiness, retaining USING_WEAPON_A
-through reload/between shots. Health-zero idle is still diagnostic. Full original
-weapon status providers, condition matching, Drawable transitions, death states
+through reload/between shots. Full original weapon status providers, condition matching, Drawable transitions, death states
 and random animation decisions remain open. Client tracks consume those inputs;
 no animation clock, skinning, graphics, asset I/O or timing enters the core.
 The old shot-event timeout remains only on legacy probes.
@@ -97,7 +101,9 @@ this is not a claim of one physical copy of all mesh data.
 
 Synthetic tests cover multiple objects/modules, returned sleeps, heap reordering,
 health zero versus destruction, different target armor, unaligned/outside-range
-inputs, invalid templates and condition continuity during reload. Template tests
+inputs, invalid templates and condition continuity during reload. Command tests
+cover creation draws, selections/ownership, move/stop, idle after a kill,
+SlowDeath marking/locking and dead-unit order refusal. Template tests
 load two named objects through one catalog and reject the unknown `ChildObject` block.
 Reusable sampling retains buffer addresses and inspection hashes. Concurrent BIG
 reads exercise retained archive handles with synchronized seek/read cursors.
@@ -113,24 +119,38 @@ target/release/rsage --json sim run --profile artifacts/stock.json scenarios/ran
 target/release/rsage --json sim bench --profile artifacts/stock.json scenarios/ranger-object-world.json --repeats 10
 ```
 
-The checksum schema `rsage-object-world-state-v2` is a diagnostic fixture lock. It
-is a binary word CRC of the configuration, module identities, scheduler, random
-streams and object state. Presentation draw data does not affect it. It replaces
-the per-call JSON schema v1. For `ranger-object-world.json`, v1's final checksum
-`b178f814` became v2's `6f2dd9a7`. Events, actor results, per-tick conditions,
-attack states and random states are identical across the migration (compared
-against the previous build). Existing probe CRCs and pose
-hashes are regression evidence, not proof of retail floating-point compatibility.
+The checksum schema `rsage-object-world-state-v3` is a diagnostic binary word CRC,
+not retail snapshot compatibility. It covers configuration, module identities,
+scheduler, RNG, objects, messages, selections/group IDs and outer AI runtime
+(including death/lock and initialization flags); presentation data is excluded.
+The Ranger object fixture changes from v2 `6f2dd9a7` to v3 `788461ed`, and the
+three-faction fixture from `78046641` to `2c745c5c`. Damage events are unchanged.
+Ranger conditions first differ at report tick 342: the outer attack state sees
+the dead victim, exits and enters idle, clearing primary-weapon use. This is a
+behavior change from the earlier fixture, separate from the checksum migration.
+The command fixture ends at `41bba2ed`; all seven legacy probe CRCs remain frozen.
 
-Full headless acceptance passed all 16 outer steps in 28.168 seconds:
-`artifacts/verification/20261011T135409Z-b1ddfc07/summary.json`. All seven legacy
-checksums, 24 scenario/presentation runs and 188 installed pose samples passed.
-The Linux archive was also checked for relocated legal documents, the new
-scenario and absence of game assets. No agent GPU/window verification ran.
+Full headless acceptance passed (workspace lint/debug/release tests, all source
+references and installed suites):
+`artifacts/verification/20261011T170042Z-a5be567a/summary.json`.
+Ten scenarios cover 28 diagram/combat/rifle runs; no GPU/window checks ran.
 
-Paused-start HUD regression: range queries may be empty before engage, after stop
-and after restart. The HUD handles that state without indexing a missing query.
-Synthetic tests cover those boundaries without changing core checksums; installed
-headless playback now prepares the initial frame before stepping all eight
-scenarios. Viewer verification passed:
-`artifacts/verification/20261011T140048Z-446ae084/summary.json`.
+## Message and frame loop
+
+Commands are recorded GameMessages, dispatched before the update heap at their
+frame. `MSG_CREATE_SELECTED_GROUP` maintains each player's selection;
+`MSG_DO_ATTACK_OBJECT`, `MSG_DO_MOVE_TO` and `MSG_DO_STOP` route through temporary
+AIGroups into the private AI commands. Attack members sort near to far; an
+opposing-owned selected member voids the order. Commands clear goals/state,
+enter the requested state and wake the AI. Dead/locked AIs and player commands
+to a ForbidPlayerCommands AI are refused. Stop is rejected at scenario load when
+innate stealth would require the unported groupIdle stealth branch.
+
+AI_IDLE enters with the original 0..60 offset draw and mood reset; target
+acquisition remains unported. AI_MOVE_TO keeps its goal but holds position at the
+locomotor/pathfinder boundary. AI_ATTACK_OBJECT wraps the child aim/fire machine,
+returns idle after a kill, and records an approach/chase boundary on child failure.
+[ATTACK](ATTACK.md) describes the original state path. Boundary notes are diagnostic
+and excluded from checksums. CLI/viewer headless reports compare AI and selection
+state at every tick as well as checksums, conditions and pose preparation. The HUD
+shows commands, AI badges and reached boundaries; it claims no original UI parity.

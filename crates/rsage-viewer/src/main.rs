@@ -94,11 +94,21 @@ struct InspectionReport<'a> {
     passed: bool,
 }
 #[derive(serde::Serialize)]
+struct AiFrame {
+    tick: u32,
+    objects: Vec<rsage_scenario::AiView>,
+}
+
+#[derive(serde::Serialize)]
 struct ScenarioReport<'a> {
     terrain_draw_plan: Option<&'a terrain::Plan>,
     checksum_schema: &'static str,
     conditions: Option<Vec<rsage_sim::objects::Conditions>>,
     tick_conditions: Vec<rsage_scenario::ConditionFrame>,
+    ai: Option<Vec<rsage_scenario::AiView>>,
+    tick_ai: Vec<AiFrame>,
+    messages: Option<&'a [rsage_sim::objects::MessageRecord]>,
+    boundaries: Option<&'a [rsage_sim::objects::Boundary]>,
     module_refs: Option<&'a [rsage_sim::objects::ModuleRef]>,
     ticks: u32,
     checksum: u32,
@@ -474,6 +484,7 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         let mut animation_trace = vec![];
         let mut actor_animation_trace = vec![];
         let mut condition_trace = vec![];
+        let mut ai_trace = vec![];
         // Exercise the actual paused-start presentation before any command runs.
         if let Some(t) = &mut terrain {
             t.update_animation(Some(0), 0.0)?;
@@ -486,6 +497,12 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         }
         while !player.finished() {
             player.single_step();
+            if let Some(objects) = player.world.ai_views() {
+                ai_trace.push(AiFrame {
+                    tick: player.world.tick(),
+                    objects,
+                });
+            }
             if let Some(objects) = player.world.conditions() {
                 condition_trace.push(rsage_scenario::ConditionFrame {
                     tick: player.world.tick(),
@@ -522,6 +539,10 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
                 checksum_schema: player.world.checksum_schema(),
                 conditions: player.world.conditions(),
                 tick_conditions: condition_trace,
+                ai: player.world.ai_views(),
+                tick_ai: ai_trace,
+                messages: player.world.core().map(|w| w.executed_messages()),
+                boundaries: player.world.core().map(|w| w.boundaries()),
                 module_refs: player.world.module_refs(),
                 ticks: player.world.tick(),
                 checksum: player.world.checksum(),

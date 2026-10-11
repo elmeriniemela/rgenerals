@@ -26,7 +26,9 @@ The source path is `GameLogicDispatch.cpp::MSG_DO_ATTACK_OBJECT` →
 resolves the victim and selected group, releases temporary weapon locks, and
 uses `CMD_FROM_PLAYER`. Group code handles membership/target ordering; private
 attack sets the goal/source, enters attack state, then sets max shot count.
-These command/group/outer-state paths have been traced, not implemented yet.
+The object world now implements this command/group/outer-state subset; see
+[OBJECTS](OBJECTS.md#message-and-frame-loop). The frozen probe below still uses
+its privileged fixture commands.
 
 The implementation covers the child state transitions and selected callbacks:
 
@@ -100,11 +102,13 @@ heap; priority is the packed `(frame << 2) | phase` value from `UpdateModule.h`.
 Equal priorities use the original heap's structure/rebalance behavior, not an
 invented actor-ID tie breaker. Registration replaces zero wake frames with frame
 1 during frame-zero setup. These rules can affect initial fire and mutual kills.
-Next bind controlled geometry/range/LOS and normal command/outer-state processing.
+The object world now binds fixed-position range and normal commands/outer states.
+Next implement gameplay terrain, movement and the remaining LOS providers.
 Keep the angle/range assumptions explicit until their real providers exist.
 
-Death callbacks follow that scheduler work. `SlowDeathBehavior::onDie` marks the AI
-dead and consumes a weighted selection draw. `beginSlowDeath` consumes sink and
+Full death callbacks remain after the command-path subset.
+`SlowDeathBehavior::onDie` marks the AI dead (ported for SlowDeath stubs) and
+consumes an unported weighted selection draw. `beginSlowDeath` consumes sink and
 destruction variance draws even when each variance is zero, then a midpoint draw;
 phase-effect lists may consume more. A singleton random range still draws in this
 engine. Simply adding a corpse timer would lose authoritative RNG state. Port

@@ -82,7 +82,11 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
     let body = match &r.message {
         Message::CreateSelectedGroup { new_group, objects } => format!(
             "SELECT [{}]{}",
-            objects.iter().map(u32::to_string).collect::<Vec<_>>().join(" "),
+            objects
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(" "),
             if *new_group { "" } else { " ADD" }
         ),
         Message::DoAttackObject { target } => format!("ATTACK OBJECT {target}"),
@@ -96,7 +100,10 @@ pub fn ai_label(player: &Playback, id: u32) -> Option<(String, Option<&'static s
     let view = player.world.ai_views()?.into_iter().find(|v| v.id == id)?;
     Some(match view.state {
         None => ("AI NOT PORTED".into(), None),
-        Some("AI_ATTACK_OBJECT") => (format!("AI ATTACK > {}", view.goal_object.unwrap_or(0)), None),
+        Some("AI_ATTACK_OBJECT") => (
+            format!("AI ATTACK > {}", view.goal_object.unwrap_or(0)),
+            None,
+        ),
         Some("AI_MOVE_TO") => {
             let p = view.goal_position.unwrap_or_default();
             (
@@ -104,14 +111,26 @@ pub fn ai_label(player: &Playback, id: u32) -> Option<(String, Option<&'static s
                 Some("HOLDING: MOVEMENT NOT PORTED"),
             )
         }
-        Some(state) => (state.trim_start_matches("AI_").replace('_', " ").to_string() + "", None),
+        Some(state) => (
+            state
+                .trim_start_matches("AI_")
+                .replace('_', " ")
+                .to_string()
+                + "",
+            None,
+        ),
     })
 }
 pub fn selected(player: &Playback, id: u32) -> bool {
-    player.world.ai_views().is_some_and(|v| v.iter().any(|v| v.id == id && v.selected))
+    player
+        .world
+        .ai_views()
+        .is_some_and(|v| v.iter().any(|v| v.id == id && v.selected))
 }
 /// The command list so far (last `count` executed) and the next pending message.
-pub fn command_feed(player: &Playback, count: usize) -> Option<(Vec<(String, bool)>, Option<String>)> {
+pub type CommandFeed = (Vec<(String, bool)>, Option<String>);
+
+pub fn command_feed(player: &Playback, count: usize) -> Option<CommandFeed> {
     let core = player.world.core()?;
     let done = core.executed_messages();
     let now = player.world.tick().saturating_sub(1);
@@ -125,11 +144,21 @@ pub fn command_feed(player: &Playback, count: usize) -> Option<(Vec<(String, boo
 }
 /// Distinct "not ported yet" notes reached so far, newest first.
 pub fn boundary_notes(player: &Playback, count: usize) -> Vec<String> {
-    let Some(core) = player.world.core() else { return vec![] };
+    let Some(core) = player.world.core() else {
+        return vec![];
+    };
     let mut out: Vec<String> = vec![];
     for b in core.boundaries().iter().rev() {
-        let line = format!("T{} OBJECT {}: {}", b.tick, b.object, b.note.to_ascii_uppercase());
-        if !out.iter().any(|o| o.ends_with(&b.note.to_ascii_uppercase())) {
+        let line = format!(
+            "T{} OBJECT {}: {}",
+            b.tick,
+            b.object,
+            b.note.to_ascii_uppercase()
+        );
+        if !out
+            .iter()
+            .any(|o| o.ends_with(&b.note.to_ascii_uppercase()))
+        {
             out.push(line);
         }
         if out.len() == count {

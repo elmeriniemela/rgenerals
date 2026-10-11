@@ -1032,7 +1032,7 @@ impl World {
             for selection in self.selections.values_mut() {
                 selection.retain(|&o| o != dead);
             }
-            self.boundary(dead, "death: die modules not ported (AI marked dead)");
+            self.boundary(dead, "death: die modules not ported");
         }
     }
     /// Diagnostic fixture schema v3: word CRC of authoritative state, NOT retail
@@ -1113,6 +1113,10 @@ impl World {
                         1,
                         opt(s.state),
                         s.sleep_till,
+                        u32::from(s.initialized),
+                        u32::from(s.dead),
+                        u32::from(s.locked),
+                        u32::from(s.idle_inited),
                         opt(s.goal_object),
                         s.goal_position[0].to_bits(),
                         s.goal_position[1].to_bits(),

@@ -97,9 +97,9 @@ for name, expected_shots in [('inside',36),('boundary',36),('outside',0)]:
 # The additive object-world path combines the algorithms; old probes remain oracles.
 scenario = ROOT / 'scenarios/ranger-object-world.json'
 objects = invoke('run', '--trace')
-# Schema v2 (binary word CRC, factory construction); v1 final checksum was b178f814.
-assert objects['checksum_schema'] == 'rsage-object-world-state-v2'
-assert objects['checksum'] == 0x6f2dd9a7
+# Schema v3 includes messages, selections and the outer AI machine.
+assert objects['checksum_schema'] == 'rsage-object-world-state-v3'
+assert objects['checksum'] == 0x788461ed
 assert len(objects['actors']) == 3 and len(objects['templates']) == 1
 # Object::Object helpers (slots 0-6) precede the selected body (7) and AI update (8).
 assert objects['module_refs'] == [{'object': i, 'slot': s} for i in (91, 7, 42) for s in (0, 1, 2, 3, 4, 5, 6, 8)]
@@ -109,15 +109,67 @@ assert invoke('run') == invoke('run', '--timings')
 assert invoke('bench', '--repeats', '3')['checksum'] == objects['checksum']
 assert all(not f['objects'][2]['using_primary'] for f in objects['tick_conditions'])
 assert any(f['objects'][0]['using_primary'] for f in objects['tick_conditions'])
+assert objects['tick_ai'][340]['objects'][0]['state'] == 'AI_ATTACK_OBJECT'
+assert objects['tick_ai'][341]['objects'][0]['state'] == 'AI_IDLE'
+assert not objects['tick_conditions'][341]['objects'][0]['using_primary']
 print(f"Object world: three stable IDs, typed modules, condition inputs; checksum {objects['checksum']:08x}.")
 
 # Full stock module lists across three factions; allocated object IDs.
 scenario = ROOT / 'scenarios/three-faction-objects.json'
 mixed = invoke('run', '--trace')
 assert mixed['passed'] and mixed['shots'] == 24 and len(mixed['module_refs']) == 61
+assert mixed['checksum_schema'] == 'rsage-object-world-state-v3'
+assert mixed['checksum'] == 0x2c745c5c
 assert [a['id'] for a in mixed['actors']] == [1, 2, 3]
+assert [a['state'] for a in mixed['ai']] == ['AI_IDLE', 'AI_DEAD', 'AI_IDLE']
 assert invoke('run') == invoke('run', '--timings')
 print(f"Three factions: full stock modules, 61 update modules, Rebel dies at tick 220; checksum {mixed['checksum']:08x}.")
+
+# Source-derived command path; movement and full death behavior remain boundaries.
+scenario = ROOT / 'scenarios/ranger-command-path.json'
+command = invoke('run', '--trace')
+assert command['passed'] and command['checksum'] == 0x41bba2ed
+assert command['checksum_schema'] == 'rsage-object-world-state-v3'
+assert command['shots'] == 63 and len(command['module_refs']) == 72
+assert [a['shots'] for a in command['actors']] == [27, 36, 0]
+assert [a['health'] for a in command['actors']] == [0, 45, 180]
+assert command['actors'][0]['death_tick'] == 400
+assert command['messages'] == json.loads(scenario.read_text())['messages']
+transitions = []
+previous = None
+for frame in command['tick_ai']:
+    states = [o['state'] for o in frame['objects']]
+    if states != previous:
+        transitions.append((frame['tick'], states[:2]))
+        previous = states
+    assert states[2] == 'AI_IDLE'
+assert transitions == [
+    (1, ['AI_ATTACK_OBJECT', 'AI_IDLE']),
+    (61, ['AI_ATTACK_OBJECT', 'AI_ATTACK_OBJECT']),
+    (151, ['AI_MOVE_TO', 'AI_ATTACK_OBJECT']),
+    (241, ['AI_IDLE', 'AI_ATTACK_OBJECT']),
+    (271, ['AI_ATTACK_OBJECT', 'AI_ATTACK_OBJECT']),
+    (272, ['AI_IDLE', 'AI_ATTACK_OBJECT']),
+    (301, ['AI_ATTACK_OBJECT', 'AI_ATTACK_OBJECT']),
+    (401, ['AI_DEAD', 'AI_ATTACK_OBJECT']),
+    (402, ['AI_DEAD', 'AI_IDLE']),
+]
+assert command['tick_ai'][150]['objects'][0]['goal_position'] == [900, 1300, 0]
+assert command['positions'] == [o['position'] for o in json.loads(scenario.read_text())['objects']]
+assert [o['selected'] for o in command['tick_ai'][399]['objects']] == [True, True, False]
+assert [o['selected'] for o in command['tick_ai'][400]['objects']] == [False, True, False]
+assert [(b['tick'], b['object'], b['note']) for b in command['boundaries']] == [
+    (150, 1, 'move: locomotor/pathfinder not ported'),
+    (150, 1, 'move: group formation/pathfinding not ported'),
+    (271, 1, 'attack: approach/chase not ported'),
+    (400, 1, 'death: die modules not ported'),
+]
+command_plain = invoke('run')
+assert command_plain == invoke('run', '--timings')
+for key in ['actors', 'messages', 'random', 'checksum', 'ai', 'boundaries']:
+    assert command_plain[key] == command[key], f'command tracing changed {key}'
+assert invoke('bench', '--repeats', '3')['checksum'] == command['checksum']
+print(f"Command path: attack/move/stop/re-attack/dead states; checksum {command['checksum']:08x}.")
 
 # ThingFactory coverage: every stock template constructed in one world.
 factory = json.loads(check_output([str(ROOT/'target/release/rsage'), '--json', 'sim', 'factory', '--profile', str(args.profile)], cwd=ROOT))
@@ -125,4 +177,3 @@ assert not factory['failures'] and factory['objects'] == factory['templates'] > 
 assert factory['modules']['ActiveBody'][1] == 0 and factory['modules']['ObjectSMCHelper'] == [0, factory['objects']]
 print(f"Factory: {factory['objects']} stock objects, {factory['update_modules']} update modules, "
       f"{sum(1 for c in factory['modules'].values() if c[0])} ported / {len(factory['modules'])} module types.")
-
