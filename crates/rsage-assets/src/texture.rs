@@ -1,0 +1,204 @@
+//! Bounded stock texture subset. DDS pixels follow the original CPU fallback,
+//! not hardware BC sampling. TGA rows follow TextureLoadTaskClass's DX8 flip.
+use crate::{
+    Error, Result, normalize_path,
+    vfs::{Source, VirtualFileSystem},
+};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+const MAX_BYTES: usize = 32 * 1024 * 1024;
+const MAX_PIXELS: usize = 4 * 1024 * 1024;
+pub(crate) fn hash(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+#[derive(Debug, Serialize)]
+pub struct Image {
+    pub format: &'static str,
+    pub width: u32,
+    pub height: u32,
+    pub stored_mip_count: u32,
+    pub decoded_mip_count: u32,
+    pub rgba_sha256: String,
+    #[serde(skip)]
+    pub rgba: Vec<u8>,
+}
+#[derive(Debug, Serialize)]
+pub struct Texture {
+    pub requested_name: String,
+    pub path: String,
+    pub source: Source,
+    pub bytes: usize,
+    pub sha256: String,
+    pub image: Image,
+}
+fn dimensions(w: u32, h: u32) -> Result<usize> {
+    if w == 0 || h == 0 || w > 4096 || h > 4096 || u64::from(w) * u64::from(h) > MAX_PIXELS as u64 {
+        return Err(Error("texture dimensions limit".into()));
+    }
+    Ok(w as usize * h as usize)
+}
+fn image(format: &'static str, width: u32, height: u32, mips: u32, rgba: Vec<u8>) -> Image {
+    Image {
+        format,
+        width,
+        height,
+        stored_mip_count: mips,
+        decoded_mip_count: 1,
+        rgba_sha256: hash(&rgba),
+        rgba,
+    }
+}
+pub fn decode_tga(data: &[u8]) -> Result<Image> {
+    if data.len() < 18 || data.len() > MAX_BYTES {
+        return Err(Error("TGA size limit/truncation".into()));
+    }
+    let w = u16::from_le_bytes([data[12], data[13]]) as u32;
+    let h = u16::from_le_bytes([data[14], data[15]]) as u32;
+    let count = dimensions(w, h)?;
+    let bits = data[16];
+    let desc = data[17];
+    if data[1] != 0
+        || data[2] != 2
+        || !matches!(bits, 24 | 32)
+        || desc & 0xc0 != 0
+        || !matches!(desc & 15, 0 | 8)
+    {
+        return Err(Error(
+            "unsupported TGA: require uncompressed truecolor 24/32-bit, no palette/interleave"
+                .into(),
+        ));
+    }
+    let bpp = (bits / 8) as usize;
+    let start = 18 + data[0] as usize;
+    let pixels = data
+        .get(start..start + count * bpp)
+        .ok_or_else(|| Error("truncated TGA pixels".into()))?;
+    let mut rgba = Vec::with_capacity(count * 4);
+    for y in 0..h as usize {
+        for x in 0..w as usize {
+            // Open returns early on the already-open file, preserving the loader's
+            // XOR of YORIGIN before Load_Image normalizes to bottom-left.
+            let sy = if desc & 0x20 == 0 {
+                h as usize - 1 - y
+            } else {
+                y
+            };
+            let sx = if desc & 0x10 != 0 {
+                w as usize - 1 - x
+            } else {
+                x
+            };
+            let p = &pixels[(sy * w as usize + sx) * bpp..];
+            rgba.extend([p[2], p[1], p[0], if bpp == 4 { p[3] } else { 255 }]);
+        }
+    }
+    Ok(image("tga_truecolor_dx8", w, h, 1, rgba))
+}
+fn word(data: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap())
+}
+fn rgb565(v: u16) -> [u8; 4] {
+    [
+        ((v >> 11) as u8) * 8,
+        (((v >> 5) & 63) as u8) * 4,
+        ((v & 31) as u8) * 8,
+        255,
+    ]
+}
+fn combine(a: [u8; 4], b: [u8; 4], rel: u32) -> [u8; 4] {
+    let mut out = [255; 4];
+    for i in 0..3 {
+        out[i] = ((u32::from(a[i]) * rel + u32::from(b[i]) * (255 - rel)) >> 8) as u8;
+    }
+    out
+}
+pub fn decode_dds(data: &[u8]) -> Result<Image> {
+    if data.len() < 128 || data.len() > MAX_BYTES {
+        return Err(Error("DDS size limit/truncation".into()));
+    }
+    if &data[..4] != b"DDS "
+        || word(data, 4) != 124
+        || word(data, 76) != 32
+        || word(data, 80) != 4
+        || &data[84..88] != b"DXT1"
+        || word(data, 112) != 0
+        || word(data, 24) > 1
+    {
+        return Err(Error("unsupported DDS: require 2D DXT1".into()));
+    }
+    let w = word(data, 16);
+    let h = word(data, 12);
+    let count = dimensions(w, h)?;
+    // Original Get_Pixel's block stride divides width by four. Limit this path
+    // to power-of-two textures with at least one complete block, as installed.
+    if w < 4 || h < 4 || !w.is_power_of_two() || !h.is_power_of_two() {
+        return Err(Error("unsupported DDS dimensions".into()));
+    }
+    let mips = word(data, 28).max(1);
+    if mips > 1 + w.max(h).ilog2() {
+        return Err(Error("invalid DDS mip count".into()));
+    }
+    let mut expected = 128usize;
+    for level in 0..mips {
+        expected +=
+            ((w >> level).max(1).div_ceil(4) * (h >> level).max(1).div_ceil(4) * 8) as usize;
+    }
+    if data.len() != expected {
+        return Err(Error("DDS mip payload size mismatch".into()));
+    }
+    let mut rgba = Vec::with_capacity(count * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let offset = 128 + ((x / 4 + (y / 4) * (w / 4)) * 8) as usize;
+            let block = &data[offset..offset + 8];
+            let a = rgb565(u16::from_le_bytes([block[0], block[1]]));
+            let b = rgb565(u16::from_le_bytes([block[2], block[3]]));
+            let selector = (block[4 + (y % 4) as usize] >> ((x % 4) * 2)) & 3;
+            // Comparing expanded colors is equivalent to the original packed value.
+            let four = a[..3] > b[..3];
+            let p = match selector {
+                0 => a,
+                1 => b,
+                2 => combine(b, a, if four { 85 } else { 128 }),
+                _ if four => combine(a, b, 85),
+                _ => [0; 4],
+            };
+            rgba.extend(p);
+        }
+    }
+    Ok(image("dds_dxt1_original_cpu", w, h, mips, rgba))
+}
+/// Original compressed loader tries the .dds replacement before the named TGA.
+/// Present but unsupported/corrupt DDS rejects rather than hiding an unsupported branch.
+pub fn load(vfs: &VirtualFileSystem, name: &str) -> Result<Texture> {
+    if name.len() > 128 || name.contains(['/', '\\']) {
+        return Err(Error("unsupported texture asset name".into()));
+    }
+    let path = normalize_path(&format!("art/textures/{name}"))?;
+    if !path.ends_with(".tga") && !path.ends_with(".dds") {
+        return Err(Error("unsupported texture extension".into()));
+    }
+    let dds = format!("{}.dds", &path[..path.len() - 4]);
+    let path = if vfs.source(&dds).is_ok() { dds } else { path };
+    let source = vfs.source(&path)?.clone();
+    if source.size > MAX_BYTES as u64 {
+        return Err(Error("texture stored size limit".into()));
+    }
+    let bytes = vfs.read(&path)?;
+    let image = if path.ends_with(".dds") {
+        decode_dds(&bytes)?
+    } else {
+        decode_tga(&bytes)?
+    };
+    Ok(Texture {
+        requested_name: name.into(),
+        path,
+        source,
+        bytes: bytes.len(),
+        sha256: hash(&bytes),
+        image,
+    })
+}

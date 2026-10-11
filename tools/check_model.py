@@ -80,9 +80,61 @@ for kind,data in children(array):
     for v in posed['vertices']:geometry.extend(struct.pack('<6I',*v))
     for i in range(nt):geometry.extend(nested[0x20][i*32:i*32+12])
     actual.append({'name':name,'vertex_count':nv,'triangle_count':nt})
-assert actual==report['meshes']
+assert actual==[{k:m[k] for k in ('name','vertex_count','triangle_count')} for m in report['meshes']]
 assert omitted==report['omitted_subobjects']
 assert hashlib.sha256(geometry).hexdigest()==report['posed_geometry_sha256'], 'original posed geometry differs'
-result={'evidence':'local installed W3D wire records and source-derived original static-pose routines; not stock executable or retail visual parity',
-        'original_pose_matches':True,'model':report}
+# Material data is decoded independently from the wire, not copied from Rust.
+material_oracle=ROOT/'target/reference/materials/oracle'
+assert material_oracle.exists(), 'Run python3 tools/reference/materials.py --check first'
+for posed in report['meshes']:
+    nested,nv,nt,_=meshes[posed['name']]
+    mat=posed['material']
+    assert mat is not None
+    assert struct.unpack('<4I',nested[0x28])==(1,1,1,len(mat['texture_names']))
+    assert list(nested[0x29])==mat['shader']
+    vertex_material=dict(children(next(data for kind,data in children(nested[0x2a]) if kind==0x2b)))
+    assert fixed(vertex_material[0x2c])==mat['name']
+    raw=vertex_material[0x2d]
+    assert struct.unpack_from('<I',raw)[0]==0
+    for key,offset in [('ambient',4),('diffuse',8),('specular',12),('emissive',16)]:
+        assert list(raw[offset:offset+3])==mat[key]
+    assert list(struct.unpack_from('<3f',raw,20))==[mat[k] for k in ('shininess','opacity','translucency')]
+    names=[fixed(dict(children(data))[0x32]) for kind,data in children(nested[0x30]) if kind==0x31]
+    assert names==mat['texture_names']
+    passage=dict(children(nested[0x38]));stage=dict(children(passage[0x48]))
+    ids=list(struct.unpack('<'+'I'*(len(stage[0x49])//4),stage[0x49]))
+    if len(ids)==1:ids*=nt
+    assert ids==mat['triangle_texture_ids']
+    uvbits=struct.unpack('<'+'I'*(nv*2),stage[0x4a])
+    original=json.loads(subprocess.check_output([str(material_oracle)],input='U '+str(nv)+' '+' '.join(map(str,uvbits)),text=True,timeout=60))
+    assert hashlib.sha256(struct.pack('<'+'I'*len(original),*original)).hexdigest()==mat['uv_sha256']
+    assert hashlib.sha256(b''.join(nested[k] for k in [0x28,0x29,0x2a,0x30,0x38])).hexdigest()==mat['wire_sha256']
+    for name,index in zip(names,posed['texture_indices']):
+        assert report['textures'][index]['requested_name'].lower()==name.lower()
+for texture in report['textures']:
+    data=subprocess.check_output([cli,'assets','read','--profile',args.profile,texture['path']],cwd=ROOT,timeout=60)
+    assert len(data)==texture['bytes'] and hashlib.sha256(data).hexdigest()==texture['sha256']
+    image=texture['image'];w=image['width'];h=image['height']
+    if texture['path'].endswith('.dds'):
+        assert data[:4]==b'DDS ' and data[84:88]==b'DXT1'
+        assert struct.unpack_from('<II',data,12)==(h,w)
+        assert struct.unpack_from('<I',data,28)[0]==image['stored_mip_count']
+        pixels=json.loads(subprocess.check_output([str(material_oracle)],input=f'D {w} {h} '+' '.join(map(str,data[128:128+w*h//2])),text=True,timeout=60))
+        rgba=bytes(v for pixel in pixels for v in [(pixel>>16)&255,(pixel>>8)&255,pixel&255,pixel>>24])
+    else:
+        assert data[1:3]==bytes([0,2]) and data[16]==32
+        assert struct.unpack_from('<HH',data,12)==(w,h)
+        # Independent TGA row/column traversal with loader's XOR then Load_Image
+        # origin normalization. No stock pixel bytes are persisted.
+        rows=[data[18+data[0]+y*w*4:18+data[0]+(y+1)*w*4] for y in range(h)]
+        if (data[17]^0x20)&0x20:rows.reverse()
+        rgba=bytearray()
+        for row in rows:
+            pixels=list(struct.iter_unpack('<4B',row))
+            if data[17]&0x10:pixels.reverse()
+            for b,g,r,a in pixels:rgba.extend([r,g,b,a])
+    assert image['decoded_mip_count']==1
+    assert hashlib.sha256(rgba).hexdigest()==image['rgba_sha256'], 'decoded original texture differs'
+result={'evidence':'local installed W3D/material/TGA wire records and source-derived original static-pose/UV/DXT1 CPU routines; not stock executable or retail visual parity',
+        'original_pose_matches':True,'original_uv_and_texture_cpu_matches':True,'model':report}
 print(json.dumps(result,indent=2))

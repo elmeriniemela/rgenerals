@@ -7,6 +7,8 @@ struct Out {
     @location(0) normal: vec3<f32>,
     @location(1) height: f32,
     @location(2) color: vec3<f32>,
+    @location(3) uv: vec2<f32>,
+    @location(4) effect_visible: f32,
 };
 fn project(position: vec3<f32>, normal: vec3<f32>) -> Out {
     let delta = position - camera.eye.xyz;
@@ -20,6 +22,8 @@ fn project(position: vec3<f32>, normal: vec3<f32>) -> Out {
     out.normal = normal;
     out.height = position.y;
     out.color = vec3<f32>(0.50,0.66,0.85);
+    out.uv = vec2<f32>(0.0);
+    out.effect_visible = 0.0;
     return out;
 }
 @vertex fn vs_main(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>) -> Out {
@@ -34,13 +38,25 @@ fn project(position: vec3<f32>, normal: vec3<f32>) -> Out {
 
 @vertex fn vs_model(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>,
     @location(2) offset: vec3<f32>, @location(3) yaw: f32,
-    @location(4) color: vec3<f32>, @location(5) padding: f32) -> Out {
+    @location(4) color: vec3<f32>, @location(5) effect_visible: f32,
+    @location(6) uv: vec2<f32>) -> Out {
     let rot = mat3x3<f32>(vec3<f32>(cos(yaw),0,-sin(yaw)), vec3<f32>(0,1,0), vec3<f32>(sin(yaw),0,cos(yaw)));
     var out = project(rot*p+offset, rot*n);
     out.color = color;
+    out.uv = uv;
+    out.effect_visible = effect_visible;
     return out;
 }
+struct Material { diffuse: vec4<f32>, emissive: vec4<f32>, effect: vec4<f32>, };
+@group(1) @binding(0) var diffuse_texture: texture_2d<f32>;
+@group(1) @binding(1) var diffuse_sampler: sampler;
+@group(1) @binding(2) var<uniform> material: Material;
 @fragment fn fs_model(in: Out) -> @location(0) vec4<f32> {
+    if material.effect.x > 0.5 && in.effect_visible < 0.5 { discard; }
+    let texel = textureSample(diffuse_texture, diffuse_sampler, in.uv);
+    // Diagnostic lighting; the original material diffuse/emissive/opacity and
+    // ONE/ZERO or ONE/ONE blend are retained, original scene lighting is pending.
     let light = 0.35 + 0.65 * max(0.0, dot(normalize(in.normal), normalize(vec3<f32>(0.4, 0.9, 0.5))));
-    return vec4<f32>(in.color*light,1.0);
+    return vec4<f32>(texel.rgb*(material.diffuse.rgb*light+material.emissive.rgb)*in.color,
+        texel.a*material.diffuse.a);
 }

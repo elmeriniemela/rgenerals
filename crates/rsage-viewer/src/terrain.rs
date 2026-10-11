@@ -116,11 +116,12 @@ pub struct Instance {
     position: [f32; 3],
     yaw: f32,
     color: [f32; 3],
-    padding: f32,
+    effect_visible: f32,
 }
 pub struct View {
     pub map: LoadedMap,
     pub model: Option<LoadedModel>,
+    pub model_plan: Option<crate::model::Plan>,
     pub camera: Camera,
     pub combat: bool,
 }
@@ -128,6 +129,7 @@ impl View {
     pub fn new(map: LoadedMap, model: Option<LoadedModel>) -> Self {
         let camera = Camera::new(&map.terrain);
         let mut view = Self {
+            model_plan: model.as_ref().map(crate::model::prepare),
             map,
             camera,
             model,
@@ -173,8 +175,12 @@ impl View {
                         } else {
                             std::f32::consts::FRAC_PI_2
                         },
-                        color: crate::presentation::color(actor, i),
-                        padding: 0.0,
+                        color: if actor.health == 0.0 || actor.hit_flash {
+                            crate::presentation::color(actor, i)
+                        } else {
+                            [1.0; 3]
+                        },
+                        effect_visible: if actor.shot_flash { 1.0 } else { 0.0 },
                     }
                 })
                 .collect()
@@ -182,8 +188,8 @@ impl View {
             vec![Instance {
                 position: anchor,
                 yaw: 0.0,
-                color: [0.5, 0.66, 0.85],
-                padding: 0.0,
+                color: [1.0; 3],
+                effect_visible: 0.0,
             }]
         }
     }
@@ -240,7 +246,7 @@ impl View {
             74.0,
             1.5,
             &format!(
-                "{} X {} / BORDER {} / ORIGINAL HEIGHT SAMPLES / UNTEXTURED",
+                "{} X {} / BORDER {} / ORIGINAL HEIGHT SAMPLES / UNTEXTURED TERRAIN",
                 self.map.summary.width, self.map.summary.height, self.map.summary.border
             ),
             [0.95, 0.65, 0.18],
@@ -257,7 +263,7 @@ impl View {
             24.0,
             HEIGHT - 38.0,
             1.5,
-            if self.model.is_some() {"STATIC BASE POSE / DISPLAY PLACEMENT ONLY / NO TEXTURES ANIMATION OR GAMEPLAY POSITIONS"} else {"TERRAIN INSPECTION / NO WATER TEXTURES PROPS UNITS OR GAMEPLAY TERRAIN QUERIES"},
+            if self.model.is_some() {"STOCK TEXTURES / STATIC BASE POSE / DISPLAY PLACEMENT / NO ANIMATION OR GAMEPLAY POSITIONS"} else {"TERRAIN INSPECTION / NO WATER TEXTURES PROPS UNITS OR GAMEPLAY TERRAIN QUERIES"},
             [0.45, 0.65, 0.75],
         );
         c.text(
@@ -286,15 +292,8 @@ fn model_anchor(map: &HeightMap, model: &LoadedModel) -> [f32; 3] {
         (y as f32 - map.border as f32) * XY_SCALE,
     ]
 }
-struct ModelGpu {
-    pipeline: wgpu::RenderPipeline,
-    vertices: wgpu::Buffer,
-    indices: wgpu::Buffer,
-    count: u32,
-    instances: wgpu::Buffer,
-}
 pub struct Gpu {
-    model: Option<ModelGpu>,
+    model: Option<crate::model::Gpu>,
     pipeline: wgpu::RenderPipeline,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
@@ -306,11 +305,12 @@ pub struct Gpu {
 impl Gpu {
     pub fn new(
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
         width: u32,
         height: u32,
         map: &HeightMap,
-        model: Option<&LoadedModel>,
+        model: Option<(&LoadedModel, &crate::model::Plan)>,
     ) -> Self {
         let mut vertices = Vec::with_capacity(map.samples.len());
         let mut indices =
@@ -393,24 +393,15 @@ impl Gpu {
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3],
         };
-        let instance_layout = wgpu::VertexBufferLayout {
-            array_stride: 32,
-            step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &wgpu::vertex_attr_array![2=>Float32x3,3=>Float32,4=>Float32x3,5=>Float32],
-        };
-        let make_pipeline = |entry, instanced| {
+        let make_pipeline = |entry| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("terrain depth shaded"),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some(if instanced { "vs_model" } else { "vs_main" }),
+                    entry_point: Some("vs_main"),
                     compilation_options: Default::default(),
-                    buffers: &if instanced {
-                        vec![vertex_layout.clone(), instance_layout.clone()]
-                    } else {
-                        vec![vertex_layout.clone()]
-                    },
+                    buffers: std::slice::from_ref(&vertex_layout),
                 },
                 primitive: Default::default(),
                 depth_stencil: Some(wgpu::DepthStencilState {
@@ -431,42 +422,9 @@ impl Gpu {
                 cache: None,
             })
         };
-        let pipeline = make_pipeline("fs_main", false);
-        let model = model.map(|m| {
-            let mut vertices = vec![];
-            let mut indices = vec![];
-            for mesh in &m.meshes {
-                let base = vertices.len() as u32;
-                for (p, n) in mesh.positions.iter().zip(&mesh.normals) {
-                    vertices.push(Vertex {
-                        position: [p[0], p[2], p[1]],
-                        normal: [n[0], n[2], n[1]],
-                    });
-                }
-                for tri in &mesh.triangles {
-                    indices.extend(tri.map(|i| base + i));
-                }
-            }
-            ModelGpu {
-                pipeline: make_pipeline("fs_model", true),
-                vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("stock base pose"),
-                    contents: bytemuck::cast_slice(&vertices),
-                    usage: wgpu::BufferUsages::VERTEX,
-                }),
-                indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("stock model triangles"),
-                    contents: bytemuck::cast_slice(&indices),
-                    usage: wgpu::BufferUsages::INDEX,
-                }),
-                count: indices.len() as u32,
-                instances: device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("display-only Ranger instances"),
-                    size: 64,
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                }),
-            }
+        let pipeline = make_pipeline("fs_main");
+        let model = model.map(|(m, plan)| {
+            crate::model::Gpu::new(device, queue, format, &layout, &shader, m, plan)
         });
         Self {
             model,
@@ -546,11 +504,7 @@ impl Gpu {
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         pass.draw_indexed(0..self.count, 0, 0..1);
         if let Some(m) = &self.model {
-            pass.set_pipeline(&m.pipeline);
-            pass.set_vertex_buffer(0, m.vertices.slice(..));
-            pass.set_vertex_buffer(1, m.instances.slice(..));
-            pass.set_index_buffer(m.indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..m.count, 0, 0..instances.len() as u32);
+            m.draw(&mut pass, instances.len() as u32);
         }
     }
 }

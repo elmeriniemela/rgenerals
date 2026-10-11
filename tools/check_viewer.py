@@ -33,6 +33,22 @@ inspection = run(viewer + [scenarios[0], '--world-view', '--inspect-scene'])
 assert inspection['passed'] and inspection['rendered_frames'] == 0 and inspection['adapter'] is None
 for kind in assets:
     assert inspection[kind] == assets[kind], f'headless scene {kind} metadata differs from CLI'
+# The very same immutable plan feeds GPU buffers/bindings. Check every original
+# contiguous texture run and index range without creating a device.
+model=assets['model'];plan=inspection['model_draw_plan'];expected=[];offset=0
+for mesh in model['meshes']:
+    mat=mesh['material'];ids=mat['triangle_texture_ids'];first=0
+    while first<len(ids):
+        end=first+1
+        while end<len(ids) and ids[end]==ids[first]:end+=1
+        expected.append({'indices':{'start':offset,'end':offset+(end-first)*3},
+            'texture':mesh['texture_indices'][ids[first]],
+            'diffuse':[v/255 for v in mat['diffuse']]+[mat['opacity']],
+            'emissive':[v/255 for v in mat['emissive']]+[0.0],
+            'additive':mat['shader'][3]==1,'depth_write':mat['shader'][1]!=0})
+        offset+=(end-first)*3;first=end
+expected.sort(key=lambda b:b['additive'])
+assert plan['batches']==expected, 'headless material draw preparation differs'
 results = []
 if not args.headless_only:
     for scenario in scenarios:
@@ -43,6 +59,10 @@ if not args.headless_only:
             assert viewed['rendered_frames'] == 0 and viewed['adapter'] is None, (scenario, mode)
             for key in ['ticks', 'checksum', 'tick_checksums']:
                 assert viewed[key] == headless[key], f'{scenario}/{mode}: viewer changed {key}'
+            if mode == 'combat':
+                assert viewed['model_draw_plan']==plan
+            else:
+                assert viewed['model_draw_plan'] is None
             if mode == 'combat':
                 for kind in assets:
                     assert viewed[kind] == assets[kind], f'headless scene {kind} metadata differs from CLI'

@@ -158,7 +158,7 @@ next work; a separate Ranger base-pose preview is available below. CLI inspectio
 
 ## Stock Ranger preview
 
-Add the actual Ranger mesh and skeleton in an untextured static base pose:
+Inspect the actual Ranger mesh, skeleton and original textures in a static base pose:
 
 ```bash
 ./target/release/rsage-viewer --profile artifacts/stock.json \

@@ -270,7 +270,7 @@ pub fn draw_combat(player: &Playback, name: &str) -> Canvas {
         24.0,
         94.0,
         1.5,
-        "GRAY = HEALTH ZERO / WHITE = SHOT / GOLD = HIT / NO ORIGINAL ANIMATION OR MATERIALS",
+        "STOCK TEXTURES / GRAY = HEALTH ZERO / GOLD = HIT / MUZZLE = SHOT / STATIC POSE",
         MUTED,
     );
     c.text(

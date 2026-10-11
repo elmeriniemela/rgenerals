@@ -1,4 +1,5 @@
 mod font;
+mod model;
 mod playback;
 mod presentation;
 mod render;
@@ -60,7 +61,7 @@ struct Args {
     #[arg(
         long,
         requires = "map",
-        help = "Place an untextured W3D base pose on the map"
+        help = "Place a textured W3D base pose on the map"
     )]
     model: Option<String>,
     #[arg(long, help = "Start paused for inspection/single stepping")]
@@ -72,6 +73,7 @@ struct Args {
 struct InspectionReport<'a> {
     map: &'a rsage_assets::map::LoadedMap,
     model: Option<&'a rsage_assets::w3d::LoadedModel>,
+    model_draw_plan: Option<&'a model::Plan>,
     rendered_frames: u32,
     adapter: Option<&'a str>,
     passed: bool,
@@ -86,6 +88,7 @@ struct ScenarioReport<'a> {
     adapter: Option<&'a str>,
     map: Option<&'a rsage_assets::map::LoadedMap>,
     model: Option<&'a rsage_assets::w3d::LoadedModel>,
+    model_draw_plan: Option<&'a model::Plan>,
     actors: Vec<presentation::ActorView>,
     placement: &'static str,
     range_queries: Option<Vec<rsage_sim::geometry::Query>>,
@@ -138,7 +141,7 @@ impl ApplicationHandler for App {
             );
             let mut renderer = pollster::block_on(Renderer::new(window.clone()))?;
             if let Some(terrain) = &self.terrain {
-                renderer.set_terrain(&terrain.map.terrain, terrain.model.as_ref());
+                renderer.set_terrain(terrain);
             }
             Ok((window, renderer))
         })();
@@ -335,6 +338,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             serde_json::to_string(&InspectionReport {
                 map: &t.map,
                 model: t.model.as_ref(),
+                model_draw_plan: t.model_plan.as_ref(),
                 rendered_frames: 0,
                 adapter: None,
                 passed: true,
@@ -365,6 +369,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 adapter: None,
                 map: terrain.as_ref().map(|t| &t.map),
                 model: terrain.as_ref().and_then(|t| t.model.as_ref()),
+                model_draw_plan: terrain.as_ref().and_then(|t| t.model_plan.as_ref()),
                 actors: presentation::actors(&player),
                 range_queries: player.world.range_queries(),
                 placement: if player.world.positions().is_some() {

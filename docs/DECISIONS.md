@@ -93,3 +93,13 @@
   original attack transitions require obstacle/approach providers and remain open.
   Hash validated positions as f32 bits. Viewer XY/relative Z comes from the core;
   a common display height offset never feeds back into geometry.
+
+- **D15 — Original Ranger materials before animation.** Decode stock texture assets
+  through the verified VFS with DDS preference, original UV `1 - V`, original TGA
+  DX8 row normalization and original DXT1 CPU fallback arithmetic. Reject other
+  material/texture branches rather than silently approximating them. Report
+  source, wire/UV/pixel hashes without pixel arrays; retain existing pose hashes.
+  Upload each texture once for both actors. Top-mip linear sampling, lighting
+  and shot-indicator gating of additive effects are presentation limits, not full
+  original renderer/draw-state parity. Keep normal body texture color neutral,
+  with diagnostic gold-hit/gray-health-zero overlays and actor-colored HUD bars.

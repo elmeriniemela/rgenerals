@@ -1,63 +1,68 @@
-# Next task: original Ranger diffuse texture and material
+# Next task: original Ranger animation decoding and explicit idle playback
 
 ## Outcome
 
-Make the existing Ranger asset/combat views show the original Ranger texture,
-using original W3D UV/material bindings and verified installation assets. This is
-the next bounded presentation slice requested by the user; do not wait for the
-larger animation or terrain-texture implementation. Keep animation, other units
-and terrain blending outside this task.
+Replace the textured Ranger's static base pose with a selected original idle clip
+in the existing model/combat views. Keep CLI simulation and viewer presentation
+headlessly verifiable. This is an animation asset/playback slice; full draw-state
+selection, random idle choice, fire/death conditions and terrain textures remain
+separate tasks.
 
-The fixed-position range probe is implemented; see [GEOMETRY](GEOMETRY.md).
-The user accepted the earlier static combat scene. Visual verification of the new
-range view remains pending. User command (agents must not execute it):
-`python3 tools/demo.py combat --scenario scenarios/ranger-range-boundary.json --paused`.
+The user accepted the fixed-position range view. Original Ranger UV/material and
+texture loading are implemented; [MODELS](MODELS.md) owns scope/evidence. Visual
+review of the new textures is pending. User commands (agents must not execute):
+
+```bash
+python3 tools/demo.py model
+python3 tools/demo.py combat --scenario scenarios/ranger-range-boundary.json --paused
+```
 
 ## First reads
 
-- `crates/rsage-assets/src/w3d.rs`: bounded mesh/HLOD/hierarchy reading and posed
-  vertices; reuse existing file/chunk/geometry validation. `vfs.rs`: verified reads.
-- `Libraries/Source/WWVegas/WW3D2/w3d_file.h` under the pinned original source:
-  texture names/info, material passes, per-vertex/triangle material/texture IDs,
-  `W3D_CHUNK_TEXTURE_STAGE` UV records and original shader/vertex-material structs.
-- Locate original mesh material/texture loading in the same WW3D2 tree by those
-  symbols. Trace texture name resolution and DDS/TGA preference in the original
-  loader before choosing a decoder. Read only formats used by installed AIRngr_SKN.
-- `crates/rsage-viewer/src/{terrain,render}.rs`, `terrain.wgsl`: immutable model
-  geometry and two per-instance transforms/colors; preserve original scale/pose.
-- `tools/check_model.py`, `tools/check_viewer.py`: source-derived pose, typed asset
-  serialization, headless presentation and all seven scenario tick comparisons.
-- Scope: [MODELS](MODELS.md), [VIEWER](VIEWER.md), D11–D14 in DECISIONS.
+- `crates/rsage-assets/src/w3d.rs`: original hierarchy/base transforms, influences,
+  geometry and material data. `docs/SOURCE_INDEX.md`: targeted animation sources.
+- Stock `AmericaInfantryRanger` default W3DModelDraw idle references; inventory the
+  selected installed `AIRngr_SKL.AIRngr_STA` clip through VFS. Confirm its actual
+  channel/compression format before implementing the minimum needed reader.
+- Original `WW3D2/{hanim,htree}.cpp`, W3D channel structs and compressed-animation
+  reader if the selected asset requires it. Trace frame sampling, interpolation,
+  pivot visibility and transform composition. Inspect W3DModelDraw frame-window
+  and playback-mode handling before choosing a presentation binding.
+- `crates/rsage-viewer/src/{model,terrain,playback}.rs`: immutable textured draw
+  plan, per-instance transforms and shared-core tick controls.
+- `tools/{check_model,check_viewer}.py`, D11–D15 in DECISIONS, [MODELS](MODELS.md).
 
 ## Required behavior
 
-1. Inventory Ranger material/texture references through production readers and
-   resolve texture assets through the verified VFS. Never copy stock pixels to
-   fixtures/releases or invent replacement textures.
-2. Port the required UV/material binding and bounded image decoding literally,
-   retaining sampler orientation, channels, alpha, material visibility and wire
-   indexing semantics for this subset. Reject unsupported branches clearly.
-3. Expose source/texture dimensions, bindings and decoded-content hashes through
-   typed CLI/headless reports. Validate synthetic decoding/UV cases and installed
-   record/pixel agreement against independent/source-derived checks as appropriate.
-4. Upload stock texture(s) once, reuse them for both models, and keep health/attack
-   overlays readable. Preserve earlier diagrams and inspections, original base
-   pose and all simulation/scenario checksums. No animation or full original
-   lighting/shadow/terrain-texture fidelity is implied.
+1. Decode a clearly selected original idle clip with bounded channel/frame counts,
+   finite floats and explicit unsupported branches. Keep installs read-only and
+   stock animation bytes out of fixtures/releases. Report source, clip/frame rate,
+   channel metadata and sampled pose hashes through typed CLI/headless output.
+2. Port original sampling/composition arithmetic literally. Verify synthetic cases
+   with extracted original routines and actual installed clip sample hashes using
+   an independent/source-derived check. Preserve the existing base-pose inspection
+   and hash as a fallback/diagnostic mode.
+3. Play the explicitly selected clip on textured Rangers without claiming original
+   random idle selection or full model-condition behavior. Use deterministic host
+   animation time tied to scenario ticks for combat; pause/step/restart must produce
+   identical poses. Standalone viewing may use a presentation clock only.
+4. Share animation assets across instances. Keep per-instance pose state outside
+   simulation, and preserve original texture bindings, scale, authoritative
+   positions, every scenario checksum and headless draw preparation.
 
 ## Acceptance
 
-- Focused reader/shader tests and headless data comparisons pass without a GPU.
-- `python3 tools/verify.py --full --profile artifacts/stock.json` passes; old four
-  traces and all three new fixed-position range cases remain unchanged.
-- Give the user ready commands for visual review of single-model and live combat
-  views. AI agents must never launch windows, GPU checks, screenshots or desktop
-  inspection. Record new visual verification as pending until the user reports it.
-- Update MODELS/parity/source index and this brief; keep investigation details in
-  their canonical feature doc and avoid unrelated formats/frameworks/polish.
+- Reader, sampling, shader/layout and pause/restart checks pass headlessly without
+  a GPU; installed sample hashes agree with the stated source-derived oracle.
+- `python3 tools/verify.py --full --profile artifacts/stock.json` passes, including
+  all seven CLI/diagram/combat trace comparisons.
+- Give the user ready commands for animated single-model/live-combat review.
+  Agents never launch windows, GPU checks, screenshots or desktop inspection.
+- Update MODELS/parity/source index and this brief. Record animation visual review
+  as pending until the user reports it. Keep original draw/lighting parity open.
 
 ## Follow-up
 
-Original idle/fire/death animation, terrain tile textures/blending, and normal
-attack approach/legality/LOS providers remain separate tasks. Preserve the full-unit
-parity gate; no stock executable oracle has been run.
+Original fire/death condition binding, terrain tile textures/blending and normal
+attack approach/legality/LOS providers remain separate tasks. Preserve the full
+unit parity gate; no stock executable oracle has been run.

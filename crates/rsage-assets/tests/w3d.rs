@@ -188,3 +188,247 @@ fn model_resolves_verified_external_hierarchy_and_rejects_missing_bones() {
     fs::remove_file(zh.join("art/w3d/skl.w3d")).unwrap();
     assert!(w3d::load(&mount(), "art/w3d/skn.w3d").is_err());
 }
+
+fn dds(block: &[u8]) -> Vec<u8> {
+    let mut out = vec![0; 128];
+    out[..4].copy_from_slice(b"DDS ");
+    for (offset, v) in [(4, 124u32), (12, 4), (16, 4), (76, 32), (80, 4)] {
+        out[offset..offset + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    out[84..88].copy_from_slice(b"DXT1");
+    out.extend(block);
+    out
+}
+#[test]
+fn original_uv_and_dxt1_cpu_fallback_vectors_match() {
+    use rsage_assets::texture;
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../../../tools/reference/material_vectors.json"
+    ))
+    .unwrap();
+    let input: Vec<f32> = vectors["uv_bits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| f32::from_bits(v.as_u64().unwrap() as u32))
+        .collect();
+    let output: Vec<u32> = input
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .flat_map(|v| w3d::texture_coordinate(v[0], v[1]).map(f32::to_bits))
+        .collect();
+    assert_eq!(json!(output), vectors["expected_uv_bits"]);
+    for case in vectors["dds_cases"].as_array().unwrap() {
+        let block: Vec<u8> = case["block"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap() as u8)
+            .collect();
+        let image = texture::decode_dds(&dds(&block)).unwrap();
+        assert_eq!(json!(image.rgba), case["rgba"], "{}", case["name"]);
+        assert_eq!(image.width, 4);
+        assert_eq!(image.height, 4);
+        assert!(serde_json::to_value(image).unwrap().get("rgba").is_none());
+    }
+    let good = dds(&[0; 8]);
+    for n in 0..good.len() {
+        assert!(texture::decode_dds(&good[..n]).is_err());
+    }
+    for (offset, value) in [(16, 4097u32), (16, 3), (28, 4), (112, 0x200)] {
+        let mut bad = good.clone();
+        bad[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        assert!(texture::decode_dds(&bad).is_err());
+    }
+    let mut extra = good.clone();
+    extra.push(0);
+    assert!(texture::decode_dds(&extra).is_err());
+}
+#[test]
+fn tga_dx8_orientation_channels_alpha_and_bounds() {
+    use rsage_assets::texture;
+    // Synthetic 2x2 canonical top-left RGBA. Exercise all four TGA origins.
+    let pixels = [
+        [1, 2, 3, 4],
+        [5, 6, 7, 8],
+        [9, 10, 11, 12],
+        [13, 14, 15, 16],
+    ];
+    for desc in [8, 0x18, 0x28, 0x38] {
+        for bpp in [3, 4] {
+            let mut data = vec![0; 18];
+            data[2] = 2;
+            data[12] = 2;
+            data[14] = 2;
+            data[16] = bpp * 8;
+            data[17] = if bpp == 3 { desc & 0xf0 } else { desc };
+            for y in 0..2 {
+                for x in 0..2 {
+                    let sy = if desc & 0x20 == 0 { 1 - y } else { y };
+                    let sx = if desc & 0x10 != 0 { 1 - x } else { x };
+                    let p = pixels[sy * 2 + sx];
+                    data.extend([p[2], p[1], p[0]]);
+                    if bpp == 4 {
+                        data.push(p[3]);
+                    }
+                }
+            }
+            let mut expected = pixels.concat();
+            if bpp == 3 {
+                for p in expected.as_chunks_mut::<4>().0 {
+                    p[3] = 255;
+                }
+            }
+            assert_eq!(texture::decode_tga(&data).unwrap().rgba, expected);
+            for n in 0..data.len() {
+                assert!(texture::decode_tga(&data[..n]).is_err());
+            }
+            for (offset, value) in [(1, 1), (2, 10), (16, 16), (17, 0xc8)] {
+                let mut bad = data.clone();
+                bad[offset] = value;
+                assert!(texture::decode_tga(&bad).is_err());
+            }
+        }
+    }
+}
+fn materials(texture_ids: &[u32], uv: &[f32], shader: [u8; 16]) -> Vec<u8> {
+    let mut out = chunk(0x28, &words(&[1, 1, 1, 2]), false);
+    out.extend(chunk(0x29, &shader, false));
+    let mut mat = chunk(0x2c, b"test\0", false);
+    let mut info = words(&[0]);
+    info.extend([255, 255, 255, 0, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    info.extend(floats(&[0.0, 1.0, 0.0]));
+    mat.extend(chunk(0x2d, &info, false));
+    out.extend(chunk(0x2a, &chunk(0x2b, &mat, true), true));
+    let mut textures = chunk(0x31, &chunk(0x32, b"a.tga\0", false), true);
+    textures.extend(chunk(0x31, &chunk(0x32, b"b.tga\0", false), true));
+    out.extend(chunk(0x30, &textures, true));
+    let mut pass = chunk(0x39, &words(&[0]), false);
+    pass.extend(chunk(0x3a, &words(&[0]), false));
+    let mut stage = chunk(0x49, &words(texture_ids), false);
+    stage.extend(chunk(0x4a, &floats(uv), false));
+    pass.extend(chunk(0x48, &stage, true));
+    out.extend(chunk(0x38, &pass, true));
+    out
+}
+fn textured_model(ids: &[u32], uv: &[f32], shader: [u8; 16]) -> Vec<u8> {
+    let original = model(1, 2);
+    let mesh_size = (u32::from_le_bytes(original[4..8].try_into().unwrap()) & 0x7fffffff) as usize;
+    let mut mesh = original[8..8 + mesh_size].to_vec();
+    mesh.extend(materials(ids, uv, shader));
+    let mut out = chunk(0, &mesh, true);
+    out.extend(&original[8 + mesh_size..]);
+    out
+}
+#[test]
+fn material_binding_indices_counts_and_unsupported_branches() {
+    let shader = [3, 1, 0, 0, 2, 1, 0, 1, 1, 0, 0, 2, 0, 0, 0, 2];
+    let uv = [0.0, 0.0, 1.0, 1.0, 0.5, 0.25];
+    let original = w3d::decode(&model(1, 2)).unwrap();
+    let decoded = w3d::decode(&textured_model(&[1], &uv, shader)).unwrap();
+    assert_eq!(
+        decoded.meshes[0].geometry_sha256,
+        original.meshes[0].geometry_sha256
+    );
+    let mat = decoded.meshes[0].material.as_ref().unwrap();
+    assert_eq!(mat.texture_names, ["a.tga", "b.tga"]);
+    assert_eq!(mat.triangle_texture_ids, [1]);
+    assert_eq!(mat.uvs, [[0.0, 1.0], [1.0, 0.0], [0.5, 0.75]]);
+    assert!(!mat.additive());
+    assert!(mat.depth_write());
+    for ids in [&[][..], &[2][..], &[u32::MAX][..], &[0, 1][..]] {
+        assert!(w3d::decode(&textured_model(ids, &uv, shader)).is_err());
+    }
+    assert!(w3d::decode(&textured_model(&[0], &uv[..4], shader)).is_err());
+    let mut baduv = uv;
+    baduv[0] = f32::NAN;
+    assert!(w3d::decode(&textured_model(&[0], &baduv, shader)).is_err());
+    for i in [0, 5, 6, 7, 8, 9, 10, 12, 13, 14] {
+        let mut bad = shader;
+        bad[i] = 99;
+        assert!(w3d::decode(&textured_model(&[0], &uv, bad)).is_err());
+    }
+}
+
+#[test]
+fn texture_vfs_prefers_dds_preserves_sources_and_fails_unsupported_content() {
+    use rsage_assets::texture;
+    let temp = Temp(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../target/test-textures/{}", std::process::id())),
+    );
+    let zh = temp.0.join("zh");
+    let generals = temp.0.join("generals");
+    fs::create_dir_all(zh.join("art/textures")).unwrap();
+    fs::create_dir_all(&generals).unwrap();
+    let mut tga = vec![0; 18];
+    tga[2] = 2;
+    tga[12] = 1;
+    tga[14] = 1;
+    tga[16] = 32;
+    tga[17] = 0x28;
+    tga.extend([1, 2, 3, 4]);
+    fs::write(zh.join("art/textures/a.tga"), &tga).unwrap();
+    fs::write(zh.join("art/textures/a.dds"), dds(&[0; 8])).unwrap();
+    let mount = || {
+        VirtualFileSystem::mount(
+            &profile::audit(&generals, &zh, "synthetic texture fixture".into())
+                .unwrap()
+                .profile,
+        )
+        .unwrap()
+    };
+    let selected = texture::load(&mount(), "A.TGA").unwrap();
+    assert_eq!(selected.path, "art/textures/a.dds");
+    assert_eq!(selected.image.width, 4);
+    for name in ["../a.tga", "sub/a.tga", "a.png", "/a.tga"] {
+        assert!(texture::load(&mount(), name).is_err());
+    }
+    fs::write(zh.join("art/textures/a.dds"), b"bad").unwrap();
+    assert!(texture::load(&mount(), "a.tga").is_err());
+    fs::remove_file(zh.join("art/textures/a.dds")).unwrap();
+    let selected = texture::load(&mount(), "A.TGA").unwrap();
+    assert_eq!(selected.path, "art/textures/a.tga");
+    assert_eq!(selected.image.rgba, [3, 2, 1, 4]);
+    fs::remove_file(zh.join("art/textures/a.tga")).unwrap();
+    assert!(texture::load(&mount(), "a.tga").is_err());
+}
+#[test]
+fn per_triangle_textures_and_duplicate_stages_are_checked() {
+    let shader = [3, 1, 0, 0, 2, 1, 0, 1, 1, 0, 0, 2, 0, 0, 0, 2];
+    let uv = [0.0; 6];
+    let original = model(1, 2);
+    let size = (u32::from_le_bytes(original[4..8].try_into().unwrap()) & 0x7fffffff) as usize;
+    let mut geometry = vec![];
+    let mut pos = 8;
+    while pos < 8 + size {
+        let id = u32::from_le_bytes(original[pos..pos + 4].try_into().unwrap());
+        let n = u32::from_le_bytes(original[pos + 4..pos + 8].try_into().unwrap()) as usize;
+        let mut data = original[pos + 8..pos + 8 + n].to_vec();
+        if id == 0x1f {
+            data[40..44].copy_from_slice(&2u32.to_le_bytes());
+        }
+        if id == 0x20 {
+            let second = data.clone();
+            data.extend(second);
+        }
+        geometry.extend(chunk(id, &data, false));
+        pos += 8 + n;
+    }
+    let mut mesh = geometry.clone();
+    mesh.extend(materials(&[0, 1], &uv, shader));
+    let decoded = w3d::decode(&chunk(0, &mesh, true)).unwrap();
+    assert_eq!(
+        decoded.meshes[0]
+            .material
+            .as_ref()
+            .unwrap()
+            .triangle_texture_ids,
+        [0, 1]
+    );
+    let mut duplicate = geometry;
+    duplicate.extend(materials(&[0, 1], &uv, shader));
+    duplicate.extend(materials(&[0, 1], &uv, shader));
+    assert!(w3d::decode(&chunk(0, &duplicate, true)).is_err());
+}

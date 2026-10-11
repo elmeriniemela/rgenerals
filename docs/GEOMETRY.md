@@ -73,7 +73,7 @@ tick and final positions/range reports against the CLI across all seven probes.
 New fractional report fields serialize directly as f32 rather than through a
 widening JSON value. These checks create no window or GPU device.
 
-User visual verification of this new range view is pending:
+The user accepted the fixed-position range view. Commands to revisit it:
 
 ```bash
 python3 tools/demo.py combat --scenario scenarios/ranger-range-boundary.json --paused
@@ -84,6 +84,6 @@ Space plays; Right steps; R restarts; C resets the camera. Both show IN/OUT OF R
 and edge distance/effective maximum. The models use authoritative XY and relative
 Z with a common presentation height offset to put the diagnostic scene near stock
 terrain. That offset never enters simulation and is not terrain collision. The
-old probes retain labeled display-only placement. Original materials/animation
-remain open; the user accepted the earlier static combat scene, not these new
-range scenarios or stock visual parity.
+old probes retain labeled display-only placement. Ranger textures are now implemented;
+see [MODELS](MODELS.md) for their separate verification boundary. Original animation
+and full stock visual parity remain open.

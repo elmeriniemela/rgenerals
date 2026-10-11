@@ -60,14 +60,27 @@ traced only, not ported.
 
 Implemented host-only combat model instances: `rsage-viewer/src/{presentation,terrain,scene}.rs`.
 Placement and tint are display choices, not additional original behavior. Headless
-asset/presentation and per-tick comparisons cover all four probes; the user accepted the earlier scene; fixed-position range visual
-verification is pending. Agents never run GPU/window or screenshot checks.
+asset/presentation and per-tick comparisons cover all seven probes; the user accepted
+the combat and fixed-position range views. Textured view verification is pending. Agents never run GPU/window or screenshot checks.
+
+Implemented Ranger material/texture subset: `WW3D2/w3d_file.h`: material/pass,
+shader, vertex-material, texture-name and UV wire records; `meshmdlio.cpp`:
+`read_vertex_material_ids`, `read_shader_ids`, `read_texture_ids`, whole
+`read_stage_texcoords`; `ddsfile.cpp`: DDS filename replacement, whole
+`RGB565_To_ARGB8888`, `Combine_Colors` and selected DXT1 `Get_Pixel` branch;
+`textureloader.cpp`: `TextureLoadTaskClass::Load`, `Load_Uncompressed_Mipmap`;
+`WWLib/TARGA.CPP`: `Open` already-open return, `Load`, `Load_Image` origin flags;
+`WW3D2/texturefilter.cpp`: repeat U/V defaults. `W3DModelDraw.cpp`:
+`hideAllMuzzleFlashes`, `setMuzzleFlashHidden` and recoil visibility are traced
+only; the host uses diagnostic shot-event gating pending draw-module integration.
+Source-derived UV/DXT1 CPU vectors, synthetic TGA/bounds/binding tests and
+independent installed record/pixel checks; [MODELS](MODELS.md).
 
 For the next visible asset dependency read `WW3D2/hanim.cpp`, `htree.cpp`: `Anim_Update`, and W3D animation
 channel structs for idle/fire/death presentation. Trace draw-condition selection
 in `GameEngineDevice/Source/W3DDevice/GameClient/Drawable/Draw/W3DModelDraw.cpp` before
 binding it. Preserve RNG stream distinctions when original random idle choices
-are implemented. Texture/material paths remain pending.
+are implemented. The next bounded task uses an explicitly selected idle clip.
 
 Remaining integration dependency: target legality/LOS and original approach AI.
 The bounded fixed-position distance/range query probe above is implemented.
