@@ -1,64 +1,67 @@
-# Next task: Stock terrain base textures
+# Next task: Terrain primary blend overlays
 
 ## Outcome
 
-Make Tournament Desert's ground use its installed terrain textures in terrain,
-model and combat demos. Retain the headless scenario/pose comparisons and all
-current demo modes. First deliver original base-tile references and UV mapping;
-blend layers, cliffs, shadows, water and props need explicit coverage boundaries.
-Avoid guessed mappings or substitute textures. Full map/gameplay parity stays open.
+Show Tournament Desert's original primary terrain blends on the existing base
+atlas in terrain, model and combat demos. Keep base-tile mapping and current
+demo modes. First deliver primary-blend corner alpha, second-tile UVs and the
+enabled triangle flip. Custom blend edges, extra/3-way drawing, cliff UV
+stretch, water and props stay explicit exclusions. Full map/gameplay parity
+stays open.
 
 ## Visual review
 
-The prior per-actor rifle preview was accepted. Object-world condition-driven
-animation and the paused-start crash fix were visually accepted by the user.
-The existing checkpoint remains available; agents must not launch it:
+Base terrain textures await visual review. Agents must not launch demos:
 
 ```bash
+python3 tools/demo.py terrain
+python3 tools/demo.py model
 python3 tools/demo.py combat --scenario scenarios/ranger-object-world.json --paused
 ```
 
-Space starts/pauses, Right arrow steps, R restarts. Three Rangers should appear;
-only the attacking Ranger uses the rifle loop, including through reload. The
-third stays idle. Health-zero gray/idle remains diagnostic. [OBJECTS](OBJECTS.md)
-owns the scenario's partial AI/module/condition scope. Existing legacy demos remain
-available; `--idle-only` selects shared idle, `--base-pose` selects static units.
+WASD pans, Q/E or left drag orbits, the wheel zooms, and R resets. Ground should
+use installed base tiles; blend seams, cliffs, water and props are outside this
+checkpoint. Space starts/pauses combat, Right arrow steps, R restarts. The prior
+per-actor rifle preview, object-world animation and paused-start fix were
+accepted. `--idle-only` and `--base-pose` remain available.
 
 ## First reads
 
-- [TERRAIN](TERRAIN.md), [SOURCE_INDEX](SOURCE_INDEX.md) terrain entries; D10/D15.
-- Original `WorldHeightMap.cpp`: `ParseBlendTileData`, `readTexClass`,
-  `updateTileTexturePositions`; trace their terrain texture/UV renderer consumers.
-- `crates/rsage-assets/src/map.rs`: current chunk inventory and height data.
-- `crates/rsage-assets/src/{w3d,texture}.rs`: existing material/image decoding.
-- `crates/rsage-viewer/src/{terrain,model}.rs`, terrain shader and draw bindings.
-- `tools/check_terrain.py`, `tools/reference/terrain.py`, `tools/check_viewer.py`.
+- [TERRAIN](TERRAIN.md) stock base tiles; [SOURCE_INDEX](SOURCE_INDEX.md); D20.
+- `WorldHeightMap.cpp`: `getAlphaUVData`, `getUVForTileIndex`, and the blend
+  record fields in `ParseBlendTileData`. `HeightMap.h`: `FLIP_TRIANGLES`.
+  Trace the vertex-alpha and flip path in `HeightMap.cpp`.
+- `GlobalData.cpp`: `Use3WayTerrainBlends` default is 1. Do not strip blend flags.
+- `crates/rsage-assets/src/map/tiles.rs`; viewer terrain plan and `terrain.wgsl`.
+- `tools/reference/terrain_tiles.py`, `tools/check_terrain.py`, `tools/check_viewer.py`.
 
 ## Required behavior
 
-1. Inventory installed BlendTileData version, tile/class indices and texture names
-   through VFS. Port original widths, ordering and mapping arithmetic literally.
-2. Resolve original texture paths and decode only supported image branches; report
-   unsupported references explicitly. Keep stock bytes out of fixtures/releases.
-3. Verify base-tile UV/index selection against original routines before rendering.
-   Separate base mapping from unimplemented blend/cliff layers in metadata and docs.
-4. Share map/texture preparation between inspection and demo hosts; keep graphics,
-   gameplay terrain queries and simulation independent. Preserve unit materials,
-   per-actor pose regions, camera controls and current scenario checksums.
+1. Retain primary blend records: blend index, horiz/vert/diagonal flags,
+   inverted and long-diagonal bits, and custom-edge class. Use original widths.
+   Stock leaves 3-way flags intact; extra-blend drawing is still excluded.
+2. For a primary blend with no custom edge, take second-tile UVs from the base
+   `getUVForTileIndex` branch and corner alpha from `getAlphaUVData`. Do not
+   apply cliff height stretch or cliff UV replacement.
+3. When `FLIP_TRIANGLES` requests a flip, rotate that cell's four vertices as
+   `HeightMap.cpp` does. Leave other cells on the current diagonal.
+4. Blend the two base-atlas samples by those alphas in one shared draw plan.
+   Keep graphics and simulation independent. Preserve unit materials, poses,
+   camera controls and scenario checksums. Report excluded layers explicitly.
 
 ## Acceptance
 
-- Synthetic/source-derived mapping and installed texture/index checks pass headlessly.
-- CLI and headless viewer expose matching texture identities, UV/draw metadata and
-  bounds; unsupported blend/cliff coverage is explicit.
-- All seven legacy scenario checksums stay unchanged; preserve the object scenario
-  and per-tick diagram/shared-idle/rifle CLI/viewer comparisons.
+- Synthetic/source-derived alpha, UV and flip checks pass headlessly.
+- CLI and headless viewer expose matching blend identities, alpha/UV/flip
+  metadata, and explicit edge/extra/cliff exclusions.
+- All seven legacy scenario checksums stay unchanged; preserve the object
+  scenario and per-tick diagram/shared-idle/rifle comparisons.
 - `python3 tools/verify.py --full --profile artifacts/stock.json` passes.
 - Give user terrain/model/combat commands for visual review; update TERRAIN,
   affected parity/source mappings and this brief. No agent GPU/window checks.
 
 ## Follow-up
 
-Extend original terrain blending/cliffs and presentation effects alongside normal
-attack/LOS/movement and object lifecycle work. Keep cumulative demos visible as
-requested; no decision to postpone visuals until full gameplay was made.
+Custom blend-edge atlas, extra blends and cliff UV/triangulation follow this
+primary overlay. Continue normal attack/LOS/movement and object lifecycle work
+alongside presentation. Keep cumulative demos visible.
