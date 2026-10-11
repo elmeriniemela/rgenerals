@@ -3,6 +3,7 @@ pub mod ai;
 pub mod attack;
 pub mod geometry;
 pub mod partition;
+pub mod physics;
 pub mod scheduler;
 pub mod state_machine;
 pub mod terrain;

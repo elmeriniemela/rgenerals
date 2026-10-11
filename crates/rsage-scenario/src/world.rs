@@ -5,16 +5,16 @@ use rsage_sim::{
 };
 #[derive(Clone)]
 pub enum World {
-    Probe(rsage_sim::World),
+    Probe(Box<rsage_sim::World>),
     Objects {
-        core: objects::World,
+        core: Box<objects::World>,
         actors: Vec<Actor>,
         positions: Vec<[f32; 3]>,
     },
 }
 impl From<rsage_sim::World> for World {
     fn from(w: rsage_sim::World) -> Self {
-        Self::Probe(w)
+        Self::Probe(Box::new(w))
     }
 }
 impl From<objects::World> for World {
@@ -22,7 +22,7 @@ impl From<objects::World> for World {
         let actors = core.objects().map(|o| o.actor.clone()).collect();
         let positions = core.objects().map(|o| o.position).collect();
         Self::Objects {
-            core,
+            core: Box::new(core),
             actors,
             positions,
         }
@@ -75,6 +75,9 @@ impl World {
     }
     pub fn partition_report(&self) -> Option<rsage_sim::partition::Report> {
         Some(self.core()?.partition()?.report())
+    }
+    pub fn physics_report(&self) -> Option<rsage_sim::physics::Report> {
+        self.core()?.physics_report()
     }
     pub fn ai_views(&self) -> Option<Vec<AiView>> {
         let core = self.core()?;

@@ -182,7 +182,7 @@ assert terrain_world['terrain'] == terrain_world['tick_terrain'][-1]['report']
 assert terrain_world['terrain']['terrain']['active_boundary'] == 0
 assert len(terrain_world['terrain']['points']) == 3
 assert terrain_world['tick_terrain'][0]['report']['rays']
-assert terrain_world['checksum_schema'] == 'rsage-object-world-spatial-v1'
+assert terrain_world['checksum_schema'] == 'rsage-object-world-physics-v1'
 partition = terrain_world['partition']
 assert partition['config']['cell_size'] == 40.0
 assert len(partition['objects']) == 3 and len(terrain_world['tick_partition']) == terrain_world['ticks']
@@ -192,10 +192,33 @@ for entry in partition['objects']:
     assert entry['dirty'] == 0 and entry['cells']
     at = entry['center_cell']
     assert entry['id'] in next(c['objects'] for c in partition['cells'] if c['at'] == at)
-assert all(not f['report']['last_update']['processed'] for f in terrain_world['tick_partition'])
+assert terrain_world['tick_partition'][1]['report']['last_update']['processed']
+assert terrain_world['positions'][0] == [950.0, 1350.0, 11.25]
+assert len(terrain_world['tick_physics']) == terrain_world['ticks']
+assert terrain_world['physics'] == terrain_world['tick_physics'][-1]['report']
 assert invoke('run') == invoke('run', '--timings')
 assert invoke('bench', '--repeats', '3')['checksum'] == terrain_world['checksum']
 print(f"Terrain/partition attachment: stock geometry/cells, command trace unchanged; checksum {terrain_world['checksum']:08x}.")
+
+# External-force diagnostic: real displacement/friction/terrain contact and re-attack.
+scenario = ROOT / 'scenarios/ranger-physics-forces.json'
+physics = invoke('run', '--trace')
+assert physics['passed'] and physics['checksum_schema'] == 'rsage-object-world-physics-v1'
+assert len(physics['tick_physics']) == physics['ticks'] == 720
+by_tick = [{e['id']: e['position'] for e in f['report']['objects']} for f in physics['tick_partition']]
+assert by_tick[59][2][0] == by_tick[60][2][0] == 1040.0
+assert by_tick[61][2][0] > 1040.0  # Sleeping force recipient wakes on the next frame.
+assert by_tick[119][2][0] > 1130.0 and by_tick[239][2][0] < 1050.0
+assert by_tick[359][1][0] < 850.0 and by_tick[359][1][1] > 1400.0
+assert by_tick[479][1][0] > 950.0 and by_tick[479][1][1] < 1350.0
+for lo,hi in [(80,240),(340,480)]:
+    assert not any(lo <= e['tick'] < hi for e in physics['events'])
+assert any(240 <= e['tick'] < 300 for e in physics['events'])
+assert any(e['tick'] >= 480 for e in physics['events'])
+assert physics['actors'][1]['health'] == 0 and physics['actors'][0]['shots'] == 36
+assert invoke('run') == invoke('run', '--timings')
+assert invoke('bench', '--repeats', '3')['checksum'] == physics['checksum']
+print(f"Physics force demo: displaced/returned, 36 shots; checksum {physics['checksum']:08x}.")
 
 # ThingFactory coverage: every stock template constructed in one world.
 factory = json.loads(check_output([str(ROOT/'target/release/rsage'), '--json', 'sim', 'factory', '--profile', str(args.profile)], cwd=ROOT))

@@ -192,6 +192,8 @@ pub struct Scenario {
     pub tick_limit: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terrain: Option<TerrainSetup>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forces: Vec<crate::physics::ForceRecord>,
     pub objects: Vec<Setup>,
     pub messages: Vec<MessageRecord>,
     #[serde(default)]
@@ -263,6 +265,10 @@ pub struct World {
     config_crc: u32,
     terrain: Option<Arc<crate::terrain::Terrain>>,
     partition: Option<crate::partition::Partition>,
+    physics_enabled: bool,
+    physics: BTreeMap<u32, (Handle, crate::physics::Physics)>,
+    forces: Vec<crate::physics::ForceRecord>,
+    next_force: usize,
     stub_updates: u64,
     boundaries: Vec<Boundary>,
 }
@@ -373,6 +379,10 @@ impl World {
             config_crc: config.value(),
             terrain,
             partition: None,
+            physics_enabled: false,
+            physics: BTreeMap::new(),
+            forces: vec![],
+            next_force: 0,
             stub_updates: 0,
             boundaries: vec![],
         };
@@ -699,8 +709,82 @@ impl World {
     pub fn partition(&self) -> Option<&crate::partition::Partition> {
         self.partition.as_ref()
     }
+    pub fn enable_physics(
+        &mut self,
+        definitions: &[Option<crate::physics::Definition>],
+        forces: &[crate::physics::ForceRecord],
+    ) -> Result<(), String> {
+        if self.partition.is_none()
+            || self.physics_enabled
+            || self.tick != 0
+            || definitions.len() != self.templates.len()
+        {
+            return Err(
+                "physics must be prepared once with terrain/partition before simulation".into(),
+            );
+        }
+        let mut modules = BTreeMap::new();
+        for (handle, reference) in self.module_refs.iter().enumerate() {
+            let o = self.object(reference.object).unwrap();
+            if matches!(&o.modules[reference.slot], ModuleData::Stub { name, .. } if name == "PhysicsBehavior")
+            {
+                let d = definitions[o.template]
+                    .clone()
+                    .ok_or("missing physics definition")?;
+                if modules
+                    .insert(o.actor.id, (handle, crate::physics::Physics::new(d)?))
+                    .is_some()
+                {
+                    return Err("multiple PhysicsBehavior modules not supported".into());
+                }
+            }
+        }
+        let mut previous = 0;
+        for f in forces {
+            if f.tick < previous
+                || !modules.contains_key(&f.object)
+                || f.force
+                    .iter()
+                    .any(|v| !v.is_finite() || v.abs() > 1_000_000.0)
+            {
+                return Err("invalid diagnostic physics force inputs".into());
+            }
+            previous = f.tick;
+        }
+        let mut identity = Crc::default();
+        identity.update(&self.config_crc.to_le_bytes());
+        identity.update(b"ground-physics-v1");
+        identity.update(&serde_json::to_vec(&(definitions, forces)).map_err(|e| e.to_string())?);
+        self.config_crc = identity.value();
+        self.physics_enabled = true;
+        self.physics = modules;
+        self.forces = forces.to_vec();
+        Ok(())
+    }
+    pub fn physics_report(&self) -> Option<crate::physics::Report> {
+        self.physics_enabled.then(|| crate::physics::Report {
+            objects: self
+                .physics
+                .iter()
+                .map(|(&id, (_, p))| crate::physics::ObjectReport {
+                    id,
+                    definition: p.definition().clone(),
+                    state: p.snapshot().clone(),
+                })
+                .collect(),
+            forces: self.forces.clone(),
+        })
+    }
+    pub fn has_physics(&self) -> bool {
+        self.physics_enabled
+    }
+    pub fn force_inputs(&self) -> &[crate::physics::ForceRecord] {
+        &self.forces
+    }
     pub fn checksum_schema(&self) -> &'static str {
-        if self.partition.is_some() {
+        if self.physics_enabled {
+            "rsage-object-world-physics-v1"
+        } else if self.partition.is_some() {
             "rsage-object-world-spatial-v1"
         } else {
             "rsage-object-world-state-v3"
@@ -792,6 +876,7 @@ impl World {
         if let Some(p) = &mut self.partition {
             p.unregister(id);
         }
+        self.physics.remove(&id);
         Ok(())
     }
     fn boundary(&mut self, object: u32, note: &'static str) {
@@ -1025,6 +1110,30 @@ impl World {
             self.dispatch(record);
             self.next_message += 1;
         }
+        // Explicit scenario force inputs, after GameMessages and before modules.
+        // Destroyed force recipients are ignored, like missing message recipients.
+        while let Some(f) = self
+            .forces
+            .get(self.next_force)
+            .filter(|f| f.tick == self.tick)
+            .cloned()
+        {
+            if let Some((handle, physics)) = self.physics.get_mut(&f.object) {
+                let angle = self
+                    .partition
+                    .as_ref()
+                    .unwrap()
+                    .entry(f.object)
+                    .unwrap()
+                    .angle;
+                physics
+                    .apply_force(f.force, [angle.cos(), angle.sin()], self.tick)
+                    .expect("validated force input");
+                self.scheduler
+                    .set_wake_delay(*handle, self.tick, SLEEP_NONE);
+            }
+            self.next_force += 1;
+        }
         while let Some(handle) = self.scheduler.begin_due(self.tick) {
             let reference = &self.module_refs[handle];
             let index = self
@@ -1038,8 +1147,16 @@ impl World {
                 } => self.update_ai(index, locomotor_sleep, &mut emit),
                 // Unported module: do nothing and sleep until something wakes it.
                 ModuleData::Stub { .. } => {
-                    self.stub_updates += 1;
-                    SLEEP_FOREVER
+                    if self
+                        .physics
+                        .get(&reference.object)
+                        .is_some_and(|(h, _)| *h == handle)
+                    {
+                        self.update_physics(index)
+                    } else {
+                        self.stub_updates += 1;
+                        SLEEP_FOREVER
+                    }
                 }
                 ModuleData::ActiveBody { .. } => unreachable!("bodies are not update modules"),
             };
@@ -1060,6 +1177,28 @@ impl World {
                         && (self.tick < o.actor.ready_at || a.aiming || a.firing)));
         }
         self.tick += 1;
+    }
+    fn update_physics(&mut self, index: usize) -> u32 {
+        let o = self.objects[index].as_ref().unwrap();
+        let id = o.actor.id;
+        let angle = self.partition.as_ref().unwrap().entry(id).unwrap().angle;
+        let terrain = self.terrain.as_ref().unwrap();
+        let result = self.physics.get_mut(&id).unwrap().1.step(
+            self.tick,
+            o.position,
+            [angle.cos(), angle.sin()],
+            crate::physics::Inputs::default(),
+            |x, y| terrain.sample(x, y).expect("bounded core position").height,
+        );
+        self.set_position(id, result.position)
+            .expect("bounded physics position");
+        if result.landed {
+            self.boundary(id, "physics: ground-contact callbacks not ported");
+        }
+        if result.falling_damage > 0.0 {
+            self.boundary(id, "physics: falling-damage application not ported");
+        }
+        result.sleep
     }
     fn update_ai(
         &mut self,
@@ -1261,6 +1400,15 @@ impl World {
         if let Some(p) = &self.partition {
             crc.update(b"partition-position-v1");
             p.hash_state(&mut crc);
+        }
+        if self.physics_enabled {
+            crc.update(b"ground-physics-v1");
+            crc.update(&(self.next_force as u32).to_le_bytes());
+            for (&id, (handle, physics)) in &self.physics {
+                crc.update(&id.to_le_bytes());
+                crc.update(&(*handle as u32).to_le_bytes());
+                physics.hash_state(&mut crc);
+            }
         }
         crc.value()
     }

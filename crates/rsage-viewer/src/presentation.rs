@@ -134,12 +134,39 @@ pub fn command_feed(player: &Playback, count: usize) -> Option<CommandFeed> {
     let core = player.world.core()?;
     let done = core.executed_messages();
     let now = player.world.tick().saturating_sub(1);
-    let lines = done
+    let force_text = |f: &rsage_sim::physics::ForceRecord| {
+        format!(
+            "T{} FORCE {} [{:.0} {:.0} {:.0}] / PROBE",
+            f.tick, f.object, f.force[0], f.force[1], f.force[2]
+        )
+    };
+    let mut executed: Vec<_> = done.iter().map(|m| (m.tick, message_text(m))).collect();
+    executed.extend(
+        core.force_inputs()
+            .iter()
+            .filter(|f| f.tick < player.world.tick())
+            .map(|f| (f.tick, force_text(f))),
+    );
+    executed.sort_by_key(|(tick, _)| *tick);
+    let lines = executed
         .iter()
-        .skip(done.len().saturating_sub(count))
-        .map(|m| (message_text(m), m.tick == now && player.world.tick() > 0))
+        .skip(executed.len().saturating_sub(count))
+        .map(|(tick, text)| (text.clone(), *tick == now && player.world.tick() > 0))
         .collect();
-    let next = core.messages().get(done.len()).map(message_text);
+    let mut pending: Vec<_> = core
+        .messages()
+        .get(done.len())
+        .map(|m| (m.tick, message_text(m)))
+        .into_iter()
+        .collect();
+    pending.extend(
+        core.force_inputs()
+            .iter()
+            .find(|f| f.tick >= player.world.tick())
+            .map(|f| (f.tick, force_text(f))),
+    );
+    pending.sort_by_key(|(tick, _)| *tick);
+    let next = pending.into_iter().next().map(|(_, text)| text);
     Some((lines, next))
 }
 /// Distinct "not ported yet" notes reached so far, newest first.

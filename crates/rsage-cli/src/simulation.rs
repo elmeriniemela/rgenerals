@@ -49,6 +49,10 @@ struct RunReport<'a> {
     partition: Option<rsage_sim::partition::Report>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tick_partition: Vec<rsage_sim::partition::Frame>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    physics: Option<rsage_sim::physics::Report>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tick_physics: Vec<rsage_sim::physics::Frame>,
     positions: Option<&'a [[f32; 3]]>,
     range_queries: Option<Vec<rsage_sim::geometry::Query>>,
 }
@@ -112,6 +116,7 @@ pub fn run(
             let mut ai_trace = vec![];
             let mut terrain_trace = vec![];
             let mut partition_trace = vec![];
+            let mut physics_trace = vec![];
             let mut shots = 0_u32;
             timed(timings, "sim.ticks", || {
                 for _ in 0..scenario.tick_limit {
@@ -122,6 +127,12 @@ pub fn run(
                         }
                     });
                     if trace {
+                        if let Some(report) = world.physics_report() {
+                            physics_trace.push(rsage_sim::physics::Frame {
+                                tick: world.tick(),
+                                report,
+                            });
+                        }
                         if let Some(report) = world.partition_report() {
                             partition_trace.push(rsage_sim::partition::Frame {
                                 tick: world.tick(),
@@ -201,6 +212,8 @@ pub fn run(
                     tick_terrain: terrain_trace,
                     partition: world.partition_report(),
                     tick_partition: partition_trace,
+                    physics: world.physics_report(),
+                    tick_physics: physics_trace,
                     positions: world.positions(),
                     range_queries: world.range_queries(),
                 })?;

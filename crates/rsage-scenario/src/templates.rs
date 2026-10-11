@@ -39,6 +39,65 @@ impl Store {
     pub fn partition_cell_size(&self) -> f32 {
         self.globals.partition_cell_size
     }
+    pub fn physics(&self, name: &str) -> Result<Option<rsage_sim::physics::Definition>> {
+        let thing = self.thing(name)?;
+        let Some(m) = thing
+            .behaviors
+            .iter()
+            .find(|m| m.module.name == "PhysicsBehavior")
+        else {
+            return Ok(None);
+        };
+        if thing
+            .kind_of()
+            .iter()
+            .any(|k| matches!(k.as_str(), "PROJECTILE" | "AIRCRAFT"))
+        {
+            return Err(Error(format!(
+                "physics for projectile/aircraft {name} not ported"
+            )));
+        }
+        let field = |token| {
+            m.module
+                .fields
+                .iter()
+                .rev()
+                .find(|e| e.token == token)
+                .map(|e| &e.value)
+        };
+        for token in ["AllowBouncing", "KillWhenRestingOnGround"] {
+            if matches!(field(token), Some(Value::Bool(true))) {
+                return Err(Error(format!("physics {token} not ported for {name}")));
+            }
+        }
+        let scalar = |token, default| -> Result<f32> {
+            match field(token) {
+                None => Ok(default),
+                Some(Value::Real(v)) => Ok(*v),
+                Some(Value::Tokens(t)) if t.len() == 1 => rsage_assets::ini::scan_real(&t[0]),
+                _ => Err(Error(format!(
+                    "unsupported physics scalar {token} for {name}"
+                ))),
+            }
+        };
+        let friction = |token, default| -> Result<f32> {
+            if field(token).is_none() {
+                Ok(default)
+            } else {
+                Ok(scalar(token, 0.0)? * (1.0_f32 / 30.0))
+            }
+        };
+        let height = scalar("MinFallHeightForDamage", 40.0)?;
+        Ok(Some(rsage_sim::physics::Definition {
+            mass: scalar("Mass", 1.0)?,
+            gravity: self.globals.gravity,
+            forward_friction: friction("ForwardFriction", 0.15)?,
+            lateral_friction: friction("LateralFriction", 0.15)?,
+            aerodynamic_friction: friction("AerodynamicFriction", 0.0)?,
+            min_fall_speed: (2.0 * self.globals.gravity * height).abs().sqrt(),
+            fall_damage_factor: scalar("FallHeightDamageFactor", 1.0)?,
+        }))
+    }
     /// GeometryInfo INI setters assign fields independently (changing Geometry
     /// does not normalize minor radius as GeometryInfo::set would).
     pub fn geometry(&self, name: &str) -> Result<rsage_sim::partition::Geometry> {

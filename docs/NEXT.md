@@ -5,7 +5,8 @@ is implemented; [OBJECTS](OBJECTS.md) owns its scope and checksum-v3 migration.
 The logical ground terrain provider is now available; [GAMEPLAY_TERRAIN](GAMEPLAY_TERRAIN.md)
 owns its scope/evidence. Position registration, deferred coverage and ordered overlap
 candidates are available; [PARTITION](PARTITION.md) owns that scope. Locomotion,
-collision callbacks and Pathfinder remain open.
+collision callbacks and Pathfinder remain open. [PHYSICS](PHYSICS.md) owns the
+force/friction/translation path and its visible diagnostic demo.
 
 ## Outcome
 
@@ -22,7 +23,8 @@ Keep simulation authoritative and independent of presentation, clocks and I/O.
   queries are ported; water, surface types and full passability remain open.
 - Consume the implemented position/partition lifecycle. Port narrow collision
   queries/response needed by movement; preserve arithmetic, widths, order and RNG.
-- Generate repetitive locomotor/physics tables from original source. Port whole
+- Use the implemented PhysicsBehavior force path; extend explicit unsupported
+  collision/fall callbacks as needed. Generate tables from original source. Port whole
   ground movement paths, not a constant-speed interpolation or fixture shortcut.
 - Connect private move commands, move-state completion/stop and attack approach
   to locomotor/pathfinder results. Keep unported branches explicit.
@@ -36,7 +38,7 @@ Keep simulation authoritative and independent of presentation, clocks and I/O.
 - `python3 tools/context.py`; PLAN "Gameplay-first sequence"; D22, D24 and D25.
 - [SOURCE_INDEX](SOURCE_INDEX.md): frame/command AI, scheduler and range rows.
 - [GAMEPLAY_TERRAIN](GAMEPLAY_TERRAIN.md), [OBJECTS](OBJECTS.md),
-  [GEOMETRY](GEOMETRY.md), [PARTITION](PARTITION.md), relevant gameplay inputs in
+  [GEOMETRY](GEOMETRY.md), [PARTITION](PARTITION.md), [PHYSICS](PHYSICS.md), inputs in
   [TERRAIN](TERRAIN.md); `sim/src/{ai,objects,scheduler}.rs` and
   `scenario/src/{factory,world}.rs` under crates/rsage-*.
 - Original `AIUpdate.cpp`: `privateMoveToPosition`, `doLocomotor`, path/goal and
@@ -75,8 +77,17 @@ python3 tools/demo.py combat --scenario scenarios/ranger-command-path.json --pau
 Check the command list, selected tags, attack/move (holding)/idle/dead badges and
 NOT PORTED YET notes. Movement currently holds at its explicit boundary.
 Terrain primary blends also await user review: `python3 tools/demo.py terrain`.
-Terrain/partition attachment adds no new visible behavior; no repeat visual review
-is needed for these prerequisites. Commands still hold at the movement boundary.
+Terrain/partition prerequisites need no repeat review. The new physics-force demo
+has pending user visual review (headless verification only):
+
+```bash
+python3 tools/demo.py combat --scenario scenarios/ranger-physics-forces.json --paused
+```
+
+Space plays; Right steps; R restarts; C resets the camera. Look for outward/return
+sliding at ticks 60/180, diagonal/return motion at 300/420, changing range and
+re-attack bursts at 240/480. FORCE rows are diagnostic inputs, not move commands.
+Normal movement/approach and walking animation remain unported.
 
 For movement, provide its new manual demo only after headless checks pass;
 keep that review pending until the user reports results.

@@ -15,7 +15,7 @@ args = parser.parse_args()
 scenarios = args.scenario or [f'scenarios/{name}.json' for name in [
     'ranger-weapon-body', 'ranger-attack-states', 'ranger-scheduled-attack', 'ranger-scheduled-duel',
     'ranger-range-inside', 'ranger-range-boundary', 'ranger-range-outside', 'ranger-object-world',
-    'three-faction-objects', 'ranger-command-path', 'ranger-gameplay-terrain']]
+    'three-faction-objects', 'ranger-command-path', 'ranger-gameplay-terrain', 'ranger-physics-forces']]
 cli = [str(ROOT/'target/release/rsage'), '--json']
 viewer = [str(ROOT/'target/release/rsage-viewer'), '--profile', args.profile]
 headless_env = os.environ.copy()
@@ -135,7 +135,7 @@ if not args.headless_only:
                 for key in ['ai', 'tick_ai', 'messages', 'boundaries']:
                     assert viewed[key] == headless[key], f'{scenario}/{mode}: viewer changed {key}'
             if 'terrain' in headless:
-                for key in ['terrain', 'tick_terrain', 'partition', 'tick_partition']:
+                for key in ['terrain', 'tick_terrain', 'partition', 'tick_partition', 'physics', 'tick_physics']:
                     assert viewed[key] == headless[key], f'{scenario}/{mode}: viewer changed {key}'
             if mode in ('combat','rifle'):
                 assert viewed['model_draw_plan']==plan
@@ -157,9 +157,18 @@ if not args.headless_only:
                 if headless['positions'] is None:
                     assert 'display-only' in viewed['placement']
                 else:
-                    assert 'authoritative fixed' in viewed['placement']
+                    assert ('authoritative physics' if 'physics' in headless else 'authoritative fixed') in viewed['placement']
                     assert [a['position'] for a in viewed['actors']] == headless['positions']
                     assert viewed['range_queries'] == headless['range_queries']
+                    if 'physics' in headless:
+                        offset = -assets['model']['bounds_min'][2] + 0.5
+                        assert len(viewed['tick_instances']) == headless['ticks']
+                        for frame, partition in zip(viewed['tick_instances'], headless['tick_partition'], strict=True):
+                            by_id = {e['id']: e['position'] for e in partition['report']['objects']}
+                            for actor, instance in zip(headless['actors'], frame['instances'], strict=True):
+                                p = by_id[actor['id']]
+                                expected = [p[0], p[2] + offset, p[1]]
+                                assert all(abs(a-b)<0.0001 for a,b in zip(instance['position'], expected, strict=True))
             if mode == 'rifle': verify_rifle(viewed, headless)
             # Both presentations must show final authoritative actor counters.
             for shown, actual in zip(viewed['actors'], headless['actors'], strict=True):

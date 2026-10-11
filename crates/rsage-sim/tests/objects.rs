@@ -128,6 +128,7 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
             seed: 7,
             tick_limit: 400,
             terrain: None,
+            forces: vec![],
             objects,
             messages: vec![
                 select(0, 1, &[91]),
@@ -683,4 +684,119 @@ fn authoritative_position_lifecycle_changes_range_immediately_and_coverage_after
     assert_eq!(w.random().client, rng.client);
     // One AI initial idle draw at tick zero; partition/transform/removal draw none.
     assert_eq!(w.random().logic, clone.random().logic);
+}
+
+#[test]
+fn physics_inputs_wake_sleeping_modules_and_move_shared_positions_without_random_draws() {
+    use rsage_sim::partition::{Geometry, Shape};
+    use rsage_sim::physics::{Definition, ForceRecord};
+    let (mut s, t) = setup();
+    s.messages.clear();
+    s.objects.truncate(2);
+    s.terrain = Some(TerrainSetup {
+        map: "synthetic.map".into(),
+        active_boundary: 0,
+    });
+    let mut templates = t.to_vec();
+    templates[0].modules.push(spec(
+        ModuleData::Stub {
+            tag: "physics".into(),
+            name: "PhysicsBehavior".into(),
+        },
+        MODULEINTERFACE_UPDATE,
+        Phase::Physics,
+        vec![ConstructStep::Wake {
+            phase: Phase::Physics,
+            delay: 1,
+        }],
+    ));
+    let terrain = Arc::new(
+        rsage_sim::terrain::Terrain::new(
+            122,
+            122,
+            1,
+            vec![0; 122 * 122],
+            vec![0; 16 * 122],
+            vec![[120, 120]],
+            0,
+        )
+        .unwrap(),
+    );
+    let mut w = World::with_terrain(&s, templates.into(), "synthetic", Some(terrain)).unwrap();
+    w.enable_partition(
+        40.0,
+        &[Geometry {
+            shape: Shape::Cylinder,
+            small: true,
+            major: 7.0,
+            minor: 7.0,
+        }],
+    )
+    .unwrap();
+    let d = Definition {
+        mass: 5.0,
+        gravity: -0.1,
+        forward_friction: 0.15,
+        lateral_friction: 0.15,
+        aerodynamic_friction: 0.0,
+        min_fall_speed: 2.0,
+        fall_damage_factor: 1.0,
+    };
+    assert!(
+        w.enable_physics(
+            &[Some(d.clone())],
+            &[ForceRecord {
+                tick: 2,
+                object: 999,
+                force: [5.0, 0.0, 0.0]
+            }]
+        )
+        .is_err()
+    );
+    w.enable_physics(
+        &[Some(d)],
+        &[
+            ForceRecord {
+                tick: 10,
+                object: 7,
+                force: [20.0, 0.0, 0.0],
+            },
+            ForceRecord {
+                tick: 90,
+                object: 7,
+                force: [0.0; 3],
+            },
+        ],
+    )
+    .unwrap();
+    let mut clone = w.clone();
+    let rng = w.random().clone();
+    for tick in 0..90 {
+        w.step(|_| {});
+        clone.step(|_| {});
+        assert_eq!(w.checksum(), clone.checksum());
+        if tick <= 10 {
+            assert_eq!(w.object(7).unwrap().position, [100.0, 0.0, 0.0]);
+        }
+        if tick == 11 {
+            assert_eq!(w.object(7).unwrap().position, [104.0, 0.0, 0.0]);
+        }
+    }
+    assert!(w.object(7).unwrap().position[0] > 125.0);
+    assert!(!w.query(91, 7).unwrap().within_range);
+    assert_eq!(w.random().logic, rng.logic);
+    assert_eq!(w.random().client, rng.client);
+    let state = w
+        .physics_report()
+        .unwrap()
+        .objects
+        .into_iter()
+        .find(|p| p.id == 7)
+        .unwrap()
+        .state;
+    assert_eq!(state.velocity, [0.0; 3]);
+    w.destroy(7).unwrap();
+    w.step(|_| {});
+    w.step(|_| {}); // Pending force to destroyed object is safe.
+    assert_eq!(w.physics_report().unwrap().objects.len(), 1);
 }

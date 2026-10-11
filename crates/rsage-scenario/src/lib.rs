@@ -92,6 +92,20 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             initial
                 .enable_partition(store.partition_cell_size(), &geometries)
                 .map_err(Error)?;
+            let physics = templates
+                .iter()
+                .map(|t| store.physics(&t.name))
+                .collect::<Result<Vec<_>>>()?;
+            if source.forces.iter().any(|f| f.tick >= source.tick_limit) {
+                return Err(Error("force tick exceeds scenario limit".into()));
+            }
+            initial
+                .enable_physics(&physics, &source.forces)
+                .map_err(Error)?;
+        } else if !source.forces.is_empty() {
+            return Err(Error(
+                "diagnostic force inputs require logical terrain".into(),
+            ));
         }
         // Common host report/playback configuration; production core has no scope flags.
         let scenario = Scenario {
@@ -189,6 +203,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
         .collect();
     let scenario = Objects {
         terrain: None,
+        forces: vec![],
         schema_version: 2,
         rules: rsage_sim::RULES.into(),
         content_fingerprint: vfs.fingerprint.clone(),

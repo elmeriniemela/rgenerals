@@ -116,7 +116,7 @@ impl Camera {
     }
 }
 #[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable, serde::Serialize)]
 pub struct Instance {
     position: [f32; 3],
     yaw: f32,
@@ -213,6 +213,7 @@ pub struct View {
     pub model_plan: Option<crate::model::Plan>,
     pub camera: Camera,
     pub combat: bool,
+    pub absolute_z: bool,
     pub animation: Option<rsage_assets::w3d::animation::LoadedClip>,
     pub animation_pose: Option<rsage_assets::w3d::animation::Pose>,
     animation_clock: crate::animation::Clock,
@@ -238,6 +239,7 @@ impl View {
             camera,
             model,
             combat: false,
+            absolute_z: false,
             animation: None,
             animation_pose: None,
             animation_clock: Default::default(),
@@ -410,7 +412,7 @@ impl View {
                     Instance {
                         position: actor
                             .position
-                            .map(|p| [p[0], anchor[1] + p[2], p[1]])
+                            .map(|p| [p[0], self.placement_offset(model, anchor[1]) + p[2], p[1]])
                             .unwrap_or(display_position),
                         yaw: if i == 0 {
                             -std::f32::consts::FRAC_PI_2
@@ -454,13 +456,23 @@ impl View {
             }
         }
     }
+    fn placement_offset(&self, model: &LoadedModel, legacy: f32) -> f32 {
+        if self.absolute_z {
+            -model.bounds_min[2] + 0.5
+        } else {
+            legacy
+        }
+    }
+    pub fn widen_for_force_demo(&mut self) {
+        self.camera.distance *= 1.8;
+    }
     pub fn focus_positions(&mut self, positions: Option<&[[f32; 3]]>) {
         self.reset_camera();
         if let (Some(p), Some(model)) = (positions, &self.model) {
             let anchor = model_anchor(&self.map.terrain, model);
             self.camera.target = [
                 (p[0][0] + p[1][0]) * 0.5,
-                anchor[1] + (p[0][2] + p[1][2]) * 0.5 + 7.0,
+                self.placement_offset(model, anchor[1]) + (p[0][2] + p[1][2]) * 0.5 + 7.0,
                 (p[0][1] + p[1][1]) * 0.5,
             ];
             let dx = p[1][0] - p[0][0];

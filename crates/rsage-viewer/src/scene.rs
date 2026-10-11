@@ -405,7 +405,9 @@ pub fn draw_combat(player: &Playback, name: &str, animated: bool) -> Canvas {
         24.0,
         72.0,
         1.5,
-        if player.world.positions().is_some() {
+        if player.world.core().is_some_and(|w| w.has_physics()) {
+            "AUTHORITATIVE PHYSICS / TERRAIN CONTACT / DIAGNOSTIC FORCES / MOVE ORDERS NOT PORTED"
+        } else if player.world.positions().is_some() {
             "FIXED AUTHORITATIVE XY/Z / COMMON DISPLAY HEIGHT OFFSET / NO TERRAIN COLLISION"
         } else {
             "STOCK MAP / ORIGINAL BASE POSE / DISPLAY PLACEMENT ONLY / NO GAMEPLAY POSITIONS"
@@ -496,12 +498,26 @@ pub fn draw_combat(player: &Playback, name: &str, animated: bool) -> Canvas {
             c.text(x, 622.0, 1.4, &format!("{label}{selected}"), GOLD);
             if let Some(note) = note {
                 c.text(x, 636.0, 1.2, note, MUTED);
+            } else if let Some(report) = player.world.physics_report()
+                && let Some(p) = report.objects.iter().find(|p| p.id == actor.id)
+                && let Some(pos) = actor.position
+            {
+                c.text(
+                    x,
+                    636.0,
+                    1.2,
+                    &format!(
+                        "XY {:.1} {:.1} / Z {:.1} / V {:.2} {:.2}",
+                        pos[0], pos[1], pos[2], p.state.velocity[0], p.state.velocity[1]
+                    ),
+                    MUTED,
+                );
             }
         }
     }
     // Original GameMessages as they execute.
     if let Some((lines, next)) = crate::presentation::command_feed(player, 4) {
-        c.text(790.0, 16.0, 1.4, "COMMAND LIST", MUTED);
+        c.text(790.0, 16.0, 1.4, "COMMANDS / FORCES = PROBE INPUTS", MUTED);
         for (row, (text, now)) in lines.iter().enumerate() {
             c.text(
                 790.0,
@@ -535,13 +551,18 @@ pub fn draw_combat(player: &Playback, name: &str, animated: bool) -> Canvas {
             652.0,
             1.5,
             &format!(
-                "EDGE DIST {:.5} / EFFECTIVE RANGE {:.2} / {} / NO LOS OR MOVEMENT",
+                "EDGE DIST {:.5} / EFFECTIVE RANGE {:.2} / {} / {}",
                 q.distance_squared.sqrt(),
                 rsage_sim::geometry::effective_range(r.attack_range),
                 if q.within_range {
                     "IN RANGE"
                 } else {
                     "OUT OF RANGE"
+                },
+                if player.world.core().is_some_and(|w| w.has_physics()) {
+                    "PHYSICS / NO APPROACH AI"
+                } else {
+                    "NO LOS OR MOVEMENT"
                 }
             ),
             GOLD,

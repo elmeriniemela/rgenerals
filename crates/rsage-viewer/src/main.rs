@@ -111,6 +111,8 @@ struct ScenarioReport<'a> {
     tick_terrain: Vec<rsage_scenario::terrain::Frame>,
     partition: Option<rsage_sim::partition::Report>,
     tick_partition: Vec<rsage_sim::partition::Frame>,
+    physics: Option<rsage_sim::physics::Report>,
+    tick_physics: Vec<rsage_sim::physics::Frame>,
     messages: Option<&'a [rsage_sim::objects::MessageRecord]>,
     boundaries: Option<&'a [rsage_sim::objects::Boundary]>,
     module_refs: Option<&'a [rsage_sim::objects::ModuleRef]>,
@@ -133,6 +135,13 @@ struct ScenarioReport<'a> {
     actors: Vec<presentation::ActorView>,
     placement: &'static str,
     range_queries: Option<Vec<rsage_sim::geometry::Query>>,
+    instances: Vec<terrain::Instance>,
+    tick_instances: Vec<InstanceFrame>,
+}
+#[derive(serde::Serialize)]
+struct InstanceFrame {
+    tick: u32,
+    instances: Vec<terrain::Instance>,
 }
 struct App {
     player: Option<Playback>,
@@ -458,7 +467,15 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
                 view.update_actor_poses(&player)?;
             }
             view.combat = true;
+            view.absolute_z = player.world.core().is_some_and(|w| w.has_physics());
             view.focus_positions(player.world.positions());
+            if player
+                .world
+                .core()
+                .is_some_and(|w| !w.force_inputs().is_empty())
+            {
+                view.widen_for_force_demo();
+            }
             Some(view)
         } else {
             None
@@ -491,6 +508,8 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         let mut ai_trace = vec![];
         let mut terrain_trace = vec![];
         let mut partition_trace = vec![];
+        let mut physics_trace = vec![];
+        let mut instance_trace = vec![];
         // Exercise the actual paused-start presentation before any command runs.
         if let Some(t) = &mut terrain {
             t.update_animation(Some(0), 0.0)?;
@@ -503,6 +522,20 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         }
         while !player.finished() {
             player.single_step();
+            if let Some(report) = player.world.physics_report() {
+                physics_trace.push(rsage_sim::physics::Frame {
+                    tick: player.world.tick(),
+                    report,
+                });
+            }
+            if player.world.core().is_some_and(|w| w.has_physics())
+                && let Some(t) = &terrain
+            {
+                instance_trace.push(InstanceFrame {
+                    tick: player.world.tick(),
+                    instances: t.instances(Some(&player)),
+                });
+            }
             if let Some(report) = player.world.partition_report() {
                 partition_trace.push(rsage_sim::partition::Frame {
                     tick: player.world.tick(),
@@ -563,6 +596,8 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
                 tick_terrain: terrain_trace,
                 partition: player.world.partition_report(),
                 tick_partition: partition_trace,
+                physics: player.world.physics_report(),
+                tick_physics: physics_trace,
                 messages: player.world.core().map(|w| w.executed_messages()),
                 boundaries: player.world.core().map(|w| w.boundaries()),
                 module_refs: player.world.module_refs(),
@@ -592,7 +627,13 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
                 },
                 actors: presentation::actors(&player),
                 range_queries: player.world.range_queries(),
-                placement: if player.world.positions().is_some() {
+                instances: terrain
+                    .as_ref()
+                    .map_or_else(Vec::new, |t| t.instances(Some(&player))),
+                tick_instances: instance_trace,
+                placement: if player.world.core().is_some_and(|w| w.has_physics()) {
+                    "authoritative physics XY/Z; model-foot offset only"
+                } else if player.world.positions().is_some() {
                     "authoritative fixed XY/Z; common terrain display height offset only"
                 } else if terrain.is_some() {
                     "display-only grid samples; no gameplay positions"
