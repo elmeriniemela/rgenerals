@@ -20,6 +20,7 @@ plain = invoke('run')
 traced = invoke('run', '--trace')
 timed = invoke('run', '--timings')
 assert plain == timed, 'timings changed deterministic report'
+assert plain['checksum'] == 0xac82fa96
 for key in ['actors', 'commands', 'random', 'checksum']:
     assert plain[key] == traced[key], f'tracing changed {key}'
 bench = invoke('bench', '--repeats', '10')
@@ -37,6 +38,7 @@ attack = invoke('run', '--trace')
 attack_plain = invoke('run')
 attack_timed = invoke('run', '--timings')
 assert attack_plain == attack_timed
+assert attack_plain['checksum'] == 0x3d89568d
 for key in ['actors', 'commands', 'random', 'checksum', 'attack_states']:
     assert attack[key] == attack_plain[key], f'attack tracing changed {key}'
 attack_bench = invoke('bench', '--repeats', '10')
@@ -59,6 +61,7 @@ scenario = ROOT / 'scenarios/ranger-scheduled-attack.json'
 scheduled = invoke('run', '--trace')
 scheduled_plain = invoke('run')
 assert scheduled_plain == invoke('run', '--timings')
+assert scheduled_plain['checksum'] == 0x0de7d213
 for key in ['actors', 'commands', 'random', 'checksum', 'attack_states', 'scheduler']:
     assert scheduled[key] == scheduled_plain[key], f'scheduler tracing changed {key}'
 assert scheduled['passed'] and scheduled['actors'][1]['death_tick'] == 340
@@ -71,8 +74,22 @@ assert bench['checksum'] == scheduled['checksum'] and bench['assertions_passed']
 print(f"Local scheduled attack: 36 shots; health zero at tick 340; checksum {scheduled['checksum']:08x}.")
 scenario = ROOT / 'scenarios/ranger-scheduled-duel.json'
 duel = invoke('run', '--trace')
+assert duel['checksum'] == 0x5b3a4104
 assert duel['passed'] and duel['actors'][0]['death_tick'] == 340
 assert [a['shots'] for a in duel['actors']] == [35,36]
 assert duel['actors'][1]['health'] == 5
 print(f"Local scheduled duel: actor 2 survives with health 5; checksum {duel['checksum']:08x}.")
 print('Original heap/wake methods verified separately; these fixtures omit full AI sleep providers and death callbacks.')
+
+for name, expected_shots in [('inside',36),('boundary',36),('outside',0)]:
+    scenario = ROOT/f'scenarios/ranger-range-{name}.json'
+    result = invoke('run', '--trace')
+    assert result['passed'] and result['shots'] == expected_shots
+    definition = result['definitions']['range']
+    assert definition == {'attack_range':100.0,'minimum_range':0.0,'bounding_circle_radius':7.0}
+    assert result['range_queries'][0]['within_range'] == (expected_shots > 0)
+    if expected_shots:
+        assert [[e[k] for k in ['tick','damage','clipped_damage','health']] for e in result['events']] == actual
+    else:
+        assert not result['events'] and result['actors'][1]['health'] == 180
+    print(f"Local range {name}: {result['shots']} shots; checksum {result['checksum']:08x}; original 2D predicate, no LOS/approach AI.")

@@ -85,3 +85,11 @@
   validation without a device. Give visual launch commands to the user only when
   ready; keep visual verification pending until the user reports it. Historical
   GPU evidence remains historical and cannot verify new graphical changes.
+
+- **D14 — Query parity before approach/LOS integration.** Add immutable positions
+  under `positioned_weapon_range_probe_v1`, never to old positionless scopes.
+  Port original 2D circle-edge arithmetic and rationalized maximum/minimum ranges
+  with neutral bonuses. Use these as an explicit weapon-probe attempt gate; full
+  original attack transitions require obstacle/approach providers and remain open.
+  Hash validated positions as f32 bits. Viewer XY/relative Z comes from the core;
+  a common display height offset never feeds back into geometry.

@@ -15,6 +15,16 @@ Read the listed symbols first rather than scanning entire source trees.
 | Sleepy-update scheduler | `GameEngine/Source/GameLogic/System/GameLogic.cpp`: `isLowerPriority`, `rebalanceParentSleepyUpdate`, `rebalanceChildSleepyUpdate`, `rebalanceSleepyUpdate`, `remakeSleepyUpdate`, `pushSleepyUpdate`, `peekSleepyUpdate`, `popSleepyUpdate`, `eraseSleepyUpdate`, `friend_awakenUpdateModule`, `registerObject`, `UPDATE`; `GameEngine/Include/GameLogic/Module/UpdateModule.h`; `GameEngine/Source/GameLogic/Object/Update/{UpdateModule,AIUpdate}.cpp`: `getWakeFrame`, `setWakeFrame`, `wakeUpNow` | Six original-method/fragment cases; index-based original child branch, synthetic modules and dispatch. Scheduled attack fixture returns one-frame sleeps; full AI sleep provider excluded |
 | Weapon/body probe | `GameEngine/Source/GameLogic/Object/{Weapon,Armor}.cpp`; `GameEngine/Include/GameLogic/Weapon.h`; `GameEngine/Source/Common/Thing/ThingTemplate.cpp`; `GameEngine/Source/GameLogic/Object/Body/ActiveBody.cpp` | Weapon cadence/reload/status and Armor/ActiveBody arithmetic fragments verified; full fire path, update modules, callbacks and death behavior remain |
 
+Implemented fixed-position range subset: `GameEngine/Source/GameLogic/Object/PartitionManager.cpp`:
+`distCalcProc_BoundaryAndBoundary_2D`, object/object `getDistanceSquared`;
+`Weapon.cpp`: `WeaponTemplate::getAttackRange`, `getMinimumAttackRange`, object/object
+`Weapon::isWithinAttackRange`; both range preprocessor defines are active.
+`GameEngine/Include/GameLogic/AIPathfind.h`: `PATHFIND_CELL_SIZE_F = 10.0f`;
+`GameEngine/Source/Common/System/Geometry.cpp`: `GeometryInfo::calcBoundingStuff`
+cylinder circle-radius assignment. Five extracted methods/functions, 29 synthetic
+cases and three installed-data position scenarios; [GEOMETRY](GEOMETRY.md).
+Bridge/contact paths, bonuses, LOS and approach/normal attack integration remain open.
+
 The reference generator records exact SHA-256 hashes of files it extracts.
 The original-source tree is a pinned Git submodule; initialize it using the
 command in [README.md](../README.md#development-and-profiling) before regeneration.
@@ -50,7 +60,7 @@ traced only, not ported.
 
 Implemented host-only combat model instances: `rsage-viewer/src/{presentation,terrain,scene}.rs`.
 Placement and tint are display choices, not additional original behavior. Headless
-asset/presentation and per-tick comparisons cover all four probes; user visual
+asset/presentation and per-tick comparisons cover all four probes; the user accepted the earlier scene; fixed-position range visual
 verification is pending. Agents never run GPU/window or screenshot checks.
 
 For the next visible asset dependency read `WW3D2/hanim.cpp`, `htree.cpp`: `Anim_Update`, and W3D animation
@@ -59,7 +69,8 @@ in `GameEngineDevice/Source/W3DDevice/GameClient/Drawable/Draw/W3DModelDraw.cpp`
 binding it. Preserve RNG stream distinctions when original random idle choices
 are implemented. Texture/material paths remain pending.
 
-Next bounded dependency: controlled geometry and target legality/range/LOS.
+Remaining integration dependency: target legality/LOS and original approach AI.
+The bounded fixed-position distance/range query probe above is implemented.
 Read `GameEngine/Source/GameLogic/AI/AIStates.cpp`: attack aim/fire/approach
 conditions and `AIAttackState::onEnter/update`; then
 `GameEngine/Source/GameLogic/Object/{Weapon,WeaponSet}.cpp` range/target checks and

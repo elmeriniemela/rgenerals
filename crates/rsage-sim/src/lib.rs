@@ -1,7 +1,8 @@
-//! Deterministic weapon/body, attack-state and scheduled probes; incomplete object/AI simulation.
+//! Deterministic weapon/body, attack-state, scheduled and fixed-position range probes; incomplete object/AI simulation.
 //! Timing/damage translations derive from EA's Weapon.cpp, Armor.cpp and ActiveBody.cpp.
 //! See LICENSE.md, NOTICE.md and docs/COMBAT.md for scope and attribution.
 pub mod attack;
+pub mod geometry;
 pub mod scheduler;
 pub mod state_machine;
 
@@ -11,6 +12,7 @@ use serde::{Deserialize, Serialize};
 pub const SCOPE: &str = "weapon_body_probe_v1";
 pub const ATTACK_SCOPE: &str = "attack_state_probe_v1";
 pub const SCHEDULED_SCOPE: &str = "scheduled_attack_probe_v1";
+pub const RANGE_SCOPE: &str = "positioned_weapon_range_probe_v1";
 pub const RULES: &str = "zero_hour_1_04_source_subset_v1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -27,10 +29,13 @@ pub struct Definitions {
     pub reload_frames: u32,
     pub clip_size: u32,
     pub excluded_modules: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<geometry::RangeDefinition>,
 }
 impl Definitions {
     pub fn validate(&self) -> Result<(), String> {
-        if !self.max_health.is_finite()
+        if self.range.as_ref().is_some_and(|r| !r.validate())
+            || !self.max_health.is_finite()
             || self.max_health <= 0.0
             || !self.initial_health.is_finite()
             || self.initial_health <= 0.0
@@ -63,6 +68,8 @@ pub struct Scenario {
     pub commands: Vec<Command>,
     #[serde(default)]
     pub assertions: Vec<Assertion>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub positions: Option<Vec<geometry::Placement>>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -125,16 +132,20 @@ pub struct World {
     definitions: Definitions,
     commands: Vec<Command>,
     next_command: usize,
+    positions: Option<Vec<[f32; 3]>>,
 }
 impl World {
     pub fn new(s: &Scenario, definitions: Definitions, fingerprint: &str) -> Result<Self, String> {
         definitions.validate()?;
         if s.schema_version != 1
-            || !matches!(s.scope.as_str(), SCOPE | ATTACK_SCOPE | SCHEDULED_SCOPE)
+            || !matches!(
+                s.scope.as_str(),
+                SCOPE | ATTACK_SCOPE | SCHEDULED_SCOPE | RANGE_SCOPE
+            )
             || s.rules != RULES
         {
             return Err(
-                "unsupported scenario schema/scope/rules; only weapon_body_probe_v1, attack_state_probe_v1 and scheduled_attack_probe_v1 are implemented"
+                "unsupported scenario schema/scope/rules; only documented weapon/body, attack, scheduler and positioned range probes are implemented"
                     .into(),
             );
         }
@@ -217,13 +228,55 @@ impl World {
                 return Err("assertion refers to missing actor".into());
             }
         }
+        let positions = if s.scope == RANGE_SCOPE {
+            if definitions.range.is_none() {
+                return Err("positioned range probe requires range definitions".into());
+            }
+            let placements = s
+                .positions
+                .as_ref()
+                .ok_or("positioned range probe requires positions")?;
+            if placements.len() != actors.len() {
+                return Err("requires one position per actor".into());
+            }
+            let mut result = vec![];
+            for actor in &actors {
+                let matches: Vec<_> = placements.iter().filter(|p| p.actor == actor.id).collect();
+                if matches.len() != 1
+                    || matches[0]
+                        .position
+                        .iter()
+                        .any(|v| !v.is_finite() || v.abs() > 100_000.0)
+                {
+                    return Err(
+                        "duplicate/missing actor position or unsupported coordinate domain".into(),
+                    );
+                }
+                result.push(matches[0].position);
+            }
+            Some(result)
+        } else {
+            if s.positions.is_some() || definitions.range.is_some() {
+                return Err("positions/range definitions require positioned range scope".into());
+            }
+            None
+        };
         let config_identity =
             serde_json::to_vec(&(&s.rules, &s.scope, fingerprint, &definitions, &s.commands))
                 .map_err(|e| e.to_string())?;
         let mut config_crc = Crc::default();
         config_crc.update(b"rsage-weapon-body-state-v1");
         config_crc.update(&config_identity);
-        let attacks = (s.scope != SCOPE).then(|| vec![attack::Attack::default(); actors.len()]);
+        if let Some(positions) = &positions {
+            config_crc.update(b"positioned-range-v1");
+            for p in positions {
+                for v in p {
+                    config_crc.update(&v.to_bits().to_le_bytes());
+                }
+            }
+        }
+        let attacks = matches!(s.scope.as_str(), ATTACK_SCOPE | SCHEDULED_SCOPE)
+            .then(|| vec![attack::Attack::default(); actors.len()]);
         let scheduler = if s.scope == SCHEDULED_SCOPE {
             // Fixture module registration follows the declared creation order.
             // Include it in configuration identity; old scopes keep their CRCs.
@@ -250,6 +303,7 @@ impl World {
             definitions,
             commands: s.commands.clone(),
             next_command: 0,
+            positions,
         })
     }
     pub fn tick(&self) -> u32 {
@@ -257,6 +311,39 @@ impl World {
     }
     pub fn actors(&self) -> &[Actor] {
         &self.actors
+    }
+    pub fn positions(&self) -> Option<&[[f32; 3]]> {
+        self.positions.as_deref()
+    }
+    pub fn range_queries(&self) -> Option<Vec<geometry::Query>> {
+        let positions = self.positions.as_ref()?;
+        let range = self.definitions.range.as_ref()?;
+        Some(
+            self.actors
+                .iter()
+                .enumerate()
+                .map(|(i, actor)| {
+                    let j = 1 - i; // This scope explicitly validates exactly two actors.
+                    let (distance_squared, vector) = geometry::boundary_distance(
+                        positions[i],
+                        positions[j],
+                        range.bounding_circle_radius,
+                        range.bounding_circle_radius,
+                    );
+                    geometry::Query {
+                        source: actor.id,
+                        target: self.actors[j].id,
+                        distance_squared,
+                        vector,
+                        within_range: geometry::within_range(
+                            distance_squared,
+                            range.attack_range,
+                            range.minimum_range,
+                        ),
+                    }
+                })
+                .collect(),
+        )
     }
     pub fn attack_states(&self) -> Option<Vec<attack::Snapshot>> {
         self.attacks
@@ -342,6 +429,13 @@ impl World {
                 return;
             }
         } else if self.tick < source.ready_at || self.actors[j].health <= 0.0 {
+            return;
+        }
+        // Explicit positioned weapon-probe fire-attempt gate, not full attack AI.
+        if self
+            .range_queries()
+            .is_some_and(|queries| !queries[i].within_range)
+        {
             return;
         }
         // ArmorTemplate::adjustDamage followed by ActiveBody damage scalar 1.

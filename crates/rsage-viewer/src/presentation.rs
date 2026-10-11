@@ -11,9 +11,12 @@ pub struct ActorView {
     pub phase: &'static str,
     pub shot_flash: bool,
     pub hit_flash: bool,
+    pub position: Option<[f32; 3]>,
+    pub within_range: Option<bool>,
 }
 pub fn actors(player: &Playback) -> Vec<ActorView> {
     let states = player.world.attack_states();
+    let queries = player.world.range_queries();
     player
         .world
         .actors()
@@ -31,6 +34,8 @@ pub fn actors(player: &Playback) -> Vec<ActorView> {
                 })
             };
             ActorView {
+                position: player.world.positions().map(|p| p[i]),
+                within_range: queries.as_ref().map(|q| q[i].within_range),
                 id: a.id,
                 player: a.player,
                 health: a.health,

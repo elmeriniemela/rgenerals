@@ -16,7 +16,7 @@ pub fn load(profile: &Path, scenario: &Path) -> Result<Prepared> {
     let profile = Profile::load(profile)?;
     let vfs = VirtualFileSystem::mount(&profile)?;
     let scenario: Scenario = serde_json::from_slice(&fs::read(scenario)?)?;
-    let definitions = definitions::load(&vfs)?;
+    let definitions = definitions::load(&vfs, scenario.scope == rsage_sim::RANGE_SCOPE)?;
     let initial = World::new(&scenario, definitions, &vfs.fingerprint).map_err(Error)?;
     Ok(Prepared {
         scenario,

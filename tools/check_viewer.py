@@ -9,11 +9,12 @@ from workflow import ROOT, DEFAULT_MAP, DEFAULT_MODEL
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--profile', required=True)
-parser.add_argument('--scenario', action='append', help='Defaults to all four shipped probes')
+parser.add_argument('--scenario', action='append', help='Defaults to all shipped probes')
 parser.add_argument('--headless-only', action='store_true', help='Compare scene assets without opening a window')
 args = parser.parse_args()
 scenarios = args.scenario or [f'scenarios/{name}.json' for name in [
-    'ranger-weapon-body', 'ranger-attack-states', 'ranger-scheduled-attack', 'ranger-scheduled-duel']]
+    'ranger-weapon-body', 'ranger-attack-states', 'ranger-scheduled-attack', 'ranger-scheduled-duel',
+    'ranger-range-inside', 'ranger-range-boundary', 'ranger-range-outside']]
 cli = [str(ROOT/'target/release/rsage'), '--json']
 viewer = [str(ROOT/'target/release/rsage-viewer'), '--profile', args.profile]
 headless_env = os.environ.copy()
@@ -45,7 +46,12 @@ if not args.headless_only:
             if mode == 'combat':
                 for kind in assets:
                     assert viewed[kind] == assets[kind], f'headless scene {kind} metadata differs from CLI'
-                assert 'display-only' in viewed['placement']
+                if headless['positions'] is None:
+                    assert 'display-only' in viewed['placement']
+                else:
+                    assert 'authoritative fixed' in viewed['placement']
+                    assert [a['position'] for a in viewed['actors']] == headless['positions']
+                    assert viewed['range_queries'] == headless['range_queries']
             # Both presentations must show final authoritative actor counters.
             for shown, actual in zip(viewed['actors'], headless['actors'], strict=True):
                 for key in ['id', 'player', 'health', 'shots', 'ammo']:

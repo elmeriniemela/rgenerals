@@ -98,6 +98,9 @@ with health 5 at tick 340; `--json --trace` exposes per-tick heap/state snapshot
 Geometry, full AI sleep calculation and death callbacks remain open. See
 [scheduler scope and verification](docs/SCHEDULER.md).
 
+Fixed-position inside/boundary/outside Ranger range probes are also available;
+see [original range semantics and commands](docs/GEOMETRY.md).
+
 ## Watch the same scenario
 
 ```bash

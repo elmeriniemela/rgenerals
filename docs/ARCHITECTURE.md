@@ -89,8 +89,9 @@ Host-only elapsed-time credits schedule exact 30 Hz steps at the selected playba
 speed. Pausing/stepping/speed changes never mutate world state except through
 `World::step`; missed wall time slows playback rather than skipping ticks.
 Health/attack/event displays read the world after stepping. Diagnostic actor
-symbols and stock Ranger instances have no authoritative positions in existing
-probes. The headless viewer prepares indicators, HUD, camera and instance data
+symbols and stock Ranger instances use display-only placements in old probes.
+The separately scoped range probe owns fixed validated positions and original
+2D circle/range queries; see [GEOMETRY](GEOMETRY.md). The headless viewer prepares indicators, HUD, camera and instance data
 without a window or GPU and records every tick checksum for CLI comparison.
 Automated agent verification is headless only; the user verifies visuals separately. See
 [VIEWER.md](VIEWER.md); the user explicitly moved visual previews ahead of full

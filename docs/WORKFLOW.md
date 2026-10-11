@@ -26,7 +26,7 @@ Components are `assets`, `compat`, `combat`, `terrain`, `models`, `viewer`.
 | Default | Workflow tests + unchanged `tools/check.sh` | Use a component or full for local checks |
 | assets | Asset/CLI suites; primitive, terrain and W3D references | Installation, terrain, model; asset comparisons |
 | compat | Compat/CLI suites; primitive reference | Content-independent |
-| combat | Sim/scenario/CLI suites; four combat/state/scheduler references | Stock combat checks; all scenario presentation comparisons |
+| combat | Sim/scenario/CLI suites; combat/state/scheduler/geometry references | Stock combat checks; all scenario presentation comparisons |
 | terrain | Height reader tests, host compile/playback tests, terrain reference | Original installed heights; height metadata |
 | models | W3D reader tests, host compile/playback tests, W3D reference | Original installed pose; pose metadata |
 | viewer | Viewer tests; terrain/W3D references | Terrain/model data checks and diagram/combat presentation preparation |
@@ -64,6 +64,7 @@ results. Record visual verification as pending until the user reports it.
 
 ```bash
 python3 tools/demo.py combat --build --paused  # live Rangers on terrain, user launch
+python3 tools/demo.py combat --scenario scenarios/ranger-range-boundary.json --paused
 python3 tools/demo.py model                    # single Ranger base-pose preview
 python3 tools/demo.py terrain                  # full stock map inspection
 python3 tools/demo.py scenario --paused        # scheduled duel diagram

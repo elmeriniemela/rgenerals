@@ -58,7 +58,7 @@ fn frames(token: &str) -> Result<u32> {
     Ok((ms as f32 * (30.0_f32 / 1000.0)).ceil() as u32)
 }
 
-pub fn load(vfs: &VirtualFileSystem) -> Result<Definitions> {
+pub fn load(vfs: &VirtualFileSystem, positioned: bool) -> Result<Definitions> {
     let unit = "AmericaInfantryRanger";
     let objects = rows(vfs, "Data/INI/Object/AmericaInfantry.ini")?;
     // This is a projection, not a generic ThingTemplate parser: select a root
@@ -181,6 +181,7 @@ pub fn load(vfs: &VirtualFileSystem) -> Result<Definitions> {
         delay_frames: 0,
         reload_frames: 0,
         clip_size: 0,
+        range: None,
         excluded_modules: object
             .iter()
             .filter(|r| r[0].eq_ignore_ascii_case("Behavior"))
@@ -212,7 +213,22 @@ pub fn load(vfs: &VirtualFileSystem) -> Result<Definitions> {
                     return Err(Error(format!("unsupported nonzero {}", r[0])));
                 }
             }
-            "attackrange" | "weaponspeed" => {
+            "attackrange" => {
+                let value = finite(one(r, 2)?)?;
+                if value <= 0.0 {
+                    return Err(Error("invalid attack range".into()));
+                }
+                if positioned {
+                    d.range
+                        .get_or_insert(rsage_sim::geometry::RangeDefinition {
+                            attack_range: value,
+                            minimum_range: 0.0,
+                            bounding_circle_radius: 0.0,
+                        })
+                        .attack_range = value;
+                }
+            }
+            "weaponspeed" => {
                 if finite(one(r, 2)?)? <= 0.0 {
                     return Err(Error("invalid range/speed".into()));
                 }
@@ -247,6 +263,27 @@ pub fn load(vfs: &VirtualFileSystem) -> Result<Definitions> {
         if r[1].eq_ignore_ascii_case("Default") || r[1].eq_ignore_ascii_case("SMALL_ARMS") {
             d.small_arms_coefficient = coefficient;
         }
+    }
+    if positioned {
+        let field = |name: &str| -> Result<&str> {
+            let matching: Vec<_> = object
+                .iter()
+                .filter(|r| r[0].eq_ignore_ascii_case(name))
+                .collect();
+            if matching.len() != 1 {
+                return Err(Error(format!("expected one Ranger {name}")));
+            }
+            one(matching[0], 2)
+        };
+        if field("Geometry")? != "CYLINDER" {
+            return Err(Error("range probe supports stock cylinder only".into()));
+        }
+        let radius = finite(field("GeometryMajorRadius")?)?;
+        d.range
+            .as_mut()
+            .ok_or_else(|| Error("missing AttackRange".into()))?
+            .bounding_circle_radius = radius;
+        // Original WeaponTemplate constructor default minimum range is zero.
     }
     d.validate().map_err(Error)?;
     Ok(d)

@@ -154,16 +154,20 @@ impl View {
                         (center + 3).min(self.map.terrain.width - 1)
                     };
                     let y = self.map.terrain.height / 2;
+                    let display_position = [
+                        (x as f32 - self.map.terrain.border as f32) * XY_SCALE,
+                        f32::from(
+                            self.map.terrain.samples[(y * self.map.terrain.width + x) as usize],
+                        ) * HEIGHT_SCALE
+                            - model.bounds_min[2]
+                            + 0.5,
+                        anchor[2],
+                    ];
                     Instance {
-                        position: [
-                            (x as f32 - self.map.terrain.border as f32) * XY_SCALE,
-                            f32::from(
-                                self.map.terrain.samples[(y * self.map.terrain.width + x) as usize],
-                            ) * HEIGHT_SCALE
-                                - model.bounds_min[2]
-                                + 0.5,
-                            anchor[2],
-                        ],
+                        position: actor
+                            .position
+                            .map(|p| [p[0], anchor[1] + p[2], p[1]])
+                            .unwrap_or(display_position),
                         yaw: if i == 0 {
                             -std::f32::consts::FRAC_PI_2
                         } else {
@@ -200,6 +204,20 @@ impl View {
                 self.camera.elevation = 0.65;
                 self.camera.yaw = 1.45;
             }
+        }
+    }
+    pub fn focus_positions(&mut self, positions: Option<&[[f32; 3]]>) {
+        self.reset_camera();
+        if let (Some(p), Some(model)) = (positions, &self.model) {
+            let anchor = model_anchor(&self.map.terrain, model);
+            self.camera.target = [
+                (p[0][0] + p[1][0]) * 0.5,
+                anchor[1] + (p[0][2] + p[1][2]) * 0.5 + 7.0,
+                (p[0][1] + p[1][1]) * 0.5,
+            ];
+            let dx = p[1][0] - p[0][0];
+            let dy = p[1][1] - p[0][1];
+            self.camera.distance = ((dx * dx + dy * dy).sqrt() + 50.0).max(100.0) * 1.4;
         }
     }
     pub fn canvas(&self) -> Canvas {

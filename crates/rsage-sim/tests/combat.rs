@@ -29,6 +29,7 @@ fn scenario() -> Scenario {
             order: Order::Engage { target: 2 },
         }],
         assertions: vec![],
+        positions: None,
     }
 }
 fn definitions() -> Definitions {
@@ -44,6 +45,7 @@ fn definitions() -> Definitions {
         reload_frames: 21,
         clip_size: 3,
         excluded_modules: vec![],
+        range: None,
     }
 }
 #[test]

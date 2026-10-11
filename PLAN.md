@@ -127,12 +127,12 @@ details live in [COMBAT](docs/COMBAT.md), [ATTACK](docs/ATTACK.md),
 [SCHEDULER](docs/SCHEDULER.md), [VIEWER](docs/VIEWER.md),
 [TERRAIN](docs/TERRAIN.md) and [MODELS](docs/MODELS.md).
 
-1. Add controlled authoritative positions and source-derived Ranger range queries
-   in a new explicit probe; keep old positionless scopes/checksums unchanged.
-   The bounded acceptance contract is [NEXT.md](docs/NEXT.md).
-2. Add minimum original materials/textures and idle/fire/death animation alongside
-   target legality/LOS and normal command/outer-AI paths. Retain the current
-   display-only Ranger combat checkpoint; avoid unrelated preview polish.
+1. Add the Ranger's original diffuse texture/material to the existing model and
+   combat views. The bounded contract is [NEXT.md](docs/NEXT.md); verify texture/UV
+   data headlessly and give the user commands for visual review.
+2. Add original idle/fire/death animation alongside target legality/LOS,
+   approach/normal command/outer-AI and movement providers. Fixed positions and
+   source-derived range queries now exist as a separate probe; avoid unrelated polish.
 3. Continue the milestones above, retaining a runnable CLI verification route and
    a cumulative visual demo for each gameplay increment. Keep the full-unit gate
    open until all original dependencies and executable evidence are satisfied.

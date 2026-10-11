@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "scope": "positioned_weapon_range_probe_v1",
+  "rules": "zero_hour_1_04_source_subset_v1",
+  "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
+  "seed": 1,
+  "tick_limit": 400,
+  "actors": [
+    {
+      "id": 1,
+      "player": 1,
+      "unit": "AmericaInfantryRanger"
+    },
+    {
+      "id": 2,
+      "player": 2,
+      "unit": "AmericaInfantryRanger"
+    }
+  ],
+  "commands": [
+    {
+      "tick": 0,
+      "player": 1,
+      "actor": 1,
+      "order": {
+        "action": "engage",
+        "target": 2
+      }
+    }
+  ],
+  "assertions": [
+    {
+      "kind": "health",
+      "actor": 1,
+      "value": 180.0
+    },
+    {
+      "kind": "health",
+      "actor": 2,
+      "value": 0.0
+    },
+    {
+      "kind": "shots",
+      "actor": 1,
+      "count": 36
+    },
+    {
+      "kind": "death_tick",
+      "actor": 2,
+      "tick": 303
+    }
+  ],
+  "positions": [
+    {
+      "actor": 1,
+      "position": [
+        950.0,
+        1350.0,
+        0.0
+      ]
+    },
+    {
+      "actor": 2,
+      "position": [
+        1061.4998779296875,
+        1350.0,
+        0.0
+      ]
+    }
+  ]
+}

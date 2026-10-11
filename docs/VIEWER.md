@@ -2,9 +2,9 @@
 
 The Linux viewer runs the same scenario, stock definitions and authoritative
 `World` as `rsage sim run`. The combat view adds actual Ranger base-pose instances
-on stock terrain. It remains a scoped combat probe: placements, colors and HUD are
-presentation choices, without gameplay positions, movement, original materials
-or animation. Health zero is not original death animation or object destruction.
+on stock terrain. It remains a scoped combat probe: old-probe placements, colors and HUD are
+presentation choices. New [range probes](GEOMETRY.md) supply fixed authoritative
+positions; movement, original materials and animation remain open. Health zero is not original death animation or object destruction.
 
 ## User visual verification
 
@@ -18,7 +18,7 @@ python3 tools/demo.py combat --paused
 ```
 
 Add `--build` to the Python command after changing code. Use `--scenario` to select
-any of the four shipped probes. `--scene-map` / `--scene-model` override direct
+any of the seven shipped probes. `--scene-map` / `--scene-model` override direct
 viewer defaults; the launcher uses `--map` / `--model`. Defaults are Tournament
 Desert and AIRngr_SKN. A Linux desktop and Vulkan driver are needed for manual
 viewing; automated verification does not need either. Packages: [ARCH](../ARCH.md).
@@ -76,7 +76,8 @@ scope: [MODELS](MODELS.md), [TERRAIN](TERRAIN.md). Death scope: [SCHEDULER](SCHE
 
 AI agents run only automated headless tests/scenarios. They must not launch a
 window, capture screenshots or interact with the desktop. Visual verification
-belongs to the user; the new combat view's visual verification is pending.
+belongs to the user. The user accepted the earlier combat view; the new
+fixed-position range view remains pending.
 
 ```bash
 python3 tools/verify.py --component viewer --profile artifacts/stock.json
@@ -91,7 +92,8 @@ python3 tools/check_viewer.py --profile artifacts/stock.json --headless-only
 The comparator first requires typed CLI/viewer map/model metadata agreement,
 including f32 serialization. It then compares every tick checksum and final actor
 counters across CLI execution, diagram preparation and terrain/model scene
-preparation for all four probes. `--scenario` narrows the check. The headless viewer
+preparation for all seven probes. `--scenario` narrows the check. Range probes additionally compare authoritative positions and range queries.
+The headless viewer
 prepares indicators, HUD geometry, model instances and camera data each tick, then
 emits JSON; it creates no event loop, window, adapter or GPU device. Display
 environment variables are removed in the comparator. Normal viewing retains no
@@ -104,3 +106,12 @@ validate through Naga without a GPU. These checks establish synthetic/stock-data
 shared-core and asset agreement, not GPU execution, visual fidelity or stock
 executable compatibility. Earlier GPU evidence predates the headless-only rule
 and does not verify this new scene.
+
+## Fixed-position range scenarios
+
+The range view adds an IN/OUT OF RANGE indicator and edge-distance/effective-range
+readout. Fixed authoritative XY and relative Z replace old display anchors, with
+an explicitly labeled common terrain display height offset; no terrain collision
+or range/LOS data comes from the map. User commands and exact expected outcomes:
+[GEOMETRY](GEOMETRY.md#evidence-and-user-visual-check). Textures are the next bounded
+presentation task; animations will follow separately.

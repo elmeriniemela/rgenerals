@@ -14,6 +14,15 @@ struct SchedulerFrame {
     scheduler: rsage_sim::scheduler::Scheduler,
 }
 
+// Keep new fractional coordinates/query data typed: json! widens f32 to f64.
+#[derive(serde::Serialize)]
+struct RunReport<'a> {
+    #[serde(flatten)]
+    report: serde_json::Value,
+    positions: Option<&'a [[f32; 3]]>,
+    range_queries: Option<Vec<rsage_sim::geometry::Query>>,
+}
+
 pub fn run(command: Sim, as_json: bool, timings: bool) -> Result<bool> {
     let (profile_path, scenario_path) = match &command {
         Sim::Run {
@@ -71,24 +80,28 @@ pub fn run(command: Sim, as_json: bool, timings: bool) -> Result<bool> {
                 .collect();
             let passed = scenario.assertions.iter().all(|a| world.check_assertion(a));
             if as_json {
-                json(&serde_json::json!({
-                    "schema_version": 1, "engine_version": env!("CARGO_PKG_VERSION"),
-                    "build": {"debug_assertions": cfg!(debug_assertions), "os": std::env::consts::OS, "arch": std::env::consts::ARCH},
-                    "scope": scenario.scope, "rules": scenario.rules,
-                    "evidence": "source-derived scoped simulation; stock executable unverified",
-                    "content_fingerprint": fingerprint, "seed": scenario.seed,
-                    "logic_hz": rsage_compat::LOGIC_FRAMES_PER_SECOND,
-                    "termination": "tick_limit", "ticks": world.tick(),
-                    "checksum_schema": "rsage-weapon-body-state-v1", "checksum": world.checksum(),
-                    "definitions": world.definitions(), "actors": world.actors(),
-                    "commands": world.commands(), "random": world.random(),
-                    "attack_states": world.attack_states(),
-                    "scheduler": world.scheduler(),
-                    "shots": shots, "assertions": assertions, "passed": passed,
-                    "trace_enabled": trace, "events": events, "tick_checksums": checksums,
-                    "tick_attack_states": attack_trace,
-                    "tick_schedulers": scheduler_trace,
-                }))?;
+                json(&RunReport {
+                    report: serde_json::json!({
+                        "schema_version": 1, "engine_version": env!("CARGO_PKG_VERSION"),
+                        "build": {"debug_assertions": cfg!(debug_assertions), "os": std::env::consts::OS, "arch": std::env::consts::ARCH},
+                        "scope": scenario.scope, "rules": scenario.rules,
+                        "evidence": "source-derived scoped simulation; stock executable unverified",
+                        "content_fingerprint": fingerprint, "seed": scenario.seed,
+                        "logic_hz": rsage_compat::LOGIC_FRAMES_PER_SECOND,
+                        "termination": "tick_limit", "ticks": world.tick(),
+                        "checksum_schema": "rsage-weapon-body-state-v1", "checksum": world.checksum(),
+                        "definitions": world.definitions(), "actors": world.actors(),
+                        "commands": world.commands(), "random": world.random(),
+                        "attack_states": world.attack_states(),
+                        "scheduler": world.scheduler(),
+                        "shots": shots, "assertions": assertions, "passed": passed,
+                        "trace_enabled": trace, "events": events, "tick_checksums": checksums,
+                        "tick_attack_states": attack_trace,
+                        "tick_schedulers": scheduler_trace,
+                    }),
+                    positions: world.positions(),
+                    range_queries: world.range_queries(),
+                })?;
             } else {
                 println!(
                     "{}: {} ticks, {shots} shots, checksum {:08x}",

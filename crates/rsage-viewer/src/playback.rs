@@ -120,6 +120,7 @@ mod tests {
             reload_frames: 21,
             clip_size: 3,
             excluded_modules: vec![],
+            range: None,
         };
         let initial = World::new(&scenario, definitions, "synthetic").unwrap();
         Playback::new(
@@ -237,5 +238,41 @@ mod tests {
         );
         player.restart();
         assert_eq!(crate::presentation::actors(&player), start);
+    }
+    #[test]
+    fn positioned_presentations_and_restart_retain_authoritative_geometry() {
+        let mut p = playback();
+        let mut scenario: Scenario =
+            serde_json::from_str(include_str!("../../../scenarios/ranger-range-outside.json"))
+                .unwrap();
+        scenario.content_fingerprint = "synthetic".into();
+        let mut d = p.world.definitions().clone();
+        d.range = Some(rsage_sim::geometry::RangeDefinition {
+            attack_range: 100.0,
+            minimum_range: 0.0,
+            bounding_circle_radius: 7.0,
+        });
+        let initial = World::new(&scenario, d, "synthetic").unwrap();
+        p = Playback::new(
+            Prepared {
+                scenario,
+                initial,
+                fingerprint: "synthetic".into(),
+            },
+            true,
+        );
+        let before = crate::presentation::actors(&p);
+        assert_eq!(before[0].position, Some([950.0, 1350.0, 0.0]));
+        assert_eq!(before[1].within_range, Some(false));
+        let checksum = p.world.checksum();
+        while !p.finished() {
+            p.single_step();
+            let _ = crate::scene::draw_combat(&p, "synthetic");
+        }
+        assert!(p.passed());
+        assert!(p.world.actors().iter().all(|a| a.shots == 0));
+        p.restart();
+        assert_eq!(p.world.checksum(), checksum);
+        assert_eq!(crate::presentation::actors(&p), before);
     }
 }

@@ -73,6 +73,7 @@ fn setup() -> (Scenario, Definitions) {
         reload_frames: 21,
         clip_size: 3,
         excluded_modules: vec![],
+        range: None,
     };
     (s, d)
 }

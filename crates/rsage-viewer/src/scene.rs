@@ -102,7 +102,7 @@ pub fn draw(player: &Playback, name: &str) -> Canvas {
             &player.world.definitions().unit,
             WHITE,
         );
-        // Symbol placement is presentation only; the probe has no positions.
+        // Diagram symbol placement is presentation only, including positioned probes.
         let icon = if actor.health > 0.0 { color } else { MUTED };
         c.rect(x + 30.0, 332.0, 28.0, 28.0, icon);
         c.rect(x + 18.0, 366.0, 52.0, 52.0, icon);
@@ -259,7 +259,11 @@ pub fn draw_combat(player: &Playback, name: &str) -> Canvas {
         24.0,
         72.0,
         1.5,
-        "STOCK MAP / ORIGINAL BASE POSE / DISPLAY PLACEMENT ONLY / NO GAMEPLAY POSITIONS",
+        if player.world.positions().is_some() {
+            "FIXED AUTHORITATIVE XY/Z / COMMON DISPLAY HEIGHT OFFSET / NO TERRAIN COLLISION"
+        } else {
+            "STOCK MAP / ORIGINAL BASE POSE / DISPLAY PLACEMENT ONLY / NO GAMEPLAY POSITIONS"
+        },
         GOLD,
     );
     c.text(
@@ -327,7 +331,26 @@ pub fn draw_combat(player: &Playback, name: &str) -> Canvas {
             GREEN,
         );
     }
-    if let Some(e) = player.recent.last() {
+    if let Some(queries) = player.world.range_queries() {
+        let q = &queries[0];
+        let r = player.world.definitions().range.as_ref().unwrap();
+        c.text(
+            40.0,
+            644.0,
+            1.5,
+            &format!(
+                "EDGE DIST {:.5} / EFFECTIVE RANGE {:.2} / {} / NO LOS OR MOVEMENT",
+                q.distance_squared.sqrt(),
+                rsage_sim::geometry::effective_range(r.attack_range),
+                if q.within_range {
+                    "IN RANGE"
+                } else {
+                    "OUT OF RANGE"
+                }
+            ),
+            GOLD,
+        );
+    } else if let Some(e) = player.recent.last() {
         c.text(
             40.0,
             644.0,

@@ -31,7 +31,7 @@ struct Args {
     #[arg(
         long,
         conflicts_with = "map",
-        help = "Show live scenario Rangers on stock terrain (display placement only)"
+        help = "Show live scenario Rangers on stock terrain; legacy probes use display-only placement"
     )]
     world_view: bool,
     #[arg(
@@ -88,6 +88,7 @@ struct ScenarioReport<'a> {
     model: Option<&'a rsage_assets::w3d::LoadedModel>,
     actors: Vec<presentation::ActorView>,
     placement: &'static str,
+    range_queries: Option<Vec<rsage_sim::geometry::Query>>,
 }
 struct App {
     player: Option<Playback>,
@@ -219,7 +220,9 @@ impl ApplicationHandler for App {
                             && (code == KeyCode::KeyC
                                 || (code == KeyCode::KeyR && self.player.is_none()))
                         {
-                            t.reset_camera();
+                            t.focus_positions(
+                                self.player.as_ref().and_then(|p| p.world.positions()),
+                            );
                         }
                     }
                 }
@@ -318,7 +321,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             let model = rsage_assets::w3d::load(&vfs, &args.scene_model)?;
             let mut view = terrain::View::new(map, Some(model));
             view.combat = true;
-            view.reset_camera();
+            view.focus_positions(player.world.positions());
             Some(view)
         } else {
             None
@@ -363,7 +366,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 map: terrain.as_ref().map(|t| &t.map),
                 model: terrain.as_ref().and_then(|t| t.model.as_ref()),
                 actors: presentation::actors(&player),
-                placement: if terrain.is_some() {
+                range_queries: player.world.range_queries(),
+                placement: if player.world.positions().is_some() {
+                    "authoritative fixed XY/Z; common terrain display height offset only"
+                } else if terrain.is_some() {
                     "display-only grid samples; no gameplay positions"
                 } else {
                     "diagram only"
