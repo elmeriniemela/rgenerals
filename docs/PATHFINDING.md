@@ -58,8 +58,14 @@ ground `Path::computePointOnPath` with its 20-use cache are ported. `tightenPath
 passes an uninitialized position into `checkForAdjust`; where the original would read
 it, the port rejects the cell and counts the read as an explicit boundary.
 
+`findAttackPath` is ported for ground attackers: the half-cell direct probe toward the
+victim, the closest-hierarchical pass, the attack-distance A* cost branch, the
+2,500-cell limit and the vehicle backoff from blocked cells, with
+`Weapon::isGoalPosWithinAttackRange`/`getAttackDistance` (2D, RATIONALIZE range) and
+`isAttackViewBlockedByObstacle`'s terrain firing line of sight (cylinder heights).
+
 Obstacles/fences, dozer allowances, bridges, walls, aircraft goals, crusher levels
-above zero, attack/closest/patch/safe searches and the pathfind queue are not ported.
+above zero and closest/patch/safe searches are not ported.
 Obstacle/bridge cell state stays empty, so those branches cannot trigger here.
 
 ## Inspection and demo
@@ -102,7 +108,9 @@ cells and every path node's bits, layer, optimize flag and next-optimized segmen
 127 queries find paths (2,953 nodes). Each map then runs a 220-operation script for
 six objects on two teams (infantry, vehicle, small and large footprints): positions,
 goals, removals, plain and group destination adjustment, snaps, path cost, line
-passability and findPath with eight point-on-path probes; results, every occupied
+passability, attack view/range/paths (weapon, distance and LOS methods extracted from
+Weapon.cpp and PartitionManager.cpp) and findPath with eight point-on-path probes;
+results, every occupied
 cell, free infos, uninitialized reads and dangling lists match after each operation.
 The 135-degree turn-cost tie-break and ally-blocked paths are not yet sensitive in
 these vectors.

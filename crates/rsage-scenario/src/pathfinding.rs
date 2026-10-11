@@ -92,6 +92,7 @@ pub fn infantry() -> Mover {
         crusher: false,
         human: true,
         infantry: true,
+        vehicle: false,
         ignored_obstacle: 0,
         can_path_through_units: false,
         surfaces: pathfinding::LOCOMOTORSURFACE_GROUND | pathfinding::LOCOMOTORSURFACE_RUBBLE,

@@ -50,16 +50,19 @@ enum {TEST_CRUSH_OR_SQUISH=0};
 enum {AI_DEBUG_PATHS=1};
 struct GlobalData {int m_debugAI=0;}; GlobalData globalData; GlobalData* TheGlobalData=&globalData;
 struct Player {PlayerType type; PlayerType getPlayerType() const {return type;}};
-struct GeometryInfo {float radius; float getBoundingCircleRadius() const {return radius;}};
+struct GeometryInfo {float radius; float height=12.0f; float getBoundingCircleRadius() const {return radius;}
+ // Cylinder subset of GeometryInfo (Geometry.cpp getMaxHeightAbovePosition/getZDeltaToCenterPosition).
+ float getMaxHeightAbovePosition() const {return height;}
+ void getCenterPosition(const Coord3D& pos, Coord3D& center) const {center=pos; center.z+=height*0.5f;}};
 struct AIUpdateInterface {ObjectID ignored=INVALID_ID; bool pathThrough=false;
  ICoord2D m_pathfindGoalCell{-1,-1},m_pathfindCurCell{-1,-1};
  ObjectID getIgnoredObstacleID() const {return ignored;} bool canPathThroughUnits() const {return pathThrough;}
- bool isAircraftThatAdjustsDestination() const {return false;} bool isDoingGroundMovement() const {return true;}
+ bool isAircraftThatAdjustsDestination() const {return false;} bool isDoingGroundMovement() const {return true;} bool isIdle() const {return true;}
  void setCurPathfindCell(const ICoord2D &cell) {m_pathfindCurCell = cell;}
  void setPathfindGoalCell(const ICoord2D &cell) {m_pathfindGoalCell = cell;}
  const ICoord2D *getCurPathfindCell(void) const {return &m_pathfindCurCell;}
  const ICoord2D *getPathfindGoalCell(void) const {return &m_pathfindGoalCell;}};
-enum {KINDOF_IMMOBILE_=30,KINDOF_PROJECTILE=31,KINDOF_AIRCRAFT=29,KINDOF_PRODUCED_AT_HELIPAD=28};
+enum {KINDOF_IMMOBILE_=30,KINDOF_PROJECTILE=31,KINDOF_AIRCRAFT=29,KINDOF_PRODUCED_AT_HELIPAD=28,KINDOF_BRIDGE=27,KINDOF_ATTACK_NEEDS_LINE_OF_SIGHT=3};
 #define KINDOF_IMMOBILE KindOfType(KINDOF_IMMOBILE_)
 enum {DISABLED_UNMANNED};
 struct Object {ObjectID id; mutable Player player; GeometryInfo geometry; int crusher; unsigned kinds; mutable AIUpdateInterface ai;
@@ -70,15 +73,25 @@ struct Object {ObjectID id; mutable Player player; GeometryInfo geometry; int cr
  const Coord3D* getPosition() const {return &pos;}
  AIUpdateInterface* getAIUpdateInterface() const {return &ai;} AIUpdateInterface* getAI() const {return &ai;}
  ObjectID getID() const {return id;} bool isKindOf(int k) const {return kinds>>k&1;}
- bool isDisabledByType(int) const {return false;}
+ bool isDisabledByType(int) const {return false;} bool isSignificantlyAboveTerrain() const {return false;}
+ Object* getContainedBy() const {return nullptr;} const struct Weapon* getCurrentWeapon() const;
  const GeometryInfo& getGeometryInfo() const {return geometry;}
  Relationship getRelationship(const Object* o) const {return team==o->team?ALLIES:ENEMIES;}
  bool canCrushOrSquish(Object* o,int) const {if(!o)return false;if(getRelationship(o)==ALLIES)return false;if(!crusher)return false;std::abort();}
  Object* getNextObject(){return nullptr;}};
 std::vector<Object*> registry;
 Object* GameLogic::findObjectByID(ObjectID id){for(Object* o:registry)if(o->id==id)return o;return nullptr;}
+static ObjectID getSlaverID(const Object*){std::abort();}
+static ObjectID getContainerID(const Object*){std::abort();}
+#define RATIONALIZE_ATTACK_RANGE
+#define ATTACK_RANGE_IS_2D
+typedef int DistanceCalculationType; enum {FROM_BOUNDINGSPHERE_2D=2};
+const DistanceCalculationType ATTACK_RANGE_CALC_TYPE = FROM_BOUNDINGSPHERE_2D;
+const float HUGE_DIST_SQR=HUGE_DIST*HUGE_DIST;
+WEAPON_CODE
+
 GameLogic gameLogic; GameLogic* TheGameLogic=&gameLogic;
-struct AIData {float m_wallHeight=0;};
+struct AIData {float m_wallHeight=0; bool m_attackUsesLineOfSight=true;};
 struct AI {AIData data; Pathfinder* finder; AIData* getAiData(){return &data;} Pathfinder* pathfinder(){return finder;}};
 AI ai; AI* TheAI=&ai;
 static int frameToShowObstacles;
@@ -142,17 +155,19 @@ FINDER_SIGS = [
     'void Pathfinder::snapClosestGoalPosition(', 'Bool Pathfinder::goalPosition(', 'Bool Pathfinder::checkForAdjust(',
     'Bool Pathfinder::adjustDestination(', '/*static*/ Int Pathfinder::tightenPathCallback(',
     'void Pathfinder::tightenPath(', 'Int Pathfinder::checkPathCost(',
+    '/*static*/ Int Pathfinder::attackBlockedByObstacleCallback(', 'Bool Pathfinder::isAttackViewBlockedByObstacle(',
+    'Path *Pathfinder::findClosestHierarchicalPath(', 'Path *Pathfinder::findAttackPath(',
 ]
 
 DRIVER = r'''
 Path* Pathfinder::findClosestPath(Object*,const LocomotorSet&,const Coord3D*,Coord3D*,Bool,Real,Bool){std::abort();}
-Path* Pathfinder::findAttackPath(const Object*,const LocomotorSet&,const Coord3D*,const Object*,const Coord3D*,const Weapon*){std::abort();}
 Path* Pathfinder::findSafePath(const Object*,const LocomotorSet&,const Coord3D*,const Coord3D*,const Coord3D*,Real){std::abort();}
 Path* Pathfinder::patchPath(const Object*,const LocomotorSet&,Path*,Bool){std::abort();}
 void Pathfinder::crc(Xfer*){std::abort();} void Pathfinder::xfer(Xfer*){std::abort();} void Pathfinder::loadPostProcess(){std::abort();}
 void Path::crc(Xfer*){std::abort();} void Path::xfer(Xfer*){std::abort();} void Path::loadPostProcess(){std::abort();}
 void Pathfinder::classifyObjectFootprint(Object*,Bool){std::abort();}
 void Pathfinder::debugShowSearch(Bool){}
+void Pathfinder::setDebugPath(Path*){}
 void Pathfinder::updateAircraftGoal(Object*,const Coord3D*){std::abort();}
 Bool TerrainLogic::objectInteractsWithBridgeEnd(Object*,PathfindLayerEnum){std::abort();}
 void PathfindLayer::classifyCells(){std::abort();} void PathfindLayer::classifyWallCells(ObjectID*,Int){std::abort();}
@@ -225,7 +240,7 @@ int main(){
   std::cout<<"]";
   // Scripted multi-object occupancy/adjustment/cost/point-on-path operations.
   uninitializedReads=0;int no;std::cin>>no;std::vector<Object> objs(no);std::vector<LocomotorSet> locos(no);registry.clear();
-  for(int i=0;i<no;i++){int human,surfaces;Object& o=objs[i];std::cin>>o.id>>o.team>>o.geometry.radius>>o.crusher>>o.kinds>>human>>surfaces;
+  for(int i=0;i<no;i++){int human,surfaces;Object& o=objs[i];std::cin>>o.id>>o.team>>o.geometry.radius>>o.geometry.height>>o.crusher>>o.kinds>>human>>surfaces;
    o.player.type=human?PLAYER_HUMAN:PLAYER_COMPUTER;locos[i]={surfaces,false};registry.push_back(&o);}
   auto occupancy=[&](){std::cout<<",\"occupancy\":[";bool first=true;
    for(int x=0;x<=finder->m_extent.hi.x;x++)for(int y=0;y<=finder->m_extent.hi.y;y++){PathfindCell& c=finder->m_map[x][y];
@@ -256,6 +271,15 @@ int main(){
      for(int i=0;i<nprobe;i++){ClosestPointOnPathInfo info;path->computePointOnPath(&o,loco,probes[i],info);
       if(i)std::cout<<",";std::cout<<"["<<bits(info.distAlongPath)<<",";coord(info.posOnPath);std::cout<<","<<info.layer<<"]";}
      std::cout<<"]}";path->deleteInstance();}}
+   else if(op=="attack"){int v;float range,minimum;Coord3D vp;std::cin>>v>>vp.x>>vp.y>>range>>minimum;
+    WeaponTemplate t{minimum,range};Weapon w{&t};currentWeapon=&w;Object* victim=v>=0?&objs[v]:nullptr;
+    if(victim)vp=victim->pos;vp.z=TheTerrainLogic->getLayerHeight(vp.x,vp.y,LAYER_GROUND);
+    Bool blocked=finder->isAttackViewBlockedByObstacle(&o,o.pos,victim,vp);
+    Path* path=finder->findAttackPath(&o,loco,&o.pos,victim,&vp,&w);
+    std::cout<<"{\"blocked\":"<<blocked<<",\"within\":"<<w.isGoalPosWithinAttackRange(&o,&o.pos,victim,&vp)<<",\"distance\":"<<bits(w.getAttackDistance(&o,victim,&vp))<<",\"path\":";
+    if(!path){std::cout<<"null}";}else{std::cout<<"[";int n=0;
+     for(PathNode* node=path->getFirstNode();node;node=node->getNext()){if(n++)std::cout<<",";coord(*node->getPosition());}
+     std::cout<<"]}";path->deleteInstance();}}
    else std::abort();
    occupancy();
   }
@@ -276,9 +300,11 @@ def build():
     code = code.replace('struct TerrainLogic:W3DTerrainLogic {', early + '''struct TerrainLogic:W3DTerrainLogic {
  PathfindLayerEnum getLayerForDestination(const Coord3D*){return LAYER_GROUND;} // no bridges/walls
  Bool objectInteractsWithBridgeEnd(class Object*,PathfindLayerEnum);
- float getLayerHeight(float x,float y,PathfindLayerEnum){return getGroundHeight(x,y);}''')
-    code = code.replace('struct Coord3D {float x,y,z;};', 'struct Coord3D {float x,y,z; void zero(){x=y=z=0;} float length() const {return (float)sqrt(x*x+y*y+z*z);}};')
-    code = code.replace('#include <vector>', '#include <vector>\n#include <cstring>\n#include <string>')
+ float getLayerHeight(float x,float y,PathfindLayerEnum){return getGroundHeight(x,y);}
+ Bool isClearLineOfSight(const Coord3D& a,const Coord3D& b) const {return TheTerrainRenderObject->isClearLineOfSight(a,b);}
+ void getBridgeAttackPoints(const class Object*,struct TBridgeAttackInfo*){std::abort();}''')
+    code = code.replace('struct Coord3D {float x,y,z;};', 'struct Coord3D {float x,y,z; void zero(){x=y=z=0;} void set(float a,float b,float c){x=a;y=b;z=c;} float length() const {return (float)sqrt(x*x+y*y+z*z);} void normalize(){float len=length(); if(len!=0){x/=len;y/=len;z/=len;}}};')
+    code = code.replace('#include <vector>', '#include <vector>\n#include <cstring>\n#include <string>\n#include <cfloat>')
     code += surface_enum + ';\nusing LocomotorSurfaceTypeMask=int; const int NO_SURFACES=0;\n'
     code += 'using UnsignedByte=unsigned char;\n' + STUBS
     for name in ['Common/GameType.h', 'Common/GameMemory.h', 'Common/Snapshot.h',
@@ -292,7 +318,45 @@ def build():
 #define CLIP_BOTTOM 0x04
 #define CLIP_TOP 0x08
 '''
-    code += terrain.extract(clip, 'Bool ClipLine2D(') + '\n' + OBJECTS
+    weapon_path = CODE/'GameEngine/Source/GameLogic/Object/Weapon.cpp'
+    partition_path = CODE/'GameEngine/Source/GameLogic/Object/PartitionManager.cpp'
+    paths += [weapon_path, partition_path]
+    weapon, partition = weapon_path.read_text(), partition_path.read_text()
+    import geometry  # skips forward declarations
+    wcode = geometry.function(partition, 'static Bool distCalcProc_BoundaryAndBoundary_2D(') + '\n'
+    wcode += r'''
+using DistCalcProc = Bool (*)(const Coord3D*,const Object*,const Coord3D*,const Object*,Real&,Coord3D&,Real);
+DistCalcProc theDistCalcProcs[] = { nullptr, nullptr, distCalcProc_BoundaryAndBoundary_2D };
+struct PartitionManager {
+ Real getGoalDistanceSquared(const Object *obj, const Coord3D *goalPos, const Object *otherObj, DistanceCalculationType dc, Coord3D *vec=NULL);
+ Real getGoalDistanceSquared(const Object *obj, const Coord3D *goalPos, const Coord3D *otherPos, DistanceCalculationType dc, Coord3D *vec=NULL);
+ Bool isClearLineOfSightTerrain(const Object* obj, const Coord3D& objPos, const Object* other, const Coord3D& otherPos);
+} partitionValue; PartitionManager* ThePartitionManager=&partitionValue;
+struct TBridgeAttackInfo {Coord3D attackPoint1,attackPoint2;};
+struct WeaponBonus {enum {RANGE}; Real getField(int) const {return 1.0f;}} neutralBonus;
+struct WeaponTemplate {Real m_minimumAttackRange,m_attackRange;
+ Real getMinimumAttackRange() const; Real getAttackRange(const WeaponBonus&) const;};
+struct Weapon {WeaponTemplate* m_template;
+ Real getAttackRange(const Object*) const {return m_template->getAttackRange(neutralBonus);}
+ bool isContactWeapon() const {return false;}
+ Bool isGoalPosWithinAttackRange(const Object *source, const Coord3D* goalPos, const Object *target, const Coord3D* targetPos) const;
+ Real getAttackDistance(const Object *source, const Object *victimObj, const Coord3D* victimPos) const;
+ void getFiringLineOfSightOrigin(const Object* source, Coord3D& origin) const;
+ Bool isClearGoalFiringLineOfSightTerrain(const Object* source, const Coord3D& goalPos, const Object* victim) const;
+ Bool isClearGoalFiringLineOfSightTerrain(const Object* source, const Coord3D& goalPos, const Coord3D& victimPos) const;};
+Weapon* currentWeapon=nullptr;
+const Weapon* Object::getCurrentWeapon() const {return currentWeapon;}
+'''
+    for sig in ['Real PartitionManager::getGoalDistanceSquared(const Object *obj, const Coord3D *goalPos, const Object *otherObj',
+                'Real PartitionManager::getGoalDistanceSquared(const Object *obj, const Coord3D *goalPos, const Coord3D *otherPos',
+                'Bool PartitionManager::isClearLineOfSightTerrain(']:
+        wcode += terrain.extract(partition, sig) + '\n'
+    for sig in ['Real WeaponTemplate::getAttackRange(const WeaponBonus& bonus) const', 'Real WeaponTemplate::getMinimumAttackRange() const',
+                'Bool Weapon::isGoalPosWithinAttackRange(', 'Real Weapon::getAttackDistance(', 'void Weapon::getFiringLineOfSightOrigin(',
+                'Bool Weapon::isClearGoalFiringLineOfSightTerrain(const Object* source, const Coord3D& goalPos, const Object* victim)',
+                'Bool Weapon::isClearGoalFiringLineOfSightTerrain(const Object* source, const Coord3D& goalPos, const Coord3D& victimPos)']:
+        wcode += terrain.extract(weapon, sig) + '\n'
+    code += terrain.extract(clip, 'Bool ClipLine2D(') + '\n' + OBJECTS.replace('WEAPON_CODE', wcode)
     ai = ai.replace('register ', '').replace('static warn = true;', 'static int warn = true;')
     code += terrain.extract(ai, 'static inline Bool IS_IMPASSABLE(') + '\n'
     code += terrain.extract(ai, 'struct TCheckMovementInfo') + ';\n'
@@ -305,9 +369,12 @@ def build():
     code += terrain.extract(ai, 'struct ExamineCellsStruct') + ';\n'
     code += terrain.extract(ai, 'struct LinePassableStruct') + ';\n'
     code += terrain.extract(ai, 'struct TightenPathStruct') + ';\n'
+    code += terrain.extract(ai, 'struct ViewAttackBlockedStruct') + ';\n'
     code += 'inline Int IABS(Int x) {\tif (x>=0) return x; return -x;};\nint uninitializedReads=0;\n'
     for sig in PATH_SIGS + CELL_SIGS + ZONE_SIGS + FINDER_SIGS:
         body = terrain.extract(ai, sig)
+        if sig == 'Path *Pathfinder::findAttackPath(':
+            body = body.replace('return false;', 'return NULL; // MSVC accepted false as a null Path*')
         if sig == 'Path *Pathfinder::internalFindPath(':
             body = body.replace('return false;', 'return NULL; // MSVC accepted false as a null Path*')
         if sig == '/*static*/ Int Pathfinder::tightenPathCallback(':
@@ -341,7 +408,7 @@ def request(cases):
                                           q['surfaces'], int(q['downhill']), *q['from'], *q['to']])))
         objects = c.get('objects', [])
         out.append(str(len(objects)))
-        out += [' '.join(map(str, [o['id'], o['team'], o['radius'], o['crusher'], o['kinds'], int(o['human']), o['surfaces']])) for o in objects]
+        out += [' '.join(map(str, [o['id'], o['team'], o['radius'], o.get('height', 12.0), o['crusher'], o['kinds'], int(o['human']), o['surfaces']])) for o in objects]
         out.append(str(len(c.get('ops', []))))
         out += [' '.join(map(str, op)) for op in c.get('ops', [])]
     return '\n'.join(out) + '\n'
@@ -376,10 +443,11 @@ def maze(rng, w, h, b, mode):
 
 def script(rng, span):
     """Several units on two teams: occupancy, adjustment, cost, line and point-on-path ops."""
-    objects = [dict(id=21, team=0, radius=7.0, crusher=0, kinds=1, human=True, surfaces=17),
+    # kinds: 1 infantry, 4 vehicle, 8 ATTACK_NEEDS_LINE_OF_SIGHT.
+    objects = [dict(id=21, team=0, radius=7.0, crusher=0, kinds=1 | 8, human=True, surfaces=17),
                dict(id=22, team=0, radius=7.0, crusher=0, kinds=1, human=True, surfaces=17),
                dict(id=23, team=1, radius=7.0, crusher=0, kinds=1, human=False, surfaces=17),
-               dict(id=24, team=0, radius=9.0, crusher=0, kinds=4, human=True, surfaces=1),
+               dict(id=24, team=0, radius=9.0, height=20.0, crusher=0, kinds=4 | 8, human=True, surfaces=1),
                dict(id=25, team=1, radius=3.0, crusher=0, kinds=1, human=True, surfaces=1 | 4),
                dict(id=26, team=1, radius=25.0, crusher=0, kinds=4, human=False, surfaces=17)]
     point = lambda margin=20: [round(rng.uniform(-margin, span[k] + margin), rng.choice([0, 1, 2])) for k in range(2)]
@@ -391,7 +459,7 @@ def script(rng, span):
         ops.append(['pos', k, *where[k]])
     for _ in range(220):
         k = rng.randrange(len(objects))
-        kind = rng.choice(['pos', 'pos', 'goal', 'goal', 'rmgoal', 'rmpos', 'adjust', 'adjust', 'snap', 'snappos',
+        kind = rng.choice(['attack', 'attack', 'pos', 'pos', 'goal', 'goal', 'rmgoal', 'rmpos', 'adjust', 'adjust', 'snap', 'snappos',
                            'goalpos', 'cost', 'line', 'find', 'find', 'find'])
         if kind == 'pos':
             where[k] = near(where[k], 25)
@@ -407,6 +475,12 @@ def script(rng, span):
             ops.append(['adjust', k, *target, int(group), *(near(target, 25) if group else [0, 0])])
         elif kind in ('snap', 'snappos'):
             ops.append([kind, k, *near(where[rng.randrange(len(objects))], 20)])
+        elif kind == 'attack':
+            v = rng.choice([-1, rng.randrange(len(objects))])
+            if v == k:
+                v = -1
+            spot = near(where[rng.randrange(len(objects))], 200) if v < 0 else [0, 0]
+            ops.append(['attack', k, v, *spot, rng.choice([100.0, 150.0, 40.0, 220.0]), rng.choice([0.0, 0.0, 30.0])])
         elif kind == 'cost':
             a = near(where[k], 30)
             ops.append(['cost', k, *a, *rng.choice([near(a, 60), point()])])

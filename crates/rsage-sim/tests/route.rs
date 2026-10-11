@@ -96,6 +96,7 @@ fn original_zones_hierarchical_pass_and_find_path() {
             let mover = Mover {
                 id: o["id"].as_u64().unwrap() as u32,
                 infantry: o["kinds"].as_u64().unwrap() & 1 != 0,
+                vehicle: o["kinds"].as_u64().unwrap() & 4 != 0,
                 ignored_obstacle: 0,
                 can_path_through_units: false,
                 bounding_radius: f(&o["radius"]),
@@ -212,6 +213,9 @@ impl Units for Registry {
         let _ = (a, b);
         false
     }
+    fn idle(&self, id: u32) -> bool {
+        self.exists(id)
+    }
 }
 
 fn bits3(v: [f32; 3]) -> Value {
@@ -248,6 +252,7 @@ fn original_occupancy_adjustment_cost_and_point_on_path() {
                 crusher: o["crusher"].as_i64().unwrap() > 0,
                 human: o["human"].as_bool().unwrap(),
                 infantry: o["kinds"].as_u64().unwrap() & 1 != 0,
+                vehicle: o["kinds"].as_u64().unwrap() & 4 != 0,
                 surfaces: o["surfaces"].as_u64().unwrap() as u32,
                 downhill_only: false,
                 ignored_obstacle: 0,
@@ -344,6 +349,42 @@ fn original_occupancy_adjustment_cost_and_point_on_path() {
                             })
                         }
                     }
+                }
+                "attack" => {
+                    let v = op[2].as_i64().unwrap();
+                    let effective = |r: f32| (r - 2.5).max(0.0);
+                    let victim = (v >= 0).then(|| {
+                        let o = &objects[v as usize];
+                        Victim {
+                            position: positions[v as usize],
+                            bounding_radius: f(&o["radius"]),
+                            height: o.get("height").map_or(12.0, f),
+                        }
+                    });
+                    let mut victim_pos = victim.map_or(p(3), |v| v.position);
+                    victim_pos[2] = grid
+                        .terrain()
+                        .sample(victim_pos[0], victim_pos[1])
+                        .unwrap()
+                        .height;
+                    let me = &objects[k];
+                    let q = AttackQuery {
+                        attack_range: effective(f(&op[5])),
+                        minimum_range: effective(f(&op[6])),
+                        shooter_radius: f(&me["radius"]),
+                        shooter_height: me.get("height").map_or(12.0, f),
+                        line_of_sight: me["kinds"].as_u64().unwrap() & 8 != 0,
+                        victim,
+                        victim_pos,
+                    };
+                    let blocked = finder.attack_view_blocked(&q, positions[k]);
+                    let path = finder.find_attack_path(mover, &units, positions[k], &q);
+                    serde_json::json!({
+                        "blocked": blocked as u64,
+                        "within": q.goal_within_range(positions[k]) as u64,
+                        "distance": q.attack_distance().to_bits(),
+                        "path": path.map(|p| p.nodes.iter().map(|n| bits3(n.pos)).collect::<Vec<_>>()),
+                    })
                 }
                 other => panic!("unknown op {other}"),
             };

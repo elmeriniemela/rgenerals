@@ -322,6 +322,12 @@ impl Units for UnitsView<'_> {
     fn can_crush_or_squish(&self, _: u32, _: u32) -> bool {
         false // movers are enabled only with CrusherLevel 0
     }
+    fn idle(&self, id: u32) -> bool {
+        self.0
+            .object(id)
+            .and_then(|o| o.ai.as_ref())
+            .is_some_and(|a| a.state() == Some(ai::AI_IDLE))
+    }
 }
 
 /// Outputs of the movement services after one AI callback chain.
@@ -970,6 +976,7 @@ impl World {
                 crusher: false,
                 human: true,
                 infantry: spec.infantry,
+                vehicle: self.templates[o.template].is_kind_of("VEHICLE"),
                 surfaces: spec.surfaces,
                 downhill_only: spec.locomotor.downhill_only,
                 ignored_obstacle: 0,

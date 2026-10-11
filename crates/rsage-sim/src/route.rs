@@ -536,6 +536,8 @@ pub struct Mover {
     /// Controlling player is not PLAYER_COMPUTER.
     pub human: bool,
     pub infantry: bool,
+    /// KINDOF_VEHICLE (findAttackPath's blocked-route backoff, ally-goal cost).
+    pub vehicle: bool,
     pub surfaces: u32,
     pub downhill_only: bool,
     /// AIUpdateInterface::getIgnoredObstacleID (0 = INVALID_ID).
@@ -553,6 +555,8 @@ pub trait Units {
     fn has_ai(&self, id: u32) -> bool;
     /// a->canCrushOrSquish(b, TEST_CRUSH_OR_SQUISH).
     fn can_crush_or_squish(&self, a: u32, b: u32) -> bool;
+    /// getAI()->isIdle().
+    fn idle(&self, id: u32) -> bool;
 }
 /// No other objects exist.
 pub struct NoUnits;
@@ -571,6 +575,60 @@ impl Units for NoUnits {
     }
     fn can_crush_or_squish(&self, _: u32, _: u32) -> bool {
         false
+    }
+    fn idle(&self, _: u32) -> bool {
+        false
+    }
+}
+
+/// A victim object's geometry for attack range and line of sight (cylinders).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Victim {
+    pub position: [f32; 3],
+    pub bounding_radius: f32,
+    pub height: f32,
+}
+/// The current weapon and geometry inputs of findAttackPath/isAttackViewBlockedByObstacle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AttackQuery {
+    /// WeaponTemplate::getAttackRange (neutral bonus, RATIONALIZE undersize).
+    pub attack_range: f32,
+    /// WeaponTemplate::getMinimumAttackRange.
+    pub minimum_range: f32,
+    pub shooter_radius: f32,
+    /// GeometryInfo::getMaxHeightAbovePosition of the cylinder shooter.
+    pub shooter_height: f32,
+    /// AIData AttackUsesLineOfSight && KINDOF_ATTACK_NEEDS_LINE_OF_SIGHT.
+    pub line_of_sight: bool,
+    pub victim: Option<Victim>,
+    /// computeAttackPath's localVictimPos (ground height at the victim).
+    pub victim_pos: [f32; 3],
+}
+impl AttackQuery {
+    /// Weapon::isGoalPosWithinAttackRange (2D boundary distance; no bridges).
+    pub fn goal_within_range(&self, goal: [f32; 3]) -> bool {
+        let range = self.attack_range - CELL_SIZE * 0.25;
+        let range_sqr = range * range;
+        let (target, radius) = match self.victim {
+            Some(v) => (v.position, v.bounding_radius),
+            None => (self.victim_pos, 0.0),
+        };
+        let (dist_sqr, _) =
+            crate::geometry::boundary_distance(goal, target, self.shooter_radius, radius);
+        let minimum = self.minimum_range + CELL_SIZE * 0.25;
+        if dist_sqr < minimum * minimum {
+            return false;
+        }
+        dist_sqr <= range_sqr
+    }
+    /// Weapon::getAttackDistance with ATTACK_RANGE_IS_2D.
+    pub fn attack_distance(&self) -> f32 {
+        let mut range = self.attack_range;
+        if let Some(v) = self.victim {
+            range += self.shooter_radius;
+            range += v.bounding_radius;
+        }
+        range
     }
 }
 
@@ -1183,7 +1241,10 @@ impl Pathfinder {
         }
     }
     fn start_pathfind(&mut self, cell: usize, goal: usize) {
-        let total = self.cost_to_goal(cell, goal);
+        self.start_pathfind_to(cell, Some(goal));
+    }
+    fn start_pathfind_to(&mut self, cell: usize, goal: Option<usize>) {
+        let total = goal.map_or(0, |g| self.cost_to_goal(cell, g));
         let info = self.info_mut(cell);
         info.next_open = NONE;
         info.prev_open = NONE;
@@ -2183,7 +2244,7 @@ impl Pathfinder {
             }
             self.closed = self.put_on_closed_list(parent, self.closed);
             // checkChangeLayers: ground cells connect to no layer.
-            self.examine_neighboring_cells(ctx, parent, goal, center, radius, start_ndx);
+            self.examine_neighboring_cells(ctx, parent, goal, center, radius, start_ndx, 0);
         }
         self.tunneling = false;
         self.release_info(goal);
@@ -2191,6 +2252,7 @@ impl Pathfinder {
         None
     }
 
+    #[allow(clippy::too_many_arguments)] // mirrors the original signature
     fn examine_neighboring_cells(
         &mut self,
         ctx: &Ctx,
@@ -2199,11 +2261,12 @@ impl Pathfinder {
         center: bool,
         radius: i32,
         start: [i32; 2],
+        attack_distance: i32,
     ) -> i32 {
         let mover = ctx.mover;
         let crusher = mover.crusher;
         let surfaces = mover.surfaces;
-        if !self.tunneling && !mover.downhill_only {
+        if attack_distance == 0 && !self.tunneling && !mover.downhill_only {
             let s = [self.x_index(parent), self.y_index(parent)];
             let e = [self.x_index(goal), self.y_index(goal)];
             let human = mover.human;
@@ -2341,7 +2404,26 @@ impl Pathfinder {
                 }
                 new_cost += 3 * COST_DIAGONAL as u32;
             }
-            let mut remaining = self.cost_to_goal(new, goal);
+            let mut remaining: i32 = if attack_distance == 0 {
+                self.cost_to_goal(new, goal) as i32
+            } else {
+                let dx = coord[0] - self.x_index(goal);
+                let dy = coord[1] - self.y_index(goal);
+                // COST_ORTHOGONAL*sqrt(...) is a double expression truncated to Int.
+                let mut r = (COST_ORTHOGONAL as f32 * ((dx * dx + dy * dy) as f32).sqrt()) as i32;
+                r -= attack_distance / 2;
+                if r < 0 {
+                    r = 0;
+                }
+                if info.ally_goal {
+                    new_cost += if mover.vehicle {
+                        3 * COST_ORTHOGONAL as u32
+                    } else {
+                        COST_ORTHOGONAL as u32
+                    };
+                }
+                r
+            };
             if not_zone_passable {
                 new_cost += 100 * COST_ORTHOGONAL as u32;
             }
@@ -2356,7 +2438,7 @@ impl Pathfinder {
             if self.tunneling {
                 remaining = 0;
             }
-            let total = self.cost_so_far_value(new) + remaining;
+            let total = (self.cost_so_far_value(new) as i32 + remaining) as u32;
             self.set_total_cost(new, total);
             if self.closed(new) {
                 self.closed = self.remove_from_closed_list(new, self.closed);
@@ -2367,6 +2449,195 @@ impl Pathfinder {
             self.open = self.put_on_sorted_open_list(new, self.open);
         }
         count
+    }
+
+    /// Pathfinder::isAttackViewBlockedByObstacle for a ground attacker with a weapon:
+    /// terrain firing line of sight; obstacle cells are not classified.
+    pub fn attack_view_blocked(&self, q: &AttackQuery, attacker_pos: [f32; 3]) -> bool {
+        if !q.line_of_sight {
+            return false;
+        }
+        // getFiringLineOfSightOrigin; the victim's getCenterPosition (cylinder).
+        let origin = [
+            attacker_pos[0],
+            attacker_pos[1],
+            attacker_pos[2] + q.shooter_height,
+        ];
+        let target = match q.victim {
+            Some(v) => [v.position[0], v.position[1], v.position[2] + v.height * 0.5],
+            None => q.victim_pos,
+        };
+        // An off-map or non-finite ray is treated as clear, like the terrain provider.
+        !self
+            .terrain
+            .clear_line_of_sight(origin, target)
+            .unwrap_or(true)
+    }
+
+    /// Pathfinder::findAttackPath for a ground attacker (no bridges/walls).
+    pub fn find_attack_path(
+        &mut self,
+        mover: &Mover,
+        units: &dyn Units,
+        position: [f32; 3],
+        q: &AttackQuery,
+    ) -> Option<Path> {
+        let ctx = Ctx {
+            mover,
+            units,
+            position,
+        };
+        let crusher = mover.crusher;
+        let surfaces = mover.surfaces;
+        let (radius, center) = Self::radius_and_center(mover);
+        {
+            let cur = position;
+            let goal = q.victim.map_or(q.victim_pos, |v| v.position);
+            let mut delta = [goal[0] - cur[0], goal[1] - cur[1], 0.0f32];
+            let len = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
+            if len != 0.0 {
+                delta = [delta[0] / len, delta[1] / len, delta[2] / len];
+            }
+            delta[0] *= CELL_SIZE;
+            delta[1] *= CELL_SIZE;
+            for i in 1..10 {
+                let mut test = cur;
+                test[0] += delta[0] * i as f32 * 0.5;
+                test[1] += delta[1] * i as f32 * 0.5;
+                let (cell, _) = self.world_to_cell(test);
+                let Some(c) = self.get_cell(cell[0], cell[1]) else {
+                    break;
+                };
+                if !self.valid_movement_cell(crusher, surfaces, Some(c)) {
+                    break;
+                }
+                if !self.check_destination(&ctx, cell, radius, center) {
+                    break;
+                }
+                if q.goal_within_range(test) && !self.attack_view_blocked(q, test) {
+                    let mut path = Path::default();
+                    path.prepend(test, LAYER_GROUND);
+                    path.prepend(cur, LAYER_GROUND);
+                    path.set_next_optimized(0, Some(1));
+                    return Some(path);
+                }
+            }
+        }
+        const ATTACK_CELL_LIMIT: i32 = 2500;
+        self.zones.set_all_passable(false);
+        if self
+            .find_hierarchical_path(mover.human, surfaces, position, q.victim_pos, crusher, true)
+            .is_none()
+        {
+            self.zones.set_all_passable(true);
+        }
+        let mut cell_count = 0;
+        let attack_distance = q.attack_distance() as i32 + 3 * CELL_SIZE as i32;
+        let mut obj_pos = position;
+        if center {
+            obj_pos[0] += CELL_SIZE / 2.0;
+            obj_pos[1] += CELL_SIZE / 2.0;
+        }
+        let (start_ndx, _) = self.world_to_cell(obj_pos);
+        let mut parent = self.get_clipped_cell(obj_pos);
+        let start = parent;
+        if !self.allocate_info(parent, start_ndx) {
+            return None;
+        }
+        self.start_pathfind_to(parent, None);
+        let (victim_ndx, _) = self.world_to_cell(q.victim.map_or(q.victim_pos, |v| v.position));
+        let goal = self.get_cell(victim_ndx[0], victim_ndx[1])?;
+        if !self.allocate_info(goal, victim_ndx) {
+            return None;
+        }
+        self.open = parent as u32;
+        self.closed = NONE;
+        // The closest-cell fallback is compiled out (#if 0) in 1.04.
+        while self.open != NONE {
+            parent = self.open as usize;
+            self.open = self.remove_from_open_list(parent, self.open);
+            let (px, py) = (self.x_index(parent), self.y_index(parent));
+            let cell_center = self.adjust_coord_to_cell(px, py, center);
+            if q.goal_within_range(cell_center)
+                && self.check_destination(&ctx, [px, py], radius, center)
+            {
+                // checkLOS: no victim, or a victim not significantly above terrain.
+                let mut blocked = self.attack_view_blocked(q, cell_center);
+                if start == parent {
+                    blocked = true;
+                } else {
+                    let (dx, dy) = (cell_center[0] - obj_pos[0], cell_center[1] - obj_pos[1]);
+                    let half = CELL_SIZE * 0.5;
+                    if dx * dx + dy * dy < half * half {
+                        blocked = true;
+                    }
+                }
+                if !blocked {
+                    self.closed = self.put_on_closed_list(parent, self.closed);
+                    if mover.vehicle {
+                        parent = self.vehicle_attack_backoff(&ctx, parent, radius, center);
+                    }
+                    let path = self.build_actual_path(&ctx, position, parent, center);
+                    if self.has_info(goal) && !self.closed(goal) && !self.open(goal) {
+                        self.release_info(goal);
+                    }
+                    self.clean_open_and_closed_lists();
+                    return Some(path);
+                }
+            }
+            self.closed = self.put_on_closed_list(parent, self.closed);
+            if cell_count < ATTACK_CELL_LIMIT {
+                cell_count += self.examine_neighboring_cells(
+                    &ctx,
+                    parent,
+                    goal,
+                    center,
+                    radius,
+                    start_ndx,
+                    attack_distance,
+                );
+            }
+        }
+        self.tunneling = false;
+        if self.has_info(goal) && !self.closed(goal) && !self.open(goal) {
+            self.release_info(goal);
+        }
+        self.clean_open_and_closed_lists();
+        None
+    }
+    /// findAttackPath's vehicle backoff from cells blocked near the attack spot.
+    fn vehicle_attack_backoff(&self, ctx: &Ctx, found: usize, radius: i32, center: bool) -> usize {
+        let mut last_blocked = None;
+        let mut cur = Some(found);
+        let mut large = false;
+        let mut limit = 12;
+        while let Some(c) = cur {
+            limit -= 1;
+            if limit < 0 {
+                break;
+            }
+            let cell = [self.x_index(c), self.y_index(c)];
+            let (r, ctr) = if large { (radius, center) } else { (0, true) };
+            let idle = self.get_cell(cell[0], cell[1]).is_some_and(|g| {
+                ctx.units.exists(self.pos_unit(g)) && ctx.units.idle(self.pos_unit(g))
+            });
+            let (ok, info) = self.check_for_movement(ctx, cell, r, ctr, false);
+            let mut by_allies = info.ally_fixed_count != 0 || info.ally_goal;
+            if idle {
+                by_allies = false;
+            }
+            if !ok || info.enemy_fixed || by_allies {
+                last_blocked = Some(c);
+                large = true;
+            } else {
+                large = false;
+            }
+            cur = self.parent_cell(c);
+        }
+        match last_blocked {
+            Some(b) => self.parent_cell(b).unwrap_or(b),
+            None => found,
+        }
     }
 
     fn adjust_coord_to_cell(&self, x: i32, y: i32, center: bool) -> [f32; 3] {
