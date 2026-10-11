@@ -75,3 +75,66 @@ pub fn color(actor: &ActorView, index: usize) -> [f32; 3] {
         [0.95, 0.3, 0.2]
     }
 }
+
+/// One line describing an original GameMessage, e.g. `T120 P1 MOVE TO 900 1300`.
+pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
+    use rsage_sim::objects::Message;
+    let body = match &r.message {
+        Message::CreateSelectedGroup { new_group, objects } => format!(
+            "SELECT [{}]{}",
+            objects.iter().map(u32::to_string).collect::<Vec<_>>().join(" "),
+            if *new_group { "" } else { " ADD" }
+        ),
+        Message::DoAttackObject { target } => format!("ATTACK OBJECT {target}"),
+        Message::DoMoveTo { position } => format!("MOVE TO {:.0} {:.0}", position[0], position[1]),
+        Message::DoStop => "STOP".into(),
+    };
+    format!("T{} P{} {}", r.tick, r.player, body)
+}
+/// AI state label for an object world actor, or None for legacy probes.
+pub fn ai_label(player: &Playback, id: u32) -> Option<(String, Option<&'static str>)> {
+    let view = player.world.ai_views()?.into_iter().find(|v| v.id == id)?;
+    Some(match view.state {
+        None => ("AI NOT PORTED".into(), None),
+        Some("AI_ATTACK_OBJECT") => (format!("AI ATTACK > {}", view.goal_object.unwrap_or(0)), None),
+        Some("AI_MOVE_TO") => {
+            let p = view.goal_position.unwrap_or_default();
+            (
+                format!("AI MOVE TO {:.0} {:.0}", p[0], p[1]),
+                Some("HOLDING: MOVEMENT NOT PORTED"),
+            )
+        }
+        Some(state) => (state.trim_start_matches("AI_").replace('_', " ").to_string() + "", None),
+    })
+}
+pub fn selected(player: &Playback, id: u32) -> bool {
+    player.world.ai_views().is_some_and(|v| v.iter().any(|v| v.id == id && v.selected))
+}
+/// The command list so far (last `count` executed) and the next pending message.
+pub fn command_feed(player: &Playback, count: usize) -> Option<(Vec<(String, bool)>, Option<String>)> {
+    let core = player.world.core()?;
+    let done = core.executed_messages();
+    let now = player.world.tick().saturating_sub(1);
+    let lines = done
+        .iter()
+        .skip(done.len().saturating_sub(count))
+        .map(|m| (message_text(m), m.tick == now && player.world.tick() > 0))
+        .collect();
+    let next = core.messages().get(done.len()).map(message_text);
+    Some((lines, next))
+}
+/// Distinct "not ported yet" notes reached so far, newest first.
+pub fn boundary_notes(player: &Playback, count: usize) -> Vec<String> {
+    let Some(core) = player.world.core() else { return vec![] };
+    let mut out: Vec<String> = vec![];
+    for b in core.boundaries().iter().rev() {
+        let line = format!("T{} OBJECT {}: {}", b.tick, b.object, b.note.to_ascii_uppercase());
+        if !out.iter().any(|o| o.ends_with(&b.note.to_ascii_uppercase())) {
+            out.push(line);
+        }
+        if out.len() == count {
+            break;
+        }
+    }
+    out
+}

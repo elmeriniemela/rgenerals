@@ -149,6 +149,32 @@ impl Attack {
             },
         );
     }
+    /// AttackStateMachine construction + initDefaultState (AIAttackState::onEnter).
+    pub fn begin(&mut self, now: u32, context: &impl Context) -> i32 {
+        self.machine.reset();
+        self.aiming = false;
+        self.firing = false;
+        self.machine.initialize(
+            now,
+            &mut Bound {
+                aiming: &mut self.aiming,
+                firing: &mut self.firing,
+                context,
+                shot: false,
+            },
+        )
+    }
+    /// updateStateMachine of the child machine; returns its status and whether it fired.
+    pub fn step(&mut self, now: u32, context: &impl Context) -> (i32, bool) {
+        let mut b = Bound {
+            aiming: &mut self.aiming,
+            firing: &mut self.firing,
+            context,
+            shot: false,
+        };
+        let status = self.machine.update(now, &mut b);
+        (status, b.shot)
+    }
     pub fn stop(&mut self, now: u32, input: Inputs) {
         self.stop_with(now, &input);
     }

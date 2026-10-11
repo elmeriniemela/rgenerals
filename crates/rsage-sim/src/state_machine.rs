@@ -97,6 +97,13 @@ impl Machine {
         }
         Ok(self.set_inner(id, now, bindings, 0, 0))
     }
+    /// StateMachine::clear: exit the current state (EXIT_RESET) and leave no state.
+    /// Locks are not modeled. Goal storage belongs to the owner (internalClear).
+    pub fn clear(&mut self, bindings: &mut impl Bindings) {
+        if let Some(old) = self.state.current.take() {
+            bindings.exit(old);
+        }
+    }
     pub fn update(&mut self, now: u32, bindings: &mut impl Bindings) -> i32 {
         let Some(id) = self.state.current else {
             return FAILURE;

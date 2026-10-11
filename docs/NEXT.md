@@ -1,81 +1,93 @@
-# Next task: Frame loop and command path
+# Next task: Frame loop and command path (IN PROGRESS, handoff)
 
-## Why this task
-
-Every stock object can now be created with its full module list
-([OBJECTS](OBJECTS.md)). Scenarios still drive the attack subset through
-fixture `engage`/`stop` orders that call the attack state machine directly.
-This is PLAN "Gameplay-first sequence" step 3 (D22). Commands must enter the
-simulation the way player and AI input does, so movement (step 4) can plug into
-the same path.
+PLAN "Gameplay-first sequence" step 3 (D22). Work is uncommitted in the tree.
+It compiles (`cargo build --release` passed); tests were green before the last
+AI_DEAD change and have not been rerun since.
 
 ## Outcome
 
-`World::step` follows `GameLogic::update`'s order for the ported parts, including
-command list processing, the sleepy-update loop and frame increments. Scenario
-commands become original `GameMessage`s (`MSG_DO_ATTACK_OBJECT`, `MSG_DO_MOVETO`,
-`MSG_DO_STOP`). `logicMessageDispatcher` routes them through `AIGroup`
-to `AIUpdateInterface::aiDoCommand`, which sets the original AI state machine
-state.
+Scenario commands enter as original GameMessages. `logicMessageDispatcher` →
+selection/AIGroup → `AIUpdateInterface` → the main AIStateMachine, whose
+AI_ATTACK_OBJECT state wraps the ported aim/fire machine. The viewer shows the
+command list, each unit's AI state and the "not ported yet" boundaries reached.
 
-## Required behavior
+## Done so far (uncommitted)
 
-1. Port `GameLogic::update`'s per-frame sequence for what exists: command list,
-   sleepy updates, frame counter, random-seed and CRC points. Report omitted
-   subsystems (scripts, partition, players, radar and so on) explicitly.
-2. Port `logicMessageDispatcher` cases for attack, move and stop: argument
-   decoding, selection/`AIGroup` construction and `groupAttackObjectPrivate`,
-   `groupMoveToPosition` and `groupIdle`.
-3. Port `aiDoCommand`, `privateAttackObject`, `privateMoveToPosition` and
-   `privateIdle` into the `AIUpdateInterface` state machine. Attack reuses the
-   ported aim/fire states. Move enters the original move state and stops at an
-   explicit "locomotor/pathfinder not ported" boundary, with no position change.
-4. Keep `aim_inputs` only as an explicit provider until locomotor/turret facing
-   is ported.
-5. Commands are recorded as messages. The command checksum and trace use them.
-   The legacy fixture `engage`/`stop` orders stay valid for frozen probes.
+- `crates/rsage-sim/src/ai.rs` (new) has these states:
+  - **AI_IDLE:** onEnter draws `GameLogicRandomValue(0, 60)` and resets the mood time; update sleeps `60 + offset`. Target acquisition (`getNextMoodTarget`) is a boundary.
+  - **AI_MOVE_TO:** holds position (locomotor/pathfinder boundary).
+  - **AI_ATTACK_OBJECT:** victim checks, then the child machine; a child failure records an "approach/chase not ported" boundary.
+  - **AI_DEAD:** entered after the machine update when the AI is marked dead, then locked.
+  - **Commands:** `privateAttackObject`/`privateMoveToPosition`/`privateIdle` clear the machine, set goals and state, and wake the AI. Dead or locked AIs, and player commands to a `ForbidPlayerCommands` AI, are refused.
+- `state_machine.rs` has `clear()`. `attack.rs` has `begin()` and `step()`.
+- `objects.rs` has been rewritten:
+  - `Scenario.messages: Vec<MessageRecord>` (`create_selected_group`, `do_attack_object`, `do_move_to`, `do_stop`) replaces `commands`.
+  - Per-player selections and the `next_group_id` counter.
+  - Members are sorted near to far for attacks; an enemy-owned unit in the selection voids the command.
+  - `ModuleData::AiUpdate` (forbid flag, locomotor sleep, ForceIdle frames) replaces `AttackUpdate`.
+  - `ModuleSpec.created` holds onObjectCreated draws for stub AI subclasses.
+  - Template `kind_of`/`can_stealth`. `MSG_DO_STOP` is refused at load if any unit has innate stealth (the groupIdle stealth branch is not ported).
+  - Damage to targets without a probe projection uses coefficient 1.0.
+  - On death: SlowDeath stubs mark the AI dead and deselect the unit, plus a boundary.
+  - `boundaries()` is diagnostic only. Checksum is schema **v3**.
+- `factory.rs`:
+  - `AIUpdateInterface` is always the ported `AiUpdate`.
+  - `locomotor_sleep` from the SET_NORMAL locomotor's Appearance: legs, wheels and treads give FOREVER; no locomotor gives NONE.
+  - AIData `ForceIdleMSEC` is read.
+- Hosts: `world.rs` has `core()` and `ai_views()` (schema label v3). The CLI report adds `messages`, `ai`, `tick_ai` (with `--trace`) and `boundaries`.
+- Viewer (`presentation.rs`, `scene.rs`):
+  - **Diagram view:** one card per unit (up to 4) with health, an AI state badge and a SELECTED tag; a COMMAND LIST panel (current tick in gold, NEXT message); a NOT PORTED YET panel.
+  - **3D HUD:** footer sized for N units with an AI line; command list at top right.
+- Scenarios:
+  - `ranger-object-world.json` and `three-faction-objects.json` now use messages (select, then attack). Events are identical to before. Conditions differ from tick 342: the attacker returns to AI_IDLE after the kill (source behavior).
+  - New `ranger-command-path.json`: attack, P2 returns fire at tick 60, move at 150 (holds), stop at 240, out-of-range attack at 270 (chase boundary), re-attack at 300. Unit 1 dies at 400; units then go idle or dead.
 
-## Exclusions
+## Remaining work
 
-No locomotion, pathfinding, physics, terrain queries, formations, guard/hunt,
-scripts or player/team systems beyond the minimum ownership checks.
+1. `cargo fmt --all`, `cargo clippy --workspace --all-targets -D warnings`,
+   `cargo test --workspace`. Fix any fallout from AI_DEAD. The sim tests in
+   `crates/rsage-sim/tests/objects.rs` were migrated and extended; recheck
+   `attacks_end_in_idle...` (the dead attacker is now AI_DEAD, labelled
+   AI_OTHER in `ai_views`: add an "AI_DEAD" name in `world.rs`).
+2. `tools/check_combat.py`:
+   - Update for schema v3 and new checksums. Old v2 values were object world `6f2dd9a7` and three-faction `78046641`.
+   - Change module_refs expectations if needed.
+   - Add `ranger-command-path.json` checks (AI state sequence, boundaries).
+3. `tools/check_viewer.py`: add `ranger-command-path` to the defaults (all Rangers,
+   so the 3D modes work). Mixed-unit scenarios stay diagram-only.
+4. `python3 tools/verify.py --full --profile artifacts/stock.json`.
+5. Docs:
+   - OBJECTS: command path, v3 migration and the tick-342 explanation.
+   - ATTACK: outer machine.
+   - PARITY row, SOURCE_INDEX row (`GameLogicDispatch.cpp`, `AIGroup.cpp`, `AIUpdate.cpp`, `AIStates.cpp`), short D25.
+   - Then a new NEXT for step 4 (movement).
 
 ## First reads
 
-- `GameEngine/Source/GameLogic/System/GameLogic.cpp` `update`, `processCommandList`.
-- `GameEngine/Source/GameLogic/System/GameLogicDispatch.cpp`
-  `logicMessageDispatcher` (`MSG_DO_ATTACK_OBJECT`, `MSG_DO_MOVETO`, `MSG_DO_STOP`).
-- `GameEngine/Source/GameLogic/AI/AIGroup.cpp` `groupAttackObjectPrivate`,
-  `groupMoveToPosition`, `groupIdle`.
-- `GameEngine/Source/GameLogic/Object/Update/AIUpdate.cpp` `update`, `aiDoCommand`,
-  `privateAttackObject`, `privateMoveToPosition`; `AIStates.cpp` state ids.
-- `crates/rsage-sim/src/{objects,attack,state_machine}.rs`; [ATTACK](ATTACK.md).
+- `crates/rsage-sim/src/{ai,objects}.rs`, `crates/rsage-scenario/src/factory.rs`,
+  `crates/rsage-viewer/src/{presentation,scene}.rs`.
+- Originals: `GameLogicDispatch.cpp` (`MSG_CREATE_SELECTED_GROUP`, `MSG_DO_*`),
+  `AIGroup.cpp` (`groupAttackObjectPrivate`, `groupMoveToPosition`, `groupIdle`),
+  `AIUpdate.cpp` (`update`, `aiDoCommand`, `private*`, `onObjectCreated`,
+  `doLocomotor`), `AIStates.cpp` (`AIIdleState`, `AIAttackState`, `AIMoveToState`,
+  `AIDeadState`), `SlowDeathBehavior::onDie`.
 
 ## Acceptance
 
-- Synthetic tests show message decoding, group creation, command-to-state
-  transitions and the move boundary.
-- The object-world scenarios use original messages. Outcomes either stay
-  identical to the fixture orders, or any difference is explained by ported
-  source and recorded as a checksum migration.
+- Synthetic tests cover message routing, selection rules, move/stop, idle after
+  a kill, dead units ignoring orders and the creation draws.
 - The seven legacy probe checksums are unchanged. CLI and viewer agree at every tick.
-- `python3 tools/verify.py --full --profile artifacts/stock.json` passes.
-- Update NEXT and PARITY; ATTACK/OBJECTS only for new boundaries.
+- Full verification passes. Docs are updated as listed above.
 
 ## Visual review
 
-This task changes no visuals. Primary blend overlays still await user review.
-Agents must not launch demos:
+Agents must not launch demos. When headless checks pass, ask the user to run:
 
 ```bash
-python3 tools/demo.py terrain
-python3 tools/demo.py combat --scenario scenarios/ranger-object-world.json --paused
+python3 tools/demo.py scenario --scenario scenarios/ranger-command-path.json --paused
+python3 tools/demo.py combat --scenario scenarios/ranger-command-path.json --paused
 ```
 
-Unflipped terrain cells still use the earlier diagonal, so some blend edges are
-knowingly off. That work is parked under D22.
-
-## Follow-up
-
-Then gameplay terrain queries, `PartitionManager`, `Locomotor`/`PhysicsBehavior`
-and `Pathfinder`, ending with a two-unit move-and-attack scenario.
+The user should check the command list, each unit's AI badge (attack / move
+"holding" / idle / dead) and the NOT PORTED YET notes. Terrain primary blends
+from an earlier task also await review (`python3 tools/demo.py terrain`).

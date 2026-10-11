@@ -155,17 +155,16 @@ mod tests {
     }
     #[test]
     fn object_hud_handles_paused_start_stop_and_restart_without_range_queries() {
-        use rsage_sim::{Command, Order, geometry::RangeDefinition, objects};
+        use rsage_sim::{geometry::RangeDefinition, objects};
         let mut source: objects::Scenario =
             serde_json::from_str(include_str!("../../../scenarios/ranger-object-world.json"))
                 .unwrap();
         source.content_fingerprint = "synthetic".into();
         source.assertions.clear();
-        source.commands.push(Command {
+        source.messages.push(objects::MessageRecord {
             tick: 1,
             player: 1,
-            actor: 91,
-            order: Order::Stop,
+            message: objects::Message::DoStop,
         });
         let baseline = playback();
         let mut definitions = baseline.world.definitions().unwrap().clone();
@@ -179,10 +178,13 @@ mod tests {
             interfaces,
             phase: rsage_sim::scheduler::Phase::Initial,
             construct: vec![],
+            created: vec![],
             helper: false,
         };
         let templates: std::sync::Arc<[_]> = vec![objects::ThingTemplate {
             build_variations: vec![],
+            kind_of: vec!["SELECTABLE".into()],
+            can_stealth: false,
             name: "AmericaInfantryRanger".into(),
             definitions: Some(definitions),
             draw: None,
@@ -196,8 +198,11 @@ mod tests {
                     objects::MODULEINTERFACE_BODY,
                 ),
                 module(
-                    objects::ModuleData::AttackUpdate {
+                    objects::ModuleData::AiUpdate {
                         tag: "ModuleTag_06".into(),
+                        forbid_player_commands: false,
+                        locomotor_sleep: rsage_sim::scheduler::SLEEP_FOREVER,
+                        force_idle_frames: 1,
                     },
                     objects::MODULEINTERFACE_UPDATE,
                 ),

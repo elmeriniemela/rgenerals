@@ -9,6 +9,12 @@ struct AttackFrame {
 }
 
 #[derive(serde::Serialize)]
+struct AiFrame {
+    tick: u32,
+    objects: Vec<rsage_scenario::AiView>,
+}
+
+#[derive(serde::Serialize)]
 struct SchedulerFrame {
     tick: u32,
     scheduler: rsage_sim::scheduler::Scheduler,
@@ -27,6 +33,14 @@ struct RunReport<'a> {
     conditions: Option<Vec<rsage_sim::objects::Conditions>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tick_conditions: Option<Vec<rsage_scenario::ConditionFrame>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    messages: Option<&'a [rsage_sim::objects::MessageRecord]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ai: Option<Vec<rsage_scenario::AiView>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tick_ai: Option<Vec<AiFrame>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    boundaries: Option<&'a [rsage_sim::objects::Boundary]>,
     positions: Option<&'a [[f32; 3]]>,
     range_queries: Option<Vec<rsage_sim::geometry::Query>>,
 }
@@ -87,6 +101,7 @@ pub fn run(
             let mut attack_trace = vec![];
             let mut scheduler_trace = vec![];
             let mut condition_trace = vec![];
+            let mut ai_trace = vec![];
             let mut shots = 0_u32;
             timed(timings, "sim.ticks", || {
                 for _ in 0..scenario.tick_limit {
@@ -97,6 +112,12 @@ pub fn run(
                         }
                     });
                     if trace {
+                        if let Some(objects) = world.ai_views() {
+                            ai_trace.push(AiFrame {
+                                tick: world.tick(),
+                                objects,
+                            });
+                        }
                         if let Some(objects) = world.conditions() {
                             condition_trace.push(rsage_scenario::ConditionFrame {
                                 tick: world.tick(),
@@ -150,6 +171,10 @@ pub fn run(
                     module_refs: world.module_refs(),
                     conditions: world.conditions(),
                     tick_conditions: world.module_refs().map(|_| condition_trace),
+                    messages: world.core().map(|c| c.messages()),
+                    ai: world.ai_views(),
+                    tick_ai: world.core().filter(|_| trace).map(|_| ai_trace),
+                    boundaries: world.core().map(|c| c.boundaries()),
                     positions: world.positions(),
                     range_queries: world.range_queries(),
                 })?;

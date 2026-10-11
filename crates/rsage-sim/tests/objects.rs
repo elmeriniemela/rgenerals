@@ -1,5 +1,6 @@
 use rsage_sim::{
-    Command, Definitions, Order, RULES,
+    Definitions, RULES,
+    ai::{AI_ATTACK_OBJECT, AI_IDLE, AI_MOVE_TO},
     geometry::RangeDefinition,
     objects::*,
     scheduler::{Phase, SLEEP_FOREVER, SLEEP_NONE},
@@ -17,7 +18,38 @@ fn spec(
         interfaces,
         phase,
         construct,
+        created: vec![],
         helper: false,
+    }
+}
+fn ai() -> ModuleSpec {
+    spec(
+        ModuleData::AiUpdate {
+            tag: "ai".into(),
+            forbid_player_commands: false,
+            locomotor_sleep: SLEEP_FOREVER,
+            force_idle_frames: 1,
+        },
+        MODULEINTERFACE_UPDATE,
+        Phase::Initial,
+        vec![],
+    )
+}
+fn select(tick: u32, player: u32, objects: &[u32]) -> MessageRecord {
+    MessageRecord {
+        tick,
+        player,
+        message: Message::CreateSelectedGroup {
+            new_group: true,
+            objects: objects.to_vec(),
+        },
+    }
+}
+fn order(tick: u32, player: u32, message: Message) -> MessageRecord {
+    MessageRecord {
+        tick,
+        player,
+        message,
     }
 }
 fn body() -> ModuleSpec {
@@ -68,13 +100,10 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
                 Phase::Normal,
                 vec![],
             ),
-            spec(
-                ModuleData::AttackUpdate { tag: "ai".into() },
-                update,
-                Phase::Normal,
-                vec![],
-            ),
+            ai(),
         ],
+        kind_of: vec!["SELECTABLE".into()],
+        can_stealth: false,
     };
     let objects = [(91, 1, 0.0), (7, 2, 100.0), (42, 2, 1000.0)]
         .into_iter()
@@ -99,12 +128,10 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
             seed: 7,
             tick_limit: 400,
             objects,
-            commands: vec![Command {
-                tick: 0,
-                player: 1,
-                actor: 91,
-                order: Order::Engage { target: 7 },
-            }],
+            messages: vec![
+                select(0, 1, &[91]),
+                order(0, 1, Message::DoAttackObject { target: 7 }),
+            ],
             assertions: vec![],
         },
         vec![template].into(),
@@ -146,9 +173,9 @@ fn range_state_and_scheduler_compose_and_aim_provider_is_not_forced_aligned() {
     let mut inside = World::new(&s, t.clone(), "synthetic").unwrap();
     assert!(inside.query(91, 7).unwrap().within_range);
     assert!(!inside.query(91, 42).unwrap().within_range);
-    s.commands[0].order = Order::Engage { target: 42 };
+    s.messages[1].message = Message::DoAttackObject { target: 42 };
     let mut outside = World::new(&s, t.clone(), "synthetic").unwrap();
-    s.commands[0].order = Order::Engage { target: 7 };
+    s.messages[1].message = Message::DoAttackObject { target: 7 };
     s.objects[0].aim_inputs.relative_angle = 1.0;
     let mut unaligned = World::new(&s, t, "synthetic").unwrap();
     for _ in 0..100 {
@@ -189,11 +216,15 @@ fn invalid_modules_and_bad_selection_are_rejected_before_ticks() {
     );
     let mut bad = t.to_vec();
     bad[0].definitions.as_mut().unwrap().range = None;
+    // Without the ported weapon subset the attack is a recorded boundary -> idle.
+    let mut w = World::new(&s, bad.into(), "synthetic").unwrap();
+    w.step(|_| {});
     assert!(
-        World::new(&s, bad.into(), "synthetic")
-            .unwrap_err()
-            .contains("attack subset")
+        w.boundaries()
+            .iter()
+            .any(|b| b.object == 91 && b.note.contains("weapon"))
     );
+    assert_eq!(w.object(91).unwrap().ai().unwrap().state(), Some(AI_IDLE));
     s.objects[0].module_tags = Some(vec!["missing".into()]);
     assert!(World::new(&s, t, "synthetic").is_err());
 }
@@ -251,12 +282,7 @@ fn draw_data_does_not_change_simulation_identity() {
 #[test]
 fn commands_wake_only_attack_modules_and_destroyed_targets_are_safe() {
     let (mut s, t) = setup();
-    s.commands.push(Command {
-        tick: 3,
-        player: 1,
-        actor: 91,
-        order: Order::Stop,
-    });
+    s.messages.push(order(3, 1, Message::DoStop));
     let mut w = World::new(&s, t, "synthetic").unwrap();
     w.destroy(7).unwrap();
     for _ in 0..5 {
@@ -285,10 +311,13 @@ fn constructors_draw_randoms_and_pack_their_own_phase() {
             interfaces: update,
             phase: final_phase,
             construct,
+            created: vec![],
             helper: true,
         }
     };
     templates.push(ThingTemplate {
+        kind_of: vec![],
+        can_stealth: false,
         build_variations: vec![],
         name: "rock".into(),
         definitions: None,
@@ -387,8 +416,107 @@ fn constructors_draw_randoms_and_pack_their_own_phase() {
     w.step(|_| {});
     assert!(w.stub_updates() >= 4);
     assert_eq!(w.scheduler().modules()[rock[3]].next_frame(), SLEEP_FOREVER); // clamped
-    // Commands must name a ported attack update.
-    s.commands[0].actor = 92;
-    s.commands[0].player = 2;
-    assert!(World::new(&s, w.templates().to_vec().into(), "synthetic").is_err());
+    // Objects without an AI ignore commands, as getAIUpdateInterface() is NULL.
+    s.messages = vec![
+        select(0, 2, &[92]),
+        order(0, 2, Message::DoAttackObject { target: 91 }),
+    ];
+    let mut w = World::new(&s, w.templates().to_vec().into(), "synthetic").unwrap();
+    w.step(|_| {});
+    assert!(w.object(92).unwrap().ai().is_none() && w.boundaries().is_empty());
+}
+
+#[test]
+fn messages_route_through_selection_groups_to_the_ai_state_machine() {
+    let (mut s, t) = setup();
+    // Creation enters AIIdleState: one logic draw per AI, three AIs.
+    let w = World::new(&s, t.clone(), "synthetic").unwrap();
+    let mut expected = rsage_compat::random::RandomStreams::new(s.seed).logic;
+    for _ in 0..3 {
+        expected.int(0, 60);
+    }
+    assert_eq!(w.random().logic, expected);
+    assert!(
+        w.objects()
+            .all(|o| o.ai().unwrap().state() == Some(AI_IDLE))
+    );
+
+    s.messages.extend([
+        order(
+            5,
+            1,
+            Message::DoMoveTo {
+                position: [50.0, 60.0, 0.0],
+            },
+        ),
+        order(8, 1, Message::DoStop),
+    ]);
+    let mut w = World::new(&s, t.clone(), "synthetic").unwrap();
+    w.step(|_| {});
+    // Two messages, plus the selected object: three AIGroups.
+    assert_eq!(w.next_group_id(), 3);
+    assert_eq!(w.selection(1), [91]);
+    let ai = |w: &World, id| w.object(id).unwrap().ai().unwrap().state();
+    assert_eq!(ai(&w, 91), Some(AI_ATTACK_OBJECT));
+    for _ in 1..6 {
+        w.step(|_| {});
+    }
+    // Move clears the attack and holds position at the locomotor boundary.
+    assert_eq!(ai(&w, 91), Some(AI_MOVE_TO));
+    assert_eq!(
+        w.object(91).unwrap().ai().unwrap().goal_position(),
+        [50.0, 60.0, 0.0]
+    );
+    assert_eq!(w.object(91).unwrap().position, [0.0, 0.0, 0.0]);
+    assert!(!w.object(91).unwrap().conditions.attacking);
+    assert!(w.boundaries().iter().any(|b| b.note.contains("locomotor")));
+    for _ in 6..9 {
+        w.step(|_| {});
+    }
+    assert_eq!(ai(&w, 91), Some(AI_IDLE));
+
+    // An enemy-owned object in the selection voids the whole command.
+    s.messages = vec![
+        MessageRecord {
+            tick: 0,
+            player: 1,
+            message: Message::CreateSelectedGroup {
+                new_group: true,
+                objects: vec![91, 7],
+            },
+        },
+        order(0, 1, Message::DoAttackObject { target: 42 }),
+    ];
+    let mut w = World::new(&s, t.clone(), "synthetic").unwrap();
+    w.step(|_| {});
+    assert_eq!(w.selection(1), [91, 7]);
+    assert_eq!(ai(&w, 91), Some(AI_IDLE));
+}
+
+#[test]
+fn attacks_end_in_idle_when_the_victim_dies_and_the_dead_ignore_orders() {
+    let (mut s, t) = setup();
+    let mut w = World::new(&s, t.clone(), "synthetic").unwrap();
+    let mut died = None;
+    for _ in 0..400 {
+        w.step(|e| {
+            if e.died {
+                died = Some(e.tick);
+            }
+        });
+    }
+    let died = died.unwrap();
+    let o = w.object(91).unwrap();
+    assert_eq!(o.ai().unwrap().state(), Some(AI_IDLE));
+    assert!(o.actor.target.is_none() && !o.conditions.attacking);
+    // The dead victim no longer responds to commands.
+    s.messages.extend([
+        select(died + 2, 2, &[7]),
+        order(died + 2, 2, Message::DoAttackObject { target: 91 }),
+    ]);
+    let mut w = World::new(&s, t, "synthetic").unwrap();
+    for _ in 0..(died + 5) {
+        w.step(|_| {});
+    }
+    assert_eq!(w.object(7).unwrap().ai().unwrap().state(), Some(AI_IDLE));
 }

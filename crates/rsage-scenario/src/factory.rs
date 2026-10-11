@@ -54,6 +54,8 @@ fn boolean(fields: &[Entry], token: &str, default: bool) -> bool {
 pub struct Globals {
     base_regen_health_percent_per_second: f32,
     enable_repulsors: bool,
+    /// AIData ForceIdleMSEC in frames (TAiData default 1).
+    force_idle_frames: u32,
 }
 impl Globals {
     pub fn new(catalog: &Catalog) -> Self {
@@ -72,6 +74,7 @@ impl Globals {
                 0.0,
             ),
             enable_repulsors: boolean(&ai, "EnableRepulsors", false),
+            force_idle_frames: uint(&ai, "ForceIdleMSEC", 1),
         }
     }
 }
@@ -237,6 +240,7 @@ fn helpers(thing: &Thing, catalog: &Catalog, globals: &Globals) -> Vec<ModuleSpe
             interfaces: rsage_sim::objects::MODULEINTERFACE_UPDATE,
             phase: final_phase,
             construct,
+            created: vec![],
             helper: true,
         }
     };
@@ -305,9 +309,43 @@ fn helpers(thing: &Thing, catalog: &Catalog, globals: &Globals) -> Vec<ModuleSpe
 }
 
 /// The simulation template for one catalog thing template.
+/// doLocomotor's result for a unit holding position (no locomotor goal, not blocked):
+/// FOREVER when immobile or when the current locomotor needs no constant calling.
+/// handleBehaviorZ (which can force constant calling) needs physics: not ported.
+fn locomotor_sleep(thing: &Thing, catalog: &Catalog) -> u32 {
+    if thing.is_kind_of("IMMOBILE") {
+        return SLEEP_FOREVER;
+    }
+    // chooseLocomotorSet(LOCOMOTORSET_NORMAL): the first locomotor of SET_NORMAL.
+    let Some(name) = thing
+        .locomotors
+        .iter()
+        .find(|set| set.first().is_some_and(|s| s == "SET_NORMAL"))
+        .and_then(|set| set.get(1))
+    else {
+        return SLEEP_NONE; // no current locomotor: requiresConstantCalling stays TRUE
+    };
+    let appearance = catalog
+        .definitions("Locomotor", name)
+        .iter()
+        .flat_map(|b| b.fields.iter())
+        .rev()
+        .find(|e| e.token == "Appearance")
+        .and_then(|e| match e.value {
+            Value::Index(i) => table::names("TheLocomotorAppearanceNames")?
+                .get(i as usize)
+                .copied(),
+            _ => None,
+        })
+        .unwrap_or("OTHER");
+    match appearance {
+        "TWO_LEGS" | "CLIMBER" | "FOUR_WHEELS" | "MOTORCYCLE" | "TREADS" => SLEEP_FOREVER,
+        _ => SLEEP_NONE,
+    }
+}
+
 pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<ThingTemplate> {
     let definitions = definitions::load_named(catalog, thing, true).ok();
-    let attack = definitions.as_ref().is_some_and(|d| d.range.is_some());
     let mut modules = helpers(thing, catalog, globals);
     for m in &thing.behaviors {
         let entry = table::module(&m.module.name, m.module.kind)
@@ -324,23 +362,40 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             )?);
         }
         let tag = m.module.tag.clone();
+        let mut created = vec![];
         let data = match m.module.name.as_str() {
             "ActiveBody" => ModuleData::ActiveBody {
                 tag,
                 max_health: real(fields, "MaxHealth", 0.0),
                 initial_health: real(fields, "InitialHealth", 0.0),
             },
-            "AIUpdateInterface" if attack => ModuleData::AttackUpdate { tag },
-            name => ModuleData::Stub {
+            "AIUpdateInterface" => ModuleData::AiUpdate {
                 tag,
-                name: name.into(),
+                forbid_player_commands: boolean(fields, "ForbidPlayerCommands", false),
+                locomotor_sleep: locomotor_sleep(thing, catalog),
+                force_idle_frames: globals.force_idle_frames,
             },
+            name => {
+                // Unported AI subclasses still build an AIStateMachine in
+                // onObjectCreated, entering AIIdleState (one logic random draw).
+                if entry.ai {
+                    created.push(ConstructStep::LogicInt {
+                        lo: 0,
+                        hi: rsage_sim::ai::IDLE_COUNTDOWN_DELAY as i32,
+                    });
+                }
+                ModuleData::Stub {
+                    tag,
+                    name: name.into(),
+                }
+            }
         };
         modules.push(ModuleSpec {
             data,
             interfaces: entry.interfaces,
             phase: phase(entry.phase)?,
             construct,
+            created,
             helper: false,
         });
     }
@@ -348,6 +403,11 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
         name: thing.name.clone(),
         definitions,
         modules,
+        kind_of: thing.kind_of().to_vec(),
+        // StealthUpdate's constructor sets CAN_STEALTH when InnateStealth (default Yes).
+        can_stealth: thing.behaviors.iter().any(|m| {
+            m.module.name == "StealthUpdate" && boolean(&m.module.fields, "InnateStealth", true)
+        }),
         build_variations: match thing.field("BuildVariations") {
             Some(Value::Strings(v)) => v.clone(),
             _ => vec![],
@@ -365,6 +425,7 @@ mod tests {
         let globals = Globals {
             base_regen_health_percent_per_second: 0.0,
             enable_repulsors: false,
+            force_idle_frames: 1,
         };
         // Draw/client-update modules belong to the client Drawable (not built here;
         // W3DPoliceCarDraw draws from the client stream there).

@@ -13,7 +13,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
-pub use world::{ConditionFrame, World};
+pub use world::{AiView, ConditionFrame, World};
 
 /// Host-local, read-only mounts. Verify each profile once per bounded batch.
 /// Installation files must remain unchanged for the lifetime of the session.
@@ -100,7 +100,8 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                     })
                     .collect(),
             ),
-            commands: source.commands,
+            // Object worlds record original GameMessages instead (World::messages).
+            commands: vec![],
             assertions: source.assertions,
         };
         return Ok(Prepared {
@@ -173,7 +174,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
         seed: 1,
         tick_limit: frames.max(1),
         objects: setups,
-        commands: vec![],
+        messages: vec![],
         assertions: vec![],
     };
     let count = templates.len();
@@ -184,7 +185,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
             let (name, ported) = match m {
                 ModuleData::Stub { name, .. } => (name.as_str(), false),
                 ModuleData::ActiveBody { .. } => ("ActiveBody", true),
-                ModuleData::AttackUpdate { .. } => ("AIUpdateInterface", true),
+                ModuleData::AiUpdate { .. } => ("AIUpdateInterface", true),
                 ModuleData::DiagnosticSleep { .. } => ("DiagnosticSleep", true),
             };
             modules.entry(name.into()).or_default()[usize::from(!ported)] += 1;

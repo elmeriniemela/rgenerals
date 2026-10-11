@@ -33,7 +33,47 @@ pub struct ConditionFrame {
     pub tick: u32,
     pub objects: Vec<objects::Conditions>,
 }
+/// Per-object AI state for reports and presentation (read from the core).
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+pub struct AiView {
+    pub id: u32,
+    /// AI_IDLE / AI_MOVE_TO / AI_ATTACK_OBJECT, or None without a ported AI.
+    pub state: Option<&'static str>,
+    pub goal_object: Option<u32>,
+    pub goal_position: Option<[f32; 3]>,
+    pub selected: bool,
+}
 impl World {
+    pub fn core(&self) -> Option<&objects::World> {
+        match self {
+            Self::Probe(_) => None,
+            Self::Objects { core, .. } => Some(core),
+        }
+    }
+    pub fn ai_views(&self) -> Option<Vec<AiView>> {
+        let core = self.core()?;
+        Some(
+            core.objects()
+                .map(|o| {
+                    let ai = o.ai();
+                    let state = ai.and_then(|a| a.state()).map(|s| match s {
+                        rsage_sim::ai::AI_IDLE => "AI_IDLE",
+                        rsage_sim::ai::AI_MOVE_TO => "AI_MOVE_TO",
+                        rsage_sim::ai::AI_ATTACK_OBJECT => "AI_ATTACK_OBJECT",
+                        _ => "AI_OTHER",
+                    });
+                    AiView {
+                        id: o.actor.id,
+                        state,
+                        goal_object: ai.and_then(|a| a.victim()),
+                        goal_position: (state == Some("AI_MOVE_TO"))
+                            .then(|| ai.unwrap().goal_position()),
+                        selected: core.selection(o.actor.player).contains(&o.actor.id),
+                    }
+                })
+                .collect(),
+        )
+    }
     pub fn module_refs(&self) -> Option<&[objects::ModuleRef]> {
         match self {
             Self::Probe(_) => None,
@@ -56,7 +96,7 @@ impl World {
     pub fn checksum_schema(&self) -> &'static str {
         match self {
             Self::Probe(_) => "rsage-weapon-body-state-v1",
-            Self::Objects { .. } => "rsage-object-world-state-v2",
+            Self::Objects { .. } => "rsage-object-world-state-v3",
         }
     }
     pub fn actors(&self) -> &[Actor] {
@@ -109,7 +149,7 @@ impl World {
     pub fn commands(&self) -> &[Command] {
         match self {
             Self::Probe(w) => w.commands(),
-            Self::Objects { core, .. } => core.commands(),
+            Self::Objects { .. } => &[],
         }
     }
     pub fn random(&self) -> &RandomStreams {

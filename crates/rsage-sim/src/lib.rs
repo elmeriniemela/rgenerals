@@ -1,4 +1,5 @@
 //! Deterministic core; frozen algorithm probes and the object/module foundation.
+pub mod ai;
 pub mod attack;
 pub mod geometry;
 pub mod scheduler;

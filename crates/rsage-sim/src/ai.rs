@@ -1,0 +1,458 @@
+//! AIUpdateInterface's main AIStateMachine subset (AIStates.cpp / AIUpdate.cpp):
+//! AI_IDLE, AI_MOVE_TO and AI_ATTACK_OBJECT, with the ported aim/fire child
+//! machine inside the attack state. Original source copyright Electronic Arts;
+//! see docs/LICENSE.md and docs/NOTICE.md.
+//!
+//! Explicit boundaries (recorded as diagnostics, never approximated):
+//! idle target acquisition (`getNextMoodTarget`, repulsors, crates) needs the
+//! partition manager; AI_MOVE_TO needs locomotors and the pathfinder, so a moving
+//! unit holds position; attacks need the ported weapon subset.
+use crate::attack::{self, Attack};
+use crate::scheduler::{SLEEP_FOREVER, SLEEP_NONE};
+use crate::state_machine::{self as sm, Bindings, Definition, Machine};
+use rsage_compat::random::Random;
+use serde::Serialize;
+
+pub const AI_IDLE: u32 = 0;
+pub const AI_MOVE_TO: u32 = 1;
+pub const AI_ATTACK_OBJECT: u32 = 10;
+pub const AI_DEAD: u32 = 13;
+/// AIStates.cpp IDLE_COUNTDOWN_DELAY = LOGICFRAMES_PER_SECOND * 2.
+pub const IDLE_COUNTDOWN_DELAY: u32 = 60;
+pub const NO_MAX_SHOTS_LIMIT: i32 = 0x7fff_ffff;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CommandSource {
+    Player,
+    Ai,
+}
+
+/// What the AI needs to know about the world for one callback.
+pub trait World {
+    fn now(&self) -> u32;
+    fn effectively_dead(&self, id: u32) -> bool;
+    fn exists(&self, id: u32) -> bool;
+    /// Child attack-machine inputs for `id` attacking `victim`.
+    fn attack_inputs(&self, id: u32, victim: u32) -> attack::Inputs;
+    /// Whether the ported weapon/attack subset can drive this object's attacks.
+    fn can_attack(&self, id: u32) -> bool;
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Snapshot {
+    pub state: Option<u32>,
+    pub sleep_till: u32,
+    pub goal_object: Option<u32>,
+    pub goal_position: [f32; 3],
+    pub current_victim: Option<u32>,
+    pub next_mood_check: u32,
+    pub idle_sleep_offset: u16,
+    pub attacking: bool,
+    pub last_source: Option<CommandSource>,
+    pub attack: attack::Snapshot,
+}
+
+#[derive(Debug, Clone)]
+pub struct Ai {
+    machine: Machine,
+    s: AiState,
+    attack: Attack,
+    last_source: Option<CommandSource>,
+    /// m_isAiDead (markAsDead) and the machine lock taken when entering AI_DEAD.
+    dead: bool,
+    locked: bool,
+}
+
+/// Outputs of one callback chain that the caller applies to the world.
+#[derive(Debug, Default)]
+pub struct Effects {
+    pub fired: Option<u32>,
+    /// Diagnostic boundary notes (not authoritative state).
+    pub boundaries: Vec<&'static str>,
+}
+
+struct Bound<'a, W: World> {
+    ai: &'a mut AiState,
+    attack: &'a mut Attack,
+    world: &'a W,
+    id: u32,
+    rng: &'a mut Random,
+    effects: &'a mut Effects,
+}
+/// The AI fields other than the machines (split from them for borrowing).
+#[derive(Debug, Clone)]
+struct AiState {
+    // AIStateMachine goals
+    goal_object: Option<u32>,
+    goal_position: [f32; 3],
+    current_victim: Option<u32>,
+    // AIIdleState
+    idle_inited: bool,
+    idle_sleep_offset: u16,
+    // AIUpdateInterface mood timing (reset only; acquisition is a boundary)
+    next_mood_check: u32,
+    randomly_offset_mood: bool,
+    // AIAttackState status/condition
+    attacking: bool,
+    /// AIData ForceIdleMSEC (frames).
+    force_idle_frames: u32,
+}
+
+struct VictimContext<'a, W: World> {
+    world: &'a W,
+    id: u32,
+    victim: u32,
+}
+impl<W: World> attack::Context for VictimContext<'_, W> {
+    fn inputs(&self) -> attack::Inputs {
+        self.world.attack_inputs(self.id, self.victim)
+    }
+}
+
+impl<W: World> Bindings for Bound<'_, W> {
+    fn enter(&mut self, state: u32) -> i32 {
+        let now = self.world.now();
+        match state {
+            AI_IDLE => {
+                // AIIdleState::onEnter: resetNextMoodCheckTime, then a random offset.
+                self.ai.next_mood_check = now.wrapping_add(self.ai.force_idle_frames);
+                self.ai.randomly_offset_mood = true;
+                self.ai.idle_inited = true;
+                self.ai.idle_sleep_offset = self.rng.int(0, IDLE_COUNTDOWN_DELAY as i32) as u16;
+                sm::CONTINUE
+            }
+            AI_MOVE_TO => {
+                // AIMoveToState::onEnter -> AIInternalMoveToState::onEnter requests a
+                // locomotor goal and a path: not ported, so the unit holds position.
+                self.effects
+                    .boundaries
+                    .push("move: locomotor/pathfinder not ported");
+                sm::CONTINUE
+            }
+            AI_ATTACK_OBJECT => {
+                // AIAttackState::onEnter (mood matrix, construction and ammo checks
+                // pass for the ported subset).
+                let Some(victim) = self.ai.goal_object else {
+                    return sm::FAILURE;
+                };
+                if !self.world.exists(victim) || self.world.effectively_dead(victim) {
+                    return sm::FAILURE; // notifyVictimIsDead
+                }
+                if !self.world.can_attack(self.id) {
+                    self.effects
+                        .boundaries
+                        .push("attack: weapon not in ported subset");
+                    return sm::FAILURE; // chooseWeapon would succeed in the original
+                }
+                let context = VictimContext {
+                    world: self.world,
+                    id: self.id,
+                    victim,
+                };
+                let status = self.attack.begin(now, &context);
+                if status == sm::CONTINUE {
+                    self.ai.attacking = true;
+                }
+                status
+            }
+            _ => sm::CONTINUE,
+        }
+    }
+    fn update(&mut self, state: u32) -> i32 {
+        let now = self.world.now();
+        match state {
+            AI_IDLE => {
+                // doInitIdleState: no ground movement to settle in this subset.
+                if self.ai.idle_inited {
+                    self.ai.idle_inited = false;
+                    self.ai.current_victim = None;
+                }
+                let mut time_to_sleep = IDLE_COUNTDOWN_DELAY + u32::from(self.ai.idle_sleep_offset);
+                let old_offset = self.ai.idle_sleep_offset;
+                self.ai.idle_sleep_offset = 0;
+                // Repulsors, crates and getNextMoodTarget scan the partition manager:
+                // boundary, no target is acquired.
+                if self.ai.next_mood_check > now {
+                    let mood_sleep = self.ai.next_mood_check - now;
+                    if mood_sleep < time_to_sleep {
+                        time_to_sleep = mood_sleep;
+                        self.ai.idle_sleep_offset = old_offset;
+                    }
+                }
+                time_to_sleep as i32
+            }
+            // AIDeadState::update: no locomotor goal, stays effectively dead.
+            AI_MOVE_TO | AI_DEAD => sm::CONTINUE,
+            AI_ATTACK_OBJECT => {
+                let Some(victim) = self.ai.goal_object else {
+                    return sm::SUCCESS;
+                };
+                if !self.world.exists(victim) || self.world.effectively_dead(victim) {
+                    return sm::SUCCESS; // "my, that was easy"
+                }
+                self.ai.current_victim = Some(victim);
+                let context = VictimContext {
+                    world: self.world,
+                    id: self.id,
+                    victim,
+                };
+                let (status, fired) = self.attack.step(now, &context);
+                if fired {
+                    self.effects.fired = Some(victim);
+                }
+                if status == sm::FAILURE {
+                    // The original AttackStateMachine would approach/chase a living
+                    // victim that is out of range or not yet aimed at.
+                    self.effects.boundaries.push("attack: approach/chase not ported");
+                }
+                // CONVERT_SLEEP_TO_CONTINUE
+                if status > 0 { sm::CONTINUE } else { status }
+            }
+            _ => sm::CONTINUE,
+        }
+    }
+    fn exit(&mut self, state: u32) {
+        if state == AI_ATTACK_OBJECT {
+            // AIAttackState::onExit deletes the child machine and clears attack state.
+            let now = self.world.now();
+            let victim = self.ai.goal_object.unwrap_or(0);
+            self.attack.stop_with(
+                now,
+                &VictimContext {
+                    world: self.world,
+                    id: self.id,
+                    victim,
+                },
+            );
+            self.ai.attacking = false;
+            self.ai.current_victim = None;
+            self.ai.goal_object = None;
+        }
+    }
+    fn condition(&mut self, _: u32, _: u32) -> bool {
+        false
+    }
+}
+
+impl Ai {
+    pub fn new(force_idle_frames: u32) -> Self {
+        // Every state transitions to AI_IDLE on success or failure.
+        let state = |id| Definition {
+            id,
+            success: AI_IDLE,
+            failure: AI_IDLE,
+            transitions: vec![],
+        };
+        Self {
+            machine: Machine::new(vec![
+                state(AI_IDLE),
+                state(AI_MOVE_TO),
+                state(AI_ATTACK_OBJECT),
+                state(AI_DEAD),
+            ])
+            .unwrap(),
+            s: AiState {
+                goal_object: None,
+                goal_position: [0.0; 3],
+                current_victim: None,
+                idle_inited: false,
+                idle_sleep_offset: 0,
+                next_mood_check: 0,
+                randomly_offset_mood: false,
+                attacking: false,
+                force_idle_frames,
+            },
+            attack: Attack::default(),
+            last_source: None,
+            dead: false,
+            locked: false,
+        }
+    }
+    pub fn snapshot(&self) -> Snapshot {
+        let m = self.machine.snapshot();
+        Snapshot {
+            state: m.current,
+            sleep_till: m.sleep_till,
+            goal_object: self.s.goal_object,
+            goal_position: self.s.goal_position,
+            current_victim: self.s.current_victim,
+            next_mood_check: self.s.next_mood_check,
+            idle_sleep_offset: self.s.idle_sleep_offset,
+            attacking: self.s.attacking,
+            last_source: self.last_source,
+            attack: self.attack.snapshot(),
+        }
+    }
+    pub fn attack_snapshot(&self) -> attack::Snapshot {
+        self.attack.snapshot()
+    }
+    pub fn state(&self) -> Option<u32> {
+        self.machine.snapshot().current
+    }
+    pub fn victim(&self) -> Option<u32> {
+        self.s
+            .goal_object
+            .filter(|_| self.state() == Some(AI_ATTACK_OBJECT))
+    }
+    pub fn goal_position(&self) -> [f32; 3] {
+        self.s.goal_position
+    }
+    pub fn attacking(&self) -> bool {
+        self.s.attacking
+    }
+    fn with<W: World, R>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        f: impl FnOnce(&mut Machine, &mut Bound<W>) -> R,
+    ) -> R {
+        let mut b = Bound {
+            ai: &mut self.s,
+            attack: &mut self.attack,
+            world,
+            id,
+            rng,
+            effects,
+        };
+        f(&mut self.machine, &mut b)
+    }
+    /// AIUpdateInterface::markAsDead (called by SlowDeathBehavior::onDie).
+    pub fn mark_as_dead(&mut self) {
+        self.dead = true;
+    }
+    pub fn is_dead(&self) -> bool {
+        self.dead
+    }
+    /// AIUpdateInterface::onObjectCreated: makeStateMachine + initDefaultState.
+    pub fn on_object_created<W: World>(&mut self, world: &W, id: u32, rng: &mut Random) {
+        let mut effects = Effects::default();
+        self.with(world, id, rng, &mut effects, |m, b| {
+            m.initialize(world.now(), b)
+        });
+    }
+    /// AIUpdateInterface::update for the ported parts; returns the update sleep.
+    /// `loco_sleep` is doLocomotor's result for a unit holding position.
+    pub fn update<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        loco_sleep: u32,
+        effects: &mut Effects,
+    ) -> u32 {
+        // The state machine runs first: a unit marked dead can still complete an
+        // attack step in this update before it enters AI_DEAD.
+        let status = self.with(world, id, rng, effects, |m, b| m.update(world.now(), b));
+        let mut sleep = if status > 0 {
+            (status as u32).min(SLEEP_FOREVER)
+        } else {
+            SLEEP_NONE
+        };
+        if self.dead && self.state() != Some(AI_DEAD) {
+            self.with(world, id, rng, effects, |m, b| {
+                m.clear(b);
+                m.set(AI_DEAD, world.now(), b).unwrap();
+            });
+            self.locked = true;
+            sleep = SLEEP_NONE;
+        }
+        // doLocomotor: a dead AI's locomotor (not WorksWhenDead) keeps constant calling.
+        let loco_sleep = if self.dead && loco_sleep != SLEEP_FOREVER {
+            SLEEP_NONE
+        } else {
+            loco_sleep
+        };
+        sleep = sleep.min(loco_sleep);
+        sleep
+    }
+    /// aiDoCommand gate (isAllowedToRespondToAiCommands for the ported fields).
+    fn allowed(&self, dead: bool, forbid_player: bool, source: CommandSource) -> bool {
+        !dead && !(forbid_player && source == CommandSource::Player)
+    }
+    /// AIStateMachine::clear + setState. Returns whether the AI must wake.
+    fn command<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        source: CommandSource,
+        state: u32,
+        setup: impl FnOnce(&mut AiState),
+    ) {
+        if self.locked {
+            return; // StateMachine::clear/setState ignore a locked machine
+        }
+        self.with(world, id, rng, effects, |m, b| {
+            m.clear(b);
+            // internalClear: goals reset before the command sets its own.
+            b.ai.goal_object = None;
+            b.ai.goal_position = [0.0; 3];
+            setup(b.ai);
+            m.set(state, world.now(), b).unwrap();
+        });
+        self.last_source = Some(source);
+    }
+    /// privateAttackObject. Returns true if the AI should be woken (notify).
+    #[allow(clippy::too_many_arguments)]
+    pub fn attack_object<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        victim: u32,
+        forbid_player: bool,
+        source: CommandSource,
+    ) -> bool {
+        if !self.allowed(world.effectively_dead(id), forbid_player, source) {
+            return false;
+        }
+        self.command(world, id, rng, effects, source, AI_ATTACK_OBJECT, |s| {
+            s.goal_object = Some(victim)
+        });
+        true
+    }
+    /// privateMoveToPosition (player/script branch; clipping needs map extents).
+    #[allow(clippy::too_many_arguments)]
+    pub fn move_to_position<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        position: [f32; 3],
+        mobile: bool,
+        forbid_player: bool,
+        source: CommandSource,
+    ) -> bool {
+        if !self.allowed(world.effectively_dead(id), forbid_player, source) || !mobile {
+            return false;
+        }
+        self.command(world, id, rng, effects, source, AI_MOVE_TO, |s| {
+            s.goal_position = position
+        });
+        true
+    }
+    /// privateIdle (projectiles ignore it; no contained passengers exist yet).
+    #[allow(clippy::too_many_arguments)]
+    pub fn idle<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        projectile: bool,
+        forbid_player: bool,
+        source: CommandSource,
+    ) -> bool {
+        if !self.allowed(world.effectively_dead(id), forbid_player, source) || projectile {
+            return false;
+        }
+        self.command(world, id, rng, effects, source, AI_IDLE, |_| {});
+        true
+    }
+}

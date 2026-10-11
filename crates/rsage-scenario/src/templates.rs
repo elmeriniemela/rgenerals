@@ -158,7 +158,7 @@ mod tests {
         assert_eq!(&tags[tags.len() - 2..], ["body", "ai"]);
         assert!(matches!(
             first.modules.last().unwrap().data,
-            rsage_sim::objects::ModuleData::AttackUpdate { .. }
+            rsage_sim::objects::ModuleData::AiUpdate { .. }
         ));
         let address = first as *const ThingTemplate;
         assert_eq!(store.load_unit("First").unwrap() as *const _, address);

@@ -4,13 +4,23 @@
   "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
   "seed": 1,
   "tick_limit": 400,
-  "commands": [
+  "messages": [
     {
       "tick": 0,
       "player": 1,
-      "actor": 1,
-      "order": {
-        "action": "engage",
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          1
+        ]
+      }
+    },
+    {
+      "tick": 0,
+      "player": 1,
+      "message": {
+        "type": "do_attack_object",
         "target": 2
       }
     }

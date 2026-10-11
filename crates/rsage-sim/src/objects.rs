@@ -1,14 +1,15 @@
 //! Object/module world: ThingFactory::newObject / Object::Object construction order,
-//! GameLogic object registration and the sleepy-update heap. Ported modules run;
-//! every other original module is an explicit inert stub whose constructor effects
-//! on shared state (wake frames, random draws) are still applied.
-//! No scope switches; frozen probes live separately in probe.rs.
-use crate::{
-    Actor, Assertion, Command, Definitions, Event, Order, RULES, attack, geometry, scheduler,
-};
+//! GameLogic object registration, GameLogic::update's command list and sleepy-update
+//! heap, and logicMessageDispatcher -> AIGroup -> AIUpdateInterface for the ported
+//! commands. Ported modules run; every other original module is an explicit inert
+//! stub whose constructor effects on shared state (wake frames, random draws) are
+//! still applied. No scope switches; frozen probes live separately in probe.rs.
+use crate::ai::{self, Ai, CommandSource};
+use crate::{Actor, Assertion, Definitions, Event, RULES, attack, geometry, scheduler};
 use rsage_compat::{checksum::Crc, random::RandomStreams};
-use scheduler::{Handle, Phase};
+use scheduler::{Handle, Phase, SLEEP_FOREVER, SLEEP_NONE};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub const MODULEINTERFACE_UPDATE: u32 = 0x1;
@@ -24,8 +25,16 @@ pub enum ModuleData {
         max_health: f32,
         initial_health: f32,
     },
-    AttackUpdate {
+    /// AIUpdateInterface: the ported main AI state machine subset.
+    AiUpdate {
         tag: String,
+        /// AIUpdateModuleData ForbidPlayerCommands.
+        forbid_player_commands: bool,
+        /// doLocomotor's sleep while holding position: FOREVER for immobile objects
+        /// and locomotors that need no constant calling, else NONE.
+        locomotor_sleep: u32,
+        /// AIData ForceIdleMSEC in frames.
+        force_idle_frames: u32,
     },
     DiagnosticSleep {
         tag: String,
@@ -41,7 +50,7 @@ impl ModuleData {
     pub fn tag(&self) -> &str {
         match self {
             Self::ActiveBody { tag, .. }
-            | Self::AttackUpdate { tag }
+            | Self::AiUpdate { tag, .. }
             | Self::DiagnosticSleep { tag, .. }
             | Self::Stub { tag, .. } => tag,
         }
@@ -85,6 +94,9 @@ pub struct ModuleSpec {
     pub phase: Phase,
     #[serde(default)]
     pub construct: Vec<ConstructStep>,
+    /// onObjectCreated effects of stub modules (e.g. a stub AI entering AIIdleState).
+    #[serde(default)]
+    pub created: Vec<ConstructStep>,
     /// Object::Object helper module, created before template behaviors.
     #[serde(default)]
     pub helper: bool,
@@ -107,7 +119,18 @@ pub struct ThingTemplate {
     /// ThingFactory::newObject picks one of these (logic random) when present.
     #[serde(default)]
     pub build_variations: Vec<String>,
+    /// KindOf names the ported logic tests.
+    #[serde(default)]
+    pub kind_of: Vec<String>,
+    /// A StealthUpdate with InnateStealth sets OBJECT_STATUS_CAN_STEALTH.
+    #[serde(default)]
+    pub can_stealth: bool,
     pub draw: Option<DrawData>,
+}
+impl ThingTemplate {
+    pub fn is_kind_of(&self, kind: &str) -> bool {
+        self.kind_of.iter().any(|k| k == kind)
+    }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -125,11 +148,32 @@ pub struct Setup {
     pub player: u32,
     pub unit: String,
     pub position: [f32; 3],
-    /// Explicit setup provider until original locomotor/outer AI are ported.
+    /// Explicit setup provider until original locomotor/turret facing is ported.
     pub aim_inputs: AimInputs,
     /// None means all template modules; a subset is privileged diagnostic setup.
     /// Object helpers are always created.
     pub module_tags: Option<Vec<String>>,
+}
+/// The ported GameMessage types (logicMessageDispatcher cases).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Message {
+    /// MSG_CREATE_SELECTED_GROUP: argument 0 is "create new group", then object IDs.
+    CreateSelectedGroup { new_group: bool, objects: Vec<u32> },
+    /// MSG_DO_ATTACK_OBJECT.
+    DoAttackObject { target: u32 },
+    /// MSG_DO_MOVETO.
+    DoMoveTo { position: [f32; 3] },
+    /// MSG_DO_STOP.
+    DoStop,
+}
+/// One recorded command-list entry, executed on `tick` for player index `player`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MessageRecord {
+    pub tick: u32,
+    pub player: u32,
+    pub message: Message,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -140,7 +184,7 @@ pub struct Scenario {
     pub seed: u32,
     pub tick_limit: u32,
     pub objects: Vec<Setup>,
-    pub commands: Vec<Command>,
+    pub messages: Vec<MessageRecord>,
     #[serde(default)]
     pub assertions: Vec<Assertion>,
 }
@@ -151,6 +195,14 @@ pub struct Conditions {
     pub firing: bool,
     pub using_primary: bool,
 }
+/// A place where the original would continue into a subsystem not ported yet.
+/// Diagnostic only: not part of authoritative state or checksums.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Boundary {
+    pub tick: u32,
+    pub object: u32,
+    pub note: &'static str,
+}
 #[derive(Debug, Clone)]
 pub struct Object {
     pub actor: Actor,
@@ -160,8 +212,9 @@ pub struct Object {
     pub conditions: Conditions,
     /// Scheduler handles of this object's update modules, in behavior order.
     handles: Vec<Handle>,
+    has_body: bool,
     aim: AimInputs,
-    attack: attack::Attack,
+    ai: Option<Ai>,
     reloading: bool,
     last_shot: Option<u32>,
 }
@@ -172,7 +225,13 @@ pub struct ModuleRef {
 }
 impl Object {
     pub fn attack_snapshot(&self) -> attack::Snapshot {
-        self.attack.snapshot()
+        self.ai
+            .as_ref()
+            .map(Ai::attack_snapshot)
+            .unwrap_or_else(|| attack::Attack::default().snapshot())
+    }
+    pub fn ai(&self) -> Option<&Ai> {
+        self.ai.as_ref()
     }
 }
 #[derive(Debug, Clone)]
@@ -185,12 +244,43 @@ pub struct World {
     scheduler: scheduler::Scheduler,
     module_refs: Vec<ModuleRef>,
     random: RandomStreams,
-    commands: Vec<Command>,
+    messages: Vec<MessageRecord>,
+    /// Player::m_currentSelection (Squad object IDs in order), per player index.
+    selections: BTreeMap<u32, Vec<u32>>,
+    /// AI::m_nextGroupID (AIGroups are created per network message and selection).
+    next_group_id: u32,
     tick: u32,
-    next_command: usize,
+    next_message: usize,
     config_crc: u32,
     stub_updates: u64,
+    boundaries: Vec<Boundary>,
 }
+
+/// Read-only world view for AI callbacks.
+struct View<'a>(&'a World);
+impl ai::World for View<'_> {
+    fn now(&self) -> u32 {
+        self.0.tick
+    }
+    fn effectively_dead(&self, id: u32) -> bool {
+        self.0.object(id).is_some_and(World::effectively_dead)
+    }
+    fn exists(&self, id: u32) -> bool {
+        self.0.object(id).is_some()
+    }
+    fn attack_inputs(&self, id: u32, victim: u32) -> attack::Inputs {
+        self.0.attack_inputs(id, victim)
+    }
+    fn can_attack(&self, id: u32) -> bool {
+        self.0.object(id).is_some_and(|o| {
+            self.0.templates[o.template]
+                .definitions
+                .as_ref()
+                .is_some_and(|d| d.range.is_some())
+        })
+    }
+}
+
 impl World {
     pub fn new(
         s: &Scenario,
@@ -222,7 +312,16 @@ impl World {
         // Presentation draw data is excluded from simulation identity.
         let identity: Vec<_> = templates
             .iter()
-            .map(|t| (&t.name, &t.definitions, &t.modules))
+            .map(|t| {
+                (
+                    &t.name,
+                    &t.definitions,
+                    &t.modules,
+                    &t.build_variations,
+                    &t.kind_of,
+                    t.can_stealth,
+                )
+            })
             .collect();
         config.update(&serde_json::to_vec(&(s, identity)).map_err(|e| e.to_string())?);
         let mut world = Self {
@@ -233,36 +332,33 @@ impl World {
             scheduler: Default::default(),
             module_refs: vec![],
             random: RandomStreams::new(s.seed),
-            commands: s.commands.clone(),
+            messages: s.messages.clone(),
+            selections: BTreeMap::new(),
+            next_group_id: 0,
             tick: 0,
-            next_command: 0,
+            next_message: 0,
             config_crc: config.value(),
             stub_updates: 0,
+            boundaries: vec![],
         };
         for setup in &s.objects {
             world.new_object(setup)?;
         }
         let mut previous = 0;
-        for c in &s.commands {
-            let object = world.object(c.actor).ok_or("missing command actor")?;
-            if c.tick < previous || c.tick >= s.tick_limit || c.player != object.actor.player {
-                return Err("invalid command order/ownership/tick".into());
+        for m in &s.messages {
+            if m.tick < previous || m.tick >= s.tick_limit || m.player == 0 {
+                return Err("invalid message order/tick/player".into());
             }
-            if !object
-                .modules
-                .iter()
-                .any(|m| matches!(m, ModuleData::AttackUpdate { .. }))
+            // AIGroup::groupIdle's stealth mood-delay branch draws a random value
+            // and needs stealth/auto-acquire state that is not ported.
+            if m.message == Message::DoStop
+                && world
+                    .objects()
+                    .any(|o| world.templates[o.template].can_stealth)
             {
-                return Err("command actor has no ported attack update".into());
+                return Err("MSG_DO_STOP with innate-stealth objects is not ported".into());
             }
-            if let Order::Engage { target } = c.order
-                && !world.object(target).is_some_and(|t| {
-                    t.actor.player != c.player && world.templates[t.template].definitions.is_some()
-                })
-            {
-                return Err("missing/friendly/unsupported command target".into());
-            }
-            previous = c.tick;
+            previous = m.tick;
         }
         for a in &s.assertions {
             let id = match a {
@@ -352,24 +448,12 @@ impl World {
                         .is_none_or(|tags| tags.iter().any(|t| t == m.data.tag()))
             })
             .collect();
-        let attack = specs
-            .iter()
-            .any(|m| matches!(m.data, ModuleData::AttackUpdate { .. }));
-        if attack && data.definitions.as_ref().is_none_or(|d| d.range.is_none()) {
-            return Err(format!(
-                "{}: the ported attack subset needs weapon/range definitions",
-                data.name
-            ));
-        }
         // Body: the first module with a body interface (duplicates are a debug crash).
-        let (health, ammo) = match (
-            &data.definitions,
-            specs.iter().find_map(|m| match m.data {
-                ModuleData::ActiveBody { initial_health, .. } => Some(initial_health),
-                _ => None,
-            }),
-        ) {
-            (Some(d), Some(_)) => (
+        let body = specs
+            .iter()
+            .find(|m| m.interfaces & MODULEINTERFACE_BODY != 0);
+        let (health, ammo) = match (&data.definitions, body.map(|m| &m.data)) {
+            (Some(d), Some(ModuleData::ActiveBody { .. })) => (
                 d.initial_health,
                 if d.clip_size == 0 {
                     i32::MAX as u32
@@ -377,14 +461,14 @@ impl World {
                     d.clip_size
                 },
             ),
-            (None, Some(initial)) => (initial, 0),
-            (_, None) => (0.0, 0),
+            (_, Some(ModuleData::ActiveBody { initial_health, .. })) => (*initial_health, 0),
+            _ => (0.0, 0),
         };
         // Object::Object: modules are constructed in behavior order; constructor
         // effects run as each module is created, before registration.
         let now = self.tick;
         let mut handles = vec![];
-        let mut slots = vec![];
+        let mut ai = None;
         for (slot, spec) in specs.iter().enumerate() {
             let handle = (spec.interfaces & MODULEINTERFACE_UPDATE != 0).then(|| {
                 let handle = self.scheduler.create(spec.phase);
@@ -393,43 +477,17 @@ impl World {
                 handle
             });
             for step in &spec.construct {
-                match *step {
-                    ConstructStep::Wake { phase, delay } => {
-                        self.scheduler
-                            .construct_wake(handle.unwrap(), now, delay, phase)
-                    }
-                    ConstructStep::WakeRandom {
-                        phase,
-                        lo,
-                        hi,
-                        at_least_one,
-                    } => {
-                        let mut delay = self.random.logic.int(lo, hi) as u32;
-                        if at_least_one && delay < 1 {
-                            delay = 1;
-                        }
-                        self.scheduler
-                            .construct_wake(handle.unwrap(), now, delay, phase)
-                    }
-                    ConstructStep::LogicInt { lo, hi } => {
-                        self.random.logic.int(lo, hi);
-                    }
-                    ConstructStep::LogicReal { lo, hi } => {
-                        self.random.logic.real(lo, hi);
-                    }
-                    ConstructStep::ClientReal { lo, hi } => {
-                        self.random.client.real(lo, hi);
-                    }
-                }
+                self.apply_step(step, handle, now);
+            }
+            if let ModuleData::AiUpdate {
+                force_idle_frames, ..
+            } = spec.data
+            {
+                ai = Some(Ai::new(force_idle_frames));
             }
             if let Some(handle) = handle {
                 handles.push(handle);
-                slots.push(slot);
             }
-        }
-        // GameLogic::registerObject: unscheduled updates wake now (frame >= 1).
-        for &handle in &handles {
-            self.scheduler.register(handle, now);
         }
         let index = self.objects.len() as u32;
         self.objects.push(Some(Object {
@@ -447,9 +505,10 @@ impl World {
             template,
             modules: specs.iter().map(|m| m.data.clone()).collect(),
             conditions: Default::default(),
-            handles,
+            handles: handles.clone(),
+            has_body: body.is_some(),
             aim: setup.aim_inputs.clone(),
-            attack: Default::default(),
+            ai: None,
             reloading: false,
             last_shot: None,
         }));
@@ -457,7 +516,55 @@ impl World {
             self.lookup.resize(id as usize + 1, None);
         }
         self.lookup[id as usize] = Some(index);
+        // onObjectCreated in behavior order: the ported AI builds its state machine
+        // and enters AIIdleState; stubs apply their recorded effects.
+        for spec in &specs {
+            if matches!(spec.data, ModuleData::AiUpdate { .. }) {
+                let mut module = ai.take().unwrap();
+                let mut rng = self.random.logic.clone();
+                module.on_object_created(&View(self), id, &mut rng);
+                self.random.logic = rng;
+                self.objects[index as usize].as_mut().unwrap().ai = Some(module);
+            }
+            for step in &spec.created {
+                self.apply_step(step, None, now);
+            }
+        }
+        // GameLogic::registerObject: unscheduled updates wake now (frame >= 1).
+        for &handle in &handles {
+            self.scheduler.register(handle, now);
+        }
         Ok(id)
+    }
+    fn apply_step(&mut self, step: &ConstructStep, handle: Option<Handle>, now: u32) {
+        match *step {
+            ConstructStep::Wake { phase, delay } => {
+                self.scheduler
+                    .construct_wake(handle.unwrap(), now, delay, phase)
+            }
+            ConstructStep::WakeRandom {
+                phase,
+                lo,
+                hi,
+                at_least_one,
+            } => {
+                let mut delay = self.random.logic.int(lo, hi) as u32;
+                if at_least_one && delay < 1 {
+                    delay = 1;
+                }
+                self.scheduler
+                    .construct_wake(handle.unwrap(), now, delay, phase)
+            }
+            ConstructStep::LogicInt { lo, hi } => {
+                self.random.logic.int(lo, hi);
+            }
+            ConstructStep::LogicReal { lo, hi } => {
+                self.random.logic.real(lo, hi);
+            }
+            ConstructStep::ClientReal { lo, hi } => {
+                self.random.client.real(lo, hi);
+            }
+        }
     }
     pub fn objects(&self) -> impl Iterator<Item = &Object> {
         self.objects.iter().flatten()
@@ -474,12 +581,26 @@ impl World {
     pub fn random(&self) -> &RandomStreams {
         &self.random
     }
-    pub fn commands(&self) -> &[Command] {
-        &self.commands
+    pub fn messages(&self) -> &[MessageRecord] {
+        &self.messages
+    }
+    /// Messages executed so far (the command list up to the current tick).
+    pub fn executed_messages(&self) -> &[MessageRecord] {
+        &self.messages[..self.next_message]
+    }
+    pub fn selection(&self, player: u32) -> &[u32] {
+        self.selections.get(&player).map_or(&[], Vec::as_slice)
+    }
+    pub fn next_group_id(&self) -> u32 {
+        self.next_group_id
     }
     /// Stub update calls so far (diagnostic; not part of the checksum).
     pub fn stub_updates(&self) -> u64 {
         self.stub_updates
+    }
+    /// Unported continuations reached so far (diagnostic; not in the checksum).
+    pub fn boundaries(&self) -> &[Boundary] {
+        &self.boundaries
     }
     fn index(&self, id: u32) -> Option<usize> {
         self.lookup
@@ -490,6 +611,9 @@ impl World {
     }
     pub fn object(&self, id: u32) -> Option<&Object> {
         self.objects[self.index(id)?].as_ref()
+    }
+    fn effectively_dead(o: &Object) -> bool {
+        o.has_body && o.actor.health <= 0.0
     }
     pub fn tick(&self) -> u32 {
         self.tick
@@ -521,17 +645,10 @@ impl World {
             within_range: geometry::within_range(distance_squared, r.attack_range, r.minimum_range),
         })
     }
-    fn input(&self, id: u32) -> attack::Inputs {
+    fn attack_inputs(&self, id: u32, victim: u32) -> attack::Inputs {
         let o = self.object(id).unwrap();
-        let victim_alive = o
-            .actor
-            .target
-            .and_then(|t| self.object(t))
-            .is_some_and(|t| t.actor.health > 0.0)
-            && o.actor
-                .target
-                .and_then(|t| self.query(id, t))
-                .is_some_and(|q| q.within_range);
+        let victim_alive = self.object(victim).is_some_and(|t| t.actor.health > 0.0)
+            && self.query(id, victim).is_some_and(|q| q.within_range);
         attack::Inputs {
             victim_alive,
             relative_angle: o.aim.relative_angle,
@@ -559,51 +676,236 @@ impl World {
         self.lookup[id as usize] = None;
         Ok(())
     }
-    pub fn step(&mut self, mut emit: impl FnMut(Event)) {
-        while let Some(c) = self
-            .commands
-            .get(self.next_command)
-            .filter(|c| c.tick == self.tick)
-            .cloned()
+    fn boundary(&mut self, object: u32, note: &'static str) {
+        self.boundaries.push(Boundary {
+            tick: self.tick,
+            object,
+            note,
+        });
+    }
+    /// TheAI->createGroup(): only the ID counter is observable state here.
+    fn create_group(&mut self) {
+        self.next_group_id = self.next_group_id.wrapping_add(1);
+    }
+    /// logicMessageDispatcher preamble: the player's current selection as an AIGroup.
+    /// Groups with an object the player does not own are discarded entirely.
+    fn selected_group(&mut self, player: u32) -> Option<Vec<u32>> {
+        self.create_group();
+        let members: Vec<u32> = self
+            .selection(player)
+            .iter()
+            .copied()
+            .filter(|&id| self.object(id).is_some())
+            .collect();
+        if members.is_empty() {
+            return None;
+        }
+        if members
+            .iter()
+            .any(|&id| self.object(id).unwrap().actor.player != player)
         {
-            if let Some(index) = self.index(c.actor) {
-                let tick = self.tick;
-                let o = self.objects[index].as_mut().unwrap();
-                if o.actor.health > 0.0 {
-                    o.actor.target = match c.order {
-                        Order::Engage { target } => Some(target),
-                        Order::Stop => None,
-                    };
-                    o.conditions.attacking = o.actor.target.is_some();
-                    let mut attack =
-                        std::mem::take(&mut self.objects[index].as_mut().unwrap().attack);
-                    let context = ObjectContext {
-                        world: self,
-                        id: c.actor,
-                    };
-                    match c.order {
-                        Order::Engage { .. } => attack.start_with(tick, &context),
-                        Order::Stop => attack.stop_with(tick, &context),
+            return None; // removeAnyObjectsNotOwnedByPlayer
+        }
+        Some(members)
+    }
+    /// Run an AI command on one object (aiDoCommand), then wake it if notified.
+    fn command(
+        &mut self,
+        id: u32,
+        f: impl FnOnce(
+            &mut Ai,
+            &View,
+            &mut rsage_compat::random::Random,
+            &mut ai::Effects,
+            &ModuleData,
+        ) -> bool,
+    ) {
+        let Some(index) = self.index(id) else { return };
+        let o = self.objects[index].as_mut().unwrap();
+        let Some(mut module) = o.ai.take() else {
+            // The original module exists but is not the ported AIUpdateInterface.
+            let stub_ai = |name: &str| name == "AIUpdateInterface" || name.ends_with("AIUpdate");
+            if o.modules
+                .iter()
+                .any(|m| matches!(m, ModuleData::Stub { name, .. } if stub_ai(name)))
+            {
+                self.boundary(id, "command: this AI module type is not ported");
+            }
+            return;
+        };
+        let data = self.objects[index]
+            .as_ref()
+            .unwrap()
+            .modules
+            .iter()
+            .find(|m| matches!(m, ModuleData::AiUpdate { .. }))
+            .cloned()
+            .unwrap();
+        let mut rng = self.random.logic.clone();
+        let mut effects = ai::Effects::default();
+        let notified = f(&mut module, &View(self), &mut rng, &mut effects, &data);
+        self.random.logic = rng;
+        let o = self.objects[index].as_mut().unwrap();
+        o.actor.target = module.victim();
+        o.ai = Some(module);
+        for note in effects.boundaries {
+            self.boundary(id, note);
+        }
+        if notified {
+            // friend_notifyStateMachineChanged -> wakeUpNow on the AI update module.
+            let handle = self.objects[index]
+                .as_ref()
+                .unwrap()
+                .handles
+                .iter()
+                .copied()
+                .find(|&h| {
+                    matches!(
+                        self.objects[index].as_ref().unwrap().modules[self.module_refs[h].slot],
+                        ModuleData::AiUpdate { .. }
+                    )
+                });
+            if let Some(handle) = handle {
+                self.scheduler.wake_ai(handle, self.tick);
+            }
+        }
+    }
+    fn dispatch(&mut self, record: MessageRecord) {
+        let player = record.player;
+        let group = self.selected_group(player);
+        match record.message {
+            Message::CreateSelectedGroup { new_group, objects } => {
+                let mut first = true;
+                for id in objects {
+                    let Some(o) = self.object(id) else { continue };
+                    // GameLogic::selectObject: adding needs a mass-selectable object.
+                    let t = &self.templates[o.template];
+                    let mass_selectable = t.is_kind_of("SELECTABLE") && !t.is_kind_of("STRUCTURE");
+                    let replace = new_group && first;
+                    first = false;
+                    if !mass_selectable && !replace {
+                        continue;
                     }
-                    let o = self.objects[index].as_mut().unwrap();
-                    o.attack = attack;
-                    let attack_handles: Vec<Handle> = o
-                        .handles
-                        .iter()
-                        .copied()
-                        .filter(|&h| {
-                            matches!(
-                                o.modules[self.module_refs[h].slot],
-                                ModuleData::AttackUpdate { .. }
-                            )
-                        })
-                        .collect();
-                    for handle in attack_handles {
-                        self.scheduler.wake_ai(handle, tick);
+                    self.create_group();
+                    let selection = self.selections.entry(player).or_default();
+                    if replace {
+                        selection.clear();
+                    }
+                    if !selection.contains(&id) {
+                        selection.push(id);
                     }
                 }
             }
-            self.next_command += 1;
+            Message::DoAttackObject { target } => {
+                let (Some(members), true) = (group, self.object(target).is_some()) else {
+                    return;
+                };
+                // groupAttackObjectPrivate: members sorted near to far from the victim
+                // (stable merge sort), DISABLED_HELD skipped; no garrisons/slaves exist.
+                let victim = self.object(target).unwrap().position;
+                let mut ordered: Vec<(f32, u32)> = members
+                    .iter()
+                    .map(|&id| {
+                        let p = self.object(id).unwrap().position;
+                        let (dx, dy) = (p[0] - victim[0], p[1] - victim[1]);
+                        (dx * dx + dy * dy, id)
+                    })
+                    .collect();
+                ordered.sort_by(|a, b| a.0.total_cmp(&b.0));
+                for (_, id) in ordered {
+                    if id == target {
+                        continue;
+                    }
+                    self.command(id, |ai, view, rng, effects, data| {
+                        let ModuleData::AiUpdate {
+                            forbid_player_commands,
+                            ..
+                        } = *data
+                        else {
+                            unreachable!()
+                        };
+                        ai.attack_object(
+                            view,
+                            id,
+                            rng,
+                            effects,
+                            target,
+                            forbid_player_commands,
+                            CommandSource::Player,
+                        )
+                    });
+                }
+            }
+            Message::DoMoveTo { position } => {
+                let Some(members) = group else { return };
+                // groupMoveToPosition's formation, gather and pathfinder placement are
+                // not ported: every mobile member receives the clicked destination.
+                for id in members {
+                    let o = self.object(id).unwrap();
+                    let mobile = !self.templates[o.template].is_kind_of("IMMOBILE");
+                    self.command(id, |ai, view, rng, effects, data| {
+                        let ModuleData::AiUpdate {
+                            forbid_player_commands,
+                            ..
+                        } = *data
+                        else {
+                            unreachable!()
+                        };
+                        ai.move_to_position(
+                            view,
+                            id,
+                            rng,
+                            effects,
+                            position,
+                            mobile,
+                            forbid_player_commands,
+                            CommandSource::Player,
+                        )
+                    });
+                }
+                if let Some(&first) = self.selection(player).first() {
+                    self.boundary(first, "move: group formation/pathfinding not ported");
+                }
+            }
+            Message::DoStop => {
+                let Some(members) = group else { return };
+                for id in members {
+                    let o = self.object(id).unwrap();
+                    let projectile = self.templates[o.template].is_kind_of("PROJECTILE");
+                    self.command(id, |ai, view, rng, effects, data| {
+                        let ModuleData::AiUpdate {
+                            forbid_player_commands,
+                            ..
+                        } = *data
+                        else {
+                            unreachable!()
+                        };
+                        ai.idle(
+                            view,
+                            id,
+                            rng,
+                            effects,
+                            projectile,
+                            forbid_player_commands,
+                            CommandSource::Player,
+                        )
+                    });
+                }
+            }
+        }
+    }
+    /// GameLogic::update for the ported subsystems: command list, sleepy updates,
+    /// frame increment. Scripts, terrain, partition, players, radar and victory
+    /// updates are not ported.
+    pub fn step(&mut self, mut emit: impl FnMut(Event)) {
+        while let Some(record) = self
+            .messages
+            .get(self.next_message)
+            .filter(|m| m.tick == self.tick)
+            .cloned()
+        {
+            self.dispatch(record);
+            self.next_message += 1;
         }
         while let Some(handle) = self.scheduler.begin_due(self.tick) {
             let reference = &self.module_refs[handle];
@@ -612,20 +914,23 @@ impl World {
                 .expect("destroy unregisters modules");
             let slot = reference.slot;
             let sleep = match self.objects[index].as_ref().unwrap().modules[slot] {
-                ModuleData::DiagnosticSleep { frames, .. } => frames as i32,
-                ModuleData::AttackUpdate { .. } => self.update(index, &mut emit),
+                ModuleData::DiagnosticSleep { frames, .. } => frames,
+                ModuleData::AiUpdate {
+                    locomotor_sleep, ..
+                } => self.update_ai(index, locomotor_sleep, &mut emit),
                 // Unported module: do nothing and sleep until something wakes it.
                 ModuleData::Stub { .. } => {
                     self.stub_updates += 1;
-                    scheduler::SLEEP_FOREVER as i32
+                    SLEEP_FOREVER
                 }
                 ModuleData::ActiveBody { .. } => unreachable!("bodies are not update modules"),
             };
-            self.scheduler.finish_update(self.tick, sleep);
+            self.scheduler.finish_update(self.tick, sleep as i32);
         }
         // Source condition input projection after updates; Drawable matching stays client-side.
         for o in self.objects.iter_mut().flatten() {
-            let a = o.attack.snapshot();
+            let a = o.attack_snapshot();
+            o.conditions.attacking = o.ai.as_ref().is_some_and(Ai::attacking);
             o.conditions.aiming = a.aiming;
             o.conditions.firing = a.firing;
             o.conditions.using_primary = o.actor.health > 0.0
@@ -635,44 +940,52 @@ impl World {
         }
         self.tick += 1;
     }
-    fn update(&mut self, index: usize, emit: &mut impl FnMut(Event)) -> i32 {
+    fn update_ai(
+        &mut self,
+        index: usize,
+        locomotor_sleep: u32,
+        emit: &mut impl FnMut(Event),
+    ) -> u32 {
         let id = self.objects[index].as_ref().unwrap().actor.id;
-        let tick = self.tick;
-        let mut attack = std::mem::take(&mut self.objects[index].as_mut().unwrap().attack);
-        let context = ObjectContext { world: self, id };
-        let alive = self.object(id).unwrap().actor.health > 0.0;
-        let fired = if alive {
-            attack.update_with(tick, &context)
-        } else {
-            attack.stop_with(tick, &context);
-            false
-        };
-        let sleep = attack
-            .snapshot()
-            .machine
-            .sleep_till
-            .saturating_sub(tick)
-            .max(1) as i32;
-        self.objects[index].as_mut().unwrap().attack = attack;
+        let mut module = self.objects[index].as_mut().unwrap().ai.take().unwrap();
+        let mut rng = self.random.logic.clone();
+        let mut effects = ai::Effects::default();
+        let sleep = module.update(&View(self), id, &mut rng, locomotor_sleep, &mut effects);
+        self.random.logic = rng;
         let o = self.objects[index].as_mut().unwrap();
-        if !fired {
-            return sleep;
+        o.actor.target = module.victim();
+        o.ai = Some(module);
+        for note in effects.boundaries {
+            self.boundary(id, note);
         }
-        let target = o.actor.target.unwrap();
+        if let Some(target) = effects.fired {
+            self.fire(index, target, emit);
+        }
+        sleep
+    }
+    /// The ported weapon/body arithmetic for one shot.
+    fn fire(&mut self, index: usize, target: u32, emit: &mut impl FnMut(Event)) {
+        let tick = self.tick;
+        let o = self.objects[index].as_ref().unwrap();
+        let id = o.actor.id;
         let d = self.templates[o.template].definitions.as_ref().unwrap();
-        let raw_damage = d.damage;
-        let reload = d.reload_frames;
-        let delay = d.delay_frames;
-        let clip = d.clip_size;
+        let (raw_damage, reload, delay, clip) =
+            (d.damage, d.reload_frames, d.delay_frames, d.clip_size);
         let j = self.index(target).unwrap();
         let victim = self.objects[j].as_mut().unwrap();
-        // Victim's body maximum, not the shooter's maximum.
-        let victim_definition = self.templates[victim.template]
-            .definitions
-            .as_ref()
-            .unwrap();
-        let maximum = victim_definition.max_health;
-        let damage = (raw_damage * victim_definition.small_arms_coefficient).max(0.0);
+        // Victim's armor/body maximum, not the shooter's.
+        let (maximum, coefficient) = match &self.templates[victim.template].definitions {
+            Some(v) => (v.max_health, v.small_arms_coefficient),
+            None => match victim.modules.iter().find_map(|m| match m {
+                ModuleData::ActiveBody { max_health, .. } => Some(*max_health),
+                _ => None,
+            }) {
+                // Armor of templates outside the probe projection is not ported.
+                Some(max) => (max, 1.0),
+                None => (0.0, 0.0),
+            },
+        };
+        let damage = (raw_damage * coefficient).max(0.0);
         let before = victim.actor.health;
         if damage > 0.0 {
             victim.actor.health = (before + -damage).clamp(0.0, maximum);
@@ -681,6 +994,18 @@ impl World {
         let died = before > 0.0 && health == 0.0;
         if died {
             victim.actor.death_tick = Some(tick);
+        }
+        let mut death_boundary = None;
+        if died {
+            // Die modules are stubs. SlowDeathBehavior::onDie marks the AI dead and
+            // deselects the object for every player; apply those two effects.
+            let slow_death = victim.modules.iter().any(
+                |m| matches!(m, ModuleData::Stub { name, .. } if name.ends_with("SlowDeathBehavior")),
+            );
+            if slow_death && let Some(ai) = victim.ai.as_mut() {
+                ai.mark_as_dead();
+            }
+            death_boundary = Some(victim.actor.id);
         }
         let source = self.objects[index].as_mut().unwrap();
         source.actor.shots += 1;
@@ -703,19 +1028,31 @@ impl World {
             health,
             died,
         });
-        sleep
+        if let Some(dead) = death_boundary {
+            for selection in self.selections.values_mut() {
+                selection.retain(|&o| o != dead);
+            }
+            self.boundary(dead, "death: die modules not ported (AI marked dead)");
+        }
     }
-    /// Diagnostic fixture schema v2: word CRC of authoritative state, NOT retail
+    /// Diagnostic fixture schema v3: word CRC of authoritative state, NOT retail
     /// snapshot/XferCRC compatibility.
     pub fn checksum(&self) -> u32 {
         let mut crc = Crc::default();
-        crc.update(b"rsage-object-world-state-v2");
+        crc.update(b"rsage-object-world-state-v3");
         let mut word = |v: u32| crc.update(&v.to_le_bytes());
         let opt = |v: Option<u32>| v.unwrap_or(u32::MAX);
         word(self.config_crc);
         word(self.tick);
-        word(self.next_command as u32);
+        word(self.next_message as u32);
         word(self.next_object_id);
+        word(self.next_group_id);
+        word(self.selections.len() as u32);
+        for (player, ids) in &self.selections {
+            word(*player);
+            word(ids.len() as u32);
+            ids.iter().for_each(|&id| word(id));
+        }
         word(opt(self.scheduler.current().map(|h| h as u32)));
         word(self.scheduler.modules().len() as u32);
         for (m, r) in self.scheduler.modules().iter().zip(&self.module_refs) {
@@ -742,7 +1079,6 @@ impl World {
                 continue;
             };
             let a = &o.actor;
-            let s = o.attack.snapshot();
             for v in [
                 1,
                 a.id,
@@ -766,13 +1102,35 @@ impl World {
                 u32::from(o.aim.preventing_aim),
                 u32::from(o.reloading),
                 opt(o.last_shot),
-                opt(s.machine.current),
-                s.machine.sleep_till,
-                u32::from(s.machine.initialized),
-                u32::from(s.aiming),
-                u32::from(s.firing),
             ] {
                 word(v);
+            }
+            match &o.ai {
+                None => word(0),
+                Some(ai) => {
+                    let s = ai.snapshot();
+                    for v in [
+                        1,
+                        opt(s.state),
+                        s.sleep_till,
+                        opt(s.goal_object),
+                        s.goal_position[0].to_bits(),
+                        s.goal_position[1].to_bits(),
+                        s.goal_position[2].to_bits(),
+                        opt(s.current_victim),
+                        s.next_mood_check,
+                        u32::from(s.idle_sleep_offset),
+                        u32::from(s.attacking),
+                        opt(s.last_source.map(|c| c as u32)),
+                        opt(s.attack.machine.current),
+                        s.attack.machine.sleep_till,
+                        u32::from(s.attack.machine.initialized),
+                        u32::from(s.attack.aiming),
+                        u32::from(s.attack.firing),
+                    ] {
+                        word(v);
+                    }
+                }
             }
         }
         crc.value()
@@ -804,28 +1162,22 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
                 && max_health.is_finite()
                 && initial_health.is_finite()
         }
-        ModuleData::AttackUpdate { .. } => update,
+        ModuleData::AiUpdate {
+            locomotor_sleep, ..
+        } => update && (*locomotor_sleep == SLEEP_NONE || *locomotor_sleep == SLEEP_FOREVER),
         ModuleData::DiagnosticSleep { frames, .. } => update && (1..=1_000_000).contains(frames),
         ModuleData::Stub { name, .. } => !name.is_empty(),
     };
-    let wakes = m.construct.iter().any(|s| {
-        matches!(
-            s,
-            ConstructStep::Wake { .. } | ConstructStep::WakeRandom { .. }
-        )
-    });
-    if !ok || m.data.tag().is_empty() || (wakes && !update) {
+    let wakes = |steps: &[ConstructStep]| {
+        steps.iter().any(|s| {
+            matches!(
+                s,
+                ConstructStep::Wake { .. } | ConstructStep::WakeRandom { .. }
+            )
+        })
+    };
+    if !ok || m.data.tag().is_empty() || (wakes(&m.construct) && !update) || wakes(&m.created) {
         return Err(format!("invalid module {}", m.data.tag()));
     }
     Ok(())
-}
-
-struct ObjectContext<'a> {
-    world: &'a World,
-    id: u32,
-}
-impl attack::Context for ObjectContext<'_> {
-    fn inputs(&self) -> attack::Inputs {
-        self.world.input(self.id)
-    }
 }
