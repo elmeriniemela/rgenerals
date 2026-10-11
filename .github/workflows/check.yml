@@ -15,21 +15,5 @@ jobs:
         run: git submodule update --init --depth 1 -- assets/CnC_Generals_Zero_Hour
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
-      - name: Fast checks
-        run: bash tools/check.sh
-      - name: Reproduce original C++ vectors
-        run: python3 tools/reference/generate.py --check
-      - name: Reproduce combat C++ vectors
-        run: python3 tools/reference/combat.py --check
-      - name: Reproduce state-machine C++ vectors
-        run: python3 tools/reference/state_machine.py --check
-      - name: Reproduce attack-state C++ vectors
-        run: python3 tools/reference/attack.py --check
-      - name: Reproduce scheduler C++ vectors
-        run: python3 tools/reference/scheduler.py --check
-      - name: Reproduce terrain C++ vectors
-        run: python3 tools/reference/terrain.py --check
-      - name: Reproduce W3D C++ vectors
-        run: python3 tools/reference/w3d.py --check
-      - name: Release arithmetic checks
-        run: cargo test --workspace --release --locked
+      - name: Full content-independent verification
+        run: python3 tools/verify.py --full

@@ -114,39 +114,21 @@ positions remain pending. Every scenario tick matches the headless runner. See [
 
 ## Development and profiling
 
-Initialize the original-source submodule before running the C++ reference checks
-(CI runs the same command):
+From the repository root:
 
 ```bash
-git submodule update --init --depth 1 -- assets/CnC_Generals_Zero_Hour
+python3 tools/verify.py
+python3 tools/verify.py --component models
+python3 tools/verify.py --full --profile artifacts/stock.json --viewer
+python3 tools/demo.py model --build
 ```
 
-```bash
-bash tools/check.sh
-python3 tools/reference/generate.py --check
-python3 tools/reference/combat.py --check
-python3 tools/reference/state_machine.py --check
-python3 tools/reference/attack.py --check
-python3 tools/reference/scheduler.py --check
-python3 tools/reference/terrain.py --check
-python3 tools/reference/w3d.py --check
-cargo test --workspace --release --locked
-cargo build --release --locked
-python3 tools/check_installation.py --profile artifacts/stock.json
-python3 tools/check_combat.py --profile artifacts/stock.json
-# Optional graphical integration; requires a desktop and Vulkan GPU:
-python3 tools/check_viewer.py --profile artifacts/stock.json
-python3 tools/check_terrain.py --profile artifacts/stock.json
-# Also open a short terrain preview (requires display/Vulkan):
-python3 tools/check_terrain.py --profile artifacts/stock.json --viewer
-python3 tools/check_model.py --profile artifacts/stock.json
-python3 tools/check_model.py --profile artifacts/stock.json --viewer
-```
-
-The normal check uses synthetic fixtures and committed reference vectors, so it
-does not require game content or Wine. The reference generator extracts original
-C++ functions and compiles a Linux x86_64 x87 oracle, with provenance in the vector
-file. Its results are **source-derived**, not stock-executable verified.
+The verification runner saves full logs and per-check timings under `artifacts/`
+and prints short results. Focused checks need no game content or GPU unless
+selected explicitly. Full local visual acceptance requires the original-source
+submodule, installed game profile and graphical desktop/Vulkan driver.
+[WORKFLOW.md](docs/WORKFLOW.md) is the canonical setup, command, report and
+session-handoff guide. Existing direct checks and viewer launches remain supported.
 
 Use `--timings` for coarse JSON phase measurements on stderr; stdout and
 compatibility results remain unchanged. See [profiling](docs/PROFILING.md) for

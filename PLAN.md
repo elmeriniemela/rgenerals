@@ -22,9 +22,9 @@ The first milestone delivers a headless asset and compatibility toolkit. Bring f
 - Deliver small end-to-end slices rather than completing every parser or subsystem in isolation. After the foundation, develop the headless scenarios and their graphical viewer together. Every supported scenario runs through the same loader and authoritative simulation in both hosts. Add stock-map terrain before waiting for complete combat parity; report unsupported capabilities explicitly.
 - Build small, isolated C++ reference programs early for RNG, checksums, numeric conversions, and combat calculations. Store reproducible input/output vectors with source provenance; distinguish these from stock-executable evidence.
 - Maintain a compact source index mapping Rust subsystems to original entry points, dependencies, formats, and relevant tests. Store paths and symbols rather than copied source excerpts; use targeted searches and reads instead of loading large source trees into context.
-- Add concise `AGENTS.md` instructions for compatibility rules and verification commands, and `STATUS.md` for completed capabilities, passing checks, known mismatches, blockers, and the next concrete task. Keep the source index and architectural decision log under `docs/`. Update these at meaningful task boundaries; link to canonical details instead of duplicating them.
+- Keep `AGENTS.md` for working rules, `STATUS.md` for compact current state, and `docs/NEXT.md` for the next task and acceptance contract. Feature docs own detailed evidence/limits; `docs/SOURCE_INDEX.md` owns source symbols and `docs/DECISIONS.md` owns settled choices. Link to canonical details instead of copying them.
 - Keep task specifications bounded and dependency-aware: state required behavior, reference symbols, prerequisites, acceptance tests, and exclusions. Resolve only the design decisions needed for the current slice; record settled decisions so later sessions do not reopen them without new evidence.
-- Provide a fast default check and commands for individual compatibility suites. Run affected checks during development and broader suites at integration boundaries. Report the first differing tick, field, or random state, with detailed traces available on demand.
+- Use focused verification while developing and full acceptance once substantive changes settle. Save complete logs and per-check timings, print short summaries, and report the first differing tick/field/random state. Compare CLI/viewer data serialization headlessly before GPU checks. See `docs/WORKFLOW.md`.
 - Generate repetitive inventories, source mappings, and suitable enums or dispatch tables mechanically using reproducible scripts. Validate generated results against the source; reserve manual reasoning for behavior, integration, and ambiguous semantics.
 
 ## Headless scenarios and AI evaluation
@@ -118,110 +118,25 @@ The first milestone delivers a headless asset and compatibility toolkit. Bring f
 
 Historical online-service replacements, WorldBuilder, and external utilities are deferred. Full parity remains a release objective requiring executable evidence; passing the foundation tests alone does not establish it.
 
-## Implementation checkpoint: first milestone 2 probe
+## Current checkpoint and next delivery
 
-The compatibility foundation is implemented. The first milestone 2 precursor is
-runnable as `sim run`/`sim bench` with `scenarios/ranger-weapon-body.json`.
-It loads stock Ranger weapon/body/default armor fields, advances exact ticks, and
-checks source-derived cadence/damage/reload/health results with reproducible
-traces and independent host profiling. See `docs/COMBAT.md` and `STATUS.md`.
+The foundation, combat probes, live diagrams, stock terrain and Ranger base-pose
+inspection are available. See [STATUS.md](STATUS.md) for current state and
+[the parity checklist](docs/PARITY.md) for evidence boundaries. Canonical feature
+details live in [COMBAT](docs/COMBAT.md), [ATTACK](docs/ATTACK.md),
+[SCHEDULER](docs/SCHEDULER.md), [VIEWER](docs/VIEWER.md),
+[TERRAIN](docs/TERRAIN.md) and [MODELS](docs/MODELS.md).
 
-This explicitly scoped probe does not fulfill the full two-unit gameplay gate:
-its test driver bypasses targeting AI, terrain/range, normal object initialization,
-retail scheduling, experience and death callbacks. Full-unit scenario scope is
-rejected. Complete these dependencies and their comparisons before marking
-milestone 2 complete. The early scenario viewer and stock terrain preview proceed
-alongside this work; their presentation does not claim completed gameplay parity. Keep the probe as a regression
-fixture when the surrounding modules arrive.
+1. Next show real Ranger model instances following existing shared-core combat
+   events; retain presentation-only placement until authoritative geometry exists.
+   The bounded acceptance contract is [NEXT.md](docs/NEXT.md).
+2. Add minimum original materials/textures and idle/fire/death animation alongside
+   controlled target geometry, original attack legality/range/LOS and normal
+   command/outer-AI paths. Avoid unrelated preview polish.
+3. Continue the milestones above, retaining a runnable CLI verification route and
+   a cumulative visual demo for each gameplay increment. Keep the full-unit gate
+   open until all original dependencies and executable evidence are satisfied.
 
-The next checkpoint adds `attack_state_probe_v1` and
-`scenarios/ranger-attack-states.json`: verified ordinary/sleeping state transitions
-and selected aim/fire callbacks layered over the weapon/body fixture. Its stock-data
-fixture reaches health zero at tick 339, independently of the weapon-only tick-303
-regression. See `docs/ATTACK.md`.
-
-The third checkpoint adds `scheduled_attack_probe_v1` with the original resident
-heap, packed frame/phase priorities, registration and wake rules. Runnable attack
-and duel scenarios reach health zero at tick 340; heap order determines the duel
-survivor. Six source-derived scheduler cases verify priorities, indices and wake
-behavior. See `docs/SCHEDULER.md`. The fixture registers only one selected attack
-binding per actor and returns one-frame sleeps; full AI/module registration and
-sleep calculation remain open. Next bind controlled geometry/range/LOS predicates,
-then normal command/outer-AI paths and death/experience dependencies before closing
-milestone 2. All three probes remain regression fixtures, not full-unit gameplay.
-
-
-## Early viewer checkpoint
-
-The user prioritizes watching the same scenarios used for CLI tests. A shared
-`rsage-scenario` crate owns read-only profile verification, stock definition
-projection, scenario parsing and initial-world validation. `rsage-cli` and
-`rsage-viewer` depend on it and `rsage-sim`; graphics dependencies belong only to
-the viewer. Live playback invokes `World::step` for each exact tick. Pause, speed,
-render frequency and restart never change gameplay inputs or random states.
-The first preview is a labeled combat diagram for all four shipped scenarios,
-with no invented positions or retail rendering claim. Stock map/heightmap loading
-and terrain pan/orbit/zoom are now a separate runnable inspection mode, alongside target geometry
-and the remaining headless combat dependencies. New simulation slices must remain
-launchable and comparable in both clients. See `docs/VIEWER.md`.
-
-
-## Immediate visual priorities
-
-The user wants actual maps and units as soon as possible to follow progress.
-Deliver separate runnable previews in this order, alongside headless parity work:
-
-1. Read one documented stock map from the verified VFS, decode its original
-   chunks/height samples, and show an untextured 3D terrain mesh with pan/zoom.
-   Expose the same map metadata through CLI checks.
-2. Load one actual stock W3D unit model, including the hierarchy needed for a
-   static pose, and display it on the terrain. Prioritize a recognizable model
-   before terrain texturing, water, props or animation polish.
-3. Use real model instances to display the existing shared-core combat scenarios,
-   driven by authoritative health/attack events. Until geometry is implemented,
-   label any presentation-only placement; do not imply range/LOS or movement
-   parity. Require unchanged CLI/viewer per-tick checksums.
-4. Add stock terrain/unit textures and the minimum idle/fire/death animation
-   support, then expand real positions, targeting and movement as their original
-   simulation providers are ported.
-
-These previews use original installation assets through production readers, not
-replacement art. Each adds reusable engine capability and retains earlier demos.
-
-### Delivered stock terrain checkpoint
-
-`rsage assets map` and `rsage-viewer --map` now share bounded CkMp container,
-RefPack/zlib and height-version 2–4 readers. Tournament Desert loads from the
-read-only stock VFS and displays original samples/scales with diagnostic shading,
-static mesh buffers, depth and a host-only camera. CLI reports provenance,
-content/sample hashes and chunk inventory. Forty-three source-derived synthetic
-cases, malformed-input tests, installed-data original-routine comparisons and a
-30-frame local GPU metadata agreement check accompany the runnable preview;
-see `docs/TERRAIN.md`. All four combat scenarios retain every headless/viewer tick
-checksum. This closes immediate visual priority 1's inspection slice; gameplay
-terrain, original triangle rules and complete map semantics remain open.
-
-For subsequent increments, ship a CLI inspection/verification route and a viewer
-launch route together. Preserve earlier demos and explain the visible change and
-remaining parity scope. Immediate priority 2 is one actual stock W3D unit in a
-static pose on the terrain; prioritize recognition before terrain texture polish.
-
-### Delivered stock Ranger checkpoint
-
-`rsage assets model` and `rsage-viewer --map ... --model ...` now share bounded
-W3D mesh/HLOD/hierarchy loading and original base-pose transforms. The installed
-Ranger resolves its referenced skeleton through the verified VFS and draws body
-and rigid muzzle geometry at original scale on Tournament Desert. Known collision
-and hidden subobjects are omitted and reported. The camera starts near the unit;
-placement/shading are diagnostic and clearly labeled. This completes immediate
-visual priority 2's static-pose slice; textures, animation and original draw-module
-condition/visibility behavior remain open.
-
-Four original-method synthetic cases verify matrix, hierarchy and deformation
-float bits. Local installed Ranger posed geometry matches extracted original
-routines; CLI/viewer map/model metadata agree over 30 changing-camera GPU frames.
-Malformed-input/dependency tests, earlier terrain inspection and all four combat
-checksum demos remain passing. See `docs/MODELS.md` for reproducible commands and
-limits. Next deliver priority 3: actual model instances following shared-core
-combat events, with presentation placement labeled until authoritative geometry
-is implemented; then texture/animation readers alongside the headless parity work.
+Use [WORKFLOW.md](docs/WORKFLOW.md) for verification, demos and session handoffs.
+Keep completed implementation history out of this roadmap; update the relevant
+feature document, STATUS and parity row at meaningful boundaries.

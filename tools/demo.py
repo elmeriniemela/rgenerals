@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Launch a shipped visual checkpoint using the existing viewer CLI."""
+import argparse
+import shlex
+import subprocess
+import sys
+
+from workflow import ROOT, DEFAULT_MAP, DEFAULT_MODEL, DEFAULT_SCENARIO, cargo_environment
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('demo', choices=('model', 'terrain', 'scenario'), nargs='?', default='model')
+    parser.add_argument('--profile', default='artifacts/stock.json')
+    parser.add_argument('--map', default=DEFAULT_MAP)
+    parser.add_argument('--model', default=DEFAULT_MODEL)
+    parser.add_argument('--scenario', default=DEFAULT_SCENARIO)
+    parser.add_argument('--paused', action='store_true')
+    parser.add_argument('--build', action='store_true', help='Build the release viewer before opening it')
+    parser.add_argument('--dry-run', action='store_true')
+    args = parser.parse_args(argv)
+    if args.paused and args.demo != 'scenario':
+        parser.error('--paused applies only to scenario playback')
+    command = [str(ROOT / 'target/release/rsage-viewer'), '--profile', args.profile]
+    if args.demo == 'scenario':
+        command += [args.scenario] + (['--paused'] if args.paused else [])
+    else:
+        command += ['--map', args.map]
+        if args.demo == 'model':
+            command += ['--model', args.model]
+    build = ['cargo', 'build', '--release', '--locked', '-p', 'rsage-viewer']
+    if args.dry_run:
+        if args.build:
+            print(shlex.join(build))
+        print(shlex.join(command))
+        return 0
+    env = cargo_environment()
+    if args.build:
+        result = subprocess.run(build, cwd=ROOT, env=env)
+        if result.returncode:
+            return 1
+    if not (ROOT / 'target/release/rsage-viewer').is_file():
+        parser.error('release viewer missing; rerun with --build')
+    try:
+        return subprocess.run(command, cwd=ROOT, env=env).returncode
+    except KeyboardInterrupt:
+        return 130
+
+
+if __name__ == '__main__':
+    sys.exit(main())
