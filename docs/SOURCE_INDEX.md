@@ -11,6 +11,13 @@ Read the listed symbols first rather than scanning entire source trees.
 | RNG | `GameEngine/Source/Common/RandomValue.cpp`: `ADC`, `seedRandom`, `randomValue`, `GetGameLogicRandomValue`, `GetGameLogicRandomValueReal` | Extracted C++ sequences, range/state/CRC vectors, stream isolation |
 | Checksums | `GameEngine/Include/Common/CRC.h`; `GameEngine/Source/Common/{crc.cpp,System/XferCRC.cpp}`: `computeCRC`, `xferImplementation`, `getCRC` | Extracted C++ vectors for 0–256 bytes and different call boundaries |
 | Numbers | `GameEngine/Source/GameLogic/System/GameLogic.cpp`: `setFPMode`; `Libraries/Source/WWVegas/WWMath/wwmath.h`: `Float_To_Long`, `Float_To_Int_Chop`, `Float_To_Int_Floor` | x87 24-bit, nearest-even and bit-conversion vectors |
-| Next: combat | `GameEngine/Source/GameLogic/Object/{Weapon,Armor}.cpp`; `GameEngine/Include/GameLogic/Weapon.h`; `GameEngine/Source/Common/Thing/ThingTemplate.cpp`; `GameEngine/Source/GameLogic/Object/Body/ActiveBody.cpp` | Not implemented; inspect update modules, armor, and object death dependencies before coding |
+| Weapon/body probe | `GameEngine/Source/GameLogic/Object/{Weapon,Armor}.cpp`; `GameEngine/Include/GameLogic/Weapon.h`; `GameEngine/Source/Common/Thing/ThingTemplate.cpp`; `GameEngine/Source/GameLogic/Object/Body/ActiveBody.cpp` | Weapon cadence/reload/status and Armor/ActiveBody arithmetic fragments verified; full fire path, update modules, callbacks and death behavior remain |
 
 The reference generator records exact SHA-256 hashes of files it extracts.
+
+Next targeted reads for full-unit combat: `GameLogic/Object/Update/AIUpdate.cpp`
+and its `AIUpdate/` state files; `GameLogic/Object/WeaponSet.cpp`;
+`GameLogic/Object/Behavior/SlowDeathBehavior.cpp`; `GameLogic/System/GameLogic.cpp`.
+All paths use the same `GameEngine/Source/` prefix as the table. Start from the
+Ranger module/tag inventory emitted by `sim run --json`, not whole-tree scans.
+See [COMBAT.md](COMBAT.md) for the current boundary and reference harness exclusions.

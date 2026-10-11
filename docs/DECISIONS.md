@@ -22,3 +22,9 @@
   integration checks. Generated oracle code stays in target; reviewed vectors are
   committed with source hashes and compiler flags.
 
+- **D6 — Isolated probe precedes full-unit combat.** `weapon_body_probe_v1`
+  explicitly projects Ranger weapon/body fields with fixture-loaded ammo and a
+  repeated-fire test driver. It lists excluded behavior modules and never claims
+  to implement original attack messages, AI scheduling, terrain or death callbacks.
+  Unsupported full-unit scope fails validation. Keep milestone 2 open until those
+  dependencies and its original acceptance contract are fulfilled.

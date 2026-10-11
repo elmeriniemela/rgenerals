@@ -10,8 +10,8 @@ cargo build --profile profiling --locked
 
 `--timings` emits one JSON line per coarse phase on stderr. It never changes the
 JSON or raw-file payload on stdout. Current phases cover audit, verified mounting,
-INI processing, and primitive verification. There is no per-object instrumentation
-or simulation yet.
+INI processing, primitive verification, typed probe definition loading and
+simulation ticks. There is no per-object instrumentation yet.
 
 For readable Linux sampling call stacks, build in a separate target directory so
 the instrumentation settings do not mix with ordinary release artifacts:
@@ -30,9 +30,25 @@ Use the system's permitted profiling configuration; no setup script changes syst
 settings. This sampling command is a documented workflow, not a verified hardware
 profiling result for this machine.
 
-Asset audits include hashing/I/O and are not simulation benchmarks. Milestone 2
-adds deterministic scenario benchmarks with explicit warmup and measured tick
-windows, per-repeat initialization, percentiles, and content/build identities.
+Asset audits include hashing/I/O and are not simulation benchmarks. The probe now
+has exact-tick benchmarks:
+
+```bash
+./target/release/rsage --json sim bench --profile artifacts/stock.json \
+  scenarios/ranger-weapon-body.json --warmup 2 --repeats 100
+```
+
+Each warmup/repeat clones the initial world, including RNG and commands. Measured
+runs execute the scenario's full tick limit and check assertions/final checksum.
+Reports contain per-tick p50/p95/p99/max, repeat count, seed and content/engine
+identities. They exclude loading and sorting, but include per-step host timer/sink
+overhead. The example includes idle ticks after death and is a two-actor micro
+workload; its timings do not predict full-game performance. Traces/per-tick CRCs
+are disabled in benchmarks. Limits bound total samples to two million ticks.
+Run longer supported scenarios or more repeats for sampling; profiling builds
+have symbols, and the frame-pointer/perf workflow above also applies to `sim bench`.
+Hardware `perf` collection has not been verified here.
+
 Keep timing results separate from outcomes/checksums; compare controlled workloads
 and record instrumentation mode and overhead. GPU timing arrives with rendering.
 

@@ -1,0 +1,147 @@
+use crate::{Sim, combat, json, timed};
+use rsage_assets::{Error, Result, profile::Profile, vfs::VirtualFileSystem};
+use rsage_sim::{Scenario, World};
+use std::{fs, time::Instant};
+
+pub fn run(command: Sim, as_json: bool, timings: bool) -> Result<bool> {
+    let (profile_path, scenario_path) = match &command {
+        Sim::Run {
+            profile, scenario, ..
+        }
+        | Sim::Bench {
+            profile, scenario, ..
+        } => (profile, scenario),
+    };
+    let profile = Profile::load(profile_path)?;
+    let vfs = timed(timings, "assets.verify_and_mount", || {
+        VirtualFileSystem::mount(&profile)
+    })?;
+    let scenario: Scenario = serde_json::from_slice(&fs::read(scenario_path)?)?;
+    let definitions = timed(timings, "sim.load_definitions", || combat::load(&vfs))?;
+    let initial = World::new(&scenario, definitions, &vfs.fingerprint).map_err(Error)?;
+    match command {
+        Sim::Run { trace, .. } => {
+            let mut world = initial;
+            let mut events = vec![];
+            let mut checksums = vec![];
+            let mut shots = 0_u32;
+            timed(timings, "sim.ticks", || {
+                for _ in 0..scenario.tick_limit {
+                    world.step(|event| {
+                        shots += 1;
+                        if trace {
+                            events.push(event);
+                        }
+                    });
+                    if trace {
+                        checksums.push(world.checksum());
+                    }
+                }
+                Ok(())
+            })?;
+            let assertions: Vec<_> = scenario
+                .assertions
+                .iter()
+                .map(|a| serde_json::json!({"assertion": a, "passed": world.check_assertion(a)}))
+                .collect();
+            let passed = scenario.assertions.iter().all(|a| world.check_assertion(a));
+            if as_json {
+                json(&serde_json::json!({
+                    "schema_version": 1, "engine_version": env!("CARGO_PKG_VERSION"),
+                    "build": {"debug_assertions": cfg!(debug_assertions), "os": std::env::consts::OS, "arch": std::env::consts::ARCH},
+                    "scope": scenario.scope, "rules": scenario.rules,
+                    "evidence": "source-derived weapon/body subset; stock executable unverified",
+                    "content_fingerprint": vfs.fingerprint, "seed": scenario.seed,
+                    "logic_hz": rsage_compat::LOGIC_FRAMES_PER_SECOND,
+                    "termination": "tick_limit", "ticks": world.tick(),
+                    "checksum_schema": "rsage-weapon-body-state-v1", "checksum": world.checksum(),
+                    "definitions": world.definitions(), "actors": world.actors(),
+                    "commands": world.commands(), "random": world.random(),
+                    "shots": shots, "assertions": assertions, "passed": passed,
+                    "trace_enabled": trace, "events": events, "tick_checksums": checksums,
+                }))?;
+            } else {
+                println!(
+                    "Weapon/body probe: {} ticks, {shots} shots, checksum {:08x}",
+                    world.tick(),
+                    world.checksum()
+                );
+                for a in world.actors() {
+                    println!(
+                        "Actor {}: health {}, shots {}, death tick {:?}",
+                        a.id, a.health, a.shots, a.death_tick
+                    );
+                }
+                println!(
+                    "Assertions: {}. Full object modules/AI/death effects are excluded.",
+                    if passed { "PASS" } else { "FAIL" }
+                );
+            }
+            Ok(passed)
+        }
+        Sim::Bench {
+            warmup, repeats, ..
+        } => {
+            if repeats == 0
+                || repeats > 1000
+                || warmup > 100
+                || u64::from(scenario.tick_limit) * u64::from(repeats + warmup) > 2_000_000
+            {
+                return Err(Error(
+                    "benchmark requires 1..=1000 repeats, <=100 warmups and <=2000000 total ticks"
+                        .into(),
+                ));
+            }
+            for _ in 0..warmup {
+                let mut world = initial.clone();
+                for _ in 0..scenario.tick_limit {
+                    world.step(|_| {});
+                }
+                std::hint::black_box(world.checksum());
+            }
+            let mut latencies = Vec::new();
+            let mut expected = None;
+            let mut passed = true;
+            let start = Instant::now();
+            for _ in 0..repeats {
+                let mut world = initial.clone();
+                for _ in 0..scenario.tick_limit {
+                    let tick_start = Instant::now();
+                    world.step(|_| {});
+                    latencies.push(tick_start.elapsed().as_nanos() as u64);
+                }
+                let checksum = world.checksum();
+                if expected.is_some_and(|v| v != checksum) {
+                    return Err(Error("benchmark repeats diverged".into()));
+                }
+                expected = Some(checksum);
+                passed &= scenario.assertions.iter().all(|a| world.check_assertion(a));
+            }
+            let elapsed_ns = start.elapsed().as_nanos();
+            latencies.sort_unstable();
+            let percentile = |p: usize| latencies[((latencies.len() - 1) * p) / 100];
+            let report = serde_json::json!({"scope": scenario.scope,
+                "engine_version": env!("CARGO_PKG_VERSION"),
+                    "build": {"debug_assertions": cfg!(debug_assertions), "os": std::env::consts::OS, "arch": std::env::consts::ARCH}, "rules": scenario.rules,
+                "content_fingerprint": vfs.fingerprint, "seed": scenario.seed,
+                "warmup_runs": warmup, "repeats": repeats, "ticks_per_repeat": scenario.tick_limit,
+                "total_measured_ticks": latencies.len(), "elapsed_ns": elapsed_ns,
+                "tick_ns": {"p50": percentile(50), "p95": percentile(95), "p99": percentile(99), "max": latencies.last()},
+                "checksum": expected, "assertions_passed": passed,
+                "measurement": "host Instant per step; includes timer/sink overhead; excludes asset load, tracing, and percentile sorting"});
+            if as_json {
+                json(&report)?;
+            } else {
+                println!(
+                    "{} repeats, {} ticks each; p50 {} ns, p99 {} ns; checksum {:08x}",
+                    repeats,
+                    scenario.tick_limit,
+                    percentile(50),
+                    percentile(99),
+                    expected.unwrap()
+                );
+            }
+            Ok(passed)
+        }
+    }
+}

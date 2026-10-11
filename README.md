@@ -1,9 +1,9 @@
 # rsage
 
 A Rust reimplementation targeting stock Zero Hour 1.04, Linux first. The current
-release is **milestone 1: the headless compatibility toolkit**. It reads and audits
-game data and checks deterministic primitives; it does not run matches or render
-maps yet. See [PLAN.md](PLAN.md), [STATUS.md](STATUS.md), and the
+release includes the **compatibility toolkit and first milestone 2 weapon/body
+probe**. It reads game data and runs deterministic combat arithmetic scenarios;
+full matches and map rendering are not implemented. See [PLAN.md](PLAN.md), [STATUS.md](STATUS.md), and the
 [parity checklist](docs/PARITY.md).
 
 ## Build and try it
@@ -63,14 +63,30 @@ Exit codes: `0` success, `1` audit findings or failed reference comparisons, `2`
 invalid arguments or an operation error. Authenticity remains explicitly
 unverified even when all captured hashes match.
 
+## Try the first combat probe
+
+```bash
+./target/release/rsage sim run --profile artifacts/stock.json \
+  scenarios/ranger-weapon-body.json
+./target/release/rsage --json sim bench --profile artifacts/stock.json \
+  scenarios/ranger-weapon-body.json --repeats 100
+```
+
+The supplied stock-data probe fires 36 shots and reaches zero target health at tick
+303. Add `--json --trace` to `sim run` for events and per-tick checksums. It isolates
+weapon/body behavior; full unit modules and targeting AI are excluded explicitly.
+See [scope, evidence and remaining milestone work](docs/COMBAT.md).
+
 ## Development and profiling
 
 ```bash
 bash tools/check.sh
 python3 tools/reference/generate.py --check
+python3 tools/reference/combat.py --check
 cargo test --workspace --release --locked
 cargo build --release --locked
 python3 tools/check_installation.py --profile artifacts/stock.json
+python3 tools/check_combat.py --profile artifacts/stock.json
 ```
 
 The normal check uses synthetic fixtures and committed reference vectors, so it

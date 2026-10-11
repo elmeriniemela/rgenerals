@@ -17,6 +17,8 @@ jobs:
         run: bash tools/check.sh
       - name: Reproduce original C++ vectors
         run: python3 tools/reference/generate.py --check
+      - name: Reproduce combat C++ vectors
+        run: python3 tools/reference/combat.py --check
       - name: Release arithmetic checks
         run: cargo test --workspace --release --locked
 

@@ -1,3 +1,6 @@
+mod combat;
+mod simulation;
+
 use clap::{Parser, Subcommand};
 use rsage_assets::{
     Error, Result, ini,
@@ -17,7 +20,7 @@ use std::{
 #[command(
     name = "rsage",
     version,
-    about = "Read-only Zero Hour compatibility toolkit (milestone 1)"
+    about = "Zero Hour compatibility toolkit and headless weapon/body probe"
 )]
 struct Cli {
     #[arg(long, global = true, help = "Emit machine-readable JSON reports")]
@@ -33,6 +36,10 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    Sim {
+        #[command(subcommand)]
+        command: Sim,
+    },
     Assets {
         #[command(subcommand)]
         command: Assets,
@@ -81,6 +88,27 @@ enum Assets {
         #[arg(long)]
         profile: PathBuf,
         path: String,
+    },
+}
+#[derive(Subcommand)]
+enum Sim {
+    /// Run a deterministic weapon/body probe (full unit modules and AI excluded).
+    Run {
+        #[arg(long)]
+        profile: PathBuf,
+        scenario: PathBuf,
+        #[arg(long, help = "Include damage events and per-tick checksums")]
+        trace: bool,
+    },
+    /// Benchmark exact ticks with a fresh world for every repeat.
+    Bench {
+        #[arg(long)]
+        profile: PathBuf,
+        scenario: PathBuf,
+        #[arg(long, default_value_t = 1)]
+        warmup: u32,
+        #[arg(long, default_value_t = 5)]
+        repeats: u32,
     },
 }
 #[derive(Subcommand)]
@@ -152,6 +180,7 @@ fn new_output(path: &Path, profile: &Profile) -> Result<std::fs::File> {
 
 fn run(cli: Cli) -> Result<bool> {
     match cli.command {
+        Command::Sim { command } => simulation::run(command, cli.json, cli.timings),
         Command::Assets {
             command:
                 Assets::Audit {

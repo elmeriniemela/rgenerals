@@ -104,7 +104,7 @@ The first milestone delivers a headless asset and compatibility toolkit. After t
 
 ## Subsequent milestones and release gate
 
-2. **Headless combat slice:** users run a supplied two-unit scenario and inspect its outcome, trace, and benchmark report. Implement the minimum required stock game-definition readers, command processing, and deterministic combat with reference comparisons.
+2. **Headless combat slice (in progress):** users run a supplied two-unit scenario and inspect its outcome, trace, and benchmark report. Implement the minimum required stock game-definition readers, command processing, and deterministic combat with reference comparisons.
 3. **Linux map explorer:** users open a documented stock map and pan/zoom over its terrain. Introduce original map loading and a minimal wgpu/winit client immediately after the headless slice. Start with terrain geometry; add textures, water, buildings, and props incrementally using production readers, without waiting for the full renderer.
 4. **Interactive combat sandbox:** users select stock units, issue movement and attack commands, and watch combat in a ready-made scenario. Add the required W3D/texture/animation support and terrain/pathfinding behavior. Run the same scenario headlessly to verify simulation agreement; introduce controller interfaces and batch evaluation as their dependencies become available.
 5. **Base-building sandbox:** users start with a construction unit, collect supplies, build a base, produce units, and fight a scripted opponent. Initially support USA with a documented subset of its stock tech tree. Add economy/construction scenarios and benchmark workloads; keep the scripted opponent explicitly distinct from stock AI.
@@ -115,3 +115,18 @@ The first milestone delivers a headless asset and compatibility toolkit. After t
 10. **Compatibility release:** users play the complete supported Zero Hour game with original presentation and behavior. Require content coverage, replay/state comparisons, save round trips, controlled visual comparisons, and mixed stock/rsage multiplayer tests to pass, with all remaining parity gaps resolved.
 
 Historical online-service replacements, WorldBuilder, and external utilities are deferred. Full parity remains a release objective requiring executable evidence; passing the foundation tests alone does not establish it.
+
+## Implementation checkpoint: first milestone 2 probe
+
+The compatibility foundation is implemented. The first milestone 2 precursor is
+runnable as `sim run`/`sim bench` with `scenarios/ranger-weapon-body.json`.
+It loads stock Ranger weapon/body/default armor fields, advances exact ticks, and
+checks source-derived cadence/damage/reload/health results with reproducible
+traces and independent host profiling. See `docs/COMBAT.md` and `STATUS.md`.
+
+This explicitly scoped probe does not fulfill the full two-unit gameplay gate:
+its test driver bypasses targeting AI, terrain/range, normal object initialization,
+retail scheduling, experience and death callbacks. Full-unit scenario scope is
+rejected. Complete these dependencies and their comparisons before marking
+milestone 2 complete or moving to the map explorer. Keep the probe as a regression
+fixture when the surrounding modules arrive.

@@ -1,5 +1,60 @@
+# Build and compilation outputs
+target/
+*.o
+*.obj
+core
+core.*
+
+# Generated reports, profiles, and logs
 *.log
-/target/
-/artifacts/
+artifacts/
+*.report.json
+
+# Linux profiling (perf)
+perf.data
+perf.data.old
+perf.data.*
+
+# Python bytecode and virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+
+# Local game installations and loose commercial assets
 assets/ZeroHour/
 assets/Generals/
+assets/*.big
+assets/*.dat
+assets/*.dll
+assets/*.exe
+assets/extracted/
+assets/dump/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Editor and IDE configurations
+.vscode/
+.idea/
+*.iml
+*.swp
+*.swo
+*~
+*.bak
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini
+ehthumbs.db
+
+# Local scratch and temporary files
+scratch/
+tmp/
+*.tmp
+

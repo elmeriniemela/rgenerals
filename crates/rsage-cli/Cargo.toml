@@ -16,3 +16,4 @@ serde_json.workspace = true
 rsage-assets = { path = "../rsage-assets" }
 rsage-compat = { path = "../rsage-compat" }
 
+rsage-sim = { path = "../rsage-sim" }

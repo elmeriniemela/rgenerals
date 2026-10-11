@@ -227,6 +227,7 @@ dependencies = [
  "clap",
  "rsage-assets",
  "rsage-compat",
+ "rsage-sim",
  "serde",
  "serde_json",
 ]
@@ -236,6 +237,15 @@ name = "rsage-compat"
 version = "0.1.0"
 dependencies = [
  "rsage-assets",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "rsage-sim"
+version = "0.1.0"
+dependencies = [
+ "rsage-compat",
  "serde",
  "serde_json",
 ]

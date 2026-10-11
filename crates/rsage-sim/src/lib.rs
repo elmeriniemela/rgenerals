@@ -1,0 +1,357 @@
+//! Deterministic weapon/body probe; not a complete object/AI simulation.
+//! Timing/damage translations derive from EA's Weapon.cpp, Armor.cpp and ActiveBody.cpp.
+//! See LICENSE.md, NOTICE.md and docs/COMBAT.md for scope and attribution.
+use rsage_compat::{checksum::Crc, random::RandomStreams};
+use serde::{Deserialize, Serialize};
+
+pub const SCOPE: &str = "weapon_body_probe_v1";
+pub const RULES: &str = "zero_hour_1_04_source_subset_v1";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Definitions {
+    pub unit: String,
+    pub weapon: String,
+    pub armor: String,
+    pub max_health: f32,
+    pub initial_health: f32,
+    pub damage: f32,
+    pub small_arms_coefficient: f32,
+    pub delay_frames: u32,
+    pub reload_frames: u32,
+    pub clip_size: u32,
+    pub excluded_modules: Vec<String>,
+}
+impl Definitions {
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.max_health.is_finite()
+            || self.max_health <= 0.0
+            || !self.initial_health.is_finite()
+            || self.initial_health <= 0.0
+            || self.initial_health > self.max_health
+            || !self.damage.is_finite()
+            || self.damage <= 0.0
+            || !self.small_arms_coefficient.is_finite()
+            || self.small_arms_coefficient < 0.0
+            || !(self.damage * self.small_arms_coefficient).is_finite()
+            || self.clip_size > i32::MAX as u32
+            || self.delay_frames > 1_000_000
+            || self.reload_frames > 1_000_000
+        {
+            return Err("unsupported weapon/body numeric domain".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Scenario {
+    pub schema_version: u32,
+    pub scope: String,
+    pub rules: String,
+    pub content_fingerprint: String,
+    pub seed: u32,
+    pub tick_limit: u32,
+    pub actors: Vec<ActorSetup>,
+    pub commands: Vec<Command>,
+    #[serde(default)]
+    pub assertions: Vec<Assertion>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActorSetup {
+    pub id: u32,
+    pub player: u32,
+    pub unit: String,
+}
+/// Explicit test-driver input to the weapon layer. Does not emulate AI attack orders.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Order {
+    Engage { target: u32 },
+    Stop,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Command {
+    pub tick: u32,
+    pub player: u32,
+    pub actor: u32,
+    pub order: Order,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Assertion {
+    Health { actor: u32, value: f32 },
+    DeathTick { actor: u32, tick: u32 },
+    Shots { actor: u32, count: u32 },
+}
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Actor {
+    pub id: u32,
+    pub player: u32,
+    pub health: f32,
+    pub ammo: u32,
+    pub ready_at: u32,
+    pub target: Option<u32>,
+    pub shots: u32,
+    pub death_tick: Option<u32>,
+}
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Event {
+    pub tick: u32,
+    pub source: u32,
+    pub target: u32,
+    pub damage: f32,
+    pub clipped_damage: f32,
+    pub health: f32,
+    pub died: bool,
+}
+#[derive(Debug, Clone)]
+pub struct World {
+    tick: u32,
+    config_crc: Crc,
+    actors: Vec<Actor>,
+    random: RandomStreams,
+    definitions: Definitions,
+    commands: Vec<Command>,
+    next_command: usize,
+}
+impl World {
+    pub fn new(s: &Scenario, definitions: Definitions, fingerprint: &str) -> Result<Self, String> {
+        definitions.validate()?;
+        if s.schema_version != 1 || s.scope != SCOPE || s.rules != RULES {
+            return Err(
+                "unsupported scenario schema/scope/rules; only weapon_body_probe_v1 is implemented"
+                    .into(),
+            );
+        }
+        if s.content_fingerprint != fingerprint {
+            return Err("scenario content fingerprint differs from mounted profile".into());
+        }
+        if !(1..=1_000_000).contains(&s.tick_limit) || s.actors.len() != 2 {
+            return Err("probe requires two actors and 1..=1000000 ticks".into());
+        }
+        let mut actors = Vec::new();
+        for a in &s.actors {
+            if a.id == 0
+                || a.id == u32::MAX
+                || a.player == 0
+                || a.unit != definitions.unit
+                || actors.iter().any(|b: &Actor| b.id == a.id)
+            {
+                return Err("unsupported unit, player or duplicate/reserved actor ID".into());
+            }
+            actors.push(Actor {
+                id: a.id,
+                player: a.player,
+                health: definitions.initial_health,
+                // Explicit fixture setup: Weapon::loadAmmoNow, not normal object creation.
+                ammo: if definitions.clip_size == 0 {
+                    i32::MAX as u32
+                } else {
+                    definitions.clip_size
+                },
+                ready_at: 0,
+                target: None,
+                shots: 0,
+                death_tick: None,
+            });
+        }
+        actors.sort_by_key(|a| a.id);
+        if actors[0].player == actors[1].player {
+            return Err("probe requires opposing player IDs".into());
+        }
+        if s.commands.len() > 1_000_000 {
+            return Err("too many commands".into());
+        }
+        let mut previous = 0;
+        for c in &s.commands {
+            let actor = actors
+                .iter()
+                .find(|a| a.id == c.actor)
+                .ok_or("command refers to missing actor")?;
+            if c.tick < previous || c.tick >= s.tick_limit || c.player != actor.player {
+                return Err(
+                    "command ticks must be sorted/in range and ownership must match".into(),
+                );
+            }
+            previous = c.tick;
+            if let Order::Engage { target } = c.order
+                && !actors
+                    .iter()
+                    .any(|a| a.id == target && a.player != actor.player)
+            {
+                return Err("command target must be a present enemy".into());
+            }
+        }
+        for a in &s.assertions {
+            let id = match a {
+                Assertion::Health { actor, value } => {
+                    if !value.is_finite() || *value < 0.0 {
+                        return Err("invalid health assertion".into());
+                    }
+                    *actor
+                }
+                Assertion::DeathTick { actor, tick } => {
+                    if *tick >= s.tick_limit {
+                        return Err("death assertion tick outside run".into());
+                    }
+                    *actor
+                }
+                Assertion::Shots { actor, .. } => *actor,
+            };
+            if !actors.iter().any(|a| a.id == id) {
+                return Err("assertion refers to missing actor".into());
+            }
+        }
+        let config_identity =
+            serde_json::to_vec(&(&s.rules, &s.scope, fingerprint, &definitions, &s.commands))
+                .map_err(|e| e.to_string())?;
+        let mut config_crc = Crc::default();
+        config_crc.update(b"rsage-weapon-body-state-v1");
+        config_crc.update(&config_identity);
+        Ok(Self {
+            tick: 0,
+            config_crc,
+            actors,
+            random: RandomStreams::new(s.seed),
+            definitions,
+            commands: s.commands.clone(),
+            next_command: 0,
+        })
+    }
+    pub fn tick(&self) -> u32 {
+        self.tick
+    }
+    pub fn actors(&self) -> &[Actor] {
+        &self.actors
+    }
+    pub fn random(&self) -> &RandomStreams {
+        &self.random
+    }
+    pub fn definitions(&self) -> &Definitions {
+        &self.definitions
+    }
+    pub fn commands(&self) -> &[Command] {
+        &self.commands
+    }
+    /// One exact 30 Hz logic frame. Event sink belongs to caller, never feeds state.
+    /// Probe ordering is ascending stable ID; retail object scheduler is not ported.
+    pub fn step(&mut self, mut emit: impl FnMut(Event)) {
+        while let Some(c) = self
+            .commands
+            .get(self.next_command)
+            .filter(|c| c.tick == self.tick)
+        {
+            let a = self.actors.iter_mut().find(|a| a.id == c.actor).unwrap();
+            if a.health > 0.0 {
+                a.target = match c.order {
+                    Order::Engage { target } => Some(target),
+                    Order::Stop => None,
+                };
+            }
+            self.next_command += 1;
+        }
+        for i in 0..self.actors.len() {
+            let source = &self.actors[i];
+            if source.health <= 0.0 || self.tick < source.ready_at {
+                continue;
+            }
+            let Some(j) = source
+                .target
+                .and_then(|id| self.actors.iter().position(|a| a.id == id))
+            else {
+                continue;
+            };
+            if self.actors[j].health <= 0.0 {
+                continue;
+            }
+            // ArmorTemplate::adjustDamage followed by ActiveBody damage scalar 1.
+            let amount =
+                (self.definitions.damage * self.definitions.small_arms_coefficient).max(0.0);
+            let victim = &mut self.actors[j];
+            let before = victim.health;
+            if amount > 0.0 {
+                victim.health = (victim.health + -amount).clamp(0.0, self.definitions.max_health);
+            }
+            let died = before > 0.0 && victim.health == 0.0;
+            if died {
+                victim.death_tick = Some(self.tick);
+            }
+            let event = Event {
+                tick: self.tick,
+                source: self.actors[i].id,
+                target: self.actors[j].id,
+                damage: amount,
+                clipped_damage: before - self.actors[j].health,
+                health: self.actors[j].health,
+                died,
+            };
+            // Weapon::privateFireWeapon: clip exhaustion replaces inter-shot delay.
+            let a = &mut self.actors[i];
+            a.shots += 1;
+            a.ammo -= 1;
+            if a.ammo == 0 {
+                a.ammo = if self.definitions.clip_size == 0 {
+                    i32::MAX as u32
+                } else {
+                    self.definitions.clip_size
+                };
+                a.ready_at = self.tick + self.definitions.reload_frames;
+            } else {
+                a.ready_at = self.tick + self.definitions.delay_frames;
+            }
+            emit(event);
+        }
+        self.tick += 1;
+    }
+    /// Probe-specific canonical schema, NOT retail snapshot/XferCRC compatibility.
+    pub fn checksum(&self) -> u32 {
+        let mut crc = self.config_crc;
+        let mut word = |v: u32| crc.update(&v.to_le_bytes());
+        word(self.tick);
+        word(self.next_command as u32);
+        for a in &self.actors {
+            for v in [
+                a.id,
+                a.player,
+                a.health.to_bits(),
+                a.ammo,
+                a.ready_at,
+                a.target.unwrap_or(0),
+                a.shots,
+                a.death_tick.unwrap_or(u32::MAX),
+            ] {
+                word(v);
+            }
+        }
+        for stream in [&self.random.logic, &self.random.client, &self.random.audio] {
+            word(stream.base_seed);
+            for v in stream.state() {
+                word(v);
+            }
+        }
+        crc.value()
+    }
+    pub fn check_assertion(&self, a: &Assertion) -> bool {
+        match *a {
+            Assertion::Health { actor, value } => self
+                .actors
+                .iter()
+                .find(|a| a.id == actor)
+                .is_some_and(|a| a.health.to_bits() == value.to_bits()),
+            Assertion::DeathTick { actor, tick } => self
+                .actors
+                .iter()
+                .find(|a| a.id == actor)
+                .is_some_and(|a| a.death_tick == Some(tick)),
+            Assertion::Shots { actor, count } => self
+                .actors
+                .iter()
+                .find(|a| a.id == actor)
+                .is_some_and(|a| a.shots == count),
+        }
+    }
+}

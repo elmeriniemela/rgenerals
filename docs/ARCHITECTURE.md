@@ -2,7 +2,9 @@
 
 ## Implemented dependency direction
 
-`rsage-cli` depends on `rsage-assets` and `rsage-compat`. Assets contain the read-only
+`rsage-cli` depends on `rsage-assets`, `rsage-compat`, and `rsage-sim`.
+The simulation library depends only on compatibility and Serde/JSON; it has no
+asset I/O dependency. The CLI currently owns the narrow typed-definition adapter. Assets contain the read-only
 BIGF reader, explicit profiles, virtual filesystem, and INI lexical/scalar layer.
 Compatibility contains random streams, selected numeric conversions, rotating-add
 checksums, and committed vector verification. Neither library initializes a
@@ -30,9 +32,17 @@ reads are capped at 256 MiB; streaming copies are available for larger entries.
 Profiles assume the installation remains unchanged during a mounted session;
 hash verification is not a lock or a transactional filesystem snapshot.
 
-## Simulation contract for milestone 2
+## Implemented milestone 2 precursor
 
-Add an `rsage-sim` library only when implementing the combat slice. Load immutable
+`rsage-sim` implements the explicit `weapon_body_probe_v1` boundary described in
+[COMBAT.md](COMBAT.md), with owned worlds, stable IDs, queued tick commands,
+events/checksums and exact stepping. CLI benchmark/timing collection stays outside
+the core. A probe projects weapon/body fields and reports all excluded Behavior
+modules; this does not fulfill the full-unit scenario contract below.
+
+## Full-unit simulation contract for milestone 2
+
+Extend the `rsage-sim` library from the isolated probe to the combat slice. Load immutable
 typed definitions through assets, then construct an owned world. It exposes
 initialization, tick-indexed command submission, single-tick stepping, state/event
 inspection, and authoritative checksum calculation. Keep object IDs stable, update

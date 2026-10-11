@@ -25,8 +25,98 @@ fn compatibility_json_is_machine_readable_and_timings_do_not_change_it() {
 #[test]
 fn unsupported_commands_are_not_reported_as_successful() {
     let output = Command::new(env!("CARGO_BIN_EXE_rsage"))
-        .args(["sim", "run", "unimplemented.json"])
+        .args(["sim", "teleport"])
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn synthetic_probe_cli_traces_timings_bench_and_failure_codes() {
+    // Constructed diagnostic definitions, not extracted proprietary fixtures.
+    use rsage_assets::profile;
+    use std::fs;
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("../../target/test-probe/{}", std::process::id()));
+    let zh = base.join("zh");
+    let generals = base.join("generals");
+    fs::create_dir_all(zh.join("Data/INI/Object")).unwrap();
+    fs::create_dir_all(&generals).unwrap();
+    fs::write(zh.join("Data/INI/Object/AmericaInfantry.ini"), "Object AmericaInfantryRanger\n Draw = W3DModelDraw Test\n DefaultConditionState\n Model = Test\n End\n End\n Prerequisites\n Object = Test\n End\n Body = ActiveBody Test\n MaxHealth = 10\n InitialHealth = 10\n End\n WeaponSet\n Conditions = None\n Weapon = PRIMARY TestGun\n End\n ArmorSet\n Conditions = None\n Armor = TestArmor\n End\n Behavior = AIUpdateInterface Test\n End\nEnd\n").unwrap();
+    fs::write(zh.join("Data/INI/Weapon.ini"), "Weapon TestGun\n PrimaryDamage = 4\n DamageType = SMALL_ARMS\n DelayBetweenShots = 1\n ClipSize = 2\n ClipReloadTime = 100\nEnd\n").unwrap();
+    fs::write(
+        zh.join("Data/INI/Armor.ini"),
+        "Armor TestArmor\n Armor = Default 50%\n Armor = SMALL_ARMS 100%\nEnd\n",
+    )
+    .unwrap();
+    let audit = profile::audit(&generals, &zh, "synthetic".into()).unwrap();
+    let profile_path = base.join("profile.json");
+    fs::write(&profile_path, serde_json::to_vec(&audit.profile).unwrap()).unwrap();
+    let scenario_path = base.join("scenario.json");
+    let mut scenario = serde_json::json!({"schema_version":1, "scope":rsage_sim::SCOPE,
+        "rules":rsage_sim::RULES, "content_fingerprint":audit.fingerprint, "seed":7,"tick_limit":10,
+        "actors":[{"id":1,"player":1,"unit":"AmericaInfantryRanger"},{"id":2,"player":2,"unit":"AmericaInfantryRanger"}],
+        "commands":[{"tick":0,"player":1,"actor":1,"order":{"action":"engage","target":2}}],
+        "assertions":[{"kind":"death_tick","actor":2,"tick":4}]});
+    fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
+    let invoke = |extra: &[&str], subcommand: &str| {
+        Command::new(env!("CARGO_BIN_EXE_rsage"))
+            .args(["--json", "sim", subcommand, "--profile"])
+            .arg(&profile_path)
+            .arg(&scenario_path)
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    let plain = invoke(&[], "run");
+    assert!(
+        plain.status.success(),
+        "{}",
+        String::from_utf8_lossy(&plain.stderr)
+    );
+    let traced = invoke(&["--trace"], "run");
+    let timed = invoke(&["--timings"], "run");
+    assert!(traced.status.success());
+    assert!(timed.status.success());
+    assert_eq!(plain.stdout, timed.stdout);
+    let plain: serde_json::Value = serde_json::from_slice(&plain.stdout).unwrap();
+    let traced: serde_json::Value = serde_json::from_slice(&traced.stdout).unwrap();
+    for key in ["checksum", "actors", "random", "commands"] {
+        assert_eq!(plain[key], traced[key]);
+    }
+    assert_eq!(traced["events"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        traced["definitions"]["excluded_modules"][0],
+        "AIUpdateInterface Test"
+    );
+    let bench = invoke(&["--warmup", "1", "--repeats", "2"], "bench");
+    assert!(bench.status.success());
+    let bench: serde_json::Value = serde_json::from_slice(&bench.stdout).unwrap();
+    assert_eq!(bench["checksum"], plain["checksum"]);
+    scenario["assertions"][0]["tick"] = 5.into();
+    fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
+    assert_eq!(invoke(&[], "run").status.code(), Some(1));
+    scenario["content_fingerprint"] = "mismatch".into();
+    fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
+    assert_eq!(invoke(&[], "run").status.code(), Some(2));
+    // Unsupported gameplay fields must be rejected after a valid recapture too.
+    let weapon_path = zh.join("Data/INI/Weapon.ini");
+    let weapon = fs::read_to_string(&weapon_path)
+        .unwrap()
+        .replace("End\n", " SecondaryDamage = 1\nEnd\n");
+    fs::write(weapon_path, weapon).unwrap();
+    let recaptured = profile::audit(&generals, &zh, "synthetic".into()).unwrap();
+    fs::write(
+        &profile_path,
+        serde_json::to_vec(&recaptured.profile).unwrap(),
+    )
+    .unwrap();
+    scenario["content_fingerprint"] = recaptured.fingerprint.into();
+    fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
+    let rejected = invoke(&[], "run");
+    assert_eq!(rejected.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&rejected.stderr).contains("unsupported nonzero SecondaryDamage")
+    );
+    fs::remove_dir_all(base).unwrap();
 }
