@@ -18,14 +18,13 @@ The first milestone delivers a headless asset and compatibility toolkit. Bring f
 
 ## Implementation workflow and efficiency
 
-- Translate original behavior before redesigning it. Preserve subsystem boundaries, names, data structures, and update order where practical; defer ECS adoption, generalized frameworks, and performance rewrites until parity. Introduce abstractions only when a working slice needs them.
-- Deliver small end-to-end slices rather than completing every parser or subsystem in isolation. After the foundation, develop the headless scenarios and their graphical viewer together. Every supported scenario runs through the same loader and authoritative simulation in both hosts. Add stock-map terrain before waiting for complete combat parity; report unsupported capabilities explicitly.
-- Build small, isolated C++ reference programs early for RNG, checksums, numeric conversions, and combat calculations. Store reproducible input/output vectors with source provenance; distinguish these from stock-executable evidence.
-- Maintain a compact source index mapping Rust subsystems to original entry points, dependencies, formats, and relevant tests. Store paths and symbols rather than copied source excerpts; use targeted searches and reads instead of loading large source trees into context.
-- Keep `AGENTS.md` for working rules, `STATUS.md` for compact current state, and `docs/NEXT.md` for the next task and acceptance contract. Feature docs own detailed evidence/limits; `docs/SOURCE_INDEX.md` owns source symbols and `docs/DECISIONS.md` owns settled choices. Link to canonical details instead of copying them.
-- Keep task specifications bounded and dependency-aware: state required behavior, reference symbols, prerequisites, acceptance tests, and exclusions. Resolve only the design decisions needed for the current slice; record settled decisions so later sessions do not reopen them without new evidence.
-- Use focused verification while developing and full acceptance once substantive changes settle. Save complete logs and per-check timings, print short summaries, and report the first differing tick/field/random state. AI agents run automated headless verification only, including CLI/viewer data and presentation preparation. Provide ready-to-run demo commands for the user to verify visually; never launch windows or capture screenshots during agent checks. See `docs/WORKFLOW.md`.
-- Generate repetitive inventories, source mappings, and suitable enums or dispatch tables mechanically using reproducible scripts. Validate generated results against the source; reserve manual reasoning for behavior, integration, and ambiguous semantics.
+[Agent rules](../AGENTS.md) own working constraints; [WORKFLOW](WORKFLOW.md#work-cadence-and-context-budget)
+owns task cadence, context budgets, handoffs and verification. [Documentation ownership](WORKFLOW.md#documentation-ownership)
+identifies the canonical home for each kind of detail.
+
+Preserve original subsystem boundaries, names, data structures and update order
+where practical. Defer ECS adoption, generalized frameworks and performance rewrites
+until parity; introduce abstractions only when a working slice needs them.
 
 ## Headless scenarios and AI evaluation
 

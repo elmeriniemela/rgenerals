@@ -108,13 +108,15 @@ directly; Python workflow scripts are development tools, not part of that archiv
    Prefer a usable gameplay command/outcome; include its necessary prerequisites.
    An isolated provider or diagnostic demo is not the default stopping point. If a
    dependency prevents integration, record the exact boundary and next connection.
+   Define required behavior, source symbols, prerequisites, acceptance and exclusions.
    Reuse existing demos/diagnostics; defer new overlays and presentation work unless
    necessary for the active outcome. Preserve original semantics without shortcuts.
    Reuse extracted oracle harnesses and generate repetitive bindings mechanically;
    reuse proven small helpers when duplication is evident, without new frameworks.
 3. Check affected interface/schema/vertex-layout contracts first, then run focused
    component checks while editing. Compare shared data/serialization headlessly
-   without windows or a GPU. Save full logs and expose only bounded failure details.
+   without windows or a GPU. Save full logs and expose only bounded failure details,
+   including the first differing tick/field/random state.
 4. Run full acceptance once substantive changes settle. Repeat only checks affected
    by a new change, failure or unresolved concern; packaging-only/doc edits do not
    require rerunning unrelated oracles. Documentation-only edits use
@@ -173,7 +175,9 @@ python3 tools/context.py --symbol crates/rsage-scenario/src/lib.rs load_with_vfs
 python3 tools/context.py --output target/context/current.md
 ```
 
-Packets include current file SHA-256 and numbered lines. Optional sections end at
+Without selectors, the packet contains STATUS/NEXT. With `--section` or `--symbol`,
+only the requested excerpts are included; the initial brief is not repeated.
+Packets include current file SHA-256 and numbered lines. Requested sections end at
 the next sibling heading; symbol searches show at most three short anchors. Missing
 anchors fail instead of silently using stale line numbers. Default budgets are 260
 lines/24,000 characters; truncation is explicit. Original source is opt-in via an
@@ -184,11 +188,8 @@ Default `rg` excludes assets/reference trees through `.rgignore`; explicitly use
 
 ## Batching checkpoint evidence
 
-The full headless run on 2026-10-11 passed all suites in 20.183 seconds:
-`artifacts/verification/20261011T125230Z-6abbd942/summary.json`. Its 16 outer steps
-include the same six installed suites under one batch, plus the new documentation
-check. The installed batch took 7.481 seconds; all seven scenario checksums and
-per-tick presentation/animation comparisons passed. The preceding checkpoint took
-118.886 seconds with separate installed steps. These are local run observations,
-not controlled benchmarks or token measurements; build/filesystem cache state can
-vary. No stock-executable evidence or new visual behavior was added.
+Historical local measurement (2026-10-11): `artifacts/verification/20261011T125230Z-6abbd942/summary.json`
+records a full headless pass in 20.183 seconds (installed batch: 7.481 seconds),
+versus 118.886 seconds at the preceding checkpoint. These are observations with
+varying build/filesystem cache state, not controlled benchmarks or token savings.
+The report/logs retain the exact historical scope; no stock-executable evidence was added.

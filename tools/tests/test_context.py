@@ -29,11 +29,14 @@ class ContextTests(unittest.TestCase):
             context.read('../outside')
 
     def test_source_is_explicit_bounded_and_hashed(self):
-        with patch.object(context, 'read', return_value=(['needle']*1000, 'digest')):
-            result = context.packet(symbols=[('source.cpp', 'needle')], max_lines=25)
+        with patch.object(context, 'read', return_value=(['needle']*1000, 'digest')) as read:
+            result = context.packet(symbols=[('source.cpp', 'needle')], max_lines=20)
             self.assertIn('Budget reached', result)
-            self.assertLessEqual(len(result.splitlines()), 25)
+            self.assertLessEqual(len(result.splitlines()), 20)
+            read.assert_called_once_with('source.cpp')
         result = context.packet(sections=[('docs/WORKFLOW.md', 'Documentation ownership')])
         self.assertIn('docs/WORKFLOW.md SHA256', result)
+        self.assertNotIn('docs/STATUS.md SHA256', result)
+        self.assertNotIn('docs/NEXT.md SHA256', result)
         with self.assertRaises(ValueError):
             context.packet(symbols=[('docs/STATUS.md', 'missing symbol marker')])

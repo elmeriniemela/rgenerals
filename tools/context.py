@@ -29,7 +29,8 @@ def section(lines, heading):
 
 def packet(sections=(), symbols=(), max_lines=260, max_chars=24000):
     chunks = []
-    for path in ('docs/STATUS.md', 'docs/NEXT.md'):
+    # Targeted follow-ups must not spend their budget repeating the initial brief.
+    for path in (() if sections or symbols else ('docs/STATUS.md', 'docs/NEXT.md')):
         lines, digest = read(path)
         chunks.append((path, digest, lines, range(len(lines))))
     for path, heading in sections:

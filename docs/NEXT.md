@@ -1,14 +1,7 @@
 # Next task: Ground locomotion and pathfinding (step 4 in progress)
 
-PLAN "Gameplay-first sequence" step 4 (D22). The frame/command/outer-AI subset
-is implemented; [OBJECTS](OBJECTS.md) owns its scope and checksum-v3 migration.
-The logical ground terrain provider is now available; [GAMEPLAY_TERRAIN](GAMEPLAY_TERRAIN.md)
-owns its scope/evidence. Position registration, deferred coverage and ordered overlap
-candidates are available; [PARTITION](PARTITION.md) owns that scope.
-[PHYSICS](PHYSICS.md) owns force/friction/translation; [LOCOMOTOR](LOCOMOTOR.md)
-owns the infantry controller and diagnostic goals. [PATHFINDING](PATHFINDING.md)
-owns static ground classification/polygon water. Pathfinder search, normal movement
-orders, collision callbacks and full locomotor lifecycle remain open.
+PLAN "Gameplay-first sequence" step 4 (D22). [STATUS](STATUS.md) indexes implemented
+prerequisites; [PARITY](PARITY.md) owns coverage and feature-doc links.
 
 ## Outcome
 
@@ -36,8 +29,6 @@ independent of presentation, clocks and I/O.
   to locomotor/pathfinder results. Keep unported branches explicit.
 - Extend the shared object core; retain the seven frozen legacy probes. Document
   intentional changes to object fixtures separately from checksum schema changes.
-- Keep installations and reference source read-only. Generated reports belong
-  in artifacts/, build/test outputs in target/. No proprietary fixture copies.
 
 Start with original ground Pathfinder search/route lifecycle, then connect it to
 normal move orders within the active outcome. Retain explicit boundaries for object
@@ -72,8 +63,6 @@ occupancy, layers and animated grid water until their original providers are por
 - Use `python3 tools/verify.py --component combat --profile artifacts/stock.json`
   during development, then full acceptance once changes settle:
   `python3 tools/verify.py --full --profile artifacts/stock.json`.
-- Update NEXT and PARITY; label evidence synthetic/source-derived/local integration.
-  No stock executable oracle has run. Do not claim complete gameplay/runtime parity.
 
 ## Visual review
 
