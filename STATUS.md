@@ -6,10 +6,13 @@ Milestone 1's compatibility toolkit plus three milestone 2 precursors:
 `rsage sim run` / `sim bench` run the weapon/body fixture and the next layer's
 source-derived aim/fire attack-state fixture using projected stock Ranger values,
 plus a scheduled scope with original resident heap and wake rules.
+The early `rsage-viewer` preview runs these same scenarios live, with pause, step,
+restart, speed controls, diagnostic actor symbols and health/state/progress.
+See [viewer launch and scope](docs/VIEWER.md).
 This is not yet full two-unit gameplay. See [weapon/body scope](docs/COMBAT.md),
 [attack-state scope](docs/ATTACK.md), and [scheduler scope](docs/SCHEDULER.md).
 
-Release binary: `target/release/rsage`. Ready scenarios:
+Release binaries: `target/release/rsage` and `target/release/rsage-viewer`. Ready scenarios:
 `scenarios/ranger-weapon-body.json`, `scenarios/ranger-attack-states.json`,
 `scenarios/ranger-scheduled-attack.json` and `scenarios/ranger-scheduled-duel.json`.
 Packaging includes these scenarios without game
@@ -33,10 +36,15 @@ are inventory evidence, not executable/version authentication.
   methods and registration/rescheduling fragments, including phases, equality,
   erasure, self-wakes, due-now preservation, saturation and signed sleep fallback.
   The oracle selects the original preserved index-based child-rebalance branch.
-- 28 normal tests pass in debug/release, including synthetic CLI fixtures, command
+- 29 normal tests pass in debug/release, including synthetic CLI fixtures, command
   validation, stop/re-engage, declared probe ordering, cloned worlds, immutable
   configuration in checksums, fixed-delay RNG isolation and trace/timing invariance.
   Scheduled tests verify heap/registration order and Stop before a due Fire update.
+- Synthetic viewer playback tests match every headless tick across irregular
+  pacing, pause/step/speed changes and deterministic restart. Local Wayland/Vulkan
+  checks rendered all four scenarios on Intel Graphics (MTL): every 400-tick
+  checksum sequence matched the CLI. Report: `artifacts/viewer-parity.json`.
+  This is host agreement, not stock visual/runtime verification.
 - Local stock-data probe: 36 shots, target health zero at tick 303; assertions pass.
   `tools/check_combat.py` checks the installed-data event trace against source
   vectors and confirms unchanged results with tracing/timings and benchmark resets.
@@ -74,16 +82,22 @@ load/override order remain open. Unsupported weapon/body fields and full-unit
 scenario scope reject before tick zero. Checksums are rsage probe state identities,
 not original save/replay/network CRCs. Benchmarks are tiny two-actor workloads,
 include timer overhead/idle ticks, and do not establish full-game performance.
-Maps/rendering, bots, snapshots, retail saves/replays and networking remain open.
+The viewer is a diagram, with no authoritative positions, stock terrain, unit
+models or original UI/graphics. Stock maps/rendering, bots, snapshot persistence,
+retail saves/replays and networking remain open.
 
-## Next bounded task
+## Next bounded tasks
 
-Port controlled target geometry and the original attack legality/range/LOS
-predicates, starting with the Ranger non-turret branch. Trace the exact providers
-and unsupported branches before adding scenario positions; do not fabricate
-distance/visibility approximations. Then connect normal attack commands and outer
-AI, including the real AI sleep calculation and full module registration/lifecycle
-order. Keep all three fixture scopes as regression checks. Death behavior must
-include original weighted selection, singleton variance/midpoint RNG draws, phase
-effects, and required kill/experience callbacks. Complete this full-unit gate
-before moving to milestone 3's Linux map explorer. See `docs/SOURCE_INDEX.md`.
+The user brought visible progress forward: extend the live scenario client with
+original stock map/heightmap reading and an untextured terrain preview with camera
+pan/zoom. Implement production bounded readers in assets and CLI metadata checks
+first; keep diagram layout separate from authoritative terrain/positions. See
+`docs/VIEWER.md` and the located map symbols in `docs/SOURCE_INDEX.md`.
+
+Continue the headless combat track alongside this: controlled target geometry and
+original attack legality/range/LOS predicates, starting with the Ranger non-turret
+branch, then normal attack commands/outer AI, real AI sleep calculation and full
+module lifecycle order. Keep the full-unit gate open until death selection/variance/
+midpoint/effect RNG draws and kill/experience callbacks are implemented and checked.
+Every supported scenario must remain runnable in both CLI and viewer with identical
+per-tick checksums. Rendering need not wait for full combat parity.

@@ -1,7 +1,6 @@
-use crate::{Sim, combat, json, timed};
-use rsage_assets::{Error, Result, profile::Profile, vfs::VirtualFileSystem};
-use rsage_sim::{Scenario, World};
-use std::{fs, time::Instant};
+use crate::{Sim, json, timed};
+use rsage_assets::{Error, Result};
+use std::time::Instant;
 
 #[derive(serde::Serialize)]
 struct AttackFrame {
@@ -24,13 +23,13 @@ pub fn run(command: Sim, as_json: bool, timings: bool) -> Result<bool> {
             profile, scenario, ..
         } => (profile, scenario),
     };
-    let profile = Profile::load(profile_path)?;
-    let vfs = timed(timings, "assets.verify_and_mount", || {
-        VirtualFileSystem::mount(&profile)
+    let rsage_scenario::Prepared {
+        scenario,
+        initial,
+        fingerprint,
+    } = timed(timings, "sim.prepare", || {
+        rsage_scenario::load(profile_path, scenario_path)
     })?;
-    let scenario: Scenario = serde_json::from_slice(&fs::read(scenario_path)?)?;
-    let definitions = timed(timings, "sim.load_definitions", || combat::load(&vfs))?;
-    let initial = World::new(&scenario, definitions, &vfs.fingerprint).map_err(Error)?;
     match command {
         Sim::Run { trace, .. } => {
             let mut world = initial;
@@ -77,7 +76,7 @@ pub fn run(command: Sim, as_json: bool, timings: bool) -> Result<bool> {
                     "build": {"debug_assertions": cfg!(debug_assertions), "os": std::env::consts::OS, "arch": std::env::consts::ARCH},
                     "scope": scenario.scope, "rules": scenario.rules,
                     "evidence": "source-derived scoped simulation; stock executable unverified",
-                    "content_fingerprint": vfs.fingerprint, "seed": scenario.seed,
+                    "content_fingerprint": fingerprint, "seed": scenario.seed,
                     "logic_hz": rsage_compat::LOGIC_FRAMES_PER_SECOND,
                     "termination": "tick_limit", "ticks": world.tick(),
                     "checksum_schema": "rsage-weapon-body-state-v1", "checksum": world.checksum(),
@@ -154,7 +153,7 @@ pub fn run(command: Sim, as_json: bool, timings: bool) -> Result<bool> {
             let report = serde_json::json!({"scope": scenario.scope,
                 "engine_version": env!("CARGO_PKG_VERSION"),
                     "build": {"debug_assertions": cfg!(debug_assertions), "os": std::env::consts::OS, "arch": std::env::consts::ARCH}, "rules": scenario.rules,
-                "content_fingerprint": vfs.fingerprint, "seed": scenario.seed,
+                "content_fingerprint": fingerprint, "seed": scenario.seed,
                 "warmup_runs": warmup, "repeats": repeats, "ticks_per_repeat": scenario.tick_limit,
                 "total_measured_ticks": latencies.len(), "elapsed_ns": elapsed_ns,
                 "tick_ns": {"p50": percentile(50), "p95": percentile(95), "p99": percentile(99), "max": latencies.last()},

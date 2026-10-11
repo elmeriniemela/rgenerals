@@ -1,0 +1,16 @@
+[package]
+name = "rsage-viewer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+
+[dependencies]
+rsage-scenario = { path = "../rsage-scenario" }
+rsage-sim = { path = "../rsage-sim" }
+clap.workspace = true
+serde_json.workspace = true
+winit = "0.30.13"
+wgpu = { version = "29.0.4", default-features = false, features = ["std", "parking_lot", "vulkan", "wgsl"] }
+pollster = "0.4"
+bytemuck = { version = "1.25", features = ["derive"] }

@@ -86,5 +86,6 @@ AIUpdate attack states and readiness/pre-fire timing, object update scheduling,
 controlled terrain/range/line-of-sight requirements, required ActiveBody callbacks,
 kill/experience handling and normal SlowDeathBehavior selection/timers. Define the
 supported inactive-module conditions explicitly. Add reference/runtime checks for
-those paths, then promote a separate full-unit scenario. Milestone 3's map explorer
-remains after that gate.
+those paths, then promote a separate full-unit scenario. The user has brought
+forward a live scenario viewer and stock terrain preview alongside this work;
+see [VIEWER.md](VIEWER.md).

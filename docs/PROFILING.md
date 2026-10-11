@@ -10,8 +10,8 @@ cargo build --profile profiling --locked
 
 `--timings` emits one JSON line per coarse phase on stderr. It never changes the
 JSON or raw-file payload on stdout. Current phases cover audit, verified mounting,
-INI processing, primitive verification, typed probe definition loading and
-simulation ticks. There is no per-object instrumentation yet.
+INI processing, primitive verification, shared profile/scenario preparation (`sim.prepare`) and simulation ticks.
+Preparation includes verified mounting and typed definition loading. There is no per-object instrumentation yet.
 
 For readable Linux sampling call stacks, build in a separate target directory so
 the instrumentation settings do not mix with ordinary release artifacts:
@@ -58,3 +58,11 @@ The scheduler layer can be profiled with the same `sim bench` command using
 and aim/fire updates. Trace mode also collects heap snapshots outside the core;
 keep it disabled when measuring simulation cost. Full AI sleep/module populations
 remain absent, so this fixture does not establish full-game scheduler performance.
+
+
+The viewer builds in the same profiling profile (`target/profiling/rsage-viewer`).
+Use the CLI scenario benchmark to measure authoritative stepping without GPU/UI
+cost. Viewer profiling includes host pacing, diagnostic text geometry and Vulkan
+presentation. The initial renderer has no GPU timestamp or frame-time report yet;
+its smoke-test rendered-frame count is functional evidence, not a performance
+benchmark. Both hosts share read-only preparation and the same simulation core.

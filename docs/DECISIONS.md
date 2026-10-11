@@ -45,3 +45,11 @@
   order and heap state, and retain previous fixture scopes/checksums. Use the
   original preserved index child-rebalance branch for the C++ oracle, avoiding
   its pointer alternative's out-of-bounds pointer formation on modern hosts.
+
+- **D9 — Bring live scenario viewing forward.** The user wants to follow the same
+  scenarios exercised from the CLI. Share profile/definition/scenario preparation
+  in `rsage-scenario`, and authoritative stepping in `rsage-sim`. The wgpu/winit
+  host owns playback pacing, controls and diagnostic drawing only. Early probes
+  have no positions, so use labeled diagram symbols. Add stock terrain before
+  complete headless combat acceptance; keep the full-unit parity gate intact.
+  Per-tick CLI/viewer agreement is required as scenarios evolve.

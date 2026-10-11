@@ -17,3 +17,5 @@ rsage-assets = { path = "../rsage-assets" }
 rsage-compat = { path = "../rsage-compat" }
 
 rsage-sim = { path = "../rsage-sim" }
+
+rsage-scenario = { path = "../rsage-scenario" }

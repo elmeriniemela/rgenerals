@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/rsage-assets", "crates/rsage-compat", "crates/rsage-cli", "crates/rsage-sim"]
+members = ["crates/rsage-assets", "crates/rsage-compat", "crates/rsage-cli", "crates/rsage-sim", "crates/rsage-scenario", "crates/rsage-viewer"]
 resolver = "3"
 
 [workspace.package]

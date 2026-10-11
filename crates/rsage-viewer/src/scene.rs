@@ -1,0 +1,247 @@
+use crate::{playback::Playback, render::Canvas};
+const WHITE: [f32; 3] = [0.80, 0.87, 0.92];
+const MUTED: [f32; 3] = [0.36, 0.49, 0.58];
+const PANEL: [f32; 3] = [0.032, 0.055, 0.075];
+const BLUE: [f32; 3] = [0.12, 0.52, 0.85];
+const RED: [f32; 3] = [0.86, 0.28, 0.19];
+const GREEN: [f32; 3] = [0.20, 0.75, 0.43];
+const GOLD: [f32; 3] = [0.95, 0.65, 0.18];
+#[derive(Clone, Copy)]
+pub enum Action {
+    Pause,
+    Step,
+    Restart,
+    Slower,
+    Faster,
+}
+const BUTTONS: [(f32, f32, Action); 5] = [
+    (40.0, 180.0, Action::Pause),
+    (236.0, 180.0, Action::Step),
+    (432.0, 180.0, Action::Restart),
+    (880.0, 128.0, Action::Slower),
+    (1024.0, 136.0, Action::Faster),
+];
+pub fn hit_test([x, y]: [f32; 2]) -> Option<Action> {
+    BUTTONS
+        .iter()
+        .find(|(left, width, _)| x >= *left && x <= left + width && (674.0..=722.0).contains(&y))
+        .map(|(_, _, action)| *action)
+}
+pub fn draw(player: &Playback, name: &str) -> Canvas {
+    let mut c = Canvas::default();
+    c.rect(0.0, 0.0, 1200.0, 6.0, BLUE);
+    c.text(40.0, 32.0, 4.0, "RSAGE / SCENARIO VIEWER", WHITE);
+    c.text(
+        40.0,
+        76.0,
+        2.0,
+        &name.chars().take(80).collect::<String>(),
+        MUTED,
+    );
+    c.rect(40.0, 110.0, 1120.0, 40.0, PANEL);
+    c.text(
+        56.0,
+        122.0,
+        2.0,
+        "LIVE SHARED SIMULATION / DIAGRAM LAYOUT - NO TERRAIN OR UNIT MODELS",
+        GOLD,
+    );
+    let status = if player.finished() {
+        if player.passed() {
+            "COMPLETE / PASS"
+        } else {
+            "COMPLETE / FAIL"
+        }
+    } else if player.paused {
+        "PAUSED"
+    } else {
+        "RUNNING"
+    };
+    c.text(
+        40.0,
+        176.0,
+        3.0,
+        status,
+        if player.passed() { GREEN } else { WHITE },
+    );
+    c.text(
+        520.0,
+        180.0,
+        2.0,
+        &format!(
+            "TICK {} / {}",
+            player.world.tick(),
+            player.scenario.tick_limit
+        ),
+        WHITE,
+    );
+    c.text(
+        884.0,
+        180.0,
+        2.0,
+        &format!("STATE {:08X}", player.world.checksum()),
+        MUTED,
+    );
+    let states = player.world.attack_states();
+    for (index, actor) in player.world.actors().iter().enumerate() {
+        let x = if index == 0 { 40.0 } else { 680.0 };
+        let color = if index == 0 { BLUE } else { RED };
+        c.rect(x, 218.0, 480.0, 280.0, PANEL);
+        c.rect(x, 218.0, 480.0, 4.0, color);
+        c.text(
+            x + 24.0,
+            242.0,
+            3.0,
+            &format!("ACTOR {} / PLAYER {}", actor.id, actor.player),
+            color,
+        );
+        c.text(
+            x + 24.0,
+            280.0,
+            2.0,
+            &player.world.definitions().unit,
+            WHITE,
+        );
+        // Symbol placement is presentation only; the probe has no positions.
+        let icon = if actor.health > 0.0 { color } else { MUTED };
+        c.rect(x + 30.0, 332.0, 28.0, 28.0, icon);
+        c.rect(x + 18.0, 366.0, 52.0, 52.0, icon);
+        c.rect(x + 18.0, 424.0, 20.0, 28.0, icon);
+        c.rect(x + 50.0, 424.0, 20.0, 28.0, icon);
+        c.text(
+            x + 100.0,
+            326.0,
+            2.0,
+            &format!(
+                "HEALTH {:.0} / {:.0}",
+                actor.health,
+                player.world.definitions().max_health
+            ),
+            WHITE,
+        );
+        c.rect(x + 100.0, 352.0, 344.0, 16.0, [0.07, 0.11, 0.14]);
+        c.rect(
+            x + 100.0,
+            352.0,
+            344.0 * (actor.health / player.world.definitions().max_health),
+            16.0,
+            if actor.health > 0.0 { GREEN } else { RED },
+        );
+        c.text(
+            x + 100.0,
+            388.0,
+            2.0,
+            &format!("SHOTS {} / AMMO {}", actor.shots, actor.ammo),
+            WHITE,
+        );
+        let state = if actor.health == 0.0 {
+            "HEALTH ZERO"
+        } else if let Some(states) = &states {
+            if states[index].aiming {
+                "AIM"
+            } else if states[index].firing {
+                "FIRE"
+            } else {
+                "IDLE"
+            }
+        } else {
+            "WEAPON PROBE"
+        };
+        c.text(x + 100.0, 422.0, 2.0, &format!("STATE {}", state), GOLD);
+        c.text(
+            x + 100.0,
+            454.0,
+            2.0,
+            &format!("READY AT {}", actor.ready_at),
+            MUTED,
+        );
+    }
+    for event in player.recent.iter().rev().take(2) {
+        if player.world.tick().saturating_sub(event.tick) <= 4 {
+            let color = if event.source == player.world.actors()[0].id {
+                BLUE
+            } else {
+                RED
+            };
+            let y = if event.source == player.world.actors()[0].id {
+                350.0
+            } else {
+                410.0
+            };
+            c.rect(536.0, y, 128.0, 4.0, color);
+            c.text(568.0, y - 24.0, 2.0, &format!("-{:.0}", event.damage), GOLD);
+        }
+    }
+    c.text(40.0, 528.0, 2.0, "MOST RECENT DAMAGE", MUTED);
+    if let Some(event) = player.recent.last() {
+        c.text(
+            40.0,
+            558.0,
+            2.0,
+            &format!(
+                "FRAME {} / ACTOR {} > {} / DAMAGE {:.0} / HEALTH {:.0}",
+                event.tick, event.source, event.target, event.clipped_damage, event.health
+            ),
+            WHITE,
+        );
+    } else {
+        c.text(40.0, 558.0, 2.0, "WAITING FOR FIRST SHOT", WHITE);
+    }
+    c.text(
+        40.0,
+        606.0,
+        2.0,
+        &format!(
+            "PROGRESS / {:.2} SECONDS SIMULATED",
+            player.world.tick() as f32 / 30.0
+        ),
+        MUTED,
+    );
+    c.rect(40.0, 634.0, 1120.0, 8.0, PANEL);
+    c.rect(
+        40.0,
+        634.0,
+        1120.0 * player.world.tick() as f32 / player.scenario.tick_limit as f32,
+        8.0,
+        BLUE,
+    );
+    for (x, width, action) in BUTTONS {
+        c.rect(x, 674.0, width, 48.0, [0.065, 0.11, 0.15]);
+        let label = match action {
+            Action::Pause => {
+                if player.paused {
+                    "PLAY"
+                } else {
+                    "PAUSE"
+                }
+            }
+            Action::Step => "STEP",
+            Action::Restart => "RESTART",
+            Action::Slower => "SLOWER",
+            Action::Faster => "FASTER",
+        };
+        c.text(x + 14.0, 690.0, 2.0, label, WHITE);
+    }
+    c.text(
+        670.0,
+        690.0,
+        2.0,
+        &format!("SPEED {}", player.speed_label()),
+        GOLD,
+    );
+    c.text(
+        40.0,
+        748.0,
+        1.5,
+        "SPACE PAUSE / RIGHT STEP / R RESTART / - + SPEED / ESC CLOSE",
+        MUTED,
+    );
+    c.text(
+        40.0,
+        774.0,
+        1.5,
+        "SOURCE-DERIVED PROBE / STOCK EXECUTABLE UNVERIFIED / FULL GAMEPLAY PENDING",
+        MUTED,
+    );
+    c
+}

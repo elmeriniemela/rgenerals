@@ -14,7 +14,7 @@ At the time of inspection, this machine had everything in that package list exce
 
 Package reference: [rustup](https://archlinux.org/packages/extra/x86_64/rustup/).
 
-## Later graphical client
+## Live scenario viewer
 
 This machine has Intel Meteor Lake graphics. Install the Intel Vulkan driver, Vulkan loader and diagnostic tools, and Wayland/X11 libraries:
 
@@ -22,6 +22,6 @@ This machine has Intel Meteor Lake graphics. Install the Intel Vulkan driver, Vu
 sudo pacman -Syu --needed vulkan-intel vulkan-icd-loader vulkan-tools wayland libxkbcommon libx11 libxcursor libxi libxrandr
 ```
 
-All packages in this second list were already installed at the time of inspection. They are for the later wgpu/winit client; the first milestone is headless.
+All packages in this second list were already installed at the time of inspection. They support the wgpu/winit scenario viewer, which now develops alongside the headless runner. No additional system packages were needed for the initial viewer on this machine.
 
 Package reference: [vulkan-intel](https://archlinux.org/packages/extra/x86_64/vulkan-intel/).

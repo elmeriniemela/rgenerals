@@ -109,4 +109,5 @@ destruction variance draws even when each variance is zero, then a midpoint draw
 phase-effect lists may consume more. A singleton random range still draws in this
 engine. Simply adding a corpse timer would lose authoritative RNG state. Port
 those dependencies with reference checks, plus kill/experience callbacks, before
-closing milestone 2 and moving to the map explorer.
+closing milestone 2. The live scenario viewer and terrain preview now proceed
+alongside this work; see [VIEWER.md](VIEWER.md).

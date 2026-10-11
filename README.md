@@ -2,7 +2,7 @@
 
 A Rust reimplementation targeting stock Zero Hour 1.04, Linux first. The current
 release includes the **compatibility toolkit and milestone 2 weapon/body,
-attack-state and scheduled combat probes**. It reads game data and runs deterministic combat scenarios;
+attack-state and scheduled combat probes**, plus a live Linux scenario viewer. It reads game data and runs deterministic combat scenarios;
 full matches and map rendering are not implemented. See [PLAN.md](PLAN.md), [STATUS.md](STATUS.md), and the
 [parity checklist](docs/PARITY.md).
 
@@ -98,6 +98,20 @@ with health 5 at tick 340; `--json --trace` exposes per-tick heap/state snapshot
 Geometry, full AI sleep calculation and death callbacks remain open. See
 [scheduler scope and verification](docs/SCHEDULER.md).
 
+## Watch the same scenario
+
+```bash
+./target/release/rsage-viewer --profile artifacts/stock.json \
+  scenarios/ranger-scheduled-duel.json
+```
+
+The first graphical preview runs the same simulation and JSON scenario as the CLI.
+Space pauses, Right advances one tick, R restarts, and -/+ changes playback speed.
+Buttons provide the same controls. Add `--paused` to start with single stepping.
+The current preview uses labeled diagram symbols and live health/attack displays;
+stock terrain and unit models are still pending. Every tick matches the headless
+runner. See [viewer controls, verification and next steps](docs/VIEWER.md).
+
 ## Development and profiling
 
 Initialize the original-source submodule before running the C++ reference checks
@@ -118,6 +132,8 @@ cargo test --workspace --release --locked
 cargo build --release --locked
 python3 tools/check_installation.py --profile artifacts/stock.json
 python3 tools/check_combat.py --profile artifacts/stock.json
+# Optional graphical integration; requires a desktop and Vulkan GPU:
+python3 tools/check_viewer.py --profile artifacts/stock.json
 ```
 
 The normal check uses synthetic fixtures and committed reference vectors, so it

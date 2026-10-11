@@ -2,13 +2,17 @@
 
 ## Implemented dependency direction
 
-`rsage-cli` depends on `rsage-assets`, `rsage-compat`, and `rsage-sim`.
+`rsage-cli` depends on `rsage-assets`, `rsage-compat`, `rsage-sim`, and
+`rsage-scenario`. `rsage-viewer` shares `rsage-scenario` and `rsage-sim`; only the
+viewer links wgpu/winit and owns a window, GPU and playback clock.
 The simulation library depends only on compatibility and Serde/JSON; it has no
-asset I/O dependency. The CLI currently owns the narrow typed-definition adapter. Assets contain the read-only
+asset I/O dependency. The shared scenario crate owns the narrow typed-definition
+adapter and profile/scenario preparation. Assets contain the read-only
 BIGF reader, explicit profiles, virtual filesystem, and INI lexical/scalar layer.
 Compatibility contains random streams, selected numeric conversions, rotating-add
-checksums, and committed vector verification. Neither library initializes a
-window, GPU, audio device, clock, or network connection. The CLI owns host I/O and
+checksums, and committed vector verification. The asset, compatibility, scenario
+and simulation libraries initialize no
+window, GPU, audio device, clock or network connection. The CLI owns host I/O and
 optional phase timings. Asset hashes identify captured bytes, not retail versions.
 
 Profiles have schema version 1, absolute installation roots, descriptive provenance,
@@ -76,3 +80,17 @@ Rendering later consumes snapshots/events without changing simulation state.
 Instrumentation observes subsystem boundaries without entering snapshots or CRCs.
 Profile timing, command capture, and renderer enablement must not alter outcomes.
 
+
+## Live scenario host
+
+`rsage-viewer` loads the identical profile/scenario through shared preparation,
+then owns a cloned initial `World` for deterministic restart and a live `World`.
+Host-only elapsed-time credits schedule exact 30 Hz steps at the selected playback
+speed. Pausing/stepping/speed changes never mutate world state except through
+`World::step`; missed wall time slows playback rather than skipping ticks.
+Health/attack/event displays read the world after stepping. Diagnostic actor
+symbols have no authoritative positions. Verification playback can record every
+tick checksum for comparison with the CLI, independently of GPU frame count.
+Stock terrain and later real unit rendering extend this same client. See
+[VIEWER.md](VIEWER.md); the user explicitly moved visual previews ahead of full
+headless combat completion.

@@ -1,4 +1,3 @@
-mod combat;
 mod simulation;
 
 use clap::{Parser, Subcommand};

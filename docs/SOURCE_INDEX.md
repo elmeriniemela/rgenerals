@@ -19,6 +19,19 @@ The reference generator records exact SHA-256 hashes of files it extracts.
 The original-source tree is a pinned Git submodule; initialize it using the
 command in [README.md](../README.md#development-and-profiling) before regeneration.
 
+Early presentation now uses `rsage-viewer` and the same `rsage-scenario` loader as
+the CLI; see [VIEWER.md](VIEWER.md). Its diagnostic layout has no original renderer
+parity claim. The existing simulation rows above remain its authoritative sources.
+
+Next visible dependency (located, not ported):
+`GameEngine/Source/Common/System/DataChunk.cpp`: `DataChunkInput::parse`,
+`openDataChunk`, `readInt`, `readByte`, `readArrayOfBytes`;
+`GameEngine/Source/Common/System/Compression.cpp`: compression header/decompression
+providers; `GameEngineDevice/Source/W3DDevice/GameClient/WorldHeightMap.cpp`:
+`ParseHeightMapDataChunk`, `ParseHeightMapData`, `ParseSizeOnly`, constructor chunk
+registration around `HeightMapData`; matching `WorldHeightMap.h`. Implement bounded
+map/height readers in assets and CLI metadata checks before terrain rendering.
+
 Next bounded dependency: controlled geometry and target legality/range/LOS.
 Read `GameEngine/Source/GameLogic/AI/AIStates.cpp`: attack aim/fire/approach
 conditions and `AIAttackState::onEnter/update`; then

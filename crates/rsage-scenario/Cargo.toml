@@ -1,0 +1,11 @@
+[package]
+name = "rsage-scenario"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+
+[dependencies]
+rsage-assets = { path = "../rsage-assets" }
+rsage-sim = { path = "../rsage-sim" }
+serde_json.workspace = true

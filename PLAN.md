@@ -4,7 +4,7 @@
 
 Build a new Rust implementation targeting **stock Zero Hour 1.04 on Linux x86_64 first**. Preserve original gameplay, balance, controls, content, and observable bugs until compatibility is achieved. Windows, macOS, standalone Generals, improvements, and bug fixes follow later.
 
-The first milestone delivers a headless asset and compatibility toolkit. After the first headless combat slice, bring forward a minimal Linux map explorer, then deliver cumulative interactive demos leading to full feature parity.
+The first milestone delivers a headless asset and compatibility toolkit. Bring forward a live Linux scenario viewer alongside the unfinished headless combat slice, then add original stock-map terrain and cumulative interactive demos leading to full feature parity.
 
 ## Architecture and compatibility policy
 
@@ -19,7 +19,7 @@ The first milestone delivers a headless asset and compatibility toolkit. After t
 ## Implementation workflow and efficiency
 
 - Translate original behavior before redesigning it. Preserve subsystem boundaries, names, data structures, and update order where practical; defer ECS adoption, generalized frameworks, and performance rewrites until parity. Introduce abstractions only when a working slice needs them.
-- Deliver small end-to-end slices rather than completing every parser or subsystem in isolation. After the foundation, prioritize the first headless combat scenario before the full map viewer; implement only the real data and behavior that slice needs, and report unsupported capabilities explicitly.
+- Deliver small end-to-end slices rather than completing every parser or subsystem in isolation. After the foundation, develop the headless scenarios and their graphical viewer together. Every supported scenario runs through the same loader and authoritative simulation in both hosts. Add stock-map terrain before waiting for complete combat parity; report unsupported capabilities explicitly.
 - Build small, isolated C++ reference programs early for RNG, checksums, numeric conversions, and combat calculations. Store reproducible input/output vectors with source provenance; distinguish these from stock-executable evidence.
 - Maintain a compact source index mapping Rust subsystems to original entry points, dependencies, formats, and relevant tests. Store paths and symbols rather than copied source excerpts; use targeted searches and reads instead of loading large source trees into context.
 - Add concise `AGENTS.md` instructions for compatibility rules and verification commands, and `STATUS.md` for completed capabilities, passing checks, known mismatches, blockers, and the next concrete task. Keep the source index and architectural decision log under `docs/`. Update these at meaningful task boundaries; link to canonical details instead of duplicating them.
@@ -49,10 +49,11 @@ The first milestone delivers a headless asset and compatibility toolkit. After t
 
 ## User-facing progress and demo releases
 
-- Require a runnable Linux build at each milestone: CLI tools for the foundation/headless slices, followed by visible interactive demos from the map explorer onward. Each graphical milestone retains the capabilities of earlier demos and adds a concrete step toward the original game.
+- Require a runnable Linux build at each milestone: CLI tools for the foundation/headless slices and an early live scenario viewer alongside them. Each graphical milestone retains the capabilities of earlier demos and adds a concrete step toward the original game.
 - Produce a distributable Linux build with straightforward installation and launch instructions, required system packages linked from `ARCH.md`, and explicit paths to the user's game installation. Include ready-made scenario configurations and documented stock maps so users can try each release without authoring scenarios. Read game content from their installation; do not bundle proprietary game assets.
 - Ship a short release checklist identifying supported, partial, and unavailable features. Update the source-linked parity checklist with the behavior added, validation evidence, and known mismatches; a runnable demo does not by itself establish compatibility.
 - Provide a local bug-report bundle containing engine/build version, content fingerprints, scenario configuration and seed, relevant logs, and recorded commands when available. Keep captured initial state and command traces usable by the headless regression runner as simulation support grows.
+- The immediate viewer loads the same profile and JSON scenario as `rsage sim run`, advances the same `World::step`, and exposes pause, single-step, restart and playback speed. Keep wall-clock pacing, camera, symbols and event effects outside authoritative state. Validate every tick against CLI checksums; require this agreement for future scenarios. Early combat probes use an explicitly labeled diagram until authoritative positions and terrain exist. The viewer is a live host, not a separate combat implementation or a trace-only animation.
 - Use the production asset loaders and shared simulation for demos. Early presentation may be incomplete, but every implemented capability must contribute to the final engine and gain regression coverage.
 
 ## Milestone 1: compatibility foundation
@@ -105,7 +106,8 @@ The first milestone delivers a headless asset and compatibility toolkit. After t
 ## Subsequent milestones and release gate
 
 2. **Headless combat slice (in progress):** users run a supplied two-unit scenario and inspect its outcome, trace, and benchmark report. Implement the minimum required stock game-definition readers, command processing, and deterministic combat with reference comparisons.
-3. **Linux map explorer:** users open a documented stock map and pan/zoom over its terrain. Introduce original map loading and a minimal wgpu/winit client immediately after the headless slice. Start with terrain geometry; add textures, water, buildings, and props incrementally using production readers, without waiting for the full renderer.
+2a. **Live scenario preview (brought forward):** users watch the same CLI scenarios in a wgpu/winit window, pause, step, restart and change playback speed. Initially show diagnostic actor symbols, health, attacks and progress; preserve per-tick CLI/viewer checksum agreement. Keep this client available as simulation features grow.
+3. **Linux map explorer (alongside combat work):** users open a documented stock map and pan/zoom over its terrain. Extend the early client with original map loading before full headless combat acceptance. Start with terrain geometry; add textures, water, buildings, and props incrementally using production readers, without waiting for the full renderer.
 4. **Interactive combat sandbox:** users select stock units, issue movement and attack commands, and watch combat in a ready-made scenario. Add the required W3D/texture/animation support and terrain/pathfinding behavior. Run the same scenario headlessly to verify simulation agreement; introduce controller interfaces and batch evaluation as their dependencies become available.
 5. **Base-building sandbox:** users start with a construction unit, collect supplies, build a base, produce units, and fight a scripted opponent. Initially support USA with a documented subset of its stock tech tree. Add economy/construction scenarios and benchmark workloads; keep the scripted opponent explicitly distinct from stock AI.
 6. **First complete skirmish:** users play USA against the stock USA AI on a supported stock map, with fog of war, victory conditions, its complete stock tech tree, and the essential command bar. Validate original AI behavior and scripted systems; expand deterministic bot suites and stress benchmarks.
@@ -128,7 +130,8 @@ This explicitly scoped probe does not fulfill the full two-unit gameplay gate:
 its test driver bypasses targeting AI, terrain/range, normal object initialization,
 retail scheduling, experience and death callbacks. Full-unit scenario scope is
 rejected. Complete these dependencies and their comparisons before marking
-milestone 2 complete or moving to the map explorer. Keep the probe as a regression
+milestone 2 complete. The early scenario viewer and stock terrain preview proceed
+alongside this work; their presentation does not claim completed gameplay parity. Keep the probe as a regression
 fixture when the surrounding modules arrive.
 
 The next checkpoint adds `attack_state_probe_v1` and
@@ -146,3 +149,18 @@ binding per actor and returns one-frame sleeps; full AI/module registration and
 sleep calculation remain open. Next bind controlled geometry/range/LOS predicates,
 then normal command/outer-AI paths and death/experience dependencies before closing
 milestone 2. All three probes remain regression fixtures, not full-unit gameplay.
+
+
+## Early viewer checkpoint
+
+The user prioritizes watching the same scenarios used for CLI tests. A shared
+`rsage-scenario` crate owns read-only profile verification, stock definition
+projection, scenario parsing and initial-world validation. `rsage-cli` and
+`rsage-viewer` depend on it and `rsage-sim`; graphics dependencies belong only to
+the viewer. Live playback invokes `World::step` for each exact tick. Pause, speed,
+render frequency and restart never change gameplay inputs or random states.
+The first preview is a labeled combat diagram for all four shipped scenarios,
+with no invented positions or retail rendering claim. Stock map/heightmap loading
+and terrain pan/zoom are the next visible increment, alongside target geometry
+and the remaining headless combat dependencies. New simulation slices must remain
+launchable and comparable in both clients. See `docs/VIEWER.md`.
