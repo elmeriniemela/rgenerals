@@ -1,14 +1,51 @@
 # Object and module foundation
 
-The schema-2 `ranger-object-world.json` scenario uses `rsage_sim::objects::World`.
+The schema-2 `ranger-object-world.json` and `three-faction-objects.json` scenarios
+use `rsage_sim::objects::World`.
 Frozen schema-1 algorithm probes remain in `probe.rs`, with their existing APIs,
 traces and checksum dialects. New gameplay belongs on the object path; adding a
 probe scope is not a way to extend gameplay.
 
 ## Implemented boundary
 
-Objects have stable, arbitrary IDs, fixed positions, template references, selected
-module data and condition inputs. The scenario's creation order determines module
+## Object factory
+
+`rsage-scenario` `factory.rs` builds simulation templates from the stock catalog
+([DEFINITIONS](DEFINITIONS.md)) in `Object::Object` order:
+- **Helpers come first:** SMC; status and subdual damage unless there is an
+  `InactiveBody`; repulsor when AIData enables it and the object is
+  `CAN_BE_REPULSED`; defection unless the object is shrubbery; weapon status,
+  firing tracker and temp weapon bonus when a weapon slot names an existing
+  weapon.
+- **Then every template behavior**, including those copied from
+  `DefaultThingTemplate`.
+
+`World` applies `newObject`'s `BuildVariations` draw, `allocateObjectID` (or an
+explicit setup ID, which advances the allocator), each constructor's effects as
+modules are created, and then `registerObject`.
+
+Constructor effects are ported literally for the 45 behavior classes that the
+generator detects calling `setWakeFrame`, `GameLogicRandomValue[Real]`,
+`GameClientRandomValueReal` or `calcSleepDelay` directly. Each wake packs the
+`getUpdatePhase()` that is virtual-dispatched inside that constructor. For
+example, `FiringTracker` keeps NORMAL from `ObjectHelper` because its own
+FOREVER wake is a no-op. A unit test fails if a generated constructor class has
+no port.
+
+Ported modules are `ActiveBody` (health from its own data) and
+`AIUpdateInterface` as the attack subset, when the probe projection succeeds.
+Every other module is a `Stub`. A stub is constructed and registered like the
+original; when it updates, it does nothing and sleeps forever, so heap order
+matches the original only until the first stub update. Not ported yet:
+- effects reached through other calls, `onObjectCreated`/`onCreate`;
+- client Drawable construction (e.g. `W3DPoliceCarDraw`'s client random draw);
+- upgrades given in constructors.
+
+`rsage sim factory --profile <p>` creates all 2,115 stock templates in one world
+and reports ported and stub counts per module type.
+
+Objects have IDs with O(1) lookup, fixed positions, template references, module
+data and condition inputs. The scenario's creation order determines module
 registration order. Scheduler handles resolve to `{object, slot}` independently
 of heap position. Each update returns its own sleep; the attack adapter forwards
 the inner state machine's remaining sleep, bounded to at least one frame. This is
@@ -30,18 +67,17 @@ resets per-object runtime state without rebuilding the graph.
 
 ## Templates and presentation
 
-Both hosts use one projection of the stock definition catalog
-([DEFINITIONS](DEFINITIONS.md)): body, weapon, armor, range, module tags and the
-supported draw reference come from the original FieldParse port. The object's
-own Body/Behavior lines become simulation module data; modules copied from
-`DefaultThingTemplate` are not selected. Missing names and unsupported selected
-module types fail before stepping. Full module data and the factory remain open.
+Both hosts use the factory templates. The weapon/body probe projection supplies
+the attack subset's weapon, armor and range data. Weapon bonuses are accepted
+but inactive, because no bonus condition provider is ported.
 
-The stock scenario explicitly selects only `ActiveBody ModuleTag_03` and
-`AIUpdateInterface ModuleTag_06`. The latter instantiates the existing attack
-subset, not the entire original AIUpdateInterface. Selecting all Ranger behaviors
-fails with the first unported module's name. This privileged diagnostic selection
-does not claim a complete stock Ranger object.
+`ranger-object-world.json` selects `ActiveBody ModuleTag_03` and
+`AIUpdateInterface ModuleTag_06` (helpers are always created); this privileged
+selection does not claim a complete stock Ranger. `three-faction-objects.json`
+creates a Ranger, a Rebel and a Crusader with full stock module lists and
+allocated IDs. The Ranger kills the Rebel, and the Crusader's AI is a stub. The
+viewer compares mixed-template worlds per tick through the diagram view only;
+its 3D views still require one shared model.
 
 Objects expose attacking/aiming/firing and a primary-weapon condition projection.
 The projection uses last-shot, attack flags and readiness, retaining USING_WEAPON_A
@@ -77,14 +113,14 @@ target/release/rsage --json sim run --profile artifacts/stock.json scenarios/ran
 target/release/rsage --json sim bench --profile artifacts/stock.json scenarios/ranger-object-world.json --repeats 10
 ```
 
-The checksum schema `rsage-object-world-state-v1` is a diagnostic fixture lock,
-including configuration, module identities, scheduler, random streams and object
-state. Presentation draw data does not affect it. Existing probe CRCs and pose
+The checksum schema `rsage-object-world-state-v2` is a diagnostic fixture lock. It
+is a binary word CRC of the configuration, module identities, scheduler, random
+streams and object state. Presentation draw data does not affect it. It replaces
+the per-call JSON schema v1. For `ranger-object-world.json`, v1's final checksum
+`b178f814` became v2's `6f2dd9a7`. Events, actor results, per-tick conditions,
+attack states and random states are identical across the migration (compared
+against the previous build). Existing probe CRCs and pose
 hashes are regression evidence, not proof of retail floating-point compatibility.
-Keep IEEE `f32`, arithmetic order and random draws; route original numeric
-conversion sites through compatibility helpers. No fast-math/reassociation or
-scalar SIMD rewrite. Stronger source/executable evidence may justify an explicitly
-reviewed fixture/schema migration; preserving an incorrect fixture is not parity.
 
 Full headless acceptance passed all 16 outer steps in 28.168 seconds:
 `artifacts/verification/20261011T135409Z-b1ddfc07/summary.json`. All seven legacy

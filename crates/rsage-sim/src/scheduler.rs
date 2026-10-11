@@ -1,12 +1,12 @@
 //! Zero Hour's resident sleepy-update heap, translated from GameLogic.cpp and
 //! UpdateModule.h/.cpp. Equal priorities deliberately have no stable tie breaker.
 //! See docs/LICENSE.md, docs/NOTICE.md and docs/SCHEDULER.md.
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub const SLEEP_NONE: u32 = 1;
 pub const SLEEP_FOREVER: u32 = 0x3fff_ffff;
 
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u32)]
 pub enum Phase {
     Initial = 0,
@@ -128,6 +128,22 @@ impl Scheduler {
         if let Some(index) = self.modules[id].index {
             self.rebalance(index);
         }
+    }
+    /// setWakeFrame from a module constructor (friend_awakenUpdateModule while the
+    /// object is not yet listed). `phase` is the getUpdatePhase() override that is
+    /// virtual-dispatched inside that constructor, which can differ from the final
+    /// class's phase; the packed value keeps it until the next wake/update.
+    pub fn construct_wake(&mut self, id: Handle, now: u32, delay: u32, phase: Phase) {
+        assert!(
+            self.modules[id].index.is_none(),
+            "constructor wake after registration"
+        );
+        let when = now.wrapping_add(delay);
+        let current = self.modules[id].next_frame();
+        if when == current || (now > 0 && current == now && when == now.wrapping_add(1)) {
+            return;
+        }
+        self.modules[id].priority = (when.min(SLEEP_FOREVER) << 2) | phase as u32;
     }
     /// The due module stays in the heap while its caller performs the update.
     pub fn begin_due(&mut self, now: u32) -> Option<Handle> {

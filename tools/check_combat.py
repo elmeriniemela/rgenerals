@@ -97,9 +97,12 @@ for name, expected_shots in [('inside',36),('boundary',36),('outside',0)]:
 # The additive object-world path combines the algorithms; old probes remain oracles.
 scenario = ROOT / 'scenarios/ranger-object-world.json'
 objects = invoke('run', '--trace')
-assert objects['checksum_schema'] == 'rsage-object-world-state-v1'
+# Schema v2 (binary word CRC, factory construction); v1 final checksum was b178f814.
+assert objects['checksum_schema'] == 'rsage-object-world-state-v2'
+assert objects['checksum'] == 0x6f2dd9a7
 assert len(objects['actors']) == 3 and len(objects['templates']) == 1
-assert objects['module_refs'] == [{'object': i, 'slot': 1} for i in (91, 7, 42)]
+# Object::Object helpers (slots 0-6) precede the selected body (7) and AI update (8).
+assert objects['module_refs'] == [{'object': i, 'slot': s} for i in (91, 7, 42) for s in (0, 1, 2, 3, 4, 5, 6, 8)]
 assert objects['passed'] and objects['shots'] == 36
 assert objects['actors'][2]['shots'] == 0 and objects['actors'][2]['health'] == 180
 assert invoke('run') == invoke('run', '--timings')
@@ -107,3 +110,19 @@ assert invoke('bench', '--repeats', '3')['checksum'] == objects['checksum']
 assert all(not f['objects'][2]['using_primary'] for f in objects['tick_conditions'])
 assert any(f['objects'][0]['using_primary'] for f in objects['tick_conditions'])
 print(f"Object world: three stable IDs, typed modules, condition inputs; checksum {objects['checksum']:08x}.")
+
+# Full stock module lists across three factions; allocated object IDs.
+scenario = ROOT / 'scenarios/three-faction-objects.json'
+mixed = invoke('run', '--trace')
+assert mixed['passed'] and mixed['shots'] == 24 and len(mixed['module_refs']) == 61
+assert [a['id'] for a in mixed['actors']] == [1, 2, 3]
+assert invoke('run') == invoke('run', '--timings')
+print(f"Three factions: full stock modules, 61 update modules, Rebel dies at tick 220; checksum {mixed['checksum']:08x}.")
+
+# ThingFactory coverage: every stock template constructed in one world.
+factory = json.loads(check_output([str(ROOT/'target/release/rsage'), '--json', 'sim', 'factory', '--profile', str(args.profile)], cwd=ROOT))
+assert not factory['failures'] and factory['objects'] == factory['templates'] > 2000
+assert factory['modules']['ActiveBody'][1] == 0 and factory['modules']['ObjectSMCHelper'] == [0, factory['objects']]
+print(f"Factory: {factory['objects']} stock objects, {factory['update_modules']} update modules, "
+      f"{sum(1 for c in factory['modules'].values() if c[0])} ported / {len(factory['modules'])} module types.")
+

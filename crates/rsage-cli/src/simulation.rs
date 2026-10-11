@@ -37,6 +37,31 @@ pub fn run(
     timings: bool,
     session: &mut rsage_scenario::Session,
 ) -> Result<bool> {
+    if let Sim::Factory { profile, frames } = &command {
+        let report = timed(timings, "sim.factory", || {
+            rsage_scenario::factory_report(session.mount(profile)?, *frames)
+        })?;
+        if as_json {
+            json(&report)?;
+        } else {
+            let stubs = report.modules.values().filter(|c| c[1] > 0).count();
+            println!(
+                "{} templates -> {} objects, {} update modules; {} module types ({} with stubs); {} stub updates in {} frames; checksum {:08x}",
+                report.templates,
+                report.objects,
+                report.update_modules,
+                report.modules.len(),
+                stubs,
+                report.stub_updates,
+                report.frames,
+                report.checksum
+            );
+            for (name, error) in &report.failures {
+                println!("FAILED {name}: {error}");
+            }
+        }
+        return Ok(report.failures.is_empty());
+    }
     let (profile_path, scenario_path) = match &command {
         Sim::Run {
             profile, scenario, ..
@@ -44,6 +69,7 @@ pub fn run(
         | Sim::Bench {
             profile, scenario, ..
         } => (profile, scenario),
+        Sim::Factory { .. } => unreachable!(),
     };
     let rsage_scenario::Prepared {
         scenario,
@@ -211,5 +237,6 @@ pub fn run(
             }
             Ok(passed)
         }
+        Sim::Factory { .. } => unreachable!(),
     }
 }

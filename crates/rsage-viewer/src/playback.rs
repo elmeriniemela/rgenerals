@@ -168,22 +168,39 @@ mod tests {
             order: Order::Stop,
         });
         let baseline = playback();
-        let mut definitions = baseline.world.definitions().clone();
+        let mut definitions = baseline.world.definitions().unwrap().clone();
         definitions.range = Some(RangeDefinition {
             attack_range: 100.0,
             minimum_range: 0.0,
             bounding_circle_radius: 7.0,
         });
+        let module = |data, interfaces| objects::ModuleSpec {
+            data,
+            interfaces,
+            phase: rsage_sim::scheduler::Phase::Initial,
+            construct: vec![],
+            helper: false,
+        };
         let templates: std::sync::Arc<[_]> = vec![objects::ThingTemplate {
-            definitions,
+            build_variations: vec![],
+            name: "AmericaInfantryRanger".into(),
+            definitions: Some(definitions),
             draw: None,
             modules: vec![
-                objects::ModuleData::ActiveBody {
-                    tag: "ModuleTag_03".into(),
-                },
-                objects::ModuleData::AttackUpdate {
-                    tag: "ModuleTag_06".into(),
-                },
+                module(
+                    objects::ModuleData::ActiveBody {
+                        tag: "ModuleTag_03".into(),
+                        max_health: 180.0,
+                        initial_health: 180.0,
+                    },
+                    objects::MODULEINTERFACE_BODY,
+                ),
+                module(
+                    objects::ModuleData::AttackUpdate {
+                        tag: "ModuleTag_06".into(),
+                    },
+                    objects::MODULEINTERFACE_UPDATE,
+                ),
             ],
         }]
         .into();
@@ -324,8 +341,12 @@ mod tests {
             }
         }
         scenario.assertions.clear();
-        let initial =
-            World::new(&scenario, player.world.definitions().clone(), "synthetic").unwrap();
+        let initial = World::new(
+            &scenario,
+            player.world.definitions().unwrap().clone(),
+            "synthetic",
+        )
+        .unwrap();
         player = Playback::new(
             Prepared {
                 scenario,
@@ -386,7 +407,7 @@ mod tests {
             serde_json::from_str(include_str!("../../../scenarios/ranger-range-outside.json"))
                 .unwrap();
         scenario.content_fingerprint = "synthetic".into();
-        let mut d = p.world.definitions().clone();
+        let mut d = p.world.definitions().unwrap().clone();
         d.range = Some(rsage_sim::geometry::RangeDefinition {
             attack_range: 100.0,
             minimum_range: 0.0,

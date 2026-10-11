@@ -168,3 +168,11 @@
   needs them. Field and block errors follow the original throws. ThingTemplate
   semantics live in `data::objects`, not in the scenario projection.
   [DEFINITIONS](DEFINITIONS.md) owns scope and evidence.
+
+- **D24 — Construct every module; stub what is not ported.** The factory creates
+  each stock object's full original behavior array. Unported modules are inert
+  stubs, but their constructor effects on shared state (wake frames with the
+  constructor-time phase, logic/client random draws) are ported literally,
+  because skipping them would change RNG streams and heap order for everything.
+  A stub's update sleeps forever. Object-world checksums are binary (schema v2).
+  [OBJECTS](OBJECTS.md) owns the boundary.

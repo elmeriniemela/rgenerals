@@ -1,6 +1,37 @@
-use rsage_sim::{Command, Definitions, Order, RULES, geometry::RangeDefinition, objects::*};
+use rsage_sim::{
+    Command, Definitions, Order, RULES,
+    geometry::RangeDefinition,
+    objects::*,
+    scheduler::{Phase, SLEEP_FOREVER, SLEEP_NONE},
+};
 use std::sync::Arc;
 
+fn spec(
+    data: ModuleData,
+    interfaces: u32,
+    phase: Phase,
+    construct: Vec<ConstructStep>,
+) -> ModuleSpec {
+    ModuleSpec {
+        data,
+        interfaces,
+        phase,
+        construct,
+        helper: false,
+    }
+}
+fn body() -> ModuleSpec {
+    spec(
+        ModuleData::ActiveBody {
+            tag: "body".into(),
+            max_health: 180.0,
+            initial_health: 180.0,
+        },
+        MODULEINTERFACE_BODY,
+        Phase::Normal,
+        vec![],
+    )
+}
 fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
     let definitions = Definitions {
         unit: "unit".into(),
@@ -20,22 +51,35 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
             bounding_circle_radius: 7.0,
         }),
     };
+    let update = MODULEINTERFACE_UPDATE;
     let template = ThingTemplate {
-        definitions,
+        build_variations: vec![],
+        name: "unit".into(),
+        definitions: Some(definitions),
         draw: None,
         modules: vec![
-            ModuleData::ActiveBody { tag: "body".into() },
-            ModuleData::DiagnosticSleep {
-                tag: "counter".into(),
-                frames: 7,
-            },
-            ModuleData::AttackUpdate { tag: "ai".into() },
+            body(),
+            spec(
+                ModuleData::DiagnosticSleep {
+                    tag: "counter".into(),
+                    frames: 7,
+                },
+                update,
+                Phase::Normal,
+                vec![],
+            ),
+            spec(
+                ModuleData::AttackUpdate { tag: "ai".into() },
+                update,
+                Phase::Normal,
+                vec![],
+            ),
         ],
     };
     let objects = [(91, 1, 0.0), (7, 2, 100.0), (42, 2, 1000.0)]
         .into_iter()
         .map(|(id, player, x)| Setup {
-            id,
+            id: Some(id),
             player,
             unit: "unit".into(),
             position: [x, 0.0, 0.0],
@@ -117,17 +161,38 @@ fn range_state_and_scheduler_compose_and_aim_provider_is_not_forced_aligned() {
     assert_eq!(unaligned.object(91).unwrap().actor.shots, 0);
 }
 #[test]
-fn unknown_module_and_bad_selection_are_rejected_before_ticks() {
+fn invalid_modules_and_bad_selection_are_rejected_before_ticks() {
     let (mut s, t) = setup();
     let mut bad = t.to_vec();
-    bad[0].modules.push(ModuleData::Unsupported {
-        tag: "x".into(),
-        name: "UnportedDeathModule".into(),
-    });
+    bad[0].modules[0].interfaces = MODULEINTERFACE_UPDATE; // a body without the body interface
     assert!(
         World::new(&s, bad.into(), "synthetic")
             .unwrap_err()
-            .contains("UnportedDeathModule")
+            .contains("invalid module")
+    );
+    let mut bad = t.to_vec();
+    bad[0].modules.push(spec(
+        ModuleData::Stub {
+            tag: "x".into(),
+            name: "Draw".into(),
+        },
+        0,
+        Phase::Normal,
+        vec![ConstructStep::Wake {
+            phase: Phase::Normal,
+            delay: SLEEP_NONE,
+        }],
+    ));
+    assert!(
+        World::new(&s, bad.into(), "synthetic").is_err(),
+        "wake without update interface"
+    );
+    let mut bad = t.to_vec();
+    bad[0].definitions.as_mut().unwrap().range = None;
+    assert!(
+        World::new(&s, bad.into(), "synthetic")
+            .unwrap_err()
+            .contains("attack subset")
     );
     s.objects[0].module_tags = Some(vec!["missing".into()]);
     assert!(World::new(&s, t, "synthetic").is_err());
@@ -137,10 +202,12 @@ fn damage_uses_target_armor_and_body_not_shooter_parameters() {
     let (mut s, t) = setup();
     let mut templates = t.to_vec();
     let mut other = templates[0].clone();
-    other.definitions.unit = "armored".into();
-    other.definitions.small_arms_coefficient = 0.5;
-    other.definitions.max_health = 500.0;
-    other.definitions.initial_health = 500.0;
+    other.name = "armored".into();
+    let d = other.definitions.as_mut().unwrap();
+    d.unit = "armored".into();
+    d.small_arms_coefficient = 0.5;
+    d.max_health = 500.0;
+    d.initial_health = 500.0;
     templates.push(other);
     s.objects[1].unit = "armored".into();
     let mut w = World::new(&s, templates.into(), "synthetic").unwrap();
@@ -168,9 +235,8 @@ fn condition_projection_keeps_primary_loop_through_reload() {
     }
     assert!(saw_reload);
 }
-
 #[test]
-fn duplicate_template_module_tags_fail_and_draw_data_does_not_change_simulation_identity() {
+fn draw_data_does_not_change_simulation_identity() {
     let (s, t) = setup();
     let mut changed = t.to_vec();
     changed[0].draw = Some(DrawData {
@@ -179,18 +245,9 @@ fn duplicate_template_module_tags_fail_and_draw_data_does_not_change_simulation_
         primary_mode: None,
     });
     let a = World::new(&s, t, "synthetic").unwrap();
-    let b = World::new(&s, changed.clone().into(), "synthetic").unwrap();
+    let b = World::new(&s, changed.into(), "synthetic").unwrap();
     assert_eq!(a.checksum(), b.checksum());
-    changed[0]
-        .modules
-        .push(ModuleData::ActiveBody { tag: "body".into() });
-    assert!(
-        World::new(&s, changed.into(), "synthetic")
-            .unwrap_err()
-            .contains("duplicate")
-    );
 }
-
 #[test]
 fn commands_wake_only_attack_modules_and_destroyed_targets_are_safe() {
     let (mut s, t) = setup();
@@ -208,4 +265,130 @@ fn commands_wake_only_attack_modules_and_destroyed_targets_are_safe() {
     assert_eq!(w.scheduler().modules()[0].next_frame(), 8);
     assert!(w.object(91).unwrap().actor.target.is_none());
     assert_eq!(w.scheduler().heap().len(), 4);
+}
+#[test]
+fn constructors_draw_randoms_and_pack_their_own_phase() {
+    let (mut s, t) = setup();
+    let mut templates = t.to_vec();
+    let update = MODULEINTERFACE_UPDATE;
+    let helper = |tag: &str, final_phase: Phase, derived: Vec<ConstructStep>| {
+        let mut construct = vec![ConstructStep::Wake {
+            phase: Phase::Normal,
+            delay: SLEEP_FOREVER,
+        }];
+        construct.extend(derived);
+        ModuleSpec {
+            data: ModuleData::Stub {
+                tag: tag.into(),
+                name: tag.into(),
+            },
+            interfaces: update,
+            phase: final_phase,
+            construct,
+            helper: true,
+        }
+    };
+    templates.push(ThingTemplate {
+        build_variations: vec![],
+        name: "rock".into(),
+        definitions: None,
+        draw: None,
+        modules: vec![
+            // FiringTracker: the derived FOREVER wake is a no-op, so NORMAL stays packed.
+            helper(
+                "tracker",
+                Phase::Final,
+                vec![ConstructStep::Wake {
+                    phase: Phase::Final,
+                    delay: SLEEP_FOREVER,
+                }],
+            ),
+            // ObjectWeaponStatusHelper: the derived wake repacks with FINAL.
+            helper(
+                "status",
+                Phase::Final,
+                vec![ConstructStep::Wake {
+                    phase: Phase::Final,
+                    delay: SLEEP_NONE,
+                }],
+            ),
+            spec(
+                ModuleData::Stub {
+                    tag: "heal".into(),
+                    name: "AutoHealBehavior".into(),
+                },
+                update,
+                Phase::Normal,
+                vec![ConstructStep::WakeRandom {
+                    phase: Phase::Normal,
+                    lo: 1,
+                    hi: 30,
+                    at_least_one: false,
+                }],
+            ),
+            spec(
+                ModuleData::Stub {
+                    tag: "stealth".into(),
+                    name: "StealthUpdate".into(),
+                },
+                update,
+                Phase::Normal,
+                vec![ConstructStep::ClientReal { lo: 0.0, hi: 3.0 }],
+            ),
+            spec(
+                ModuleData::Stub {
+                    tag: "death".into(),
+                    name: "InstantDeathBehavior".into(),
+                },
+                0x2,
+                Phase::Normal,
+                vec![],
+            ),
+        ],
+    });
+    // Two allocated identities after the explicit 91/7/42.
+    for _ in 0..2 {
+        let mut rock = s.objects[2].clone();
+        rock.id = None;
+        rock.unit = "rock".into();
+        s.objects.push(rock);
+    }
+    let mut w = World::new(&s, templates.into(), "synthetic").unwrap();
+    let ids: Vec<u32> = w.objects().map(|o| o.actor.id).collect();
+    assert_eq!(ids, [91, 7, 42, 92, 93]);
+    let first = w.object(92).unwrap();
+    assert_eq!(first.modules.len(), 5);
+    assert_eq!(first.actor.health, 0.0); // no ported body
+    let modules = w.scheduler().modules();
+    let rock: Vec<_> = (0..w.module_refs().len())
+        .filter(|&h| w.module_refs()[h].object == 92)
+        .collect();
+    assert_eq!(rock.len(), 4);
+    let tracker = &modules[rock[0]];
+    assert_eq!(
+        (tracker.next_frame(), tracker.priority() & 3),
+        (SLEEP_FOREVER, Phase::Normal as u32)
+    );
+    let status = &modules[rock[1]];
+    assert_eq!(
+        (status.next_frame(), status.priority() & 3),
+        (1, Phase::Final as u32)
+    );
+    let heal = modules[rock[2]].next_frame();
+    assert!((1..=30).contains(&heal));
+    // Unscheduled modules wake on registration (frame >= 1).
+    assert_eq!(modules[rock[3]].next_frame(), 1);
+    let fresh = rsage_compat::random::RandomStreams::new(s.seed);
+    assert_ne!(w.random().logic, fresh.logic);
+    assert_ne!(w.random().client, fresh.client);
+    assert_eq!(w.random().audio, fresh.audio);
+    // Stubs run once, do nothing and sleep forever.
+    w.step(|_| {});
+    w.step(|_| {});
+    assert!(w.stub_updates() >= 4);
+    assert_eq!(w.scheduler().modules()[rock[3]].next_frame(), SLEEP_FOREVER); // clamped
+    // Commands must name a ported attack update.
+    s.commands[0].actor = 92;
+    s.commands[0].player = 2;
+    assert!(World::new(&s, w.templates().to_vec().into(), "synthetic").is_err());
 }

@@ -28,6 +28,11 @@ pub struct ModuleEntry {
     pub ai: bool,
     pub data: &'static str,
     pub tables: &'static [&'static str],
+    /// Virtual `getUpdatePhase()` of the module class.
+    pub phase: &'static str,
+    /// Base-to-derived constructors that set wake frames or draw random values,
+    /// each with the update phase resolved while that constructor runs.
+    pub constructors: &'static [(&'static str, &'static str)],
 }
 pub const MODULEINTERFACE_BODY: u32 = 0x20;
 

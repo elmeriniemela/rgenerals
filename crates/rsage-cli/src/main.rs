@@ -132,6 +132,13 @@ enum Sim {
         #[arg(long, help = "Include damage events and per-tick checksums")]
         trace: bool,
     },
+    /// Create every stock thing template through the object factory in one world.
+    Factory {
+        #[arg(long)]
+        profile: PathBuf,
+        #[arg(long, default_value_t = 30)]
+        frames: u32,
+    },
     /// Benchmark exact ticks with a fresh world for every repeat.
     Bench {
         #[arg(long)]

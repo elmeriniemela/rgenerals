@@ -204,13 +204,15 @@ pub fn load_named(
             }
             "WeaponBonus" => {
                 let Value::Tokens(t) = v else { unreachable!() };
+                let conditions = table::names("TheWeaponBonusNames").unwrap_or_default();
                 if t.len() != 3
-                    || t[0] != "DRONE_SPOTTING"
+                    || !conditions.contains(&t[0].as_str())
                     || !["RATE_OF_FIRE", "RANGE", "DAMAGE"].contains(&t[1].as_str())
                 {
                     return Err(Error(format!("unsupported bonus: {t:?}")));
                 }
-                rsage_assets::ini::scan_percent(&t[2])?; // condition is explicitly inactive in this probe
+                // Inactive: no weapon bonus condition provider is ported yet.
+                rsage_assets::ini::scan_percent(&t[2])?;
             }
             "FireFX" | "VeterancyFireFX" | "FireSound" | "RadiusDamageAffects" => {}
             _ => return Err(Error(format!("unsupported weapon field {}", e.token))),

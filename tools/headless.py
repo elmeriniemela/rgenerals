@@ -83,7 +83,7 @@ def check_output(command, **kwargs):
     profile_index = arguments.index('--profile')+1
     profile = str(Path(arguments[profile_index]).resolve())
     arguments[profile_index] = profile
-    if executable.name == 'rsage' and 'sim' in arguments:
+    if executable.name == 'rsage' and 'sim' in arguments and 'factory' not in arguments:
         arguments[profile_index+1] = str(Path(arguments[profile_index+1]).resolve())
     raw = executable.name == 'rsage' and 'read' in arguments and '--json' not in arguments
     if executable.name == 'rsage' and '--json' not in arguments:

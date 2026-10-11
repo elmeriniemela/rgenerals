@@ -1,29 +1,93 @@
-//! Object/module foundation. Original algorithms with explicit incomplete providers.
+//! Object/module world: ThingFactory::newObject / Object::Object construction order,
+//! GameLogic object registration and the sleepy-update heap. Ported modules run;
+//! every other original module is an explicit inert stub whose constructor effects
+//! on shared state (wake frames, random draws) are still applied.
 //! No scope switches; frozen probes live separately in probe.rs.
 use crate::{
     Actor, Assertion, Command, Definitions, Event, Order, RULES, attack, geometry, scheduler,
 };
 use rsage_compat::{checksum::Crc, random::RandomStreams};
+use scheduler::{Handle, Phase};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+
+pub const MODULEINTERFACE_UPDATE: u32 = 0x1;
+pub const MODULEINTERFACE_BODY: u32 = 0x20;
+/// Bounded like GameLogic's object lookup vector; IDs index it directly.
+pub const MAX_OBJECT_ID: u32 = 1 << 20;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ModuleData {
-    ActiveBody { tag: String },
-    AttackUpdate { tag: String },
-    DiagnosticSleep { tag: String, frames: u32 },
-    Unsupported { tag: String, name: String },
+    ActiveBody {
+        tag: String,
+        max_health: f32,
+        initial_health: f32,
+    },
+    AttackUpdate {
+        tag: String,
+    },
+    DiagnosticSleep {
+        tag: String,
+        frames: u32,
+    },
+    /// An original module that is not ported: constructed and registered, inert.
+    Stub {
+        tag: String,
+        name: String,
+    },
 }
 impl ModuleData {
     pub fn tag(&self) -> &str {
         match self {
-            Self::ActiveBody { tag }
+            Self::ActiveBody { tag, .. }
             | Self::AttackUpdate { tag }
             | Self::DiagnosticSleep { tag, .. }
-            | Self::Unsupported { tag, .. } => tag,
+            | Self::Stub { tag, .. } => tag,
         }
     }
+}
+/// Constructor side effects on shared deterministic state, in source order.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "step", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ConstructStep {
+    /// setWakeFrame(obj, delay) with the phase virtual-dispatched in that constructor.
+    Wake {
+        phase: Phase,
+        delay: u32,
+    },
+    /// setWakeFrame(obj, UPDATE_SLEEP(GameLogicRandomValue(lo, hi))); `at_least_one`
+    /// is the calcSleepDelay clamp.
+    WakeRandom {
+        phase: Phase,
+        lo: i32,
+        hi: i32,
+        at_least_one: bool,
+    },
+    LogicInt {
+        lo: i32,
+        hi: i32,
+    },
+    LogicReal {
+        lo: f32,
+        hi: f32,
+    },
+    ClientReal {
+        lo: f32,
+        hi: f32,
+    },
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModuleSpec {
+    pub data: ModuleData,
+    pub interfaces: u32,
+    pub phase: Phase,
+    #[serde(default)]
+    pub construct: Vec<ConstructStep>,
+    /// Object::Object helper module, created before template behaviors.
+    #[serde(default)]
+    pub helper: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -35,8 +99,14 @@ pub struct DrawData {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ThingTemplate {
-    pub definitions: Definitions,
-    pub modules: Vec<ModuleData>,
+    pub name: String,
+    /// Weapon/body probe projection; required only for the ported attack subset.
+    pub definitions: Option<Definitions>,
+    /// Behavior array in Object::Object order: helpers first, then template modules.
+    pub modules: Vec<ModuleSpec>,
+    /// ThingFactory::newObject picks one of these (logic random) when present.
+    #[serde(default)]
+    pub build_variations: Vec<String>,
     pub draw: Option<DrawData>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -49,13 +119,16 @@ pub struct AimInputs {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Setup {
-    pub id: u32,
+    /// Explicit setup identity; omitted IDs come from GameLogic::allocateObjectID.
+    #[serde(default)]
+    pub id: Option<u32>,
     pub player: u32,
     pub unit: String,
     pub position: [f32; 3],
     /// Explicit setup provider until original locomotor/outer AI are ported.
     pub aim_inputs: AimInputs,
-    /// None means all modules; named subset is privileged diagnostic setup only.
+    /// None means all template modules; a subset is privileged diagnostic setup.
+    /// Object helpers are always created.
     pub module_tags: Option<Vec<String>>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -85,6 +158,8 @@ pub struct Object {
     pub template: usize,
     pub modules: Vec<ModuleData>,
     pub conditions: Conditions,
+    /// Scheduler handles of this object's update modules, in behavior order.
+    handles: Vec<Handle>,
     aim: AimInputs,
     attack: attack::Attack,
     reloading: bool,
@@ -103,6 +178,9 @@ impl Object {
 #[derive(Debug, Clone)]
 pub struct World {
     objects: Vec<Option<Object>>,
+    /// GameLogic::m_objVector: object ID -> index into `objects`.
+    lookup: Vec<Option<u32>>,
+    next_object_id: u32,
     templates: Arc<[ThingTemplate]>,
     scheduler: scheduler::Scheduler,
     module_refs: Vec<ModuleRef>,
@@ -110,7 +188,8 @@ pub struct World {
     commands: Vec<Command>,
     tick: u32,
     next_command: usize,
-    config: Vec<u8>,
+    config_crc: u32,
+    stub_updates: u64,
 }
 impl World {
     pub fn new(
@@ -128,28 +207,28 @@ impl World {
             return Err("unsupported object scenario version/rules/fingerprint/size".into());
         }
         for (index, template) in templates.iter().enumerate() {
-            template.definitions.validate()?;
-            if templates[..index]
-                .iter()
-                .any(|t| t.definitions.unit == template.definitions.unit)
-            {
-                return Err(format!("duplicate template {}", template.definitions.unit));
+            if let Some(d) = &template.definitions {
+                d.validate()?;
             }
-            for (slot, module) in template.modules.iter().enumerate() {
-                if module.tag().is_empty()
-                    || template.modules[..slot]
-                        .iter()
-                        .any(|m| m.tag() == module.tag())
-                {
-                    return Err(format!(
-                        "empty/duplicate template module tag {}",
-                        module.tag()
-                    ));
-                }
+            if templates[..index].iter().any(|t| t.name == template.name) {
+                return Err(format!("duplicate template {}", template.name));
+            }
+            for module in &template.modules {
+                validate_module(module)?;
             }
         }
+        // Configuration identity is serialized once; per-tick checksums are binary.
+        let mut config = Crc::default();
+        // Presentation draw data is excluded from simulation identity.
+        let identity: Vec<_> = templates
+            .iter()
+            .map(|t| (&t.name, &t.definitions, &t.modules))
+            .collect();
+        config.update(&serde_json::to_vec(&(s, identity)).map_err(|e| e.to_string())?);
         let mut world = Self {
             objects: vec![],
+            lookup: vec![],
+            next_object_id: 1,
             templates: templates.clone(),
             scheduler: Default::default(),
             module_refs: vec![],
@@ -157,113 +236,11 @@ impl World {
             commands: s.commands.clone(),
             tick: 0,
             next_command: 0,
-            config: serde_json::to_vec(&(
-                s,
-                templates
-                    .iter()
-                    .map(|t| (&t.definitions, &t.modules))
-                    .collect::<Vec<_>>(),
-            ))
-            .map_err(|e| e.to_string())?,
+            config_crc: config.value(),
+            stub_updates: 0,
         };
         for setup in &s.objects {
-            if setup.id == 0
-                || setup.id == u32::MAX
-                || setup.player == 0
-                || world.object(setup.id).is_some()
-                || setup
-                    .position
-                    .iter()
-                    .any(|v| !v.is_finite() || v.abs() > 100_000.0)
-                || !setup.aim_inputs.relative_angle.is_finite()
-                || !setup.aim_inputs.aim_delta.is_finite()
-            {
-                return Err("invalid/duplicate object identity, position or aim setup".into());
-            }
-            let template = world
-                .templates
-                .iter()
-                .position(|t| t.definitions.unit == setup.unit)
-                .ok_or_else(|| format!("unknown template {}", setup.unit))?;
-            let data = &world.templates[template];
-            if let Some(tags) = &setup.module_tags {
-                for (index, tag) in tags.iter().enumerate() {
-                    if tags[..index].contains(tag) || !data.modules.iter().any(|m| m.tag() == tag) {
-                        return Err(format!("unknown/duplicate module tag {tag}"));
-                    }
-                }
-            }
-            let modules: Vec<_> = data
-                .modules
-                .iter()
-                .filter(|m| {
-                    setup
-                        .module_tags
-                        .as_ref()
-                        .is_none_or(|tags| tags.iter().any(|t| t == m.tag()))
-                })
-                .cloned()
-                .collect();
-            let mut bodies = 0;
-            let mut updates = 0;
-            for m in &modules {
-                match m {
-                    ModuleData::Unsupported { name, .. } => {
-                        return Err(format!("unsupported module {name}"));
-                    }
-                    ModuleData::ActiveBody { .. } => bodies += 1,
-                    ModuleData::AttackUpdate { .. } => updates += 1,
-                    ModuleData::DiagnosticSleep { frames, .. }
-                        if *frames == 0 || *frames > 1_000_000 =>
-                    {
-                        return Err("invalid diagnostic sleep".into());
-                    }
-                    _ => {}
-                }
-            }
-            if bodies != 1 || updates != 1 || data.definitions.range.is_none() {
-                return Err("object requires one body/attack update and range data".into());
-            }
-            let d = &data.definitions;
-            let object = Object {
-                actor: Actor {
-                    id: setup.id,
-                    player: setup.player,
-                    health: d.initial_health,
-                    ammo: if d.clip_size == 0 {
-                        i32::MAX as u32
-                    } else {
-                        d.clip_size
-                    },
-                    ready_at: 0,
-                    target: None,
-                    shots: 0,
-                    death_tick: None,
-                },
-                position: setup.position,
-                template,
-                modules,
-                conditions: Default::default(),
-                aim: setup.aim_inputs.clone(),
-                attack: Default::default(),
-                reloading: false,
-                last_shot: None,
-            };
-            for (slot, module) in object.modules.iter().enumerate() {
-                if matches!(
-                    module,
-                    ModuleData::AttackUpdate { .. } | ModuleData::DiagnosticSleep { .. }
-                ) {
-                    let handle = world.scheduler.create(scheduler::Phase::Normal);
-                    assert_eq!(handle, world.module_refs.len());
-                    world.module_refs.push(ModuleRef {
-                        object: setup.id,
-                        slot,
-                    });
-                    world.scheduler.register(handle, 0);
-                }
-            }
-            world.objects.push(Some(object));
+            world.new_object(setup)?;
         }
         let mut previous = 0;
         for c in &s.commands {
@@ -271,12 +248,19 @@ impl World {
             if c.tick < previous || c.tick >= s.tick_limit || c.player != object.actor.player {
                 return Err("invalid command order/ownership/tick".into());
             }
-            if let Order::Engage { target } = c.order
-                && !world
-                    .object(target)
-                    .is_some_and(|t| t.actor.player != c.player)
+            if !object
+                .modules
+                .iter()
+                .any(|m| matches!(m, ModuleData::AttackUpdate { .. }))
             {
-                return Err("missing/friendly command target".into());
+                return Err("command actor has no ported attack update".into());
+            }
+            if let Order::Engage { target } = c.order
+                && !world.object(target).is_some_and(|t| {
+                    t.actor.player != c.player && world.templates[t.template].definitions.is_some()
+                })
+            {
+                return Err("missing/friendly/unsupported command target".into());
             }
             previous = c.tick;
         }
@@ -302,6 +286,179 @@ impl World {
         }
         Ok(world)
     }
+    /// ThingFactory::newObject -> Object::Object -> GameLogic::registerObject.
+    fn new_object(&mut self, setup: &Setup) -> Result<u32, String> {
+        if setup.player == 0
+            || setup
+                .position
+                .iter()
+                .any(|v| !v.is_finite() || v.abs() > 100_000.0)
+            || !setup.aim_inputs.relative_angle.is_finite()
+            || !setup.aim_inputs.aim_delta.is_finite()
+        {
+            return Err("invalid object player, position or aim setup".into());
+        }
+        let id = match setup.id {
+            Some(id) if id == 0 || id >= MAX_OBJECT_ID || self.object(id).is_some() => {
+                return Err(format!("invalid/duplicate object identity {id}"));
+            }
+            // Explicit setup identities advance the allocator past themselves.
+            Some(id) => {
+                self.next_object_id = self.next_object_id.max(id + 1);
+                id
+            }
+            None => {
+                let id = self.next_object_id;
+                if id >= MAX_OBJECT_ID {
+                    return Err("object identities exhausted".into());
+                }
+                self.next_object_id += 1;
+                id
+            }
+        };
+        let find = |name: &str| self.templates.iter().position(|t| t.name == name);
+        let mut template =
+            find(&setup.unit).ok_or_else(|| format!("unknown template {}", setup.unit))?;
+        // ThingFactory::newObject: a random build variation replaces the template
+        // when that variation exists.
+        let variations = &self.templates[template].build_variations;
+        if !variations.is_empty() {
+            let which = self.random.logic.int(0, variations.len() as i32 - 1) as usize;
+            if let Some(found) = find(&variations[which]) {
+                template = found;
+            }
+        }
+        let data = self.templates[template].clone();
+        if let Some(tags) = &setup.module_tags {
+            for (index, tag) in tags.iter().enumerate() {
+                if tags[..index].contains(tag)
+                    || !data
+                        .modules
+                        .iter()
+                        .any(|m| !m.helper && m.data.tag() == tag)
+                {
+                    return Err(format!("unknown/duplicate module tag {tag}"));
+                }
+            }
+        }
+        let specs: Vec<&ModuleSpec> = data
+            .modules
+            .iter()
+            .filter(|m| {
+                m.helper
+                    || setup
+                        .module_tags
+                        .as_ref()
+                        .is_none_or(|tags| tags.iter().any(|t| t == m.data.tag()))
+            })
+            .collect();
+        let attack = specs
+            .iter()
+            .any(|m| matches!(m.data, ModuleData::AttackUpdate { .. }));
+        if attack && data.definitions.as_ref().is_none_or(|d| d.range.is_none()) {
+            return Err(format!(
+                "{}: the ported attack subset needs weapon/range definitions",
+                data.name
+            ));
+        }
+        // Body: the first module with a body interface (duplicates are a debug crash).
+        let (health, ammo) = match (
+            &data.definitions,
+            specs.iter().find_map(|m| match m.data {
+                ModuleData::ActiveBody { initial_health, .. } => Some(initial_health),
+                _ => None,
+            }),
+        ) {
+            (Some(d), Some(_)) => (
+                d.initial_health,
+                if d.clip_size == 0 {
+                    i32::MAX as u32
+                } else {
+                    d.clip_size
+                },
+            ),
+            (None, Some(initial)) => (initial, 0),
+            (_, None) => (0.0, 0),
+        };
+        // Object::Object: modules are constructed in behavior order; constructor
+        // effects run as each module is created, before registration.
+        let now = self.tick;
+        let mut handles = vec![];
+        let mut slots = vec![];
+        for (slot, spec) in specs.iter().enumerate() {
+            let handle = (spec.interfaces & MODULEINTERFACE_UPDATE != 0).then(|| {
+                let handle = self.scheduler.create(spec.phase);
+                assert_eq!(handle, self.module_refs.len());
+                self.module_refs.push(ModuleRef { object: id, slot });
+                handle
+            });
+            for step in &spec.construct {
+                match *step {
+                    ConstructStep::Wake { phase, delay } => {
+                        self.scheduler
+                            .construct_wake(handle.unwrap(), now, delay, phase)
+                    }
+                    ConstructStep::WakeRandom {
+                        phase,
+                        lo,
+                        hi,
+                        at_least_one,
+                    } => {
+                        let mut delay = self.random.logic.int(lo, hi) as u32;
+                        if at_least_one && delay < 1 {
+                            delay = 1;
+                        }
+                        self.scheduler
+                            .construct_wake(handle.unwrap(), now, delay, phase)
+                    }
+                    ConstructStep::LogicInt { lo, hi } => {
+                        self.random.logic.int(lo, hi);
+                    }
+                    ConstructStep::LogicReal { lo, hi } => {
+                        self.random.logic.real(lo, hi);
+                    }
+                    ConstructStep::ClientReal { lo, hi } => {
+                        self.random.client.real(lo, hi);
+                    }
+                }
+            }
+            if let Some(handle) = handle {
+                handles.push(handle);
+                slots.push(slot);
+            }
+        }
+        // GameLogic::registerObject: unscheduled updates wake now (frame >= 1).
+        for &handle in &handles {
+            self.scheduler.register(handle, now);
+        }
+        let index = self.objects.len() as u32;
+        self.objects.push(Some(Object {
+            actor: Actor {
+                id,
+                player: setup.player,
+                health,
+                ammo,
+                ready_at: 0,
+                target: None,
+                shots: 0,
+                death_tick: None,
+            },
+            position: setup.position,
+            template,
+            modules: specs.iter().map(|m| m.data.clone()).collect(),
+            conditions: Default::default(),
+            handles,
+            aim: setup.aim_inputs.clone(),
+            attack: Default::default(),
+            reloading: false,
+            last_shot: None,
+        }));
+        if self.lookup.len() <= id as usize {
+            self.lookup.resize(id as usize + 1, None);
+        }
+        self.lookup[id as usize] = Some(index);
+        Ok(id)
+    }
     pub fn objects(&self) -> impl Iterator<Item = &Object> {
         self.objects.iter().flatten()
     }
@@ -320,13 +477,19 @@ impl World {
     pub fn commands(&self) -> &[Command] {
         &self.commands
     }
-    pub fn object(&self, id: u32) -> Option<&Object> {
-        self.objects.iter().flatten().find(|o| o.actor.id == id)
+    /// Stub update calls so far (diagnostic; not part of the checksum).
+    pub fn stub_updates(&self) -> u64 {
+        self.stub_updates
     }
     fn index(&self, id: u32) -> Option<usize> {
-        self.objects
-            .iter()
-            .position(|o| o.as_ref().is_some_and(|o| o.actor.id == id))
+        self.lookup
+            .get(id as usize)
+            .copied()
+            .flatten()
+            .map(|i| i as usize)
+    }
+    pub fn object(&self, id: u32) -> Option<&Object> {
+        self.objects[self.index(id)?].as_ref()
     }
     pub fn tick(&self) -> u32 {
         self.tick
@@ -334,8 +497,16 @@ impl World {
     pub fn query(&self, source: u32, target: u32) -> Option<geometry::Query> {
         let a = self.object(source)?;
         let b = self.object(target)?;
-        let r = self.templates[a.template].definitions.range.as_ref()?;
-        let rb = self.templates[b.template].definitions.range.as_ref()?;
+        let r = self.templates[a.template]
+            .definitions
+            .as_ref()?
+            .range
+            .as_ref()?;
+        let rb = self.templates[b.template]
+            .definitions
+            .as_ref()?
+            .range
+            .as_ref()?;
         let (distance_squared, vector) = geometry::boundary_distance(
             a.position,
             b.position,
@@ -379,12 +550,13 @@ impl World {
             return Err("defer destruction until update completes".into());
         }
         let index = self.index(id).ok_or("missing object")?;
-        for (handle, m) in self.module_refs.iter().enumerate() {
-            if m.object == id && self.scheduler.modules()[handle].index().is_some() {
+        for &handle in &self.objects[index].as_ref().unwrap().handles {
+            if self.scheduler.modules()[handle].index().is_some() {
                 self.scheduler.remove(handle);
             }
         }
         self.objects[index] = None;
+        self.lookup[id as usize] = None;
         Ok(())
     }
     pub fn step(&mut self, mut emit: impl FnMut(Event)) {
@@ -413,16 +585,21 @@ impl World {
                         Order::Engage { .. } => attack.start_with(tick, &context),
                         Order::Stop => attack.stop_with(tick, &context),
                     }
-                    self.objects[index].as_mut().unwrap().attack = attack;
-                    for (handle, m) in self.module_refs.iter().enumerate() {
-                        if m.object == c.actor
-                            && matches!(
-                                self.object(c.actor).unwrap().modules[m.slot],
+                    let o = self.objects[index].as_mut().unwrap();
+                    o.attack = attack;
+                    let attack_handles: Vec<Handle> = o
+                        .handles
+                        .iter()
+                        .copied()
+                        .filter(|&h| {
+                            matches!(
+                                o.modules[self.module_refs[h].slot],
                                 ModuleData::AttackUpdate { .. }
                             )
-                        {
-                            self.scheduler.wake_ai(handle, tick);
-                        }
+                        })
+                        .collect();
+                    for handle in attack_handles {
+                        self.scheduler.wake_ai(handle, tick);
                     }
                 }
             }
@@ -437,7 +614,12 @@ impl World {
             let sleep = match self.objects[index].as_ref().unwrap().modules[slot] {
                 ModuleData::DiagnosticSleep { frames, .. } => frames as i32,
                 ModuleData::AttackUpdate { .. } => self.update(index, &mut emit),
-                _ => unreachable!("only update modules enter heap"),
+                // Unported module: do nothing and sleep until something wakes it.
+                ModuleData::Stub { .. } => {
+                    self.stub_updates += 1;
+                    scheduler::SLEEP_FOREVER as i32
+                }
+                ModuleData::ActiveBody { .. } => unreachable!("bodies are not update modules"),
             };
             self.scheduler.finish_update(self.tick, sleep);
         }
@@ -477,7 +659,7 @@ impl World {
             return sleep;
         }
         let target = o.actor.target.unwrap();
-        let d = &self.templates[o.template].definitions;
+        let d = self.templates[o.template].definitions.as_ref().unwrap();
         let raw_damage = d.damage;
         let reload = d.reload_frames;
         let delay = d.delay_frames;
@@ -485,7 +667,10 @@ impl World {
         let j = self.index(target).unwrap();
         let victim = self.objects[j].as_mut().unwrap();
         // Victim's body maximum, not the shooter's maximum.
-        let victim_definition = &self.templates[victim.template].definitions;
+        let victim_definition = self.templates[victim.template]
+            .definitions
+            .as_ref()
+            .unwrap();
         let maximum = victim_definition.max_health;
         let damage = (raw_damage * victim_definition.small_arms_coefficient).max(0.0);
         let before = victim.actor.health;
@@ -520,39 +705,74 @@ impl World {
         });
         sleep
     }
+    /// Diagnostic fixture schema v2: word CRC of authoritative state, NOT retail
+    /// snapshot/XferCRC compatibility.
     pub fn checksum(&self) -> u32 {
         let mut crc = Crc::default();
-        crc.update(b"rsage-object-world-state-v1");
-        crc.update(&self.config);
-        crc.update(
-            &serde_json::to_vec(&(
-                self.tick,
-                self.next_command,
-                &self.scheduler,
-                &self.module_refs,
-                &self.random,
-            ))
-            .unwrap(),
-        );
+        crc.update(b"rsage-object-world-state-v2");
+        let mut word = |v: u32| crc.update(&v.to_le_bytes());
+        let opt = |v: Option<u32>| v.unwrap_or(u32::MAX);
+        word(self.config_crc);
+        word(self.tick);
+        word(self.next_command as u32);
+        word(self.next_object_id);
+        word(opt(self.scheduler.current().map(|h| h as u32)));
+        word(self.scheduler.modules().len() as u32);
+        for (m, r) in self.scheduler.modules().iter().zip(&self.module_refs) {
+            word(m.priority());
+            word(m.phase() as u32);
+            word(opt(m.index().map(|i| i as u32)));
+            word(r.object);
+            word(r.slot as u32);
+        }
+        word(self.scheduler.heap().len() as u32);
+        for &h in self.scheduler.heap() {
+            word(h as u32);
+        }
+        for stream in [&self.random.logic, &self.random.client, &self.random.audio] {
+            word(stream.base_seed);
+            for v in stream.state() {
+                word(v);
+            }
+        }
+        word(self.objects.len() as u32);
         for o in &self.objects {
-            match o {
-                None => crc.update(&[0]),
-                Some(o) => {
-                    crc.update(&[1]);
-                    crc.update(
-                        &serde_json::to_vec(&(
-                            &o.actor,
-                            o.position,
-                            o.template,
-                            &o.conditions,
-                            &o.aim,
-                            o.reloading,
-                            o.last_shot,
-                            o.attack.snapshot(),
-                        ))
-                        .unwrap(),
-                    );
-                }
+            let Some(o) = o else {
+                word(0);
+                continue;
+            };
+            let a = &o.actor;
+            let s = o.attack.snapshot();
+            for v in [
+                1,
+                a.id,
+                a.player,
+                a.health.to_bits(),
+                a.ammo,
+                a.ready_at,
+                opt(a.target),
+                a.shots,
+                opt(a.death_tick),
+                o.position[0].to_bits(),
+                o.position[1].to_bits(),
+                o.position[2].to_bits(),
+                o.template as u32,
+                u32::from(o.conditions.attacking),
+                u32::from(o.conditions.aiming),
+                u32::from(o.conditions.firing),
+                u32::from(o.conditions.using_primary),
+                o.aim.relative_angle.to_bits(),
+                o.aim.aim_delta.to_bits(),
+                u32::from(o.aim.preventing_aim),
+                u32::from(o.reloading),
+                opt(o.last_shot),
+                opt(s.machine.current),
+                s.machine.sleep_till,
+                u32::from(s.machine.initialized),
+                u32::from(s.aiming),
+                u32::from(s.firing),
+            ] {
+                word(v);
             }
         }
         crc.value()
@@ -570,6 +790,34 @@ impl World {
             }
         }
     }
+}
+
+fn validate_module(m: &ModuleSpec) -> Result<(), String> {
+    let update = m.interfaces & MODULEINTERFACE_UPDATE != 0;
+    let ok = match &m.data {
+        ModuleData::ActiveBody {
+            max_health,
+            initial_health,
+            ..
+        } => {
+            m.interfaces & MODULEINTERFACE_BODY != 0
+                && max_health.is_finite()
+                && initial_health.is_finite()
+        }
+        ModuleData::AttackUpdate { .. } => update,
+        ModuleData::DiagnosticSleep { frames, .. } => update && (1..=1_000_000).contains(frames),
+        ModuleData::Stub { name, .. } => !name.is_empty(),
+    };
+    let wakes = m.construct.iter().any(|s| {
+        matches!(
+            s,
+            ConstructStep::Wake { .. } | ConstructStep::WakeRandom { .. }
+        )
+    });
+    if !ok || m.data.tag().is_empty() || (wakes && !update) {
+        return Err(format!("invalid module {}", m.data.tag()));
+    }
+    Ok(())
 }
 
 struct ObjectContext<'a> {

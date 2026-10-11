@@ -14,7 +14,8 @@ parser.add_argument('--headless-only', action='store_true', help='Compare scene 
 args = parser.parse_args()
 scenarios = args.scenario or [f'scenarios/{name}.json' for name in [
     'ranger-weapon-body', 'ranger-attack-states', 'ranger-scheduled-attack', 'ranger-scheduled-duel',
-    'ranger-range-inside', 'ranger-range-boundary', 'ranger-range-outside', 'ranger-object-world']]
+    'ranger-range-inside', 'ranger-range-boundary', 'ranger-range-outside', 'ranger-object-world',
+    'three-faction-objects']]
 cli = [str(ROOT/'target/release/rsage'), '--json']
 viewer = [str(ROOT/'target/release/rsage-viewer'), '--profile', args.profile]
 headless_env = os.environ.copy()
@@ -117,8 +118,14 @@ results = []
 if not args.headless_only:
     for scenario in scenarios:
         headless = run(cli + ['sim', 'run', '--profile', args.profile, scenario, '--trace'])
-        for mode, flags in [('diagram', []), ('combat', ['--world-view','--animation',clip_path]),
-                            ('rifle', ['--world-view','--animation',clip_path,'--rifle-fire'])]:
+        modes = [('diagram', []), ('combat', ['--world-view','--animation',clip_path]),
+                 ('rifle', ['--world-view','--animation',clip_path,'--rifle-fire'])]
+        # Mixed templates have no per-template draw groups yet (presentation parked,
+        # D22): compare their per-tick core agreement through the diagram view.
+        source = json.loads((ROOT/scenario).read_text())
+        if len({o['unit'] for o in source.get('objects', [])}) > 1:
+            modes = modes[:1]
+        for mode, flags in modes:
             viewed = run(viewer + [scenario, '--headless-run'] + flags)
             assert headless['passed'] and viewed['passed'], (scenario, mode)
             assert viewed['rendered_frames'] == 0 and viewed['adapter'] is None, (scenario, mode)

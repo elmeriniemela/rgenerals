@@ -56,7 +56,7 @@ impl World {
     pub fn checksum_schema(&self) -> &'static str {
         match self {
             Self::Probe(_) => "rsage-weapon-body-state-v1",
-            Self::Objects { .. } => "rsage-object-world-state-v1",
+            Self::Objects { .. } => "rsage-object-world-state-v2",
         }
     }
     pub fn actors(&self) -> &[Actor] {
@@ -71,10 +71,39 @@ impl World {
             Self::Objects { positions, .. } => Some(positions),
         }
     }
-    pub fn definitions(&self) -> &Definitions {
+    /// Body maximum health of one actor (probe definitions or its ported ActiveBody).
+    pub fn max_health(&self, actor: u32) -> f32 {
         match self {
-            Self::Probe(w) => w.definitions(),
-            Self::Objects { core, .. } => &core.templates()[0].definitions,
+            Self::Probe(w) => w.definitions().max_health,
+            Self::Objects { core, .. } => core
+                .object(actor)
+                .and_then(|o| {
+                    o.modules.iter().find_map(|m| match m {
+                        rsage_sim::objects::ModuleData::ActiveBody { max_health, .. } => {
+                            Some(*max_health)
+                        }
+                        _ => None,
+                    })
+                })
+                .unwrap_or(0.0),
+        }
+    }
+    /// Unit name of one actor.
+    pub fn unit(&self, actor: u32) -> &str {
+        match self {
+            Self::Probe(w) => &w.definitions().unit,
+            Self::Objects { core, .. } => core
+                .object(actor)
+                .map_or("", |o| core.templates()[o.template].name.as_str()),
+        }
+    }
+    /// Probe definitions; for object worlds, the first template that has them.
+    pub fn definitions(&self) -> Option<&Definitions> {
+        match self {
+            Self::Probe(w) => Some(w.definitions()),
+            Self::Objects { core, .. } => {
+                core.templates().iter().find_map(|t| t.definitions.as_ref())
+            }
         }
     }
     pub fn commands(&self) -> &[Command] {

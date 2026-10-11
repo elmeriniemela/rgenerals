@@ -1,67 +1,56 @@
 //! One source-backed typed template/module-data catalog for both hosts.
-use crate::definitions;
+use crate::{definitions, factory};
 use rsage_assets::data::{Catalog, Entry, Things, Value};
 use rsage_assets::{Error, Result, vfs::VirtualFileSystem};
-use rsage_sim::objects::{DrawData, ModuleData, ThingTemplate};
+use rsage_sim::Definitions;
+use rsage_sim::objects::{DrawData, ThingTemplate};
 use std::collections::BTreeMap;
 
 /// Stock definitions loaded once through the original INI tables, plus the
-/// simulation projections built from them on demand.
+/// simulation templates built from them on demand by the object factory.
 pub struct Store {
     catalog: Catalog,
     things: Things,
-    templates: BTreeMap<(String, bool), ThingTemplate>,
+    globals: factory::Globals,
+    templates: BTreeMap<String, ThingTemplate>,
 }
 impl Store {
     pub fn new(vfs: &VirtualFileSystem) -> Result<Self> {
         let catalog = Catalog::load(vfs)?;
+        Self::from_catalog(catalog)
+    }
+    pub fn from_catalog(catalog: Catalog) -> Result<Self> {
         let things = Things::build(&catalog)?;
+        let globals = factory::Globals::new(&catalog);
         Ok(Self {
             catalog,
             things,
+            globals,
             templates: Default::default(),
         })
     }
-    pub fn load_unit(&mut self, name: &str) -> Result<&ThingTemplate> {
-        self.load_projection(name, true)
+    /// Every thing template name, in ThingFactory creation order.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.things.templates.iter().map(|t| t.name.as_str())
     }
-    pub fn load_projection(&mut self, name: &str, positioned: bool) -> Result<&ThingTemplate> {
-        let key = (name.to_owned(), positioned);
-        if !self.templates.contains_key(&key) {
-            let thing = self
-                .things
-                .get(name)
-                .ok_or_else(|| Error(format!("missing object definition {name}")))?;
-            let definitions = definitions::load_named(&self.catalog, thing, positioned)?;
-            // Modules selected by scenarios: the object's own Body/Behavior lines.
-            let modules = thing
-                .behaviors
-                .iter()
-                .filter(|m| !m.copied_from_default)
-                .map(|m| match m.module.name.as_str() {
-                    "ActiveBody" => ModuleData::ActiveBody {
-                        tag: m.module.tag.clone(),
-                    },
-                    "AIUpdateInterface" => ModuleData::AttackUpdate {
-                        tag: m.module.tag.clone(),
-                    },
-                    name => ModuleData::Unsupported {
-                        tag: m.module.tag.clone(),
-                        name: name.into(),
-                    },
-                })
-                .collect();
-            let draw = draw(thing)?;
-            self.templates.insert(
-                key.clone(),
-                ThingTemplate {
-                    definitions,
-                    modules,
-                    draw,
-                },
-            );
+    pub fn contains(&self, name: &str) -> bool {
+        self.things.get(name).is_some()
+    }
+    fn thing(&self, name: &str) -> Result<&rsage_assets::data::ThingTemplate> {
+        self.things
+            .get(name)
+            .ok_or_else(|| Error(format!("missing object definition {name}")))
+    }
+    pub fn load_unit(&mut self, name: &str) -> Result<&ThingTemplate> {
+        if !self.templates.contains_key(name) {
+            let template = factory::template(&self.catalog, &self.globals, self.thing(name)?)?;
+            self.templates.insert(name.to_owned(), template);
         }
-        Ok(&self.templates[&key])
+        Ok(&self.templates[name])
+    }
+    /// The frozen schema-1 probe projection (unpositioned scopes omit range data).
+    pub fn probe_definitions(&self, name: &str, positioned: bool) -> Result<Definitions> {
+        definitions::load_named(&self.catalog, self.thing(name)?, positioned)
     }
 }
 fn token(value: &Value) -> Option<&str> {
@@ -71,7 +60,7 @@ fn token(value: &Value) -> Option<&str> {
     }
 }
 /// Default model and the USING_WEAPON_A animation of the first W3DModelDraw.
-fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData>> {
+pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData>> {
     let Some(module) = thing.draws.iter().find(|m| m.module.name == "W3DModelDraw") else {
         return Ok(None);
     };
@@ -158,12 +147,19 @@ mod tests {
         .unwrap();
         let mut store = Store::new(&vfs).unwrap();
         let first = store.load_unit("First").unwrap();
-        assert_eq!(first.definitions.initial_health, 180.0);
+        assert_eq!(first.definitions.as_ref().unwrap().initial_health, 180.0);
         assert_eq!(
             first.draw.as_ref().unwrap().primary_animation.as_deref(),
             Some("MODEL.FIRE")
         );
-        assert_eq!(first.modules[1].tag(), "ai");
+        // Object::Object helpers precede the template's Body and AI modules.
+        let tags: Vec<_> = first.modules.iter().map(|m| m.data.tag()).collect();
+        assert_eq!(tags[0], "ModuleTag_SMCHelper");
+        assert_eq!(&tags[tags.len() - 2..], ["body", "ai"]);
+        assert!(matches!(
+            first.modules.last().unwrap().data,
+            rsage_sim::objects::ModuleData::AttackUpdate { .. }
+        ));
         let address = first as *const ThingTemplate;
         assert_eq!(store.load_unit("First").unwrap() as *const _, address);
         assert_eq!(
@@ -171,6 +167,8 @@ mod tests {
                 .load_unit("Second")
                 .unwrap()
                 .definitions
+                .as_ref()
+                .unwrap()
                 .initial_health,
             300.0
         );

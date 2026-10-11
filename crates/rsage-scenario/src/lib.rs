@@ -1,6 +1,7 @@
 //! Shared read-only scenario preparation for command-line and graphical hosts.
 //! Asset I/O belongs here; the authoritative simulation remains in rsage-sim.
 mod definitions;
+pub mod factory;
 pub mod templates;
 
 use rsage_assets::{Error, Result, profile::Profile, vfs::VirtualFileSystem};
@@ -51,15 +52,24 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
     let mut store = templates::Store::new(vfs)?;
     if header.get("schema_version").and_then(|v| v.as_u64()) == Some(2) {
         let source: rsage_sim::objects::Scenario = serde_json::from_slice(&bytes)?;
-        let mut data = vec![];
-        for setup in &source.objects {
-            if !data
-                .iter()
-                .any(|t: &rsage_sim::objects::ThingTemplate| t.definitions.unit == setup.unit)
-            {
-                data.push(store.load_unit(&setup.unit)?.clone());
+        let mut data: Vec<rsage_sim::objects::ThingTemplate> = vec![];
+        let mut wanted: Vec<String> = source.objects.iter().map(|o| o.unit.clone()).collect();
+        while let Some(name) = wanted.pop() {
+            if data.iter().any(|t| t.name == name) {
+                continue;
             }
+            let template = store.load_unit(&name)?.clone();
+            // BuildVariations are chosen at creation; missing ones keep the original.
+            wanted.extend(
+                template
+                    .build_variations
+                    .iter()
+                    .filter(|v| store.contains(v))
+                    .cloned(),
+            );
+            data.push(template);
         }
+        data.sort_by(|a, b| a.name.cmp(&b.name));
         let templates: Arc<[_]> = data.into();
         let initial = rsage_sim::objects::World::new(&source, templates.clone(), &vfs.fingerprint)
             .map_err(Error)?;
@@ -71,21 +81,21 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             content_fingerprint: source.content_fingerprint,
             seed: source.seed,
             tick_limit: source.tick_limit,
-            actors: source
-                .objects
-                .iter()
-                .map(|o| rsage_sim::ActorSetup {
-                    id: o.id,
-                    player: o.player,
-                    unit: o.unit.clone(),
+            // Identities come from the created world (setup or allocateObjectID).
+            actors: initial
+                .objects()
+                .zip(&source.objects)
+                .map(|(o, setup)| rsage_sim::ActorSetup {
+                    id: o.actor.id,
+                    player: o.actor.player,
+                    unit: setup.unit.clone(),
                 })
                 .collect(),
             positions: Some(
-                source
-                    .objects
-                    .iter()
+                initial
+                    .objects()
                     .map(|o| rsage_sim::geometry::Placement {
-                        actor: o.id,
+                        actor: o.actor.id,
                         position: o.position,
                     })
                     .collect(),
@@ -101,18 +111,96 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         });
     }
     let scenario: Scenario = serde_json::from_slice(&bytes)?;
-    let template = store
-        .load_projection(
-            "AmericaInfantryRanger",
-            scenario.scope == rsage_sim::RANGE_SCOPE,
-        )?
-        .clone();
-    let initial = rsage_sim::World::new(&scenario, template.definitions.clone(), &vfs.fingerprint)
-        .map_err(Error)?;
+    let definitions = store.probe_definitions(
+        "AmericaInfantryRanger",
+        scenario.scope == rsage_sim::RANGE_SCOPE,
+    )?;
+    let mut template = store.load_unit("AmericaInfantryRanger")?.clone();
+    template.definitions = Some(definitions.clone());
+    let initial = rsage_sim::World::new(&scenario, definitions, &vfs.fingerprint).map_err(Error)?;
     Ok(Prepared {
         scenario,
         initial: initial.into(),
         fingerprint: vfs.fingerprint.clone(),
         templates: vec![template].into(),
+    })
+}
+
+/// Headless ThingFactory coverage: every stock template created in one world.
+#[derive(serde::Serialize)]
+pub struct FactoryReport {
+    pub templates: usize,
+    pub objects: usize,
+    pub failures: Vec<(String, String)>,
+    /// Module name -> [ported, stub] instance counts (helpers included).
+    pub modules: BTreeMap<String, [usize; 2]>,
+    pub update_modules: usize,
+    pub frames: u32,
+    pub stub_updates: u64,
+    pub checksum: u32,
+}
+pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryReport> {
+    use rsage_sim::objects::{AimInputs, ModuleData, Scenario as Objects, Setup, World as Core};
+    let mut store = templates::Store::new(vfs)?;
+    let names: Vec<String> = store.names().map(str::to_owned).collect();
+    let mut templates = vec![];
+    let mut failures = vec![];
+    for name in &names {
+        match store.load_unit(name) {
+            Ok(t) => templates.push(t.clone()),
+            Err(e) => failures.push((name.clone(), e.0)),
+        }
+    }
+    let setups = templates
+        .iter()
+        .map(|t| Setup {
+            id: None,
+            player: 1,
+            unit: t.name.clone(),
+            position: [0.0; 3],
+            aim_inputs: AimInputs {
+                relative_angle: 0.0,
+                aim_delta: 0.0,
+                preventing_aim: false,
+            },
+            module_tags: None,
+        })
+        .collect();
+    let scenario = Objects {
+        schema_version: 2,
+        rules: rsage_sim::RULES.into(),
+        content_fingerprint: vfs.fingerprint.clone(),
+        seed: 1,
+        tick_limit: frames.max(1),
+        objects: setups,
+        commands: vec![],
+        assertions: vec![],
+    };
+    let count = templates.len();
+    let mut world = Core::new(&scenario, templates.into(), &vfs.fingerprint).map_err(Error)?;
+    let mut modules: BTreeMap<String, [usize; 2]> = BTreeMap::new();
+    for o in world.objects() {
+        for m in &o.modules {
+            let (name, ported) = match m {
+                ModuleData::Stub { name, .. } => (name.as_str(), false),
+                ModuleData::ActiveBody { .. } => ("ActiveBody", true),
+                ModuleData::AttackUpdate { .. } => ("AIUpdateInterface", true),
+                ModuleData::DiagnosticSleep { .. } => ("DiagnosticSleep", true),
+            };
+            modules.entry(name.into()).or_default()[usize::from(!ported)] += 1;
+        }
+    }
+    for _ in 0..frames {
+        world.step(|_| {});
+    }
+    Ok(FactoryReport {
+        templates: count,
+        objects: world.objects().count(),
+        failures,
+        modules,
+        update_modules: world.module_refs().len(),
+        frames,
+        stub_updates: world.stub_updates(),
+        checksum: world.checksum(),
     })
 }

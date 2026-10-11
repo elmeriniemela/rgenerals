@@ -95,13 +95,7 @@ pub fn draw(player: &Playback, name: &str) -> Canvas {
             &format!("ACTOR {} / PLAYER {}", actor.id, actor.player),
             color,
         );
-        c.text(
-            x + 24.0,
-            280.0,
-            2.0,
-            &player.world.definitions().unit,
-            WHITE,
-        );
+        c.text(x + 24.0, 280.0, 2.0, player.world.unit(actor.id), WHITE);
         // Diagram symbol placement is presentation only, including positioned probes.
         let icon = if actor.health > 0.0 { color } else { MUTED };
         c.rect(x + 30.0, 332.0, 28.0, 28.0, icon);
@@ -115,7 +109,7 @@ pub fn draw(player: &Playback, name: &str) -> Canvas {
             &format!(
                 "HEALTH {:.0} / {:.0}",
                 actor.health,
-                player.world.definitions().max_health
+                player.world.max_health(actor.id)
             ),
             WHITE,
         );
@@ -123,7 +117,7 @@ pub fn draw(player: &Playback, name: &str) -> Canvas {
         c.rect(
             x + 100.0,
             352.0,
-            344.0 * (actor.health / player.world.definitions().max_health),
+            344.0 * (actor.health / player.world.max_health(actor.id)),
             16.0,
             if actor.health > 0.0 { GREEN } else { RED },
         );
@@ -324,7 +318,7 @@ pub fn draw_combat(player: &Playback, name: &str, animated: bool) -> Canvas {
             &format!(
                 "HEALTH {:.0} / {:.0} / SHOTS {} / AMMO {}",
                 actor.health,
-                player.world.definitions().max_health,
+                player.world.max_health(actor.id),
                 actor.shots,
                 actor.ammo
             ),
@@ -334,7 +328,7 @@ pub fn draw_combat(player: &Playback, name: &str, animated: bool) -> Canvas {
         c.rect(
             x,
             618.0,
-            500.0 * actor.health / player.world.definitions().max_health,
+            500.0 * actor.health / player.world.max_health(actor.id),
             8.0,
             GREEN,
         );
@@ -345,7 +339,11 @@ pub fn draw_combat(player: &Playback, name: &str, animated: bool) -> Canvas {
         .as_ref()
         .and_then(|queries| queries.first())
     {
-        let r = player.world.definitions().range.as_ref().unwrap();
+        let r = player
+            .world
+            .definitions()
+            .and_then(|d| d.range.as_ref())
+            .expect("range queries need range definitions");
         c.text(
             40.0,
             644.0,

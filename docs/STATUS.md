@@ -9,7 +9,7 @@ still incomplete. No stock executable has been run as an oracle.
 | Verified VFS/BIG/INI, RNG/numeric/CRC primitives | [FOUNDATION](FOUNDATION.md) |
 | Weapon/body, attack-state and scheduled attack/duel probes | [COMBAT](COMBAT.md), [ATTACK](ATTACK.md), [SCHEDULER](SCHEDULER.md) |
 | All stock INI definitions via generated original tables | [DEFINITIONS](DEFINITIONS.md) |
-| Object/module world with shared templates and condition inputs | [OBJECTS](OBJECTS.md) |
+| Object factory for every stock template; module world with condition inputs | [OBJECTS](OBJECTS.md) |
 | Fixed positions and original 2D Ranger range queries | [GEOMETRY](GEOMETRY.md) |
 | Live shared-core scenarios; Ranger combat view on stock terrain | [VIEWER](VIEWER.md) |
 | Stock map heights, base tiles, primary blends and camera | [TERRAIN](TERRAIN.md) |
@@ -21,7 +21,7 @@ original death/experience callbacks. Full draw-state selection, broader material
 death animation and full map semantics remain open. See [PARITY](PARITY.md) for coverage.
 
 Priority (D22): gameplay breadth before presentation. Terrain/model polish is
-parked; stock definitions load, and the object factory is next.
+parked; definitions load and every stock object can be created. Next is the frame loop and command path.
 
 Next: [bounded task and user visual-review state](NEXT.md).
 Start with `python3 tools/context.py`; [PARITY](PARITY.md) owns coverage.

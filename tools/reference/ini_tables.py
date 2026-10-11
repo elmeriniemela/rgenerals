@@ -280,7 +280,7 @@ def main():
         builds[cls] = adds(text[f][s:e], name)
 
     # class hierarchy and module macros from all text
-    bases, data_class, iface, mtype, ai_data = {}, {}, {}, {}, set()
+    bases, data_class, iface, mtype, ai_data, phases = {}, {}, {}, {}, set(), {}
     for f in files:
         t = text[f]
         for m in re.finditer(r'\b(?:class|struct)\s+(\w+)\s*(?:final\s*)?:\s*([^{;]+)\{', t):
@@ -294,6 +294,9 @@ def main():
             mi = re.search(r'static\s+Int\s+getInterfaceMask\s*\(\s*(?:void)?\s*\)\s*\{\s*return\s+([^;]+);', body)
             if mi:
                 iface[m[1]] = mi[1]
+            up = re.search(r'getUpdatePhase\s*\(\s*\)\s*const\s*\{\s*return\s+(PHASE_\w+)\s*;', body)
+            if up:
+                phases[m[1]] = up[1]
             mt = re.search(r'static\s+ModuleType\s+getModuleType\s*\(\s*(?:void)?\s*\)\s*\{\s*return\s+(\w+)\s*;', body)
             if mt:
                 mtype[m[1]] = mt[1]
@@ -345,6 +348,31 @@ def main():
             cls = parents[0] if parents else None
         return False
 
+    def phase_of(cls):
+        # The virtual getUpdatePhase() as resolved while cls's constructor runs.
+        while cls:
+            if cls in phases:
+                return phases[cls][len('PHASE_'):].title()
+            parents = bases.get(cls, [])
+            cls = parents[0] if parents else None
+        return 'Normal'
+
+    effect = re.compile(r'setWakeFrame|GameLogicRandomValue|GameClientRandomValue|calcSleepDelay')
+
+    def ctor_effects(cls):
+        chain = []
+        while cls:
+            chain.append(cls)
+            parents = bases.get(cls, [])
+            cls = parents[0] if parents else None
+        out = []
+        for c in reversed(chain):
+            for f, s0, e0 in funcs.get(f'{c}::{c}', []):
+                if effect.search(text[f][s0:e0]):
+                    out.append((c, phase_of(c)))
+                    break
+        return out
+
     modules = []
     for init in ('ModuleFactory::init', 'W3DModuleFactory::init'):
         f, s, e = funcs[init][0]
@@ -355,7 +383,7 @@ def main():
             _, kind = chain(cls, mtype)
             if not dcls or not kind:
                 raise SystemExit(f'module {cls}: data={dcls} type={kind}')
-            modules.append((cls, kind, mask(cls), is_ai(dcls), dcls, field_chain(dcls)))
+            modules.append((cls, kind, mask(cls), is_ai(dcls), dcls, field_chain(dcls), phase_of(cls), ctor_effects(cls)))
 
     # string name lists (const char* X[] = { "A", ..., NULL })
     names = {}
@@ -507,9 +535,10 @@ def main():
         out.append('    ] },')
     out.append('];')
     out.append('pub static MODULES: &[ModuleEntry] = &[')
-    for cls, kind, m, ai, dcls, ch in modules:
+    for cls, kind, m, ai, dcls, ch, phase, ctor in modules:
         k = {'MODULETYPE_BEHAVIOR': 'Behavior', 'MODULETYPE_DRAW': 'Draw', 'MODULETYPE_CLIENT_UPDATE': 'ClientUpdate'}[kind]
-        out.append(f'    ModuleEntry {{ name: {rust_str(cls)}, kind: ModuleKind::{k}, interfaces: {m:#x}, ai: {str(ai).lower()}, data: {rust_str(dcls)}, tables: &[{", ".join(rust_str(c) for c in ch)}] }},')
+        effects = ", ".join(f"({rust_str(c)}, {rust_str(p)})" for c, p in ctor)
+        out.append(f'    ModuleEntry {{ name: {rust_str(cls)}, kind: ModuleKind::{k}, interfaces: {m:#x}, ai: {str(ai).lower()}, data: {rust_str(dcls)}, tables: &[{", ".join(rust_str(c) for c in ch)}], phase: {rust_str(phase)}, constructors: &[{effects}] }},')
     out.append('];')
     out.append('pub static NAME_LISTS: &[(&str, &[&str])] = &[')
     for k in sorted(names):
