@@ -10,6 +10,7 @@ pub struct Playback {
     pub scenario: Scenario,
     pub paused: bool,
     pub recent: Vec<Event>,
+    pub rifle: Option<crate::rifle::Binding>,
     pub checksums: Option<Vec<u32>>,
     initial: World,
     credit: u128,
@@ -23,6 +24,7 @@ impl Playback {
             scenario: prepared.scenario,
             paused: false,
             recent: vec![],
+            rifle: None,
             checksums: verify.then(Vec::new),
             credit: 0,
             speed: 2,
@@ -58,6 +60,9 @@ impl Playback {
         self.world = self.initial.clone();
         self.credit = 0;
         self.recent.clear();
+        if let Some(rifle) = &mut self.rifle {
+            rifle.reset();
+        }
         if let Some(checksums) = &mut self.checksums {
             checksums.clear();
         }
@@ -85,7 +90,16 @@ impl Playback {
         if self.finished() {
             return;
         }
-        self.world.step(|event| self.recent.push(event));
+        let mut shots = vec![];
+        self.world.step(|event| {
+            if self.rifle.is_some() {
+                shots.push(event.source);
+            }
+            self.recent.push(event);
+        });
+        if let Some(rifle) = &mut self.rifle {
+            rifle.step(self.world.tick(), self.world.actors(), &shots);
+        }
         // Presentation history only; no event feeds back into the world.
         if self.recent.len() > 12 {
             self.recent.drain(..self.recent.len() - 12);
@@ -170,6 +184,57 @@ mod tests {
             player.single_step();
         }
         assert_eq!(player.checksums.as_ref().unwrap(), &expected);
+    }
+    #[test]
+    fn independent_rifle_tracks_follow_all_ticks_pause_speed_sparse_redraw_and_restart() {
+        fn attach(p: &mut Playback) {
+            p.rifle = Some(crate::rifle::Binding::new(
+                p.world.actors().iter().map(|a| a.id),
+                crate::rifle::Config {
+                    idle_fps: 30,
+                    idle_frames: 168,
+                    fire_fps: 30,
+                    fire_frames: 6,
+                },
+            ));
+        }
+        let mut reference = playback();
+        attach(&mut reference);
+        let mut expected = vec![reference.rifle.as_ref().unwrap().tracks.clone()];
+        let mut baseline = reference.world.clone();
+        while !reference.finished() {
+            reference.single_step();
+            baseline.step(|_| {});
+            assert_eq!(reference.world.checksum(), baseline.checksum());
+            expected.push(reference.rifle.as_ref().unwrap().tracks.clone());
+        }
+        let mut sparse = playback();
+        attach(&mut sparse);
+        while !sparse.finished() {
+            sparse.advance(Duration::from_millis(250));
+            assert_eq!(
+                sparse.rifle.as_ref().unwrap().tracks,
+                expected[sparse.world.tick() as usize]
+            );
+            sparse.faster();
+        }
+        sparse.restart();
+        assert_eq!(sparse.rifle.as_ref().unwrap().tracks, expected[0]);
+        for tracks in expected.iter().skip(1) {
+            sparse.single_step();
+            sparse.advance(Duration::from_secs(10)); // paused, cannot advance any pose
+            assert_eq!(&sparse.rifle.as_ref().unwrap().tracks, tracks);
+        }
+        // Shot observations start fire at frame zero; subsequent bullets retain phase.
+        for index in 0..2 {
+            let first = expected.iter().find(|tracks| tracks[index].firing).unwrap();
+            assert_eq!(first[index].frame, 0.0);
+        }
+        assert!(
+            expected
+                .iter()
+                .any(|tracks| tracks.iter().any(|t| !t.firing && t.frame == 0.0))
+        );
     }
     #[test]
     fn combat_indicators_follow_events_and_restart_without_mutating_world() {

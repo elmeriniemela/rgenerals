@@ -127,6 +127,9 @@ pub struct View {
     pub animation: Option<rsage_assets::w3d::animation::LoadedClip>,
     pub animation_pose: Option<rsage_assets::w3d::animation::Pose>,
     animation_clock: crate::animation::Clock,
+    pub rifle_clip: Option<rsage_assets::w3d::animation::LoadedClip>,
+    pub actor_poses: Vec<crate::rifle::PoseReport>,
+    pub actor_vertices: Vec<crate::model::Vertex>,
 }
 impl View {
     pub fn new(map: LoadedMap, model: Option<LoadedModel>) -> Self {
@@ -140,6 +143,9 @@ impl View {
             animation: None,
             animation_pose: None,
             animation_clock: Default::default(),
+            rifle_clip: None,
+            actor_poses: vec![],
+            actor_vertices: vec![],
         };
         view.reset_camera();
         view
@@ -180,6 +186,47 @@ impl View {
         self.model_plan.as_mut().unwrap().update_pose(&pose);
         self.animation_pose = Some(pose);
         Ok(())
+    }
+    pub fn update_actor_poses(
+        &mut self,
+        player: &crate::playback::Playback,
+    ) -> rsage_assets::Result<()> {
+        let Some(binding) = &player.rifle else {
+            return Ok(());
+        };
+        let model = self.model.as_ref().unwrap();
+        let plan = self.model_plan.as_mut().unwrap();
+        self.actor_poses.clear();
+        self.actor_vertices.clear();
+        for track in &binding.tracks {
+            let clip = if track.firing {
+                self.rifle_clip.as_ref().unwrap()
+            } else {
+                self.animation.as_ref().unwrap()
+            };
+            let pose = rsage_assets::w3d::animation::sample(model, &clip.clip, track.frame)?;
+            plan.update_pose(&pose);
+            self.actor_poses.push(crate::rifle::PoseReport {
+                id: track.id,
+                clip: clip.path.clone(),
+                firing: track.firing,
+                requested_frame: track.frame,
+                sampled_frame: pose.sampled_frame,
+                geometry_sha256: pose.geometry_sha256,
+                vertex_offset: self.actor_vertices.len() as u32,
+            });
+            self.actor_vertices.extend_from_slice(&plan.vertices);
+        }
+        Ok(())
+    }
+    pub fn animated_vertices(&self) -> Option<&[crate::model::Vertex]> {
+        if self.rifle_clip.is_some() {
+            Some(&self.actor_vertices)
+        } else if self.animation.is_some() {
+            self.model_plan.as_ref().map(|p| p.vertices.as_slice())
+        } else {
+            None
+        }
     }
     pub fn instances(&self, player: Option<&crate::playback::Playback>) -> Vec<Instance> {
         let Some(model) = &self.model else {
@@ -562,7 +609,12 @@ impl Gpu {
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         pass.draw_indexed(0..self.count, 0, 0..1);
         if let Some(m) = &self.model {
-            m.draw(&mut pass, instances.len() as u32);
+            m.draw(
+                &mut pass,
+                instances.len() as u32,
+                animation_vertices
+                    .is_some_and(|v| v.len() > self.model.as_ref().unwrap().vertex_count()),
+            );
         }
     }
 }

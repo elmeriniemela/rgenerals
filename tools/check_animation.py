@@ -24,18 +24,18 @@ def children(data):
     assert p==len(data)
 
 
-def verify(profile):
+def verify(profile, clip_path=DEFAULT_CLIP):
     cli=str(ROOT/'target/release/rsage')
     def read(path):return check_output([cli,'assets','read','--profile',str(profile),path],cwd=ROOT,timeout=60)
     def report(arguments):return json.loads(check_output([cli,'--json','assets',*arguments,'--profile',str(profile)],cwd=ROOT,timeout=60))
     model=report(['model',DEFAULT_MODEL]);files=[list(children(read(info['path']))) for info in model['files']]
-    raw=read(DEFAULT_CLIP);root=dict(children(raw));nested=list(children(root[0x200]));header=next(v for k,v in nested if k==0x201)
+    raw=read(clip_path);root=dict(children(raw));nested=list(children(root[0x200]));header=next(v for k,v in nested if k==0x201)
     version=struct.unpack_from('<I',header)[0];name=header[4:20].split(b'\0')[0].decode();tree_name=header[20:36].split(b'\0')[0].decode()
     count,fps=struct.unpack_from('<II',header,36)
     channels=[list(v) for k,v in nested if k==0x202]
     # All original integer frames plus fractional rounding/reset boundaries.
-    frames=[*range(count),0.499999,0.5,0.500001,1.5,83.5,167.5,168]
-    animation=report(['animation',DEFAULT_CLIP,*[str(v) for f in frames for v in ('--frame',f)]])
+    frames=[*range(count),0.499999,0.5,0.500001,1.5,count/2-0.5,count-0.5,count]
+    animation=report(['animation',clip_path,*[str(v) for f in frames for v in ('--frame',f)]])
     loaded=animation['animation'];clip=loaded['clip']
     assert (clip['version'],clip['name'],clip['hierarchy'],clip['frame_count'],clip['frame_rate'])==(version,tree_name+'.'+name,tree_name,count,fps)
     assert loaded['sha256']==hashlib.sha256(raw).hexdigest() and loaded['bytes']==len(raw)
@@ -83,4 +83,4 @@ def verify(profile):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--profile',required=True);args=parser.parse_args()
-    print(json.dumps(verify(args.profile),indent=2))
+    print(json.dumps({'clips':[verify(args.profile),verify(args.profile,'art/w3d/airngr_ata.w3d')]},indent=2))

@@ -120,3 +120,10 @@
   with unchanged inputs. Construct fresh simulation worlds; retain independent
   plain/timed/benchmark execution, C++ oracles and every viewer presentation check.
   No persistent pass cache. [WORKFLOW](WORKFLOW.md) owns commands and constraints.
+
+- **D18 — Per-actor shot-event preview before original conditions.** Resolve the
+  installed primary Ranger LOOP clip and reuse verified raw sampling. Keep each
+  actor's observer track outside World and update it every simulation tick. Share
+  immutable resources but upload independent poses. The clip-length idle timeout
+  is explicitly synthetic; do not promote it to original draw-condition behavior.
+  Preserve single-clip and base-pose inspection. [MODELS](MODELS.md) owns details.

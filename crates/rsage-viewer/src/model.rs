@@ -103,6 +103,20 @@ pub fn prepare(model: &LoadedModel) -> Plan {
     out.batches.sort_by_key(|b| b.additive);
     out
 }
+/// Shared indices/materials with either one shared or one vertex region per actor.
+pub fn pose_draws(
+    vertices: u32,
+    instances: u32,
+    independent: bool,
+) -> Vec<(i32, std::ops::Range<u32>)> {
+    if independent {
+        (0..instances)
+            .map(|i| ((i * vertices) as i32, i..i + 1))
+            .collect()
+    } else {
+        vec![(0, 0..instances)]
+    }
+}
 struct Draw {
     pipeline: usize,
     bind: wgpu::BindGroup,
@@ -114,6 +128,7 @@ pub struct Gpu {
     indices: wgpu::Buffer,
     pub instances: wgpu::Buffer,
     draws: Vec<Draw>,
+    vertex_count: u32,
 }
 impl Gpu {
     pub fn new(
@@ -312,9 +327,12 @@ impl Gpu {
             draws,
             vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("stock posed vertices with original UV"),
-                contents: bytemuck::cast_slice(&plan.vertices),
+                contents: bytemuck::cast_slice(
+                    &[plan.vertices.as_slice(), plan.vertices.as_slice()].concat(),
+                ),
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             }),
+            vertex_count: plan.vertices.len() as u32,
             indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("stock material triangles"),
                 contents: bytemuck::cast_slice(&plan.indices),
@@ -328,17 +346,22 @@ impl Gpu {
             }),
         }
     }
+    pub fn vertex_count(&self) -> usize {
+        self.vertex_count as usize
+    }
     pub fn update_pose(&self, queue: &wgpu::Queue, vertices: &[Vertex]) {
         queue.write_buffer(&self.vertices, 0, bytemuck::cast_slice(vertices));
     }
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, instances: u32) {
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, instances: u32, independent: bool) {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_vertex_buffer(1, self.instances.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         for draw in &self.draws {
             pass.set_pipeline(&self.pipelines[draw.pipeline]);
             pass.set_bind_group(1, &draw.bind, &[]);
-            pass.draw_indexed(draw.indices.clone(), 0, 0..instances);
+            for (base, instances) in pose_draws(self.vertex_count, instances, independent) {
+                pass.draw_indexed(draw.indices.clone(), base, instances);
+            }
         }
     }
 }
@@ -473,5 +496,18 @@ mod tests {
         }
         bindings.sort();
         assert_eq!(bindings, [(0, 0), (1, 0), (1, 1), (1, 2)]);
+    }
+}
+
+#[cfg(test)]
+mod pose_tests {
+    #[test]
+    fn actor_vertex_regions_and_instance_indices_stay_aligned() {
+        assert_eq!(
+            super::pose_draws(250, 2, true),
+            vec![(0, 0..1), (250, 1..2)]
+        );
+        assert_eq!(super::pose_draws(250, 2, false), vec![(0, 0..2)]);
+        assert_eq!(super::pose_draws(250, 1, true), vec![(0, 0..1)]);
     }
 }

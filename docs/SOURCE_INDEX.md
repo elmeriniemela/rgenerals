@@ -85,12 +85,18 @@ Twenty synthetic source-derived cases and 175 installed Ranger pose samples;
 [MODELS](MODELS.md#original-raw-idle-animation-subset). Generic interpolated,
 compressed, bit/visibility, capture, scale and blended animation paths are excluded.
 
-Next visible dependency: inspect the stock Ranger primary rifle ATTACKING draw
-condition and its clip(s), then `W3DModelDraw.cpp` animation selection/playback and
-Drawable model-condition flag providers. Extend the original animation reader
-only if the selected clip requires a different format. Keep the diagnostic
-fixture-to-presentation adapter distinct from original condition/module lifecycle.
-Original death selection/callbacks and random idle choice remain separate tasks.
+Rifle preview source boundary: installed `AmericaInfantryRanger` first draw,
+plain `USING_WEAPON_A`: `AIRngr_SKL.AIRngr_ATA`, LOOP. `Object.cpp`:
+`Object::adjustModelConditionForWeaponStatus`; `WeaponSet.cpp`:
+`WeaponSet::getModelConditionForWeaponSlot`; `W3DModelDraw.cpp`:
+`W3DModelDraw::adjustAnimation`. These providers/transitions are traced, not ported.
+Host adapter: `rsage-viewer/src/rifle.rs`: `resolve`, `Binding::step`;
+`playback.rs`: `tick`; `terrain.rs`: `update_actor_poses`; `model.rs`: `pose_draws`.
+Sampling uses the existing raw HTree path above. Scope/evidence: [MODELS](MODELS.md).
+
+Terrain texture entry points: `WorldHeightMap.cpp`: `ParseBlendTileData`,
+`readTexClass`, `updateTileTexturePositions`; renderer mapping consumers must be
+traced before implementing UVs. Active task: [NEXT](NEXT.md).
 
 Remaining integration dependency: target legality/LOS and original approach AI.
 The bounded fixed-position distance/range query probe above is implemented.

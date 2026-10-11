@@ -270,7 +270,9 @@ pub fn draw_combat(player: &Playback, name: &str, animated: bool) -> Canvas {
         24.0,
         94.0,
         1.5,
-        if animated {
+        if player.rifle.is_some() {
+            "PER-ACTOR IDLE/FIRE PREVIEW / SHOT-EVENT BINDING / NO ORIGINAL DRAW-STATE MATCHING"
+        } else if animated {
             "EXPLICIT IDLE LOOP / GRAY = HEALTH ZERO / GOLD = HIT / NO COMBAT ANIMATION STATES"
         } else {
             "STOCK TEXTURES / GRAY = HEALTH ZERO / GOLD = HIT / MUZZLE = SHOT / STATIC POSE"

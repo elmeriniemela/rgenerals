@@ -16,7 +16,7 @@ python3 tools/demo.py combat --paused
 # Direct/package equivalent (use ./rsage-viewer in an extracted release):
 ./target/release/rsage-viewer --profile artifacts/stock.json \
   scenarios/ranger-scheduled-duel.json --world-view --paused \
-  --animation art/w3d/airngr_sta.w3d
+  --animation art/w3d/airngr_sta.w3d --rifle-fire
 ```
 
 Add `--build` to the Python command after changing code. Use `--scenario` to select
@@ -25,13 +25,14 @@ viewer defaults; the launcher uses `--map` / `--model`. Defaults are Tournament
 Desert and AIRngr_SKN. A Linux desktop and Vulkan driver are needed for manual
 viewing; automated verification does not need either. Packages: [ARCH](../ARCH.md).
 
-The user can verify two textured Rangers playing an explicit idle clip, terrain,
+The user can verify two textured Rangers with per-actor idle/rifle-fire playback, terrain,
 actor-colored HUD bars, health bars,
 shots/ammo, aim/fire indicators, recent damage, checksum and completion status.
 Space starts the paused duel. Actor 1 reaches health zero and becomes gray; actor
 2 survives at health 5 at tick 340. At tick 400 the HUD should show COMPLETE / PASS
-and state `5B3A4104`. The demo loops the selected idle clip for both actors,
-including after health zero; original attack/death condition binding remains open.
+and state `5B3A4104`. The shot-event preview selects the installed rifle loop
+independently for each actor. Health zero remains gray/idle; original draw-state
+and death binding remain open.
 Shot events reveal the additive muzzle mesh for the diagnostic indicator period;
 hits tint the model gold. Gray takes precedence at health zero.
 
@@ -124,7 +125,8 @@ its source-derived CPU checks are documented in [MODELS](MODELS.md); raw idle pl
 
 ## Explicit idle animation preview
 
-`tools/demo.py model` and `combat` now pass `--animation art/w3d/airngr_sta.w3d`.
+`tools/demo.py model` and `combat` pass `--animation art/w3d/airngr_sta.w3d`.
+Combat additionally enables `--rifle-fire`; add `--idle-only` for shared-clip inspection.
 Add `--base-pose` to either launcher mode to preserve the static inspection view.
 The direct viewer defaults to static unless `--animation` is supplied. The chosen
 raw clip and original rounded-frame sampling are shared with `assets animation`.
@@ -134,8 +136,8 @@ behavior are not implemented by this explicit LOOP preview.
 Combat animation advances from observed authoritative ticks at 30 ticks/second,
 independent of redraw count or elapsed wall time. Pause retains the pose; step
 advances one tick; restart returns to frame zero. Speed controls change pacing,
-not the pose at a tick. Both actors share the clip and phase in this preview;
-per-actor attack/death selection is next. Standalone inspection uses a host clock.
+not the pose at a tick. Shared-clip inspection retains a common phase; default combat
+uses per-actor shot-event tracks. Standalone inspection uses a host clock.
 Decoded assets and poses stay outside the simulation, and animation does not
 change positions, attacks, RNG, health or checksums.
 
@@ -144,3 +146,20 @@ pose hashes at every tick of all seven animated combat probes, including loop
 boundaries. It retains static scene inspection and all diagram/CLI comparisons.
 Source-derived installed-frame checks and unsupported-format limits are in
 [MODELS](MODELS.md#original-raw-idle-animation-subset).
+
+## Per-actor firing demo
+
+```bash
+python3 tools/demo.py combat --paused
+python3 tools/demo.py combat --scenario scenarios/ranger-range-boundary.json --paused
+python3 tools/demo.py combat --scenario scenarios/ranger-range-outside.json --paused
+python3 tools/demo.py combat --idle-only --paused
+```
+
+These are user launches only. Space starts/pauses; Right arrow steps; R restarts. In the
+boundary scenario, the attacking Ranger uses its rifle loop while the target
+remains idle. Outside range neither actor fires. The binding's short idle return
+between bursts is diagnostic; [MODELS](MODELS.md#per-actor-rifle-fire-preview) owns
+its exact timing and original-condition exclusions. The headless checker compares
+21 scenario/mode runs, including per-actor clip/frame/geometry hashes and vertex
+regions, without creating a graphics device.

@@ -54,17 +54,59 @@ assert plan['batches']==expected, 'headless material draw preparation differs'
 clip_path='art/w3d/airngr_sta.w3d'
 animated=run(cli+['assets','animation','--profile',args.profile,clip_path]+[str(v) for f in range(168) for v in ('--frame',f)])
 pose_by_frame={p['sampled_frame']:p['geometry_sha256'] for p in animated['poses']}
+fire_path='art/w3d/airngr_ata.w3d'
+fire=run(cli+['assets','animation','--profile',args.profile,fire_path]+[str(v) for f in range(6) for v in ('--frame',f)])
+assert fire['animation']['clip']['frame_count']==6 and fire['animation']['clip']['frame_rate']==30
+fire_poses={p['sampled_frame']:p['geometry_sha256'] for p in fire['poses']}
+
+
+def verify_rifle(viewed, baseline):
+    assert viewed['rifle_clip']==fire['animation']
+    assert 'shot-event preview' in viewed['animation_binding']
+    assert len(viewed['actor_animation_trace'])==viewed['ticks']
+    assert viewed['actor_poses']==viewed['actor_animation_trace'][-1]['actors']
+    tracks={a['id']:{'firing':False,'frame':0,'last':None} for a in baseline['actors']}
+    shots={}
+    for event in baseline['events']:
+        shots.setdefault(event['tick']+1,set()).add(event['source'])
+    vertices=sum(m['vertex_count'] for m in assets['model']['meshes'])
+    for tick,frame in enumerate(viewed['actor_animation_trace'],1):
+        assert frame['tick']==tick
+        for index,(actor,pose) in enumerate(zip(baseline['actors'],frame['actors'],strict=True)):
+            state=tracks[actor['id']]
+            if actor['id'] in shots.get(tick,set()): state['last']=tick
+            alive=actor['death_tick'] is None or tick<=actor['death_tick']
+            firing=alive and state['last'] is not None and tick-state['last']<6
+            if firing != state['firing']: state['frame']=0
+            else:
+                state['frame']+=1
+                end=(6 if firing else 168)-1
+                if state['frame']>=end: state['frame']-=end
+                if state['frame']>=end: state['frame']=0
+            state['firing']=firing
+            assert pose['id']==actor['id'] and pose['firing']==firing
+            assert pose['clip']==(fire_path if firing else clip_path)
+            assert pose['requested_frame']==pose['sampled_frame']==state['frame']
+            assert pose['vertex_offset']==index*vertices
+            assert pose['geometry_sha256']==(fire_poses if firing else pose_by_frame)[state['frame']]
+    if baseline['shots']:
+        assert any(p['firing'] for f in viewed['actor_animation_trace'] for p in f['actors'])
+    else:
+        assert not any(p['firing'] for f in viewed['actor_animation_trace'] for p in f['actors'])
+
+
 results = []
 if not args.headless_only:
     for scenario in scenarios:
         headless = run(cli + ['sim', 'run', '--profile', args.profile, scenario, '--trace'])
-        for mode, flags in [('diagram', []), ('combat', ['--world-view','--animation',clip_path])]:
+        for mode, flags in [('diagram', []), ('combat', ['--world-view','--animation',clip_path]),
+                            ('rifle', ['--world-view','--animation',clip_path,'--rifle-fire'])]:
             viewed = run(viewer + [scenario, '--headless-run'] + flags)
             assert headless['passed'] and viewed['passed'], (scenario, mode)
             assert viewed['rendered_frames'] == 0 and viewed['adapter'] is None, (scenario, mode)
             for key in ['ticks', 'checksum', 'tick_checksums']:
                 assert viewed[key] == headless[key], f'{scenario}/{mode}: viewer changed {key}'
-            if mode == 'combat':
+            if mode in ('combat','rifle'):
                 assert viewed['model_draw_plan']==plan
                 assert viewed['animation']==animated['animation']
                 assert len(viewed['animation_trace'])==viewed['ticks']
@@ -77,7 +119,7 @@ if not args.headless_only:
                 assert viewed['animation_pose']['geometry_sha256']==viewed['animation_trace'][-1]['geometry_sha256']
             else:
                 assert viewed['model_draw_plan'] is None
-            if mode == 'combat':
+            if mode in ('combat','rifle'):
                 for kind in assets:
                     assert viewed[kind] == assets[kind], f'headless scene {kind} metadata differs from CLI'
                 if headless['positions'] is None:
@@ -86,6 +128,7 @@ if not args.headless_only:
                     assert 'authoritative fixed' in viewed['placement']
                     assert [a['position'] for a in viewed['actors']] == headless['positions']
                     assert viewed['range_queries'] == headless['range_queries']
+            if mode == 'rifle': verify_rifle(viewed, headless)
             # Both presentations must show final authoritative actor counters.
             for shown, actual in zip(viewed['actors'], headless['actors'], strict=True):
                 for key in ['id', 'player', 'health', 'shots', 'ammo']:

@@ -4,6 +4,7 @@ mod model;
 mod playback;
 mod presentation;
 mod render;
+mod rifle;
 mod scene;
 mod terrain;
 
@@ -73,6 +74,8 @@ struct Args {
         help = "Explicit raw idle clip; preview loop, no original state selection"
     )]
     animation: Option<String>,
+    #[arg(long, requires_all = ["animation", "world_view"], help = "Per-actor shot-event rifle preview; not original draw-state matching")]
+    rifle_fire: bool,
     #[arg(long, help = "Start paused for inspection/single stepping")]
     paused: bool,
     #[arg(long, conflicts_with_all = ["map", "paused"], help = "Run the scenario and presentation preparation without a window, GPU or playback clock")]
@@ -103,6 +106,10 @@ struct ScenarioReport<'a> {
     animation: Option<&'a rsage_assets::w3d::animation::LoadedClip>,
     animation_pose: Option<&'a rsage_assets::w3d::animation::Pose>,
     animation_trace: &'a [animation::Frame],
+    rifle_clip: Option<&'a rsage_assets::w3d::animation::LoadedClip>,
+    actor_animation_trace: &'a [rifle::TickReport],
+    actor_poses: &'a [rifle::PoseReport],
+    animation_binding: &'static str,
     actors: Vec<presentation::ActorView>,
     placement: &'static str,
     range_queries: Option<Vec<rsage_sim::geometry::Query>>,
@@ -268,10 +275,18 @@ impl ApplicationHandler for App {
                 }
                 if let Some(t) = &mut self.terrain {
                     t.camera.advance(elapsed.as_secs_f32());
-                    if let Err(error) = t.update_animation(
-                        self.player.as_ref().map(|p| p.world.tick()),
-                        elapsed.as_secs_f32(),
-                    ) {
+                    if let Err(error) = t
+                        .update_animation(
+                            self.player.as_ref().map(|p| p.world.tick()),
+                            elapsed.as_secs_f32(),
+                        )
+                        .and_then(|()| {
+                            if let Some(player) = &self.player {
+                                t.update_actor_poses(player)?;
+                            }
+                            Ok(())
+                        })
+                    {
                         self.fail(event_loop, error);
                         return;
                     }
@@ -298,11 +313,7 @@ impl ApplicationHandler for App {
                         &canvas,
                         self.terrain.as_ref().map(|t| &t.camera),
                         &instances,
-                        self.terrain
-                            .as_ref()
-                            .filter(|t| t.animation.is_some())
-                            .and_then(|t| t.model_plan.as_ref())
-                            .map(|p| p.vertices.as_slice()),
+                        self.terrain.as_ref().and_then(|t| t.animated_vertices()),
                     ) {
                         Ok(_) => {}
                         Err(error) => {
@@ -388,6 +399,26 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
                     view.model.as_ref().unwrap(),
                 )?)?;
             }
+            if args.rifle_fire {
+                let model = view.model.as_ref().unwrap();
+                let clip = rsage_assets::w3d::animation::load(
+                    vfs,
+                    &rifle::resolve(vfs, &model.name)?,
+                    model,
+                )?;
+                let idle = &view.animation.as_ref().unwrap().clip;
+                player.rifle = Some(rifle::Binding::new(
+                    player.world.actors().iter().map(|a| a.id),
+                    rifle::Config {
+                        idle_fps: idle.frame_rate,
+                        idle_frames: idle.frame_count,
+                        fire_fps: clip.clip.frame_rate,
+                        fire_frames: clip.clip.frame_count,
+                    },
+                ));
+                view.rifle_clip = Some(clip);
+                view.update_actor_poses(&player)?;
+            }
             view.combat = true;
             view.focus_positions(player.world.positions());
             Some(view)
@@ -416,10 +447,18 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
     if args.headless_run {
         let mut player = player.unwrap();
         let mut animation_trace = vec![];
+        let mut actor_animation_trace = vec![];
         while !player.finished() {
             player.single_step();
             if let Some(t) = &mut terrain {
                 t.update_animation(Some(player.world.tick()), 0.0)?;
+                t.update_actor_poses(&player)?;
+                if t.rifle_clip.is_some() {
+                    actor_animation_trace.push(rifle::TickReport {
+                        tick: player.world.tick(),
+                        actors: t.actor_poses.clone(),
+                    });
+                }
                 if let Some(pose) = &t.animation_pose {
                     animation_trace.push(animation::Frame {
                         tick: player.world.tick(),
@@ -450,6 +489,14 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
                 animation: terrain.as_ref().and_then(|t| t.animation.as_ref()),
                 animation_pose: terrain.as_ref().and_then(|t| t.animation_pose.as_ref()),
                 animation_trace: &animation_trace,
+                rifle_clip: terrain.as_ref().and_then(|t| t.rifle_clip.as_ref()),
+                actor_animation_trace: &actor_animation_trace,
+                actor_poses: terrain.as_ref().map_or(&[], |t| t.actor_poses.as_slice()),
+                animation_binding: if player.rifle.is_some() {
+                    "shot-event preview: per-actor LOOP, one clip-length hold after last shot; no original condition matching/transitions"
+                } else {
+                    "explicit shared clip/base pose"
+                },
                 actors: presentation::actors(&player),
                 range_queries: player.world.range_queries(),
                 placement: if player.world.positions().is_some() {

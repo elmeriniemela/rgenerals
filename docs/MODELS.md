@@ -1,7 +1,7 @@
 # Stock Ranger model checkpoint
 
 The viewer can now display the original Ranger mesh with its original skeleton
-with its stock diffuse textures and a selected original idle clip on Tournament
+with its stock diffuse textures and explicit idle/rifle-fire previews on Tournament
 Desert. Static base-pose inspection remains available with `--base-pose`. The CLI and viewer use the same
 bounded W3D reader and base-pose builder, outside authoritative gameplay.
 
@@ -266,3 +266,54 @@ Current full headless acceptance on 2026-10-11 passed all 20 steps:
 175 installed animation samples and every-tick CLI/animated-viewer agreement for
 all seven scenarios. All core checksums and the static base-pose hash remain
 unchanged. No agent GPU/window checks ran.
+
+## Per-actor rifle-fire preview
+
+`python3 tools/demo.py combat --paused` enables `--rifle-fire` alongside the idle
+clip. `--idle-only` retains shared single-clip inspection; `--base-pose` retains
+static inspection. The model demo remains an explicit single-clip preview.
+
+The installed Ranger's first W3DModelDraw selects `AIRngr_SKL.AIRngr_ATA` with
+`AnimationMode = LOOP` for plain `USING_WEAPON_A`. Its raw clip has six frames at
+30 fps, 50 channels, SHA-256
+`ddb0cdd9bb281e73df3549de6551ceee274f9140cedce1bd79174b9f3b554036`.
+The viewer resolves this reference and mode from VFS INI data; its small inspector
+rejects another model/mode or ambiguous animation list. It does not implement
+condition matching/inheritance. No new animation format is required.
+
+Source boundary: `Object::adjustModelConditionForWeaponStatus` combines weapon
+slot, last-shot frame, weapon status, and IS_ATTACKING/AIMING/FIRING object flags.
+`WeaponSet::getModelConditionForWeaponSlot` sets USING_WEAPON_A for every non-NONE
+primary condition, including reload/between shots. Ranger ignores the individual
+primary preattack/firing/between/reload flags. `W3DModelDraw::adjustAnimation`
+selects the matching animation/start frame and client random speed multiplier.
+Original stand/fire transition clips, condition lifecycle, injured variants,
+random draws/speed selection, recoil and death callbacks remain unported.
+
+The **synthetic presentation binding** starts fire at frame zero on an observed
+shot (event tick + 1). Subsequent bullets retain loop phase. It holds fire for one
+clip-length interval after the last shot (six simulation ticks here), then starts
+idle at zero; health zero forces idle/gray. This timeout is a preview choice,
+not the source's reload/condition behavior. Each simulation tick updates each
+actor's track outside World, even without redraws; pause/step/speed/restart preserve
+poses and checksums. It never consumes simulation RNG.
+
+Decoded clips, textures, indices and material bindings are shared. CPU poses feed
+separate contiguous vertex regions for each actor, with shared indexed draws and
+matching instance indices. Opaque/additive ordering and diagnostic muzzle/hit
+indicators retain their previous behavior. Existing top-level animation reports
+still describe the explicit idle reference; `rifle_clip`, `actor_poses` and
+`actor_animation_trace` describe the actual per-actor preview.
+
+Evidence: the existing extracted C++ sampler independently checks all six fire
+frames and seven rounding/reset boundaries (13 samples), alongside the 175 idle
+samples. Headless comparisons cover every tick of all seven probes in diagram,
+shared-idle and rifle modes. Synthetic tests cover independent IDs, repeated shots,
+idle return, health zero, pause, sparse redraws/speed/restart and draw offsets.
+This verifies source-derived CPU sampling and the synthetic binding; it is not
+GPU, original draw-state or stock-executable verification. User review: [NEXT](NEXT.md).
+
+Full headless acceptance for this slice passed all 16 outer steps in 16.868 seconds:
+`artifacts/verification/20261011T130540Z-810c4dce/summary.json`. All seven core
+checksums stayed unchanged; 21 scenario/presentation runs and 188 installed pose
+samples passed. This is source-derived/local headless evidence only.

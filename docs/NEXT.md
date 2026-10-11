@@ -1,73 +1,64 @@
-# Next task: Ranger rifle-fire animation preview
+# Next task: Stock terrain base textures
 
 ## Outcome
 
-Make the textured Rangers show the original primary rifle-fire animation during
-combat probes, retaining the idle preview and headless verification. This is a
-bounded presentation slice; movement, death animation/lifecycle, random idle
-selection and the full original draw-module condition machinery remain separate.
-
-Raw idle decoding/playback is implemented; [MODELS](MODELS.md) owns scope/evidence.
+Make Tournament Desert's ground use its installed terrain textures in terrain,
+model and combat demos. Retain the headless scenario/pose comparisons and all
+current demo modes. First deliver original base-tile references and UV mapping;
+blend layers, cliffs, shadows, water and props need explicit coverage boundaries.
+Avoid guessed mappings or substitute textures. Full map/gameplay parity stays open.
 
 ## Visual review
 
-The user accepted the combat, range, textured and explicit idle-animation demos.
-New rifle-fire playback is not implemented yet. User commands (agents must not execute):
+Per-actor Ranger rifle-fire preview is ready for user review. Prior combat, range,
+textured and shared-idle demos were accepted. Agents must not run these launches:
 
 ```bash
-python3 tools/demo.py model
+python3 tools/demo.py combat --paused
 python3 tools/demo.py combat --scenario scenarios/ranger-range-boundary.json --paused
-python3 tools/demo.py model --base-pose
+python3 tools/demo.py combat --scenario scenarios/ranger-range-outside.json --paused
+python3 tools/demo.py combat --idle-only --paused
 ```
+
+Space starts/pauses, Right arrow steps, R restarts. In the boundary probe only the attacking
+Ranger should use the rifle clip; outside range both remain idle. Death remains
+gray/idle. The shot-event timeout is a preview choice, not original condition
+matching. [MODELS](MODELS.md#per-actor-rifle-fire-preview) owns scope and evidence.
 
 ## First reads
 
-- Stock `AmericaInfantryRanger` primary rifle ATTACKING draw conditions, referenced
-  animation clips and modes. Inventory the selected installed clip through VFS.
-- `GameEngineDevice/Source/W3DDevice/GameClient/Drawable/Draw/W3DModelDraw.cpp`:
-  animation selection, condition transitions, frame/rate handling, recoil/muzzle
-  visibility. Trace Drawable model-condition providers before defining a binding.
-- `crates/rsage-assets/src/w3d/animation.rs`: verified raw channel reader and
-  specialized original non-interpolated sampling. Use SOURCE_INDEX for other
-  formats only if required by the selected stock fire clip.
-- `crates/rsage-viewer/src/{animation,model,terrain,presentation}.rs`: tick-driven
-  idle clock, shared clip/pose upload and authoritative event snapshots.
-- `tools/{check_animation,check_viewer}.py`, D11–D16, [MODELS](MODELS.md).
+- [TERRAIN](TERRAIN.md), [SOURCE_INDEX](SOURCE_INDEX.md) terrain entries; D10/D15.
+- Original `WorldHeightMap.cpp`: `ParseBlendTileData`, `readTexClass`,
+  `updateTileTexturePositions`; trace their terrain texture/UV renderer consumers.
+- `crates/rsage-assets/src/map.rs`: current chunk inventory and height data.
+- `crates/rsage-assets/src/{w3d,texture}.rs`: existing material/image decoding.
+- `crates/rsage-viewer/src/{terrain,model}.rs`, terrain shader and draw bindings.
+- `tools/check_terrain.py`, `tools/reference/terrain.py`, `tools/check_viewer.py`.
 
 ## Required behavior
 
-1. Resolve the stock primary rifle-fire clip, original playback mode and required
-   channel formats. Preserve original arithmetic, frame rules and asset indexing;
-   reject unsupported branches. Never copy stock bytes to fixtures/releases.
-2. Document the source condition/provider boundary. Existing combat probes lack
-   full original Drawable/AI/module lifecycle; any fixture event-to-condition
-   adapter must be explicitly labeled, without claiming full draw-state parity.
-3. Support independent per-actor clip/pose state outside simulation. Select idle
-   and rifle-fire poses for each actor according to the documented adapter; share
-   immutable decoded clips/textures. Preserve muzzle material behavior and clearly
-   distinguish diagnostic event timing from original recoil visibility.
-4. Derive combat presentation time from authoritative ticks. Pause/step/restart,
-   sparse redraws and speed changes must preserve each actor's pose at each tick.
-   Keep explicit single-clip and base-pose inspection available.
+1. Inventory installed BlendTileData version, tile/class indices and texture names
+   through VFS. Port original widths, ordering and mapping arithmetic literally.
+2. Resolve original texture paths and decode only supported image branches; report
+   unsupported references explicitly. Keep stock bytes out of fixtures/releases.
+3. Verify base-tile UV/index selection against original routines before rendering.
+   Separate base mapping from unimplemented blend/cliff layers in metadata and docs.
+4. Share map/texture preparation between inspection and demo hosts; keep graphics,
+   gameplay terrain queries and simulation independent. Preserve unit materials,
+   per-actor pose regions, camera controls and current scenario checksums.
 
 ## Acceptance
 
-- Synthetic/source-derived clip sampling and installed pose comparisons pass
-  headlessly, including transitions and any required new animation format.
-- CLI/headless viewer reports expose per-actor clip/frame/pose hashes; all seven
-  core scenario traces, positions and checksums remain unchanged.
-- `python3 tools/verify.py --full --profile artifacts/stock.json` passes. Agents
-  run no GPU/window/screenshot/desktop verification.
-- Give the user ready animated combat commands, then mark new visual review pending.
-  Update MODELS/parity/source index and this brief; avoid unrelated renderer polish.
+- Synthetic/source-derived mapping and installed texture/index checks pass headlessly.
+- CLI and headless viewer expose matching texture identities, UV/draw metadata and
+  bounds; unsupported blend/cliff coverage is explicit.
+- All seven scenario checksums and diagram/shared-idle/rifle traces stay unchanged.
+- `python3 tools/verify.py --full --profile artifacts/stock.json` passes.
+- Give user terrain/model/combat commands for visual review; update TERRAIN,
+  affected parity/source mappings and this brief. No agent GPU/window checks.
 
 ## Follow-up
 
-The user wants demos to increasingly resemble the original game. Preserve that
-priority: terrain textures/blending, original effects and animation are useful
-visible increments alongside gameplay. No decision to defer visuals until the
-production object world is complete has been made.
-
-Original death-condition binding/callbacks, terrain tile textures/blending, normal
-attack approach/legality/LOS and movement remain open. Preserve the full-unit
-parity gate; no stock executable oracle has been run.
+Extend original terrain blending/cliffs and presentation effects alongside normal
+attack/LOS/movement and object lifecycle work. Keep cumulative demos visible as
+requested; no decision to postpone visuals until full gameplay was made.

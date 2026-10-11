@@ -11,12 +11,12 @@ still incomplete. No stock executable has been run as an oracle.
 | Fixed positions and original 2D Ranger range queries | [GEOMETRY](docs/GEOMETRY.md) |
 | Live shared-core scenarios; Ranger combat view on stock terrain | [VIEWER](docs/VIEWER.md) |
 | Stock map heights and camera; untextured terrain | [TERRAIN](docs/TERRAIN.md) |
-| Stock Ranger textures, base pose and explicit idle-clip playback | [MODELS](docs/MODELS.md) |
+| Stock Ranger textures, base pose and per-actor idle/fire previews | [MODELS](docs/MODELS.md) |
 
 Remaining gameplay dependencies: position lifecycle/movement, gameplay terrain/LOS,
 normal attack commands/outer AI, full module lifecycle/sleep calculation and
-original death/experience callbacks. Draw-state selection, broader materials, fire/death animation
-and full map semantics remain open. See [PARITY](docs/PARITY.md) for coverage.
+original death/experience callbacks. Full draw-state selection, broader materials,
+death animation and full map semantics remain open. See [PARITY](docs/PARITY.md) for coverage.
 
 Next: [bounded task and user visual-review state](docs/NEXT.md).
 Start with `python3 tools/context.py`; [PARITY](docs/PARITY.md) owns coverage.

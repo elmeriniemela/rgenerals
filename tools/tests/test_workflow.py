@@ -127,7 +127,16 @@ class WorkflowTests(unittest.TestCase):
                     self.assertEqual(demo.main([mode,'--dry-run']+(['--base-pose'] if base else [])),0)
                 run.assert_not_called()
                 self.assertEqual('--animation' in output.getvalue(),not base)
+                self.assertEqual('--rifle-fire' in output.getvalue(), mode=='combat' and not base)
                 if not base:self.assertIn('art/w3d/airngr_sta.w3d',output.getvalue())
+
+    def test_combat_shared_clip_inspection_remains_available(self):
+        output=io.StringIO()
+        with contextlib.redirect_stdout(output),patch.object(demo.subprocess,'run') as run:
+            self.assertEqual(demo.main(['combat','--idle-only','--dry-run']),0)
+        run.assert_not_called()
+        self.assertIn('--animation',output.getvalue())
+        self.assertNotIn('--rifle-fire',output.getvalue())
 
 
 if __name__ == '__main__':
