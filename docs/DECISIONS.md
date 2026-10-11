@@ -37,3 +37,11 @@
   verified; their cadence differs by design. New state-machine bindings explicitly
   exclude reentrancy/locks/goals. Port real update-heap order and targeting predicates
   before promoting a full-unit scenario; stable-ID fixture order is not retail order.
+
+- **D8 — Resident heap order is authoritative.** Port packed phase/frame ordering
+  and wake quirks without adding stable-ID ties. The scheduled fixture declares
+  module registration in actor-list order and always returns one-frame sleeps;
+  full Behavior registration/AI sleep providers remain open. Hash registration
+  order and heap state, and retain previous fixture scopes/checksums. Use the
+  original preserved index child-rebalance branch for the C++ oracle, avoiding
+  its pointer alternative's out-of-bounds pointer formation on modern hosts.

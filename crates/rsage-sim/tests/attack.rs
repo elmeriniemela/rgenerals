@@ -145,3 +145,95 @@ fn stop_dead_target_and_reengage_clear_attack_flags_without_firing_early() {
     );
     assert!(a.snapshot().machine.current.is_none());
 }
+
+#[test]
+fn scheduled_attack_registration_delays_first_update_and_matches_composed_source_vectors() {
+    let (mut s, d) = setup();
+    s.scope = SCHEDULED_SCOPE.into();
+    for assertion in &mut s.assertions {
+        if let Assertion::DeathTick { tick, .. } = assertion {
+            *tick = 340;
+        }
+    }
+    let mut world = World::new(&s, d, "synthetic").unwrap();
+    let mut clone = world.clone();
+    let mut ticks = vec![];
+    for _ in 0..s.tick_limit {
+        world.step(|e| ticks.push(e.tick));
+        clone.step(|_| {});
+        assert_eq!(world.checksum(), clone.checksum());
+    }
+    let vectors: Value =
+        serde_json::from_str(include_str!("../../../tools/reference/attack_vectors.json")).unwrap();
+    let expected: Vec<_> = vectors["cases"][0]["expected"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r[3] == 1)
+        .take(36)
+        .map(|r| r[0].as_u64().unwrap() as u32 + 1)
+        .collect();
+    // Composition check: original registration wakes at frame one, then our
+    // fixture binding returns one-frame sleeps. Not a full AI oracle.
+    assert_eq!(ticks, expected);
+    assert!(s.assertions.iter().all(|a| world.check_assertion(a)));
+    assert!(world.scheduler().unwrap().current().is_none());
+}
+
+#[test]
+fn scheduled_mutual_kill_uses_heap_structure_and_declared_registration_order() {
+    let (mut s, mut d) = setup();
+    s.scope = SCHEDULED_SCOPE.into();
+    s.assertions.clear();
+    s.commands.push(Command {
+        tick: 0,
+        player: 2,
+        actor: 2,
+        order: Order::Engage { target: 1 },
+    });
+    d.initial_health = 5.0;
+    let mut world = World::new(&s, d.clone(), "synthetic").unwrap();
+    s.actors.reverse();
+    let mut reversed = World::new(&s, d, "synthetic").unwrap();
+    assert_ne!(world.checksum(), reversed.checksum());
+    for _ in 0..3 {
+        world.step(|_| {});
+        reversed.step(|_| {});
+    }
+    // Two equal-priority resident modules alternate which one updates first.
+    // Frame one only aims; frame two fires, in reverse registration order.
+    assert_eq!(world.actors()[0].death_tick, Some(2));
+    assert_eq!(world.actors()[1].health, 5.0);
+    assert_eq!(reversed.actors()[1].death_tick, Some(2));
+    assert_eq!(reversed.actors()[0].health, 5.0);
+    assert_eq!(world.actors()[0].shots, 0);
+    assert_eq!(world.actors()[1].shots, 1);
+}
+
+#[test]
+fn scheduled_commands_apply_before_due_updates_and_reengage_without_early_fire() {
+    let (mut s, d) = setup();
+    s.scope = SCHEDULED_SCOPE.into();
+    s.commands.extend([
+        Command {
+            tick: 2,
+            player: 1,
+            actor: 1,
+            order: Order::Stop,
+        },
+        Command {
+            tick: 3,
+            player: 1,
+            actor: 1,
+            order: Order::Engage { target: 2 },
+        },
+    ]);
+    s.assertions.clear();
+    let mut world = World::new(&s, d, "synthetic").unwrap();
+    let mut shots = vec![];
+    for _ in 0..5 {
+        world.step(|event| shots.push(event.tick));
+    }
+    assert_eq!(shots, [4]); // Stop cancels frame 2's due Fire update.
+    assert_eq!(world.actors()[1].health, 175.0);
+}

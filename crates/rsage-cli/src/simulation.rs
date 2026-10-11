@@ -9,6 +9,12 @@ struct AttackFrame {
     states: Vec<rsage_sim::attack::Snapshot>,
 }
 
+#[derive(serde::Serialize)]
+struct SchedulerFrame {
+    tick: u32,
+    scheduler: rsage_sim::scheduler::Scheduler,
+}
+
 pub fn run(command: Sim, as_json: bool, timings: bool) -> Result<bool> {
     let (profile_path, scenario_path) = match &command {
         Sim::Run {
@@ -31,6 +37,7 @@ pub fn run(command: Sim, as_json: bool, timings: bool) -> Result<bool> {
             let mut events = vec![];
             let mut checksums = vec![];
             let mut attack_trace = vec![];
+            let mut scheduler_trace = vec![];
             let mut shots = 0_u32;
             timed(timings, "sim.ticks", || {
                 for _ in 0..scenario.tick_limit {
@@ -41,6 +48,12 @@ pub fn run(command: Sim, as_json: bool, timings: bool) -> Result<bool> {
                         }
                     });
                     if trace {
+                        if let Some(scheduler) = world.scheduler() {
+                            scheduler_trace.push(SchedulerFrame {
+                                tick: world.tick() - 1,
+                                scheduler: scheduler.clone(),
+                            });
+                        }
                         checksums.push(world.checksum());
                         if let Some(states) = world.attack_states() {
                             attack_trace.push(AttackFrame {
@@ -71,9 +84,11 @@ pub fn run(command: Sim, as_json: bool, timings: bool) -> Result<bool> {
                     "definitions": world.definitions(), "actors": world.actors(),
                     "commands": world.commands(), "random": world.random(),
                     "attack_states": world.attack_states(),
+                    "scheduler": world.scheduler(),
                     "shots": shots, "assertions": assertions, "passed": passed,
                     "trace_enabled": trace, "events": events, "tick_checksums": checksums,
                     "tick_attack_states": attack_trace,
+                    "tick_schedulers": scheduler_trace,
                 }))?;
             } else {
                 println!(

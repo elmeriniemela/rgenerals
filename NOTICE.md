@@ -10,6 +10,7 @@ Its compatibility routines are translated from the published source in
 - `GameEngine/Source/Common/INI/INI.cpp`
 - `GameEngine/Source/Common/StateMachine.cpp`
 - `GameEngine/Source/GameLogic/AI/AIStates.cpp` and `GameEngine/Include/GameLogic/AIStateMachine.h`
+- `GameEngine/Source/GameLogic/System/GameLogic.cpp`, `GameEngine/Include/GameLogic/Module/UpdateModule.h`, and `GameEngine/Source/GameLogic/Object/Update/{UpdateModule,AIUpdate}.cpp`
 - `GameEngine/Source/GameLogic/Object/Weapon.cpp`, `Armor.cpp`, and `Body/ActiveBody.cpp`
 - `GameEngineDevice/Source/Win32Device/Common/Win32BIGFileSystem.cpp`
 - `Libraries/Source/WWVegas/WWMath/wwmath.h`

@@ -52,3 +52,9 @@ Hardware `perf` collection has not been verified here.
 Keep timing results separate from outcomes/checksums; compare controlled workloads
 and record instrumentation mode and overhead. GPU timing arrives with rendering.
 
+
+The scheduler layer can be profiled with the same `sim bench` command using
+`scenarios/ranger-scheduled-duel.json`. This includes resident heap maintenance
+and aim/fire updates. Trace mode also collects heap snapshots outside the core;
+keep it disabled when measuring simulation cost. Full AI sleep/module populations
+remain absent, so this fixture does not establish full-game scheduler performance.

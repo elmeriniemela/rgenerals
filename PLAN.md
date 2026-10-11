@@ -135,6 +135,14 @@ The next checkpoint adds `attack_state_probe_v1` and
 `scenarios/ranger-attack-states.json`: verified ordinary/sleeping state transitions
 and selected aim/fire callbacks layered over the weapon/body fixture. Its stock-data
 fixture reaches health zero at tick 339, independently of the weapon-only tick-303
-regression. See `docs/ATTACK.md`. Next port the original update heap and bind real
-controlled range/LOS and command/outer-AI paths; death and experience dependencies
-remain required before closing milestone 2. Neither fixture is full-unit gameplay.
+regression. See `docs/ATTACK.md`.
+
+The third checkpoint adds `scheduled_attack_probe_v1` with the original resident
+heap, packed frame/phase priorities, registration and wake rules. Runnable attack
+and duel scenarios reach health zero at tick 340; heap order determines the duel
+survivor. Six source-derived scheduler cases verify priorities, indices and wake
+behavior. See `docs/SCHEDULER.md`. The fixture registers only one selected attack
+binding per actor and returns one-frame sleeps; full AI/module registration and
+sleep calculation remain open. Next bind controlled geometry/range/LOS predicates,
+then normal command/outer-AI paths and death/experience dependencies before closing
+milestone 2. All three probes remain regression fixtures, not full-unit gameplay.

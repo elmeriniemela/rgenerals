@@ -25,5 +25,7 @@ jobs:
         run: python3 tools/reference/state_machine.py --check
       - name: Reproduce attack-state C++ vectors
         run: python3 tools/reference/attack.py --check
+      - name: Reproduce scheduler C++ vectors
+        run: python3 tools/reference/scheduler.py --check
       - name: Release arithmetic checks
         run: cargo test --workspace --release --locked

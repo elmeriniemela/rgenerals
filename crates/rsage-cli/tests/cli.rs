@@ -125,6 +125,48 @@ fn synthetic_probe_cli_traces_timings_bench_and_failure_codes() {
     assert!(attack_bench.status.success());
     let attack_bench: serde_json::Value = serde_json::from_slice(&attack_bench.stdout).unwrap();
     assert_eq!(attack_bench["checksum"], attack["checksum"]);
+    scenario["scope"] = rsage_sim::SCHEDULED_SCOPE.into();
+    scenario["assertions"][0]["tick"] = 8.into();
+    fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
+    let scheduled = invoke(&["--trace"], "run");
+    assert!(scheduled.status.success());
+    let scheduled: serde_json::Value = serde_json::from_slice(&scheduled.stdout).unwrap();
+    let scheduled_plain = invoke(&[], "run");
+    let scheduled_timed = invoke(&["--timings"], "run");
+    assert!(scheduled_plain.status.success() && scheduled_timed.status.success());
+    assert_eq!(scheduled_plain.stdout, scheduled_timed.stdout);
+    let scheduled_plain: serde_json::Value =
+        serde_json::from_slice(&scheduled_plain.stdout).unwrap();
+    for key in ["checksum", "actors", "random", "scheduler", "attack_states"] {
+        assert_eq!(scheduled[key], scheduled_plain[key]);
+    }
+    let scheduled_ticks: Vec<_> = scheduled["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["tick"].as_u64().unwrap())
+        .collect();
+    assert_eq!(scheduled_ticks, [2, 4, 8]);
+    assert_eq!(scheduled["tick_schedulers"].as_array().unwrap().len(), 10);
+    assert_eq!(
+        scheduled["tick_schedulers"][0]["scheduler"]["heap"],
+        serde_json::json!([0, 1])
+    );
+    assert_eq!(
+        scheduled["tick_schedulers"][1]["scheduler"]["heap"],
+        serde_json::json!([1, 0])
+    );
+    assert!(
+        scheduled_plain["tick_schedulers"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let scheduled_bench = invoke(&["--repeats", "2"], "bench");
+    assert!(scheduled_bench.status.success());
+    let scheduled_bench: serde_json::Value =
+        serde_json::from_slice(&scheduled_bench.stdout).unwrap();
+    assert_eq!(scheduled_bench["checksum"], scheduled["checksum"]);
     scenario["assertions"][0]["tick"] = 5.into();
     fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
     assert_eq!(invoke(&[], "run").status.code(), Some(1));

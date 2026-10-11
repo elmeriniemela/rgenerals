@@ -1,7 +1,8 @@
-//! Deterministic weapon/body and attack-state probes, not complete object/AI simulation.
+//! Deterministic weapon/body, attack-state and scheduled probes; incomplete object/AI simulation.
 //! Timing/damage translations derive from EA's Weapon.cpp, Armor.cpp and ActiveBody.cpp.
 //! See LICENSE.md, NOTICE.md and docs/COMBAT.md for scope and attribution.
 pub mod attack;
+pub mod scheduler;
 pub mod state_machine;
 
 use rsage_compat::{checksum::Crc, random::RandomStreams};
@@ -9,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 pub const SCOPE: &str = "weapon_body_probe_v1";
 pub const ATTACK_SCOPE: &str = "attack_state_probe_v1";
+pub const SCHEDULED_SCOPE: &str = "scheduled_attack_probe_v1";
 pub const RULES: &str = "zero_hour_1_04_source_subset_v1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -118,6 +120,7 @@ pub struct World {
     config_crc: Crc,
     actors: Vec<Actor>,
     attacks: Option<Vec<attack::Attack>>,
+    scheduler: Option<scheduler::Scheduler>,
     random: RandomStreams,
     definitions: Definitions,
     commands: Vec<Command>,
@@ -127,11 +130,11 @@ impl World {
     pub fn new(s: &Scenario, definitions: Definitions, fingerprint: &str) -> Result<Self, String> {
         definitions.validate()?;
         if s.schema_version != 1
-            || !matches!(s.scope.as_str(), SCOPE | ATTACK_SCOPE)
+            || !matches!(s.scope.as_str(), SCOPE | ATTACK_SCOPE | SCHEDULED_SCOPE)
             || s.rules != RULES
         {
             return Err(
-                "unsupported scenario schema/scope/rules; only weapon_body_probe_v1 and attack_state_probe_v1 are implemented"
+                "unsupported scenario schema/scope/rules; only weapon_body_probe_v1, attack_state_probe_v1 and scheduled_attack_probe_v1 are implemented"
                     .into(),
             );
         }
@@ -220,13 +223,29 @@ impl World {
         let mut config_crc = Crc::default();
         config_crc.update(b"rsage-weapon-body-state-v1");
         config_crc.update(&config_identity);
-        let attacks =
-            (s.scope == ATTACK_SCOPE).then(|| vec![attack::Attack::default(); actors.len()]);
+        let attacks = (s.scope != SCOPE).then(|| vec![attack::Attack::default(); actors.len()]);
+        let scheduler = if s.scope == SCHEDULED_SCOPE {
+            // Fixture module registration follows the declared creation order.
+            // Include it in configuration identity; old scopes keep their CRCs.
+            config_crc.update(&serde_json::to_vec(&s.actors).map_err(|e| e.to_string())?);
+            let mut scheduler = scheduler::Scheduler::default();
+            for _ in &actors {
+                scheduler.create(scheduler::Phase::Normal);
+            }
+            for setup in &s.actors {
+                let index = actors.iter().position(|a| a.id == setup.id).unwrap();
+                scheduler.register(index, 0);
+            }
+            Some(scheduler)
+        } else {
+            None
+        };
         Ok(Self {
             tick: 0,
             config_crc,
             actors,
             attacks,
+            scheduler,
             random: RandomStreams::new(s.seed),
             definitions,
             commands: s.commands.clone(),
@@ -244,6 +263,9 @@ impl World {
             .as_ref()
             .map(|a| a.iter().map(attack::Attack::snapshot).collect())
     }
+    pub fn scheduler(&self) -> Option<&scheduler::Scheduler> {
+        self.scheduler.as_ref()
+    }
     pub fn random(&self) -> &RandomStreams {
         &self.random
     }
@@ -254,7 +276,7 @@ impl World {
         &self.commands
     }
     /// One exact 30 Hz logic frame. Event sink belongs to caller, never feeds state.
-    /// Probe ordering is ascending stable ID; retail object scheduler is not ported.
+    /// Scheduled scope uses the original heap; earlier probes use ascending IDs.
     pub fn step(&mut self, mut emit: impl FnMut(Event)) {
         while let Some(c) = self
             .commands
@@ -278,71 +300,85 @@ impl World {
                         Order::Stop => attacks[i].stop(self.tick, input),
                     }
                 }
+                if let Some(scheduler) = &mut self.scheduler {
+                    scheduler.wake_ai(i, self.tick);
+                }
             }
             self.next_command += 1;
         }
-        for i in 0..self.actors.len() {
-            let source = &self.actors[i];
-            if source.health <= 0.0 {
-                if let Some(attacks) = &mut self.attacks {
-                    attacks[i].stop(self.tick, fixture_input(false, self.tick, source.ready_at));
-                }
-                continue;
+        if self.scheduler.is_some() {
+            while let Some(i) = self.scheduler.as_mut().unwrap().begin_due(self.tick) {
+                self.update_actor(i, &mut emit);
+                // Only the fixture attack binding is registered, with a one-frame
+                // return. Full AIUpdateInterface sleep computation is not ported.
+                self.scheduler.as_mut().unwrap().finish_update(self.tick, 1);
             }
-            let Some(j) = source
-                .target
-                .and_then(|id| self.actors.iter().position(|a| a.id == id))
-            else {
-                continue;
-            };
-            if let Some(attacks) = &mut self.attacks {
-                if !attacks[i].update(
-                    self.tick,
-                    fixture_input(self.actors[j].health > 0.0, self.tick, source.ready_at),
-                ) {
-                    continue;
-                }
-            } else if self.tick < source.ready_at || self.actors[j].health <= 0.0 {
-                continue;
+        } else {
+            for i in 0..self.actors.len() {
+                self.update_actor(i, &mut emit);
             }
-            // ArmorTemplate::adjustDamage followed by ActiveBody damage scalar 1.
-            let amount =
-                (self.definitions.damage * self.definitions.small_arms_coefficient).max(0.0);
-            let victim = &mut self.actors[j];
-            let before = victim.health;
-            if amount > 0.0 {
-                victim.health = (victim.health + -amount).clamp(0.0, self.definitions.max_health);
-            }
-            let died = before > 0.0 && victim.health == 0.0;
-            if died {
-                victim.death_tick = Some(self.tick);
-            }
-            let event = Event {
-                tick: self.tick,
-                source: self.actors[i].id,
-                target: self.actors[j].id,
-                damage: amount,
-                clipped_damage: before - self.actors[j].health,
-                health: self.actors[j].health,
-                died,
-            };
-            // Weapon::privateFireWeapon: clip exhaustion replaces inter-shot delay.
-            let a = &mut self.actors[i];
-            a.shots += 1;
-            a.ammo -= 1;
-            if a.ammo == 0 {
-                a.ammo = if self.definitions.clip_size == 0 {
-                    i32::MAX as u32
-                } else {
-                    self.definitions.clip_size
-                };
-                a.ready_at = self.tick + self.definitions.reload_frames;
-            } else {
-                a.ready_at = self.tick + self.definitions.delay_frames;
-            }
-            emit(event);
         }
         self.tick += 1;
+    }
+    fn update_actor(&mut self, i: usize, emit: &mut impl FnMut(Event)) {
+        let source = &self.actors[i];
+        if source.health <= 0.0 {
+            if let Some(attacks) = &mut self.attacks {
+                attacks[i].stop(self.tick, fixture_input(false, self.tick, source.ready_at));
+            }
+            return;
+        }
+        let Some(j) = source
+            .target
+            .and_then(|id| self.actors.iter().position(|a| a.id == id))
+        else {
+            return;
+        };
+        if let Some(attacks) = &mut self.attacks {
+            if !attacks[i].update(
+                self.tick,
+                fixture_input(self.actors[j].health > 0.0, self.tick, source.ready_at),
+            ) {
+                return;
+            }
+        } else if self.tick < source.ready_at || self.actors[j].health <= 0.0 {
+            return;
+        }
+        // ArmorTemplate::adjustDamage followed by ActiveBody damage scalar 1.
+        let amount = (self.definitions.damage * self.definitions.small_arms_coefficient).max(0.0);
+        let victim = &mut self.actors[j];
+        let before = victim.health;
+        if amount > 0.0 {
+            victim.health = (victim.health + -amount).clamp(0.0, self.definitions.max_health);
+        }
+        let died = before > 0.0 && victim.health == 0.0;
+        if died {
+            victim.death_tick = Some(self.tick);
+        }
+        let event = Event {
+            tick: self.tick,
+            source: self.actors[i].id,
+            target: self.actors[j].id,
+            damage: amount,
+            clipped_damage: before - self.actors[j].health,
+            health: self.actors[j].health,
+            died,
+        };
+        // Weapon::privateFireWeapon: clip exhaustion replaces inter-shot delay.
+        let a = &mut self.actors[i];
+        a.shots += 1;
+        a.ammo -= 1;
+        if a.ammo == 0 {
+            a.ammo = if self.definitions.clip_size == 0 {
+                i32::MAX as u32
+            } else {
+                self.definitions.clip_size
+            };
+            a.ready_at = self.tick + self.definitions.reload_frames;
+        } else {
+            a.ready_at = self.tick + self.definitions.delay_frames;
+        }
+        emit(event);
     }
     /// Probe-specific canonical schema, NOT retail snapshot/XferCRC compatibility.
     pub fn checksum(&self) -> u32 {
@@ -377,6 +413,20 @@ impl World {
                 ] {
                     word(v);
                 }
+            }
+        }
+        if let Some(scheduler) = &self.scheduler {
+            word(0x53434831); // SCH1: slots and resident heap order are authoritative.
+            word(scheduler.current().map_or(u32::MAX, |id| id as u32));
+            word(scheduler.modules().len() as u32);
+            for module in scheduler.modules() {
+                word(module.priority());
+                word(module.phase() as u32);
+                word(module.index().map_or(u32::MAX, |index| index as u32));
+            }
+            word(scheduler.heap().len() as u32);
+            for &id in scheduler.heap() {
+                word(id as u32);
             }
         }
         for stream in [&self.random.logic, &self.random.client, &self.random.audio] {

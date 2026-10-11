@@ -51,4 +51,28 @@ for frame, expected in zip(attack['tick_attack_states'][:340], reference):
 assert attack['passed'] and attack['shots'] == 36 and attack['actors'][1]['death_tick'] == 339
 assert attack['attack_states'][0]['machine']['current'] is None
 print(f"Local attack integration: 36 shots; target health 0 at tick 339; checksum {attack['checksum']:08x}.")
-print('Fixture attack state/weapon trace matches source-derived C++ branches; complete targeting/scheduling/death behavior still unsupported.')
+print('Fixture attack state/weapon trace matches source-derived C++ branches; complete targeting/outer AI/death behavior still unsupported.')
+
+# These are composed source checks: the original registration rule adds the
+# initial frame; the fixture binding then always returns a one-frame sleep.
+scenario = ROOT / 'scenarios/ranger-scheduled-attack.json'
+scheduled = invoke('run', '--trace')
+scheduled_plain = invoke('run')
+assert scheduled_plain == invoke('run', '--timings')
+for key in ['actors', 'commands', 'random', 'checksum', 'attack_states', 'scheduler']:
+    assert scheduled[key] == scheduled_plain[key], f'scheduler tracing changed {key}'
+assert scheduled['passed'] and scheduled['actors'][1]['death_tick'] == 340
+assert [e['tick'] for e in scheduled['events']] == [t+1 for t in expected_ticks]
+assert scheduled['tick_schedulers'][0]['scheduler']['heap'] == [0,1]
+assert scheduled['tick_schedulers'][1]['scheduler']['heap'] == [1,0]
+assert not scheduled_plain['tick_schedulers']
+bench = invoke('bench', '--repeats', '10')
+assert bench['checksum'] == scheduled['checksum'] and bench['assertions_passed']
+print(f"Local scheduled attack: 36 shots; health zero at tick 340; checksum {scheduled['checksum']:08x}.")
+scenario = ROOT / 'scenarios/ranger-scheduled-duel.json'
+duel = invoke('run', '--trace')
+assert duel['passed'] and duel['actors'][0]['death_tick'] == 340
+assert [a['shots'] for a in duel['actors']] == [35,36]
+assert duel['actors'][1]['health'] == 5
+print(f"Local scheduled duel: actor 2 survives with health 5; checksum {duel['checksum']:08x}.")
+print('Original heap/wake methods verified separately; these fixtures omit full AI sleep providers and death callbacks.')

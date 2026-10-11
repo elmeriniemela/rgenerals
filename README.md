@@ -1,8 +1,8 @@
 # rsage
 
 A Rust reimplementation targeting stock Zero Hour 1.04, Linux first. The current
-release includes the **compatibility toolkit and first milestone 2 weapon/body
-and attack-state probes**. It reads game data and runs deterministic combat arithmetic scenarios;
+release includes the **compatibility toolkit and milestone 2 weapon/body,
+attack-state and scheduled combat probes**. It reads game data and runs deterministic combat scenarios;
 full matches and map rendering are not implemented. See [PLAN.md](PLAN.md), [STATUS.md](STATUS.md), and the
 [parity checklist](docs/PARITY.md).
 
@@ -84,7 +84,19 @@ See [weapon/body scope and evidence](docs/COMBAT.md). The next layer is runnable
 
 This fixture adds the original aim/fire state sequence, producing shots at 1, 5,
 9, 31 and zero target health at tick 339. Geometry/range and scheduling are still
-fixture assumptions. See [attack-state boundary and remaining work](docs/ATTACK.md).
+fixture assumptions in that scope. See [attack-state boundary](docs/ATTACK.md).
+
+The scheduler layer is also runnable:
+
+```bash
+./target/release/rsage sim run --profile artifacts/stock.json \
+  scenarios/ranger-scheduled-duel.json
+```
+
+This controlled duel uses the original update heap and wake rules. Actor 2 survives
+with health 5 at tick 340; `--json --trace` exposes per-tick heap/state snapshots.
+Geometry, full AI sleep calculation and death callbacks remain open. See
+[scheduler scope and verification](docs/SCHEDULER.md).
 
 ## Development and profiling
 
@@ -101,6 +113,7 @@ python3 tools/reference/generate.py --check
 python3 tools/reference/combat.py --check
 python3 tools/reference/state_machine.py --check
 python3 tools/reference/attack.py --check
+python3 tools/reference/scheduler.py --check
 cargo test --workspace --release --locked
 cargo build --release --locked
 python3 tools/check_installation.py --profile artifacts/stock.json

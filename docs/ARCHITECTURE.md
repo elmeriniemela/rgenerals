@@ -41,7 +41,12 @@ the core. A probe projects weapon/body fields and reports all excluded Behavior
 modules; this does not fulfill the full-unit scenario contract below.
 `attack_state_probe_v1` additionally composes owned state-machine callbacks and
 non-turret aim/fire bindings, with authoritative flags included in checksums.
-See [ATTACK.md](ATTACK.md) for fixture predicates and remaining scheduling work.
+See [ATTACK.md](ATTACK.md) for fixture predicates.
+`scheduled_attack_probe_v1` adds the original resident heap/wake primitives with
+explicit fixture module registration and one-frame sleep returns. Heap indices,
+packed priorities and registration order enter authoritative state identities;
+host trace collection clones snapshots outside the core. See
+[SCHEDULER.md](SCHEDULER.md) for remaining full AI/module lifecycle integration.
 
 ## Full-unit simulation contract for milestone 2
 

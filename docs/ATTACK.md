@@ -92,13 +92,15 @@ not stock executable verification. Run both generators with `--check`.
 fixtures, tracing/timing invariance and fresh-world benchmark repeats. Synthetic
 CLI fixtures exercise the new scope without requiring installation data.
 
-Next implement the real sleepy-update scheduler before treating per-frame actor
-order as retail behavior: `GameLogic.cpp` processes commands before its update
+The next layer now implements the resident sleepy-update heap in a separate
+`scheduled_attack_probe_v1`; see [SCHEDULER.md](SCHEDULER.md). The older attack scope
+retains its fixed-ID fixture order. Full AI sleep providers and original module
+lifecycle integration remain open. The implemented source rules are: `GameLogic.cpp` processes commands before its update
 heap; priority is the packed `(frame << 2) | phase` value from `UpdateModule.h`.
 Equal priorities use the original heap's structure/rebalance behavior, not an
 invented actor-ID tie breaker. Registration replaces zero wake frames with frame
 1 during frame-zero setup. These rules can affect initial fire and mutual kills.
-Then bind controlled geometry/range/LOS and normal command/outer-state processing.
+Next bind controlled geometry/range/LOS and normal command/outer-state processing.
 Keep the angle/range assumptions explicit until their real providers exist.
 
 Death callbacks follow that scheduler work. `SlowDeathBehavior::onDie` marks the AI
