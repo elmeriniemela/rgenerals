@@ -30,6 +30,7 @@ parked; definitions, object creation and the command path are available.
 Next is ground movement and its remaining terrain/passability dependencies.
 
 Next: [bounded task and user visual-review state](NEXT.md).
+Executive overview: [project progress](progress.html).
 Start with `python3 tools/context.py`; [PARITY](PARITY.md) owns coverage.
 
 From the repository root:
