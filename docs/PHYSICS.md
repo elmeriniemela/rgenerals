@@ -22,7 +22,7 @@ authored path, per-frame position track or constant-speed interpolation.
 
 Normal move orders, chase/approach, avoidance and walking-animation selection
 remain unported. Units can be idle while sliding; that reflects the independent
-physics state. User visual review is tracked only in [NEXT](NEXT.md).
+physics state. User visual review is tracked only in [UAT](UAT.md).
 
 ## Original behavior and boundaries
 

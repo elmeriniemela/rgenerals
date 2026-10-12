@@ -34,6 +34,6 @@ parked; definitions, object creation and the command path are available.
 Step 5 closed: stock map objects spawn and their structures block routes. Milestone
 4's sandbox has click commands with replayable sessions; idle infantry acquire enemies and return fire; infantry group moves are ported. Ranger normal-death removal is ported. USA dozer move/stop is ported. First USA power-plant construction is ported. Resume/cancel/refund and replacement are ported. Chinook flight (hover locomotor, air paths) and supply gathering are ported. Next: USA unit production.
 
-Next: [bounded task and user visual-review state](NEXT.md).
+Next: [bounded task](NEXT.md). User review: [UAT](UAT.md).
 Start with `python3 tools/context.py`; [PARITY](PARITY.md) owns coverage and
 [WORKFLOW](WORKFLOW.md) owns build, verification and demo commands.

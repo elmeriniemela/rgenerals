@@ -62,7 +62,7 @@ window or GPU check; the user runs the visual commands above separately.
 The installed Ranger passes the source-derived static-pose and UV/DXT1 CPU checks,
 and independent TGA/material wire checks. Its posed hash remains
 `3d49239e122ea0d8976d67bd9cfeb41d1854b881c0be07fc3e8ef54e4aba3dff`.
-User visual-review state is recorded only in [NEXT](NEXT.md). Earlier GPU
+User visual-review state is recorded only in [UAT](UAT.md). Earlier GPU
 and base-pose inspection evidence predates the headless-only rule. This is not
 stock-executable, original renderer or idle-animation compatibility.
 
@@ -243,7 +243,7 @@ animated combat tick for all seven scenarios, preserving all core traces. Clock
 tests cover pause, batched redraws, speed-independent ticks and restart; shaders
 and upload layout are checked without a GPU. These are source-derived CPU and
 headless presentation checks, not GPU/stock executable or full original animation
-system compatibility. User visual-review state lives in [NEXT](NEXT.md).
+system compatibility. User visual-review state lives in [UAT](UAT.md).
 
 Full headless acceptance on 2026-10-11 passed all 20 steps. This included all
 175 installed animation samples and every-tick CLI/animated-viewer agreement for
@@ -307,7 +307,7 @@ samples. Headless comparisons cover every tick of all seven probes in diagram,
 shared-idle and rifle modes. Synthetic tests cover independent IDs, repeated shots,
 idle return, health zero, pause, sparse redraws/speed/restart and draw offsets.
 This verifies source-derived CPU sampling and the synthetic binding; it is not
-GPU, original draw-state or stock-executable verification. User review: [NEXT](NEXT.md).
+GPU, original draw-state or stock-executable verification. User review: [UAT](UAT.md).
 
 Full headless acceptance for this slice passed on 2026-10-11. All seven core
 checksums stayed unchanged; 21 scenario/presentation runs and 188 installed pose
@@ -337,7 +337,7 @@ equal endpoints, all selectors and cross-byte indices. The installed-content che
 compares every dozer texture pixel through that source routine in memory. Headless
 viewer checks cover static buffers, alpha/depth bindings, per-tick world agreement
 and restart. This is source-derived/stock-data evidence, without GPU or stock
-executable verification. Manual review is tracked in [NEXT](NEXT.md).
+executable verification. Manual review is tracked in [UAT](UAT.md).
 
 Completed stock power-plant draw groups and their required material/shader arrays
 are covered in [CONSTRUCTION](CONSTRUCTION.md#presentation-and-demo). Construction

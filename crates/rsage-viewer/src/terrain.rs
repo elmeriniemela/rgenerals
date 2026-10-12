@@ -77,7 +77,7 @@ impl Camera {
     }
     pub fn advance(&mut self, seconds: f32) {
         let dt = seconds.min(0.1);
-        let x = i32::from(self.keys[1]) - i32::from(self.keys[0]);
+        let x = i32::from(self.keys[0]) - i32::from(self.keys[1]);
         let y = i32::from(self.keys[2]) - i32::from(self.keys[3]);
         self.pan(x as f32 * dt * 0.5, y as f32 * dt * 0.5);
         self.yaw += (i32::from(self.keys[5]) - i32::from(self.keys[4])) as f32 * dt;
@@ -919,6 +919,33 @@ impl Gpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn camera_a_d_pan_left_right_at_any_yaw() {
+        for yaw in [0.0, 0.8, 1.45, 3.0, -1.5] {
+            for (key, expected_sign) in [(KeyCode::KeyA, 1.0), (KeyCode::KeyD, -1.0)] {
+                let mut camera = Camera {
+                    target: [0.0; 3],
+                    distance: 150.0,
+                    yaw,
+                    elevation: 0.65,
+                    span: 1000.0,
+                    keys: [false; 6],
+                };
+                let point = camera.target;
+                let before = camera.project(point).unwrap();
+                camera.key(key, true);
+                camera.advance(0.1);
+                let after = camera.project(point).unwrap();
+                // Panning left moves a stationary world point right on screen.
+                assert!((after[0] - before[0]) * expected_sign > 0.0);
+                assert!((after[1] - before[1]).abs() < 0.001);
+                camera.key(key, false);
+                let stopped = camera.target;
+                camera.advance(0.1);
+                assert_eq!(camera.target, stopped);
+            }
+        }
+    }
     #[test]
     fn terrain_shader_vertex_and_atlas_bindings_validate_headlessly() {
         let module = naga::front::wgsl::parse_str(include_str!("terrain.wgsl")).unwrap();

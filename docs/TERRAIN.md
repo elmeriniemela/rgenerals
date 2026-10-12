@@ -117,7 +117,7 @@ is 2048 × 1024; packed SHA-256:
 The map contains 18,580 primary-blend references, 463 extra-blend references and
 zero cliff-UV references. Counts include the stored final sample row/column;
 rendering uses the cell grid. Evidence is source-derived/local integration, not
-GPU or stock-executable verification. User visual-review state: [NEXT](NEXT.md).
+GPU or stock-executable verification. User visual-review state: [UAT](UAT.md).
 
 ```bash
 python3 tools/reference/terrain_tiles.py --check
@@ -157,7 +157,7 @@ references remain 18,580 primary, 463 extra and 0 cliff, including the final
 sample row and column. The packed atlas hash is unchanged:
 `e9e203c8419930f9e85eb79b21de5068a2c36f5ec3dac482996c03b32d08a8cd`.
 Evidence is source-derived and local integration, not GPU or stock-executable
-verification. User visual review is pending in [NEXT](NEXT.md).
+verification. User visual-review state: [UAT](UAT.md).
 
 ## Remaining scope
 

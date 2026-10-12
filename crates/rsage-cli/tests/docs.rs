@@ -101,12 +101,13 @@ fn status_and_next_stay_brief_and_linked() {
         assert!(status.contains(link), "STATUS.md must link to {link}");
     }
     let next = std::fs::read_to_string(docs.join("NEXT.md")).unwrap();
-    for heading in [
-        "## Outcome",
-        "## First reads",
-        "## Acceptance",
-        "## Visual review",
-    ] {
+    for heading in ["## Outcome", "## First reads", "## Acceptance"] {
         assert!(next.contains(heading), "NEXT.md needs {heading}");
     }
+    assert!(next.contains("(UAT.md)"), "NEXT.md must link to UAT.md");
+    let uat = std::fs::read_to_string(docs.join("UAT.md")).unwrap();
+    assert!(
+        uat.contains("## Pending reviews"),
+        "UAT.md needs a pending review queue"
+    );
 }

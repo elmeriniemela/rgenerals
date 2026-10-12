@@ -18,7 +18,7 @@ The shared core owns position, orientation, velocity and terrain contact. The vi
 uses actual controller orientation, with the game XY/Z to display XZ/Y axis swap;
 headless checks compare every prepared instance position and controller yaw.
 Idle/fire animation previews remain; walking-animation selection is not ported.
-User visual-review state is tracked only in [NEXT](NEXT.md).
+User visual-review state is tracked only in [UAT](UAT.md).
 
 `locomotor_probes` are explicit diagnostic goal-provider inputs, not GameMessages.
 A nonnull goal follows AIUpdate's POSITION_EXPLICIT call convention: path distance

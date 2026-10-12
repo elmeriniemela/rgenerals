@@ -72,7 +72,7 @@ W3DModelDraw selects AIRngr_SKN; HLOD names AIRngr_SKL. Draw-state selection is
 traced only, not ported.
 
 Implemented host-only combat model instances: `rsage-viewer/src/{presentation,terrain,scene}.rs`.
-Presentation scope/evidence: [VIEWER](VIEWER.md); active task/review state: [NEXT](NEXT.md).
+Presentation scope/evidence: [VIEWER](VIEWER.md); active task: [NEXT](NEXT.md); user review: [UAT](UAT.md).
 
 Implemented Ranger material/texture subset: `WW3D2/w3d_file.h`: material/pass,
 shader, vertex-material, texture-name and UV wire records; `meshmdlio.cpp`:

@@ -3,7 +3,7 @@
 Construction ([CONSTRUCTION](CONSTRUCTION.md)), Chinook flight
 ([LOCOMOTOR](LOCOMOTOR.md#airborne-hover-chinook)) and supply gathering
 ([SUPPLY](SUPPLY.md)) are implemented. [STATUS](STATUS.md) indexes capabilities;
-[PARITY](PARITY.md) owns coverage.
+[PARITY](PARITY.md) owns coverage; [UAT](UAT.md) owns user review.
 
 ## Outcome
 
@@ -38,24 +38,4 @@ first slice is the supply center producing a Chinook (it also needs the center's
 - Use synthetic state/accounting tests and a stock-data scenario; verify
   deterministic replay and headless CLI/viewer agreement.
 - Full installed-content acceptance and headless viewer sweep before committing
-  ([WORKFLOW](WORKFLOW.md)); manual visual verification remains pending.
-
-## Visual review
-
-Accepted by the user on 2026-10-11: command-path HUD/AI badges, physics-force demo,
-locomotor-goal demo. Open each pending scenario with
-`cargo run --release -p rsage-viewer -- <scenario> --paused` (agents never launch it);
-its `review` text and expectations say what to look for. G shows the pathfinder
-overlay. Pending user review:
-
-- `scenarios/ranger-move-route.json`: route around the cliff band, run clip.
-- `scenarios/ranger-move-attack.json`: move, stop, approach, fire, DYING clip and corpse removal.
-- `scenarios/ranger-move-map.json`: route around map structures.
-- `scenarios/ranger-group-move.json`: three Rangers march in columns.
-- `scenarios/ranger-sandbox.json`: click commands, return fire and corpse removal.
-- `scenarios/dozer-build-lifecycle.json`: stop/resume, full refund, footprint reuse and two completed plants.
-- `scenarios/dozer-build-power.json`: docking, progress/cash/power, completed plant and departure.
-- `scenarios/dozer-move-map.json`: reverse, obstacle detour, stop/resume and static stock model.
-- `scenarios/chinook-flight.json`: Chinook lifts to 100 units, flies two legs and overshoots diagonally (original speed quirk); static model.
-- `scenarios/supply-gather.json`: Chinook loads 8 boxes at a pile, delivers $600 per trip to the center and finishes the 50-box pile ($4750); the center is not drawn.
-- The unified viewer itself (D29): one world view per scenario, review/expectation HUD.
+  ([WORKFLOW](WORKFLOW.md)); add new visual checks to [UAT](UAT.md).

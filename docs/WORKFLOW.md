@@ -67,8 +67,9 @@ cargo run --release -p rsage-viewer -- scenarios/<name>.json --paused
 ```
 
 AI agents must not execute this launch. When a task adds or changes behaviour, add
-or update the scenario's expectations, then list the scenario as pending in NEXT
-until the user reports the visual result. Controls: [VIEWER](VIEWER.md).
+or update the scenario's expectations, then add the scenario to [UAT](UAT.md)
+with the change and what to inspect. The user removes reviewed entries; agents
+keep entries pending until the user reports review or removes them. Controls: [VIEWER](VIEWER.md).
 
 ## Work cadence and context budget
 
@@ -103,7 +104,7 @@ until the user reports the visual result. Controls: [VIEWER](VIEWER.md).
    require rerunning unrelated tests. Documentation-only edits use
    `cargo test --profile checked -p rsage-cli --test docs`.
    Give the user the scenario to open in the viewer; agent acceptance stays
-   headless and user visual review remains pending.
+   headless and new visual checks go in [UAT](UAT.md) until user review.
 5. Update NEXT, the PARITY row and the one owning feature document. Touch other
    documents only for a new durable fact. Do not restate values the checks
    already assert (checksums, shot counts, ticks) in prose.
@@ -140,7 +141,8 @@ LICENSE and NOTICE. The `docs` test checks root placement and local links.
 
 | Document | Owns | Update when |
 |---|---|---|
-| NEXT | Active outcome, first reads, acceptance, user visual-review state | Task or review state changes |
+| NEXT | Active outcome, first reads, acceptance, link to UAT | Task changes |
+| UAT | Pending user visual reviews | Agents add changed outcomes; user removes reviewed entries |
 | STATUS | Compact capability/link index | Available capabilities change |
 | PLAN | Milestones and long-term architecture requirements | Roadmap changes |
 | Feature docs | Detailed supported behavior, limitations and evidence | That feature changes |
@@ -163,7 +165,8 @@ python3 tools/context.py --symbol crates/rsage-scenario/src/lib.rs load_with_vfs
 python3 tools/context.py --output target/context/current.md
 ```
 
-Without selectors, the packet contains STATUS/NEXT. With `--section` or `--symbol`,
+Without selectors, the packet contains STATUS/NEXT; UAT stays outside the packet.
+Read UAT only when adding or handling reviews. With `--section` or `--symbol`,
 only the requested excerpts are included; the initial brief is not repeated.
 Packets include current file SHA-256 and numbered lines. Requested sections end at
 the next sibling heading; symbol searches show at most three short anchors. Missing

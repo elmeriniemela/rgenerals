@@ -32,7 +32,7 @@ lists each unit's health, shots and AI state, plus the latest "not ported" bound
 | Right arrow or Step | Pause and advance exactly one simulation tick |
 | R or Restart | Restore initial world, RNG, command cursor, expectations and indicators |
 | Minus / Plus or Slower/Faster | 0.25x, 0.5x, 1x, 2x, 4x or 8x playback |
-| WASD / right drag | Pan camera |
+| WASD / right drag | Pan camera (A left, D right relative to the view) |
 | Q/E / left drag | Orbit camera |
 | Wheel | Zoom |
 | C | Reframe the units |
@@ -74,7 +74,7 @@ headlessly, requiring identical per-tick checksums and messages.
 ## Automated headless verification
 
 AI agents run only automated headless tests and scenarios; they never open a window.
-Visual verification belongs to the user; [NEXT](NEXT.md) owns its current state.
+Visual verification belongs to the user; [UAT](UAT.md) owns its current state.
 
 ```bash
 target/release/rsage sim run --profile artifacts/stock.json scenarios/ranger-group-move.json
