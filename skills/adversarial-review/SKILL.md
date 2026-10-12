@@ -1,60 +1,100 @@
 ---
 name: adversarial-review
 description: >
-  Adversarial architecture review of the system design and codebase evolution.
-  Identifies structural risks, architectural drift, boundary violations, second
-  sources of truth, unnecessary complexity, or performance hazards in hot paths.
-  Use when the user asks for an adversarial review, architecture review, or
+  Adversarial review of the repository's tools, documentation and agent
+  workflow. Questions whether each file, script, check and rule is needed,
+  finds unnecessary or legacy material to delete, and proposes process changes
+  that let agents verify work cheaply and make faster progress on the port.
+  Use when the user asks for an adversarial review, workflow review, or
   /adversarial-review. This is not the diff or pull-request /review skill.
 ---
 
-# Adversarial architecture review
+# Adversarial workflow review
 
-Review the architecture and design integrity. Do not edit code. Do not launch graphical or interactive checks. Store the results into `docs/ADVERSARIAL_REVIEW.md`.
+Act as a skeptic of everything that is not the port itself. Nothing is required
+just because it exists, is referenced by instructions, or is enforced by a check.
+Every tool, document, rule, test, generated file and workflow step must justify
+its maintenance and context cost by making agents faster or verification more
+reliable. Default to deletion; the burden of proof is on keeping.
 
-The standard `/review` skill handles local diffs, patch reviews, and pull requests. This skill acts as an adversarial architect: it evaluates whether the current design or proposed changes are structurally sound, cohesive, maintainable, and aligned with core architectural principles.
+Do not edit code, docs or tools during the review, except for writing the result. Do not launch graphical, GPU
+or interactive checks. Do not run expensive full verification just for the
+review; prefer timings and results that already exist.
 
 ## Preparation
 
-1. Review relevant high-level architecture documentation, design decisions, and subsystem specifications before inspecting changes.
-2. Focus on structural design, contracts, and module boundaries rather than transient files or generated fixtures.
-3. If a previous review exists in `docs/ADVERSARIAL_REVIEW.md`, verify cited findings against the current codebase before repeating them.
+1. Read the repository's agent instructions and workflow documentation the way a
+   new agent would, noting each step that costs time or context.
+2. If a previous review exists, re-check each finding against the current tree.
+   Drop resolved ones; repeat only what is still true, with fresh evidence.
+3. Inventory instead of reading everything: list every document, tool, script,
+   test suite, generated artifact and instruction file with its size.
+4. Measure cheaply: recent commit history (what share of changes goes to docs and
+   tooling versus port functionality; which files every task is forced to touch),
+   existing verification reports (step durations, slowest and redundant steps),
+   and reference searches showing what each file is actually used by.
+
+## Question every file
+
+For each document, tool, script, test or generated artifact, ask:
+
+- What would break or be lost if it were deleted today? If the answer is
+  "nothing" or "only references to it", it should go.
+- Is it the single owner of its content, or does it overlap with another file,
+  the code itself, version-control history or generated output?
+- Was it written for a past state of the project (a migration, a removed
+  feature, a superseded runner, a historical measurement)?
+- Does an agent read or run it on most tasks? If so, is it as short and direct
+  as possible? If not, why is it maintained?
+- Could it be generated, merged into a neighbour, or replaced by a simpler
+  command or an existing tool?
+- Is it tested or enforced for its own sake rather than for port correctness?
 
 ## What to inspect
 
-Focus on structural cohesion, system boundaries, and critical execution paths:
-
-- **Subsystem boundaries and ownership**: Separation of concerns, explicit ownership hierarchies, and strict isolation between core logic and presentation or external I/O.
-- **State management and single source of truth**: Authoritative state models, avoiding duplicate registries, shadow states, or parallel representations.
-- **Execution and invariant soundness**: Adherence to established scheduling models, update order invariants, and deterministic behavior.
-- **Critical and hot paths**: Avoiding hidden runtime overhead, redundant allocations, unnecessary transformations, or unjustified complexity in performance-sensitive paths.
-- **Architectural drift**: Identifying ad-hoc workarounds, leaky abstractions, or shortcuts that compromise long-term extensibility.
+- **Dead and legacy material**: unreferenced or superseded scripts, flags, demos,
+  fixtures, modules, tests and docs; prose narrating history instead of current
+  behavior.
+- **Duplication**: overlapping documents, rules repeated across instruction files,
+  parallel wrappers running the same checks, hand-written tables that could be
+  generated from source.
+- **Documentation tax**: docs every task must update, structure or budget checks
+  that force churn, documents too long to read selectively, evidence journals
+  that belong in generated reports.
+- **Verification cost and signal**: slow or repeated steps, check selections that
+  miss affected code or include unrelated suites, tests pinning opaque values
+  instead of behavior, failures that do not point at the first difference.
+- **Agent friction**: reads needed before a first useful edit; instructions that
+  are vague, contradictory, unenforced, or cost more than they protect; context
+  tooling that does not actually shorten lookups.
+- **Progress orientation**: whether the process keeps agents on usable port
+  functionality or invites diagnostics, presentation work and doc polish.
 
 ## Judge these questions
 
-- **Architectural integrity vs. ad-hoc extensions**: Does the change introduce special-cased branches, auxiliary bypasses, or secondary state rather than integrating cleanly into the primary domain model?
-- **Separation of concerns**: Do peripheral or presentation layers strictly observe domain state, or do they leak into or influence core logic?
-- **Single source of truth**: Is there a single authoritative source for configurations and entities, or are data models duplicated across subsystems?
-- **Execution invariants and determinism**: Does the design preserve required update order, reference invariants, and deterministic execution without competing control flows?
-- **Hot-path efficiency**: Are hot paths free of unnecessary allocations, repeated lookups, redundant serializations, or heavy runtime overhead that belongs in initialization or diagnostics?
-- **Simplicity vs. over-engineering**: Does the design introduce premature abstractions, unnecessary layers of indirection, or speculative generality where a straightforward, direct solution suffices?
+- What can be deleted today with no loss of correctness evidence or capability?
+- Which check gives the most confidence per second, and is it the default?
+- Which instruction would a new agent misread, skip, or follow at needless cost?
+- Does each proposed addition remove more than it adds? Prefer deleting a rule,
+  document or script over adding one; never propose new frameworks.
 
-Intentionally chosen baseline constraints (such as deliberate single-threaded execution, reference-accurate quirks and arithmetic, or avoidance of unsafe constructs) represent architectural decisions, not defects.
+Fidelity to the original game, exact-arithmetic reference checks, headless-only
+agent verification, read-only reference content and explicitly settled decisions
+are constraints, not defects. Recommend making them cheaper, never weaker.
 
 ## Output
 
-Report the highest-severity issues (typically five to eight items), ordered from highest to lowest severity. Format each issue using:
+1. A findings table, highest impact first (typically six to ten rows):
+   `Impact | Kind | Target | Cost today | Evidence | Action`
+   - **Impact**: `High`, `Medium` or `Low` by agent time/tokens saved or risk removed.
+   - **Kind**: `Delete`, `Merge`, `Simplify`, `Speed up` or `Process`.
+   - **Evidence**: paths, reference counts, report timings or commit hashes.
+   - **Action**: one concrete sentence a later agent can execute.
+2. **Delete list**: exact paths or sections safe to remove, each with the
+   reference check that proves it unused and what must change alongside it.
+3. One short paragraph on the **biggest cost sink** in the current workflow.
+4. One short paragraph on the **highest-leverage change** for faster verified progress.
 
-`Severity | Area | Why it matters | Evidence | Direction`
-
-- **Severity**: `High`, `Medium`, or `Low`.
-- **Area**: The affected subsystem or architectural boundary.
-- **Why it matters**: The structural or operational risk introduced.
-- **Evidence**: Specific file path, symbol, or interface inspected.
-- **Direction**: A concise, actionable recommendation (one sentence).
-
-Conclude with:
-1. One short paragraph summarizing the **biggest structural risk**.
-2. One short paragraph identifying the **highest-leverage improvement**.
-
-Store the results into `docs/ADVERSARIAL_REVIEW.md`. Do not rewrite code in the review. Anchor every finding directly to concrete evidence in the codebase.
+Anchor every finding in evidence gathered this run; label estimates as estimates.
+Overwrite `docs/ADVERSARIAL_REVIEW.md` with the result. Do not link the review
+from task briefs.
