@@ -60,6 +60,9 @@ pub struct Expectation {
     /// VeterancyLevel: 0 regular, 1 veteran, 2 elite, 3 heroic.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub level: Option<u8>,
+    /// The object's owner has been defeated by the victory conditions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub defeated: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -162,6 +165,12 @@ impl Checker {
                     && e.shots.is_none_or(|s| actor.shots == s)
                     && e.min_shots.is_none_or(|s| actor.shots >= s)
                     && e.dead.is_none_or(|d| dead == d)
+                    && e.defeated.is_none_or(|d| {
+                        world
+                            .core()
+                            .is_some_and(|c| c.player_defeated(actor.player))
+                            == d
+                    })
                     && {
                         let veterancy = world.core().and_then(|c| c.veterancy_of(e.object));
                         e.experience
@@ -198,7 +207,8 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.queued.is_some()
                 || e.progress.is_some()
                 || e.experience.is_some()
-                || e.level.is_some())
+                || e.level.is_some()
+                || e.defeated.is_some())
         {
             return Err(crate::Error(
                 "removed expectation cannot assert live object fields".into(),
@@ -244,6 +254,9 @@ pub fn describe(world: &World, id: u32) -> String {
         .core()
         .and_then(|c| c.production_report())
         .and_then(|p| p.queues.get(&id));
+    let defeated = world
+        .core()
+        .is_some_and(|c| c.player_defeated(actor.player));
     let mut observed = format!(
         "state {} at ({x:.0}, {y:.0}) health {} shots {}{}",
         state.unwrap_or("-"),
@@ -253,6 +266,9 @@ pub fn describe(world: &World, id: u32) -> String {
     );
     if let Some(h) = altitude_above_ground.filter(|h| *h > 0.0) {
         observed.push_str(&format!(" altitude {h:.1}"));
+    }
+    if defeated {
+        observed.push_str(" owner defeated");
     }
     if let Some((xp, level)) = world
         .core()

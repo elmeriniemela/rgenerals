@@ -1181,3 +1181,34 @@ fn a_guarding_crusader_kills_the_intruder_in_its_circle_and_returns_deterministi
         assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
     }
 }
+
+#[test]
+fn losing_the_last_victory_building_defeats_a_player_and_kills_the_rest_deterministically() {
+    let Some(run) = play("crusader-victory.json", |_| {}) else {
+        return;
+    };
+    assert!(run.assertions);
+    assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
+    let report = run.world.core().unwrap().victory_report().unwrap();
+    assert_eq!(report.defeated, [(2, 1370)]);
+    assert_eq!(report.end_frame, Some(1370));
+    assert_eq!(report.winners, [1]);
+    // The defeated side's Humvee died in the same frame, without a killer's credit.
+    let death = run
+        .events
+        .iter()
+        .find(|e| e.target == 3 && e.died)
+        .map(|e| e.tick);
+    assert_eq!(death, Some(1370));
+    let vfs = vfs().unwrap();
+    let prepared =
+        rsage_scenario::load_with_vfs(vfs, &root().join("scenarios/crusader-victory.json"))
+            .unwrap();
+    let mut first = prepared.initial;
+    let mut replay = first.clone();
+    for tick in 0..prepared.scenario.tick_limit {
+        first.step(|_| {});
+        replay.step(|_| {});
+        assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
+    }
+}

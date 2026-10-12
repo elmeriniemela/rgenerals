@@ -138,3 +138,9 @@ Scenario `scenarios/crusader-guard.json`. New: a Crusader ordered to guard (600,
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/crusader-guard.json --paused
 ```
+
+Scenario `scenarios/crusader-victory.json`. New: when the Crusader destroys the enemy's last building (tick 1370) player 2 is defeated at the end of that frame, its Humvee is killed and the HUD line `PLAYER 2 DEFEATED T1370 / WINNER 1` appears. Known limits: observers, alliances and tech buildings are not ported ([VICTORY](VICTORY.md)); headless checks cover it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/crusader-victory.json --paused
+```

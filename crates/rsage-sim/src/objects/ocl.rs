@@ -79,7 +79,9 @@ impl World {
         if g.names.is_empty() {
             return;
         }
-        // No player is ever "inactive" until victory conditions exist.
+        if g.requires_live_player && self.dead_players.contains(&player) {
+            return; // no useful objects for dead players
+        }
         if !g.unsupported.is_empty() {
             self.boundary(source, "ocl: nugget options not ported");
             return;

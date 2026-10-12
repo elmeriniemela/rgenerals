@@ -90,6 +90,25 @@ pub fn draw(player: &Playback, name: &str) -> Canvas {
             GOLD,
         );
     }
+    if let Some(report) = player.world.core().and_then(|c| c.victory_report()) {
+        let mut line: Vec<String> = report
+            .defeated
+            .iter()
+            .map(|(p, t)| format!("PLAYER {p} DEFEATED T{t}"))
+            .collect();
+        if !report.winners.is_empty() {
+            line.push(format!(
+                "WINNER {}",
+                report
+                    .winners
+                    .iter()
+                    .map(u32::to_string)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            ));
+        }
+        c.text(24.0, 572.0, 1.3, &line.join(" / "), RED);
+    }
     c.rect(0.0, 600.0, 1200.0, 200.0, PANEL);
     let views = crate::presentation::actors(player);
     let span = 1120.0 / views.len().clamp(1, 4) as f32;

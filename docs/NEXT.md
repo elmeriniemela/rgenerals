@@ -1,28 +1,28 @@
-# Next task: victory conditions and player defeat
+# Next task: structure death effects (CreateObjectDie, rubble and debris)
 
-Units can move, attack-move and guard, and fights end in wrecks. A skirmish still never
-ends: nothing decides that a side has lost. [STATUS](STATUS.md) indexes capabilities,
-[PARITY](PARITY.md) owns coverage and [UAT](UAT.md) owns pending visual review.
+Vehicles blow apart into hulks and debris ([OCL](OCL.md)), but a destroyed building just
+vanishes: `CreateObjectDie` and `FXListDie` are boundary notes. [STATUS](STATUS.md) indexes
+capabilities, [PARITY](PARITY.md) owns coverage and [UAT](UAT.md) owns pending visual review.
 
 ## Outcome
 
-Port the skirmish end rule: `GameLogic::update`'s victory check (`VictoryConditions`
-multiplayer rules, `Player::isPlayerActive`/`killPlayer`, `hasAnyBuildFacility`,
-`hasAnyUnits`), the `RequiresLivePlayer` check of object creation lists and the elimination
-of a defeated player's remaining objects. Deliver a scenario where one side loses its last
-building and unit, is declared defeated, and the match result is reported with expectations.
+Port `CreateObjectDie` (the creation-list branch of a die module, including its
+`ExemptStatus` variant) on the object-creation engine, and the structure death path of the
+stock USA buildings: `DestroyDie` ordering, the rubble/debris lists of the power plant and
+barracks, and the footprint they leave. Deliver a scenario where a destroyed power plant
+leaves its stock rubble objects and debris pieces, with expectations.
 
 ## Active contract
 
-- Port the original check cadence and the order of `killPlayer` effects; unsupported
-  branches (scripts, observers, alliances) are explicit boundaries, never silent skips.
+- Port the original die-module order and the logic draws of the lists; unsupported nugget
+  options are explicit boundaries, never silent skips.
 - Evidence: stock-data scenario with replay determinism; unchanged earlier scenarios.
 
 ## First reads
 
-- `GameLogic.cpp`: the victory/defeat update; `Player.cpp`: `isPlayerActive`, `killPlayer`,
-  `hasAnyObjects`; `VictoryConditions.cpp`.
-- [OBJECTS](OBJECTS.md), [OCL](OCL.md).
+- `CreateObjectDie.cpp`, `DestroyDie.cpp`, `FXListDie.cpp`, `Object::onDie` ordering;
+  `AmericaPowerPlant` die modules and the `OCL_*PowerPlant*` lists in `ObjectCreationList.ini`.
+- [OCL](OCL.md), `objects.rs::on_die`, [VICTORY](VICTORY.md).
 
 ## Acceptance
 

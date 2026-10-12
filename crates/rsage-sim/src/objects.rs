@@ -24,6 +24,7 @@ mod projectile;
 mod supply;
 mod targeting;
 mod veterancy;
+mod victory;
 pub use group::GroupConfig;
 pub use projectile::{ProjectileSpec, System as ProjectileSystem};
 
@@ -345,6 +346,9 @@ pub struct Scenario {
     /// Unit production (ProductionUpdate queues); needs movement and construction.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub production: bool,
+    /// Multiplayer victory conditions (VICTORY_NOBUILDINGS) and player defeat.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub victory: bool,
     /// Spawn the terrain map's ObjectsList before `objects` (host-prepared).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub map_objects: bool,
@@ -472,6 +476,9 @@ pub struct World {
     projectiles: Option<projectile::System>,
     veterancy: Option<crate::veterancy::Rules>,
     pending_destroy: Vec<u32>,
+    /// The victory conditions once enabled, and `Player::m_isPlayerDead` flags.
+    victory: Option<victory::Victory>,
+    dead_players: std::collections::BTreeSet<u32>,
     stub_updates: u64,
     boundaries: Vec<Boundary>,
 }
@@ -781,12 +788,26 @@ impl World {
             projectiles: None,
             veterancy: None,
             pending_destroy: vec![],
+            victory: None,
+            dead_players: Default::default(),
             next_force: 0,
             stub_updates: 0,
             boundaries: vec![],
         };
         for setup in &s.objects {
             world.new_object(setup)?;
+        }
+        if s.victory {
+            let mut players: Vec<u32> = s
+                .objects
+                .iter()
+                .map(|o| o.player)
+                .filter(|&p| p < MAP_PLAYER_BASE)
+                .collect();
+            if let Some(c) = &s.construction {
+                players.extend(c.players.iter().map(|p| p.player));
+            }
+            world.enable_victory(players);
         }
         let mut previous = 0;
         for m in &s.messages {
@@ -2539,6 +2560,8 @@ impl World {
             }
         }
 
+        self.update_victory();
+
         // Source condition input projection after updates; Drawable matching stays client-side.
         for o in self.objects.iter_mut().flatten() {
             let a = o.attack_snapshot();
@@ -3082,6 +3105,14 @@ impl World {
         word(self.next_message as u32);
         word(self.next_object_id);
         word(self.next_group_id);
+        if let Some(v) = self.victory_report() {
+            word(v.defeated.len() as u32);
+            for (player, tick) in v.defeated {
+                word(player);
+                word(tick);
+            }
+            word(v.end_frame.unwrap_or(u32::MAX));
+        }
         word(self.selections.len() as u32);
         for (player, ids) in &self.selections {
             word(*player);
