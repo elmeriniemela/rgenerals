@@ -89,7 +89,8 @@ presented actors (8-unit radius cylinders) and then the logical terrain (2-unit 
 bisection). Each input becomes an original GameMessage queued with
 `World::queue_message` on the current frame, after that frame's scripted messages,
 so it runs exactly like a scenario message (D26). Single selections only: group
-moves are unported.
+moves are unported. Object worlds tint models by side (local player blue, others red)
+and brighten the local selection; this is presentation only.
 
 ```bash
 python3 tools/demo.py combat --build --scenario scenarios/ranger-sandbox.json --paused

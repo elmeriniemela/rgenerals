@@ -72,6 +72,21 @@ pub fn actors(player: &Playback) -> Vec<ActorView> {
 pub fn positions(player: &Playback) -> Option<Vec<[f32; 3]>> {
     actors(player).iter().map(|a| a.position).collect()
 }
+/// Object worlds tint the textured model by side (local player blue, others red)
+/// and brighten the local selection; probes keep the plain texture.
+pub fn tint(player: &Playback, actor: &ActorView) -> [f32; 3] {
+    let Some(core) = player.world.core() else {
+        return [1.0; 3];
+    };
+    let local = actors(player).first().map(|a| a.player);
+    let selected = local.is_some_and(|p| core.selection(p).contains(&actor.id));
+    let base = if Some(actor.player) == local {
+        [0.75, 0.9, 1.2]
+    } else {
+        [1.2, 0.8, 0.75]
+    };
+    base.map(|c| if selected { c * 1.35 } else { c })
+}
 pub fn color(actor: &ActorView, index: usize) -> [f32; 3] {
     if actor.health == 0.0 {
         [0.32, 0.34, 0.36]

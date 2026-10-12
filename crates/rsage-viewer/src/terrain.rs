@@ -509,7 +509,7 @@ impl View {
                         color: if actor.health == 0.0 || actor.hit_flash {
                             crate::presentation::color(actor, i)
                         } else {
-                            [1.0; 3]
+                            crate::presentation::tint(player, actor)
                         },
                         effect_visible: if actor.shot_flash { 1.0 } else { 0.0 },
                     }
