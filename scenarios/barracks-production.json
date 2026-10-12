@@ -112,7 +112,7 @@
       "position": [
         450.0,
         500.0,
-        0.0
+        43.75
       ],
       "aim_inputs": {
         "relative_angle": 0.0,
@@ -127,7 +127,7 @@
       "position": [
         450.0,
         700.0,
-        0.0
+        45.0
       ],
       "aim_inputs": {
         "relative_angle": 0.0,
