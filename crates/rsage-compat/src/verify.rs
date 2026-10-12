@@ -73,6 +73,9 @@ struct NumericCase {
     nearest: i32,
     chop: i32,
     floor: i32,
+    fast_trunc: u32,
+    fast_ceil: i32,
+    fast_floor: i32,
 }
 
 pub fn verify() -> Report {
@@ -169,6 +172,21 @@ pub fn verify() -> Report {
             &format!("Float_To_Int_Floor {:08x}", v.bits),
             numeric::float_to_int_floor(value),
             v.floor,
+        );
+        report.check(
+            &format!("fast_float_trunc {:08x}", v.bits),
+            numeric::fast_float_trunc(value).to_bits(),
+            v.fast_trunc,
+        );
+        report.check(
+            &format!("REAL_TO_INT_CEIL {:08x}", v.bits),
+            numeric::real_to_int_ceil(value),
+            v.fast_ceil,
+        );
+        report.check(
+            &format!("REAL_TO_INT_FLOOR {:08x}", v.bits),
+            numeric::real_to_int_floor(value),
+            v.fast_floor,
         );
     }
     report

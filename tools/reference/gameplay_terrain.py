@@ -7,6 +7,9 @@ from pathlib import Path
 import random
 import re
 import subprocess
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import basetype  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 CODE = ROOT / 'assets/CnC_Generals_Zero_Hour/GeneralsMD/Code'
@@ -30,8 +33,8 @@ def harness():
              CODE/'GameEngineDevice/Include/W3DDevice/GameClient/BaseHeightMap.h',
              CODE/'GameEngineDevice/Source/W3DDevice/GameLogic/W3DTerrainLogic.cpp',
              CODE/'Libraries/Source/WWVegas/WWMath/vector3.h',
-             CODE/'Libraries/Source/WWVegas/WWMath/wwmath.h']
-    base, world, header, logic, vector, math = [p.read_text() for p in paths]
+             CODE/'Libraries/Source/WWVegas/WWMath/wwmath.h', basetype.PATH]
+    base, world, header, logic, vector, math = [p.read_text() for p in paths[:6]]
     # Assemble the original Win32/x86 Inv_Sqrt x87 instruction body with GNU syntax.
     # Seed/stack slots are supplied as locals; the floating instruction order is unchanged.
     inv = extract(math, 'WWINLINE __declspec(naked) float __fastcall WWMath::Inv_Sqrt(float a)')
@@ -55,9 +58,7 @@ using Real=float; using Bool=bool; using Int=int; using UnsignedByte=unsigned ch
 #define WWINLINE
 #define MAP_XY_FACTOR 10.0f
 #define MAP_HEIGHT_SCALE (MAP_XY_FACTOR/16.0f)
-#define FAST_REAL_FLOOR(x) floorf(x)
-#define REAL_TO_INT_FLOOR(x) ((int)floorf(x))
-#define fast_float2long_round(x) ((int)(x))
+BASETYPE
 #define __max(a,b) std::max<float>(a,b)
 struct Coord3D {float x,y,z;}; struct Region3D {Coord3D lo,hi;};
 struct WWMath {static float Inv_Sqrt(float a);};
@@ -66,6 +67,7 @@ float WWMath::Inv_Sqrt(float a) {
  float r=std::bit_cast<float>((0xbe6eb508u-bits)>>1);
  float half=std::bit_cast<float>(bits-0x800000u), c=1.5f, out;
 '''
+    code = code.replace('BASETYPE\n', basetype.code())
     code += 'asm volatile (' + json.dumps(asm) + ' : : [rp] "r" (&r), [hp] "r" (&half), [cp] "r" (&c), [op] "r" (&out) : "memory", "st", "st(1)", "st(2)", "st(3)", "st(4)");\nreturn out; }\n'
     code += r'''
 struct Vector3 {float X,Y,Z; void Set(float x,float y,float z){X=x;Y=y;Z=z;}

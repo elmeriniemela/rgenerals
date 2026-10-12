@@ -2586,109 +2586,325 @@
       "bits": 0,
       "nearest": 0,
       "chop": 0,
-      "floor": 0
+      "floor": 0,
+      "fast_trunc": 0,
+      "fast_ceil": 0,
+      "fast_floor": 0
     },
     {
       "bits": 2147483648,
       "nearest": 0,
       "chop": 0,
-      "floor": 0
+      "floor": 0,
+      "fast_trunc": 0,
+      "fast_ceil": 0,
+      "fast_floor": 0
     },
     {
       "bits": 1036831949,
       "nearest": 0,
       "chop": 0,
-      "floor": 0
+      "floor": 0,
+      "fast_trunc": 0,
+      "fast_ceil": 1,
+      "fast_floor": 0
     },
     {
       "bits": 3184315597,
       "nearest": 0,
       "chop": 0,
-      "floor": -1
+      "floor": -1,
+      "fast_trunc": 0,
+      "fast_ceil": 0,
+      "fast_floor": -1
     },
     {
       "bits": 1056964608,
       "nearest": 0,
       "chop": 0,
-      "floor": 0
+      "floor": 0,
+      "fast_trunc": 0,
+      "fast_ceil": 1,
+      "fast_floor": 0
     },
     {
       "bits": 3204448256,
       "nearest": 0,
       "chop": 0,
-      "floor": -1
+      "floor": -1,
+      "fast_trunc": 0,
+      "fast_ceil": 0,
+      "fast_floor": -1
     },
     {
       "bits": 1069547520,
       "nearest": 2,
       "chop": 1,
-      "floor": 1
+      "floor": 1,
+      "fast_trunc": 1065353216,
+      "fast_ceil": 2,
+      "fast_floor": 1
     },
     {
       "bits": 1075838976,
       "nearest": 2,
       "chop": 2,
-      "floor": 2
+      "floor": 2,
+      "fast_trunc": 1073741824,
+      "fast_ceil": 3,
+      "fast_floor": 2
     },
     {
       "bits": 3217031168,
       "nearest": -2,
       "chop": -1,
-      "floor": -2
+      "floor": -2,
+      "fast_trunc": 3212836864,
+      "fast_ceil": -1,
+      "fast_floor": -2
     },
     {
       "bits": 3223322624,
       "nearest": -2,
       "chop": -2,
-      "floor": -3
+      "floor": -3,
+      "fast_trunc": 3221225472,
+      "fast_ceil": -2,
+      "fast_floor": -3
     },
     {
       "bits": 1176257280,
       "nearest": 10001,
       "chop": 10000,
-      "floor": 10000
+      "floor": 10000,
+      "fast_trunc": 1176256512,
+      "fast_ceil": 10001,
+      "fast_floor": 10000
     },
     {
       "bits": 3323740928,
       "nearest": -10001,
       "chop": -10000,
-      "floor": -10001
+      "floor": -10001,
+      "fast_trunc": 3323740160,
+      "fast_ceil": -10000,
+      "fast_floor": -10001
     },
     {
       "bits": 1266679809,
       "nearest": 16777218,
       "chop": 16777218,
-      "floor": 16777218
+      "floor": 16777218,
+      "fast_trunc": 1266679809,
+      "fast_ceil": 16777218,
+      "fast_floor": 16777218
     },
     {
       "bits": 1325400064,
       "nearest": -2147483648,
       "chop": -2147483648,
-      "floor": -2147483648
+      "floor": -2147483648,
+      "fast_trunc": 1325400064,
+      "fast_ceil": -2147483648,
+      "fast_floor": -2147483648
     },
     {
       "bits": 3472883712,
       "nearest": -2147483648,
       "chop": -2147483648,
-      "floor": -2147483648
+      "floor": -2147483648,
+      "fast_trunc": 3472883712,
+      "fast_ceil": -2147483648,
+      "fast_floor": -2147483648
     },
     {
       "bits": 2139095040,
       "nearest": -2147483648,
       "chop": 1,
-      "floor": 1
+      "floor": 1,
+      "fast_trunc": 2139095040,
+      "fast_ceil": -2147483648,
+      "fast_floor": -2147483648
     },
     {
       "bits": 2143289344,
       "nearest": -2147483648,
       "chop": 1,
-      "floor": 1
+      "floor": 1,
+      "fast_trunc": 2139095040,
+      "fast_ceil": -2147483648,
+      "fast_floor": -2147483648
     },
     {
       "bits": 1,
       "nearest": 0,
       "chop": 0,
-      "floor": 0
+      "floor": 0,
+      "fast_trunc": 0,
+      "fast_ceil": 0,
+      "fast_floor": 0
+    },
+    {
+      "bits": 1065353216,
+      "nearest": 1,
+      "chop": 1,
+      "floor": 1,
+      "fast_trunc": 1065353216,
+      "fast_ceil": 2,
+      "fast_floor": 1
+    },
+    {
+      "bits": 1073741824,
+      "nearest": 2,
+      "chop": 2,
+      "floor": 2,
+      "fast_trunc": 1073741824,
+      "fast_ceil": 3,
+      "fast_floor": 2
+    },
+    {
+      "bits": 1077936128,
+      "nearest": 3,
+      "chop": 3,
+      "floor": 3,
+      "fast_trunc": 1077936128,
+      "fast_ceil": 4,
+      "fast_floor": 3
+    },
+    {
+      "bits": 1114636288,
+      "nearest": 60,
+      "chop": 60,
+      "floor": 60,
+      "fast_trunc": 1114636288,
+      "fast_ceil": 61,
+      "fast_floor": 60
+    },
+    {
+      "bits": 3212836864,
+      "nearest": -1,
+      "chop": -1,
+      "floor": -1,
+      "fast_trunc": 3212836864,
+      "fast_ceil": -1,
+      "fast_floor": -2
+    },
+    {
+      "bits": 3221225472,
+      "nearest": -2,
+      "chop": -2,
+      "floor": -2,
+      "fast_trunc": 3221225472,
+      "fast_ceil": -2,
+      "fast_floor": -3
+    },
+    {
+      "bits": 3262119936,
+      "nearest": -60,
+      "chop": -60,
+      "floor": -60,
+      "fast_trunc": 3262119936,
+      "fast_ceil": -60,
+      "fast_floor": -61
+    },
+    {
+      "bits": 1065353215,
+      "nearest": 1,
+      "chop": 0,
+      "floor": 0,
+      "fast_trunc": 0,
+      "fast_ceil": 1,
+      "fast_floor": 0
+    },
+    {
+      "bits": 1065353217,
+      "nearest": 1,
+      "chop": 1,
+      "floor": 1,
+      "fast_trunc": 1065353216,
+      "fast_ceil": 2,
+      "fast_floor": 1
+    },
+    {
+      "bits": 3212836863,
+      "nearest": -1,
+      "chop": 0,
+      "floor": -1,
+      "fast_trunc": 0,
+      "fast_ceil": 0,
+      "fast_floor": -1
+    },
+    {
+      "bits": 3212836865,
+      "nearest": -1,
+      "chop": -1,
+      "floor": -2,
+      "fast_trunc": 3212836864,
+      "fast_ceil": -1,
+      "fast_floor": -2
+    },
+    {
+      "bits": 1258291199,
+      "nearest": 8388608,
+      "chop": 8388607,
+      "floor": 8388607,
+      "fast_trunc": 1258291198,
+      "fast_ceil": 8388608,
+      "fast_floor": 8388607
+    },
+    {
+      "bits": 1258291200,
+      "nearest": 8388608,
+      "chop": 8388608,
+      "floor": 8388608,
+      "fast_trunc": 1258291200,
+      "fast_ceil": 8388609,
+      "fast_floor": 8388608
+    },
+    {
+      "bits": 1266679808,
+      "nearest": 16777216,
+      "chop": 16777216,
+      "floor": 16777216,
+      "fast_trunc": 1266679808,
+      "fast_ceil": 16777216,
+      "fast_floor": 16777216
+    },
+    {
+      "bits": 3405774848,
+      "nearest": -8388608,
+      "chop": -8388608,
+      "floor": -8388608,
+      "fast_trunc": 3405774848,
+      "fast_ceil": -8388608,
+      "fast_floor": -8388609
+    },
+    {
+      "bits": 1333788672,
+      "nearest": -2147483648,
+      "chop": 1,
+      "floor": 1,
+      "fast_trunc": 1333788672,
+      "fast_ceil": -2147483648,
+      "fast_floor": -2147483648
+    },
+    {
+      "bits": 228737632,
+      "nearest": 0,
+      "chop": 0,
+      "floor": 0,
+      "fast_trunc": 0,
+      "fast_ceil": 0,
+      "fast_floor": 0
+    },
+    {
+      "bits": 2376221280,
+      "nearest": 0,
+      "chop": 0,
+      "floor": -1,
+      "fast_trunc": 0,
+      "fast_ceil": 0,
+      "fast_floor": 0
     }
   ],
   "ini_int": [
@@ -2881,7 +3097,8 @@
       "GameEngine/Source/Common/crc.cpp": "a8abc8b27d627d91da9e33831c4ced1e63b8c8edf2c3b573794922ceef756b58",
       "GameEngine/Source/Common/System/XferCRC.cpp": "1126ef8a8349e12e530c5d47933725d3d10490ea80cf4d48139a5ecd3704ddc3",
       "Libraries/Source/WWVegas/WWMath/wwmath.h": "255334fe157908152e4528eecee4d87b445854983b989bafedaf4c395a6e6466",
-      "GameEngine/Source/Common/INI/INI.cpp": "829d874d2b9073cf23b220426a7c5eafb887204da370abc59f6df65e8f9615a5"
+      "GameEngine/Source/Common/INI/INI.cpp": "829d874d2b9073cf23b220426a7c5eafb887204da370abc59f6df65e8f9615a5",
+      "Libraries/Include/Lib/BaseType.h": "d19d53e93022dd91bf68b365e129f7958d4b539cab7dbcff71e703bc332ef8dd"
     }
   }
 }

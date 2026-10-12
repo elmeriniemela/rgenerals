@@ -181,6 +181,6 @@ target/release/rsage --json sim run --profile artifacts/stock.json \
 ```
 
 Tournament Desert spawns 142 of 784 entries (138 civilian, 4 neutral) before the
-scenario Ranger (ID 143); 32 structures mark 1,282 obstacle cells. The viewer simulates
+scenario Ranger (ID 143); 32 structures mark 1,329 obstacle cells. The viewer simulates
 map objects but presents only scenario-placed actors (players below 1000); map object
 presentation is not ported. `--pathfind-grid` paints footprint cells magenta.

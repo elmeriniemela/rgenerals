@@ -59,10 +59,12 @@ int main() {
     }
     std::cout << "],\"numeric\":[";
     first=true;
-    for(float value : {0.0f,-0.0f,0.1f,-0.1f,0.5f,-0.5f,1.5f,2.5f,-1.5f,-2.5f,10000.75f,-10000.75f,16777218.0f,2147483648.0f,-2147483648.0f,std::numeric_limits<float>::infinity(),std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::denorm_min()}) {
+    for(float value : {0.0f,-0.0f,0.1f,-0.1f,0.5f,-0.5f,1.5f,2.5f,-1.5f,-2.5f,10000.75f,-10000.75f,16777218.0f,2147483648.0f,-2147483648.0f,std::numeric_limits<float>::infinity(),std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::denorm_min(),
+                       1.0f,2.0f,3.0f,60.0f,-1.0f,-2.0f,-60.0f,0.99999994f,1.0000001f,-0.99999994f,-1.0000001f,8388607.5f,8388608.0f,16777216.0f,-8388608.5f,4294967296.0f,1e-30f,-1e-30f}) {
         if(!first)std::cout << ","; first=false;
         int32_t nearest; asm volatile("flds %1; fistpl %0" : "=m"(nearest) : "m"(value) : "st");
-        std::cout << "{\"bits\":" << bits(value) << ",\"nearest\":" << nearest << ",\"chop\":" << WWMath::Float_To_Int_Chop(value) << ",\"floor\":" << WWMath::Float_To_Int_Floor(value) << "}";
+        std::cout << "{\"bits\":" << bits(value) << ",\"nearest\":" << nearest << ",\"chop\":" << WWMath::Float_To_Int_Chop(value) << ",\"floor\":" << WWMath::Float_To_Int_Floor(value)
+                  << ",\"fast_trunc\":" << bits(fast_float_trunc(value)) << ",\"fast_ceil\":" << (int32_t)REAL_TO_INT_CEIL(value) << ",\"fast_floor\":" << (int32_t)REAL_TO_INT_FLOOR(value) << "}";
     }
     std::cout << "],\"ini_int\":[";
     first=true;

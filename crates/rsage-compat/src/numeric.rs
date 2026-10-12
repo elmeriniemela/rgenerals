@@ -42,6 +42,44 @@ pub fn float_to_int_floor(value: f32) -> i32 {
     ((r & expsign) ^ sign).wrapping_add(correction)
 }
 
+/// BaseType.h `almost1`: (126 << 23) | 0x7fffff, 1 - 2^-24.
+const ALMOST1: f32 = f32::from_bits((126 << 23) | 0x7f_ffff);
+/// BaseType.h fast_float_trunc: masks the mantissa below the binary point
+/// (x86 `sar` masks its count to five bits; |f| < 1 becomes +0.0).
+pub fn fast_float_trunc(f: f32) -> f32 {
+    let bits = f.to_bits();
+    let (shift, below_one) = ((bits >> 23) as u8).overflowing_sub(127);
+    let mask = if below_one {
+        0
+    } else {
+        (0xff80_0000_u32 as i32 >> (shift & 31)) as u32
+    };
+    f32::from_bits(bits & mask)
+}
+/// BaseType.h fast_float_ceil under setFPMode's PC_24/RC_NEAR: adding `almost1`
+/// rounds exact integers n >= 1 up to n + 1, so this is not ceilf.
+pub fn fast_float_ceil(mut f: f32) -> f32 {
+    if f.to_bits() & 0x8000_0000 == 0 {
+        f += ALMOST1;
+    }
+    fast_float_trunc(f)
+}
+/// BaseType.h fast_float_floor: exact negative integers n become n - 1.
+pub fn fast_float_floor(mut f: f32) -> f32 {
+    if f.to_bits() & 0x8000_0000 != 0 {
+        f -= ALMOST1;
+    }
+    fast_float_trunc(f)
+}
+/// REAL_TO_INT_CEIL.
+pub fn real_to_int_ceil(f: f32) -> i32 {
+    float_to_long_nearest(fast_float_ceil(f))
+}
+/// REAL_TO_INT_FLOOR.
+pub fn real_to_int_floor(f: f32) -> i32 {
+    float_to_long_nearest(fast_float_floor(f))
+}
+
 /// INI::parseDurationUnsignedInt: unsigned milliseconds -> ceilf(logic frames).
 /// Callers validate the supported finite/range domain before this conversion.
 pub fn milliseconds_to_frames(ms: u32) -> u32 {

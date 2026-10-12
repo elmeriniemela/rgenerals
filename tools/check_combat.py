@@ -310,7 +310,7 @@ scenario = ROOT / 'scenarios/ranger-move-map.json'
 routed = invoke('run', '--trace')
 assert routed['passed'] and routed['checksum_schema'] == 'rsage-object-world-movement-v1'
 footprints = {tuple(c): o for c, o, _ in routed['obstacles'] if o}
-assert len(set(footprints.values())) == 32 and len(footprints) == 1282
+assert len(set(footprints.values())) == 32 and len(footprints) == 1329
 assert not [b for b in routed['boundaries'] if b['object'] >= 143]
 pos = [next(e['position'] for e in f['report']['objects'] if e['id'] == 143) for f in routed['tick_partition']]
 states = [next(e['state'] for e in f['objects'] if e['id'] == 143) for f in routed['tick_ai']]

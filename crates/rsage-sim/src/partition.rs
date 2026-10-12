@@ -1,6 +1,7 @@
 //! Source-derived PartitionManager position/coverage lifecycle and broad phase.
 //! Narrow-phase collision, onCollide, fog/ghosts and shroud are explicit boundaries.
 use rsage_compat::checksum::Crc;
+use rsage_compat::numeric::{real_to_int_ceil, real_to_int_floor};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -109,7 +110,7 @@ impl Partition {
                 hi[i] = lo[i] + 1.0;
             }
         }
-        let counts = std::array::from_fn(|i| ((hi[i] - lo[i]) * inv).ceil() as i32);
+        let counts = std::array::from_fn(|i| real_to_int_ceil((hi[i] - lo[i]) * inv));
         if i64::from(counts[0]) * i64::from(counts[1]) > 4_000_000 {
             return Err("partition grid exceeds host limit".into());
         }
@@ -128,8 +129,12 @@ impl Partition {
             last_update: Update::default(),
         })
     }
+    /// worldToCellDist (REAL_TO_INT_CEIL).
+    pub fn world_to_cell_dist(&self, w: f32) -> i32 {
+        real_to_int_ceil(w * self.inv)
+    }
     pub fn world_to_cell(&self, p: [f32; 2]) -> [i32; 2] {
-        std::array::from_fn(|i| ((p[i] - self.config.lo[i]) * self.inv).floor() as i32)
+        std::array::from_fn(|i| real_to_int_floor((p[i] - self.config.lo[i]) * self.inv))
     }
     fn valid_cell(&self, c: [i32; 2]) -> bool {
         (0..self.config.counts[0]).contains(&c[0]) && (0..self.config.counts[1]).contains(&c[1])
@@ -274,7 +279,7 @@ impl Partition {
     /// into BOX. isSmall does not reduce the allocation to four in this source.
     pub fn capacity(&self, g: Geometry) -> i32 {
         let diagonal = (g.major * g.major + g.minor * g.minor).sqrt();
-        let cells = (diagonal * 2.0 * self.inv).ceil() as i32 + 1;
+        let cells = self.world_to_cell_dist(diagonal * 2.0) + 1;
         (cells * cells).max(4)
     }
     pub fn coverage(&self, p: [f32; 3], angle: f32, g: Geometry) -> Vec<[i32; 2]> {
@@ -296,7 +301,7 @@ impl Partition {
             }
         } else if g.shape != Shape::Box {
             let center = self.world_to_cell([p[0], p[1]]);
-            let r = ((g.major * self.inv).ceil() as i32).max(1);
+            let r = self.world_to_cell_dist(g.major).max(1);
             let mut y = r - 1;
             let mut dec = 3 - 2 * r;
             for x in 0..r {
@@ -320,8 +325,8 @@ impl Partition {
             let xdx = c * step;
             let xdy = s * step;
             let inv2 = 2.0 * (1.0 / step);
-            let nx = (g.major * inv2).ceil() as i32;
-            let ny = (g.minor * inv2).ceil() as i32;
+            let nx = real_to_int_ceil(g.major * inv2);
+            let ny = real_to_int_ceil(g.minor * inv2);
             let mut tlx = p[0] - g.major * c - g.minor * s;
             let mut tly = p[1] + g.minor * c - g.major * s;
             for _ in 0..ny {

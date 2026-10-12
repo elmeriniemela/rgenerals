@@ -15,7 +15,7 @@ fn compatibility_json_is_machine_readable_and_timings_do_not_change_it() {
     assert!(timed.status.success());
     assert_eq!(plain.stdout, timed.stdout);
     let report: serde_json::Value = serde_json::from_slice(&plain.stdout).unwrap();
-    assert_eq!(report["checks"], 1618);
+    assert_eq!(report["checks"], 1780);
     assert_eq!(report["failures"], serde_json::json!([]));
     let timing: serde_json::Value = serde_json::from_slice(&timed.stderr).unwrap();
     assert_eq!(timing["phase"], "compat.verify");

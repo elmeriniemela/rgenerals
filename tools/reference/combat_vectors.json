@@ -3,7 +3,8 @@
   "source_sha256": {
     "assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/GameEngine/Source/GameLogic/Object/Weapon.cpp": "2ab45f9f35811aaf20012b4495ab0637f3df78006e011e1a8013cca48560fbbf",
     "assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/GameEngine/Source/GameLogic/Object/Armor.cpp": "3aaee84db9a0c2ad0d72e5099790d672c0dc67f4ec8781590568d9befb76ed14",
-    "assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/GameEngine/Source/GameLogic/Object/Body/ActiveBody.cpp": "6013e94c3f508b70e455a0395e38b1b9d81af666201f6f51274bdb269ddf20f0"
+    "assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/GameEngine/Source/GameLogic/Object/Body/ActiveBody.cpp": "6013e94c3f508b70e455a0395e38b1b9d81af666201f6f51274bdb269ddf20f0",
+    "assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/Libraries/Include/Lib/BaseType.h": "d19d53e93022dd91bf68b365e129f7958d4b539cab7dbcff71e703bc332ef8dd"
   },
   "flags": [
     "-std=c++20",

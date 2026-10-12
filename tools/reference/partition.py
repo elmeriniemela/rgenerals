@@ -6,6 +6,9 @@ import json
 import subprocess
 from pathlib import Path
 from geometry import function
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import basetype  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = ROOT/'assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/GameEngine'
@@ -16,8 +19,8 @@ def generate():
     paths = [BASE/'Source/GameLogic/Object/PartitionManager.cpp',
              BASE/'Include/GameLogic/PartitionManager.h',
              BASE/'Source/GameLogic/Object/Object.cpp',
-             BASE/'Source/Common/System/Trig.cpp']
-    partition, header, obj, trig = [p.read_text() for p in paths]
+             BASE/'Source/Common/System/Trig.cpp', basetype.PATH]
+    partition, header, obj, trig = [p.read_text() for p in paths[:4]]
     code = r'''
 #include <algorithm>
 #include <cmath>
@@ -25,8 +28,7 @@ def generate():
 #include <iostream>
 #include <vector>
 using Real=float; using Int=int; using Bool=bool;
-#define REAL_TO_INT_FLOOR(x) ((int)floorf(x))
-#define REAL_TO_INT_CEIL(x) ((int)ceilf(x))
+BASETYPE
 #define DEBUG_ASSERTCRASH(a,b) ((void)0)
 #define DEBUG_CRASH(a) ((void)0)
 #define __min std::min
@@ -72,6 +74,7 @@ struct PartitionData {
  static int calcMaxCoiForShape(GeometryType,Real,Real,Bool);
 };
 '''
+    code = code.replace('BASETYPE\n', basetype.code())
     for signature in ['Real Sin(Real x)', 'Real Cos(Real x)']:
         code += function(trig, signature)
     for signature in ['inline void PartitionManager::worldToCell(',

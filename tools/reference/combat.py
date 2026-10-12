@@ -5,6 +5,9 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import basetype  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / 'assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/GameEngine/Source/GameLogic/Object'
@@ -37,7 +40,7 @@ def generate():
 #include <iomanip>
 #include <xmmintrin.h>
 using Real=float; using Int=int32_t; using UnsignedInt=uint32_t; using Bool=bool;
-#define REAL_TO_INT_FLOOR(x) ((Int)std::floor(x))
+BASETYPE
 #define DAMAGE_UNRESISTABLE 1
 #define DAMAGE_SUBDUAL_UNRESISTABLE 2
 using DamageType=int;
@@ -102,6 +105,7 @@ int main() {
   std::cout << "]\n";
 }
 '''
+    code = code.replace('BASETYPE\n', basetype.code())
     build = ROOT / 'target/reference/combat'
     build.mkdir(parents=True, exist_ok=True)
     (build / 'oracle.cpp').write_text(code)
@@ -120,7 +124,7 @@ int main() {
     return {
         'evidence': 'source-derived fragments, isolated harness; not stock-executable verification',
         'source_sha256': {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
-                          for p in [SOURCE/'Weapon.cpp', SOURCE/'Armor.cpp', SOURCE/'Body/ActiveBody.cpp']},
+                          for p in [SOURCE/'Weapon.cpp', SOURCE/'Armor.cpp', SOURCE/'Body/ActiveBody.cpp', basetype.PATH]},
         'flags': flags,
         'cases': [dict(zip(['health','damage','coefficient','clip','delay','reload','ticks'], c), **v)
                   for c,v in zip(cases,values)],

@@ -6,7 +6,8 @@
     "assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/GameEngineDevice/Include/W3DDevice/GameClient/BaseHeightMap.h": "ebb2d005b4fbf23a78b9bdce51489a74d261f128cc301d2ef071d92205b9037a",
     "assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameLogic/W3DTerrainLogic.cpp": "6ecf46ae4dc61aa07b9fdec7c600df21f11dac31e1b4b4b313f4ee023a5ae1a5",
     "assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/Libraries/Source/WWVegas/WWMath/vector3.h": "133483ec4dc2d5fc3a8785986f60b143daab7f8b27d9631b085e936c4f290ca6",
-    "assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/Libraries/Source/WWVegas/WWMath/wwmath.h": "255334fe157908152e4528eecee4d87b445854983b989bafedaf4c395a6e6466"
+    "assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/Libraries/Source/WWVegas/WWMath/wwmath.h": "255334fe157908152e4528eecee4d87b445854983b989bafedaf4c395a6e6466",
+    "assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/Libraries/Include/Lib/BaseType.h": "d19d53e93022dd91bf68b365e129f7958d4b539cab7dbcff71e703bc332ef8dd"
   },
   "flags": [
     "-std=c++20",

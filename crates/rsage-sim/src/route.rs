@@ -27,8 +27,9 @@ const UNIT_PRESENT_FIXED: u8 = 3;
 const UNIT_GOAL_OTHER_MOVING: u8 = 5;
 
 /// REAL_TO_INT_FLOOR, as approximated by the shared terrain oracle (floorf).
+/// REAL_TO_INT_FLOOR.
 fn floor_int(x: f32) -> i32 {
-    x.floor() as i32
+    rsage_compat::numeric::real_to_int_floor(x)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1721,8 +1722,8 @@ impl Pathfinder {
                 let (c, s) = (fp.angle.cos(), fp.angle.sin());
                 const STEP: f32 = CELL_SIZE * 0.5;
                 let (ydx, ydy, xdx, xdy) = (s * STEP, -c * STEP, c * STEP, s * STEP);
-                let steps_x = (2.0 * halfx / STEP).ceil() as i32;
-                let steps_y = (2.0 * halfy / STEP).ceil() as i32;
+                let steps_x = rsage_compat::numeric::real_to_int_ceil(2.0 * halfx / STEP);
+                let steps_y = rsage_compat::numeric::real_to_int_ceil(2.0 * halfy / STEP);
                 let mut tl_x = pos[0] - halfx * c - halfy * s;
                 let mut tl_y = pos[1] + halfy * c - halfx * s;
                 for _ in 0..steps_y {

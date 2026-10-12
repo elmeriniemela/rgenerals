@@ -22,7 +22,7 @@ selector-only context helper add no gameplay coverage or stock-executable eviden
 | INI line/token/scalar layer | Implemented subset | Source-derived normal decimal/line vectors; exotic CRT numeric forms rejected |
 | RNG, seed states, independent streams | Implemented | Source-derived integer/finite-real vectors and stream isolation |
 | Rotating-add CRC and XferCRC | Implemented primitives | Source-derived byte/call-boundary vectors; world serialization absent |
-| Selected float/integer conversions | Implemented subset | Source-derived x87/x86 vectors; full math and Windows CRT remain open |
+| Selected float/integer conversions | Implemented subset | Source-derived x87/x86 vectors, including BaseType REAL_TO_INT_CEIL/FLOOR used by partition, pathfinder and terrain ports (D27); full math and Windows CRT remain open |
 | Profiling build and optional timings | Implemented | Optimized build; CLI output invariant tests |
 | Original executable version/runtime oracle | Unverified | Clean files supplied; no stock-executable comparison yet |
 | Weapon/body projection and scenario probe | Implemented subset | Six C++ fragment cases, synthetic command tests, local stock-data trace; full object/AI modules excluded |

@@ -2,6 +2,7 @@
 //! Static polygons with the water grid disabled; no routes or object occupancy.
 use crate::terrain::Terrain;
 use rsage_compat::checksum::Crc;
+use rsage_compat::numeric::real_to_int_floor;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 #[rustfmt::skip]
@@ -82,7 +83,7 @@ impl Water {
     }
     pub fn sample(&self, terrain: &Terrain, x: f32, y: f32) -> Result<WaterSample, String> {
         let terrain_height = terrain.sample(x, y)?.height;
-        let point = [(x + 0.5).floor() as i32, (y + 0.5).floor() as i32];
+        let point = [real_to_int_floor(x + 0.5), real_to_int_floor(y + 0.5)];
         let mut height = 0.0;
         let mut selected = None;
         for p in self.polygons.iter() {
@@ -139,12 +140,12 @@ impl GroundGrid {
     pub fn new(terrain: Arc<Terrain>, water: Water) -> Result<Self, String> {
         let extent = terrain.info().maximum_pathfind_extent;
         let lo = [
-            (extent.lo[0] / CELL_SIZE).floor() as i32,
-            (extent.lo[1] / CELL_SIZE).floor() as i32,
+            real_to_int_floor(extent.lo[0] / CELL_SIZE),
+            real_to_int_floor(extent.lo[1] / CELL_SIZE),
         ];
         let hi = [
-            (extent.hi[0] / CELL_SIZE).floor() as i32 - 1,
-            (extent.hi[1] / CELL_SIZE).floor() as i32 - 1,
+            real_to_int_floor(extent.hi[0] / CELL_SIZE) - 1,
+            real_to_int_floor(extent.hi[1] / CELL_SIZE) - 1,
         ];
         if lo != [0, 0] || hi[0] < 0 || hi[1] < 0 || hi[0] > 4095 || hi[1] > 4095 {
             return Err("unsupported ground pathfind extent".into());
@@ -231,8 +232,8 @@ impl GroundGrid {
     pub fn cell_at(&self, x: f32, y: f32) -> Result<Option<u8>, String> {
         self.terrain.sample(x, y)?; // common finite/range precondition
         Ok(self.cell(
-            (x / CELL_SIZE).floor() as i32,
-            (y / CELL_SIZE).floor() as i32,
+            real_to_int_floor(x / CELL_SIZE),
+            real_to_int_floor(y / CELL_SIZE),
         ))
     }
     pub fn terrain(&self) -> &Arc<Terrain> {

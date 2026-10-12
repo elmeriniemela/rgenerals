@@ -28,7 +28,6 @@ STUBS = r'''
 #define DEBUG_CRASH(x)
 #define DEBUG_ASSERTCRASH(c,x)
 #define REAL_TO_INT(x) ((int)truncf(x))
-#define REAL_TO_INT_CEIL(x) ((int)ceilf(x))
 // Trig.cpp defines DEFAULT_TRIG: the CRT single-precision functions.
 inline float Cos(float x){return cosf(x);} inline float Sin(float x){return sinf(x);}
 using UnsignedInt=unsigned; using UnsignedShort=unsigned short; using Short=short;

@@ -10,6 +10,8 @@ from pathlib import Path
 import platform
 import subprocess
 import sys
+sys.path.insert(0, str(Path(__file__).parent))
+import basetype
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "assets/CnC_Generals_Zero_Hour/GeneralsMD/Code"
@@ -73,6 +75,7 @@ const int INI_INVALID_DATA=1;
     snippets += [function(math, s) for s in ("WWINLINE int WWMath::Float_To_Int_Chop(", "WWINLINE int WWMath::Float_To_Int_Floor (")]
     snippets += [function(ini, s) for s in ("Int INI::scanInt(", "UnsignedInt INI::scanUnsignedInt(", "Real INI::scanReal(", "Real INI::scanPercentToReal(")]
     snippets += [function(ini, "void INI::readLine(")]
+    snippets += [basetype.code()]
     harness = (Path(__file__).parent / "harness.cpp").read_text()
     generated = BUILD / "oracle.cpp"
     generated.write_text(prefix + "\n".join(snippets) + harness)
@@ -84,7 +87,7 @@ const int INI_INVALID_DATA=1;
         "evidence": "source_derived_linux_x86_64_x87_24bit_not_stock_executable",
         "compiler": subprocess.check_output(["c++", "--version"], text=True).splitlines()[0],
         "flags": flags,
-        "sources": {p: hashlib.sha256((SOURCE / p).read_bytes()).hexdigest() for p in (random_path, crc_path, xfer_path, math_path, ini_path)},
+        "sources": {p: hashlib.sha256((SOURCE / p).read_bytes()).hexdigest() for p in (random_path, crc_path, xfer_path, math_path, ini_path, "Libraries/Include/Lib/BaseType.h")},
     }
     output = Path(__file__).parent / "vectors.json"
     if "--check" in sys.argv:

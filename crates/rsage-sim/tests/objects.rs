@@ -1186,7 +1186,8 @@ fn move_order_routes_around_a_structure_footprint() {
         cells.iter().all(|c| c.2 == 4 && (57..63).contains(&c.0[0])),
         "{cells:?}"
     );
-    assert_eq!(cells.len(), 4 * 31, "{cells:?}");
+    // REAL_TO_INT_CEIL(2 * 20 / 5 = 8.0) is 9 under the game FPU mode: a fifth column.
+    assert_eq!(cells.len(), 5 * 31, "{cells:?}");
     assert_eq!(w.pathfinder().unwrap().next_zone_calculation(), 2);
     let mut clone = w.clone();
     let mut arrived = None;

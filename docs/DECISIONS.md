@@ -189,3 +189,10 @@
   interactive commands, exported as a scenario, replay under the same identity and
   per-tick checksums. Fixture CRCs changed once for this; legacy probes stay frozen.
   [VIEWER](VIEWER.md#sandbox-input) owns the input path.
+
+- **D27 — BaseType fast conversions are not ceil/floor.** `REAL_TO_INT_CEIL`/
+  `REAL_TO_INT_FLOOR`/`FAST_REAL_FLOOR` add or subtract `almost1` (1 − 2⁻²⁴) and
+  bit-truncate. Under setFPMode (PC_24, RC_NEAR) exact integers n ≥ 1 ceil to n + 1
+  and exact negative integers floor to n − 1. Oracles use the extracted functions
+  (asm helpers translated) and `rsage-compat::numeric` ports them; ported code never
+  substitutes `ceilf`/`floorf`. [FOUNDATION](FOUNDATION.md) owns the vectors.

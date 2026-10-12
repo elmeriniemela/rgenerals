@@ -4,6 +4,7 @@
     "assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/GameEngine/Source/GameLogic/Object/Weapon.cpp": "2ab45f9f35811aaf20012b4495ab0637f3df78006e011e1a8013cca48560fbbf",
     "assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/GameEngine/Source/GameLogic/Object/Armor.cpp": "3aaee84db9a0c2ad0d72e5099790d672c0dc67f4ec8781590568d9befb76ed14",
     "assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/GameEngine/Source/GameLogic/Object/Body/ActiveBody.cpp": "6013e94c3f508b70e455a0395e38b1b9d81af666201f6f51274bdb269ddf20f0",
+    "assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/Libraries/Include/Lib/BaseType.h": "d19d53e93022dd91bf68b365e129f7958d4b539cab7dbcff71e703bc332ef8dd",
     "assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/GameEngine/Source/Common/StateMachine.cpp": "4ae994b4d5c0da8c6a90ae31551dda0c83531cc5ba78b8e0e1fad508d8384efc",
     "assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/GameEngine/Source/GameLogic/AI/AIStates.cpp": "9c72b06924a6c5437fe9f04461636cc7c672010bcfcdfa2786f4ab13cc7607e7",
     "assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/GameEngine/Include/GameLogic/AIStateMachine.h": "60fc134d2fb19e4503c31ccba30a06e7972edf4d18f32fcfbc6da13a7c2a5ca2"

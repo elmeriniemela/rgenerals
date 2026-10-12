@@ -2,6 +2,7 @@
 //! from BaseHeightMap.cpp / W3DTerrainLogic.cpp. EA original source; see docs/NOTICE.md.
 //! Immutable simulation data only; loading and presentation belong to hosts.
 use rsage_compat::checksum::Crc;
+use rsage_compat::numeric::{fast_float_floor, real_to_int_floor};
 use serde::Serialize;
 use std::sync::Arc;
 
@@ -172,8 +173,8 @@ impl Terrain {
         let cliff = self.cliff[cy as usize * stride + (cx as usize >> 3)] & (1 << (cx & 7)) != 0;
         let xd = x * (1.0 / XY_SCALE);
         let yd = y * (1.0 / XY_SCALE);
-        let xf = xd.floor();
-        let yf = yd.floor();
+        let xf = fast_float_floor(xd);
+        let yf = fast_float_floor(yd);
         let fx = xd - xf;
         let fy = yd - yf;
         let ix = xf as i32 + self.border;
@@ -236,8 +237,8 @@ impl Terrain {
         validate(&to)?;
         let grid = |p: [f32; 3]| {
             [
-                (p[0] * (1.0 / XY_SCALE)).floor() as i32 + self.border,
-                (p[1] * (1.0 / XY_SCALE)).floor() as i32 + self.border,
+                real_to_int_floor(p[0] * (1.0 / XY_SCALE)) + self.border,
+                real_to_int_floor(p[1] * (1.0 / XY_SCALE)) + self.border,
             ]
         };
         let [mut x, mut y] = grid(from);

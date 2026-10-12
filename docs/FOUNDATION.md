@@ -8,8 +8,9 @@ capability coverage is in [PARITY](PARITY.md); original entry points are in
   lookup, allowlists, truncation and content change detection. INI support covers
   lexical lines/tokens and selected scalars, not engine-wide definition schemas.
 - `tools/reference/generate.py --check` reproduces original C++ primitive vectors.
-  `rsage compat verify` performs 1,618 comparisons covering selected RNG, seed,
-  checksum, scalar/line and float/integer routines. CRC is rotating-add with
+  `rsage compat verify` performs 1,780 comparisons covering selected RNG, seed,
+  checksum, scalar/line and float/integer routines, including BaseType's
+  `fast_float_trunc`/`REAL_TO_INT_CEIL`/`REAL_TO_INT_FLOOR` (D27). CRC is rotating-add with
   per-call XferCRC padding; it is not CRC32 or a complete original world snapshot.
 - Source-derived finite numeric vectors use Linux x86_64 GCC/x87 24-bit settings.
   Full x87 exponent/Windows CRT behavior and stock-executable agreement remain open.
