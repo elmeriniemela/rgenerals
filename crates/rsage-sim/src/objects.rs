@@ -221,6 +221,8 @@ pub enum Message {
     QueueUnitCreate { unit: String, production_id: u32 },
     /// MSG_CANCEL_UNIT_CREATE.
     CancelUnitCreate { production_id: u32 },
+    /// MSG_SET_RALLY_POINT: object ID and location argument; no selection involved.
+    SetRallyPoint { object: u32, position: [f32; 3] },
 }
 /// One recorded command-list entry, executed on `tick` for player index `player`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1952,6 +1954,9 @@ impl World {
                 {
                     self.queue_unit(group[0], &unit, production_id);
                 }
+            }
+            Message::SetRallyPoint { object, position } => {
+                self.set_rally_point(object, position);
             }
             Message::CancelUnitCreate { production_id } => {
                 if let Some(group) = group

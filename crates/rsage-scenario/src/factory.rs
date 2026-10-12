@@ -496,23 +496,25 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 max_health: real(fields, "MaxHealth", 0.0),
                 initial_health: real(fields, "InitialHealth", 0.0),
             },
-            "AIUpdateInterface" | "DozerAIUpdate" | "ChinookAIUpdate" => ModuleData::AiUpdate {
-                tag,
-                dozer_bored_frames: (m.module.name == "DozerAIUpdate")
-                    .then(|| real(fields, "BoredTime", 0.0)),
-                forbid_player_commands: boolean(fields, "ForbidPlayerCommands", false),
-                locomotor_sleep: locomotor_sleep(thing, catalog),
-                force_idle_frames: globals.force_idle_frames,
-                mood: Some(rsage_sim::ai::Mood {
-                    idle: auto_acquire_idle(fields),
-                    check_rate: uint(fields, "MoodAttackCheckRate", 60),
-                    vision_range: thing
-                        .field("VisionRange")
-                        .and_then(Value::real)
-                        .unwrap_or(0.0)
-                        * globals.guard_outer_human,
-                }),
-            },
+            "AIUpdateInterface" | "DozerAIUpdate" | "ChinookAIUpdate" | "TransportAIUpdate" => {
+                ModuleData::AiUpdate {
+                    tag,
+                    dozer_bored_frames: (m.module.name == "DozerAIUpdate")
+                        .then(|| real(fields, "BoredTime", 0.0)),
+                    forbid_player_commands: boolean(fields, "ForbidPlayerCommands", false),
+                    locomotor_sleep: locomotor_sleep(thing, catalog),
+                    force_idle_frames: globals.force_idle_frames,
+                    mood: Some(rsage_sim::ai::Mood {
+                        idle: auto_acquire_idle(fields),
+                        check_rate: uint(fields, "MoodAttackCheckRate", 60),
+                        vision_range: thing
+                            .field("VisionRange")
+                            .and_then(Value::real)
+                            .unwrap_or(0.0)
+                            * globals.guard_outer_human,
+                    }),
+                }
+            }
             name => {
                 // Unported AI subclasses still build an AIStateMachine in
                 // onObjectCreated, entering AIIdleState (one logic random draw).

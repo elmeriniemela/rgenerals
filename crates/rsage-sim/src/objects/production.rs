@@ -10,7 +10,11 @@ impl World {
     /// Prepare producers once after movement, supply and construction. `specs` is
     /// indexed by template; a producer template without one has no ProductionUpdate
     /// interface the commands can use.
-    pub fn enable_production(&mut self, specs: Vec<Option<prod::Spec>>) -> Result<(), String> {
+    pub fn enable_production(
+        &mut self,
+        specs: Vec<Option<prod::Spec>>,
+        rally_surfaces: u32,
+    ) -> Result<(), String> {
         if self.production.is_some()
             || self.tick != 0
             || !self.movement_enabled
@@ -29,7 +33,7 @@ impl World {
         let mut identity = Crc::default();
         identity.update(&self.config_crc.to_le_bytes());
         identity.update(b"production-v1");
-        identity.update(&serde_json::to_vec(&specs).map_err(|e| e.to_string())?);
+        identity.update(&serde_json::to_vec(&(&specs, rally_surfaces)).map_err(|e| e.to_string())?);
         self.config_crc = identity.value();
         let mut queues = BTreeMap::new();
         for o in self.objects() {
@@ -40,6 +44,7 @@ impl World {
         self.production = Some(prod::System {
             specs: specs.into(),
             queues,
+            rally_surfaces,
         });
         Ok(())
     }
@@ -193,6 +198,25 @@ impl World {
             self.refund(player, e.template);
         }
     }
+    /// ProductionUpdate::updateDoors for DOOR_1 (model-condition flags are presentation).
+    fn update_doors(&mut self, producer: u32, doors: prod::Doors) {
+        let now = self.tick;
+        let door = &mut self.queue_mut(producer).door;
+        if door[0] != 0 {
+            if now - door[0] > doors.opening {
+                door[0] = 0;
+                door[1] = now;
+            }
+        } else if door[1] != 0 {
+            // m_holdOpen is never set: nothing ported holds a producer door open.
+            if now - door[1] > doors.wait_open {
+                door[1] = 0;
+                door[2] = now;
+            }
+        } else if door[2] != 0 && now - door[2] > doors.closing {
+            door[2] = 0;
+        }
+    }
     /// ProductionUpdate::update; always UPDATE_SLEEP_NONE.
     pub(super) fn update_production(&mut self, index: usize) -> u32 {
         let o = self.objects[index].as_ref().unwrap();
@@ -204,7 +228,17 @@ impl World {
         let Some(spec) = system.specs[ptemplate].clone() else {
             return SLEEP_FOREVER;
         };
-        let q = system.queues.entry(producer).or_default();
+        system.queues.entry(producer).or_default();
+        if let Some(doors) = spec.doors {
+            self.update_doors(producer, doors);
+        }
+        let q = self
+            .production
+            .as_mut()
+            .unwrap()
+            .queues
+            .get_mut(&producer)
+            .unwrap();
         // Leave the "construction complete" condition when its time is up.
         if q.complete_frame != 0 && now - q.complete_frame > spec.complete_frames {
             q.complete_frame = 0;
@@ -223,13 +257,28 @@ impl World {
         if head.percent < 100.0 {
             return SLEEP_NONE;
         }
-        // Exit as many as the exit interface lets through; the supply center's single
-        // door is always available, so every remaining object exits this frame.
+        // Exit as many as the exit interface lets through. The single door is always
+        // reservable; with a door animation the unit waits for the open door, and the
+        // finished entry keeps "overbuilding" until then.
         let (template, remaining) = (head.template, head.remaining());
         for _ in 0..remaining {
+            if spec.doors.is_some() {
+                let door = &mut self.queue_mut(producer).door;
+                if door[0] == 0 && door[1] == 0 && door[2] == 0 {
+                    door[0] = now;
+                } else if door[1] != 0 {
+                    door[1] = now;
+                } else if door[2] != 0 {
+                    door[1] = now;
+                    door[2] = 0;
+                }
+            }
             let q = self.queue_mut(producer);
             if q.complete_frame == 0 {
                 q.complete_frame = now;
+            }
+            if spec.doors.is_some() && q.door[1] == 0 {
+                continue;
             }
             self.exit_unit(producer, template, &spec);
             self.queue_mut(producer).entries[0].produced += 1;
@@ -248,7 +297,33 @@ impl World {
             .get_mut(&producer)
             .unwrap()
     }
-    /// newObject + SupplyCenterProductionExitUpdate::exitObjectViaDoor + the
+    /// MSG_SET_RALLY_POINT: `doSetRallyPoint` needs a quick path for a BasicHumanLocomotor
+    /// unit from the producer; then the exit interface remembers the point.
+    pub(super) fn set_rally_point(&mut self, producer: u32, position: [f32; 3]) {
+        let (Some(system), Some(o)) = (&self.production, self.object(producer)) else {
+            return;
+        };
+        let surfaces = system.rally_surfaces;
+        let from = o.position;
+        let Some(finder) = &self.pathfinder else {
+            return;
+        };
+        if position
+            .iter()
+            .any(|v| !v.is_finite() || v.abs() > 100_000.0)
+            || !finder.quick_does_path_exist(surfaces, from, position)
+        {
+            return;
+        }
+        if let Some(q) = self
+            .production
+            .as_mut()
+            .and_then(|s| s.queues.get_mut(&producer))
+        {
+            q.rally = Some(position);
+        }
+    }
+    /// newObject + the exit module's exitObjectViaDoor (SupplyCenter or Default) + the
     /// producer-side callbacks of ProductionUpdate::update.
     fn exit_unit(&mut self, producer: u32, template: usize, spec: &prod::Spec) {
         let o = self.object(producer).unwrap();
@@ -287,11 +362,50 @@ impl World {
         self.register_spawned(id)
             .expect("validated production registration");
         // The natural rally point, then the player's rally point when set.
-        let rally = crate::supply::to_world(position, angle, spec.natural_rally);
+        let mut natural = spec.natural_rally;
+        if spec.exit == prod::Exit::Default {
+            // getNaturalRallyPoint(offset = TRUE): two cells further along its direction.
+            let length2 =
+                natural[0] * natural[0] + natural[1] * natural[1] + natural[2] * natural[2];
+            if length2 != 0.0 {
+                let inverse = crate::terrain::inv_sqrt(length2);
+                let offset = natural.map(|v| v * inverse * (2.0 * crate::pathfinding::CELL_SIZE));
+                natural = [
+                    natural[0] + offset[0],
+                    natural[1] + offset[1],
+                    natural[2] + offset[2],
+                ];
+            }
+        }
+        let mut path = vec![crate::supply::to_world(position, angle, natural)];
         let index = self.index(id).unwrap();
+        let mover = self.mover(index);
+        if let Some(mut rally) = self.queue_mut(producer).rally {
+            match spec.exit {
+                prod::Exit::SupplyCenter => path.push(rally),
+                prod::Exit::Default => {
+                    if let Some(mover) = mover.filter(|m| !m.airborne) {
+                        let (adjusted, _) = self.with_motion(index, false, |_, ctx| {
+                            ctx.is_some_and(|ctx| {
+                                ctx.finder.adjust_destination(
+                                    &mover,
+                                    ctx.units,
+                                    ctx.position,
+                                    &mut rally,
+                                    None,
+                                )
+                            })
+                        });
+                        if adjusted {
+                            path.push(rally);
+                        }
+                    }
+                }
+            }
+        }
         let mobile = self.move_specs[template].is_some();
         self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
-            ai.follow_exit_path(view, id, rng, effects, ctx, vec![rally], producer, mobile)
+            ai.follow_exit_path(view, id, rng, effects, ctx, path, producer, mobile)
         });
         // SupplyTruckAIInterface::setForceWantingState(true).
         if let Some(truck) = self.objects[index]

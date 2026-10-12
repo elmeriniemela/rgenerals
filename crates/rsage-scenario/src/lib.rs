@@ -244,7 +244,9 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 .iter()
                 .map(|t| store.production_spec(&t.name))
                 .collect::<Result<Vec<_>>>()?;
-            initial.enable_production(specs).map_err(Error)?;
+            initial
+                .enable_production(specs, store.rally_surfaces()?)
+                .map_err(Error)?;
         }
         // Common host report/playback configuration; production core has no scope flags.
         let scenario = Scenario {

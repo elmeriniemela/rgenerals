@@ -101,11 +101,22 @@ impl Binding {
             .zip(conditions.iter().zip(motion))
             .filter(|(a, _)| crate::presentation::presented(a))
         {
+            // Units created during play (production) start a fresh track.
+            if !self.tracks.iter().any(|t| t.id == actor.id) {
+                self.tracks.push(Track {
+                    id: actor.id,
+                    firing: false,
+                    dying: false,
+                    moving: false,
+                    frame: 0.0,
+                    multiplier: 1.0,
+                });
+            }
             let track = self
                 .tracks
                 .iter_mut()
                 .find(|t| t.id == actor.id)
-                .expect("initial actor track");
+                .expect("track exists");
             let dying = condition.dying && self.config.dying.is_some();
             let firing = !dying && condition.using_primary;
             let moving = !dying && !firing && moving && self.config.run.is_some();

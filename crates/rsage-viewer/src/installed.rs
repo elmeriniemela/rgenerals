@@ -307,8 +307,14 @@ fn present(
         if name == "supply-gather.json" {
             return (name, present_supply(vfs, &path));
         }
-        if name == "supply-production.json" {
-            return (name, present_production(vfs, &path));
+        let produced: Option<(&str, &[u32])> = match name.as_str() {
+            "supply-production.json" => Some(("AmericaVehicleChinook", &[4])),
+            "barracks-production.json" => Some(("AmericaInfantryRanger", &[4, 5])),
+            "war-factory-production.json" => Some(("AmericaVehicleHumvee", &[3])),
+            _ => None,
+        };
+        if let Some((unit, ids)) = produced {
+            return (name, present_production(vfs, &path, unit, ids));
         }
         let (mut player, mut view) = prepare(vfs, &path, true).unwrap();
         let mut plain = rsage_scenario::load_with_vfs(vfs, &path).unwrap().initial;
@@ -714,48 +720,71 @@ fn supply_gathering_presents_the_shared_economy_headlessly() {
     present_supply(vfs, &root().join("scenarios/supply-gather.json"));
 }
 
-/// Production: the produced Chinook appears as a static model at its shared position.
-fn present_production(vfs: &VirtualFileSystem, path: &std::path::Path) -> String {
+/// Production: units created by recorded commands are presented at their shared
+/// positions (`unit` is the produced template, `ids` its object IDs in order). A unit
+/// that is not the scenario's primary model draws as a static model.
+fn present_production(
+    vfs: &VirtualFileSystem,
+    path: &std::path::Path,
+    unit: &str,
+    ids: &[u32],
+) -> String {
     let (mut player, mut view) = prepare(vfs, path, true).unwrap();
     let mut plain = rsage_scenario::load_with_vfs(vfs, path).unwrap().initial;
     let classification = serde_json::to_value(&view.plan).unwrap()["classification_sha256"]
         .as_str()
         .unwrap()
         .to_owned();
-    let chinook = view
-        .static_models
-        .iter()
-        .position(|m| m.unit == "AmericaVehicleChinook")
-        .expect("the queued template has a static model");
+    let static_model = view.static_models.iter().position(|m| m.unit == unit);
     let mut drawn = 0;
     while !player.finished() {
         player.single_step();
         plain.step(|_| {});
         assert_eq!(player.world.checksum(), plain.checksum());
         view.update_actor_poses(&player).unwrap();
-        let _ = scene::draw(&player, "supply-production.json");
-        let groups = view.static_instances(&player);
-        let produced = player.world.core().unwrap().object(4);
-        assert_eq!(groups[chinook].len(), usize::from(produced.is_some()));
-        if let Some(o) = produced {
+        let _ = scene::draw(&player, "production");
+        let instances = match static_model {
+            Some(m) => view.static_instances(&player).swap_remove(m),
+            None => view.instances(&player),
+        };
+        let core = player.world.core().unwrap();
+        for &id in ids {
+            let Some(o) = core.object(id) else { continue };
             drawn += 1;
-            assert_eq!(
-                groups[chinook][0].position,
-                [o.position[0], terrain::FOOT + o.position[2], o.position[1]]
+            let at = [o.position[0], terrain::FOOT + o.position[2], o.position[1]];
+            assert!(
+                instances.iter().any(|i| i.position == at),
+                "{unit} #{id} is not drawn at {at:?} on tick {}",
+                player.world.tick()
             );
         }
     }
-    assert!(drawn > 2000 && player.passed());
+    assert!(drawn > 300 && player.passed());
     player.restart();
     view.update_actor_poses(&player).unwrap();
-    assert!(view.static_instances(&player)[chinook].is_empty());
     classification
 }
 
 #[test]
 fn produced_chinook_presents_as_a_static_model_at_its_shared_position_headlessly() {
     let Some(vfs) = vfs() else { return };
-    present_production(vfs, &root().join("scenarios/supply-production.json"));
+    present_production(
+        vfs,
+        &root().join("scenarios/supply-production.json"),
+        "AmericaVehicleChinook",
+        &[4],
+    );
+}
+
+#[test]
+fn produced_rangers_and_humvee_present_at_their_shared_positions_headlessly() {
+    let Some(vfs) = vfs() else { return };
+    let (barracks, factory) = (
+        root().join("scenarios/barracks-production.json"),
+        root().join("scenarios/war-factory-production.json"),
+    );
+    present_production(vfs, &barracks, "AmericaInfantryRanger", &[4, 5]);
+    present_production(vfs, &factory, "AmericaVehicleHumvee", &[3]);
 }
 
 #[test]

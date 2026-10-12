@@ -6,8 +6,11 @@ use rsage_scenario::World;
 use serde_json::{Value, json};
 
 fn load_variant(name: &str, edit: impl FnOnce(&mut Value)) -> Option<World> {
+    load_from("supply-production", name, edit)
+}
+fn load_from(scenario: &str, name: &str, edit: impl FnOnce(&mut Value)) -> Option<World> {
     let vfs = vfs()?;
-    let source = root().join("scenarios/supply-production.json");
+    let source = root().join(format!("scenarios/{scenario}.json"));
     let mut value: Value = serde_json::from_slice(&std::fs::read(source).unwrap()).unwrap();
     value["expect"] = json!([]);
     edit(&mut value);
@@ -217,4 +220,108 @@ fn two_centers_produce_simultaneously_and_replay_identically() {
     }
     let core = a.core().unwrap();
     assert!(core.object(5).is_some() && core.object(6).is_some());
+}
+
+fn position(world: &World, id: u32) -> Option<[f32; 3]> {
+    world.core().unwrap().object(id).map(|o| o.position)
+}
+
+#[test]
+fn barracks_rangers_walk_to_the_rally_point_and_take_orders() {
+    let Some(mut world) = load_from("barracks-production", "barracks", |_| {}) else {
+        return;
+    };
+    let mut clone = world.clone();
+    run(&mut world, 155);
+    let first = position(&world, 4).unwrap();
+    assert!((first[0] - 450.0).abs() < 1e-3 && (first[1] - 500.0).abs() < 1e-3);
+    run(&mut world, 446);
+    // The first Ranger reaches the rally point exactly; the second is spaced beside it.
+    let first = position(&world, 4).unwrap();
+    assert!(
+        (first[0] - 620.0).abs() < 1.0 && (first[1] - 500.0).abs() < 1.0,
+        "{first:?}"
+    );
+    assert_eq!(
+        world
+            .core()
+            .unwrap()
+            .object(4)
+            .unwrap()
+            .ai()
+            .unwrap()
+            .state(),
+        Some(rsage_sim::ai::AI_IDLE)
+    );
+    run(&mut world, 1000);
+    // Ordered to attack, the produced Rangers killed the enemy Ranger (object 1).
+    assert!(world.core().unwrap().object(1).is_none());
+    assert!(world.core().unwrap().object(5).unwrap().actor.shots > 0);
+    for _ in 0..1601 {
+        clone.step(|_| {});
+    }
+    assert_eq!(world.checksum(), clone.checksum());
+}
+
+#[test]
+fn an_unreachable_rally_point_is_ignored() {
+    let Some(mut world) = load_from("barracks-production", "rally-bad", |v| {
+        for m in v["messages"].as_array_mut().unwrap() {
+            if m["message"]["type"] == "set_rally_point" {
+                m["message"]["position"] = json!([50000.0, 50000.0, 0.0]);
+            }
+        }
+    }) else {
+        return;
+    };
+    run(&mut world, 700);
+    // Only the natural rally point (55 + two cells east of the barracks) is visited.
+    let at = position(&world, 4).unwrap();
+    assert!(
+        (at[0] - 525.0).abs() < 2.0 && (at[1] - 500.0).abs() < 2.0,
+        "{at:?}"
+    );
+    assert!(
+        world.core().unwrap().production_report().unwrap().queues[&2]
+            .rally
+            .is_none()
+    );
+}
+
+#[test]
+fn the_war_factory_door_gates_creation_until_it_is_open() {
+    let Some(mut world) = load_from("war-factory-production", "factory", |_| {}) else {
+        return;
+    };
+    let mut clone = world.clone();
+    while world.core().unwrap().object(3).is_none() {
+        run(&mut world, 1);
+        assert!(world.tick() < 600);
+    }
+    // 300 frames of build, then the DoorOpeningTime (3250 ms = 98 frames) elapses.
+    assert_eq!(world.tick(), 404);
+    let q = &world.core().unwrap().production_report().unwrap().queues[&1];
+    assert!(q.entries.is_empty());
+    assert_ne!(q.door[1], 0, "the door is waiting open");
+    // The unit parks at the rally point and the factory's door closes again.
+    run(&mut world, 500);
+    assert_eq!(
+        world
+            .core()
+            .unwrap()
+            .object(3)
+            .unwrap()
+            .ai()
+            .unwrap()
+            .state(),
+        Some(rsage_sim::ai::AI_IDLE)
+    );
+    assert_eq!(
+        world.core().unwrap().production_report().unwrap().queues[&1].door,
+        [0, 0, 0]
+    );
+    for _ in 0..904 {
+        clone.step(|_| {});
+    }
+    assert_eq!(world.checksum(), clone.checksum());
 }

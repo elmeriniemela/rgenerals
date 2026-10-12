@@ -127,6 +127,9 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
             unit,
             production_id,
         } => format!("QUEUE {unit} #{production_id}"),
+        Message::SetRallyPoint { object, position } => {
+            format!("RALLY #{object} {:.0} {:.0}", position[0], position[1])
+        }
         Message::CancelUnitCreate { production_id } => format!("CANCEL QUEUED #{production_id}"),
     };
     format!("T{} P{} {}", r.tick, r.player, body)

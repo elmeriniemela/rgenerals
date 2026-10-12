@@ -1,0 +1,216 @@
+{
+  "review": "USA barracks with a power plant and an enemy Ranger 310 units away. At tick 5 and 6 the player queues two Rangers ($225 each, 150 frames each, one after the other) and at tick 8 sets the barracks' rally point east of it. Each Ranger appears at the barracks, walks the exit path (natural rally point plus two cells, then the player's rally point) and idles there; the second stops beside the first. At tick 700 both are selected and ordered to attack the enemy Ranger, which dies before tick 1100. Door animation, queue UI and the other producers are not ported; the barracks model may not be drawn (see PRODUCTION).",
+  "expect": [
+    {
+      "tick": 10,
+      "object": 2,
+      "see": "Two queued Rangers cost $450 and the first has run five frames",
+      "money": 550,
+      "queued": 2,
+      "progress": 3.3
+    },
+    {
+      "tick": 156,
+      "object": 4,
+      "see": "The first Ranger has just left the barracks",
+      "state": "AI_FOLLOW_EXITPRODUCTION_PATH",
+      "near": [
+        450.0,
+        500.0
+      ],
+      "within": 20
+    },
+    {
+      "tick": 156,
+      "object": 2,
+      "see": "One entry left, now building the second Ranger",
+      "queued": 1
+    },
+    {
+      "tick": 311,
+      "object": 5,
+      "see": "The second Ranger leaves 150 frames later",
+      "state": "AI_FOLLOW_EXITPRODUCTION_PATH",
+      "near": [
+        450.0,
+        500.0
+      ],
+      "within": 20
+    },
+    {
+      "tick": 311,
+      "object": 2,
+      "see": "The queue is empty",
+      "queued": 0
+    },
+    {
+      "tick": 600,
+      "object": 4,
+      "see": "The first Ranger stands at the rally point",
+      "state": "AI_IDLE",
+      "near": [
+        620.0,
+        500.0
+      ],
+      "within": 10
+    },
+    {
+      "tick": 600,
+      "object": 5,
+      "see": "The second Ranger stopped beside it",
+      "state": "AI_IDLE",
+      "near": [
+        630.0,
+        500.0
+      ],
+      "within": 30
+    },
+    {
+      "tick": 900,
+      "object": 1,
+      "see": "The produced Rangers are shooting the enemy Ranger",
+      "state": "AI_ATTACK_OBJECT",
+      "min_shots": 1
+    },
+    {
+      "tick": 1100,
+      "object": 1,
+      "see": "The enemy Ranger is dead",
+      "dead": true
+    }
+  ],
+  "schema_version": 2,
+  "rules": "zero_hour_1_04_source_subset_v1",
+  "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
+  "seed": 1,
+  "tick_limit": 1600,
+  "terrain": {
+    "map": "maps/tournament desert/tournament desert.map",
+    "active_boundary": 0
+  },
+  "movement": true,
+  "objects": [
+    {
+      "player": 2,
+      "unit": "AmericaInfantryRanger",
+      "position": [
+        760.0,
+        500.0,
+        0.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 1,
+      "unit": "AmericaBarracks",
+      "position": [
+        450.0,
+        500.0,
+        0.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 1,
+      "unit": "AmericaPowerPlant",
+      "position": [
+        450.0,
+        700.0,
+        0.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    }
+  ],
+  "messages": [
+    {
+      "tick": 0,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          2
+        ]
+      }
+    },
+    {
+      "tick": 5,
+      "player": 1,
+      "message": {
+        "type": "queue_unit_create",
+        "unit": "AmericaInfantryRanger",
+        "production_id": 1
+      }
+    },
+    {
+      "tick": 6,
+      "player": 1,
+      "message": {
+        "type": "queue_unit_create",
+        "unit": "AmericaInfantryRanger",
+        "production_id": 2
+      }
+    },
+    {
+      "tick": 8,
+      "player": 1,
+      "message": {
+        "type": "set_rally_point",
+        "object": 2,
+        "position": [
+          620.0,
+          500.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "tick": 700,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          4,
+          5
+        ]
+      }
+    },
+    {
+      "tick": 701,
+      "player": 1,
+      "message": {
+        "type": "do_attack_object",
+        "target": 1
+      }
+    }
+  ],
+  "assertions": [],
+  "map_objects": false,
+  "supply": false,
+  "construction": {
+    "players": [
+      {
+        "player": 1,
+        "money": 1000
+      }
+    ],
+    "shroud_disabled": true
+  },
+  "production": true
+}

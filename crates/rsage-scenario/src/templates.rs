@@ -183,16 +183,22 @@ impl Store {
                 .unwrap_or(100.0),
         }))
     }
-    /// ProductionUpdate + SupplyCenterProductionExitUpdate module data. Producers with
-    /// door animations or any other exit module are not ported and have no spec.
+    /// ProductionUpdate + exit module data. Producers with more than one door animation
+    /// or an exit module other than the supply-center/default exits have no spec.
     pub fn production_spec(&self, name: &str) -> Result<Option<rsage_sim::production::Spec>> {
+        use rsage_sim::production::{Doors, Exit};
         let thing = self.thing(name)?;
         let module = |class: &str| thing.behaviors.iter().find(|m| m.module.name == class);
-        let (Some(update), Some(exit)) = (
-            module("ProductionUpdate"),
-            module("SupplyCenterProductionExitUpdate"),
-        ) else {
+        let Some(update) = module("ProductionUpdate") else {
             return Ok(None);
+        };
+        let (exit_kind, exit) = match (
+            module("SupplyCenterProductionExitUpdate"),
+            module("DefaultProductionExitUpdate"),
+        ) {
+            (Some(m), None) => (Exit::SupplyCenter, m),
+            (None, Some(m)) => (Exit::Default, m),
+            _ => return Ok(None),
         };
         let last = |m: &rsage_assets::data::objects::ModuleInfo, token: &str| {
             m.module
@@ -206,7 +212,20 @@ impl Store {
             Some(Value::Reals(v)) if v.len() == 3 => [v[0], v[1], v[2]],
             _ => [0.0; 3],
         };
-        if matches!(last(update, "NumDoorAnimations"), Some(Value::Int(n)) if n > 0) {
+        let frames = |token| match last(update, token) {
+            Some(Value::UInt(n)) => n,
+            _ => 0,
+        };
+        let doors = match last(update, "NumDoorAnimations") {
+            Some(Value::Int(0)) | None => None,
+            Some(Value::Int(1)) => Some(Doors {
+                opening: frames("DoorOpeningTime"),
+                wait_open: frames("DoorWaitOpenTime"),
+                closing: frames("DoorCloseTime"),
+            }),
+            _ => return Ok(None),
+        };
+        if matches!(last(exit, "UseSpawnRallyPoint"), Some(Value::Bool(true))) {
             return Ok(None);
         }
         let quantity = update
@@ -223,18 +242,41 @@ impl Store {
             })
             .collect::<Result<Vec<_>>>()?;
         Ok(Some(rsage_sim::production::Spec {
+            exit: exit_kind,
+            doors,
             max_queue: match last(update, "MaxQueueEntries") {
                 Some(Value::Int(n)) => n.max(0) as u32,
                 _ => 9,
             },
             quantity,
-            complete_frames: match last(update, "ConstructionCompleteDuration") {
-                Some(Value::UInt(n)) => n,
-                _ => 0,
-            },
+            complete_frames: frames("ConstructionCompleteDuration"),
             create_point: point("UnitCreatePoint"),
             natural_rally: point("NaturalRallyPoint"),
         }))
+    }
+    /// LocomotorSurfaces of BasicHumanLocomotor, with which `doSetRallyPoint` checks paths.
+    pub fn rally_surfaces(&self) -> Result<u32> {
+        let Some(Value::Flags(surfaces)) = self
+            .catalog
+            .definitions("Locomotor", "BasicHumanLocomotor")
+            .iter()
+            .flat_map(|b| b.fields.iter())
+            .rev()
+            .find(|e| e.token == "Surfaces")
+            .map(|e| &e.value)
+        else {
+            return Err(Error("missing BasicHumanLocomotor surfaces".into()));
+        };
+        let mut mask = 0;
+        for s in surfaces {
+            mask |= match s.as_str() {
+                "GROUND" => rsage_sim::pathfinding::LOCOMOTORSURFACE_GROUND,
+                "RUBBLE" => rsage_sim::pathfinding::LOCOMOTORSURFACE_RUBBLE,
+                "AIR" => rsage_sim::pathfinding::LOCOMOTORSURFACE_AIR,
+                _ => return Err(Error(format!("unsupported locomotor surface {s}"))),
+            };
+        }
+        Ok(mask)
     }
     pub fn group_config(&self) -> rsage_sim::objects::GroupConfig {
         self.globals.group

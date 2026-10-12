@@ -34,3 +34,20 @@ no queue UI, door/rally behavior or free starting Chinook ([PRODUCTION](PRODUCTI
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/supply-production.json --paused
 ```
+
+### Barracks and war-factory production
+
+Scenarios `scenarios/barracks-production.json` and `scenarios/war-factory-production.json`.
+New: two Rangers are queued at a barracks ($225 each, built one after the other), a rally
+point is set, each Ranger appears at the barracks, walks out and parks at the rally point
+(the second beside the first), then both attack and kill an enemy Ranger. The war factory
+queues a Humvee: its progress passes 100% while the door opens (98 frames), the Humvee
+appears at tick 404 and drives to the rally point. Inspect the HUD expectations and that
+produced units appear at the building and keep to the rally point. Known limits: the
+barracks/war-factory models may not be drawn, no door animation or queue UI, no tank
+production ([PRODUCTION](PRODUCTION.md)).
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/barracks-production.json --paused
+cargo run --release -p rsage-viewer -- scenarios/war-factory-production.json --paused
+```
