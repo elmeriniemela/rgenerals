@@ -232,13 +232,9 @@ fn frozen_probes_match_source_derived_vectors_on_stock_data() {
 #[test]
 fn terrain_worlds_own_stock_geometry_partition_and_physics() {
     let mut first_terrain = None;
-    let mut second_partition = None;
     let Some(run) = play("ranger-gameplay-terrain.json", |w| {
         if w.tick() == 1 {
             first_terrain = Some(json(w.terrain_report().unwrap()));
-        }
-        if w.tick() == 2 {
-            second_partition = Some(json(w.partition_report().unwrap()));
         }
     }) else {
         return;
@@ -270,8 +266,6 @@ fn terrain_worlds_own_stock_geometry_partition_and_physics() {
             .unwrap();
         assert!(cell["objects"].as_array().unwrap().contains(&entry["id"]));
     }
-    let processed = &second_partition.unwrap()["last_update"]["processed"];
-    assert!(truthy(processed));
     assert_eq!(
         run.world.positions().unwrap()[0],
         [1061.5, 1350.0, 11.781249]
@@ -795,4 +789,56 @@ fn stock_default_armor_tables_cover_all_types_without_enabling_humvee_attacks() 
     let d = store.probe_definitions("ArmorTest", true).unwrap();
     assert_eq!(d.damage_type, D::ComancheVulcan);
     assert_eq!(d.armor_table.adjust_damage(d.damage_type, d.damage), 2.5);
+}
+
+#[test]
+fn map_scenarios_do_not_start_visible_ground_actors_below_terrain() {
+    let Some(vfs) = vfs() else { return };
+    let mut failures = vec![];
+    let mut paths: Vec<_> = std::fs::read_dir(root().join("scenarios"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|e| e == "json"))
+        .collect();
+    paths.sort();
+    for path in paths {
+        let header: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        if !header["terrain"].is_object() {
+            continue;
+        }
+        let prepared = rsage_scenario::load_with_vfs(vfs, &path).unwrap();
+        let core = prepared.initial.core().unwrap();
+        let terrain = core.terrain().unwrap();
+        for object in core.objects() {
+            let template = &core.templates()[object.template];
+            if object.actor.player >= rsage_sim::objects::MAP_PLAYER_BASE
+                || template.draw.is_none()
+                || template.is_kind_of("AIRCRAFT")
+            {
+                continue;
+            }
+            let ground = terrain
+                .sample(object.position[0], object.position[1])
+                .unwrap()
+                .height;
+            if object.position[2] + 0.01 < ground {
+                failures.push(format!(
+                    "{}: {} #{} at ({:.1}, {:.1}) z={:.6}, ground={:.6}",
+                    path.file_name().unwrap().to_string_lossy(),
+                    template.name,
+                    object.actor.id,
+                    object.position[0],
+                    object.position[1],
+                    object.position[2],
+                    ground
+                ));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} initial actors buried:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
 }

@@ -673,10 +673,8 @@ fn scripted_sandbox_clicks_select_move_attack_and_replay() {
         ]
     );
     let position = &own[1][1]["position"];
-    assert_eq!(
-        (position[0].as_f64(), position[1].as_f64()),
-        (Some(1100.0), Some(760.0))
-    );
+    assert!((position[0].as_f64().unwrap() - 1100.0).abs() < 0.001);
+    assert!((position[1].as_f64().unwrap() - 760.0).abs() < 0.001);
     let notes: Vec<&str> = replay
         .core()
         .unwrap()
@@ -688,14 +686,18 @@ fn scripted_sandbox_clicks_select_move_attack_and_replay() {
         notes,
         ["death: FX playback not ported (phase choice draws retained)"; 3]
     );
-    assert!((1..=3).all(|id| replay.core().unwrap().object(id).is_none()));
-    assert_eq!(replay.actors()[0].id, 4);
+    assert!(
+        [1, 3, 4]
+            .into_iter()
+            .all(|id| replay.core().unwrap().object(id).is_none())
+    );
+    assert_eq!(replay.actors()[0].id, 2);
     let ends: Vec<(f32, u32)> = replay
         .actors()
         .iter()
         .map(|a| (a.health, a.shots))
         .collect();
-    assert_eq!(ends, [(10.0, 45)]);
+    assert_eq!(ends, [(20.0, 52)]);
 }
 
 #[test]

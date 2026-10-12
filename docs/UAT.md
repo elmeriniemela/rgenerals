@@ -22,8 +22,9 @@ cargo run --release -p rsage-viewer -- scenarios/<name>.json --paused
 
 ### Default armor targets
 
-Scenario `scenarios/ranger-armor-targets.json`. New: full default armor tables now
-feed the normal rifle/body path. Inspect two Rangers firing at a dozer and power
+Scenario `scenarios/ranger-armor-targets.json`. New: initial actors use the map's
+ground height, fixing the reported buried dozer and power plant; full default armor
+tables feed the normal rifle/body path. Inspect two Rangers firing at a dozer and power
 plant: after four clips the dozer has 235 health and the plant 770, reflecting
 25% and 50% rifle damage. Both Rangers stop at tick 120. The HUD expectations
 show the target health; no new effects or vehicle weapons are implemented.
@@ -32,6 +33,23 @@ is pending. This is stock-data integration, not stock-executable parity.
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/ranger-armor-targets.json --paused
+```
+
+### Map-scenario ground placement
+
+Initial ground actors were corrected in 15 map scenarios, including
+`scenarios/base-expansion.json`, `scenarios/ranger-gameplay-terrain.json`,
+`scenarios/ranger-sandbox.json`, `scenarios/supply-gather.json`, and
+`scenarios/tournament-desert-map.json`. Spot-check that buildings and units rest
+on the terrain when paused and during movement/construction. A headless
+installed-content test checks all map scenarios against the logical terrain;
+the scripted Ranger sandbox click session now leaves Ranger 2 alive after the
+corrected ground positions change combat. Visual review of the rendered terrain
+is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/base-expansion.json --paused
+cargo run --release -p rsage-viewer -- scenarios/tournament-desert-map.json --paused
 ```
 
 ### Barracks and war-factory production

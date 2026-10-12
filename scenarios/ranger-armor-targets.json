@@ -50,7 +50,7 @@
       "position": [
         600,
         500,
-        0
+        40.0
       ],
       "aim_inputs": {
         "relative_angle": 0.0,
@@ -65,7 +65,7 @@
       "position": [
         650,
         500,
-        0
+        40.0
       ],
       "aim_inputs": {
         "relative_angle": 0.0,
@@ -80,7 +80,7 @@
       "position": [
         600,
         750,
-        0
+        40.0
       ],
       "aim_inputs": {
         "relative_angle": 0.0,
@@ -95,7 +95,7 @@
       "position": [
         650,
         750,
-        0
+        40.0
       ],
       "aim_inputs": {
         "relative_angle": 0.0,

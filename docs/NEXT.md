@@ -3,6 +3,8 @@
 Damage-type/default armor integration is complete; scope and evidence live in
 [COMBAT](COMBAT.md#damage-type-integration). [STATUS](STATUS.md) indexes capabilities,
 [PARITY](PARITY.md) owns coverage and [UAT](UAT.md) owns pending visual review.
+The map-scenario ground placement audit is complete; the installed-content test
+guards initial visible actors against terrain burial before this next task.
 
 ## Outcome
 

@@ -54,6 +54,11 @@ world validation and the expectation checker between hosts. Playback schedules e
 `World::step` calls; clocks, camera, asset reads and presentation never enter
 authoritative state. Stalls slow playback instead of skipping ticks; restart clones
 the initial world. Animation advances from observed ticks, independent of redraws.
+Map scenarios specify absolute world Z for initial actors. Authors can obtain it
+with `rsage assets terrain --profile artifacts/stock.json --point X Y`. The
+installed-scenario test rejects visible ground actors that start below the sampled
+terrain. The viewer keeps the authoritative Z instead of silently adjusting a
+misplaced actor.
 
 ## Sandbox input
 
