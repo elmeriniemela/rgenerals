@@ -250,3 +250,33 @@ pub fn load_named(
     d.validate().map_err(Error)?;
     Ok(d)
 }
+
+/// SMALL_ARMS (or Default) coefficient of the one unconditional armor of a template
+/// outside the probe projection. None when the armor sets are not representable.
+pub fn small_arms_armor(catalog: &Catalog, template: &ThingTemplate) -> Option<f32> {
+    let set = default_set(&template.armor_sets, "ArmorSet").ok()?;
+    let armors: Vec<_> = set.iter().filter(|e| e.token == "Armor").collect();
+    let [
+        Entry {
+            value: Value::Str(name),
+            ..
+        },
+    ] = armors.as_slice()
+    else {
+        return None;
+    };
+    let blocks = catalog.definitions("Armor", name);
+    let [block] = blocks.as_slice() else {
+        return None;
+    };
+    let mut coefficient = 1.0;
+    for e in &block.fields {
+        let Value::Keyed(damage, value) = &e.value else {
+            return None;
+        };
+        if damage.eq_ignore_ascii_case("Default") || damage.eq_ignore_ascii_case("SMALL_ARMS") {
+            coefficient = *value;
+        }
+    }
+    Some(coefficient)
+}

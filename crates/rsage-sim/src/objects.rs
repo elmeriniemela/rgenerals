@@ -144,6 +144,11 @@ pub struct ThingTemplate {
     pub name: String,
     /// Weapon/body probe projection; required only for the ported attack subset.
     pub definitions: Option<Definitions>,
+    /// SMALL_ARMS (or Default) coefficient of the default ArmorSet for templates outside
+    /// the weapon/body probe projection (structures, vehicles); other damage types are
+    /// not ported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub small_arms_armor: Option<f32>,
     /// Behavior array in Object::Object order: helpers first, then template modules.
     pub modules: Vec<ModuleSpec>,
     /// ThingFactory::newObject picks one of these (logic random) when present.
@@ -1651,6 +1656,22 @@ impl World {
     pub fn tick(&self) -> u32 {
         self.tick
     }
+    /// GeometryInfo::getBoundingCircleRadius of a template: the range projection's value
+    /// for weapon/body templates, else from the partition geometry.
+    fn bounding_circle_radius(&self, template: usize) -> Option<f32> {
+        if let Some(r) = self.templates[template]
+            .definitions
+            .as_ref()
+            .and_then(|d| d.range.as_ref())
+        {
+            return Some(r.bounding_circle_radius);
+        }
+        let g = self.geometries.get(template)?;
+        Some(match g.shape {
+            crate::partition::Shape::Box => (g.major * g.major + g.minor * g.minor).sqrt(),
+            _ => g.major,
+        })
+    }
     pub fn query(&self, source: u32, target: u32) -> Option<geometry::Query> {
         let a = self.object(source)?;
         let b = self.object(target)?;
@@ -1659,17 +1680,9 @@ impl World {
             .as_ref()?
             .range
             .as_ref()?;
-        let rb = self.templates[b.template]
-            .definitions
-            .as_ref()?
-            .range
-            .as_ref()?;
-        let (distance_squared, vector) = geometry::boundary_distance(
-            a.position,
-            b.position,
-            r.bounding_circle_radius,
-            rb.bounding_circle_radius,
-        );
+        let rb = self.bounding_circle_radius(b.template)?;
+        let (distance_squared, vector) =
+            geometry::boundary_distance(a.position, b.position, r.bounding_circle_radius, rb);
         Some(geometry::Query {
             source,
             target,
@@ -1711,11 +1724,7 @@ impl World {
                 center: [0.0; 3],
             });
         };
-        let victim_radius = self.templates[v.template]
-            .definitions
-            .as_ref()
-            .and_then(|d| d.range.as_ref())
-            .map_or(0.0, |r| r.bounding_circle_radius);
+        let victim_radius = self.bounding_circle_radius(v.template).unwrap_or(0.0);
         let center_offset = self.attack_geometry[v.template].1;
         // computeAttackPath's localVictimPos: victim XY at its layer (ground) height.
         let ground = self
@@ -2544,8 +2553,13 @@ impl World {
                 ModuleData::ActiveBody { max_health, .. } => Some(*max_health),
                 _ => None,
             }) {
-                // Armor of templates outside the probe projection is not ported.
-                Some(max) => (max, 1.0),
+                // Armor beyond the SMALL_ARMS coefficient is not ported.
+                Some(max) => (
+                    max,
+                    self.templates[victim.template]
+                        .small_arms_armor
+                        .unwrap_or(1.0),
+                ),
                 None => (0.0, 0.0),
             },
         };

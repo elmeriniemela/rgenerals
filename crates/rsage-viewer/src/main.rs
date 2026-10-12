@@ -374,50 +374,48 @@ fn prepare(
     }
     view.set_primary_unit(player.templates[primary_template].name.clone());
     let mut focus = presentation::positions(&player).unwrap_or_default();
-    // Structures placed and units produced by recorded commands appear mid-run: their
-    // templates draw as static models too.
-    let messages = player.world.core().unwrap().messages().to_vec();
-    for record in &messages {
-        use rsage_sim::objects::Message;
-        let unit = match &record.message {
-            Message::DozerConstruct { unit, position, .. } => {
-                focus.push(*position);
-                unit
-            }
-            Message::QueueUnitCreate { unit, .. } => unit,
-            _ => continue,
-        };
-        if !view.static_models.iter().any(|m| m.unit == *unit) {
-            let template = player
-                .templates
-                .iter()
-                .find(|t| t.name == *unit)
-                .ok_or("command draw template missing")?;
-            // Templates whose model the viewer cannot present (unsupported materials)
-            // stay simulated and noted, like unsupported scenario-placed templates.
-            let loaded = template.draw.as_ref().and_then(|draw| {
-                rsage_assets::w3d::load(
-                    vfs,
-                    &format!("art/w3d/{}.w3d", draw.model.to_ascii_lowercase()),
-                )
-                .ok()
-            });
-            let Some(model) = loaded else {
-                if let Some(core) = player.world.core_mut() {
-                    core.record_boundary(
-                        0,
-                        "viewer: a command's template model is not drawn (unsupported materials or draw type)",
-                    );
-                }
-                continue;
-            };
-            let plan = model::prepare(&model);
-            view.static_models.push(terrain::StaticModel {
-                unit: unit.clone(),
-                model,
-                plan,
-            });
+    // Structures placed and units produced during the run (recorded commands or a
+    // scripted opponent) appear mid-run: every other loaded template draws as a static
+    // model when its W3D model can be presented, else it stays simulated and noted.
+    for record in player.world.core().unwrap().messages() {
+        if let rsage_sim::objects::Message::DozerConstruct { position, .. } = &record.message {
+            focus.push(*position);
         }
+    }
+    let pending: Vec<usize> = (0..player.templates.len())
+        .filter(|&t| {
+            t != primary_template
+                && !undrawn.contains(&t)
+                && !view
+                    .static_models
+                    .iter()
+                    .any(|m| m.unit == player.templates[t].name)
+                && player.templates[t].draw.is_some()
+        })
+        .collect();
+    for t in pending {
+        let template = &player.templates[t];
+        let draw = template.draw.as_ref().unwrap();
+        let loaded = rsage_assets::w3d::load(
+            vfs,
+            &format!("art/w3d/{}.w3d", draw.model.to_ascii_lowercase()),
+        )
+        .ok();
+        let Some(model) = loaded else {
+            if let Some(core) = player.world.core_mut() {
+                core.record_boundary(
+                    0,
+                    "viewer: a created template's model is not drawn (unsupported materials or draw type)",
+                );
+            }
+            continue;
+        };
+        let plan = model::prepare(&model);
+        view.static_models.push(terrain::StaticModel {
+            unit: template.name.clone(),
+            model,
+            plan,
+        });
     }
     view.inspect = inspect;
     view.enable_pathfind_grid()?;

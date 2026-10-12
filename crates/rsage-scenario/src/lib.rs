@@ -1,6 +1,7 @@
 //! Shared read-only scenario preparation for command-line and graphical hosts.
 //! Asset I/O belongs here; the authoritative simulation remains in rsage-sim.
 mod construction;
+pub mod controller;
 mod definitions;
 pub mod expect;
 pub mod factory;
@@ -77,6 +78,11 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             Some(v) => serde_json::from_value(v)?,
             None => vec![],
         };
+    let controller_configs: Vec<controller::Config> =
+        match header.as_object_mut().and_then(|o| o.remove("controllers")) {
+            Some(v) => serde_json::from_value(v)?,
+            None => vec![],
+        };
     let mut store = templates::Store::new(vfs)?;
     if header.get("schema_version").and_then(|v| v.as_u64()) == Some(2) {
         let mut source: rsage_sim::objects::Scenario = serde_json::from_value(header)?;
@@ -84,6 +90,13 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         // Movement specs cover scenario-placed units only (map units are boundaries).
         let mut movers: Vec<String> = source.objects.iter().map(|o| o.unit.clone()).collect();
         movers.extend(source.messages.iter().filter_map(queued_unit));
+        let controller_units: Vec<String> = controller_configs
+            .iter()
+            .map(|c| match c {
+                controller::Config::Rush(r) => r.unit.clone(),
+            })
+            .collect();
+        movers.extend(controller_units.iter().cloned());
         if source.map_objects {
             let setup = source
                 .terrain
@@ -98,6 +111,7 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         }
         let mut data: Vec<rsage_sim::objects::ThingTemplate> = vec![];
         let mut wanted: Vec<String> = source.objects.iter().map(|o| o.unit.clone()).collect();
+        wanted.extend(controller_units);
         wanted.extend(source.messages.iter().filter_map(|m| match &m.message {
             rsage_sim::objects::Message::DozerConstruct { unit, .. } => Some(unit.clone()),
             _ => queued_unit(m),
@@ -279,7 +293,15 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             commands: vec![],
             assertions: source.assertions,
         };
-        let initial: World = initial.into();
+        let mut initial: World = initial.into();
+        let controllers: Vec<controller::Controller> = controller_configs
+            .into_iter()
+            .map(controller::Controller::new)
+            .collect();
+        for c in &controllers {
+            c.validate(initial.core().unwrap()).map_err(Error)?;
+        }
+        initial.set_controllers(controllers);
         expect::validate(&expectations, &initial, scenario.tick_limit)?;
         return Ok(Prepared {
             scenario,
@@ -291,8 +313,10 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             expect: expectations,
         });
     }
-    if !expectations.is_empty() {
-        return Err(Error("expectations require a schema-2 object world".into()));
+    if !expectations.is_empty() || !controller_configs.is_empty() {
+        return Err(Error(
+            "expectations and controllers require a schema-2 object world".into(),
+        ));
     }
     let scenario: Scenario = serde_json::from_value(header)?;
     let definitions = store.probe_definitions(

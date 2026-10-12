@@ -35,6 +35,19 @@ no queue UI, door/rally behavior or free starting Chinook ([PRODUCTION](PRODUCTI
 cargo run --release -p rsage-viewer -- scenarios/supply-production.json --paused
 ```
 
+### Scripted opponent skirmish
+
+Scenario `scenarios/scripted-rush.json`. New: player 2 is a scripted controller (not the stock AI) that
+keeps training Rangers and, once five idle ones stand at its rally point, sends them against player 1's
+barracks; player 1's three recorded Rangers defend. Inspect the HUD message list (the opponent's
+decisions appear as ordinary player-2 messages), the wave leaving around tick 1400, Rangers dying, and
+the player 1 barracks ending damaged but standing (health 392.5). Known limits: no fog of war or
+victory conditions, building/death effects and rubble are not drawn ([CONTROLLER](CONTROLLER.md)).
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/scripted-rush.json --paused
+```
+
 ### USA base expansion
 
 Scenario `scenarios/base-expansion.json`. New: from one dozer, a power plant, a supply pile and

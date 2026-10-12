@@ -193,6 +193,7 @@ mod tests {
             helper: false,
         };
         let templates: std::sync::Arc<[_]> = vec![objects::ThingTemplate {
+            small_arms_armor: None,
             build_variations: vec![],
             kind_of: vec!["SELECTABLE".into()],
             can_stealth: false,

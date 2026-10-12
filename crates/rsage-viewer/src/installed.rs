@@ -311,6 +311,10 @@ fn present(
             "supply-production.json" => Some(&[("AmericaVehicleChinook", &[4])]),
             "barracks-production.json" => Some(&[("AmericaInfantryRanger", &[4, 5])]),
             "war-factory-production.json" => Some(&[("AmericaVehicleHumvee", &[3])]),
+            "scripted-rush.json" => Some(&[(
+                "AmericaInfantryRanger",
+                &[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+            )]),
             "base-expansion.json" => Some(&[
                 ("AmericaInfantryRanger", &[6]),
                 ("AmericaVehicleChinook", &[8]),
@@ -778,6 +782,19 @@ fn produced_chinook_presents_as_a_static_model_at_its_shared_position_headlessly
         vfs,
         &root().join("scenarios/supply-production.json"),
         &[("AmericaVehicleChinook", &[4])],
+    );
+}
+
+#[test]
+fn the_scripted_skirmish_presents_both_players_units_headlessly() {
+    let Some(vfs) = vfs() else { return };
+    present_production(
+        vfs,
+        &root().join("scenarios/scripted-rush.json"),
+        &[(
+            "AmericaInfantryRanger",
+            &[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+        )],
     );
 }
 

@@ -87,6 +87,7 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
     };
     let update = MODULEINTERFACE_UPDATE;
     let template = ThingTemplate {
+        small_arms_armor: None,
         build_variations: vec![],
         name: "unit".into(),
         definitions: Some(definitions),
@@ -365,6 +366,7 @@ fn constructors_draw_randoms_and_pack_their_own_phase() {
         }
     };
     templates.push(ThingTemplate {
+        small_arms_armor: None,
         kind_of: vec![],
         can_stealth: false,
         fence_width: 0.0,

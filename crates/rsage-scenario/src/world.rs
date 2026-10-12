@@ -10,6 +10,8 @@ pub enum World {
         core: Box<objects::World>,
         actors: Vec<Actor>,
         positions: Vec<[f32; 3]>,
+        /// Scripted opponents, run before each frame's commands (see controller.rs).
+        controllers: Vec<crate::controller::Controller>,
     },
 }
 impl From<rsage_sim::World> for World {
@@ -25,6 +27,7 @@ impl From<objects::World> for World {
             core: Box::new(core),
             actors,
             positions,
+            controllers: vec![],
         }
     }
 }
@@ -47,6 +50,12 @@ pub struct AiView {
     pub moving: bool,
 }
 impl World {
+    /// Attach scripted opponents (fresh worlds only; clones carry their state).
+    pub fn set_controllers(&mut self, list: Vec<crate::controller::Controller>) {
+        if let Self::Objects { controllers, .. } = self {
+            *controllers = list;
+        }
+    }
     pub fn core_mut(&mut self) -> Option<&mut objects::World> {
         match self {
             Self::Probe(_) => None,
@@ -259,7 +268,15 @@ impl World {
                 core,
                 actors,
                 positions,
+                controllers,
             } => {
+                // Controllers see the frame's world and queue ordinary GameMessages.
+                for controller in controllers.iter_mut() {
+                    for record in controller.decide(core) {
+                        // Refusals are invalid commands, like any other player's.
+                        let _ = core.queue_message(record);
+                    }
+                }
                 core.step(emit);
                 actors.clear();
                 positions.clear();

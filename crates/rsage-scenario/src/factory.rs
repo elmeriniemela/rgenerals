@@ -465,6 +465,11 @@ fn locomotor_sleep(thing: &Thing, catalog: &Catalog) -> u32 {
 
 pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<ThingTemplate> {
     let definitions = definitions::load_named(catalog, thing, true).ok();
+    let small_arms_armor = if definitions.is_none() {
+        definitions::small_arms_armor(catalog, thing)
+    } else {
+        None
+    };
     let mut modules = helpers(thing, catalog, globals);
     for m in &thing.behaviors {
         let entry = table::module(&m.module.name, m.module.kind)
@@ -542,6 +547,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
     Ok(ThingTemplate {
         name: thing.name.clone(),
         definitions,
+        small_arms_armor,
         modules,
         kind_of: thing.kind_of().to_vec(),
         // StealthUpdate's constructor sets CAN_STEALTH when InnateStealth (default Yes).
