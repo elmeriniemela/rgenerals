@@ -619,3 +619,136 @@ fn dozer_build_rejects_money_terrain_overlap_and_stop_freezes_progress() {
             .any(|b| b.note == "construction: objects in the way")
     );
 }
+
+/// Recorded synthetic commands on stock definitions; no stock executable oracle.
+#[test]
+fn construction_resume_cancel_refund_and_replacement_lifecycle() {
+    let mut stopped = None;
+    let Some(run) = play("dozer-build-lifecycle.json", |w| {
+        let core = w.core().unwrap();
+        let r = core.construction_report().unwrap();
+        if (401..=600).contains(&w.tick()) {
+            let state = (
+                r.sites[&2].percent.to_bits(),
+                core.object(2).unwrap().actor.health.to_bits(),
+            );
+            assert_eq!(*stopped.get_or_insert(state), state);
+            assert!(r.tasks.is_empty());
+        }
+        if w.tick() == 1501 {
+            assert!(core.object(3).is_none());
+            assert!(core.partition().unwrap().entry(3).is_none());
+            assert!(!r.sites.contains_key(&3));
+            assert_eq!(r.players[&1].money, 9200);
+        }
+        if w.tick() == 1550 {
+            assert!(r.tasks.is_empty());
+            assert!(!core.object(1).unwrap().conditions.constructing);
+        }
+    }) else {
+        return;
+    };
+    assert!(run.checker.passed() && run.assertions);
+    let core = run.world.core().unwrap();
+    let p = &core.construction_report().unwrap().players[&1];
+    assert_eq!(
+        (p.money, p.production, p.built, p.spent),
+        (8400, 10, 2, 1600)
+    );
+    assert!(
+        core.boundaries()
+            .iter()
+            .any(|b| b.note.contains("death OCL/FX/script"))
+    );
+    let mut removed = run.world.clone();
+    let core = removed.core_mut().unwrap();
+    core.destroy(2).unwrap();
+    assert_eq!(
+        core.construction_report().unwrap().players[&1].production,
+        5
+    );
+    core.destroy(4).unwrap();
+    let p = &core.construction_report().unwrap().players[&1];
+    assert_eq!((p.production, p.built, p.spent), (0, 2, 1600));
+}
+
+#[test]
+fn group_resume_pending_handoff_uses_last_builder_and_rejects_busy_target() {
+    use rsage_sim::objects::{Message, MessageRecord};
+    let Some(vfs) = vfs() else { return };
+    let mut value: Value = serde_json::from_slice(
+        &std::fs::read(root().join("scenarios/dozer-build-power.json")).unwrap(),
+    )
+    .unwrap();
+    let mut second = value["objects"][0].clone();
+    second["position"] = json!([350, 600, 0]);
+    value["objects"].as_array_mut().unwrap().push(second);
+    value["expect"] = json!([]);
+    let path = root().join("target/construction-tests/group-resume.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+    let mut w = rsage_scenario::load_with_vfs(vfs, &path).unwrap().initial;
+    let queue = |w: &mut World, tick, message| {
+        w.core_mut()
+            .unwrap()
+            .queue_message(MessageRecord {
+                tick,
+                player: 1,
+                message,
+            })
+            .unwrap()
+    };
+    for _ in 0..400 {
+        w.step(|_| {});
+    }
+    queue(&mut w, 400, Message::DoStop);
+    for _ in 400..600 {
+        w.step(|_| {});
+    }
+    queue(
+        &mut w,
+        600,
+        Message::CreateSelectedGroup {
+            new_group: true,
+            objects: vec![1, 2],
+        },
+    );
+    w.step(|_| {});
+    queue(&mut w, 601, Message::ResumeConstruction { target: 3 });
+    for _ in 601..603 {
+        w.step(|_| {});
+    }
+    assert_eq!(
+        w.core().unwrap().construction_report().unwrap().sites[&3].builder,
+        2
+    );
+    for _ in 603..800 {
+        w.step(|_| {});
+    }
+    let r = w.core().unwrap().construction_report().unwrap();
+    assert!(!r.tasks.contains_key(&1));
+    assert_eq!(r.sites[&3].builder, 2);
+    queue(
+        &mut w,
+        800,
+        Message::CreateSelectedGroup {
+            new_group: true,
+            objects: vec![1],
+        },
+    );
+    w.step(|_| {});
+    queue(&mut w, 801, Message::ResumeConstruction { target: 3 });
+    for _ in 801..803 {
+        w.step(|_| {});
+    }
+    assert_eq!(
+        w.core().unwrap().construction_report().unwrap().sites[&3].builder,
+        2
+    );
+    for _ in 803..1500 {
+        w.step(|_| {});
+    }
+    let r = w.core().unwrap().construction_report().unwrap();
+    assert_eq!(r.sites[&3].percent, -1.0);
+    assert_eq!((r.players[&1].built, r.players[&1].spent), (1, 800));
+}

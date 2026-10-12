@@ -104,10 +104,22 @@ fn death_flags(fields: &[Entry], token: &str, names: &[&str]) -> Result<Vec<Stri
         .map(|(n, _)| (*n).into())
         .collect())
 }
+fn die_mux(fields: &[Entry]) -> Result<rsage_sim::objects::death::DieMux> {
+    use rsage_sim::objects::death::DieMux;
+    let statuses = table::bit_names("ObjectStatusMaskType::parseFromINI").unwrap_or(&[]);
+    Ok(DieMux {
+        death_types: death_flags(fields, "DeathTypes", table::names("TheDeathNames").unwrap())?,
+        veterancy_levels: death_flags(
+            fields,
+            "VeterancyLevels",
+            table::names("TheVeterancyNames").unwrap(),
+        )?,
+        exempt_status: flags(fields, "ExemptStatus", statuses, &[]),
+        required_status: flags(fields, "RequiredStatus", statuses, &[]),
+    })
+}
 fn slow_death(fields: &[Entry]) -> Result<rsage_sim::objects::death::SlowDeath> {
-    use rsage_sim::objects::death::{DieMux, SlowDeath};
-    let deaths = table::names("TheDeathNames").unwrap();
-    let vets = table::names("TheVeterancyNames").unwrap();
+    use rsage_sim::objects::death::SlowDeath;
     let mut fx = [0; 3];
     for e in fields.iter().filter(|e| e.token == "FX") {
         if let Value::Tokens(t) = &e.value
@@ -120,14 +132,8 @@ fn slow_death(fields: &[Entry]) -> Result<rsage_sim::objects::death::SlowDeath> 
             fx[phase] += t.len().saturating_sub(1) as u32;
         }
     }
-    let statuses = table::bit_names("ObjectStatusMaskType::parseFromINI").unwrap_or(&[]);
     Ok(SlowDeath {
-        mux: DieMux {
-            death_types: death_flags(fields, "DeathTypes", deaths)?,
-            veterancy_levels: death_flags(fields, "VeterancyLevels", vets)?,
-            exempt_status: flags(fields, "ExemptStatus", statuses, &[]),
-            required_status: flags(fields, "RequiredStatus", statuses, &[]),
-        },
+        mux: die_mux(fields)?,
         sink_rate: real(fields, "SinkRate", 0.0),
         sink_delay: uint(fields, "SinkDelay", 0),
         sink_variance: uint(fields, "SinkDelayVariance", 0),
@@ -474,6 +480,10 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
         let tag = m.module.tag.clone();
         let mut created = vec![];
         let data = match m.module.name.as_str() {
+            "DestroyDie" => ModuleData::DestroyDie {
+                tag,
+                mux: die_mux(fields)?,
+            },
             "SlowDeathBehavior" => ModuleData::SlowDeath {
                 tag,
                 data: slow_death(fields)?,

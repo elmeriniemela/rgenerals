@@ -187,11 +187,14 @@ Dozer material: `WW3D2/shader.h`: SrcBlendFuncType/DstBlendFuncType;
 whole `DDSFileClass::Get_Pixel` (906–1030), DXT5 branch. See
 [LOCOMOTOR](LOCOMOTOR.md), [MOVEMENT](MOVEMENT.md), [MODELS](MODELS.md#static-dozer).
 
-USA construction: `System/GameLogicDispatch.cpp` (1387); Common
+USA construction: `System/GameLogicDispatch.cpp` (1159, 1387, 1438); Common
 `System/BuildAssistant.cpp`: `buildObjectNow`, placement/footprint/collision helpers;
 `Thing/ThingTemplate.cpp`: `calcTimeToBuild`; `RTS/{Energy,Player,Money}.cpp`.
 `DozerAIUpdate.cpp`: construct (1630), dock search (1880), newTask (1972), build states;
 `PartitionManager.cpp`: narrow geometry helpers (392–704), try/findPositionAround
 (3709–3980); `Map/TerrainLogic.cpp`: BOX flattening (2644–2780).
 `WW3D2/shader.cpp` (467): alpha-test reference; material arrays use the readers
-indexed above. Scoped implementation/evidence: [CONSTRUCTION](CONSTRUCTION.md).
+indexed above. Resume/cancel: `RTS/ActionManager.cpp` (453), `AIGroup.cpp` (2336),
+`DozerAIUpdate.cpp` (1861, 2040, 2343), `Object.cpp` (1954, 4572),
+`Die/DestroyDie.cpp`, `GameLogic.cpp` (3959), `RTS/Player.cpp` (1059).
+Scoped implementation/evidence: [CONSTRUCTION](CONSTRUCTION.md).

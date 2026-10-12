@@ -72,25 +72,29 @@ impl World {
         Ok(())
     }
     fn group_ai_command(&mut self, id: u32, path: Vec<[f32; 3]>, tighten: bool) {
-        self.command(id, |ai, view, rng, effects, data, ctx| {
-            let ModuleData::AiUpdate {
-                forbid_player_commands,
-                ..
-            } = *data
-            else {
-                unreachable!()
-            };
-            ai.group_move(
-                view,
-                id,
-                rng,
-                effects,
-                ctx,
-                path,
-                tighten,
-                forbid_player_commands,
-            )
-        });
+        self.command(
+            id,
+            CommandSource::Player,
+            |ai, view, rng, effects, data, ctx| {
+                let ModuleData::AiUpdate {
+                    forbid_player_commands,
+                    ..
+                } = *data
+                else {
+                    unreachable!()
+                };
+                ai.group_move(
+                    view,
+                    id,
+                    rng,
+                    effects,
+                    ctx,
+                    path,
+                    tighten,
+                    forbid_player_commands,
+                )
+            },
+        );
     }
     fn adjust_group_destination(
         &mut self,
@@ -270,26 +274,30 @@ impl World {
             self.adjust_group_destination(&m, &mut dest, Some(goal));
             clamp(&mut dest, e.lo, e.hi, self.partition_cell_size * 0.5);
             let id = m.mover.id;
-            self.command(id, |ai, view, rng, effects, data, ctx| {
-                let ModuleData::AiUpdate {
-                    forbid_player_commands,
-                    ..
-                } = *data
-                else {
-                    unreachable!()
-                };
-                ai.move_to_position(
-                    view,
-                    id,
-                    rng,
-                    effects,
-                    ctx,
-                    dest,
-                    true,
-                    forbid_player_commands,
-                    CommandSource::Player,
-                )
-            });
+            self.command(
+                id,
+                CommandSource::Player,
+                |ai, view, rng, effects, data, ctx| {
+                    let ModuleData::AiUpdate {
+                        forbid_player_commands,
+                        ..
+                    } = *data
+                    else {
+                        unreachable!()
+                    };
+                    ai.move_to_position(
+                        view,
+                        id,
+                        rng,
+                        effects,
+                        ctx,
+                        dest,
+                        true,
+                        forbid_player_commands,
+                        CommandSource::Player,
+                    )
+                },
+            );
         }
     }
     /// friend_moveInfantryToPos, with occupancy/commands applied in sorted order.

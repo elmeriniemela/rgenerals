@@ -628,7 +628,7 @@ impl Ai {
         sleep
     }
     /// aiDoCommand gate (isAllowedToRespondToAiCommands for the ported fields).
-    fn allowed(&self, dead: bool, forbid_player: bool, source: CommandSource) -> bool {
+    pub(crate) fn allowed(&self, dead: bool, forbid_player: bool, source: CommandSource) -> bool {
         !dead && !self.dead && !self.locked && !(forbid_player && source == CommandSource::Player)
     }
     /// AIStateMachine::clear + setState. Returns whether the AI must wake.

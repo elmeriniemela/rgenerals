@@ -353,6 +353,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 } => ("DozerAIUpdate", true),
                 ModuleData::AiUpdate { .. } => ("AIUpdateInterface", true),
                 ModuleData::SlowDeath { .. } => ("SlowDeathBehavior", true),
+                ModuleData::DestroyDie { .. } => ("DestroyDie", true),
                 ModuleData::DiagnosticSleep { .. } => ("DiagnosticSleep", true),
             };
             modules.entry(name.into()).or_default()[usize::from(!ported)] += 1;

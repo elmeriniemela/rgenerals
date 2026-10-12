@@ -52,6 +52,10 @@ pub enum ModuleData {
         tag: String,
         data: death::SlowDeath,
     },
+    DestroyDie {
+        tag: String,
+        mux: death::DieMux,
+    },
     DiagnosticSleep {
         tag: String,
         frames: u32,
@@ -68,6 +72,7 @@ impl ModuleData {
             Self::ActiveBody { tag, .. }
             | Self::AiUpdate { tag, .. }
             | Self::SlowDeath { tag, .. }
+            | Self::DestroyDie { tag, .. }
             | Self::DiagnosticSleep { tag, .. }
             | Self::Stub { tag, .. } => tag,
         }
@@ -196,6 +201,10 @@ pub enum Message {
         position: [f32; 3],
         angle: f32,
     },
+    /// MSG_RESUME_CONSTRUCTION.
+    ResumeConstruction { target: u32 },
+    /// MSG_DOZER_CANCEL_CONSTRUCT: target is the single selected structure.
+    DozerCancelConstruct,
     /// MSG_CREATE_SELECTED_GROUP: argument 0 is "create new group", then object IDs.
     CreateSelectedGroup { new_group: bool, objects: Vec<u32> },
     /// MSG_DO_ATTACK_OBJECT.
@@ -340,6 +349,7 @@ pub struct World {
     move_priorities: Arc<[i32]>,
     group_config: GroupConfig,
     construction: Option<crate::construction::System>,
+    pending_destroy: Vec<u32>,
     stub_updates: u64,
     boundaries: Vec<Boundary>,
 }
@@ -613,6 +623,7 @@ impl World {
             move_priorities: Arc::new([]),
             group_config: GroupConfig::default(),
             construction: None,
+            pending_destroy: vec![],
             next_force: 0,
             stub_updates: 0,
             boundaries: vec![],
@@ -1652,12 +1663,34 @@ impl World {
             },
         }
     }
+    fn death_status(&self, id: u32) -> Vec<&'static str> {
+        let mut status = vec![];
+        if self
+            .construction
+            .as_ref()
+            .and_then(|c| c.report.sites.get(&id))
+            .is_some_and(|s| s.under_construction)
+        {
+            status.push("UNDER_CONSTRUCTION");
+        }
+        if self.pending_destroy.contains(&id) {
+            status.push("DESTROYED");
+        }
+        status
+    }
+    fn queue_destroy(&mut self, id: u32) {
+        if self.object(id).is_some() && !self.pending_destroy.contains(&id) {
+            self.pending_destroy.push(id);
+        }
+    }
     /// Destroy at an explicit lifecycle boundary; health zero alone retains modules.
     pub fn destroy(&mut self, id: u32) -> Result<(), String> {
         if self.scheduler.current().is_some() {
             return Err("defer destruction until update completes".into());
         }
         let index = self.index(id).ok_or("missing object")?;
+        self.remove_construction_power(index);
+        self.pending_destroy.retain(|&pending| pending != id);
         // Object::~Object -> removeObjectFromPathfindMap -> removeUnitFromPathfindMap.
         if let Some(mover) = self.mover(index)
             && let Some(finder) = &mut self.pathfinder
@@ -1681,9 +1714,7 @@ impl World {
         }
         if let Some(c) = &mut self.construction {
             c.report.sites.remove(&id);
-            c.report
-                .tasks
-                .retain(|&builder, task| builder != id && task.target != id);
+            c.report.tasks.retain(|&builder, _| builder != id);
         }
         self.physics.remove(&id);
         self.locomotors.remove(&id);
@@ -1729,6 +1760,7 @@ impl World {
     fn command(
         &mut self,
         id: u32,
+        source: CommandSource,
         f: impl FnOnce(
             &mut Ai,
             &View,
@@ -1739,6 +1771,21 @@ impl World {
         ) -> bool,
     ) {
         let Some(index) = self.index(id) else { return };
+        let o = self.objects[index].as_ref().unwrap();
+        if o.dozer_idle_since.is_some() {
+            let allowed = self.dozer_command_allowed(id, source);
+            self.objects[index]
+                .as_mut()
+                .unwrap()
+                .conditions
+                .constructing = false;
+            if !allowed {
+                return;
+            }
+            if source == CommandSource::Player && self.build_task_current(id) {
+                self.cancel_build_task(id);
+            }
+        }
         let o = self.objects[index].as_mut().unwrap();
         let Some(mut module) = o.ai.take() else {
             // The original module exists but is not the ported AIUpdateInterface.
@@ -1772,17 +1819,6 @@ impl World {
             )
         });
         self.random.logic = rng;
-        let player_command =
-            notified && module.snapshot().last_source == Some(CommandSource::Player);
-        if player_command
-            && self
-                .construction
-                .as_ref()
-                .and_then(|c| c.report.tasks.get(&id))
-                .is_some_and(|t| t.stage != crate::construction::Stage::Idle)
-        {
-            self.cancel_build_task(id);
-        }
         let o = self.objects[index].as_mut().unwrap();
         o.actor.target = module.victim();
         o.ai = Some(module);
@@ -1804,6 +1840,22 @@ impl World {
         let player = record.player;
         let group = self.selected_group(player);
         match record.message {
+            Message::ResumeConstruction { target } => {
+                if self.object(target).is_some()
+                    && let Some(members) = group
+                {
+                    for id in members {
+                        self.resume_construction(id, target, CommandSource::Player);
+                    }
+                }
+            }
+            Message::DozerCancelConstruct => {
+                if let Some(members) = group
+                    && members.len() == 1
+                {
+                    self.cancel_construction(player, members[0]);
+                }
+            }
             Message::DozerConstruct {
                 unit,
                 position,
@@ -1857,25 +1909,29 @@ impl World {
                     if id == target {
                         continue;
                     }
-                    self.command(id, |ai, view, rng, effects, data, ctx| {
-                        let ModuleData::AiUpdate {
-                            forbid_player_commands,
-                            ..
-                        } = *data
-                        else {
-                            unreachable!()
-                        };
-                        ai.attack_object(
-                            view,
-                            id,
-                            rng,
-                            effects,
-                            ctx,
-                            target,
-                            forbid_player_commands,
-                            CommandSource::Player,
-                        )
-                    });
+                    self.command(
+                        id,
+                        CommandSource::Player,
+                        |ai, view, rng, effects, data, ctx| {
+                            let ModuleData::AiUpdate {
+                                forbid_player_commands,
+                                ..
+                            } = *data
+                            else {
+                                unreachable!()
+                            };
+                            ai.attack_object(
+                                view,
+                                id,
+                                rng,
+                                effects,
+                                ctx,
+                                target,
+                                forbid_player_commands,
+                                CommandSource::Player,
+                            )
+                        },
+                    );
                 }
             }
             Message::DoMoveTo { position } => {
@@ -1889,26 +1945,30 @@ impl World {
                 for id in members {
                     let o = self.object(id).unwrap();
                     let mobile = !self.templates[o.template].is_kind_of("IMMOBILE");
-                    self.command(id, |ai, view, rng, effects, data, ctx| {
-                        let ModuleData::AiUpdate {
-                            forbid_player_commands,
-                            ..
-                        } = *data
-                        else {
-                            unreachable!()
-                        };
-                        ai.move_to_position(
-                            view,
-                            id,
-                            rng,
-                            effects,
-                            ctx,
-                            position,
-                            mobile,
-                            forbid_player_commands,
-                            CommandSource::Player,
-                        )
-                    });
+                    self.command(
+                        id,
+                        CommandSource::Player,
+                        |ai, view, rng, effects, data, ctx| {
+                            let ModuleData::AiUpdate {
+                                forbid_player_commands,
+                                ..
+                            } = *data
+                            else {
+                                unreachable!()
+                            };
+                            ai.move_to_position(
+                                view,
+                                id,
+                                rng,
+                                effects,
+                                ctx,
+                                position,
+                                mobile,
+                                forbid_player_commands,
+                                CommandSource::Player,
+                            )
+                        },
+                    );
                 }
                 if let Some(&first) = self.selection(player).first() {
                     self.boundary(first, "move: group formation/pathfinding not ported");
@@ -1919,25 +1979,29 @@ impl World {
                 for id in members {
                     let o = self.object(id).unwrap();
                     let projectile = self.templates[o.template].is_kind_of("PROJECTILE");
-                    self.command(id, |ai, view, rng, effects, data, ctx| {
-                        let ModuleData::AiUpdate {
-                            forbid_player_commands,
-                            ..
-                        } = *data
-                        else {
-                            unreachable!()
-                        };
-                        ai.idle(
-                            view,
-                            id,
-                            rng,
-                            effects,
-                            ctx,
-                            projectile,
-                            forbid_player_commands,
-                            CommandSource::Player,
-                        )
-                    });
+                    self.command(
+                        id,
+                        CommandSource::Player,
+                        |ai, view, rng, effects, data, ctx| {
+                            let ModuleData::AiUpdate {
+                                forbid_player_commands,
+                                ..
+                            } = *data
+                            else {
+                                unreachable!()
+                            };
+                            ai.idle(
+                                view,
+                                id,
+                                rng,
+                                effects,
+                                ctx,
+                                projectile,
+                                forbid_player_commands,
+                                CommandSource::Player,
+                            )
+                        },
+                    );
                 }
             }
         }
@@ -2056,7 +2120,9 @@ impl World {
                         SLEEP_FOREVER
                     }
                 }
-                ModuleData::ActiveBody { .. } => unreachable!("bodies are not update modules"),
+                ModuleData::ActiveBody { .. } | ModuleData::DestroyDie { .. } => {
+                    unreachable!("non-update module")
+                }
             };
             self.scheduler.finish_update(self.tick, sleep as i32);
         }
@@ -2065,8 +2131,15 @@ impl World {
             p.update();
         }
         for id in destroy_list {
-            self.destroy(id).expect("deferred destruction");
+            self.queue_destroy(id);
         }
+        let pending = std::mem::take(&mut self.pending_destroy);
+        for id in pending {
+            if self.object(id).is_some() {
+                self.destroy(id).expect("deferred destruction");
+            }
+        }
+
         // Source condition input projection after updates; Drawable matching stays client-side.
         for o in self.objects.iter_mut().flatten() {
             let a = o.attack_snapshot();
@@ -2185,10 +2258,12 @@ impl World {
             *since = self.tick;
         }
         if (self.tick - *since) as f32 > bored
-            && self
-                .construction
-                .as_ref()
-                .is_none_or(|c| !c.report.tasks.contains_key(&o.actor.id))
+            && self.construction.as_ref().is_none_or(|c| {
+                !c.report
+                    .tasks
+                    .get(&o.actor.id)
+                    .is_some_and(|t| t.target != 0)
+            })
         {
             *since = self.tick;
             let id = o.actor.id;
@@ -2198,15 +2273,44 @@ impl World {
     /// Object::onDie dispatches in behavior order. The current weapon path deals
     /// NORMAL deaths to REGULAR objects with no status inputs.
     fn on_die(&mut self, index: usize, actual: f32, clipped: f32, maximum: f32) {
+        let modules = self.objects[index].as_ref().unwrap().modules.clone();
+        let id = self.objects[index].as_ref().unwrap().actor.id;
+        let mut handled = false;
+        let mut slow_started = false;
+        for module in modules {
+            let status = self.death_status(id);
+            match module {
+                ModuleData::DestroyDie { mux, .. }
+                    if mux.applicable("NORMAL", "REGULAR", &status) =>
+                {
+                    self.queue_destroy(id);
+                    handled = true;
+                }
+                ModuleData::SlowDeath { data, .. }
+                    if !slow_started && data.mux.applicable("NORMAL", "REGULAR", &status) =>
+                {
+                    self.begin_slow_death(index, actual, clipped, maximum);
+                    slow_started = true;
+                    handled = true;
+                }
+                _ => {}
+            }
+        }
+        if !handled {
+            self.boundary(id, "death: no applicable ported die module");
+        }
+    }
+    fn begin_slow_death(&mut self, index: usize, actual: f32, clipped: f32, maximum: f32) {
+        let id = self.objects[index].as_ref().unwrap().actor.id;
         let o = self.objects[index].as_ref().unwrap();
-        let id = o.actor.id;
+        let status = self.death_status(id);
         let candidates: Vec<_> = o
             .modules
             .iter()
             .enumerate()
             .filter_map(|(slot, m)| {
                 if let ModuleData::SlowDeath { data, .. } = m
-                    && data.mux.applicable("NORMAL", "REGULAR", &[])
+                    && data.mux.applicable("NORMAL", "REGULAR", &status)
                 {
                     Some((slot, data.clone(), data.weight(actual, clipped, maximum)))
                 } else {
@@ -2214,11 +2318,6 @@ impl World {
                 }
             })
             .collect();
-        if candidates.is_empty() {
-            // Preserve explicit inert modules for unported death implementations.
-            self.boundary(id, "death: no applicable ported die module");
-            return;
-        }
         let o = self.objects[index].as_mut().unwrap();
         if let Some(ai) = &mut o.ai {
             ai.mark_as_dead();
@@ -2533,6 +2632,12 @@ impl World {
             c.hash_state(&mut crc);
             crc.update(&self.terrain.as_ref().unwrap().identity().to_le_bytes());
         }
+        if !self.pending_destroy.is_empty() {
+            crc.update(b"destroy-list-v1");
+            for id in &self.pending_destroy {
+                crc.update(&id.to_le_bytes());
+            }
+        }
         crc.value()
     }
     pub fn check_assertion(&self, a: &Assertion) -> bool {
@@ -2575,6 +2680,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
                 && data.destruction_delay <= 1_000_000
                 && data.destruction_variance <= 1_000_000
         }
+        ModuleData::DestroyDie { .. } => !update,
         ModuleData::DiagnosticSleep { frames, .. } => update && (1..=1_000_000).contains(frames),
         ModuleData::Stub { name, .. } => !name.is_empty(),
     };

@@ -2,7 +2,8 @@
 
 The first construction path is `MSG_DOZER_CONSTRUCT`: a single selected USA dozer
 orders a stock power plant, pays for it, finds its dock through the live ground
-pathfinder, builds it and moves away. CLI and viewer share the authoritative world.
+pathfinder, builds it and moves away. Resume and cancel commands support interrupted
+work, full refunds and replacement on the cleared footprint. CLI and viewer share the authoritative world.
 This is a bounded milestone 5 increment, not a complete base-building sandbox.
 
 ## Command and lifecycle
@@ -43,13 +44,27 @@ clears construction flags, adds power/build/spend accounting, refreshes the path
 footprint and orders the dozer to leave. Player move/stop interrupts an active task;
 the original site's active-construction flag remains set on interruption.
 
+Resume checks dozer ownership/alliance scope, live builder state and the site's
+UNDER_CONSTRUCTION status. The previous builder blocks takeover only when its
+build task is current, so later group members can replace a pending order; the
+move-state sole-builder check retires the losing task. Missing targets fail through
+the original build states rather than deleting the dozer task immediately.
+Cancellation requires one selected owned unfinished structure, deposits its full
+current cost with unsigned wrapping and kills it with UNRESISTABLE/NORMAL damage.
+DestroyDie filters run in behavior order and queue destruction until the end of
+the tick. Partition, path footprint, scheduler handles and site ownership are
+removed there; completed structures also remove their energy contribution.
+Death OCL/FX/script callbacks remain explicitly unsupported.
+
 ## Presentation and demo
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/dozer-build-power.json --paused
+cargo run --release -p rsage-viewer -- scenarios/dozer-build-lifecycle.json --paused
 ```
 
-The scenario checks site creation at tick 31 ($9200, one health, no power), completed
+The lifecycle scenario checks pause/resume, full refund and footprint reuse, ending
+with two completed plants, $8400 and ten power. The retained first-build scenario
+checks site creation at tick 31 ($9200, one health, no power), completed
 health 800/five power, and the dozer's departure. Existing HUD panels show progress,
 cash and power. Construction-state meshes/crane clips are unported: the first normal
 ABPWRPLANT model appears at completion. Its required single-pass material/shader
@@ -66,15 +81,16 @@ progress fragment. Eighty-four duration/progress cases compare integer frames,
 contribution counts and final float bits. Synthetic tests cover footprint sampling,
 collision quirks, flattening/clone isolation and material/shader bindings/bounds.
 Stock-data integration checks money/terrain/overlap rejection, interruption,
-construction health/power/accounting and fresh-world lockstep. The installed viewer
+construction health/power/accounting, pause/resume/cancel/replacement, group builder
+handoff, busy-target rejection and fresh-world lockstep. Synthetic mixed die-module
+tests check callback order and DESTROYED filters. The installed viewer
 check compares CLI/world checksums every tick, model groups, authoritative placement,
 expectations and restart without opening a window. No stock-executable oracle or
 agent visual/GPU verification is claimed.
 
 Moving friendly units from a footprint and clearing removable scenery explicitly
-reject until ported. This scenario omits map-object spawning. Resume/cancel/refund,
-repair/mines, rebuilds, damage/disabled-builder behavior, alliances, handicap/faction
-bonuses, sabotage and power removal on death remain open. StructureBody supplies the
+reject until ported. This scenario omits map-object spawning. Repair/mines, rebuilds, damage/disabled-builder behavior, alliances, handicap/faction
+bonuses and sabotage remain open. StructureBody supplies the
 shared health interface; rubble/death effects, script/upgrade/maintenance/OCL/audio
 completion callbacks remain explicit module boundaries. Human command-bar placement,
 interactive build buttons and selection of the new structure are also unported.

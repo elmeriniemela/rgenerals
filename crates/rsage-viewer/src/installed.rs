@@ -173,7 +173,10 @@ fn present(
     // Scenarios are independent: check them in parallel, longest first.
     let check = |path: PathBuf| -> (String, String) {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if name == "dozer-build-power.json" {
+        if matches!(
+            name.as_str(),
+            "dozer-build-power.json" | "dozer-build-lifecycle.json"
+        ) {
             return (name, present_construction(vfs, &path));
         }
         if name == "dozer-move-map.json" {
@@ -606,8 +609,12 @@ fn present_construction(vfs: &VirtualFileSystem, path: &std::path::Path) -> Stri
         assert_eq!(view.instances(&player).len(), 1);
         let groups = view.static_instances(&player);
         let core = player.world.core().unwrap();
-        if let Some(site) = core.construction_report().unwrap().sites.get(&2) {
-            assert_eq!(groups[0].len(), usize::from(!site.under_construction));
+        let sites = &core.construction_report().unwrap().sites;
+        assert_eq!(
+            groups[0].len(),
+            sites.values().filter(|s| !s.under_construction).count()
+        );
+        if let Some(site) = sites.get(&2) {
             if site.under_construction {
                 saw_build = true;
             } else {
@@ -634,4 +641,5 @@ fn construction_presents_completed_stock_structure_and_shared_economy_headlessly
         return;
     };
     present_construction(vfs, &root().join("scenarios/dozer-build-power.json"));
+    present_construction(vfs, &root().join("scenarios/dozer-build-lifecycle.json"));
 }

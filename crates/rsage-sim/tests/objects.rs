@@ -1573,3 +1573,61 @@ fn source_derived_slow_death_draw_order_and_mux_filters() {
     d.probability = 10;
     assert_eq!(d.weight(40.9, 20.0, 100.0), 14);
 }
+
+#[test]
+fn destroy_die_and_slow_death_filters_observe_original_callback_order() {
+    let run = |destroy_first| {
+        let (s, t) = setup();
+        let mut t = t.to_vec();
+        let mut data = death_data(12);
+        data.mux.exempt_status.push("DESTROYED".into());
+        let slow = spec(
+            ModuleData::SlowDeath {
+                tag: "slow".into(),
+                data,
+            },
+            MODULEINTERFACE_UPDATE,
+            Phase::Normal,
+            vec![ConstructStep::Wake {
+                phase: Phase::Normal,
+                delay: SLEEP_FOREVER,
+            }],
+        );
+        let destroy = spec(
+            ModuleData::DestroyDie {
+                tag: "destroy".into(),
+                mux: death_data(12).mux,
+            },
+            0,
+            Phase::Normal,
+            vec![],
+        );
+        t[0].modules.extend(if destroy_first {
+            vec![destroy, slow]
+        } else {
+            vec![slow, destroy]
+        });
+        let mut w = World::new(&s, t.into(), "synthetic").unwrap();
+        while w.object(7).is_some() {
+            w.step(|_| {});
+        }
+        for (h, r) in w
+            .module_refs()
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.object == 7)
+        {
+            let _ = r;
+            assert!(w.scheduler().modules()[h].index().is_none());
+        }
+        w
+    };
+    let first = run(true);
+    let last = run(false);
+    assert_eq!(first.tick(), last.tick());
+    assert_ne!(
+        first.random().logic,
+        last.random().logic,
+        "SlowDeath before DestroyDie draws; after it the DESTROYED exemption rejects"
+    );
+}

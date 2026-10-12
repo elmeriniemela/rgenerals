@@ -79,7 +79,7 @@ impl World {
         Ok(())
     }
     fn build_move(&mut self, id: u32, position: [f32; 3]) {
-        self.command(id, |ai, view, rng, effects, _, ctx| {
+        self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
             ai.move_to_position(
                 view,
                 id,
@@ -94,7 +94,7 @@ impl World {
         });
     }
     fn build_idle(&mut self, id: u32) {
-        self.command(id, |ai, view, rng, effects, _, ctx| {
+        self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
             ai.idle(view, id, rng, effects, ctx, false, false, CommandSource::Ai)
         });
     }
@@ -418,8 +418,34 @@ impl World {
             .report
             .sites
             .insert(site, record);
-        self.cancel_build_task(id);
+        self.new_build_task(id, site);
+        self.boundary(
+            site,
+            "construction: create-complete upgrade/script/audio callbacks not ported",
+        );
+    }
+    fn new_build_task(&mut self, id: u32, site: u32) {
+        if self
+            .construction
+            .as_ref()
+            .unwrap()
+            .report
+            .tasks
+            .get(&id)
+            .is_some_and(|t| t.target != 0)
+        {
+            self.cancel_build_task(id);
+        }
         let dock = self.find_build_dock(id, site);
+        let position = self.object(site).unwrap().position;
+        self.construction
+            .as_mut()
+            .unwrap()
+            .report
+            .sites
+            .get_mut(&site)
+            .unwrap()
+            .builder = id;
         let dx = dock[0] - position[0];
         let dy = dock[1] - position[1];
         let length = (dx * dx + dy * dy).sqrt();
@@ -439,10 +465,6 @@ impl World {
                 subtask: 0,
                 enter_frame: 0,
             },
-        );
-        self.boundary(
-            site,
-            "construction: create-complete upgrade/script/audio callbacks not ported",
         );
     }
     fn find_build_dock(&mut self, id: u32, site: u32) -> [f32; 3] {
@@ -537,6 +559,10 @@ impl World {
         center
     }
     pub(super) fn cancel_build_task(&mut self, id: u32) {
+        self.complete_build_task(id);
+        self.build_idle(id);
+    }
+    fn complete_build_task(&mut self, id: u32) {
         if let Some(c) = &mut self.construction {
             c.report.tasks.remove(&id);
         }
@@ -555,7 +581,18 @@ impl World {
             return;
         };
         let Some(goal) = self.object(task.target) else {
-            self.cancel_build_task(id);
+            if task.stage == Stage::Pick {
+                self.cancel_build_task(id);
+            } else {
+                self.construction
+                    .as_mut()
+                    .unwrap()
+                    .report
+                    .tasks
+                    .get_mut(&id)
+                    .unwrap()
+                    .stage = Stage::Pick;
+            }
             return;
         };
         if self.objects[index].as_ref().unwrap().actor.health <= 0.0 {
@@ -595,7 +632,20 @@ impl World {
                     Shape::Sphere => g.major,
                 };
                 if self.construction.as_ref().unwrap().report.sites[&task.target].builder != id {
-                    self.cancel_build_task(id);
+                    self.objects[index]
+                        .as_mut()
+                        .unwrap()
+                        .conditions
+                        .constructing = false;
+                    task.target = 0;
+                    task.order_frame = 0;
+                    task.stage = Stage::Pick;
+                    self.construction
+                        .as_mut()
+                        .unwrap()
+                        .report
+                        .tasks
+                        .insert(id, task);
                     return;
                 }
                 let dx = o.position[0] - task.dock[0];
@@ -699,7 +749,7 @@ impl World {
                         );
                         self.pathfinder = Some(finder);
                         self.build_move(id, end);
-                        self.cancel_build_task(id);
+                        self.complete_build_task(id);
                         self.objects[index].as_mut().unwrap().dozer_idle_since = Some(self.tick);
                         return;
                     }
@@ -712,5 +762,161 @@ impl World {
             .report
             .tasks
             .insert(id, task);
+    }
+}
+
+impl World {
+    pub(super) fn build_task_current(&self, id: u32) -> bool {
+        self.construction
+            .as_ref()
+            .and_then(|c| c.report.tasks.get(&id))
+            .is_some_and(|t| t.stage != Stage::Idle)
+    }
+    pub(super) fn dozer_command_allowed(&self, id: u32, source: CommandSource) -> bool {
+        let Some(o) = self.object(id) else {
+            return false;
+        };
+        let forbid = o
+            .modules
+            .iter()
+            .find_map(|m| {
+                if let ModuleData::AiUpdate {
+                    forbid_player_commands,
+                    ..
+                } = m
+                {
+                    Some(*forbid_player_commands)
+                } else {
+                    None
+                }
+            })
+            .unwrap_or(false);
+        o.ai.as_ref()
+            .is_some_and(|ai| ai.allowed(Self::effectively_dead(o), forbid, source))
+    }
+    pub(super) fn resume_construction(&mut self, id: u32, target: u32, source: CommandSource) {
+        let Some(o) = self.object(id) else {
+            return;
+        };
+        if o.dozer_idle_since.is_none() {
+            return;
+        }
+        let index = self.index(id).unwrap();
+        self.objects[index]
+            .as_mut()
+            .unwrap()
+            .conditions
+            .constructing = false;
+        if !self.dozer_command_allowed(id, source) {
+            return;
+        }
+        // The special AI command idles only if the primary task is invalid. It does
+        // not run the base aiDoCommand or replace its last command source.
+        if !self.build_task_current(id) {
+            self.build_idle(id);
+        }
+        let Some(c) = &self.construction else {
+            return;
+        };
+        let Some(site) = c.report.sites.get(&target) else {
+            return;
+        };
+        let me = self.object(id).unwrap();
+        let Some(goal) = self.object(target) else {
+            return;
+        };
+        if !self.templates[me.template].is_kind_of("DOZER")
+            || me.actor.player != goal.actor.player
+            || !site.under_construction
+            || Self::effectively_dead(me)
+        {
+            return;
+        }
+        // ActionManager checks the previous builder's CURRENT task, not just a
+        // pending order. Group members can replace a builder still in primary idle.
+        if self.object(site.builder).is_some()
+            && c.report
+                .tasks
+                .get(&site.builder)
+                .is_some_and(|t| t.stage != Stage::Idle && t.target == target)
+        {
+            return;
+        }
+        self.new_build_task(id, target);
+    }
+    pub(super) fn cancel_construction(&mut self, player: u32, target: u32) {
+        let Some(c) = &self.construction else {
+            return;
+        };
+        let Some(site) = c.report.sites.get(&target) else {
+            return;
+        };
+        let Some(o) = self.object(target) else {
+            return;
+        };
+        if o.actor.player != player || !site.under_construction {
+            return;
+        }
+        let template = o.template;
+        // Stock unsigned Money::deposit wraps. Rebuilding holes are outside this
+        // construction scope; ordinary cancellation refunds the whole current cost.
+        let amount = c.specs[template].cost as u32;
+        let Some(p) = self
+            .construction
+            .as_mut()
+            .unwrap()
+            .report
+            .players
+            .get_mut(&player)
+        else {
+            return;
+        };
+        p.money = p.money.wrapping_add(amount);
+        self.kill_for_construction_cancel(target);
+    }
+    fn kill_for_construction_cancel(&mut self, id: u32) {
+        let index = self.index(id).unwrap();
+        let o = self.objects[index].as_ref().unwrap();
+        let Some(maximum) = o.modules.iter().find_map(|m| {
+            if let ModuleData::ActiveBody { max_health, .. } = m {
+                Some(*max_health)
+            } else {
+                None
+            }
+        }) else {
+            self.boundary(id, "construction: cancelled site has no ported body");
+            return;
+        };
+        let previous = o.actor.health;
+        self.objects[index].as_mut().unwrap().actor.health = 0.0;
+        if previous > 0.0 {
+            self.objects[index].as_mut().unwrap().actor.death_tick = Some(self.tick);
+            // Object::kill uses UNRESISTABLE/NORMAL and m_kill, so armor, damage
+            // scaling and the regular fear draw cannot alter this health transition.
+            self.on_die(index, previous, previous, maximum);
+            self.boundary(id, "construction: death OCL/FX/script callbacks not ported");
+        }
+    }
+    pub(super) fn remove_construction_power(&mut self, index: usize) {
+        let Some(c) = &mut self.construction else {
+            return;
+        };
+        let o = self.objects[index].as_ref().unwrap();
+        if c.report
+            .sites
+            .get(&o.actor.id)
+            .is_some_and(|s| s.under_construction)
+        {
+            return;
+        }
+        let Some(player) = c.report.players.get_mut(&o.actor.player) else {
+            return;
+        };
+        let energy = c.specs[o.template].energy;
+        if energy > 0 {
+            player.production -= energy;
+        } else if energy < 0 {
+            player.consumption += energy;
+        }
     }
 }
