@@ -34,6 +34,9 @@ pub enum ModuleData {
     /// AIUpdateInterface: the ported main AI state machine subset.
     AiUpdate {
         tag: String,
+        /// DozerAIUpdate idle-search period; None for the base AI subclass.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dozer_bored_frames: Option<f32>,
         /// AIUpdateModuleData ForbidPlayerCommands.
         forbid_player_commands: bool,
         /// doLocomotor's sleep while holding position: FOREVER for immobile objects
@@ -269,6 +272,7 @@ pub struct Object {
     reloading: bool,
     last_shot: Option<u32>,
     death: Option<(usize, death::State)>,
+    dozer_idle_since: Option<u32>,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct ModuleRef {
@@ -335,6 +339,7 @@ pub struct MoveSpec {
     pub locomotor: crate::locomotor::Definition,
     /// Locomotor CloseEnoughDist.
     pub close_enough: f32,
+    pub crusher: bool,
     /// Locomotor GroupMovementPriority, generated index (back/middle/front).
     pub group_priority: i32,
     /// Locomotor Surfaces mask.
@@ -778,6 +783,18 @@ impl World {
             reloading: false,
             last_shot: None,
             death: None,
+            dozer_idle_since: specs
+                .iter()
+                .any(|s| {
+                    matches!(
+                        s.data,
+                        ModuleData::AiUpdate {
+                            dozer_bored_frames: Some(_),
+                            ..
+                        }
+                    )
+                })
+                .then_some(self.tick),
         }));
         if self.lookup.len() <= id as usize {
             self.lookup.resize(id as usize + 1, None);
@@ -1018,20 +1035,22 @@ impl World {
                 })
                 .collect(),
             forces: self.forces.clone(),
-            locomotors: (!self.locomotor_probes.is_empty()).then(|| crate::locomotor::Report {
-                objects: self
-                    .locomotors
-                    .iter()
-                    .map(|(&id, (l, goal))| crate::locomotor::ObjectReport {
-                        id,
-                        definition: l.definition().clone(),
-                        state: l.snapshot().clone(),
-                        goal: *goal,
-                        object_braking: self.physics[&id].1.locomotor_braking(),
-                    })
-                    .collect(),
-                probes: self.locomotor_probes.clone(),
-            }),
+            locomotors: (!self.locomotors.is_empty() || !self.locomotor_probes.is_empty()).then(
+                || crate::locomotor::Report {
+                    objects: self
+                        .locomotors
+                        .iter()
+                        .map(|(&id, (l, goal))| crate::locomotor::ObjectReport {
+                            id,
+                            definition: l.definition().clone(),
+                            state: l.snapshot().clone(),
+                            goal: *goal,
+                            object_braking: self.physics[&id].1.locomotor_braking(),
+                        })
+                        .collect(),
+                    probes: self.locomotor_probes.clone(),
+                },
+            ),
         })
     }
     pub fn has_physics(&self) -> bool {
@@ -1170,7 +1189,7 @@ impl World {
             let mover = Mover {
                 id,
                 bounding_radius: spec.bounding_radius,
-                crusher: false,
+                crusher: spec.crusher,
                 human: true,
                 infantry: spec.infantry,
                 vehicle: self.templates[o.template].is_kind_of("VEHICLE"),
@@ -1354,8 +1373,9 @@ impl World {
             self.pathfinder.as_mut().unwrap().finish_queued();
         }
     }
-    /// Execute doLocomotor's command with the object's legs locomotor and physics.
+    /// Execute doLocomotor's command with the object's ground locomotor and physics.
     fn run_locomotor(&mut self, id: u32, command: LocoCommand) {
+        let mover = self.index(id).and_then(|index| self.mover(index));
         let Some((loco, _)) = self.locomotors.get_mut(&id) else {
             return;
         };
@@ -1377,7 +1397,8 @@ impl World {
                     .sample(position[0], position[1])
                     .unwrap()
                     .height;
-                let r = loco.step(
+                let finder = self.pathfinder.as_ref().unwrap();
+                let r = loco.step_on_ground(
                     self.tick,
                     position,
                     angle,
@@ -1391,6 +1412,11 @@ impl World {
                         blocked: false,
                         stunned: false,
                         no_slow_down: false,
+                    },
+                    |p| {
+                        mover.is_none_or(|m| {
+                            finder.valid_movement_position(m.crusher, m.surfaces, p)
+                        })
                     },
                 );
                 let handle = *handle;
@@ -1731,6 +1757,9 @@ impl World {
         let o = self.objects[index].as_mut().unwrap();
         o.actor.target = module.victim();
         o.ai = Some(module);
+        if notified && let Some(idle) = &mut o.dozer_idle_since {
+            *idle = self.tick;
+        }
         for note in effects.boundaries {
             self.boundary(id, note);
         }
@@ -1944,8 +1973,18 @@ impl World {
             let sleep = match self.objects[index].as_ref().unwrap().modules[slot] {
                 ModuleData::DiagnosticSleep { frames, .. } => frames,
                 ModuleData::AiUpdate {
-                    locomotor_sleep, ..
-                } => self.update_ai(index, locomotor_sleep, &mut emit),
+                    locomotor_sleep,
+                    dozer_bored_frames,
+                    ..
+                } => {
+                    let sleep = self.update_ai(index, locomotor_sleep, &mut emit);
+                    if let Some(bored) = dozer_bored_frames {
+                        self.update_dozer_idle(index, bored);
+                        SLEEP_NONE
+                    } else {
+                        sleep
+                    }
+                }
                 ModuleData::SlowDeath { .. } => {
                     if !self.objects[index]
                         .as_ref()
@@ -2025,8 +2064,14 @@ impl World {
             inputs,
             |x, y| terrain.sample(x, y).expect("bounded core position").height,
         );
+        let refreshed_angle = self.locomotors.get_mut(&id).map_or_else(
+            || angle.sin().atan2(angle.cos()),
+            |(l, _)| l.orientation_after_physics(angle),
+        );
         self.set_position(id, result.position)
             .expect("bounded physics position");
+        self.set_orientation(id, refreshed_angle)
+            .expect("physics transform yaw");
         if result.landed {
             self.boundary(id, "physics: ground-contact callbacks not ported");
         }
@@ -2085,6 +2130,24 @@ impl World {
             return sleep;
         }
         sleep.min(self.update_locomotor_probe(id))
+    }
+    fn update_dozer_idle(&mut self, index: usize, bored: f32) {
+        let o = self.objects[index].as_mut().unwrap();
+        if o.actor.health <= 0.0 {
+            return;
+        }
+        let since = o.dozer_idle_since.as_mut().unwrap();
+        if o.ai
+            .as_ref()
+            .is_some_and(|a| a.state() != Some(ai::AI_IDLE))
+        {
+            *since = self.tick;
+        }
+        if (self.tick - *since) as f32 > bored {
+            *since = self.tick;
+            let id = o.actor.id;
+            self.boundary(id, "dozer: bored repair/mine search not ported");
+        }
     }
     /// Object::onDie dispatches in behavior order. The current weapon path deals
     /// NORMAL deaths to REGULAR objects with no status inputs.
@@ -2333,6 +2396,10 @@ impl World {
                 }
             } else {
                 word(0);
+            }
+            if let Some(since) = o.dozer_idle_since {
+                word(0x445a4552);
+                word(since);
             }
             match &o.ai {
                 None => word(0),

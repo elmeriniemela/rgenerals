@@ -541,6 +541,10 @@ fn ranger_pose_materials_and_textures_match_original_routines() {
             );
         }
     }
+    check_textures_against_original(vfs, &report);
+}
+
+fn check_textures_against_original(vfs: &rsage_assets::vfs::VirtualFileSystem, report: &Value) {
     for texture in report["textures"].as_array().unwrap() {
         let path = texture["path"].as_str().unwrap();
         let data = vfs.read(path).unwrap();
@@ -552,11 +556,13 @@ fn ranger_pose_materials_and_textures_match_original_routines() {
             image["height"].as_u64().unwrap() as usize,
         );
         let rgba: Vec<u8> = if path.ends_with(".dds") {
-            assert!(&data[..4] == b"DDS " && &data[84..88] == b"DXT1");
+            assert!(&data[..4] == b"DDS " && matches!(&data[84..88], b"DXT1" | b"DXT5"));
+            let dxt5 = &data[84..88] == b"DXT5";
             assert_eq!((u32_at(&data, 12), u32_at(&data, 16)), (h as u32, w as u32));
             assert_eq!(image["stored_mip_count"], u32_at(&data, 28));
-            let block = &data[128..128 + w * h / 2];
-            let pixels = oracle_json("materials", &format!("D {w} {h} {}", join(block)));
+            let block = &data[128..128 + w * h / if dxt5 { 1 } else { 2 }];
+            let mode = if dxt5 { "5" } else { "D" };
+            let pixels = oracle_json("materials", &format!("{mode} {w} {h} {}", join(block)));
             values(&pixels)
                 .iter()
                 .flat_map(|&p| [(p >> 16) as u8, (p >> 8) as u8, p as u8, (p >> 24) as u8])
@@ -591,6 +597,20 @@ fn ranger_pose_materials_and_textures_match_original_routines() {
             "decoded original texture differs"
         );
     }
+}
+
+#[test]
+fn dozer_textures_match_original_dxt5_routine() {
+    let Some(vfs) = vfs() else { return };
+    let report = json(rsage_assets::w3d::load(vfs, "art/w3d/avconstdoz_a.w3d").unwrap());
+    assert!(
+        report["textures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["image"]["format"] == "dds_dxt5_original_cpu")
+    );
+    check_textures_against_original(vfs, &report);
 }
 
 #[test]

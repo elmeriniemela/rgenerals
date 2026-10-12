@@ -19,6 +19,8 @@ pub struct Batch {
     pub diffuse: [f32; 4],
     pub emissive: [f32; 4],
     pub additive: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub alpha_blended: bool,
     pub depth_write: bool,
 }
 #[derive(serde::Serialize)]
@@ -88,14 +90,15 @@ pub fn prepare(model: &LoadedModel) -> Plan {
                 diffuse,
                 emissive,
                 additive: material.as_ref().is_some_and(|m| m.additive()),
+                alpha_blended: material.as_ref().is_some_and(|m| m.alpha_blended()),
                 depth_write: material.as_ref().is_none_or(|m| m.depth_write()),
             });
             first = end;
         }
     }
-    // Presentation order: opaque geometry, then additive effects without depth writes.
+    // Opaque geometry precedes blended geometry; preserve original order within each class.
     // Preserve face order within each original contiguous texture run.
-    out.batches.sort_by_key(|b| b.additive);
+    out.batches.sort_by_key(|b| (b.alpha_blended, b.additive));
     out
 }
 /// Shared indices/materials with either one shared or one vertex region per actor.
@@ -174,7 +177,7 @@ impl Gpu {
         });
         let mut pipelines = vec![];
         // All supported depth-mask/blend combinations use the literal LEQUAL test.
-        for additive in [false, true] {
+        for blend in 0..3 {
             for depth_write in [false, true] {
                 pipelines.push(
                     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -212,16 +215,32 @@ impl Gpu {
                             compilation_options: Default::default(),
                             targets: &[Some(wgpu::ColorTargetState {
                                 format,
-                                blend: if additive {
+                                blend: if blend != 0 {
                                     Some(wgpu::BlendState {
                                         color: wgpu::BlendComponent {
-                                            src_factor: wgpu::BlendFactor::One,
-                                            dst_factor: wgpu::BlendFactor::One,
+                                            src_factor: if blend == 2 {
+                                                wgpu::BlendFactor::SrcAlpha
+                                            } else {
+                                                wgpu::BlendFactor::One
+                                            },
+                                            dst_factor: if blend == 2 {
+                                                wgpu::BlendFactor::OneMinusSrcAlpha
+                                            } else {
+                                                wgpu::BlendFactor::One
+                                            },
                                             operation: wgpu::BlendOperation::Add,
                                         },
                                         alpha: wgpu::BlendComponent {
-                                            src_factor: wgpu::BlendFactor::One,
-                                            dst_factor: wgpu::BlendFactor::One,
+                                            src_factor: if blend == 2 {
+                                                wgpu::BlendFactor::SrcAlpha
+                                            } else {
+                                                wgpu::BlendFactor::One
+                                            },
+                                            dst_factor: if blend == 2 {
+                                                wgpu::BlendFactor::OneMinusSrcAlpha
+                                            } else {
+                                                wgpu::BlendFactor::One
+                                            },
                                             operation: wgpu::BlendOperation::Add,
                                         },
                                     })
@@ -312,7 +331,12 @@ impl Gpu {
                     ],
                 });
                 Draw {
-                    pipeline: usize::from(batch.additive) * 2 + usize::from(batch.depth_write),
+                    pipeline: (if batch.alpha_blended {
+                        2
+                    } else {
+                        usize::from(batch.additive)
+                    }) * 2
+                        + usize::from(batch.depth_write),
                     bind,
                     indices: batch.indices.clone(),
                 }

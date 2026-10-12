@@ -1,4 +1,4 @@
-//! Original zero-minimum-speed, zero-pivot TWO_LEGS ground controller.
+//! Original zero-minimum-speed TWO_LEGS / FOUR_WHEELS ground controllers.
 //! The caller supplies legal ground goals and path distance. This is not Pathfinder.
 use crate::physics::Physics;
 use rsage_compat::{checksum::Crc, random::Random};
@@ -8,6 +8,8 @@ use std::f32::consts::PI;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Definition {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wheels: Option<Wheels>,
     pub speed: f32,
     pub damaged_speed: f32,
     pub turn_rate: f32,
@@ -22,9 +24,27 @@ pub struct Definition {
     pub stick_to_ground: bool,
     pub airborne_friction: bool,
 }
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wheels {
+    pub min_turn_speed: f32,
+    pub pivot: f32,
+    pub can_reverse: bool,
+    pub bounding_radius: f32,
+    pub major_radius: f32,
+}
 impl Definition {
     pub fn validate(&self) -> bool {
-        [
+        self.wheels.as_ref().is_none_or(|w| {
+            w.min_turn_speed.is_finite()
+                && w.min_turn_speed > 0.0
+                && w.pivot.is_finite()
+                && (-1.0..=1.0).contains(&w.pivot)
+                && w.bounding_radius.is_finite()
+                && w.bounding_radius > 0.0
+                && w.major_radius.is_finite()
+                && w.major_radius > 0.0
+        }) && [
             self.speed,
             self.damaged_speed,
             self.turn_rate,
@@ -52,12 +72,23 @@ pub struct ProbeRecord {
 }
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Snapshot {
+    pub wheels: Option<WheelState>,
     pub angle_offset: f32,
     pub offset_increment: f32,
     pub offset_increasing: bool,
     pub braking: bool,
     /// -1 negative, 0 none (including final partial turn), +1 positive.
     pub turning: i32,
+}
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct WheelState {
+    pub braking_factor: f32,
+    pub moving_backwards: bool,
+    pub three_point_turn: bool,
+    pub donut_timer: u32,
+    /// Planar transform X column: retain multiplication rounding across pivot turns.
+    pub rotation: Option<[f32; 2]>,
+    pub angle_bits: u32,
 }
 #[derive(Debug, Clone)]
 pub struct Locomotor {
@@ -103,7 +134,7 @@ fn normalize(mut angle: f32) -> f32 {
     angle
 }
 fn slowdown(speed: f32, braking: f32) -> f32 {
-    let delta = speed; // supported LEGS templates have MinSpeed = 0
+    let delta = speed; // supported ground templates have MinSpeed = 0
     if delta <= 0.0 {
         return 0.0;
     }
@@ -113,15 +144,24 @@ fn slowdown(speed: f32, braking: f32) -> f32 {
 impl Locomotor {
     pub fn new(definition: Definition, rng: &mut Random) -> std::result::Result<Self, String> {
         if !definition.validate() {
-            return Err("invalid legs locomotor definition".into());
+            return Err("invalid ground locomotor definition".into());
         }
         // These three draws occur even with WanderWidthFactor = 0.
         let angle_offset = rng.real(-PI / 6.0, PI / 6.0);
         let offset_increment = (PI / 40.0) * (rng.real(0.8, 1.2) / definition.wander_length);
         let offset_increasing = rng.int(0, 1) != 0;
+        let wheels = definition.wheels.as_ref().map(|_| WheelState {
+            braking_factor: 1.0,
+            moving_backwards: false,
+            three_point_turn: false,
+            donut_timer: 90,
+            rotation: None,
+            angle_bits: 0,
+        });
         Ok(Self {
             definition,
             state: Snapshot {
+                wheels,
                 angle_offset,
                 offset_increment,
                 offset_increasing,
@@ -170,17 +210,33 @@ impl Locomotor {
     pub fn step(
         &mut self,
         now: u32,
+        position: [f32; 3],
+        angle: f32,
+        physics: &mut Physics,
+        ground: f32,
+        input: Inputs,
+    ) -> Result {
+        self.step_on_ground(now, position, angle, physics, ground, input, |_| true)
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn step_on_ground(
+        &mut self,
+        now: u32,
         mut position: [f32; 3],
         mut angle: f32,
         physics: &mut Physics,
         ground: f32,
         input: Inputs,
+        mut passable: impl FnMut([f32; 3]) -> bool,
     ) -> Result {
         let max_speed = self.max_speed(input.damaged);
         let desired_speed = input.desired_speed.min(max_speed);
         let stop_distance = (max_speed / self.definition.braking) * max_speed / 2.0;
         if input.path_distance > 10.0 && input.path_distance > stop_distance {
             self.state.braking = false;
+            if let Some(w) = &mut self.state.wheels {
+                w.braking_factor = 1.0;
+            }
         }
         if input.stunned {
             return Result {
@@ -214,7 +270,12 @@ impl Locomotor {
             physics.scrub_velocity_2d(desired_speed);
             if self.definition.wander_width == 0.0 {
                 let previous_turning = self.state.turning;
-                angle = self.rotate(position, angle, input.goal, self.turn_rate(input.damaged));
+                angle = self.rotate_pivot(
+                    &mut position,
+                    angle,
+                    input.goal,
+                    self.turn_rate(input.damaged),
+                );
                 blocked = self.state.turning != 0;
                 // This source branch calls rotateObjAroundLocoPivot directly;
                 // it does not call PhysicsBehavior::setTurning.
@@ -229,17 +290,16 @@ impl Locomotor {
         let was_braking = physics.locomotor_braking();
         self.state.turning = 0;
         if self.definition.allow_airborne_motive || !airborne {
-            angle = self.move_legs(
-                now,
-                position,
-                angle,
-                physics,
-                Inputs {
-                    path_distance,
-                    desired_speed,
-                    ..input
-                },
-            );
+            let input = Inputs {
+                path_distance,
+                desired_speed,
+                ..input
+            };
+            angle = if self.definition.wheels.is_some() {
+                self.move_wheels(now, &mut position, angle, physics, input, &mut passable)
+            } else {
+                self.move_legs(now, position, angle, physics, input)
+            };
         }
         physics.set_locomotor_braking(self.state.braking);
         if was_braking && distance > 0.001 {
@@ -259,6 +319,214 @@ impl Locomotor {
             angle,
             blocked,
         }
+    }
+    fn rotate_pivot(
+        &mut self,
+        position: &mut [f32; 3],
+        angle: f32,
+        goal: [f32; 3],
+        rate: f32,
+    ) -> f32 {
+        let offset = if self.state.braking {
+            0.0
+        } else {
+            self.definition.wheels.as_ref().map_or(0.0, |w| w.pivot)
+        };
+        if offset == 0.0 {
+            let angle = self.rotate(*position, angle, goal, rate);
+            if let Some(w) = &mut self.state.wheels {
+                w.rotation = Some([angle.cos(), angle.sin()]);
+                w.angle_bits = angle.to_bits();
+            }
+            return angle;
+        }
+        let radius = self.definition.wheels.as_ref().unwrap().bounding_radius;
+        let pivot = [
+            position[0] + angle.cos() * (offset * radius),
+            position[1] + angle.sin() * (offset * radius),
+        ];
+        let dx = goal[0] - pivot[0];
+        let dy = goal[1] - pivot[1];
+        if dx.abs() < 0.1 && dy.abs() < 0.1 {
+            self.state.turning = 0;
+            return angle;
+        }
+        let mut amount = normalize(dy.atan2(dx) - angle);
+        self.state.turning = if amount > rate {
+            amount = rate;
+            1
+        } else if amount < -rate {
+            amount = -rate;
+            -1
+        } else {
+            0
+        };
+        let c = amount.cos();
+        let s = amount.sin();
+        // Matrix3D: Translate(pivot), Pre_Rotate_Z, Translate(-pivot), mul.
+        let tx = pivot[0] + (c * -pivot[0] + -s * -pivot[1] + 0.0);
+        let ty = pivot[1] + (s * -pivot[0] + c * -pivot[1] + 0.0);
+        let x = (c * position[0] + -s * position[1] + 0.0 * position[2]) + tx;
+        let y = (s * position[0] + c * position[1] + 0.0 * position[2]) + ty;
+        position[0] = x;
+        position[1] = y;
+        let w = self.state.wheels.as_mut().unwrap();
+        let old = w
+            .rotation
+            .filter(|_| w.angle_bits == angle.to_bits())
+            .unwrap_or([angle.cos(), angle.sin()]);
+        let rotation = [
+            c * old[0] + -s * old[1] + 0.0,
+            s * old[0] + c * old[1] + 0.0,
+        ];
+        let angle = rotation[1].atan2(rotation[0]);
+        w.rotation = Some(rotation);
+        w.angle_bits = angle.to_bits();
+        angle
+    }
+    fn move_wheels(
+        &mut self,
+        now: u32,
+        position: &mut [f32; 3],
+        angle: f32,
+        physics: &mut Physics,
+        mut input: Inputs,
+        passable: &mut impl FnMut([f32; 3]) -> bool,
+    ) -> f32 {
+        let d = self.definition.wheels.as_ref().unwrap().clone();
+        let max_speed = self.max_speed(input.damaged);
+        let turn_rate = self.turn_rate(input.damaged);
+        let turn_speed = d.min_turn_speed.max(max_speed / 4.0);
+        let mut desired_angle = (input.goal[1] - position[1]).atan2(input.goal[0] - position[0]);
+        let mut rel = normalize(desired_angle - angle);
+        let mut actual = physics.forward_speed_2d([angle.cos(), angle.sin()]);
+        let mut backwards = false;
+        let mut three_point = false;
+        let w = self.state.wheels.as_mut().unwrap();
+        if actual == 0.0 {
+            w.moving_backwards = false;
+            if d.can_reverse && rel.abs() > PI / 2.0 {
+                w.moving_backwards = true;
+                w.three_point_turn = input.path_distance > 5.0 * d.major_radius;
+            }
+        }
+        if w.moving_backwards {
+            if rel.abs() < PI / 2.0 {
+                w.moving_backwards = false;
+            } else {
+                backwards = true;
+                w.three_point_turn = input.path_distance > 5.0 * d.major_radius;
+                three_point = w.three_point_turn;
+                if !three_point {
+                    desired_angle = normalize(desired_angle - PI);
+                    rel = normalize(desired_angle - angle);
+                }
+            }
+        }
+        if rel.abs() > PI / 20.0 && input.desired_speed > turn_speed {
+            input.desired_speed = turn_speed;
+        }
+        let mut goal_speed = input.desired_speed;
+        if backwards {
+            actual = -actual;
+        }
+        let slowdown_time = actual / self.definition.braking + 1.0;
+        let slowdown_distance = (actual / 1.5) * slowdown_time + actual;
+        let effective_slowdown = slowdown_distance.max(10.0);
+        if rel.abs() > PI / 12.0 {
+            let distance = 15.0 * (goal_speed + actual) / 2.0;
+            let factor = (((goal_speed + actual) / 2.0) / turn_speed).min(1.0);
+            let amount = 15.0 * factor * turn_rate / 4.0;
+            let target = if rel < 0.0 {
+                angle - amount
+            } else {
+                angle + amount
+            };
+            let offset = [target.cos() * distance, target.sin() * distance];
+            let half = [
+                position[0] + offset[0] / 2.0,
+                position[1] + offset[1] / 2.0,
+                position[2],
+            ];
+            let next = [
+                position[0] + offset[0],
+                position[1] + offset[1],
+                position[2],
+            ];
+            if !passable(half) || !passable(next) {
+                let angle = self.rotate_pivot(position, angle, input.goal, turn_rate);
+                physics
+                    .apply_motive_force([0.0; 3], [angle.cos(), angle.sin()], now)
+                    .unwrap();
+                return angle;
+            }
+        }
+        if input.path_distance < effective_slowdown && !self.state.braking && !input.no_slow_down {
+            self.state.braking = true;
+            self.state.wheels.as_mut().unwrap().braking_factor = 1.1;
+        }
+        if input.path_distance > 10.0 && input.path_distance > 2.0 * slowdown_distance {
+            self.state.braking = false;
+        }
+        let w = self.state.wheels.as_mut().unwrap();
+        if input.path_distance > 40.0 {
+            w.donut_timer = now + 90;
+        } else if w.donut_timer < now {
+            self.state.braking = true;
+        }
+        if self.state.braking {
+            // The original computes/clamps the squared ratio, then overwrites it.
+            w.braking_factor = 1.0;
+            goal_speed = if slowdown_distance > input.path_distance {
+                (actual - self.definition.braking).max(0.0)
+            } else if slowdown_distance > input.path_distance * 0.75 {
+                (actual - self.definition.braking / 2.0).max(0.0)
+            } else {
+                actual
+            };
+        }
+        let amount = (actual / turn_speed).abs().min(1.0) * turn_rate;
+        let mut goal = input.goal;
+        if backwards && !three_point {
+            goal[0] = position[0] + -(input.goal[0] - position[0]);
+            goal[1] = position[1] + -(input.goal[1] - position[1]);
+        }
+        let angle = self.rotate_pivot(position, angle, goal, amount);
+        let delta = if backwards {
+            -goal_speed + actual
+        } else {
+            goal_speed - actual
+        };
+        if delta != 0.0 {
+            let max_accel = if input.damaged {
+                self.definition.damaged_acceleration
+            } else {
+                self.definition.acceleration
+            };
+            let brake =
+                self.state.wheels.as_ref().unwrap().braking_factor * self.definition.braking;
+            let accel = if backwards {
+                if delta < 0.0 { -max_accel } else { brake }
+            } else if delta > 0.0 {
+                max_accel
+            } else {
+                -brake
+            };
+            let mass = physics.definition().mass;
+            let mut force = mass * accel;
+            let needed = mass * delta;
+            if force.abs() > needed.abs() {
+                force = needed;
+            }
+            physics
+                .apply_motive_force(
+                    [force * angle.cos(), force * angle.sin(), 0.0],
+                    [angle.cos(), angle.sin()],
+                    now,
+                )
+                .unwrap();
+        }
+        angle
     }
     fn move_legs(
         &mut self,
@@ -331,6 +599,21 @@ impl Locomotor {
         }
         angle
     }
+    /// Thing::setTransformMatrix refreshes cached yaw after PhysicsBehavior::update.
+    pub fn orientation_after_physics(&mut self, angle: f32) -> f32 {
+        if let Some(w) = &mut self.state.wheels {
+            let rotation = w
+                .rotation
+                .filter(|_| w.angle_bits == angle.to_bits())
+                .unwrap_or([angle.cos(), angle.sin()]);
+            let refreshed = rotation[1].atan2(rotation[0]);
+            w.rotation = Some(rotation);
+            w.angle_bits = refreshed.to_bits();
+            refreshed
+        } else {
+            angle.sin().atan2(angle.cos())
+        }
+    }
     pub fn maintain(&mut self, now: u32, physics: &mut Physics) {
         self.state.braking = false;
         self.state.turning = 0;
@@ -341,6 +624,20 @@ impl Locomotor {
         // persists until a later move update sets it again.
     }
     pub fn hash_state(&self, crc: &mut Crc) {
+        if let Some(w) = &self.state.wheels {
+            crc.update(b"wheels-v1");
+            for v in [
+                w.braking_factor.to_bits(),
+                u32::from(w.moving_backwards),
+                u32::from(w.three_point_turn),
+                w.donut_timer,
+                w.rotation.map_or(0, |r| r[0].to_bits()),
+                w.rotation.map_or(0, |r| r[1].to_bits()),
+                w.angle_bits,
+            ] {
+                crc.update(&v.to_le_bytes());
+            }
+        }
         for v in [self.state.angle_offset, self.state.offset_increment] {
             crc.update(&v.to_bits().to_le_bytes());
         }

@@ -74,7 +74,7 @@ struct Material { diffuse: vec4<f32>, emissive: vec4<f32>, effect: vec4<f32>, };
     if material.effect.x > 0.5 && in.effect_visible < 0.5 { discard; }
     let texel = textureSample(diffuse_texture, diffuse_sampler, in.uv);
     // Diagnostic lighting; the original material diffuse/emissive/opacity and
-    // ONE/ZERO or ONE/ONE blend are retained, original scene lighting is pending.
+    // Supported original opaque/additive/alpha blends are retained; scene lighting is pending.
     let light = 0.35 + 0.65 * max(0.0, dot(normalize(in.normal), normalize(vec3<f32>(0.4, 0.9, 0.5))));
     return vec4<f32>(texel.rgb*(material.diffuse.rgb*light+material.emissive.rgb)*in.color,
         texel.a*material.diffuse.a);

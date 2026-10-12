@@ -156,7 +156,7 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                         .object(p.object)
                         .ok_or_else(|| Error("missing locomotor probe object".into()))?;
                     locomotors[o.template] =
-                        Some(store.legs_locomotor(&templates[o.template].name)?);
+                        Some(store.ground_locomotor(&templates[o.template].name)?);
                 }
                 initial
                     .enable_locomotor_probes(&locomotors, &source.locomotor_probes)
@@ -320,6 +320,10 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
             let (name, ported) = match m {
                 ModuleData::Stub { name, .. } => (name.as_str(), false),
                 ModuleData::ActiveBody { .. } => ("ActiveBody", true),
+                ModuleData::AiUpdate {
+                    dozer_bored_frames: Some(_),
+                    ..
+                } => ("DozerAIUpdate", true),
                 ModuleData::AiUpdate { .. } => ("AIUpdateInterface", true),
                 ModuleData::SlowDeath { .. } => ("SlowDeathBehavior", true),
                 ModuleData::DiagnosticSleep { .. } => ("DiagnosticSleep", true),

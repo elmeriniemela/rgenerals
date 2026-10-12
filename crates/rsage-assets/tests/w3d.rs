@@ -219,7 +219,7 @@ fn dds(block: &[u8]) -> Vec<u8> {
     out
 }
 #[test]
-fn original_uv_and_dxt1_cpu_fallback_vectors_match() {
+fn original_uv_and_dxt1_dxt5_cpu_fallback_vectors_match() {
     use rsage_assets::texture;
     let vectors: Value = serde_json::from_str(include_str!(
         "../../../tools/reference/material_vectors.json"
@@ -245,7 +245,11 @@ fn original_uv_and_dxt1_cpu_fallback_vectors_match() {
             .iter()
             .map(|v| v.as_u64().unwrap() as u8)
             .collect();
-        let image = texture::decode_dds(&dds(&block)).unwrap();
+        let mut data = dds(&block);
+        if case["format"] == "DXT5" {
+            data[84..88].copy_from_slice(b"DXT5");
+        }
+        let image = texture::decode_dds(&data).unwrap();
         assert_eq!(json!(image.rgba), case["rgba"], "{}", case["name"]);
         assert_eq!(image.width, 4);
         assert_eq!(image.height, 4);

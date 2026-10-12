@@ -316,3 +316,24 @@ The schema-2 object scenario now consumes object condition inputs instead of the
 shot-event timeout. It shares the same raw clips/sampler and per-actor buffer
 layout. Normal redraws reuse pose buffers and omit hashes; inspection retains
 hashes for comparison. [OBJECTS](OBJECTS.md) owns that path's scope and evidence.
+
+## Static dozer
+
+The unified scenario viewer reads AmericaVehicleDozer's W3DTruckDraw default model,
+AVCONSTDOZ_A. Its idle/movement states have no animation clip, so it uses shared
+static geometry with authoritative per-instance positions and yaw. Suspension,
+track scrolling, construction animation and full draw-state selection remain open.
+The required alpha material uses original SRC_ALPHA/ONE_MINUS_SRC_ALPHA factors
+for both color and alpha, with its depth-write mask. Stored specular colors are
+inactive because the accepted shader disables the secondary gradient (the original
+sets SPECULARENABLE false). Opaque geometry precedes blended batches; original
+transparent sorting is not claimed.
+
+DDS DXT5 decoding follows the original Get_Pixel CPU fallback, including rounded
+alpha interpolation and the 255-sum/256 color helper. The existing material oracle
+now extracts whole Get_Pixel; synthetic blocks cover both alpha endpoint orders,
+equal endpoints, all selectors and cross-byte indices. The installed-content check
+compares every dozer texture pixel through that source routine in memory. Headless
+viewer checks cover static buffers, alpha/depth bindings, per-tick world agreement
+and restart. This is source-derived/stock-data evidence, without GPU or stock
+executable verification. Manual review is tracked in [NEXT](NEXT.md).

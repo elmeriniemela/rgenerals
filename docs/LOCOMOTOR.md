@@ -1,10 +1,10 @@
-# Infantry ground controller
+# Ground controllers
 
-The original TWO_LEGS controller now drives authoritative Ranger positions through
-PhysicsBehavior. This is a bounded ground-controller subsystem: zero minimum speed,
-zero turn pivot, NO_Z_MOTIVE_FORCE, legal ground positions and unmodified locomotor
-limits. It is synthetic/source-derived plus local integration evidence, not stock
-executable verification or completed movement-order gameplay.
+Original TWO_LEGS and FOUR_WHEELS controllers drive authoritative ground positions
+through PhysicsBehavior. The supported configurations use zero minimum speed and
+NO_Z_MOTIVE_FORCE. Evidence is synthetic/source-derived plus stock-data integration;
+no stock executable has been used as an oracle. [MOVEMENT](MOVEMENT.md) owns the
+live GameMessage path; the older goal-provider demo remains available.
 
 ## Demo and input boundary
 
@@ -22,8 +22,7 @@ User visual-review state is tracked only in [NEXT](NEXT.md).
 
 `locomotor_probes` are explicit diagnostic goal-provider inputs, not GameMessages.
 A nonnull goal follows AIUpdate's POSITION_EXPLICIT call convention: path distance
-zero and maximum healthy speed. Null invokes infantry maintain/stop. Existing
-GameMessage move commands still hold at their unported pathfinder boundary.
+zero and maximum healthy speed. Null invokes infantry maintain/stop. Live move orders use the shared pathfinder ([MOVEMENT](MOVEMENT.md)).
 No synthetic path or per-frame authored position is used. The original explicit
 braking correction directly moves XY after the first braking frame; this source
 behavior is retained rather than presented as ordinary path following.
@@ -32,7 +31,7 @@ behavior is retained rather than presented as ordinary path following.
 
 The host consumes the existing generated Locomotor INI tables, selects SET_NORMAL,
 applies constructor defaults and damaged-field fallbacks, and rejects unsupported
-appearance/Z/pivot/minimum-speed/friction/surface configurations. Stock Ranger uses
+appearance/Z/minimum-speed/friction/surface configurations. Legs require a zero pivot. Stock Ranger uses
 BasicHumanLocomotor: speed 20/30, damaged speed 10/30, acceleration 100/900,
 damaged acceleration 50/900, braking 100/900, turn rate 500 degrees/second and
 StickToGround Yes. Ground/rubble surfaces are accepted; passability is not inferred.
@@ -61,18 +60,18 @@ later inputs for that object.
 
 Controller construction is deliberately opt-in after object creation, in diagnostic
 object-ID order. The three draws are literal, but original locomotor-set creation
-timing/order is still unported. This avoids changing frozen fixture RNGs before the
+timing/order outside the current spawn path is still unported. This avoids changing frozen fixture RNGs before the
 full lifecycle is integrated. The diagnostic host supplies healthy, nonstunned,
 unblocked input; damaged limits, wandering and blocked branches have arithmetic
-coverage. Damage thresholds, bonuses/statuses, invalid-position recovery, other
-locomotor appearances, nonzero pivots/minimum speeds/Z forces, extra friction,
-Pathfinder, water/layers, collision callbacks and attack approach/chase remain open.
+coverage. Damage thresholds, bonuses/statuses, invalid-position recovery, other locomotor appearances, nonzero minimum speeds/Z forces, extra friction,
+water/layers and collision callbacks remain open. Live routing and attack approach
+are covered by [MOVEMENT](MOVEMENT.md).
 The provider assumes legal terrain; it does not certify a route is passable.
 
 The C++ harness extracts whole original constructor, controller/wrapper/turn/limit,
 forward-speed/scrub and physics methods. Unsupported services abort rather than
 invent results; legal terrain and no-Z-force branches are explicit bindings.
-Thirty-six synthetic cases compare 4,320 complete frames bit for bit, including
+108 synthetic cases compare 12,960 complete frames bit for bit, including
 RNG state, position/orientation/velocity/acceleration, wander, braking, blocked and
 turn flags. Synthetic world tests cover input validation without mutation, wake
 ordering, hold, cloning, destruction and constructor draw count. Local stock checks
@@ -92,3 +91,20 @@ RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh
 
 Full headless acceptance passed at that checkpoint (2026-10-11), including after
 strengthening the blocked-turn regression.
+
+## USA dozer wheels
+
+AmericaVehicleDozer uses FOUR_WHEELS despite its tracked model. Its stock definition
+supplies speed 30/30, damaged speed 25/30, acceleration 30/900 (damaged 8/900),
+braking 50/900, turn rate 90 degrees/second (damaged 60), MinTurnSpeed 25/30,
+TurnPivotOffset -0.5 and CanMoveBackwards Yes. Original wheel logic retains reverse
+and three-point flags, speed-scaled turning, projected half/end passability checks,
+slowdown, the 90-frame donut timer and the braking-factor overwrite to 1.0.
+Pivot turning preserves the planar matrix column across updates, including original
+Matrix3D multiplication order and cached atan2 yaw refresh after physics translation.
+No additional RNG draws occur. The oracle now binds the original matrix methods;
+its wheel cases cover pivots, reverse, three-point turns, braking, damaged limits,
+blocked projection and stun. Stock dozer integration covers routing, stop and resume.
+Construction, repair/mine tasks, suspension, crushing collisions and vehicle groups
+remain outside this slice. The source arithmetic agreement does not establish full
+runtime compatibility.

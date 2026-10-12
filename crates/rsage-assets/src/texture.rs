@@ -123,12 +123,14 @@ pub fn decode_dds(data: &[u8]) -> Result<Image> {
         || word(data, 4) != 124
         || word(data, 76) != 32
         || word(data, 80) != 4
-        || &data[84..88] != b"DXT1"
+        || !matches!(&data[84..88], b"DXT1" | b"DXT5")
         || word(data, 112) != 0
         || word(data, 24) > 1
     {
-        return Err(Error("unsupported DDS: require 2D DXT1".into()));
+        return Err(Error("unsupported DDS: require 2D DXT1/DXT5".into()));
     }
+    let dxt5 = &data[84..88] == b"DXT5";
+    let block_size = if dxt5 { 16 } else { 8 };
     let w = word(data, 16);
     let h = word(data, 12);
     let count = dimensions(w, h)?;
@@ -143,8 +145,8 @@ pub fn decode_dds(data: &[u8]) -> Result<Image> {
     }
     let mut expected = 128usize;
     for level in 0..mips {
-        expected +=
-            ((w >> level).max(1).div_ceil(4) * (h >> level).max(1).div_ceil(4) * 8) as usize;
+        expected += ((w >> level).max(1).div_ceil(4) * (h >> level).max(1).div_ceil(4) * block_size)
+            as usize;
     }
     if data.len() != expected {
         return Err(Error("DDS mip payload size mismatch".into()));
@@ -152,24 +154,58 @@ pub fn decode_dds(data: &[u8]) -> Result<Image> {
     let mut rgba = Vec::with_capacity(count * 4);
     for y in 0..h {
         for x in 0..w {
-            let offset = 128 + ((x / 4 + (y / 4) * (w / 4)) * 8) as usize;
-            let block = &data[offset..offset + 8];
+            let offset = 128 + ((x / 4 + (y / 4) * (w / 4)) * block_size) as usize;
+            let alpha = if dxt5 {
+                let block = &data[offset..offset + 8];
+                let mut bits = 0u64;
+                for (i, byte) in block[2..].iter().enumerate() {
+                    bits |= u64::from(*byte) << (8 * i);
+                }
+                let index = ((bits >> (3 * (x % 4 + 4 * (y % 4)))) & 7) as u32;
+                let a = u32::from(block[0]);
+                let b = u32::from(block[1]);
+                (match index {
+                    0 => a,
+                    1 => b,
+                    _ if a > b => ((8 - index) * a + (index - 1) * b + 3) / 7,
+                    6 => 0,
+                    7 => 255,
+                    _ => ((6 - index) * a + (index - 1) * b + 2) / 5,
+                }) as u8
+            } else {
+                255
+            };
+            let color_offset = offset + if dxt5 { 8 } else { 0 };
+            let block = &data[color_offset..color_offset + 8];
             let a = rgb565(u16::from_le_bytes([block[0], block[1]]));
             let b = rgb565(u16::from_le_bytes([block[2], block[3]]));
             let selector = (block[4 + (y % 4) as usize] >> ((x % 4) * 2)) & 3;
             // Comparing expanded colors is equivalent to the original packed value.
-            let four = a[..3] > b[..3];
-            let p = match selector {
+            let four = dxt5 || a[..3] > b[..3];
+            let mut p = match selector {
                 0 => a,
                 1 => b,
                 2 => combine(b, a, if four { 85 } else { 128 }),
                 _ if four => combine(a, b, 85),
                 _ => [0; 4],
             };
+            if dxt5 {
+                p[3] = alpha;
+            }
             rgba.extend(p);
         }
     }
-    Ok(image("dds_dxt1_original_cpu", w, h, mips, rgba))
+    Ok(image(
+        if dxt5 {
+            "dds_dxt5_original_cpu"
+        } else {
+            "dds_dxt1_original_cpu"
+        },
+        w,
+        h,
+        mips,
+        rgba,
+    ))
 }
 /// Original compressed loader tries the .dds replacement before the named TGA.
 /// Present but unsupported/corrupt DDS rejects rather than hiding an unsupported branch.

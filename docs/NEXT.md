@@ -1,39 +1,38 @@
-# Next task: USA dozer move orders (milestone 5 prerequisite)
+# Next task: USA construction commands (milestone 5)
 
-Milestone 4's Rangers support click commands, acquisition, group moves and normal
-slow-death removal ([OBJECTS](OBJECTS.md#infantry-death-lifecycle)).
-[STATUS](STATUS.md) indexes capabilities; [PARITY](PARITY.md) owns coverage.
+The USA dozer moves/stops through the shared command path with its stock model
+([MOVEMENT](MOVEMENT.md#usa-dozer-orders)). [STATUS](STATUS.md) indexes capabilities;
+[PARITY](PARITY.md) owns coverage.
 
 ## Outcome
 
-Select a stock USA construction dozer in a map scenario and move/stop it around
-structure obstacles through the shared command path. This opens the construction
-unit path needed by milestone 5's base-building sandbox.
+Order the dozer to construct a stock USA power plant in a map scenario, travel to
+the site, complete construction and expose the resulting structure in the shared
+world. This is the first usable construction path toward milestone 5's base sandbox.
 
 ## Active contract
 
-- Port the original ground vehicle locomotor required by AmericaVehicleDozer and
-  its AI subclass's movement path; preserve arithmetic, update order and draws.
-- Reuse live pathfinder/physics/GameMessages. Keep unported construction/economy
-  actions explicit; do not substitute infantry movement for vehicle behavior.
-- Expose the dozer with its stock model through the unified scenario viewer;
-  extend shared draw preparation only as needed for this outcome.
-- Retain frozen probes; assertions describe behavior (D28).
+- Trace and port original build GameMessage, placement, DozerAIUpdate task states,
+  construction lifecycle and required player money/ownership accounting together.
+- Preserve timing, arithmetic, random draws and unsupported boundaries. Avoid
+  replacing source placement/economy rules with scripted object spawns.
+- Reuse shared routing/physics and expose the complete outcome through a scenario
+  with review/expect entries; add presentation only as required to show it.
+- Retain frozen probes and assert behavior (D28).
 
 ## First reads
 
 - `python3 tools/context.py`; PLAN milestone 5; D22, D24, D25, D28.
-- [LOCOMOTOR](LOCOMOTOR.md), [MOVEMENT](MOVEMENT.md), [SOURCE_INDEX](SOURCE_INDEX.md).
-- Stock AmericaVehicleDozer definitions; original Locomotor vehicle routines and
-  DozerAIUpdate/AIUpdate movement callbacks, resolved before reading ranges.
+- [MOVEMENT](MOVEMENT.md#usa-dozer-orders), [OBJECTS](OBJECTS.md),
+  [SOURCE_INDEX](SOURCE_INDEX.md); resolve build/placement/construction symbols
+  before reading original ranges and stock AmericaPowerPlant/Dozer definitions.
 
 ## Acceptance
 
-- Source-derived vehicle arithmetic evidence; synthetic movement/stop/obstacle
-  tests; stock dozer scenario with review/expect entries and headless CLI/viewer
-  agreement. User visual verification remains pending until reported.
-- Iterate with affected crate checks; run the full installed-content check and
-  the headless viewer sweep before committing (see [WORKFLOW](WORKFLOW.md)).
+- Source-derived arithmetic where necessary; synthetic build/placement/money tests,
+  stock build scenario with expectations and headless CLI/viewer agreement.
+- Full installed-content check and headless viewer sweep before committing
+  ([WORKFLOW](WORKFLOW.md)); user visual verification remains pending until reported.
 
 ## Visual review
 
@@ -49,4 +48,5 @@ overlay. Pending user review:
 - `scenarios/ranger-move-map.json`: route around map structures.
 - `scenarios/ranger-group-move.json`: three Rangers march in columns.
 - `scenarios/ranger-sandbox.json`: click commands, return fire and corpse removal.
+- `scenarios/dozer-move-map.json`: reverse, obstacle detour, stop/resume and static stock model.
 - The unified viewer itself (D29): one world view per scenario, review/expectation HUD.

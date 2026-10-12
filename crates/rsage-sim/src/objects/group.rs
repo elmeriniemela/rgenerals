@@ -1,9 +1,10 @@
-//! AIGroup.cpp non-formation player infantry orders. No held units, mobs or vehicles.
+//! AIGroup.cpp player infantry orders and single-vehicle individual fallback.
 use super::*;
 const CELL: f32 = crate::pathfinding::CELL_SIZE;
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct GroupConfig {
     pub min_infantry: i32,
+    pub min_vehicles: i32,
     pub min_distance: f32,
     pub distance_requires_group: f32,
     pub click_to_gather: f32,
@@ -12,6 +13,7 @@ impl Default for GroupConfig {
     fn default() -> Self {
         Self {
             min_infantry: 3,
+            min_vehicles: 4,
             min_distance: 100.0,
             distance_requires_group: 0.0,
             click_to_gather: 1.0,
@@ -51,6 +53,7 @@ impl World {
     pub fn set_group_config(&mut self, config: GroupConfig) -> Result<(), String> {
         if self.tick != 0
             || config.min_infantry < 1
+            || config.min_vehicles < 1
             || [
                 config.min_distance,
                 config.distance_requires_group,
@@ -179,7 +182,11 @@ impl World {
             })
             .collect();
         if members.len() != ids.len()
-            || members.iter().any(|m| !m.mover.infantry || m.mover.vehicle)
+            || members
+                .iter()
+                .any(|m| !m.mover.infantry && !m.mover.vehicle)
+            || (members.iter().any(|m| m.mover.vehicle)
+                && (members.len() != 1 || self.group_config.min_vehicles <= 1))
         {
             self.boundary(
                 ids[0],

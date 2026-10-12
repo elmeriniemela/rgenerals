@@ -439,3 +439,49 @@ fn stock_ranger_death_uses_template_timing_and_cleans_up_shared_world() {
             .is_none()
     );
 }
+
+#[test]
+fn stock_dozer_routes_stops_and_reverses_with_its_wheeled_controller() {
+    let mut reversed = false;
+    let mut detoured = false;
+    let mut stopped = None;
+    let Some(run) = play("dozer-move-map.json", |w| {
+        let core = w.core().unwrap();
+        let o = core.object(143).unwrap();
+        let r = core.physics_report().unwrap();
+        let loco = &r.locomotors.as_ref().unwrap().objects[0];
+        let wheels = loco.definition.wheels.as_ref().unwrap();
+        assert_eq!(wheels.pivot, -0.5);
+        assert!(wheels.can_reverse);
+        assert!((wheels.min_turn_speed - 25.0 / 30.0).abs() < 1e-6);
+        reversed |= loco.state.wheels.as_ref().unwrap().moving_backwards;
+        detoured |= o.position[1] < 1180.0;
+        if w.tick() == 361 {
+            stopped = Some(o.position);
+        }
+        if w.tick() == 449 {
+            assert_eq!(Some(o.position), stopped);
+        }
+        let handle = core
+            .module_refs()
+            .iter()
+            .enumerate()
+            .find(|(_, r)| {
+                r.object == 143
+                    && matches!(
+                        o.modules[r.slot],
+                        rsage_sim::objects::ModuleData::AiUpdate { .. }
+                    )
+            })
+            .unwrap()
+            .0;
+        assert_eq!(core.scheduler().modules()[handle].next_frame(), w.tick());
+    }) else {
+        return;
+    };
+    assert!(reversed && detoured && run.checker.passed());
+    assert_eq!(
+        run.world.core().unwrap().object(143).unwrap().actor.shots,
+        0
+    );
+}

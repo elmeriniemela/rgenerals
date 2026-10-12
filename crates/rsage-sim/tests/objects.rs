@@ -26,6 +26,7 @@ fn ai() -> ModuleSpec {
     spec(
         ModuleData::AiUpdate {
             tag: "ai".into(),
+            dozer_bored_frames: None,
             forbid_player_commands: false,
             locomotor_sleep: SLEEP_FOREVER,
             force_idle_frames: 1,
@@ -875,6 +876,7 @@ fn locomotor_probe_wakes_ai_before_physics_holds_and_clones_without_draws_per_ti
     .unwrap();
     let d = Definition {
         speed: 1.0,
+        wheels: None,
         damaged_speed: 0.5,
         turn_rate: 0.2,
         damaged_turn_rate: 0.1,
@@ -1079,6 +1081,7 @@ fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> Wo
     let spec = Some(rsage_sim::objects::MoveSpec {
         locomotor: rsage_sim::locomotor::Definition {
             speed: 1.0,
+            wheels: None,
             damaged_speed: 0.5,
             turn_rate: 0.3,
             damaged_turn_rate: 0.1,
@@ -1092,6 +1095,7 @@ fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> Wo
             stick_to_ground: true,
             airborne_friction: false,
         },
+        crusher: false,
         close_enough: 1.0,
         group_priority: 1,
         surfaces: rsage_sim::pathfinding::LOCOMOTORSURFACE_GROUND,

@@ -66,6 +66,57 @@ fn map_scenarios() -> Vec<PathBuf> {
     out
 }
 
+/// Static vehicle preparation shares authoritative instance positions and yaw.
+fn present_dozer(vfs: &VirtualFileSystem, path: &std::path::Path) -> String {
+    let (mut player, mut view) = prepare(vfs, path, true).unwrap();
+    let mut plain = rsage_scenario::load_with_vfs(vfs, path).unwrap().initial;
+    assert!(player.rifle.is_none());
+    assert!(
+        view.model
+            .as_ref()
+            .unwrap()
+            .name
+            .eq_ignore_ascii_case("AVCONSTDOZ_A")
+    );
+    let plan = view.model_plan.as_ref().unwrap();
+    assert!(!plan.vertices.is_empty());
+    assert!(
+        plan.batches
+            .iter()
+            .any(|b| b.alpha_blended && !b.depth_write)
+    );
+    let classification = serde_json::to_value(&view.plan).unwrap()["classification_sha256"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    while !player.finished() {
+        player.single_step();
+        plain.step(|_| {});
+        assert_eq!(player.world.checksum(), plain.checksum());
+        view.update_actor_poses(&player).unwrap();
+        assert!(view.animated_vertices().is_none());
+        let _ = scene::draw(&player, "dozer-move-map.json");
+        let core = player.world.core().unwrap();
+        let o = core.object(143).unwrap();
+        let instances = view.instances(&player);
+        assert_eq!(instances.len(), 1);
+        let foot = -view.model.as_ref().unwrap().bounds_min[2] + 0.5;
+        assert_eq!(
+            instances[0].position,
+            [o.position[0], foot + o.position[2], o.position[1]]
+        );
+        assert_eq!(
+            instances[0].yaw,
+            -core.partition().unwrap().entry(143).unwrap().angle
+        );
+    }
+    assert!(player.passed());
+    player.restart();
+    assert_eq!(player.world.tick(), 0);
+    assert!(player.rifle.is_none() && view.animated_vertices().is_none());
+    classification
+}
+
 /// Step `paths` through the real playback/presentation path, in parallel, and
 /// return each scenario's classification-overlay hash.
 fn present(
@@ -122,6 +173,9 @@ fn present(
     // Scenarios are independent: check them in parallel, longest first.
     let check = |path: PathBuf| -> (String, String) {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if name == "dozer-move-map.json" {
+            return (name, present_dozer(vfs, &path));
+        }
         let (mut player, mut view) = prepare(vfs, &path, true).unwrap();
         let mut plain = rsage_scenario::load_with_vfs(vfs, &path).unwrap().initial;
         assert_eq!(
@@ -522,4 +576,12 @@ fn shift_click_group_selection_moves_two_rangers() {
             .all(|e| (e[0] - 1150.0).abs() < 40.0 && (e[1] - 860.0).abs() < 40.0),
         "{ends:?}"
     );
+}
+
+#[test]
+fn dozer_static_model_presents_the_shared_move_and_stop_commands_headlessly() {
+    let Some(vfs) = vfs() else {
+        return;
+    };
+    present_dozer(vfs, &root().join("scenarios/dozer-move-map.json"));
 }

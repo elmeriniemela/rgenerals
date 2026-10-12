@@ -428,7 +428,7 @@ impl View {
         }
     }
     pub fn animated_vertices(&self) -> Option<&[crate::model::Vertex]> {
-        Some(&self.actor_vertices)
+        (!self.actor_vertices.is_empty()).then_some(self.actor_vertices.as_slice())
     }
     pub fn instances(&self, player: &crate::playback::Playback) -> Vec<Instance> {
         let Some(model) = &self.model else {

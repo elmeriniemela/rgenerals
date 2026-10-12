@@ -209,6 +209,9 @@ impl Material {
     pub fn additive(&self) -> bool {
         self.shader[3] == 1
     }
+    pub fn alpha_blended(&self) -> bool {
+        self.shader[7] == 2 && self.shader[3] == 5
+    }
     pub fn depth_write(&self) -> bool {
         self.shader[1] != 0
     }
@@ -244,14 +247,15 @@ fn material(chunk: &Chunk<'_>, nv: usize, nt: usize) -> Result<Option<Material>>
         .map_err(|_| Error("W3D shader size mismatch".into()))?;
     if shader[0] != 3
         || shader[1] > 1
-        || shader[3] > 1
+        || !matches!((shader[7], shader[3]), (1, 0 | 1) | (2, 5))
         || shader[5] != 1
         || shader[6] != 0
-        || shader[7] != 1
         || shader[8] != 1
         || [9, 10, 12, 13, 14].iter().any(|i| shader[*i] != 0)
     {
-        return Err(Error("unsupported W3D shader: require LEQUAL, modulate, ONE/(ZERO or ONE), no alpha test/detail".into()));
+        return Err(Error(format!(
+            "unsupported W3D shader {shader:?}: require LEQUAL, modulate, ONE/(ZERO or ONE) or SRC_ALPHA/ONE_MINUS_SRC_ALPHA, no alpha test/detail"
+        )));
     }
     let mats = chunk.one(0x2a)?;
     only(mats, &[0x2b])?;
@@ -273,10 +277,12 @@ fn material(chunk: &Chunk<'_>, nv: usize, nt: usize) -> Result<Option<Material>>
     let opacity = r.float()?;
     let translucency = r.float()?;
     r.done()?;
-    if !(0.0..=1.0).contains(&opacity) || translucency != 0.0 || specular != [0; 3] {
-        return Err(Error(
-            "unsupported W3D specular/translucency/opacity".into(),
-        ));
+    // Shader secondary gradient is disabled above (original SPECULARENABLE=false).
+    // Nonzero stored specular colors therefore contribute no fragment color.
+    if !(0.0..=1.0).contains(&opacity) || translucency != 0.0 {
+        return Err(Error(format!(
+            "unsupported W3D specular/translucency/opacity: {specular:?}/{translucency}/{opacity}"
+        )));
     }
     let textures = chunk.one(0x30)?;
     only(textures, &[0x31])?;

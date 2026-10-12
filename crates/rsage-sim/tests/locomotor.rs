@@ -6,6 +6,14 @@ use rsage_sim::{
 use serde::Deserialize;
 #[derive(Deserialize)]
 struct Frame {
+    #[serde(default)]
+    wheel_bits: Vec<u32>,
+    #[serde(default)]
+    backwards: bool,
+    #[serde(default)]
+    three_point: bool,
+    #[serde(default)]
+    donut: u32,
     bits: Vec<u32>,
     braking: bool,
     object_braking: bool,
@@ -21,6 +29,8 @@ struct Expected {
 }
 #[derive(Deserialize)]
 struct Case {
+    wheels: bool,
+    pivot: f32,
     seed: u32,
     variant: u32,
     position: [f32; 3],
@@ -39,6 +49,7 @@ struct Vectors {
 fn definition(width: f32) -> Definition {
     Definition {
         speed: 2.0,
+        wheels: None,
         damaged_speed: 1.0,
         turn_rate: 0.2,
         damaged_turn_rate: 0.1,
@@ -76,6 +87,15 @@ fn whole_original_legs_controller_and_physics_match_every_float_bit() {
         let mut d = definition(c.width);
         d.downhill_only = c.variant == 4;
         d.allow_airborne_motive = c.variant == 5;
+        if c.wheels {
+            d.wheels = Some(rsage_sim::locomotor::Wheels {
+                min_turn_speed: 25.0 / 30.0,
+                pivot: c.pivot,
+                can_reverse: true,
+                bounding_radius: (15.0f32 * 15.0 + 10.0 * 10.0).sqrt(),
+                major_radius: 15.0,
+            });
+        }
         let mut loco = Locomotor::new(d, &mut rng).unwrap();
         assert_eq!(rng.state(), c.expected.rng, "constructor draws case {i}");
         let mut p = physics();
@@ -95,7 +115,7 @@ fn whole_original_legs_controller_and_physics_match_every_float_bit() {
             if c.variant == 3 && tick > 60 {
                 loco.maintain(tick, &mut p);
             } else {
-                let r = loco.step(
+                let r = loco.step_on_ground(
                     tick,
                     position,
                     angle,
@@ -110,6 +130,7 @@ fn whole_original_legs_controller_and_physics_match_every_float_bit() {
                         stunned: c.variant == 8 && tick < 20,
                         no_slow_down: c.variant == 7,
                     },
+                    |_| c.variant != 9,
                 );
                 position = r.position;
                 angle = r.angle;
@@ -127,6 +148,7 @@ fn whole_original_legs_controller_and_physics_match_every_float_bit() {
                     |_, _| 0.0,
                 )
                 .position;
+            angle = loco.orientation_after_physics(angle);
             let s = loco.snapshot();
             let ps = p.snapshot();
             let e = &c.expected.frames[tick as usize];
@@ -139,6 +161,24 @@ fn whole_original_legs_controller_and_physics_match_every_float_bit() {
                 .map(f32::to_bits)
                 .collect();
             assert_eq!(bits, e.bits, "case {i} tick {tick}");
+            if let Some(w) = &s.wheels {
+                let rotation = w.rotation.unwrap_or([c.angle.cos(), c.angle.sin()]);
+                assert_eq!(
+                    [
+                        w.braking_factor.to_bits(),
+                        rotation[0].to_bits(),
+                        rotation[1].to_bits()
+                    ]
+                    .as_slice(),
+                    e.wheel_bits,
+                    "wheel bits case {i} tick {tick}"
+                );
+                assert_eq!(
+                    (w.moving_backwards, w.three_point_turn, w.donut_timer),
+                    (e.backwards, e.three_point, e.donut),
+                    "wheel flags case {i} tick {tick}"
+                );
+            }
             assert_eq!(
                 (
                     s.braking,

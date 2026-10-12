@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract original UV reader and DXT1 CPU fallback; synthetic pixel/UV vectors."""
+"""Extract original UV reader and DXT1/DXT5 CPU fallback; synthetic pixel/UV vectors."""
 import argparse
 import hashlib
 import json
@@ -23,8 +23,7 @@ def generate():
     texts = {k: p.read_text() for k, p in SOURCES.items()}
     uv = function(texts['mesh'], 'WW3DErrorType MeshModelClass::read_stage_texcoords(')
     pixel = function(texts['dds'], 'unsigned DDSFileClass::Get_Pixel(')
-    start = pixel.index('case WW3D_FORMAT_DXT1:')
-    dxt1 = pixel[start:pixel.index('case WW3D_FORMAT_DXT2:', start)]
+
     code = r'''
 #include <cstdint>
 #include <cstring>
@@ -38,17 +37,14 @@ struct ChunkLoadClass {std::vector<uint32_t> bytes;unsigned pos=0;unsigned Cur_C
 using WW3DErrorType=int;const int WW3D_ERROR_OK=0;
 struct MeshModelClass {MeshMatDescClass desc;MeshMatDescClass*DefMatDesc=&desc;WW3DErrorType read_stage_texcoords(ChunkLoadClass&,MeshLoadContextClass*);};
 ''' + uv + '\n' + function(texts['dds'], 'WWINLINE static unsigned RGB565_To_ARGB8888(') + '\n' + function(texts['dds'], 'WWINLINE static unsigned Combine_Colors(') + r'''
-const int WW3D_FORMAT_DXT1=1;
-unsigned pixel(const unsigned char* memory,unsigned width,unsigned x,unsigned y){
- const auto Get_Memory_Pointer=[&](unsigned){return memory;};
- const auto Get_Width=[&](unsigned){return width;};unsigned level=0;
- switch(WW3D_FORMAT_DXT1){
-''' + dxt1 + r'''
- }return 0;
-}
+#include <cassert>
+#define WWASSERT assert
+const int WW3D_FORMAT_DXT1=1,WW3D_FORMAT_DXT2=2,WW3D_FORMAT_DXT3=3,WW3D_FORMAT_DXT4=4,WW3D_FORMAT_DXT5=5;
+struct DDSFileClass {const unsigned char*memory;unsigned width,height,Format,MipLevels=1;const unsigned char*Get_Memory_Pointer(unsigned)const{return memory;}unsigned Get_Width(unsigned)const{return width;}unsigned Get_Height(unsigned)const{return height;}unsigned Get_Pixel(unsigned,unsigned,unsigned)const;};
+''' + pixel + r'''
 int main(){char mode;std::cin>>mode;
  if(mode=='U'){unsigned n;std::cin>>n;ChunkLoadClass input;input.bytes.resize(n*2);for(auto&b:input.bytes)std::cin>>b;MeshModelClass m;MeshLoadContextClass c;m.read_stage_texcoords(input,&c);std::cout<<"[";bool first=true;for(auto uv:c.uvs){for(float v:{uv.X,uv.Y}){uint32_t b;memcpy(&b,&v,4);if(!first)std::cout<<",";first=false;std::cout<<b;}}std::cout<<"]";}
- else {unsigned w,h;std::cin>>w>>h;std::vector<unsigned char> data(w*h/2);for(auto&b:data){unsigned v;std::cin>>v;b=v;}std::cout<<"[";bool first=true;for(unsigned y=0;y<h;y++)for(unsigned x=0;x<w;x++){if(!first)std::cout<<",";first=false;std::cout<<pixel(data.data(),w,x,y);}std::cout<<"]";}
+ else {unsigned w,h;std::cin>>w>>h;std::vector<unsigned char> data(w*h/(mode=='5'?1:2));for(auto&b:data){unsigned v;std::cin>>v;b=v;}std::cout<<"[";bool first=true;for(unsigned y=0;y<h;y++)for(unsigned x=0;x<w;x++){if(!first)std::cout<<",";first=false;std::cout<<DDSFileClass{data.data(),w,h,mode=='5'?5u:1u}.Get_Pixel(0,x,y);}std::cout<<"]";}
 }
 '''
     build = ROOT/'target/reference/materials'
@@ -66,7 +62,13 @@ int main(){char mode;std::cin>>mode;
         argb = run('D 4 4 '+' '.join(map(str,block)))
         rgba = [v for pixel in argb for v in [(pixel>>16)&255,(pixel>>8)&255,pixel&255,pixel>>24]]
         cases.append({'name': name, 'block': block, 'rgba': rgba})
-    return {'evidence': 'source-derived whole original UV reader, RGB565/Combine_Colors helpers and selected DXT1 Get_Pixel branch; synthetic streams; CPU fallback, not GPU/stock executable',
+    for name,a,b in [('eight_alpha',240,10),('six_alpha',10,240),('equal_alpha',128,128)]:
+        indices = sum((i % 8) << (3*i) for i in range(16))
+        block = [a,b,*indices.to_bytes(6,'little'),*struct.pack('<HH4B',0x0861,0xffff,0xe4,0x1b,0xff,0x00)]
+        argb = run('5 4 4 '+' '.join(map(str,block)))
+        rgba = [v for pixel in argb for v in [(pixel>>16)&255,(pixel>>8)&255,pixel&255,pixel>>24]]
+        cases.append({'name': name, 'format':'DXT5', 'block': block, 'rgba':rgba})
+    return {'evidence': 'source-derived whole original UV reader, RGB565/Combine_Colors helpers and whole Get_Pixel (DXT1/DXT5 exercised); synthetic streams; CPU fallback, not GPU/stock executable',
             'compiler_flags': flags, 'source_sha256': {k: hashlib.sha256(p.read_bytes()).hexdigest() for k,p in SOURCES.items()},
             'uv_bits': uvs, 'expected_uv_bits': run('U 5 '+' '.join(map(str,uvs))), 'dds_cases': cases}
 
@@ -79,7 +81,7 @@ if __name__ == '__main__':
     if args.check:
         if not OUT.exists() or OUT.read_text() != encoded:
             raise SystemExit('material vectors differ; regenerate and review')
-        print('Original UV/DXT1 CPU material vectors match')
+        print('Original UV/DXT1/DXT5 CPU material vectors match')
     else:
         OUT.write_text(encoded)
         print(f'Wrote {OUT.relative_to(ROOT)}')

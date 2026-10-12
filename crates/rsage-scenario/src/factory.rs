@@ -180,6 +180,7 @@ impl Globals {
             attack_uses_line_of_sight: boolean(&ai, "AttackUsesLineOfSight", true),
             group: rsage_sim::objects::GroupConfig {
                 min_infantry: int(&ai, "MinInfantryForGroup", 3),
+                min_vehicles: int(&ai, "MinVehiclesForGroup", 4),
                 min_distance: real(&ai, "MinDistanceForGroup", 100.0),
                 distance_requires_group: real(&ai, "DistanceRequiresGroup", 0.0),
                 click_to_gather: real(&game, "GroupMoveClickToGatherFactor", 1.0),
@@ -482,8 +483,10 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 max_health: real(fields, "MaxHealth", 0.0),
                 initial_health: real(fields, "InitialHealth", 0.0),
             },
-            "AIUpdateInterface" => ModuleData::AiUpdate {
+            "AIUpdateInterface" | "DozerAIUpdate" => ModuleData::AiUpdate {
                 tag,
+                dozer_bored_frames: (m.module.name == "DozerAIUpdate")
+                    .then(|| real(fields, "BoredTime", 0.0)),
                 forbid_player_commands: boolean(fields, "ForbidPlayerCommands", false),
                 locomotor_sleep: locomotor_sleep(thing, catalog),
                 force_idle_frames: globals.force_idle_frames,

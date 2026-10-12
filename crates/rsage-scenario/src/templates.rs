@@ -61,7 +61,7 @@ impl Store {
     pub fn group_config(&self) -> rsage_sim::objects::GroupConfig {
         self.globals.group
     }
-    pub fn legs_locomotor(&self, name: &str) -> Result<rsage_sim::locomotor::Definition> {
+    pub fn ground_locomotor(&self, name: &str) -> Result<rsage_sim::locomotor::Definition> {
         use rsage_assets::data::table;
         let thing = self.thing(name)?;
         let loco = thing
@@ -98,19 +98,23 @@ impl Store {
         };
         let ground_surfaces = matches!(field("Surfaces"), Some(Value::Flags(v))
             if v.iter().any(|s| s == "GROUND") && v.iter().all(|s| matches!(s.as_str(), "GROUND" | "RUBBLE")));
+        let appearance = named("Appearance", "TheLocomotorAppearanceNames", "OTHER")?;
         if !ground_surfaces
             || thing.is_kind_of("IMMOBILE")
-            || named("Appearance", "TheLocomotorAppearanceNames", "OTHER")? != "TWO_LEGS"
+            || !matches!(appearance.as_str(), "TWO_LEGS" | "FOUR_WHEELS")
             || named(
                 "ZAxisBehavior",
                 "TheLocomotorBehaviorZNames",
                 "NO_Z_MOTIVE_FORCE",
             )? != "NO_Z_MOTIVE_FORCE"
-            || ["MinSpeed", "TurnPivotOffset", "Extra2DFriction"]
+            || ["MinSpeed", "Extra2DFriction"]
                 .iter()
                 .any(|t| field(t).is_some_and(|v| !matches!(v, Value::Real(v) if *v == 0.0)))
         {
-            return Err(Error(format!("unsupported ground legs locomotor {loco}")));
+            return Err(Error(format!("unsupported ground locomotor {loco}")));
+        }
+        if appearance == "TWO_LEGS" && scalar("TurnPivotOffset", 0.0)? != 0.0 {
+            return Err(Error("unsupported legs turn pivot".into()));
         }
         let boolean = |token| matches!(field(token), Some(Value::Bool(true)));
         let speed = scalar("Speed", 0.0)?;
@@ -122,6 +126,23 @@ impl Store {
         };
         Ok(rsage_sim::locomotor::Definition {
             speed,
+            wheels: if appearance == "FOUR_WHEELS" {
+                let g = self.geometry(name)?;
+                let radius = if g.shape == rsage_sim::partition::Shape::Box {
+                    (g.major * g.major + g.minor * g.minor).sqrt()
+                } else {
+                    g.major
+                };
+                Some(rsage_sim::locomotor::Wheels {
+                    min_turn_speed: scalar("MinTurnSpeed", 0.0)?,
+                    pivot: scalar("TurnPivotOffset", 0.0)?,
+                    can_reverse: boolean("CanMoveBackwards"),
+                    bounding_radius: radius,
+                    major_radius: g.major,
+                })
+            } else {
+                None
+            },
             damaged_speed: damaged("SpeedDamaged", speed)?,
             turn_rate,
             damaged_turn_rate: damaged("TurnRateDamaged", turn_rate)?,
@@ -148,7 +169,7 @@ impl Store {
         else {
             return Ok(None);
         };
-        let locomotor = self.legs_locomotor(name)?;
+        let locomotor = self.ground_locomotor(name)?;
         let blocks = self.catalog.definitions("Locomotor", loco);
         let field = |token: &str| {
             blocks
@@ -158,14 +179,7 @@ impl Store {
                 .find(|e| e.token == token)
                 .map(|e| &e.value)
         };
-        if matches!(field("CloseEnoughDist3D"), Some(Value::Bool(true)))
-            || thing
-                .field("CrusherLevel")
-                .is_some_and(|v| !matches!(v, Value::Int(0)))
-            || thing
-                .field("CrushableLevel")
-                .is_some_and(|v| !matches!(v, Value::Int(0)))
-        {
+        if matches!(field("CloseEnoughDist3D"), Some(Value::Bool(true))) {
             return Err(Error(format!("unsupported ground mover {name}")));
         }
         let close_enough = match field("CloseEnoughDist") {
@@ -191,6 +205,7 @@ impl Store {
         };
         Ok(Some(rsage_sim::objects::MoveSpec {
             locomotor,
+            crusher: matches!(thing.field("CrusherLevel"), Some(Value::Int(v)) if *v > 0),
             close_enough,
             group_priority: match field("GroupMovementPriority") {
                 None => 1,
@@ -320,9 +335,13 @@ fn token(value: &Value) -> Option<&str> {
         _ => None,
     }
 }
-/// Default model and the USING_WEAPON_A animation of the first W3DModelDraw.
+/// Default model and the USING_WEAPON_A animation of the first W3DModelDraw/W3DTruckDraw.
 pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData>> {
-    let Some(module) = thing.draws.iter().find(|m| m.module.name == "W3DModelDraw") else {
+    let Some(module) = thing
+        .draws
+        .iter()
+        .find(|m| matches!(m.module.name.as_str(), "W3DModelDraw" | "W3DTruckDraw"))
+    else {
         return Ok(None);
     };
     let mut model = None;

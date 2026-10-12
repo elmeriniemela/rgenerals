@@ -339,6 +339,13 @@ fn prepare(
     let load = |path: &str, view: &terrain::View| {
         rsage_assets::w3d::animation::load(vfs, path, view.model.as_ref().unwrap())
     };
+    if draw.primary_animation.is_none()
+        && draw.moving_animation.is_none()
+        && draw.dying_animation.is_none()
+    {
+        view.focus_positions(&presentation::positions(&player).unwrap_or_default());
+        return Ok((player, view));
+    }
     view.animation = Some(load(IDLE_CLIP, &view)?);
     let fire = load(
         &rifle::resolve(&draw, &view.model.as_ref().unwrap().name)?,

@@ -1,6 +1,6 @@
 # Ground move orders
 
-Selected Rangers given ordinary move GameMessages now follow the original
+Selected Rangers and a single USA dozer given ordinary move GameMessages now follow the original
 route through the original AI path: group dispatch, destination adjustment and goal
 occupancy, the pathfind queue, `findPath`, path following and arrival back to
 AI_IDLE. Evidence is source-derived/synthetic plus local stock-data integration; no
@@ -24,9 +24,10 @@ rate matched to its speed ([MODELS](MODELS.md#run-animation)).
 ## Ported path
 
 Scenarios opt in with `"movement": true` (requires terrain). The host builds the
-ground grid on the world's terrain and a per-template spec from SET_NORMAL legs
+ground grid on the world's terrain and a per-template spec from SET_NORMAL ground
 locomotors (`CloseEnoughDist`, `Surfaces`, `GroupMovementPriority`, bounding circle
-radius); nonzero CrusherLevel/CrushableLevel and CloseEnoughDist3D are rejected. Locomotors are created after objects in
+radius). CrusherLevel > 0 supplies the original pathfinder crusher flag; crushing
+collisions remain unported. CloseEnoughDist3D is rejected. Locomotors are created after objects in
 object-ID order (three constructor draws each), as for the diagnostic probes, and
 each mover's position is registered in the pathfinder.
 
@@ -74,7 +75,7 @@ Ranger 1 ends with 25 health.
 
 ## Boundaries
 
-Recorded as diagnostics and never approximated: vehicle/formation/waypoint-append
+Recorded as diagnostics and never approximated: multiple-vehicle/formation/waypoint-append
 moves, aircraft paths, `patchPath`,
 `moveAllies`, blocked/stuck recovery (collisions are unported, so units never block),
 source undefined reads described below, damaged locomotor speeds and climbing
@@ -131,3 +132,24 @@ through a cliff gap and gather into distinct occupied cells, with clone checksum
 every tick. Stock-data integration covers the three-Ranger demo, CLI/viewer shared
 state and presentation preparation, and saved group-input replay. No stock
 executable has been used as an oracle.
+
+## USA dozer orders
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/dozer-move-map.json --paused
+```
+
+Dozer 143 backs west at 1 s, drives east around map structures at 5 s, stops at
+12 s and resumes at 15 s. G shows structure footprints. The original single-vehicle
+individual fallback applies below MinVehiclesForGroup (stock 4); multiple vehicles
+and mixed groups remain explicit boundaries. FOUR_WHEELS uses live pathfinder
+projection checks and PhysicsBehavior ([LOCOMOTOR](LOCOMOTOR.md#usa-dozer-wheels)).
+DozerAIUpdate calls base AI first and remains scheduled every frame. Its idle timer
+resets on commands/nonidle base states; bored repair/mine searches after BoredTime
+are explicit boundaries. Construction, economy, repair and mine tasks remain open.
+
+Stock-data tests assert reverse, obstacle detour, stop holding, arrival, original
+limits and per-frame subclass wake timing. Headless viewer preparation compares
+positions, yaw and checksums with a separately stepped world at every tick, including
+restart. The static stock model needs no idle/movement clip; suspension and track
+animation remain unported ([MODELS](MODELS.md#static-dozer)).

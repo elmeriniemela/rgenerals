@@ -1,0 +1,119 @@
+{
+  "review": "USA dozer 143 backs west from 1 s, then drives east around two map buildings at 5 s (G shows their footprints). It stops on command at 12 s and resumes at 15 s. Left-click selects, right-click moves, X stops. Construction, suspension and crushing collisions remain unported.",
+  "expect": [
+    {
+      "tick": 32,
+      "object": 143,
+      "see": "dozer backs toward the western goal",
+      "state": "AI_MOVE_TO"
+    },
+    {
+      "tick": 361,
+      "object": 143,
+      "see": "dozer obeys stop",
+      "state": "AI_IDLE"
+    },
+    {
+      "tick": 452,
+      "object": 143,
+      "see": "dozer resumes toward the eastern goal",
+      "state": "AI_MOVE_TO"
+    },
+    {
+      "tick": 1200,
+      "object": 143,
+      "see": "dozer arrives at its eastern goal",
+      "state": "AI_IDLE",
+      "near": [
+        1544.3,
+        1224.5
+      ],
+      "within": 5
+    }
+  ],
+  "schema_version": 2,
+  "rules": "zero_hour_1_04_source_subset_v1",
+  "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
+  "seed": 1,
+  "tick_limit": 1200,
+  "terrain": {
+    "map": "maps/tournament desert/tournament desert.map",
+    "active_boundary": 0
+  },
+  "movement": true,
+  "objects": [
+    {
+      "player": 1,
+      "unit": "AmericaVehicleDozer",
+      "position": [
+        1200.0,
+        1215.0,
+        0.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    }
+  ],
+  "messages": [
+    {
+      "tick": 0,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          143
+        ]
+      }
+    },
+    {
+      "tick": 30,
+      "player": 1,
+      "message": {
+        "type": "do_move_to",
+        "position": [
+          1150.0,
+          1215.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "tick": 150,
+      "player": 1,
+      "message": {
+        "type": "do_move_to",
+        "position": [
+          1500.0,
+          1250.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "tick": 360,
+      "player": 1,
+      "message": {
+        "type": "do_stop"
+      }
+    },
+    {
+      "tick": 450,
+      "player": 1,
+      "message": {
+        "type": "do_move_to",
+        "position": [
+          1500.0,
+          1250.0,
+          0.0
+        ]
+      }
+    }
+  ],
+  "assertions": [],
+  "map_objects": true
+}
