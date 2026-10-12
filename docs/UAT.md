@@ -78,3 +78,18 @@ arithmetic (360 oracle pairs), the scenario and replay; visual review is pending
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/crusader-structure-attack.json --paused
 ```
+
+### Crusader duel
+
+Scenario `scenarios/crusader-duel.json`. New: our produced Crusader and an enemy
+Crusader (ordered to fight back by the enemy player at tick 452) trade shells aimed at
+each other: both drive to range 150, stop and fire every 60 frames; after eight 60-damage
+hits each, ours dies at tick 929 and the enemy at tick 930. Inspect the HUD health, shots
+and AI-state expectations. Known limits: shells and turrets are not drawn or animated,
+and death effects (wrecks, ejected pilots, crates) are not ported
+([PROJECTILE](PROJECTILE.md)). Headless checks cover the scenario and replay; visual review
+is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/crusader-duel.json --paused
+```

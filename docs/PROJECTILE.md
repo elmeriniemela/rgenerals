@@ -11,7 +11,8 @@ cargo run --release -p rsage-viewer -- scenarios/crusader-shell-attack.json --pa
 ```
 
 A produced Crusader attacks a group of four Rangers; the second scenario has it destroy
-an enemy Humvee and power plant by shell contact. Shells are simulated but not drawn;
+an enemy Humvee and power plant by shell contact, and `scenarios/crusader-duel.json`
+pits it against an enemy Crusader that shoots back. Shells are simulated but not drawn;
 read the HUD expectations (health, shots, shell altitude/removal).
 
 ```bash
@@ -51,8 +52,8 @@ curves, 24 launch transforms, 48 flights over cached synthetic terrain, 6 bounds
 48 distances, 48 pitch cases, 24 terrain walks and 360 narrow-phase collision pairs bit for bit. D3DX8 `Vec4Transform`
 and `Vec4Dot` are bound by their documented expressions because the DLL is not
 available. Stock-data tests run `scenarios/crusader-shell-attack.json` and
-`scenarios/crusader-structure-attack.json` (expectations, hit counts, shell
-lifecycle, replay determinism).
+`scenarios/crusader-structure-attack.json` and `scenarios/crusader-duel.json`
+(expectations, hit counts, shell lifecycle, replay determinism).
 
 ## Collisions
 
@@ -68,8 +69,9 @@ reaches the second object's `onCollide`.
 
 ## Not ported
 
-Physics collision responses (a victim vehicle's push from a shell it did not stop,
-recorded as a boundary note), veterancy, weapon bonuses, `Locomotor` pitch/roll,
+Physics pushes of objects that have physics but no AI (a shell passing debris;
+recorded as a boundary note: AI objects ignore shells exactly like the original's
+`processCollision`), veterancy, weapon bonuses, `Locomotor` pitch/roll,
 tumbling and garrison-kill shells, `DetonateCallsKill`, countermeasures, projectile
 streams, lasers, the damaged `AVLeopard_D` model's bones, other tanks' conditional
 weapon sets, draw-side recoil and the turret pitch bone, airfield parking

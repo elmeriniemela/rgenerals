@@ -1002,3 +1002,33 @@ fn crusader_shells_hit_their_victims_and_structures_on_contact_deterministically
         assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
     }
 }
+
+#[test]
+fn crusaders_trade_shells_and_both_die_deterministically() {
+    let Some(run) = play("crusader-duel.json", |_| {}) else {
+        return;
+    };
+    assert!(run.assertions);
+    assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
+    // Eight 60-damage shells each, the shells' own hit per victim.
+    let hits = |target| run.events.iter().filter(|e| e.target == target).count();
+    assert_eq!((hits(3), hits(4)), (8, 8));
+    assert!(run.events.iter().all(|e| e.damage == 60.0));
+    let death = |target| {
+        run.events
+            .iter()
+            .find(|e| e.target == target && e.died)
+            .map(|e| e.tick)
+    };
+    assert_eq!((death(4), death(3)), (Some(929), Some(930)));
+    let vfs = vfs().unwrap();
+    let prepared =
+        rsage_scenario::load_with_vfs(vfs, &root().join("scenarios/crusader-duel.json")).unwrap();
+    let mut first = prepared.initial;
+    let mut replay = first.clone();
+    for tick in 0..prepared.scenario.tick_limit {
+        first.step(|_| {});
+        replay.step(|_| {});
+        assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
+    }
+}

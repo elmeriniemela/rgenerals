@@ -509,17 +509,21 @@ impl World {
         }
     }
     /// `Object::onCollide`: a shell's physics hands the collision to its projectile
-    /// interface; anything else with physics would respond to the shell (not ported).
+    /// interface; an AI object ignores the shell (`processCollision`).
     fn object_on_collide(&mut self, id: u32, other: u32, emit: &mut impl FnMut(Event)) {
         let shell = self.projectiles.as_ref().unwrap().flights.get(&id);
         match shell {
             Some(flight) if flight.no_collisions => {}
             Some(_) => self.projectile_collide(id, Some(other), emit),
+            // PhysicsBehavior::onCollide with a shell: an object with an AI returns
+            // from `processCollision` (the shell has no AI), so nothing moves it. A
+            // physics object without AI would be pushed (not ported).
             None => {
-                if self.physics.contains_key(&id) {
+                let has_ai = self.object(id).is_some_and(|o| o.ai.is_some());
+                if self.physics.contains_key(&id) && !has_ai {
                     self.boundary(
                         id,
-                        "projectile: physics collision response to a shell not ported",
+                        "projectile: physics push of a non-AI object by a shell not ported",
                     );
                 }
             }
