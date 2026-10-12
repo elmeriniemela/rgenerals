@@ -16,4 +16,4 @@ jobs:
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
       - name: Full content-independent verification
-        run: python3 tools/verify.py --full
+        run: bash tools/check.sh
