@@ -961,3 +961,44 @@ fn crusader_shells_fly_and_splash_the_ranger_group_deterministically() {
         assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
     }
 }
+
+#[test]
+fn crusader_shells_hit_their_victims_and_structures_on_contact_deterministically() {
+    let mut shells = std::collections::BTreeSet::new();
+    let Some(run) = play("crusader-structure-attack.json", |world| {
+        let core = world.core().unwrap();
+        shells.extend(core.projectile_system().unwrap().flights().keys().copied());
+    }) else {
+        return;
+    };
+    assert!(run.assertions);
+    assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
+    let hits = |target| run.events.iter().filter(|e| e.target == target).count();
+    // 18 shells, every one a hit: four destroy the 240-health Humvee, fourteen
+    // the 800-health plant.
+    assert_eq!((hits(4), hits(3)), (4, 14));
+    assert!(run.events.iter().all(|e| e.source == 5 && e.damage == 60.0));
+    assert_eq!(shells.len(), 18);
+    assert!(
+        run.world
+            .core()
+            .unwrap()
+            .projectile_system()
+            .unwrap()
+            .flights()
+            .is_empty()
+    );
+    let vfs = vfs().unwrap();
+    let prepared = rsage_scenario::load_with_vfs(
+        vfs,
+        &root().join("scenarios/crusader-structure-attack.json"),
+    )
+    .unwrap();
+    let mut first = prepared.initial;
+    let mut replay = first.clone();
+    for tick in 0..prepared.scenario.tick_limit {
+        first.step(|_| {});
+        replay.step(|_| {});
+        assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
+    }
+}

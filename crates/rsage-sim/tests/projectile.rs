@@ -332,3 +332,62 @@ fn cached_terrain_extremes_match_the_extracted_original() {
     }
     assert_eq!(checked, 24);
 }
+
+fn collider(shape_value: &Value, position: &Value, angle: &Value) -> projectile::Collider {
+    let (shape, major, minor, height) = shape(shape_value);
+    projectile::Collider {
+        position: p3(position),
+        shape,
+        major,
+        minor,
+        bounds: projectile::bounds(shape, major, minor, height),
+        angle: f(angle),
+    }
+}
+
+#[test]
+fn shell_collisions_match_the_extracted_narrow_phase() {
+    let (mut checked, mut hits) = (0, 0);
+    for case in vectors()["cases"].as_array().unwrap() {
+        let (i, e) = (&case["inputs"], &case["expected"]);
+        if i["kind"] != "collide" {
+            continue;
+        }
+        let a = collider(&i["a_shape"], &i["a"], &i["angles"][0]);
+        let b = collider(&i["b_shape"], &i["b"], &i["angles"][1]);
+        let hit = projectile::collides(&a, &b).expect("sphere pairs are ported");
+        assert_eq!(hit, e["hit"].as_u64().unwrap() == 1, "case {checked}");
+        hits += usize::from(hit);
+        checked += 1;
+    }
+    assert_eq!((checked, hits), (360, 92));
+}
+
+#[test]
+fn collision_masks_follow_should_projectile_collide_with() {
+    use projectile::{COLLIDE_STRUCTURES, COLLIDE_WALLS, Other, should_collide};
+    let mask = COLLIDE_STRUCTURES | COLLIDE_WALLS;
+    let enemy_structure = Other {
+        enemy: true,
+        structure: true,
+        ..Default::default()
+    };
+    assert!(should_collide(mask, &enemy_structure));
+    // "Structures" excludes the shell controller's own; walls always count.
+    let own = Other {
+        ally: true,
+        structure: true,
+        controlled_by_shell_player: true,
+        ..Default::default()
+    };
+    assert!(!should_collide(mask, &own));
+    assert!(should_collide(mask, &Other { wall: true, ..own }));
+    // Units never stop a structures/walls shell.
+    assert!(!should_collide(
+        mask,
+        &Other {
+            enemy: true,
+            ..Default::default()
+        }
+    ));
+}

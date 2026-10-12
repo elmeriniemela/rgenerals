@@ -56,11 +56,25 @@ gun fires `GenericTankShell` projectiles at four Rangers (each shell is a simula
 object with a 10-frame arc and a ground burst up to 10 units from its aim point).
 Inspect the HUD expectations: first shot at tick 520 with the shell at ~16 units
 altitude, removal by 530, the aimed Ranger down to 78 health after 17 shots and its
-neighbors at 144. Known limits: shells and the turret are not drawn or animated;
-object collisions along the path are not ported ([PROJECTILE](PROJECTILE.md)).
+neighbors at 144. Known limits: shells and the turret are not drawn or animated
+([PROJECTILE](PROJECTILE.md)).
 Headless checks cover bit-level flight/launch arithmetic, the scenario and replay;
 visual review is pending.
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/crusader-shell-attack.json --paused
+```
+
+### Crusader shells hit vehicles and structures
+
+Scenario `scenarios/crusader-structure-attack.json`. New: shells stop on contact: the
+Crusader kills an enemy Humvee with four 60-damage hits (tick 693) and then wears down
+an enemy power plant 60 health per hit until it is removed (about tick 1800).
+Inspect the HUD expectations for health, shots and states. Known limits: shells and the
+turret are not drawn; moving targets' physics reaction to passing shells is a boundary
+([PROJECTILE](PROJECTILE.md#collisions)). Headless checks cover the collision
+arithmetic (360 oracle pairs), the scenario and replay; visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/crusader-structure-attack.json --paused
 ```

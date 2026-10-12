@@ -173,7 +173,7 @@ struct Matrix3D {
         body = body[body.index('BezierSegment::BezierSegment()') if source_text is bez else body.index('BezFwdIterator::BezFwdIterator()'):]
         code += body + '\n'
     code += r'''
-enum GeometryType { GEOMETRY_SPHERE = 0, GEOMETRY_CYLINDER, GEOMETRY_BOX };
+enum GeometryType { GEOMETRY_SPHERE = 0, GEOMETRY_CYLINDER, GEOMETRY_BOX, GEOMETRY_NUM_TYPES, GEOMETRY_FIRST = GEOMETRY_SPHERE };
 class GeometryInfo {
  GeometryType m_type; Bool m_isSmall; Real m_height, m_majorRadius, m_minorRadius, m_boundingCircleRadius, m_boundingSphereRadius;
  void calcBoundingStuff();
@@ -182,6 +182,8 @@ public:
  void set(GeometryType type, Bool isSmall, Real height, Real majorRadius, Real minorRadius);
  inline Real getBoundingSphereRadius() const { return m_boundingSphereRadius; }
  Real getMaxHeightAbovePosition() const; Real getMaxHeightBelowPosition() const; Real getZDeltaToCenterPosition() const;
+ GeometryType getGeomType() const { return m_type; } Real getMajorRadius() const { return m_majorRadius; } Real getMinorRadius() const { return m_minorRadius; }
+ void setMajorRadius(Real r){ m_majorRadius = r; calcBoundingStuff(); } void setMinorRadius(Real r){ m_minorRadius = r; calcBoundingStuff(); }
  void getCenterPosition(const Coord3D& pos, Coord3D& center) const;
  void calcPitches(const Coord3D& thisPos, const GeometryInfo& that, const Coord3D& thatPos, Real& minPitch, Real& maxPitch) const;
 };
@@ -202,6 +204,7 @@ struct Object {
  void setPosition(const Coord3D* p){ position=*p; transform.Row[0][3]=p->x; transform.Row[1][3]=p->y; transform.Row[2][3]=p->z; }
  PathfindLayerEnum getLayer() const { return layer; }
  void setLayer(PathfindLayerEnum l){ layer=l; }
+ Real angle=0; Real getOrientation() const { return angle; } bool isKindOf(int) const { return false; }
 };
 struct GameLogic { unsigned frame=0; Object* victim=nullptr; unsigned getFrame(){return frame;} Object* findObjectByID(ObjectID id){return victim&&victim->id==id?victim:nullptr;} } logic;
 GameLogic* TheGameLogic=&logic;
@@ -248,6 +251,53 @@ struct Weapon { WeaponTemplateStub* m_template; Bool contact=false, limited=true
  Bool isWithinTargetPitch(const Object *source, const Object *victim) const; };
 '''
     code += extract(weapon, 'Bool Weapon::isWithinTargetPitch(const Object *source, const Object *victim) const') + '\n'
+    code += r'''
+inline float Cos(float x){ return cosf(x); } inline float Sin(float x){ return sinf(x); }
+struct CollideLocAndNormal { Coord3D loc, normal; };
+struct CollideInfo {
+	Coord3D position; GeometryInfo geom; Real angle;
+	CollideInfo(const Coord3D* p, const GeometryInfo& g, Real a) : position(*p), geom(g), angle(a) { }
+};
+typedef Bool (*CollideTestProc)(const CollideInfo *a, const CollideInfo *b, CollideLocAndNormal *cinfo);
+static void projectCoord3D(Coord3D *coord, const Coord3D *unitDir, Real dist);
+static void flipCoord3D(Coord3D *coord);
+static Bool xy_collideTest_Rect_Rect(const CollideInfo *a, const CollideInfo *b, CollideLocAndNormal *cinfo);
+static Bool xy_collideTest_Rect_Circle(const CollideInfo *a, const CollideInfo *b, CollideLocAndNormal *cinfo);
+static Bool xy_collideTest_Circle_Rect(const CollideInfo *a, const CollideInfo *b, CollideLocAndNormal *cinfo);
+static Bool xy_collideTest_Circle_Circle(const CollideInfo *a, const CollideInfo *b, CollideLocAndNormal *cinfo);
+static Bool collideTest_Sphere_Sphere(const CollideInfo *a, const CollideInfo *b, CollideLocAndNormal *cinfo);
+static Bool collideTest_Sphere_Cylinder(const CollideInfo *a, const CollideInfo *b, CollideLocAndNormal *cinfo);
+static Bool collideTest_Sphere_Box(const CollideInfo *a, const CollideInfo *b, CollideLocAndNormal *cinfo);
+static Bool collideTest_Cylinder_Sphere(const CollideInfo *a, const CollideInfo *b, CollideLocAndNormal *cinfo);
+static Bool collideTest_Cylinder_Cylinder(const CollideInfo *a, const CollideInfo *b, CollideLocAndNormal *cinfo);
+static Bool collideTest_Cylinder_Box(const CollideInfo *a, const CollideInfo *b, CollideLocAndNormal *cinfo);
+static Bool collideTest_Box_Sphere(const CollideInfo *a, const CollideInfo *b, CollideLocAndNormal *cinfo);
+static Bool collideTest_Box_Cylinder(const CollideInfo *a, const CollideInfo *b, CollideLocAndNormal *cinfo);
+static Bool collideTest_Box_Box(const CollideInfo *a, const CollideInfo *b, CollideLocAndNormal *cinfo);
+'''
+    for signature in ['inline void vecDiff_2D(', 'inline void vecDiff_3D(', 'inline Real calcSqrDist_2D(', 'inline Real calcSqrDist_3D(',
+                      'inline void projectCoord3D(', 'inline void flipCoord3D(', 'static void testRotatedPointsAgainstRect(',
+                      'static void rectToFourPoints(', 'static Bool xy_collideTest_Circle_Rect(const CollideInfo *a, const CollideInfo *b, CollideLocAndNormal *cinfo)\n{',
+                      'static Bool xy_collideTest_Rect_Circle(', 'static Bool xy_collideTest_Circle_Circle(', 'static Bool xy_collideTest_Rect_Rect(',
+                      'inline Bool z_collideTest_Sphere_Nonsphere(', 'inline Bool z_collideTest_Nonsphere_Nonsphere(',
+                      'static Bool collideTest_Sphere_Sphere(const CollideInfo *a, const CollideInfo *b, CollideLocAndNormal *cinfo)\n{',
+                      'static Bool collideTest_Sphere_Cylinder(const CollideInfo *a, const CollideInfo *b, CollideLocAndNormal *cinfo)\n{',
+                      'static Bool collideTest_Sphere_Box(const CollideInfo *a, const CollideInfo *b, CollideLocAndNormal *cinfo)\n{',
+                      'static Bool collideTest_Cylinder_Sphere(const CollideInfo *a, const CollideInfo *b, CollideLocAndNormal *cinfo)\n{',
+                      'static Bool collideTest_Cylinder_Cylinder(const CollideInfo *a, const CollideInfo *b, CollideLocAndNormal *cinfo)\n{',
+                      'static Bool collideTest_Cylinder_Box(const CollideInfo *a, const CollideInfo *b, CollideLocAndNormal *cinfo)\n{',
+                      'static Bool collideTest_Box_Sphere(const CollideInfo *a, const CollideInfo *b, CollideLocAndNormal *cinfo)\n{',
+                      'static Bool collideTest_Box_Cylinder(const CollideInfo *a, const CollideInfo *b, CollideLocAndNormal *cinfo)\n{',
+                      'static Bool collideTest_Box_Box(const CollideInfo *a, const CollideInfo *b, CollideLocAndNormal *cinfo)\n{']:
+        code += extract(partition, signature) + '\n'
+    table = partition[partition.index('static CollideTestProc theCollideTestProcs[] ='):]
+    code += table[:table.index('};') + 2] + '\n'
+    code += r'''
+enum { KINDOF_NO_COLLIDE = 1 };
+struct PartitionDataStub { const Object* object; const Object* getObject() const { return object; }
+ Bool collidesWith(const PartitionDataStub *that, CollideLocAndNormal *cinfo) const; };
+'''
+    code += extract(partition, 'Bool PartitionData::collidesWith(const PartitionData *that, CollideLocAndNormal *cinfo) const').replace('PartitionData', 'PartitionDataStub') + '\n'
     code += r'''
 struct DumbProjectileBehaviorModuleData {
  Int m_maxLifespan=300; Bool m_detonateCallsKill=false, m_orientToFlightPath=true, m_tumbleRandomly=false;
@@ -308,6 +358,11 @@ int main(){
    Object a,b; readGeometry(a.geometry); readGeometry(b.geometry); std::cin>>a.position.x>>a.position.y>>a.position.z>>b.position.x>>b.position.y>>b.position.z;
    WeaponTemplateStub t; std::cin>>t.minPitch>>t.maxPitch; Weapon w; w.m_template=&t; Real lo,hi; a.getGeometryInfo().calcPitches(a.position,b.getGeometryInfo(),b.position,lo,hi);
    std::cout<<"{\"min\":"<<bits(lo)<<",\"max\":"<<bits(hi)<<",\"within\":"<<w.isWithinTargetPitch(&a,&b)<<"}";
+  } else if(kind=="collide"){
+   Object a,b; readGeometry(a.geometry); readGeometry(b.geometry);
+   std::cin>>a.position.x>>a.position.y>>a.position.z>>a.angle>>b.position.x>>b.position.y>>b.position.z>>b.angle;
+   PartitionDataStub da{&a}, db{&b};
+   std::cout<<"{\"hit\":"<<da.collidesWith(&db,nullptr)<<"}";
   } else if(kind=="terrain"){
    float size,x0,y0,x1,y1; std::cin>>size>>x0>>y0>>x1>>y1; initPartition(size,x0,y0,x1,y1);
    Coord3D a{0,0,0}, b{0,0,0}; std::cin>>a.x>>a.y>>b.x>>b.y; Real lo=0,hi=0; Bool ok=partitionManager.estimateTerrainExtremesAlongLine(a,b,&lo,&hi,nullptr,nullptr);
@@ -425,6 +480,24 @@ def generate():
         fmt = lambda sh: ' '.join(repr(float(v)) if k > 1 else str(int(v)) for k, v in enumerate(sh))
         rows.append('pitch\n' + fmt(a_shape) + '\n' + fmt(b_shape) + '\n' + ' '.join(repr(float(v)) for v in a_pos + b_pos)
                     + f" {case['limits'][0]!r} {case['limits'][1]!r}")
+    # Narrow-phase collisions of a sphere shell with boxes, cylinders and spheres.
+    sphere = [0, 1, 1.0, 1.0, 1.0]
+    others = [[2, 0, 10.0, 15.0, 10.0], [2, 0, 20.0, 27.0, 18.0], [1, 0, 12.0, 6.0, 6.0], [1, 0, 3.0, 9.0, 9.0], [0, 1, 1.0, 4.0, 4.0], [2, 1, 6.0, 5.0, 40.0]]
+    fmt_shape = lambda sh: ' '.join(repr(float(v)) if k > 1 else str(int(v)) for k, v in enumerate(sh))
+    for i in range(360):
+        other = others[i % len(others)]
+        flip = i % 2 == 1
+        o_pos = [rng.uniform(100, 140), rng.uniform(100, 140), rng.uniform(30, 70)]
+        reach = max(other[3], other[4]) + 4.0
+        s_pos = [o_pos[0] + rng.uniform(-reach, reach), o_pos[1] + rng.uniform(-reach, reach),
+                 o_pos[2] + rng.uniform(-3.0, (other[2] if other[0] else other[3]) + 3.0)]
+        angles = [rng.uniform(-3.14, 3.14), rng.uniform(-3.14, 3.14)]
+        first, second = (other, sphere) if flip else (sphere, other)
+        positions = (o_pos, s_pos) if flip else (s_pos, o_pos)
+        case = dict(kind='collide', a_shape=first, b_shape=second, a=positions[0], b=positions[1], angles=angles)
+        cases.append(case)
+        rows.append('collide\n' + fmt_shape(first) + '\n' + fmt_shape(second) + '\n'
+                    + ' '.join(repr(float(v)) for v in positions[0] + [angles[0]] + positions[1] + [angles[1]]))
     # Cached terrain heights and the cells a line crosses.
     for i in range(24):
         size = rng.choice([40.0, 40.0, 25.0, 10.0, 33.0])

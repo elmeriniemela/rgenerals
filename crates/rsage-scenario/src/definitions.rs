@@ -262,8 +262,17 @@ pub fn load_named(
                 collide_mask = 0;
                 for name in names {
                     collide_mask |= match name.as_str() {
+                        "ALLIES" => rsage_sim::projectile::COLLIDE_ALLIES,
+                        "ENEMIES" => rsage_sim::projectile::COLLIDE_ENEMIES,
                         "STRUCTURES" => rsage_sim::projectile::COLLIDE_STRUCTURES,
+                        "SHRUBBERY" => rsage_sim::projectile::COLLIDE_SHRUBBERY,
+                        "PROJECTILES" => rsage_sim::projectile::COLLIDE_PROJECTILE,
                         "WALLS" => rsage_sim::projectile::COLLIDE_WALLS,
+                        "SMALL_MISSILES" => rsage_sim::projectile::COLLIDE_SMALL_MISSILES,
+                        "BALLISTIC_MISSILES" => rsage_sim::projectile::COLLIDE_BALLISTIC_MISSILES,
+                        "CONTROLLED_STRUCTURES" => {
+                            rsage_sim::projectile::COLLIDE_CONTROLLED_STRUCTURES
+                        }
                         other => {
                             return Err(Error(format!("unsupported projectile collision {other}")));
                         }

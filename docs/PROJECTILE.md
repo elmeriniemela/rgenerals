@@ -10,8 +10,13 @@ routines) plus stock-data scenarios; no stock executable has been used as an ora
 cargo run --release -p rsage-viewer -- scenarios/crusader-shell-attack.json --paused
 ```
 
-A produced Crusader attacks a group of four Rangers. Shells are simulated but not
-drawn; read the HUD expectations (health, shots, shell altitude/removal).
+A produced Crusader attacks a group of four Rangers; the second scenario has it destroy
+an enemy Humvee and power plant by shell contact. Shells are simulated but not drawn;
+read the HUD expectations (health, shots, shell altitude/removal).
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/crusader-structure-attack.json --paused
+```
 
 ## Original path and implemented subset
 
@@ -23,7 +28,8 @@ drawn; read the HUD expectations (health, shots, shell altitude/removal).
 | Launch position | `Weapon::calcProjectileLaunchPosition`, `W3DModelDraw::getProjectileLaunchOffset`, `validateWeaponBarrelInfo` | `projectile::launch_transform`, pristine `TurretMS01` bone and turret position from the W3D hierarchy |
 | Flight | `DumbProjectileBehavior::{projectileFireAtObjectOrPosition,calcFlightPath,update}`, `BezierSegment`, `BezFwdIterator` | `projectile::Flight`, `bezier::Segment` |
 | Terrain clearance | `PartitionManager::estimateTerrainExtremesAlongLine`, `calcHeights` | `Partition::cache_terrain`, `terrain_extremes_along_line` |
-| Ground contact | `PhysicsBehavior::update` → `onCollide(NULL)` → `projectileHandleCollision` → `detonate` | `World::update_physics` landing → `detonate_projectile` |
+| Ground contact | `PhysicsBehavior::update` → `onCollide(NULL)` → `projectileHandleCollision` → `detonate` | `World::update_physics` landing → `projectile_collide(None)` |
+| Object contact | `PartitionManager::update` → `processContactList`, `PartitionData::collidesWith` (z-test, `collideTest_*` sphere pairs), `Object::onCollide`, `shouldProjectileCollideWith` | `Partition::update` contact list → `World::process_contacts`, `projectile::{collides,should_collide}` |
 | Damage | `WeaponStore::handleProjectileDetonation`, `dealDamageInternal` radius loop, `distCalcProc_BoundaryAndBoundary_3D`, `getClosestObjects` iterator order | `radius_damage`, `Partition::in_range` (last encountered first) |
 | Pitch limit | `Weapon::isWithinTargetPitch`, `GeometryInfo::calcPitches` | `projectile::within_target_pitch`, used by weapon choice |
 | Turret/gun | one-gun `Turret` block, `AIUpdateInterface` turret loop | the Humvee turret AI, reused for any `single_gun_turret` template |
@@ -42,17 +48,30 @@ by player relationship and damages only living objects with a body.
 callback, the terrain-extreme cell walk and the whole `DumbProjectileBehavior`
 `calcFlightPath`/`update` methods; `crates/rsage-sim/tests/projectile.rs` compares 24
 curves, 24 launch transforms, 48 flights over cached synthetic terrain, 6 bounds,
-48 distances, 48 pitch cases and 24 terrain walks bit for bit. D3DX8 `Vec4Transform`
+48 distances, 48 pitch cases, 24 terrain walks and 360 narrow-phase collision pairs bit for bit. D3DX8 `Vec4Transform`
 and `Vec4Dot` are bound by their documented expressions because the DLL is not
-available. Stock-data tests run `scenarios/crusader-shell-attack.json`
-(expectations, hit counts, shell lifecycle, replay determinism).
+available. Stock-data tests run `scenarios/crusader-shell-attack.json` and
+`scenarios/crusader-structure-attack.json` (expectations, hit counts, shell
+lifecycle, replay determinism).
+
+## Collisions
+
+Shells are dirty every frame, so the partition's end-of-frame contact list pairs them
+with whatever shares their cells. Only pairs that involve a shell are processed (other
+pairs would run physics responses, an open partition boundary): `collidesWith`
+(Sphere/Box/Cylinder/Sphere pairs, extracted C++ bit-checked), the NO_COLLISIONS
+status, `Object::onCollide` in contact order and the original re-dirtying of mobile
+survivors. A shell collides with its intended victim always and otherwise only with
+objects its `ProjectileCollidesWith` mask selects (stock tank guns: enemy structures and
+walls; not the launcher, units or its own structures). A destroyed shell no longer
+reaches the second object's `onCollide`.
 
 ## Not ported
 
-Object collisions (a shell striking its intended victim, structures or walls on its
-path) need the partition contact list and narrow-phase `collidesWith`: such flights
-record a boundary note and detonate at ground contact or the end of the path. Also
-open: veterancy, weapon bonuses, `Locomotor` pitch/roll, tumbling and garrison-kill
-shells, `DetonateCallsKill`, countermeasures, projectile streams, lasers, the damaged
-`AVLeopard_D` model's bones, Humvee/other tanks' conditional weapon sets, draw-side
-recoil and the turret pitch bone. Shell and turret presentation is not drawn.
+Physics collision responses (a victim vehicle's push from a shell it did not stop,
+recorded as a boundary note), veterancy, weapon bonuses, `Locomotor` pitch/roll,
+tumbling and garrison-kill shells, `DetonateCallsKill`, countermeasures, projectile
+streams, lasers, the damaged `AVLeopard_D` model's bones, other tanks' conditional
+weapon sets, draw-side recoil and the turret pitch bone, airfield parking
+reservations and sneaky-target offsets in `shouldProjectileCollideWith`. Shell and
+turret presentation is not drawn.

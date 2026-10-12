@@ -10,11 +10,21 @@ type P3 = [f32; 3];
 
 /// `DEFAULT_MAX_LIFESPAN` (10 seconds of logic frames).
 pub const DEFAULT_MAX_LIFESPAN: u32 = 300;
-pub const COLLIDE_STRUCTURES: u32 = 1 << 1;
-pub const COLLIDE_WALLS: u32 = 1 << 5;
-pub const AFFECTS_ALLIES: u32 = 1 << 0;
-pub const AFFECTS_ENEMIES: u32 = 1 << 1;
-pub const AFFECTS_NEUTRALS: u32 = 1 << 2;
+/// `WEAPON_COLLIDE_*` (ProjectileCollidesWith).
+pub const COLLIDE_ALLIES: u32 = 0x1;
+pub const COLLIDE_ENEMIES: u32 = 0x2;
+pub const COLLIDE_STRUCTURES: u32 = 0x4;
+pub const COLLIDE_SHRUBBERY: u32 = 0x8;
+pub const COLLIDE_PROJECTILE: u32 = 0x10;
+pub const COLLIDE_WALLS: u32 = 0x20;
+pub const COLLIDE_SMALL_MISSILES: u32 = 0x40;
+pub const COLLIDE_BALLISTIC_MISSILES: u32 = 0x80;
+pub const COLLIDE_CONTROLLED_STRUCTURES: u32 = 0x100;
+/// `WEAPON_AFFECTS_*` (RadiusDamageAffects).
+pub const AFFECTS_SELF: u32 = 0x1;
+pub const AFFECTS_ALLIES: u32 = 0x2;
+pub const AFFECTS_ENEMIES: u32 = 0x4;
+pub const AFFECTS_NEUTRALS: u32 = 0x8;
 
 /// `DumbProjectileBehaviorModuleData`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -215,6 +225,8 @@ pub struct Flight {
     pub end: P3,
     pub step: i32,
     pub detonated: bool,
+    /// OBJECT_STATUS_NO_COLLISIONS, set once a collision callback handled the shell.
+    pub no_collisions: bool,
 }
 
 /// What one `update()` decided.
@@ -287,6 +299,7 @@ impl Flight {
             end,
             step: 0,
             detonated: false,
+            no_collisions: false,
         };
         flight.calc_path(data, true, highest).then_some(flight)
     }
@@ -414,4 +427,178 @@ impl Flight {
         self.step += 1;
         update
     }
+}
+
+/// What `PartitionData::collidesWith` reads of one object: `CollideInfo` plus the
+/// geometry heights.
+#[derive(Debug, Clone, Copy)]
+pub struct Collider {
+    pub position: P3,
+    pub shape: crate::partition::Shape,
+    pub major: f32,
+    pub minor: f32,
+    pub bounds: Bounds,
+    pub angle: f32,
+}
+
+type Xy = fn(&Collider, &Collider) -> bool;
+
+/// `rectToFourPoints`.
+fn rect_points(a: &Collider) -> [[f32; 2]; 4] {
+    let (c, s) = (a.angle.cos(), a.angle.sin());
+    let exc = a.major * c;
+    let eyc = a.minor * c;
+    let exs = a.major * s;
+    let eys = a.minor * s;
+    let [x, y, _] = a.position;
+    [
+        [x - exc - eys, y + eyc - exs],
+        [x + exc - eys, y + eyc + exs],
+        [x - exc + eys, y - eyc - exs],
+        [x + exc + eys, y - eyc + exs],
+    ]
+}
+/// `testRotatedPointsAgainstRect`: how many of `points` lie inside rectangle `a`.
+fn points_in_rect(points: &[[f32; 2]; 4], a: &Collider) -> usize {
+    use crate::partition::Shape;
+    let major = a.major;
+    let minor = if a.shape == Shape::Sphere {
+        a.major
+    } else {
+        a.minor
+    };
+    let (c, s) = ((-a.angle).cos(), (-a.angle).sin());
+    points
+        .iter()
+        .filter(|p| {
+            let ptx = p[0] - a.position[0];
+            let pty = p[1] - a.position[1];
+            (ptx * c - pty * s).abs() <= major && (ptx * s + pty * c).abs() <= minor
+        })
+        .count()
+}
+/// `xy_collideTest_Rect_Rect`.
+fn rect_rect(a: &Collider, b: &Collider) -> bool {
+    points_in_rect(&rect_points(a), b) + points_in_rect(&rect_points(b), a) > 0
+}
+/// `xy_collideTest_Rect_Circle`: the circle is tested as a square.
+fn rect_circle(a: &Collider, b: &Collider) -> bool {
+    let square = Collider {
+        minor: b.major,
+        ..*b
+    };
+    rect_rect(a, &square)
+}
+/// `xy_collideTest_Circle_Rect`.
+fn circle_rect(a: &Collider, b: &Collider) -> bool {
+    rect_circle(b, a)
+}
+/// `xy_collideTest_Circle_Circle`.
+fn circle_circle(a: &Collider, b: &Collider) -> bool {
+    let dx = b.position[0] - a.position[0];
+    let dy = b.position[1] - a.position[1];
+    let touching = a.major + b.major;
+    dx * dx + dy * dy <= touching * touching
+}
+/// `z_collideTest_Sphere_Nonsphere`.
+fn sphere_nonsphere(xy: Xy, a: &Collider, b: &Collider) -> bool {
+    let top = b.position[2] + b.bounds.above;
+    // Case 1: the sphere's center lies within the non-sphere's z-space.
+    if a.position[2] >= b.position[2] && a.position[2] <= top {
+        return xy(a, b);
+    }
+    // Case 2a: below, within a major radius of the bottom.
+    let bottom = b.position[2];
+    if a.position[2] < bottom && a.position[2] + a.major >= bottom {
+        let dz = bottom - a.position[2];
+        let slice = Collider {
+            position: [a.position[0], a.position[1], bottom],
+            major: (a.major * a.major - dz * dz).sqrt(),
+            ..*a
+        };
+        return xy(&slice, b);
+    }
+    // Case 2b: above, within a major radius of the top.
+    if a.position[2] > top && a.position[2] - a.major <= top {
+        let dz = a.position[2] - top;
+        let slice = Collider {
+            position: [a.position[0], a.position[1], top],
+            major: (a.major * a.major - dz * dz).sqrt(),
+            ..*a
+        };
+        return xy(&slice, b);
+    }
+    false
+}
+/// `PartitionData::collidesWith` (the result only; locations and normals feed
+/// physics responses that are not ported) for pairs with a sphere. `None` for the
+/// pairs of two non-spheres, which this port does not need.
+pub fn collides(this: &Collider, that: &Collider) -> Option<bool> {
+    use crate::partition::Shape;
+    let this_top = this.position[2] + this.bounds.above;
+    let this_bottom = this.position[2] - this.bounds.below;
+    let that_top = that.position[2] + that.bounds.above;
+    let that_bottom = that.position[2] - that.bounds.below;
+    if !(this_top >= that_bottom && this_bottom <= that_top) {
+        return Some(false);
+    }
+    Some(match (this.shape, that.shape) {
+        (Shape::Sphere, Shape::Sphere) => {
+            let d = [
+                that.position[0] - this.position[0],
+                that.position[1] - this.position[1],
+                that.position[2] - this.position[2],
+            ];
+            let touching = this.major + that.major;
+            d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= touching * touching
+        }
+        (Shape::Sphere, Shape::Cylinder) => sphere_nonsphere(circle_circle, this, that),
+        (Shape::Sphere, Shape::Box) => sphere_nonsphere(circle_rect, this, that),
+        (Shape::Cylinder, Shape::Sphere) => sphere_nonsphere(circle_circle, that, this),
+        (Shape::Box, Shape::Sphere) => sphere_nonsphere(circle_rect, that, this),
+        _ => return None,
+    })
+}
+
+/// `WeaponTemplate::shouldProjectileCollideWith` for an object that is not the
+/// launcher, its container or the intended victim; the caller supplies the object's
+/// relationship to the shell and its kinds.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Other {
+    pub ally: bool,
+    pub enemy: bool,
+    pub structure: bool,
+    pub controlled_by_shell_player: bool,
+    pub shrubbery: bool,
+    pub projectile: bool,
+    pub wall: bool,
+    pub small_missile: bool,
+    pub ballistic_missile: bool,
+}
+pub fn should_collide(mask: u32, other: &Other) -> bool {
+    let mut required = 0;
+    if other.ally {
+        required = COLLIDE_ALLIES;
+    } else if other.enemy {
+        required = COLLIDE_ENEMIES;
+    }
+    if other.structure {
+        required |= if other.controlled_by_shell_player {
+            COLLIDE_CONTROLLED_STRUCTURES
+        } else {
+            COLLIDE_STRUCTURES
+        };
+    }
+    for (flag, bit) in [
+        (other.shrubbery, COLLIDE_SHRUBBERY),
+        (other.projectile, COLLIDE_PROJECTILE),
+        (other.wall, COLLIDE_WALLS),
+        (other.small_missile, COLLIDE_SMALL_MISSILES),
+        (other.ballistic_missile, COLLIDE_BALLISTIC_MISSILES),
+    ] {
+        if flag {
+            required |= bit;
+        }
+    }
+    mask & required != 0
 }

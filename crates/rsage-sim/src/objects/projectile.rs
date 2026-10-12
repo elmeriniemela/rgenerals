@@ -38,6 +38,7 @@ impl System {
             word(f.step as u32);
             word(f.segments as u32);
             word(u32::from(f.detonated));
+            word(u32::from(f.no_collisions));
             for v in f.start.iter().chain(&f.end) {
                 word(v.to_bits());
             }
@@ -264,30 +265,6 @@ impl World {
             end,
             |a, b| self.highest_terrain(a, b),
         );
-        // Narrow-phase collisions (the shell hitting a structure or wall it flies
-        // through, or its intended victim) are an explicit boundary.
-        if let Some(flight) = &flight
-            && weapon.collide_mask & (proj::COLLIDE_STRUCTURES | proj::COLLIDE_WALLS) != 0
-            && self.objects().any(|o| {
-                let t = &self.templates[o.template];
-                (t.is_kind_of("STRUCTURE") || t.fence_width > 0.0)
-                    && o.actor.player != player
-                    && o.actor.id != pid
-                    && self
-                        .bounding_circle_radius(o.template)
-                        .is_some_and(|radius| {
-                            flight.path.iter().any(|p| {
-                                let (dx, dy) = (p[0] - o.position[0], p[1] - o.position[1]);
-                                dx * dx + dy * dy <= radius * radius
-                            })
-                        })
-            })
-        {
-            self.boundary(
-                pid,
-                "projectile: collision with structures along the flight path not ported",
-            );
-        }
         match flight {
             Some(mut flight) => {
                 flight.damage = damage;
@@ -450,5 +427,156 @@ impl World {
                 self.finish_hit(flight.launcher, j, hit, emit);
             }
         }
+    }
+}
+
+impl World {
+    /// `PartitionData::collidesWith` input for one object.
+    fn collider(&self, id: u32) -> Option<proj::Collider> {
+        let o = self.object(id)?;
+        let g = self.retained.geometries[o.template];
+        Some(proj::Collider {
+            position: o.position,
+            shape: g.shape,
+            major: g.major,
+            minor: g.minor,
+            bounds: self.projectiles.as_ref()?.bounds[o.template],
+            angle: self.partition.as_ref()?.entry(id)?.angle,
+        })
+    }
+    /// `PartitionContactList::processContactList` for the pairs that involve a
+    /// shell. Other pairs would run physics collision responses, which remain a
+    /// boundary of the partition.
+    pub(super) fn process_contacts(&mut self, contacts: &[[u32; 2]], emit: &mut impl FnMut(Event)) {
+        for &[first, second] in contacts {
+            let (Some(a), Some(b)) = (self.index(first), self.index(second)) else {
+                continue;
+            };
+            let flights = &self.projectiles.as_ref().unwrap().flights;
+            if !flights.contains_key(&first) && !flights.contains_key(&second) {
+                continue;
+            }
+            let no_collide = |world: &World, index: usize| {
+                let o = world.objects[index].as_ref().unwrap();
+                world.templates[o.template].is_kind_of("NO_COLLIDE")
+            };
+            if no_collide(self, a) || no_collide(self, b) {
+                continue;
+            }
+            let (Some(this), Some(that)) = (self.collider(first), self.collider(second)) else {
+                continue;
+            };
+            match proj::collides(&this, &that) {
+                Some(true) => {}
+                Some(false) => continue,
+                None => {
+                    self.boundary(
+                        first,
+                        "projectile: collision test for this geometry pair not ported",
+                    );
+                    continue;
+                }
+            }
+            let ignoring = |world: &World, id: u32| {
+                world
+                    .projectiles
+                    .as_ref()
+                    .unwrap()
+                    .flights
+                    .get(&id)
+                    .is_some_and(|f| f.no_collisions)
+            };
+            if ignoring(self, first) || ignoring(self, second) {
+                continue;
+            }
+            self.object_on_collide(first, second, emit);
+            if !self.pending_destroy.contains(&first) && !self.pending_destroy.contains(&second) {
+                self.object_on_collide(second, first, emit);
+            }
+            // Mobile survivors recheck their collisions next frame.
+            for id in [first, second] {
+                let immobile = self
+                    .object(id)
+                    .is_some_and(|o| self.templates[o.template].is_kind_of("IMMOBILE"));
+                if !self.pending_destroy.contains(&id)
+                    && !immobile
+                    && let Some(p) = &mut self.partition
+                    && p.entry(id).is_some()
+                {
+                    p.make_dirty(id, false).expect("registered object");
+                }
+            }
+        }
+    }
+    /// `Object::onCollide`: a shell's physics hands the collision to its projectile
+    /// interface; anything else with physics would respond to the shell (not ported).
+    fn object_on_collide(&mut self, id: u32, other: u32, emit: &mut impl FnMut(Event)) {
+        let shell = self.projectiles.as_ref().unwrap().flights.get(&id);
+        match shell {
+            Some(flight) if flight.no_collisions => {}
+            Some(_) => self.projectile_collide(id, Some(other), emit),
+            None => {
+                if self.physics.contains_key(&id) {
+                    self.boundary(
+                        id,
+                        "projectile: physics collision response to a shell not ported",
+                    );
+                }
+            }
+        }
+    }
+    /// `DumbProjectileBehavior::projectileHandleCollision`.
+    pub(super) fn projectile_collide(
+        &mut self,
+        shell: u32,
+        other: Option<u32>,
+        emit: &mut impl FnMut(Event),
+    ) {
+        if let Some(other) = other
+            && !self.should_projectile_collide(shell, other)
+        {
+            return;
+        }
+        // Collided with something (or the ground): blow up, then mark ourselves
+        // as "no collisions".
+        self.detonate_projectile(shell, emit);
+        if let Some(flight) = self.projectiles.as_mut().unwrap().flights.get_mut(&shell) {
+            flight.no_collisions = true;
+        }
+    }
+    /// `WeaponTemplate::shouldProjectileCollideWith`.
+    fn should_projectile_collide(&mut self, shell: u32, other: u32) -> bool {
+        let flight = &self.projectiles.as_ref().unwrap().flights[&shell];
+        if flight.victim == Some(other) {
+            return true;
+        }
+        if flight.launcher == other {
+            return false;
+        }
+        let (mask, launcher_player) = (flight.weapon.collide_mask, flight.launcher_player);
+        let Some(o) = self.object(other) else {
+            return false;
+        };
+        let (player, template) = (o.actor.player, o.template);
+        let airfield = self.templates[template].is_kind_of("FS_AIRFIELD");
+        let t = &self.templates[template];
+        let other = proj::Other {
+            ally: player == launcher_player,
+            enemy: relationship_enemies(player, launcher_player),
+            structure: t.is_kind_of("STRUCTURE"),
+            controlled_by_shell_player: player == launcher_player,
+            shrubbery: t.is_kind_of("SHRUBBERY"),
+            projectile: t.is_kind_of("PROJECTILE"),
+            wall: t.fence_width > 0.0,
+            small_missile: t.is_kind_of("SMALL_MISSILE"),
+            ballistic_missile: t.is_kind_of("BALLISTIC_MISSILE"),
+        };
+        if airfield {
+            self.boundary(
+                shell,
+                "projectile: airfield parking reservations not ported",
+            );
+        }
+        proj::should_collide(mask, &other)
     }
 }

@@ -1,36 +1,37 @@
-# Next task: shell collisions with victims and structures
+# Next task: contact response between vehicles and a tank duel
 
-The Crusader's projectile gun is complete for ground bursts and infantry splash;
-scope and evidence live in [PROJECTILE](PROJECTILE.md). [STATUS](STATUS.md) indexes
-capabilities, [PARITY](PARITY.md) owns coverage and [UAT](UAT.md) owns pending visual review.
+The Crusader's shell gun now stops on contact with victims and structures; scope and
+evidence live in [PROJECTILE](PROJECTILE.md). [STATUS](STATUS.md) indexes capabilities,
+[PARITY](PARITY.md) owns coverage and [UAT](UAT.md) owns pending visual review.
 
 ## Outcome
 
-Port the projectile-versus-object collision path so Crusader shells hit their
-intended victim and enemy structures at the original contact frame and position:
-the partition contact list, narrow-phase `collidesWith` for sphere shells against
-box/cylinder/sphere geometry, `PhysicsBehavior::onCollide` →
-`DumbProjectileBehavior::projectileHandleCollision` and
-`WeaponTemplate::shouldProjectileCollideWith`. Deliver a stock-data scenario with a
-Crusader destroying an enemy power plant and a vehicle, with expectations.
+Port the rest of the partition contact path for ground objects:
+`PhysicsBehavior::onCollide` (pushes, overlap/crush checks, `m_lastCollidee`),
+`AIUpdateInterface::processCollision`, and the physics force that a stopped shell
+or a passing unit applies. Deliver a stock-data scenario in which two Crusaders (one
+moving) fight, with expectations, and clear the physics-response boundary notes of
+the shell path.
 
 ## Active contract
 
-- Preserve the exact update order of module updates, physics and partition contact
-  processing at the end of the frame; keep Ranger, Humvee and shell-vs-infantry
-  results unchanged (the existing scenarios are regressions).
-- Replace the structure-collision boundary note in `launch_projectile` once collisions
-  exist; keep unsupported geometry combinations as explicit boundaries.
-- Evidence: extract the collide-test routines into the projectile oracle.
+- Process every pair of the contact list in order, not only shell pairs; keep earlier
+  scenarios (Ranger, Humvee, Crusader vs Rangers/structures) bit-stable unless the
+  original behavior differs, in which case record the change.
+- Preserve the exact order: `obj->onCollide`, destroyed checks, second `onCollide`,
+  re-dirtying of mobile survivors.
+- Evidence: extract the physics-collision arithmetic into the oracle; synthetic
+  and stock-data checks, no stock-executable claims.
 
 ## First reads
 
-- `PartitionManager.cpp` contact list (2362–2530) and `collideTest_*` (135–770);
-  `Weapon.cpp::shouldProjectileCollideWith` (666); `PhysicsUpdate.cpp::onCollide` (1165).
-- `Partition::update` (`possible_contacts`), `objects/projectile.rs`, [PARTITION](PARTITION.md).
+- `PhysicsUpdate.cpp::onCollide` (1165–1450), `AIUpdate.cpp::processCollision`,
+  `PartitionManager.cpp::processContactList` (2428–2540).
+- `objects/projectile.rs::process_contacts`, [PARTITION](PARTITION.md),
+  [PHYSICS](PHYSICS.md).
 
 ## Acceptance
 
-- Source-derived collide cases bit for bit; stock Crusader vs power plant and vehicle
-  scenario with replay determinism; unchanged earlier scenarios.
+- Source-derived collision-response cases bit for bit; the duel scenario with replay
+  determinism; unchanged earlier scenarios; headless CLI/viewer agreement.
 - Record the changed visual outcome and demo command in UAT and the commit.

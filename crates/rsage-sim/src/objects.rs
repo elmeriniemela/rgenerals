@@ -2409,8 +2409,12 @@ impl World {
             self.scheduler.finish_update(self.tick, sleep as i32);
         }
         self.process_pathfind_queue();
-        if let Some(p) = &mut self.partition {
-            p.update();
+        let contacts = self
+            .partition
+            .as_mut()
+            .map(|p| p.update().possible_contacts.clone());
+        if let (Some(contacts), true) = (contacts, self.projectiles.is_some()) {
+            self.process_contacts(&contacts, &mut emit);
         }
         for id in destroy_list {
             self.queue_destroy(id);
@@ -2477,7 +2481,7 @@ impl World {
         if result.landed {
             if projectile {
                 // obj->onCollide(NULL, ...) -> projectileHandleCollision(NULL).
-                self.detonate_projectile(id, emit);
+                self.projectile_collide(id, None, emit);
             } else {
                 self.boundary(id, "physics: ground-contact callbacks not ported");
             }
