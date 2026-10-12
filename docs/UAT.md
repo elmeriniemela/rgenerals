@@ -34,3 +34,17 @@ visual review is pending.
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/humvee-turret-attack.json --paused
 ```
+
+### Crusader tank production and tread movement
+
+Scenario `scenarios/crusader-production.json`. New: a war factory builds a Crusader ($900,
+300 frames); it appears at tick 404, drives the exit path with the original tread
+controller (turns toward each goal, slows in sharp turns, brakes into the stop) and
+waits near the north-east rally point. Inspect that the tank body and turret are drawn
+at the unit position and follow the path. Known limits: static bind pose (treads do not
+scroll, the turret does not aim), no weapon yet. Headless checks cover the controller
+(oracle), the scenario and CLI/viewer agreement; visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/crusader-production.json --paused
+```

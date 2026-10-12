@@ -248,11 +248,15 @@ fn only(chunk: &Chunk<'_>, allowed: &[u32]) -> Result<()> {
     Ok(())
 }
 fn read_material_style(mat: &Chunk<'_>) -> Result<MaterialStyle> {
-    only(mat, &[0x2c, 0x2d])?;
+    only(mat, &[0x2c, 0x2d, 0x2e])?;
     let n = mat.one(0x2c)?.data;
     let name = Reader::new(n).name(n.len())?;
     let mut r = Reader::new(mat.one(0x2d)?.data);
-    if r.u32()? != 0 {
+    // Stage-0 LINEAR_OFFSET mapper (scrolling tank treads): the static pose shows
+    // the unscrolled UVs, so its `UPerSec` arguments are not applied.
+    let scrolling = mat.children.iter().any(|c| c.id == 0x2e);
+    let attributes = r.u32()?;
+    if attributes != 0 && !(scrolling && attributes == 0x0004_0000) {
         return Err(Error(
             "unsupported W3D vertex material mapping/flags".into(),
         ));

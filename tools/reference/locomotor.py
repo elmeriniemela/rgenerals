@@ -122,7 +122,8 @@ struct Locomotor {
  MSTUB(maintainCurrentPositionThrust) MSTUB(maintainCurrentPositionLegs) MSTUB(maintainCurrentPositionWheels) MSTUB(maintainCurrentPositionTreads) MSTUB(maintainCurrentPositionWings)
  bool fixInvalidPosition(Object*,PhysicsBehavior*){std::abort();}
 #define STUB(name) void name(Object*,PhysicsBehavior*,const Coord3D&,float,float){std::abort();}
- STUB(moveTowardsPositionClimb) STUB(moveTowardsPositionTreads) STUB(moveTowardsPositionWings) STUB(moveTowardsPositionThrust)
+ void moveTowardsPositionTreads(Object*,PhysicsBehavior*,const Coord3D&,float,float);
+ STUB(moveTowardsPositionClimb) STUB(moveTowardsPositionWings) STUB(moveTowardsPositionThrust)
 };
 '''
     code+=function(COMMON.read_text(),'Real normalizeAngle(')+'\n'
@@ -135,7 +136,7 @@ struct Locomotor {
                 'void Locomotor::locoUpdate_moveTowardsAngle(', 'PhysicsTurningType Locomotor::rotateTowardsPosition(',
                 'PhysicsTurningType Locomotor::rotateObjAroundLocoPivot(',
                 'void Locomotor::locoUpdate_moveTowardsPosition(', 'void Locomotor::moveTowardsPositionLegs(',
-                'void Locomotor::moveTowardsPositionWheels(', 'void Locomotor::maintainCurrentPositionOther(',
+                'void Locomotor::moveTowardsPositionWheels(', 'void Locomotor::moveTowardsPositionTreads(', 'void Locomotor::maintainCurrentPositionOther(',
                 'Real Locomotor::getMaxLift(', 'void Locomotor::moveTowardsPositionHover(', 'void Locomotor::moveTowardsPositionOther(',
                 'void Locomotor::maintainCurrentPositionHover(', 'Bool Locomotor::locoUpdate_maintainCurrentPosition(', 'Bool Locomotor::handleBehaviorZ(',
                 'Real Locomotor::calcLiftToUseAtPt(', 'Real Locomotor::getSurfaceHtAtPt(']:code+=function(source,sig)+'\n'
@@ -150,7 +151,7 @@ int main(){
   Object obj;obj.matrix.p={x,y,z};obj.setOrientation(angle);obj.body.damage=variant==1||variant==11;
   PhysicsBehavior p;p.obj=&obj;p.m_mass=5;p.data={0.15f,0.15f,0.0f,0.8f,2.0f,1.0f};obj.physics=&p;
   LocomotorTemplate t{2,1,0.2f,0.1f,0.1f,0.05f,0.1f,width,1};t.downhill=variant==4;t.airborne=variant==5;
-  t.m_appearance=wheels?LOCO_WHEELS_FOUR:LOCO_LEGS_TWO;t.m_turnPivotOffset=pivot;
+  t.m_appearance=wheels==2?LOCO_TREADS:wheels?LOCO_WHEELS_FOUR:LOCO_LEGS_TWO;t.m_turnPivotOffset=pivot;
   if(variant>=10){t.m_appearance=LOCO_HOVER;t.m_surfaces=LOCOMOTORSURFACE_AIR;t.m_behaviorZ=Z_SURFACE_RELATIVE_HEIGHT;t.m_lift=0.3f;t.m_liftDamaged=0.2f;t.m_preferredHeight=30;t.airborne=true;if(variant==13){t.m_preferredHeightDamping=0.5f;t.m_speedLimitZ=0.8f;}}
   Locomotor loco(&t);loco.setFlag(NO_SLOW_DOWN_AS_APPROACHING_DEST,variant==7);Coord3D goal{goalx,goaly,goalz};
   if(!first)std::cout<<",";first=false;std::cout<<"{\"rng\":[";
@@ -168,7 +169,8 @@ int main(){
    float values[]={obj.matrix.p.x,obj.matrix.p.y,obj.matrix.p.z,obj.matrix.angle,p.m_vel.x,p.m_vel.y,p.m_vel.z,p.m_prevAccel.x,p.m_prevAccel.y,p.m_prevAccel.z,loco.m_angleOffset,loco.m_offsetIncrement};
    for(int j=0;j<12;j++){if(j)std::cout<<",";bits(values[j]);}
    std::cout<<"],\"braking\":"<<(loco.getFlag(IS_BRAKING)?"true":"false")<<",\"object_braking\":"<<(obj.braking?"true":"false")<<",\"increasing\":"<<(loco.getFlag(OFFSET_INCREASING)?"true":"false")<<",\"turning\":"<<p.turning<<",\"blocked\":"<<(blocked?"true":"false")<<",\"motive_expires\":"<<p.m_motiveForceExpires;
-   if(wheels){std::cout<<",\"wheel_bits\":[";bits(loco.m_brakingFactor);std::cout<<",";bits(obj.matrix.Row[0].X);std::cout<<",";bits(obj.matrix.Row[1].X);std::cout<<"],\"backwards\":"<<(loco.getFlag(MOVING_BACKWARDS)?"true":"false")<<",\"three_point\":"<<(loco.getFlag(DOING_THREE_POINT_TURN)?"true":"false")<<",\"donut\":"<<loco.m_donutTimer;}
+   if(wheels==2){std::cout<<",\"tread_factor\":";bits(loco.m_brakingFactor);}
+   if(wheels==1){std::cout<<",\"wheel_bits\":[";bits(loco.m_brakingFactor);std::cout<<",";bits(obj.matrix.Row[0].X);std::cout<<",";bits(obj.matrix.Row[1].X);std::cout<<"],\"backwards\":"<<(loco.getFlag(MOVING_BACKWARDS)?"true":"false")<<",\"three_point\":"<<(loco.getFlag(DOING_THREE_POINT_TURN)?"true":"false")<<",\"donut\":"<<loco.m_donutTimer;}
    std::cout<<"}";
   }
   std::cout<<"]}";
@@ -178,7 +180,7 @@ int main(){
 '''
     build=ROOT/'target/reference/locomotor';build.mkdir(parents=True,exist_ok=True)
     (build/'oracle.cpp').write_text(code)
-    flags=['-std=c++20','-O0','-mfpmath=387','-frounding-math','-ffp-contract=off','-fwrapv']
+    flags=['-std=c++20','-O0','-mfpmath=387','-frounding-math','-ffp-contract=off','-fwrapv','-fexcess-precision=fast']
     subprocess.run(['c++',*flags,str(build/'oracle.cpp'),'-o',str(build/'oracle')],check=True)
     cases=[]
     for angle in [0,0.7853981852531433,3.1415927410125732,-2.4]:
@@ -200,7 +202,12 @@ int main(){
         for distance in [0,5,30,80]:
             cases.append(dict(seed=19,variant=0,position=[50,70,0],angle=angle,goal=[30,65,0],path_distance=distance,
                               desired_speed=2,width=0,wheels=True,pivot=-0.5,steps=120))
-    rows=[[c['seed'],c['variant'],*c['position'],c['angle'],*c['goal'],c['path_distance'],c['desired_speed'],c['width'],int(c['wheels']),c['pivot'],c['steps']] for c in cases]
+    for angle in [0,0.7853981852531433,3.1415927410125732,-2.4]:
+        for variant in [0,1,2,3,7,8]:
+            for distance in [999,60]:
+                cases.append(dict(seed=29,variant=variant,position=[50,70,0],angle=angle,goal=[180,95,0],
+                                  path_distance=distance,desired_speed=2,width=0,wheels=False,treads=True,pivot=0,steps=140))
+    rows=[[c['seed'],c['variant'],*c['position'],c['angle'],*c['goal'],c['path_distance'],c['desired_speed'],c['width'],2 if c.get('treads') else int(c['wheels']),c['pivot'],c['steps']] for c in cases]
     expected=json.loads(subprocess.check_output([str(build/'oracle')],input='\n'.join(' '.join(map(str,r)) for r in rows),text=True))
     paths=[SRC,PHYSICS,RANDOM,COMMON,BASE/'Include/Common/GameCommon.h',mathbase/'matrix3d.h',mathbase/'matrix3d.cpp']
     return dict(evidence='whole original TWO_LEGS/FOUR_WHEELS ground controllers (zero minimum speed, planar Matrix3D pivot, NO_Z_MOTIVE_FORCE) and HOVER/Z_SURFACE_RELATIVE_HEIGHT lift on a sloped synthetic surface; synthetic terrain projection binding and original force physics; not stock executable',

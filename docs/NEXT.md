@@ -1,4 +1,4 @@
-# Next task: vehicle combat beyond the Humvee gun
+# Next task: Crusader projectile gun (turret, shell flight, splash)
 
 The stock Humvee turret gun path is complete: scope and source trace live in
 [ATTACK](ATTACK.md#turreted-vehicle-lifecycle-source-trace); [STATUS](STATUS.md) indexes

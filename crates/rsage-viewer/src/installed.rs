@@ -835,14 +835,16 @@ fn the_built_base_presents_its_produced_units_headlessly() {
 }
 
 #[test]
-fn produced_rangers_and_humvee_present_at_their_shared_positions_headlessly() {
+fn produced_rangers_humvee_and_crusader_present_at_their_shared_positions_headlessly() {
     let Some(vfs) = vfs() else { return };
-    let (barracks, factory) = (
+    let (barracks, factory, tank) = (
         root().join("scenarios/barracks-production.json"),
         root().join("scenarios/war-factory-production.json"),
+        root().join("scenarios/crusader-production.json"),
     );
     present_production(vfs, &barracks);
     present_production(vfs, &factory);
+    present_production(vfs, &tank);
 }
 
 #[test]

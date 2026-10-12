@@ -57,8 +57,8 @@ on a player order, an unreachable rally point is ignored, and the factory door d
 Humvee until the calculated frame; the headless viewer matches the CLI every tick.
 
 Not ported: the `Queue`/`SpawnPoint` exit modules, parking places, several doors, door
-model conditions and `UseSpawnRallyPoint`, tank locomotors (a produced Crusader cannot
-load), upgrades in the queue, `SpawnBehavior`'s free Chinook, sold/disabled/special-power producers,
+model conditions and `UseSpawnRallyPoint`, a produced Crusader loads and drives
+(tread locomotor) but has no turret or projectile weapon yet, upgrades in the queue, `SpawnBehavior`'s free Chinook, sold/disabled/special-power producers,
 `MaxSimultaneousLinkKey`, handicap and faction cost/time modifiers, `onUnitCreated`
 score/script/AI callbacks, create-module `onBuildComplete`, veterancy/stealth grants
 and audio. Producer-death refunds follow the source but have no scenario that kills a

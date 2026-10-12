@@ -10,6 +10,9 @@ use std::f32::consts::PI;
 pub struct Definition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wheels: Option<Wheels>,
+    /// TREADS appearance (`moveTowardsPositionTreads`); zero pivot, no reversing.
+    #[serde(default)]
+    pub treads: bool,
     pub speed: f32,
     pub damaged_speed: f32,
     pub turn_rate: f32,
@@ -52,6 +55,7 @@ impl Definition {
     pub fn validate(&self) -> bool {
         self.air.as_ref().is_none_or(|a| {
             self.wheels.is_none()
+                && !self.treads
                 && [
                     a.lift,
                     a.damaged_lift,
@@ -61,26 +65,28 @@ impl Definition {
                 ]
                 .iter()
                 .all(|v| v.is_finite() && (0.0..=999_999.0).contains(v))
-        }) && self.wheels.as_ref().is_none_or(|w| {
-            w.min_turn_speed.is_finite()
-                && w.min_turn_speed > 0.0
-                && w.pivot.is_finite()
-                && (-1.0..=1.0).contains(&w.pivot)
-                && w.bounding_radius.is_finite()
-                && w.bounding_radius > 0.0
-                && w.major_radius.is_finite()
-                && w.major_radius > 0.0
-        }) && [
-            self.speed,
-            self.damaged_speed,
-            self.turn_rate,
-            self.damaged_turn_rate,
-            self.acceleration,
-            self.damaged_acceleration,
-            self.wander_width,
-        ]
-        .iter()
-        .all(|v| v.is_finite() && (0.0..=99_999.0).contains(v))
+        }) && !(self.treads && self.wheels.is_some())
+            && self.wheels.as_ref().is_none_or(|w| {
+                w.min_turn_speed.is_finite()
+                    && w.min_turn_speed > 0.0
+                    && w.pivot.is_finite()
+                    && (-1.0..=1.0).contains(&w.pivot)
+                    && w.bounding_radius.is_finite()
+                    && w.bounding_radius > 0.0
+                    && w.major_radius.is_finite()
+                    && w.major_radius > 0.0
+            })
+            && [
+                self.speed,
+                self.damaged_speed,
+                self.turn_rate,
+                self.damaged_turn_rate,
+                self.acceleration,
+                self.damaged_acceleration,
+                self.wander_width,
+            ]
+            .iter()
+            .all(|v| v.is_finite() && (0.0..=99_999.0).contains(v))
             && [self.braking, self.wander_length]
                 .iter()
                 .all(|v| v.is_finite() && (0.000001..=99_999.0).contains(v))
@@ -103,6 +109,8 @@ pub struct Snapshot {
     pub offset_increment: f32,
     pub offset_increasing: bool,
     pub braking: bool,
+    /// Treads' `m_brakingFactor` (wheels keep theirs in `WheelState`).
+    pub tread_braking_factor: f32,
     /// -1 negative, 0 none (including final partial turn), +1 positive.
     pub turning: i32,
 }
@@ -198,6 +206,7 @@ impl Locomotor {
                 offset_increment,
                 offset_increasing,
                 braking: false,
+                tread_braking_factor: 1.0,
                 turning: 0,
             },
         })
@@ -273,6 +282,7 @@ impl Locomotor {
             if let Some(w) = &mut self.state.wheels {
                 w.braking_factor = 1.0;
             }
+            self.state.tread_braking_factor = 1.0;
         }
         if input.stunned {
             return Result {
@@ -337,6 +347,8 @@ impl Locomotor {
             };
             angle = if self.definition.air.is_some() {
                 self.move_hover(now, position, angle, physics, input)
+            } else if self.definition.treads {
+                self.move_treads(now, position, angle, physics, input)
             } else if self.definition.wheels.is_some() {
                 self.move_wheels(now, &mut position, angle, physics, input, &mut passable)
             } else {
@@ -568,6 +580,74 @@ impl Locomotor {
                     now,
                 )
                 .unwrap();
+        }
+        angle
+    }
+    /// moveTowardsPositionTreads with a zero pivot (rotateObjAroundLocoPivot's
+    /// setOrientation branch).
+    fn move_treads(
+        &mut self,
+        now: u32,
+        position: [f32; 3],
+        angle: f32,
+        physics: &mut Physics,
+        input: Inputs,
+    ) -> f32 {
+        let relative =
+            normalize(atan2(input.goal[1] - position[1], input.goal[0] - position[0]) - angle);
+        let angle = self.rotate(position, angle, input.goal, self.turn_rate(input.damaged));
+        let coefficient = (relative.abs() / (PI / 4.0)).min(1.0);
+        let dx = position[0] - input.goal[0];
+        let dy = position[1] - input.goal[1];
+        let mut goal_speed = (1.0 - coefficient) * input.desired_speed;
+        let actual = physics.forward_speed_2d([angle.cos(), angle.sin()]);
+        let slowdown_time = actual / self.definition.braking;
+        let slowdown_distance = (actual / 1.5) * slowdown_time;
+        if dx * dx + dy * dy < (2.0 * 10.0) * (2.0 * 10.0) && coefficient > 0.05 {
+            goal_speed = actual * 0.6;
+        }
+        if input.path_distance < slowdown_distance && !self.state.braking && !input.no_slow_down {
+            self.state.braking = true;
+            self.state.tread_braking_factor = 1.1;
+        }
+        if input.path_distance > 10.0 && input.path_distance > 2.0 * slowdown_distance {
+            self.state.braking = false;
+        }
+        if self.state.braking {
+            let ratio = slowdown_distance / input.path_distance;
+            self.state.tread_braking_factor = (ratio * ratio).min(5.0);
+            goal_speed = if slowdown_distance > input.path_distance {
+                (actual - self.definition.braking).max(0.0)
+            } else if slowdown_distance > input.path_distance * 0.75 {
+                (actual - self.definition.braking / 2.0).max(0.0)
+            } else {
+                actual
+            };
+        }
+        let delta = goal_speed - actual;
+        if delta != 0.0 {
+            let acceleration = if delta > 0.0 {
+                if input.damaged {
+                    self.definition.damaged_acceleration
+                } else {
+                    self.definition.acceleration
+                }
+            } else {
+                -self.state.tread_braking_factor * self.definition.braking
+            };
+            let mass = physics.definition().mass;
+            let mut force = mass * acceleration;
+            let needed = mass * delta;
+            if force.abs() > needed.abs() {
+                force = needed;
+            }
+            physics
+                .apply_motive_force(
+                    [force * angle.cos(), force * angle.sin(), 0.0],
+                    [angle.cos(), angle.sin()],
+                    now,
+                )
+                .expect("bounded locomotor force");
         }
         angle
     }
@@ -848,5 +928,8 @@ impl Locomotor {
             u8::from(self.state.braking),
         ]);
         crc.update(&self.state.turning.to_le_bytes());
+        if self.definition.treads {
+            crc.update(&self.state.tread_braking_factor.to_bits().to_le_bytes());
+        }
     }
 }

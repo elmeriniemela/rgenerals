@@ -6,6 +6,7 @@ use rsage_sim::{
 use serde::Deserialize;
 #[derive(Deserialize)]
 struct Frame {
+    tread_factor: Option<u32>,
     #[serde(default)]
     wheel_bits: Vec<u32>,
     #[serde(default)]
@@ -30,6 +31,8 @@ struct Expected {
 #[derive(Deserialize)]
 struct Case {
     wheels: bool,
+    #[serde(default)]
+    treads: bool,
     pivot: f32,
     seed: u32,
     variant: u32,
@@ -50,6 +53,7 @@ fn definition(width: f32) -> Definition {
     Definition {
         speed: 2.0,
         wheels: None,
+        treads: false,
         damaged_speed: 1.0,
         turn_rate: 0.2,
         damaged_turn_rate: 0.1,
@@ -97,6 +101,7 @@ fn whole_original_legs_controller_and_physics_match_every_float_bit() {
                 speed_limit_z: if c.variant == 13 { 0.8 } else { 999_999.0 },
             });
         }
+        d.treads = c.treads;
         if c.wheels {
             d.wheels = Some(rsage_sim::locomotor::Wheels {
                 min_turn_speed: 25.0 / 30.0,
@@ -183,6 +188,13 @@ fn whole_original_legs_controller_and_physics_match_every_float_bit() {
                 .map(f32::to_bits)
                 .collect();
             assert_eq!(bits, e.bits, "case {i} tick {tick}");
+            if let Some(factor) = e.tread_factor {
+                assert_eq!(
+                    s.tread_braking_factor.to_bits(),
+                    factor,
+                    "tread factor case {i} tick {tick}"
+                );
+            }
             if let Some(w) = &s.wheels {
                 let rotation = w.rotation.unwrap_or([c.angle.cos(), c.angle.sin()]);
                 assert_eq!(

@@ -327,7 +327,7 @@ impl Store {
             "NO_Z_MOTIVE_FORCE",
         )?;
         let ground_mover = ground_surfaces
-            && matches!(appearance.as_str(), "TWO_LEGS" | "FOUR_WHEELS")
+            && matches!(appearance.as_str(), "TWO_LEGS" | "FOUR_WHEELS" | "TREADS")
             && behavior_z == "NO_Z_MOTIVE_FORCE";
         // Flying HOVER with lift (Chinook); other airborne appearances stay unsupported.
         let hover =
@@ -340,7 +340,9 @@ impl Store {
         {
             return Err(Error(format!("unsupported ground locomotor {loco}")));
         }
-        if appearance == "TWO_LEGS" && scalar("TurnPivotOffset", 0.0)? != 0.0 {
+        if matches!(appearance.as_str(), "TWO_LEGS" | "TREADS")
+            && scalar("TurnPivotOffset", 0.0)? != 0.0
+        {
             return Err(Error("unsupported legs turn pivot".into()));
         }
         let boolean = |token| matches!(field(token), Some(Value::Bool(true)));
@@ -370,6 +372,7 @@ impl Store {
             } else {
                 None
             },
+            treads: appearance == "TREADS",
             damaged_speed: damaged("SpeedDamaged", speed)?,
             turn_rate,
             damaged_turn_rate: damaged("TurnRateDamaged", turn_rate)?,
@@ -580,13 +583,14 @@ fn token(value: &Value) -> Option<&str> {
         _ => None,
     }
 }
-/// Default model and the USING_WEAPON_A animation of the first W3DModelDraw/W3DTruckDraw.
+/// Default model and the USING_WEAPON_A animation of the first W3DModelDraw/W3DTruckDraw/W3DTankDraw.
 pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData>> {
-    let Some(module) = thing
-        .draws
-        .iter()
-        .find(|m| matches!(m.module.name.as_str(), "W3DModelDraw" | "W3DTruckDraw"))
-    else {
+    let Some(module) = thing.draws.iter().find(|m| {
+        matches!(
+            m.module.name.as_str(),
+            "W3DModelDraw" | "W3DTruckDraw" | "W3DTankDraw"
+        )
+    }) else {
         return Ok(None);
     };
     let mut model = None;

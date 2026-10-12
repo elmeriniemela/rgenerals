@@ -867,6 +867,7 @@ fn locomotor_probe_wakes_ai_before_physics_holds_and_clones_without_draws_per_ti
     let d = Definition {
         speed: 1.0,
         wheels: None,
+        treads: false,
         damaged_speed: 0.5,
         turn_rate: 0.2,
         damaged_turn_rate: 0.1,
@@ -1073,6 +1074,7 @@ fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> Wo
         locomotor: rsage_sim::locomotor::Definition {
             speed: 1.0,
             wheels: None,
+            treads: false,
             damaged_speed: 0.5,
             turn_rate: 0.3,
             damaged_turn_rate: 0.1,

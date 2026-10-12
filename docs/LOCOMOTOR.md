@@ -1,6 +1,6 @@
 # Ground controllers
 
-Original TWO_LEGS and FOUR_WHEELS controllers drive authoritative ground positions
+Original TWO_LEGS, FOUR_WHEELS and TREADS controllers drive authoritative ground positions
 through PhysicsBehavior. The supported configurations use zero minimum speed and
 NO_Z_MOTIVE_FORCE. Evidence is synthetic/source-derived plus stock-data integration;
 no stock executable has been used as an oracle. [MOVEMENT](MOVEMENT.md) owns the
@@ -99,6 +99,17 @@ RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh
 
 Full headless acceptance passed at that checkpoint (2026-10-11), including after
 strengthening the blocked-turn regression.
+
+## Crusader treads
+
+`moveTowardsPositionTreads` (zero pivot only) turns by `rotateTowardsPosition`, slows
+with the turn angle (`goalSpeed = (1 - |rel|/(PI/4)) * desired`, 0.6 x speed inside two
+path cells while still turning), then brakes with its own `m_brakingFactor` (clamped to
+5). Stock `CrusaderLocomotor`: speed 30/25 damaged, acceleration/braking 1000,
+turn rate 180 degrees/second. 48 oracle cases / 6,720 frames match every float bit
+(the oracle now compiles with `-fexcess-precision=fast` so float literals such as
+`0.6f` stay single precision; other vectors are unchanged). Pivot offsets and
+tread-mark/animation presentation are unported.
 
 ## USA dozer wheels
 
