@@ -558,6 +558,7 @@ impl World {
                 end,
                 subtask: 0,
                 enter_frame: 0,
+                repair: false,
             },
         );
     }
@@ -692,7 +693,7 @@ impl World {
         if self.objects[index].as_ref().unwrap().actor.health <= 0.0 {
             return;
         }
-        if goal.actor.player != self.objects[index].as_ref().unwrap().actor.player {
+        if !task.repair && goal.actor.player != self.objects[index].as_ref().unwrap().actor.player {
             self.cancel_build_task(id);
             return;
         }
@@ -725,7 +726,16 @@ impl World {
                     Shape::Cylinder => (height * 0.5).max(g.major),
                     Shape::Sphere => g.major,
                 };
-                if self.construction.as_ref().unwrap().report.sites[&task.target].builder != id {
+                // Somebody else is already repairing it: this task is over.
+                if task.repair {
+                    let other = self.sole_benefactor(task.target).filter(|&h| h != id);
+                    if other.is_some() {
+                        self.complete_build_task(id);
+                        return;
+                    }
+                } else if self.construction.as_ref().unwrap().report.sites[&task.target].builder
+                    != id
+                {
                     self.objects[index]
                         .as_mut()
                         .unwrap()
@@ -746,22 +756,58 @@ impl World {
                 let dy = o.position[1] - task.dock[1];
                 let distance = ((dx * dx + dy * dy).sqrt() - radius).max(0.0);
                 if distance * distance <= (radius + 15.0).max(70.0).powi(2) {
-                    let site = self
-                        .construction
-                        .as_mut()
-                        .unwrap()
-                        .report
-                        .sites
-                        .get_mut(&task.target)
-                        .unwrap();
-                    site.awaiting = false;
-                    site.partial = true;
-                    site.active = true;
+                    if !task.repair {
+                        let site = self
+                            .construction
+                            .as_mut()
+                            .unwrap()
+                            .report
+                            .sites
+                            .get_mut(&task.target)
+                            .unwrap();
+                        site.awaiting = false;
+                        site.partial = true;
+                        site.active = true;
+                    }
                     task.stage = Stage::Action;
                     task.subtask = 0;
                     task.enter_frame = self.tick;
                 } else if o.ai.as_ref().unwrap().state() == Some(ai::AI_IDLE) {
                     task.stage = Stage::Pick;
+                }
+            }
+            Stage::Action if task.repair => {
+                // DozerActionDoActionState, DOZER_TASK_REPAIR.
+                let (health, max) = {
+                    let g = self.object(task.target).unwrap();
+                    (g.actor.health, g.max_health)
+                };
+                if health == max {
+                    self.complete_build_task(id);
+                    return;
+                }
+                self.objects[index]
+                    .as_mut()
+                    .unwrap()
+                    .conditions
+                    .constructing = true;
+                let per_second = self.objects[index]
+                    .as_ref()
+                    .unwrap()
+                    .modules
+                    .iter()
+                    .find_map(|m| match m {
+                        ModuleData::AiUpdate { dozer: Some(d), .. } => {
+                            Some(d.repair_health_percent_per_second)
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or(0.0);
+                let amount = max * per_second / 30.0;
+                if !self.heal_from_sole_benefactor(task.target, id, amount, 2) {
+                    // Another healer got there first: our task is over.
+                    self.complete_build_task(id);
+                    return;
                 }
             }
             Stage::Action => {
@@ -861,6 +907,153 @@ impl World {
 }
 
 impl World {
+    /// `Object::getSoleHealingBenefactor`.
+    fn sole_benefactor(&self, target: u32) -> Option<u32> {
+        let o = self.object(target)?;
+        (self.tick <= o.healer_until).then_some(o.healer).flatten()
+    }
+    /// `Object::attemptHealingFromSoleBenefactor` with `ActiveBody::attemptHealing`
+    /// (the armor's HEALING coefficient is its default 100% for structures).
+    fn heal_from_sole_benefactor(
+        &mut self,
+        target: u32,
+        source: u32,
+        amount: f32,
+        duration: u32,
+    ) -> bool {
+        let now = self.tick;
+        let Some(index) = self.index(target) else {
+            return false;
+        };
+        let o = self.objects[index].as_ref().unwrap();
+        if !(now > o.healer_until || o.healer == Some(source)) {
+            return false;
+        }
+        let armor = match &self.templates[o.template].definitions {
+            Some(d) => Some(&d.armor_table),
+            None => self.templates[o.template].default_armor.as_ref(),
+        };
+        let healing = armor.map_or(amount, |a| {
+            a.adjust_damage(crate::damage_types::DamageType::Healing, amount)
+        });
+        let o = self.objects[index].as_mut().unwrap();
+        o.healer = Some(source);
+        o.healer_until = now + duration;
+        if !Self::effectively_dead(o) && healing > 0.0 {
+            o.actor.health = (o.actor.health + healing).min(o.max_health);
+            o.last_damage_source = Some(source);
+            o.last_damage_frame = now;
+            o.last_damage_cleared.set(false);
+        }
+        true
+    }
+    /// `ActionManager::canRepairObject` for a dozer.
+    fn can_repair_object(&self, dozer: &Object, target: &Object) -> bool {
+        let t = &self.templates[target.template];
+        let under_construction = |o: &Object| {
+            self.construction
+                .as_ref()
+                .and_then(|c| c.report.sites.get(&o.actor.id))
+                .is_some_and(|s| s.under_construction)
+        };
+        !relationship_enemies(dozer.actor.player, target.actor.player)
+            && !Self::effectively_dead(target)
+            && !t.is_kind_of("BRIDGE")
+            && !t.is_kind_of("BRIDGE_TOWER")
+            && !under_construction(dozer)
+            && !under_construction(target)
+            && !t.is_kind_of("REBUILD_HOLE")
+            && self.templates[dozer.template].is_kind_of("DOZER")
+            && t.is_kind_of("STRUCTURE")
+            && target.actor.health != target.max_health
+    }
+    /// `DozerAIUpdate::privateRepair`: the closest valid friendly structure within
+    /// BoredRange is found by `findObjectToRepair`.
+    pub(super) fn find_object_to_repair(&self, id: u32, range: f32) -> Option<u32> {
+        let me = self.object(id)?;
+        let partition = self.partition.as_ref()?;
+        let found = partition.in_range(me.position, range, |other| {
+            let o = self.object(other)?;
+            let (dx, dy) = (
+                o.position[0] - me.position[0],
+                o.position[1] - me.position[1],
+            );
+            Some(dx * dx + dy * dy)
+        });
+        let mut best: Option<(u32, f32)> = None;
+        // The original iterator lists the last encountered first.
+        for (other, distance) in found.into_iter().rev() {
+            let Some(o) = self.object(other) else {
+                continue;
+            };
+            if o.actor.player != me.actor.player
+                || !self.templates[o.template].is_kind_of("STRUCTURE")
+                || !self.can_repair_object(me, o)
+            {
+                continue;
+            }
+            if best.is_none_or(|(_, d)| distance < d) {
+                best = Some((other, distance));
+            }
+        }
+        best.map(|(other, _)| other)
+    }
+    /// `aiRepair` -> `DozerAIUpdate::privateRepair` -> `newTask(DOZER_TASK_REPAIR)`.
+    pub(super) fn repair_object(&mut self, id: u32, target: u32, source: CommandSource) {
+        let Some(me) = self.object(id) else { return };
+        if me.dozer_idle_since.is_none() || !self.dozer_command_allowed(id, source) {
+            return;
+        }
+        let Some(goal) = self.object(target) else {
+            return;
+        };
+        // canAcceptNewRepair: already repairing this target.
+        let tasks = &self.construction.as_ref().unwrap().report.tasks;
+        if tasks
+            .get(&id)
+            .is_some_and(|t| t.repair && t.target == target)
+        {
+            return;
+        }
+        if !self.can_repair_object(me, goal) {
+            return;
+        }
+        if self.sole_benefactor(target).is_some_and(|h| h != id) {
+            return;
+        }
+        if tasks.get(&id).is_some_and(|t| !t.repair && t.target != 0) {
+            self.boundary(
+                id,
+                "repair: ordered while building (task priority not ported)",
+            );
+            return;
+        }
+        if tasks.get(&id).is_some_and(|t| t.target != 0) {
+            self.cancel_build_task(id);
+        }
+        let dock = self.find_build_dock(id, target);
+        let position = self.object(target).unwrap().position;
+        let (dx, dy) = (dock[0] - position[0], dock[1] - position[1]);
+        let length = (dx * dx + dy * dy).sqrt();
+        let mut end = dock;
+        if length != 0.0 {
+            end[0] += dx / length * 50.0;
+            end[1] += dy / length * 50.0;
+        }
+        self.construction.as_mut().unwrap().report.tasks.insert(
+            id,
+            build::Task {
+                target,
+                order_frame: self.tick,
+                stage: Stage::Idle,
+                dock,
+                end,
+                subtask: 0,
+                enter_frame: 0,
+                repair: true,
+            },
+        );
+    }
     pub(super) fn build_task_current(&self, id: u32) -> bool {
         self.construction
             .as_ref()

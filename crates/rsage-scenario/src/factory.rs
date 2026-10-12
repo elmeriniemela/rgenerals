@@ -765,6 +765,16 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     tag,
                     dozer_bored_frames: (m.module.name == "DozerAIUpdate")
                         .then(|| real(fields, "BoredTime", 0.0)),
+                    dozer: (m.module.name == "DozerAIUpdate").then(|| {
+                        rsage_sim::objects::DozerData {
+                            repair_health_percent_per_second: real(
+                                fields,
+                                "RepairHealthPercentPerSecond",
+                                0.0,
+                            ),
+                            bored_range: real(fields, "BoredRange", 0.0),
+                        }
+                    }),
                     forbid_player_commands: boolean(fields, "ForbidPlayerCommands", false),
                     locomotor_sleep: locomotor_sleep(thing, catalog),
                     force_idle_frames: globals.force_idle_frames,

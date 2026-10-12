@@ -81,6 +81,9 @@ pub struct Task {
     pub end: [f32; 3],
     pub subtask: u8,
     pub enter_frame: u32,
+    /// DOZER_TASK_REPAIR instead of DOZER_TASK_BUILD.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub repair: bool,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct Report {

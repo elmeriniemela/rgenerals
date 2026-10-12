@@ -1265,3 +1265,55 @@ fn selling_a_plant_counts_down_refunds_half_and_frees_the_footprint_deterministi
         assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
     }
 }
+
+#[test]
+fn a_dozer_repairs_on_order_and_one_dozer_heals_a_building_at_a_time() {
+    use rsage_sim::objects::{Message, MessageRecord};
+    let Some(vfs) = vfs() else { return };
+    let mut value: Value =
+        serde_json::from_slice(&std::fs::read(root().join("scenarios/dozer-repair.json")).unwrap())
+            .unwrap();
+    // Far from the plant (beyond BoredRange): only an order sends it.
+    value["objects"][0]["position"] = json!([355, 505, 40]);
+    value["expect"] = json!([]);
+    let path = root().join("target/construction-tests/repair-order.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+    let mut w = rsage_scenario::load_with_vfs(vfs, &path).unwrap().initial;
+    let queue = |w: &mut World, tick, message| {
+        w.core_mut()
+            .unwrap()
+            .queue_message(MessageRecord {
+                tick,
+                player: 1,
+                message,
+            })
+            .unwrap()
+    };
+    let mut healed = None;
+    for tick in 0..900 {
+        if tick == 500 {
+            queue(
+                &mut w,
+                tick,
+                Message::CreateSelectedGroup {
+                    new_group: true,
+                    objects: vec![1],
+                },
+            );
+            queue(&mut w, tick, Message::DoRepair { target: 2 });
+        }
+        w.step(|_| {});
+        let core = w.core().unwrap();
+        if tick == 499 {
+            assert_eq!(core.object(2).unwrap().actor.health, 712.5);
+            assert!(core.construction_report().unwrap().tasks.is_empty());
+        }
+        if tick > 500 && core.object(2).unwrap().actor.health == 800.0 && healed.is_none() {
+            healed = Some(tick);
+        }
+    }
+    // 87.5 health at 16 health/s after the dozer drives over.
+    let healed = healed.expect("repaired");
+    assert!((500 + 150..900).contains(&healed), "{healed}");
+}

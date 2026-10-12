@@ -27,6 +27,7 @@ fn ai() -> ModuleSpec {
         ModuleData::AiUpdate {
             tag: "ai".into(),
             dozer_bored_frames: None,
+            dozer: None,
             forbid_player_commands: false,
             locomotor_sleep: SLEEP_FOREVER,
             force_idle_frames: 1,

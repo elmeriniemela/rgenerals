@@ -156,3 +156,9 @@ Scenario `scenarios/dozer-sell.json`. New: a finished power plant sold at tick 1
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/dozer-sell.json --paused
 ```
+
+Scenario `scenarios/dozer-repair.json`. New: a dozer 80 units from a damaged power plant repairs it by itself after its bored time (16 health per second, back to 800 by tick ~300 even under fire) and again after the enemy Ranger dies; in the sandbox, right click a damaged friendly structure with a dozer selected. Known limits: no bridges, no repair-while-building, no mine clearing ([REPAIR](REPAIR.md)); headless checks cover it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/dozer-repair.json --paused
+```

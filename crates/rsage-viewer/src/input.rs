@@ -135,6 +135,9 @@ pub fn press(
         (Button::Command, Some(Pick::Actor(id))) if selected && owner(id) != Some(local) => {
             Message::DoAttackObject { target: id }
         }
+        (Button::Command, Some(Pick::Actor(id))) if selected && owner(id) == Some(local) => {
+            Message::DoRepair { target: id }
+        }
         (Button::Command, Some(Pick::Ground(position))) if selected => {
             Message::DoMoveTo { position }
         }

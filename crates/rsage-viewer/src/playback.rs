@@ -229,6 +229,7 @@ mod tests {
                     objects::ModuleData::AiUpdate {
                         tag: "ModuleTag_06".into(),
                         dozer_bored_frames: None,
+                        dozer: None,
                         forbid_player_commands: false,
                         locomotor_sleep: rsage_sim::scheduler::SLEEP_FOREVER,
                         force_idle_frames: 1,

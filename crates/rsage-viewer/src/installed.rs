@@ -87,6 +87,26 @@ fn float_above_mesh(
 }
 
 /// Static vehicle preparation shares authoritative instance positions and yaw.
+/// A scenario whose primary model is not specially presented: the viewer's playback stays
+/// in lockstep with a plain world and the HUD draws every frame.
+fn present_lockstep(vfs: &VirtualFileSystem, path: &std::path::Path) -> String {
+    let (mut player, mut view) = prepare(vfs, path, true).unwrap();
+    let mut plain = rsage_scenario::load_with_vfs(vfs, path).unwrap().initial;
+    let classification = serde_json::to_value(&view.plan).unwrap()["classification_sha256"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    while !player.finished() {
+        player.single_step();
+        plain.step(|_| {});
+        assert_eq!(player.world.checksum(), plain.checksum());
+        view.update_actor_poses(&player).unwrap();
+        let _ = scene::draw(&player, "dozer-repair.json");
+    }
+    assert!(player.passed());
+    classification
+}
+
 fn present_dozer(vfs: &VirtualFileSystem, path: &std::path::Path) -> String {
     let (mut player, mut view) = prepare(vfs, path, true).unwrap();
     let mut plain = rsage_scenario::load_with_vfs(vfs, path).unwrap().initial;
@@ -303,6 +323,9 @@ fn present(
             "dozer-build-power.json" | "dozer-build-lifecycle.json" | "dozer-sell.json"
         ) {
             return (name, present_construction(vfs, &path));
+        }
+        if name == "dozer-repair.json" {
+            return (name, present_lockstep(vfs, &path));
         }
         if name == "dozer-move-map.json" {
             return (name, present_dozer(vfs, &path));

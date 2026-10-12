@@ -71,6 +71,13 @@ mod turret_angle_tests {
     }
 }
 
+/// DozerAIUpdateModuleData fields beyond the bored time.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DozerData {
+    pub repair_health_percent_per_second: f32,
+    pub bored_range: f32,
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ModuleData {
@@ -85,6 +92,9 @@ pub enum ModuleData {
         /// DozerAIUpdate idle-search period; None for the base AI subclass.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         dozer_bored_frames: Option<f32>,
+        /// DozerAIUpdate `RepairHealthPercentPerSecond` and `BoredRange`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dozer: Option<DozerData>,
         /// AIUpdateModuleData ForbidPlayerCommands.
         forbid_player_commands: bool,
         /// doLocomotor's sleep while holding position: FOREVER for immobile objects
@@ -306,6 +316,8 @@ pub enum Message {
     DoGuardPosition { position: [f32; 3], mode: u8 },
     /// MSG_SELL: the selected structures.
     Sell,
+    /// MSG_DO_REPAIR: the selected group repairs a structure (one dozer does it).
+    DoRepair { target: u32 },
     /// MSG_DO_STOP.
     DoStop,
     /// MSG_DOCK: the selected group docks with a supply warehouse or center.
@@ -419,6 +431,9 @@ pub struct Object {
     last_damage_cleared: std::cell::Cell<bool>,
     /// OBJECT_STATUS_SOLD.
     sold: bool,
+    /// `m_soleHealingBenefactorID` and its expiration frame.
+    healer: Option<u32>,
+    healer_until: u32,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct ModuleRef {
@@ -1029,6 +1044,8 @@ impl World {
             last_damage_frame: u32::MAX,
             last_damage_cleared: std::cell::Cell::new(false),
             sold: false,
+            healer: None,
+            healer_until: 0,
         }));
         if self.lookup.len() <= id as usize {
             self.lookup.resize(id as usize + 1, None);
@@ -2392,6 +2409,16 @@ impl World {
                     );
                 }
             }
+            Message::DoRepair { target } => {
+                // groupRepair: every member's aiRepair; dozers take the task.
+                let Some(members) = group else { return };
+                if self.object(target).is_none() {
+                    return;
+                }
+                for id in members {
+                    self.repair_object(id, target, CommandSource::Player);
+                }
+            }
             Message::Sell => {
                 // groupSell
                 for id in group.unwrap_or_default() {
@@ -2503,12 +2530,13 @@ impl World {
                 ModuleData::AiUpdate {
                     locomotor_sleep,
                     dozer_bored_frames,
+                    dozer,
                     ..
                 } => {
                     let sleep = self.update_ai(index, locomotor_sleep, &mut emit);
                     if let Some(bored) = dozer_bored_frames {
                         self.update_construction(index);
-                        self.update_dozer_idle(index, bored);
+                        self.update_dozer_idle(index, bored, dozer.map_or(0.0, |d| d.bored_range));
                         SLEEP_NONE
                     } else {
                         sleep
@@ -2753,7 +2781,7 @@ impl World {
         }
         sleep.min(self.update_locomotor_probe(id))
     }
-    fn update_dozer_idle(&mut self, index: usize, bored: f32) {
+    fn update_dozer_idle(&mut self, index: usize, bored: f32, bored_range: f32) {
         let o = self.objects[index].as_mut().unwrap();
         if o.actor.health <= 0.0 {
             return;
@@ -2775,7 +2803,11 @@ impl World {
         {
             *since = self.tick;
             let id = o.actor.id;
-            self.boundary(id, "dozer: bored repair/mine search not ported");
+            // findObjectToRepair; mine clearing is not ported.
+            match self.find_object_to_repair(id, bored_range) {
+                Some(target) => self.repair_object(id, target, CommandSource::Ai),
+                None => self.boundary(id, "dozer: bored mine search not ported"),
+            }
         }
     }
     /// Object::onDie dispatches in behavior order. The current weapon path deals

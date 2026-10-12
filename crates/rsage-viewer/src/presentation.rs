@@ -129,6 +129,7 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
         }
         Message::DoStop => "STOP".into(),
         Message::Sell => "SELL".into(),
+        Message::DoRepair { target } => format!("REPAIR #{target}"),
         Message::Dock { target } => format!("DOCK {target}"),
         Message::QueueUnitCreate {
             unit,
