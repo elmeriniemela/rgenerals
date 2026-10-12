@@ -7,6 +7,7 @@
 //! Scope: one ground layer over the static classified grid. Obstacles/fences,
 //! bridges, walls, aircraft goals and attack/closest/patch/safe searches are not
 //! ported; their cell state stays empty, so those original branches cannot trigger.
+mod group;
 use crate::pathfinding::*;
 use crate::terrain::Terrain;
 use std::sync::Arc;
@@ -909,7 +910,7 @@ pub struct Pathfinder {
     cumulative_cells: i32,
     zones: ZoneManager,
     units: std::collections::BTreeMap<u32, UnitCells>,
-    /// Times tightenPath reached checkForAdjust's read of an uninitialized position.
+    /// Undefined source reads rejected in tightenPath (position) or findGroundPath (neighbor cost).
     uninitialized_reads: u32,
     /// m_ignoreObstacleID (setIgnoreObstacleID around searches).
     ignore_obstacle: u32,

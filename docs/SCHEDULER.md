@@ -98,6 +98,6 @@ selection/variance/effect RNG draws and kill/experience callbacks before closing
 milestone 2; see [ATTACK.md](ATTACK.md).
 
 Six source-derived scheduler cases compare 102 operation snapshots. The local
-stock-data attack reaches zero health at tick 340 (checksum `0de7d213`); the duel
-leaves actor 2 alive at health 5 (checksum `5b3a4104`). Traces, optional timings
+stock-data attack reaches zero health at tick 340; the duel leaves actor 2 alive
+at health 5. Traces, optional timings
 and benchmark resets agree. These are scoped fixture outcomes, not retail combat.

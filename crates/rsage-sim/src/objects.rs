@@ -14,6 +14,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+mod group;
+pub use group::GroupConfig;
+
 pub const MODULEINTERFACE_UPDATE: u32 = 0x1;
 pub const MODULEINTERFACE_BODY: u32 = 0x20;
 /// Bounded like GameLogic's object lookup vector; IDs index it directly.
@@ -308,6 +311,8 @@ pub struct World {
     attack_geometry: Arc<[(f32, f32, bool)]>,
     /// Per template: has a movement spec (AI objects of it are ground movers).
     movers: Arc<[bool]>,
+    move_priorities: Arc<[i32]>,
+    group_config: GroupConfig,
     stub_updates: u64,
     boundaries: Vec<Boundary>,
 }
@@ -318,6 +323,8 @@ pub struct MoveSpec {
     pub locomotor: crate::locomotor::Definition,
     /// Locomotor CloseEnoughDist.
     pub close_enough: f32,
+    /// Locomotor GroupMovementPriority, generated index (back/middle/front).
+    pub group_priority: i32,
     /// Locomotor Surfaces mask.
     pub surfaces: u32,
     pub bounding_radius: f32,
@@ -575,6 +582,8 @@ impl World {
             partition_cell_size: 0.0,
             attack_geometry: Arc::new([]),
             movers: Arc::new([]),
+            move_priorities: Arc::new([]),
+            group_config: GroupConfig::default(),
             next_force: 0,
             stub_updates: 0,
             boundaries: vec![],
@@ -1116,6 +1125,10 @@ impl World {
             .map(|(&[top, center], s)| (top, center, s.as_ref().is_some_and(|s| s.line_of_sight)))
             .collect();
         self.movers = specs.iter().map(Option::is_some).collect();
+        self.move_priorities = specs
+            .iter()
+            .map(|s| s.as_ref().map_or(1, |s| s.group_priority))
+            .collect();
         for index in 0..self.objects.len() {
             let Some(o) = &self.objects[index] else {
                 continue;
@@ -1135,7 +1148,7 @@ impl World {
             if o.ai.is_none() || !self.physics.contains_key(&id) {
                 continue;
             }
-            if !spec.locomotor.validate() {
+            if !spec.locomotor.validate() || !(0..=2).contains(&spec.group_priority) {
                 return Err("invalid legs locomotor definition".into());
             }
             let position = o.position;
@@ -1625,106 +1638,6 @@ impl World {
             tick: self.tick,
             object,
             note,
-        });
-    }
-    /// AIGroup::groupMoveToPosition for a one-member, non-formation player group.
-    fn group_move_to_position(&mut self, members: &[u32], position: [f32; 3]) {
-        let movers: Vec<(usize, Mover)> = members
-            .iter()
-            .filter_map(|&id| {
-                let index = self.index(id)?;
-                Some((index, self.mover(index)?))
-            })
-            .collect();
-        if movers.len() != members.len() || members.len() != 1 {
-            // friend_computeGroundPath's findGroundPath, the infantry column/vehicle
-            // moves, gather/tighten and formation placement are not ported.
-            self.boundary(
-                members[0],
-                "move: multi-unit or non-ground group moves not ported",
-            );
-            return;
-        }
-        let (index, mover) = movers[0];
-        let id = mover.id;
-        let unit = self.objects[index].as_ref().unwrap().position;
-        // friend_computeGroundPath removes every member's goal. Its findGroundPath
-        // result is consumed only by column moves of MinInfantryForGroup (3)
-        // infantry, so a single unit never uses it.
-        self.pathfinder.as_mut().unwrap().remove_goal(&mover);
-        // Click-to-gather: a one-unit rectangle contains only the unit's own point.
-        if position[0] == unit[0] && position[1] == unit[1] {
-            self.boundary(id, "move: groupTightenToPosition not ported");
-            return;
-        }
-        // clampWaypointPosition(position, STD_WAYPOINT_CLAMP_MARGIN = 40).
-        let mut goal = position;
-        let terrain = self.terrain.clone().unwrap();
-        let e = terrain.info().extent;
-        let margin = 40.0;
-        let (lo, hi) = (
-            [e.lo[0] + margin, e.lo[1] + margin],
-            [e.hi[0] - margin, e.hi[1] - margin],
-        );
-        if !(lo[0] < goal[0] && goal[0] < hi[0] && lo[1] < goal[1] && goal[1] < hi[1]) {
-            if goal[0] > hi[0] {
-                goal[0] = hi[0];
-            } else if goal[0] < lo[0] {
-                goal[0] = lo[0];
-            }
-            if goal[1] > hi[1] {
-                goal[1] = hi[1];
-            } else if goal[1] < lo[1] {
-                goal[1] = lo[1];
-            }
-            goal[2] = terrain
-                .sample(goal[0], goal[1])
-                .map(|s| s.height)
-                .unwrap_or(0.0);
-        }
-        self.pathfinder.as_mut().unwrap().remove_goal(&mover);
-        // computeIndividualDestination: the first unit is the center, so its offset
-        // is zero (normalize leaves a zero vector unchanged).
-        let mut dest = [goal[0], goal[1], 0.0];
-        dest[2] = terrain
-            .sample(dest[0], dest[1])
-            .map(|s| s.height)
-            .unwrap_or(0.0);
-        {
-            let mut finder = self.pathfinder.take().unwrap();
-            let units = UnitsView(self);
-            let before = finder.uninitialized_reads();
-            finder.adjust_destination(&mover, &units, unit, &mut dest, Some(goal));
-            finder.update_goal(&mover, dest, crate::route::LAYER_GROUND);
-            let reads = finder.uninitialized_reads() - before;
-            self.pathfinder = Some(finder);
-            if reads > 0 {
-                self.boundary(id, "move: tightenPath uninitialized position read");
-            }
-        }
-        // aiMoveToPosition -> privateMoveToPosition: setGoalPositionClipped (player).
-        let fudge = self.partition_cell_size * 0.5;
-        dest[0] = dest[0].max(e.lo[0] + fudge).min(e.hi[0] - fudge);
-        dest[1] = dest[1].max(e.lo[1] + fudge).min(e.hi[1] - fudge);
-        self.command(id, |ai, view, rng, effects, data, ctx| {
-            let ModuleData::AiUpdate {
-                forbid_player_commands,
-                ..
-            } = *data
-            else {
-                unreachable!()
-            };
-            ai.move_to_position(
-                view,
-                id,
-                rng,
-                effects,
-                ctx,
-                dest,
-                true,
-                forbid_player_commands,
-                CommandSource::Player,
-            )
         });
     }
     /// TheAI->createGroup(): only the ID counter is observable state here.

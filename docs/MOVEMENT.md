@@ -1,6 +1,6 @@
 # Ground move orders
 
-A selected Ranger given an ordinary move GameMessage now follows the original
+Selected Rangers given ordinary move GameMessages now follow the original
 route through the original AI path: group dispatch, destination adjustment and goal
 occupancy, the pathfind queue, `findPath`, path following and arrival back to
 AI_IDLE. Evidence is source-derived/synthetic plus local stock-data integration; no
@@ -25,16 +25,15 @@ rate matched to its speed ([MODELS](MODELS.md#run-animation)).
 
 Scenarios opt in with `"movement": true` (requires terrain). The host builds the
 ground grid on the world's terrain and a per-template spec from SET_NORMAL legs
-locomotors (`CloseEnoughDist`, `Surfaces`, bounding circle radius); CrusherLevel above
-zero and CloseEnoughDist3D are rejected. Locomotors are created after objects in
+locomotors (`CloseEnoughDist`, `Surfaces`, `GroupMovementPriority`, bounding circle
+radius); nonzero CrusherLevel/CrushableLevel and CloseEnoughDist3D are rejected. Locomotors are created after objects in
 object-ID order (three constructor draws each), as for the diagnostic probes, and
 each mover's position is registered in the pathfinder.
 
-- `AIGroup::groupMoveToPosition` for a one-member player group: goal removal,
-  `clampWaypointPosition`, `computeIndividualDestination` with group-destination
-  `adjustDestination` and `updateGoal`, then `aiMoveToPosition` with
-  `setGoalPositionClipped`. The skipped `findGroundPath` result is consumed only by
-  column moves of three or more infantry.
+- `AIGroup::groupMoveToPosition` for player infantry: goal removal, group search,
+  columns or nearest-first individual destinations, click-to-gather, waypoint/goal
+  clipping, destination adjustment and occupancy. Group search also runs for one
+  member when its thresholds permit; column placement needs MinInfantryForGroup.
 - AIMoveToState/AIInternalMoveToState: adjustment/snap and `updateGoal` on enter,
   `requestPath`, waiting, goal update on path arrival, MIN_REPATH_TIME/`isSamePosition`
   repaths, close-enough arrival with the four-cell guard, `friend_endingMove`.
@@ -75,10 +74,10 @@ Ranger 1 ends with 25 health.
 
 ## Boundaries
 
-Recorded as diagnostics and never approximated: multi-unit/formation/column/gather
-moves, aircraft quick paths, `findClosestPath`, `patchPath`,
+Recorded as diagnostics and never approximated: vehicle/formation/waypoint-append
+moves, aircraft paths, `patchPath`,
 `moveAllies`, blocked/stuck recovery (collisions are unported, so units never block),
-tightenPath's uninitialized position read, damaged locomotor speeds and climbing
+source undefined reads described below, damaged locomotor speeds and climbing
 model conditions.
 
 ## Evidence
@@ -90,3 +89,45 @@ and leaves fixed goal/position occupancy) and into an unreachable zone (boundary
 back to idle), with clone lockstep checksums every tick. `check_combat.py` asserts the
 stock route, arrival tick and determinism; `check_viewer.py` compares every prepared
 actor position and controller yaw with the CLI each tick.
+
+## Infantry group orders
+
+```bash
+python3 tools/demo.py combat --build --scenario scenarios/ranger-group-move.json --paused
+```
+
+Three Rangers gather at 1 s, then march from 10 s around the Tournament Desert cliff
+band in columns and finish near (1900, 1600) at about 68 s. Left-click selects one;
+Shift-left-click adds another; right-click ground orders the selection. A click
+inside the scaled group rectangle gathers the members. X stops and P saves a
+replayable session. Collision response remains unported.
+
+AIData supplies MinInfantryForGroup, MinDistanceForGroup and DistanceRequiresGroup;
+GameData supplies GroupMoveClickToGatherFactor. The ground search uses diameter six
+and its original narrowing costs/optimization. Column placement retains the three/
+five-column threshold, priority balancing, stagger, corner waypoints and map clamps.
+The iterator prepends insertions and merges stably: equal-distance ties reverse
+member order. Gather intentionally uses the scaled rectangle's width for both cell
+area dimensions. Commands run before the second pass updates position occupancy.
+
+AIFollowPathState retains its retry counter across commands, waypoint skipping and
+path-extra-distance behavior. AIMoveAndTightenState queues requestApproachPath and
+findClosestPath with multiplier 0.2, reserving the returned endpoint. Ground closest
+search covers blocked=false/moveAllies=false; collisions and stuck recovery remain
+outside this subset.
+
+The original findGroundPath reads an uninitialized neighbor cost when the goal is
+the first viable neighbor; otherwise it reuses the preceding neighbor's cost. The
+Rust port and instrumented oracle reject/count the undefined read and preserve the
+defined reuse. tightenPath's separate uninitialized position read remains a counted
+boundary. Agreement covers the defined/instrumented source subset, not executable
+compatibility.
+
+Evidence: 84 extracted whole-method C++ column cases compare command order, packed
+columns and every waypoint bit (flat synthetic terrain, no-op goal adjustment).
+The route oracle additionally covers ground/closest searches and closest searches
+with occupied goals/structures. Synthetic world scenarios march three infantry
+through a cliff gap and gather into distinct occupied cells, with clone checksums
+every tick. Stock-data integration covers the three-Ranger demo, CLI/viewer shared
+state and presentation preparation, and saved group-input replay. No stock
+executable has been used as an oracle.

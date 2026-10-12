@@ -1,9 +1,9 @@
 //! AIUpdateInterface ground movement for AI_MOVE_TO: path requests and the
 //! pathfind queue (`requestPath`, `doPathfind`, `computePath`), `doLocomotor`
-//! path following, and AIMoveToState/AIInternalMoveToState. Original source
+//! path following, and move/follow-path/tighten states. Original source
 //! copyright Electronic Arts; see docs/LICENSE.md and docs/NOTICE.md.
 //!
-//! Explicit boundaries: quick (air/off-map/non-final) paths, findClosestPath,
+//! Explicit boundaries: aircraft paths,
 //! patchPath, moveAllies' aiMoveAwayFromUnit, blocked/collision handling, bridges,
 //! ultra-accurate locomotors and move sounds are recorded, never approximated.
 use crate::route::{AttackQuery, LAYER_GROUND, Mover, Path, Pathfinder, Units};
@@ -97,6 +97,7 @@ pub struct Motion {
     model_moving: bool,
     is_attack_path: bool,
     requested_victim: u32,
+    is_approach_path: bool,
 }
 
 impl Motion {
@@ -125,6 +126,7 @@ impl Motion {
             model_moving: false,
             is_attack_path: false,
             requested_victim: 0,
+            is_approach_path: false,
         }
     }
     pub fn snapshot(&self) -> Snapshot {
@@ -145,6 +147,9 @@ impl Motion {
     }
     pub fn hash_state(&self, crc: &mut Crc) {
         let mut word = |v: u32| crc.update(&v.to_le_bytes());
+        if self.is_approach_path {
+            word(0x61707072);
+        }
         word(self.goal_type as u32);
         for v in [
             self.waiting_for_path,
@@ -228,6 +233,7 @@ impl Motion {
     }
     /// AIUpdateInterface::requestPath for a land-bound unit (no quick paths).
     fn request_path(&mut self, ctx: &mut Ctx, destination: [f32; 3], final_goal: bool) {
+        self.is_approach_path = false;
         self.requested_destination = destination;
         self.final_goal = final_goal;
         self.is_attack_path = false;
@@ -252,6 +258,21 @@ impl Motion {
             return;
         }
         self.waiting_for_path = false;
+        if self.is_approach_path {
+            self.destroy_path();
+            self.path = ctx.finder.find_closest_path(
+                &self.mover,
+                ctx.units,
+                ctx.position,
+                &mut self.requested_destination,
+                0.2,
+            );
+            if let Some(p) = &self.path {
+                ctx.finder
+                    .update_goal(&self.mover, p.last().pos, p.last().layer);
+            }
+            return;
+        }
         if self.is_attack_path {
             let victim = target.filter(|t| t.exists && t.victim == self.requested_victim);
             if let Some(t) = victim
@@ -556,6 +577,7 @@ impl Motion {
     fn request_attack_path(&mut self, ctx: &mut Ctx, victim: u32, position: [f32; 3]) {
         self.requested_destination = position;
         self.requested_victim = victim;
+        self.is_approach_path = false;
         self.is_attack_path = true;
         self.waiting_for_path = true;
         if self.path_timestamp > ctx.now.wrapping_sub(3) {
@@ -908,5 +930,171 @@ impl Approach {
         if dx * dx + dy * dy < CELL * CELL * 0.125 {
             ctx.set_position = Some(self.st.goal);
         }
+    }
+}
+
+// AIFollowPathState: its internal move state and retry counter persist between commands.
+#[derive(Debug, Clone)]
+pub struct Follow {
+    st: MoveState,
+    index: usize,
+    retries: i32,
+}
+impl Default for Follow {
+    fn default() -> Self {
+        let st = MoveState {
+            adjusts_destination: true,
+            ..Default::default()
+        };
+        Self {
+            st,
+            index: 0,
+            retries: 10,
+        }
+    }
+}
+impl Follow {
+    pub fn hash_state(&self, crc: &mut Crc) {
+        self.st.hash_state(crc);
+        crc.update(&(self.index as u32).to_le_bytes());
+        crc.update(&self.retries.to_le_bytes());
+    }
+    fn segment(&mut self, m: &mut Motion, path: &[[f32; 3]]) {
+        if let Some(next) = path.get(self.index + 1) {
+            let p = path[self.index];
+            let dx = next[0] - p[0];
+            let dy = next[1] - p[1];
+            let mut offset = (dx * dx + dy * dy).sqrt();
+            if path.get(self.index + 2).is_some() {
+                offset += 4.0 * CELL;
+            }
+            m.path_extra_distance = offset;
+            self.st.adjusts_destination = false;
+        } else {
+            self.st.adjusts_destination = true;
+        }
+    }
+    pub fn enter(&mut self, m: &mut Motion, ctx: &mut Ctx, path: &[[f32; 3]]) -> i32 {
+        self.index = 0;
+        let Some(&goal) = path.first() else {
+            return crate::state_machine::FAILURE;
+        };
+        self.st.goal = goal;
+        let result = self.st.on_enter(m, ctx, &mut PlainRepath);
+        self.segment(m, path);
+        if path.len() == 1 {
+            m.path_extra_distance = 0.0;
+        }
+        result
+    }
+    pub fn update(
+        &mut self,
+        m: &mut Motion,
+        ctx: &mut Ctx,
+        path: &[[f32; 3]],
+        goal: &mut [f32; 3],
+    ) -> i32 {
+        use crate::state_machine::{CONTINUE, FAILURE, SUCCESS};
+        *goal = self.st.goal;
+        let status = self.st.update(m, ctx, &mut PlainRepath);
+        if status != SUCCESS && status != FAILURE {
+            return status;
+        }
+        if status == FAILURE && self.retries > 0 {
+            self.retries -= 1;
+        } else {
+            self.index += 1;
+        }
+        while let Some(p) = path.get(self.index) {
+            let dx = p[0] - ctx.position[0];
+            let dy = p[1] - ctx.position[1];
+            if dx * dx + dy * dy >= CELL * CELL {
+                break;
+            }
+            self.index += 1;
+        }
+        m.mover.ignored_obstacle = 0;
+        let Some(&pos) = path.get(self.index) else {
+            return SUCCESS;
+        };
+        m.starting_move();
+        self.st.goal = pos;
+        self.segment(m, path);
+        if self.st.adjusts_destination {
+            if !ctx.finder.adjust_destination(
+                &m.mover,
+                ctx.units,
+                ctx.position,
+                &mut self.st.goal,
+                None,
+            ) {
+                return FAILURE;
+            }
+            ctx.finder.update_goal(&m.mover, self.st.goal, LAYER_GROUND);
+        }
+        PlainRepath.compute_path(&mut self.st, m, ctx);
+        CONTINUE
+    }
+    pub fn exit(&mut self, m: &mut Motion) {
+        self.st.on_exit(m);
+        m.mover.can_path_through_units = false;
+    }
+}
+#[derive(Debug, Clone, Default)]
+pub struct Tighten {
+    st: MoveState,
+    repaths: i32,
+    check: bool,
+}
+struct TightenRepath<'a>(&'a mut i32);
+impl Repath for TightenRepath<'_> {
+    fn compute_path(&mut self, st: &mut MoveState, m: &mut Motion, ctx: &mut Ctx) -> bool {
+        if m.blocked_and_stuck {
+            if *self.0 <= 0 {
+                return false;
+            }
+            *self.0 -= 1;
+            st.waiting = true;
+            m.request_path(ctx, st.goal, true);
+        }
+        true
+    }
+}
+impl Tighten {
+    pub fn hash_state(&self, crc: &mut Crc) {
+        self.st.hash_state(crc);
+        crc.update(&self.repaths.to_le_bytes());
+        crc.update(&[self.check as u8]);
+    }
+    pub fn enter(&mut self, m: &mut Motion, ctx: &mut Ctx, goal: [f32; 3]) -> i32 {
+        self.st.adjusts_destination = false;
+        self.repaths = 1;
+        self.check = true;
+        ctx.finder.remove_goal(&m.mover);
+        self.st.goal = goal;
+        m.requested_destination = goal;
+        m.final_goal = true;
+        m.is_attack_path = false;
+        m.requested_victim = 0;
+        m.is_approach_path = true;
+        m.waiting_for_path = true;
+        if m.path_timestamp > ctx.now.wrapping_sub(3) {
+            m.set_queue_for_path_time(ctx, 60);
+        } else {
+            ctx.finder.queue_for_path(m.mover.id);
+        }
+        self.st
+            .on_enter(m, ctx, &mut TightenRepath(&mut self.repaths))
+    }
+    pub fn update(&mut self, m: &mut Motion, ctx: &mut Ctx) -> i32 {
+        if self.check && m.path.is_some() && !m.waiting_for_path {
+            self.st.adjusts_destination = true;
+            self.check = false;
+        }
+        self.st
+            .update(m, ctx, &mut TightenRepath(&mut self.repaths))
+    }
+    pub fn exit(&mut self, m: &mut Motion) {
+        self.st.on_exit(m);
     }
 }

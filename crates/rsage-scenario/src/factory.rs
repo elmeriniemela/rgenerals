@@ -75,6 +75,7 @@ pub struct Globals {
     pub gravity: f32,
     /// AIData AttackUsesLineOfSight (TAiData default true).
     pub attack_uses_line_of_sight: bool,
+    pub group: rsage_sim::objects::GroupConfig,
 }
 impl Globals {
     pub fn new(catalog: &Catalog) -> Self {
@@ -98,6 +99,12 @@ impl Globals {
             partition_cell_size: real(&game, "PartitionCellSize", 0.0),
             gravity: real(&game, "Gravity", -1.0),
             attack_uses_line_of_sight: boolean(&ai, "AttackUsesLineOfSight", true),
+            group: rsage_sim::objects::GroupConfig {
+                min_infantry: int(&ai, "MinInfantryForGroup", 3),
+                min_distance: real(&ai, "MinDistanceForGroup", 100.0),
+                distance_requires_group: real(&ai, "DistanceRequiresGroup", 0.0),
+                click_to_gather: real(&game, "GroupMoveClickToGatherFactor", 1.0),
+            },
         }
     }
 }
@@ -467,6 +474,7 @@ mod tests {
             partition_cell_size: 0.0,
             gravity: -1.0,
             attack_uses_line_of_sight: true,
+            group: Default::default(),
         };
         // Draw/client-update modules belong to the client Drawable (not built here;
         // W3DPoliceCarDraw draws from the client stream there).

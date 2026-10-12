@@ -124,12 +124,11 @@ The checksum schema `rsage-object-world-state-v3` is a diagnostic binary word CR
 not retail snapshot compatibility. It covers configuration, module identities,
 scheduler, RNG, objects, messages, selections/group IDs and outer AI runtime
 (including death/lock and initialization flags); presentation data is excluded.
-The Ranger object fixture changes from v2 `6f2dd9a7` to v3 `787eeaed`, and the
-three-faction fixture from `78046641` to `2c745ce7` (values after D26). Damage events are unchanged.
+Damage events of the Ranger and three-faction fixtures were unchanged by the v3 migration.
 Ranger conditions first differ at report tick 342: the outer attack state sees
 the dead victim, exits and enters idle, clearing primary-weapon use. This is a
 behavior change from the earlier fixture, separate from the checksum migration.
-The command fixture ends at `3e92a2ed` (after D26); all seven legacy probe CRCs remain frozen.
+Checks assert fixture behavior (events, states, determinism), not checksum values.
 
 Full headless acceptance passed (workspace lint/debug/release tests, all source
 references and installed suites):

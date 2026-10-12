@@ -1,0 +1,5 @@
+[
+  {"tick": 30, "button": "select", "at": [1010.5, 650.5]},
+  {"tick": 31, "button": "add_select", "at": [1040.5, 662.5]},
+  {"tick": 32, "button": "command", "at": [1150.0, 860.0]}
+]

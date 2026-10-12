@@ -15,6 +15,8 @@ const PICK_ABOVE: f32 = 16.0;
 pub enum Button {
     /// Left click: select one of the local player's units.
     Select,
+    /// Shift-left click: add a local unit to the selection.
+    AddSelect,
     /// Right click: move to ground or attack an enemy unit.
     Command,
     /// Stop key.
@@ -117,9 +119,9 @@ pub fn press(
     let owner = |id| core.object(id).map(|o| o.actor.player);
     let selected = !core.selection(local).is_empty();
     let message = match (button, pick) {
-        (Button::Select, Some(Pick::Actor(id))) if owner(id) == Some(local) => {
+        (Button::Select | Button::AddSelect, Some(Pick::Actor(id))) if owner(id) == Some(local) => {
             Message::CreateSelectedGroup {
-                new_group: true,
+                new_group: button == Button::Select,
                 objects: vec![id],
             }
         }

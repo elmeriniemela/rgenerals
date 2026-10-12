@@ -129,11 +129,24 @@ pub fn ai_label(player: &Playback, id: u32) -> Option<(String, Option<&'static s
             format!("AI ATTACK > {}", view.goal_object.unwrap_or(0)),
             None,
         ),
-        Some("AI_MOVE_TO") => {
+        Some("AI_MOVE_TO" | "AI_FOLLOW_PATH" | "AI_MOVE_AND_TIGHTEN") => {
             let p = view.goal_position.unwrap_or_default();
             (
-                format!("AI MOVE TO {:.0} {:.0}", p[0], p[1]),
-                Some("HOLDING: MOVEMENT NOT PORTED"),
+                format!(
+                    "{} {:.0} {:.0}",
+                    match view.state {
+                        Some("AI_FOLLOW_PATH") => "AI FOLLOW PATH",
+                        Some("AI_MOVE_AND_TIGHTEN") => "AI GATHER",
+                        _ => "AI MOVE TO",
+                    },
+                    p[0],
+                    p[1]
+                ),
+                if player.world.core()?.object(id)?.ai()?.motion().is_some() {
+                    None
+                } else {
+                    Some("HOLDING: MOVEMENT NOT PORTED")
+                },
             )
         }
         Some(state) => (

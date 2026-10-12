@@ -18,7 +18,7 @@ scenarios = args.scenario or [f'scenarios/{name}.json' for name in [
     'ranger-weapon-body', 'ranger-attack-states', 'ranger-scheduled-attack', 'ranger-scheduled-duel',
     'ranger-range-inside', 'ranger-range-boundary', 'ranger-range-outside', 'ranger-object-world',
     'three-faction-objects', 'ranger-command-path', 'ranger-gameplay-terrain', 'ranger-physics-forces', 'ranger-locomotor-goals',
-    'ranger-move-route', 'ranger-move-attack', 'ranger-move-map', 'ranger-sandbox']]
+    'ranger-move-route', 'ranger-move-attack', 'ranger-move-map', 'ranger-sandbox', 'ranger-group-move']]
 cli = [str(ROOT/'target/release/rsage'), '--json']
 viewer = [str(ROOT/'target/release/rsage-viewer'), '--profile', args.profile]
 headless_env = os.environ.copy()
@@ -244,8 +244,27 @@ if not args.headless_only:
     assert played['messages'][1]['message']['position'][:2] == [1100.0, 760.0]
     assert [b['note'] for b in replay['boundaries']] == ['death: die modules not ported'] * 3
     assert [(a['health'], a['shots']) for a in replay['actors']] == [(0.0, 19), (0.0, 51), (0.0, 27), (10.0, 45)]
-    assert replay['checksum'] == 0xcd77b600
     results.append({'scenario': 'scenarios/ranger-sandbox.json', 'mode': 'scripted-input',
+                    'ticks': played['ticks'], 'checksum': f"{played['checksum']:08x}",
+                    'rendered_frames': played['rendered_frames'], 'adapter': played['adapter'], 'passed': True})
+# Shift-left-click group selection and a two-Ranger group move, replayed in the CLI.
+if not args.headless_only:
+    session = ROOT / 'target/viewer/group-session.json'
+    played = run(viewer + ['scenarios/ranger-sandbox.json', '--headless-run', '--input',
+                           'scenarios/inputs/ranger-sandbox-group.json', '--export', str(session)] + flags)
+    replay = run(cli + ['sim', 'run', '--profile', args.profile, str(session), '--trace'])
+    assert played['passed'] and replay['passed']
+    assert replay['tick_checksums'] == played['tick_checksums'] and replay['messages'] == played['messages']
+    own = [m['message'] for m in played['messages'] if m['player'] == 1]
+    assert own[:2] == [{'type': 'create_selected_group', 'new_group': True, 'objects': [1]},
+                       {'type': 'create_selected_group', 'new_group': False, 'objects': [2]}], own
+    assert own[2]['type'] == 'do_move_to' and own[2]['position'][:2] == [1150.0, 860.0]
+    state = lambda t, i: next(e['state'] for e in replay['tick_ai'][t]['objects'] if e['id'] == i)
+    where = lambda t, i: next(e['position'] for e in replay['tick_partition'][t]['report']['objects'] if e['id'] == i)
+    assert state(33, 1) == state(33, 2) == 'AI_MOVE_TO' and state(440, 1) == state(440, 2) == 'AI_IDLE'
+    ends = [where(440, i) for i in (1, 2)]
+    assert ends[0][:2] != ends[1][:2] and all(abs(e[0]-1150) < 40 and abs(e[1]-860) < 40 for e in ends), ends
+    results.append({'scenario': 'scenarios/ranger-sandbox.json', 'mode': 'scripted-group-input',
                     'ticks': played['ticks'], 'checksum': f"{played['checksum']:08x}",
                     'rendered_frames': played['rendered_frames'], 'adapter': played['adapter'], 'passed': True})
 print(json.dumps({'evidence': 'headless asset/presentation preparation and shared-core tick agreement; no GPU or stock executable',

@@ -21,7 +21,7 @@ still incomplete. No stock executable has been run as an oracle.
 | Stock map heights, base tiles, primary blends and camera | [TERRAIN](TERRAIN.md) |
 | Stock Ranger textures, base pose and per-actor idle/fire previews | [MODELS](MODELS.md) |
 
-Remaining gameplay dependencies: group moves, collision response, grid water,
+Remaining gameplay dependencies: vehicle formations, collision response, grid water,
 full targeting/outer AI, module lifecycle/sleep calculation and
 original death/experience callbacks. Full draw-state selection, broader materials,
 death animation and full map semantics remain open. See [PARITY](PARITY.md) for coverage.
@@ -29,7 +29,7 @@ death animation and full map semantics remain open. See [PARITY](PARITY.md) for 
 Priority (D22): gameplay breadth before presentation. Terrain/model polish is
 parked; definitions, object creation and the command path are available.
 Step 5 closed: stock map objects spawn and their structures block routes. Milestone
-4's sandbox has click commands with replayable sessions; idle infantry now acquire enemies and return fire; group movement is next.
+4's sandbox has click commands with replayable sessions; idle infantry acquire enemies and return fire; infantry group moves are ported. Next: infantry death.
 
 Next: [bounded task and user visual-review state](NEXT.md).
 Executive overview: [project progress](progress.html).

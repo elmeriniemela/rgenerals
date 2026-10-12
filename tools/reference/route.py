@@ -70,7 +70,7 @@ struct AIUpdateInterface {ObjectID ignored=INVALID_ID; bool pathThrough=false;
  const ICoord2D *getCurPathfindCell(void) const {return &m_pathfindCurCell;}
  const ICoord2D *getPathfindGoalCell(void) const {return &m_pathfindGoalCell;}};
 enum {KINDOF_IMMOBILE_=30,KINDOF_PROJECTILE=31,KINDOF_AIRCRAFT=29,KINDOF_PRODUCED_AT_HELIPAD=28,KINDOF_BRIDGE=27,KINDOF_ATTACK_NEEDS_LINE_OF_SIGHT=3,
- KINDOF_STRUCTURE=4,KINDOF_CAN_SEE_THROUGH_STRUCTURE=5,KINDOF_MINE=20,KINDOF_BRIDGE_TOWER=21,KINDOF_BLAST_CRATER=22,KINDOF_WALK_ON_TOP_OF_WALL=23,KINDOF_DEFENSIVE_WALL=24,KINDOF_HARVESTER=25};
+ KINDOF_STRUCTURE=4,KINDOF_CAN_SEE_THROUGH_STRUCTURE=5,KINDOF_MINE=20,KINDOF_BRIDGE_TOWER=21,KINDOF_BLAST_CRATER=22,KINDOF_WALK_ON_TOP_OF_WALL=23,KINDOF_DEFENSIVE_WALL=24,KINDOF_FS_AIRFIELD=26,KINDOF_HARVESTER=25};
 enum BodyDamageType {BODY_PRISTINE,BODY_RUBBLE=3};
 // Wall-layer branch of classifyObjectFootprint (never reached: no wall layer).
 struct DamageInfo {struct {int m_damageType,m_deathType,m_sourceID;float m_amount;} in;};
@@ -96,7 +96,7 @@ struct Object {ObjectID id; mutable Player player; GeometryInfo geometry; int cr
  Object* getContainedBy() const {return nullptr;} const struct Weapon* getCurrentWeapon() const;
  const GeometryInfo& getGeometryInfo() const {return geometry;}
  Relationship getRelationship(const Object* o) const {return team==o->team?ALLIES:ENEMIES;}
- bool canCrushOrSquish(Object* o,int) const {if(!o)return false;if(getRelationship(o)==ALLIES)return false;if(!crusher)return false;std::abort();}
+ int getCrushableLevel() const {return 0;} bool canCrushOrSquish(Object* o,int) const {if(!o)return false;if(getRelationship(o)==ALLIES)return false;if(!crusher)return false;std::abort();}
  Object* getNextObject(){return nullptr;}};
 std::vector<Object*> registry;
 Object* GameLogic::findObjectByID(ObjectID id){for(Object* o:registry)if(o->id==id)return o;return nullptr;}
@@ -119,7 +119,7 @@ static int frameToShowObstacles;
 
 PATH_SIGS = [
     'void PathNode::setNextOptimized(', 'PathNode *PathNode::prependToList(',
-    'Path::Path(', 'Path::~Path(', 'void Path::prependNode(', 'void Path::optimize(',
+    'Path::Path(', 'Path::~Path(', 'void Path::prependNode(', 'void Path::optimize(', 'void Path::optimizeGroundPath(',
     'inline Bool isReallyClose(', 'void Path::computePointOnPath(',
 ]
 CELL_SIGS = [
@@ -148,7 +148,7 @@ ZONE_SIGS = [
     'void PathfindZoneManager::allocateZones(', 'void PathfindZoneManager::allocateBlocks(',
     'void PathfindZoneManager::reset(', 'void PathfindZoneManager::calculateZones(',
     'void PathfindZoneManager::clearPassableFlags(', 'void PathfindZoneManager::setAllPassable(',
-    'void PathfindZoneManager::setPassable(', 'Bool PathfindZoneManager::isPassable(',
+    'void PathfindZoneManager::setPassable(', 'Bool PathfindZoneManager::isPassable(', 'Bool PathfindZoneManager::clipIsPassable(',
     'void PathfindZoneManager::setBridge(', 'Bool PathfindZoneManager::interactsWithBridge(',
     'zoneStorageType PathfindZoneManager::getBlockZone(',
     'zoneStorageType PathfindZoneManager::getEffectiveTerrainZone(',
@@ -157,7 +157,10 @@ ZONE_SIGS = [
     'Bool PathfindLayer::isUnused(', 'void PathfindLayer::applyZone(', 'PathfindCell *PathfindLayer::getCell(',
 ]
 FINDER_SIGS = [
-    'Pathfinder::Pathfinder(', 'Pathfinder::~Pathfinder(', 'void Pathfinder::reset(',
+    'Int Pathfinder::clearCellForDiameter(', 'Path *Pathfinder::findGroundPath(',
+    'Path *Pathfinder::buildGroundPath(', '/*static*/ Int Pathfinder::groundCellsCallback(',
+    '/*static*/ Int Pathfinder::groundPathPassableCallback(', 'Bool Pathfinder::isGroundPathPassable(',
+    'Path *Pathfinder::findClosestPath(', 'Pathfinder::Pathfinder(', 'Pathfinder::~Pathfinder(', 'void Pathfinder::reset(',
     'void Pathfinder::classifyMapCell(', 'void Pathfinder::newMap(', 'void Pathfinder::classifyMap(',
     '/*static*/ LocomotorSurfaceTypeMask Pathfinder::validLocomotorSurfacesForCellType(',
     'void Pathfinder::cleanOpenAndClosedLists(', 'Bool Pathfinder::validMovementPosition( Bool isCrusher, LocomotorSurfaceTypeMask',
@@ -183,7 +186,6 @@ FINDER_SIGS = [
 ]
 
 DRIVER = r'''
-Path* Pathfinder::findClosestPath(Object*,const LocomotorSet&,const Coord3D*,Coord3D*,Bool,Real,Bool){std::abort();}
 Path* Pathfinder::findSafePath(const Object*,const LocomotorSet&,const Coord3D*,const Coord3D*,const Coord3D*,Real){std::abort();}
 Path* Pathfinder::patchPath(const Object*,const LocomotorSet&,Path*,Bool){std::abort();}
 void Pathfinder::crc(Xfer*){std::abort();} void Pathfinder::xfer(Xfer*){std::abort();} void Pathfinder::loadPostProcess(){std::abort();}
@@ -244,11 +246,11 @@ int main(){
    std::cout<<"]";}
   int nq;std::cin>>nq;std::cout<<"],\"queries\":[";
   for(int q=0;q<nq;q++){
-   int hasObj,surfaces,downhill,crusher,human,kinds,id;float radius;Coord3D from,to;
-   std::cin>>hasObj>>id>>radius>>crusher>>human>>kinds>>surfaces>>downhill>>from.x>>from.y>>from.z>>to.x>>to.y>>to.z;
+   int search,hasObj,surfaces,downhill,crusher,human,kinds,id;float radius;Coord3D from,to;
+   std::cin>>search>>hasObj>>id>>radius>>crusher>>human>>kinds>>surfaces>>downhill>>from.x>>from.y>>from.z>>to.x>>to.y>>to.z;
    Object o{id,{human?PLAYER_HUMAN:PLAYER_COMPUTER},{radius},crusher,(unsigned)kinds,{}};LocomotorSet loco{surfaces,downhill!=0};
    Bool exists=finder->clientSafeQuickDoesPathExist(loco,&from,&to);
-   Path* path=finder->findPath(hasObj?&o:nullptr,loco,&from,&to);
+   Path* path=search==1 ? finder->findGroundPath(&from,&to,6,false) : search==2 ? finder->findClosestPath(&o,loco,&from,&to,false,0.2f,false) : finder->findPath(hasObj?&o:nullptr,loco,&from,&to);
    if(q)std::cout<<",";std::cout<<"{\"exists\":"<<exists<<",\"passable\":[";
    for(int x=0;x<zm.m_zoneBlockExtent.x;x++)for(int y=0;y<zm.m_zoneBlockExtent.y;y++){if(x||y)std::cout<<",";std::cout<<zm.m_zoneBlocks[x][y].isPassable();}
    std::cout<<"],\"free\":"<<freeInfos()<<",\"cumulative\":"<<finder->m_cumulativeCellsAllocated<<",\"path\":";
@@ -300,7 +302,7 @@ int main(){
    else if(op=="cost"){Coord3D a,b;std::cin>>a.x>>a.y>>b.x>>b.y;a.z=b.z=0;std::cout<<finder->checkPathCost(&o,loco,&a,&b);}
    else if(op=="line"){Coord3D a,b;int blocked,pinched;std::cin>>a.x>>a.y>>b.x>>b.y>>blocked>>pinched;a.z=b.z=0;
     std::cout<<finder->isLinePassable(&o,loco.getValidSurfaces(),LAYER_GROUND,a,b,blocked,pinched);}
-   else if(op=="find"){Coord3D to;int nprobe;std::cin>>to.x>>to.y>>nprobe;to.z=0;Path* path=finder->findPath(&o,loco,&o.pos,&to);
+   else if(op=="find"||op=="closest"){Coord3D to;int nprobe;std::cin>>to.x>>to.y>>nprobe;to.z=0;Path* path=op=="closest"?finder->findClosestPath(&o,loco,&o.pos,&to,false,0.2f,false):finder->findPath(&o,loco,&o.pos,&to);
     std::vector<Coord3D> probes(nprobe);for(auto& c:probes){std::cin>>c.x>>c.y;c.z=0;}
     if(!path){std::cout<<"null";}else{std::cout<<"{\"nodes\":[";int n=0;
      for(PathNode* node=path->getFirstNode();node;node=node->getNext()){if(n++)std::cout<<",";coord(*node->getPosition());}
@@ -408,13 +410,20 @@ const Weapon* Object::getCurrentWeapon() const {return currentWeapon;}
                  'const Int COST_ORTHOGONAL = 10;', 'const Int COST_DIAGONAL = 14;']:
         assert line in ai, line
         code += line + '\n'
+    code += terrain.extract(ai, 'struct GroundCellsStruct') + ';\n'
+    code += terrain.extract(ai, 'struct GroundPathPassableStruct') + ';\n'
     code += terrain.extract(ai, 'struct ExamineCellsStruct') + ';\n'
     code += terrain.extract(ai, 'struct LinePassableStruct') + ';\n'
     code += terrain.extract(ai, 'struct TightenPathStruct') + ';\n'
     code += terrain.extract(ai, 'struct ViewAttackBlockedStruct') + ';\n'
+    code += 'const Real COST_TO_DISTANCE_FACTOR_SQR = (1.0f/10.0f)*(1.0f/10.0f);\n'
     code += 'inline Int IABS(Int x) {\tif (x>=0) return x; return -x;};\nint uninitializedReads=0;\n'
     for sig in PATH_SIGS + CELL_SIGS + ZONE_SIGS + FINDER_SIGS:
         body = terrain.extract(ai, sig)
+        if sig == 'Path *Pathfinder::findGroundPath(':
+            body = body.replace('UnsignedInt newCostSoFar;', 'UnsignedInt newCostSoFar = 0; bool costKnown = false;')
+            body = body.replace('newCostSoFar = newCell->costSoFar( parentCell );', 'newCostSoFar = newCell->costSoFar( parentCell ); costKnown = true;')
+            body = body.replace('Int costRemaining = 0;', 'if (!costKnown) {uninitializedReads++; continue;} Int costRemaining = 0;')
         if sig == 'Path *Pathfinder::findAttackPath(':
             body = body.replace('return false;', 'return NULL; // MSVC accepted false as a null Path*')
         if sig == 'Path *Pathfinder::internalFindPath(':
@@ -446,7 +455,7 @@ def request(cases):
         out.append(str(len(c['queries'])))
         for q in c['queries']:
             o = q['object']
-            out.append(' '.join(map(str, [int(o is not None), *(o and [o['id'], o['radius'], o['crusher'], int(o['human']), o['kinds']] or [0, 0, 0, 1, 0]),
+            out.append(' '.join(map(str, [q.get("search", 0), int(o is not None), *(o and [o['id'], o['radius'], o['crusher'], int(o['human']), o['kinds']] or [0, 0, 0, 1, 0]),
                                           q['surfaces'], int(q['downhill']), *q['from'], *q['to']])))
         objects = c.get('objects', [])
         out.append(str(len(objects)))
@@ -593,9 +602,13 @@ def generate():
             p = [[round(rng.uniform(-20, span[k] + 20), rng.choice([0, 1, 3])) for k in range(2)] + [0] for _ in range(2)]
             queries.append(dict(object=o, surfaces=surfaces, downhill=rng.random() < 0.1, **{'from': p[0]}, to=p[1]))
         cases.append(dict(map=m, queries=queries, **script(rng, span)))
+    for c in cases:
+        initial = list(c['queries'])
+        c['queries'] += [dict(q, search=mode) for mode in (1,2) for q in [q for q in initial if q['object']['kinds'] == 1][:3]]
+        c['ops'] += [['closest', *op[1:]] for op in list(c['ops']) if op[0] == 'find' and c['objects'][op[1]]['kinds'] == 1]
     values = evaluate(cases)
-    return dict(evidence='source-derived original zones, hierarchical pass, A* findPath, buildActualPath and Path::optimize; '
-                'synthetic maps; single moving object with no occupancy, obstacles, bridges or walls; no stock executable',
+    return dict(evidence='source-derived original zones, hierarchical pass, findPath/findGroundPath/findClosestPath, path build/optimization; '
+                'synthetic maps and multi-object occupancy/structure operations; bridges, fences and crushable fixed units excluded; undefined reads rejected and counted; no stock executable',
                 source_sha256={str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}, flags=flags,
                 cases=[dict(inputs=c, expected=v) for c, v in zip(cases, values, strict=True)])
 

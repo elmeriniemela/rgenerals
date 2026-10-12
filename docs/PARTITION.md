@@ -86,6 +86,4 @@ invariance and CLI/viewer per-tick reports without creating a window or GPU devi
 
 Full headless acceptance passed all 20 outer steps in 70.0 seconds:
 `artifacts/verification/20261011T174724Z-ee1a723e/summary.json`.
-`ba557ef5` was the partition-only fixture identity; [physics](PHYSICS.md) now
-extends it. All seven frozen legacy probes
-and the three unattached object-world fixtures retain their previous checksums.
+[Physics](PHYSICS.md) now extends the partition fixture.

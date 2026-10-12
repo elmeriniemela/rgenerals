@@ -116,8 +116,8 @@ those dependencies with reference checks, plus kill/experience callbacks, before
 closing milestone 2. The live scenario viewer and terrain preview now proceed
 alongside this work; see [VIEWER.md](VIEWER.md).
 
-Local stock-data regression: 36 shots; target health reaches zero at tick 339;
-checksum `3d89568d`. Seven whole-method state cases and five selected AI-branch
+Local stock-data regression: 36 shots; target health reaches zero at tick 339.
+Seven whole-method state cases and five selected AI-branch
 cases are source-derived evidence, not retail runtime comparison.
 
 ## Approach and chase for ground movers

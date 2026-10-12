@@ -113,7 +113,13 @@ fn original_zones_hierarchical_pass_and_find_path() {
                 expected["exists"].as_u64().unwrap() != 0,
                 "{label} exists"
             );
-            let path = finder.find_path(&mover, &NoUnits, from, to);
+            let path = if input["search"].as_u64() == Some(1) {
+                finder.find_ground_path(from, to, 6)
+            } else if input["search"].as_u64() == Some(2) {
+                finder.find_closest_path(&mover, &NoUnits, from, &mut to.clone(), 0.2)
+            } else {
+                finder.find_path(&mover, &NoUnits, from, to)
+            };
             let passable: Vec<bool> = expected["passable"]
                 .as_array()
                 .unwrap()
@@ -336,8 +342,13 @@ fn original_occupancy_adjustment_cost_and_point_on_path() {
                     op[6].as_u64().unwrap() != 0,
                     op[7].as_u64().unwrap() != 0
                 ) as u64),
-                "find" => {
-                    let path = finder.find_path(mover, &units, positions[k], p(2));
+                "find" | "closest" => {
+                    let mut to = p(2);
+                    let path = if op[0] == "closest" {
+                        finder.find_closest_path(mover, &units, positions[k], &mut to, 0.2)
+                    } else {
+                        finder.find_path(mover, &units, positions[k], to)
+                    };
                     match path {
                         None => Value::Null,
                         Some(mut path) => {

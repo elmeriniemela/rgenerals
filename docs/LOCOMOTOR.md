@@ -83,8 +83,7 @@ current demo also runs an autonomous duel through
 Opt-in worlds use `rsage-object-world-locomotor-v1`: configuration includes the
 controller definitions and probe records; state includes cursor, goals, wander,
 turn/braking flags and object BRAKING status. Reports live inside the shared final
-and per-tick physics reports. Existing legacy, object, terrain and force-demo
-checksums remain unchanged. The new demo ends at `658da39c`.
+and per-tick physics reports.
 
 ```bash
 python3 tools/reference/locomotor.py --check

@@ -90,5 +90,5 @@ those paths, then promote a separate full-unit scenario. The user has brought
 forward a live scenario viewer and stock terrain preview alongside this work;
 see [VIEWER.md](VIEWER.md).
 
-Local stock-data regression: 36 shots; target health reaches zero at tick 303;
-checksum `ac82fa96`. This is fixture evidence, not a retail combat outcome.
+Local stock-data regression: 36 shots; target health reaches zero at tick 303.
+This is fixture evidence, not a retail combat outcome.

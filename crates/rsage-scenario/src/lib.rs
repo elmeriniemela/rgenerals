@@ -162,6 +162,9 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                     .map(|t| store.geometry_heights(&t.name))
                     .collect::<Result<Vec<_>>>()?;
                 initial
+                    .set_group_config(store.group_config())
+                    .map_err(Error)?;
+                initial
                     .enable_movement(&specs, &heights, &grid)
                     .map_err(Error)?;
             }

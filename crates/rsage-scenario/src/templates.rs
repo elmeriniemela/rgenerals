@@ -58,6 +58,9 @@ impl Store {
     pub fn partition_cell_size(&self) -> f32 {
         self.globals.partition_cell_size
     }
+    pub fn group_config(&self) -> rsage_sim::objects::GroupConfig {
+        self.globals.group
+    }
     pub fn legs_locomotor(&self, name: &str) -> Result<rsage_sim::locomotor::Definition> {
         use rsage_assets::data::table;
         let thing = self.thing(name)?;
@@ -159,6 +162,9 @@ impl Store {
             || thing
                 .field("CrusherLevel")
                 .is_some_and(|v| !matches!(v, Value::Int(0)))
+            || thing
+                .field("CrushableLevel")
+                .is_some_and(|v| !matches!(v, Value::Int(0)))
         {
             return Err(Error(format!("unsupported ground mover {name}")));
         }
@@ -186,6 +192,11 @@ impl Store {
         Ok(Some(rsage_sim::objects::MoveSpec {
             locomotor,
             close_enough,
+            group_priority: match field("GroupMovementPriority") {
+                None => 1,
+                Some(Value::Index(v)) => *v,
+                _ => return Err(Error("unsupported GroupMovementPriority".into())),
+            },
             surfaces: mask,
             bounding_radius,
             infantry: thing.is_kind_of("INFANTRY"),

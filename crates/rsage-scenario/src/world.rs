@@ -97,6 +97,8 @@ impl World {
                     let state = ai.and_then(|a| a.state()).map(|s| match s {
                         rsage_sim::ai::AI_IDLE => "AI_IDLE",
                         rsage_sim::ai::AI_MOVE_TO => "AI_MOVE_TO",
+                        rsage_sim::ai::AI_FOLLOW_PATH => "AI_FOLLOW_PATH",
+                        rsage_sim::ai::AI_MOVE_AND_TIGHTEN => "AI_MOVE_AND_TIGHTEN",
                         rsage_sim::ai::AI_ATTACK_OBJECT => "AI_ATTACK_OBJECT",
                         rsage_sim::ai::AI_DEAD => "AI_DEAD",
                         _ => "AI_OTHER",
@@ -105,8 +107,11 @@ impl World {
                         id: o.actor.id,
                         state,
                         goal_object: ai.and_then(|a| a.victim()),
-                        goal_position: (state == Some("AI_MOVE_TO"))
-                            .then(|| ai.unwrap().goal_position()),
+                        goal_position: matches!(
+                            state,
+                            Some("AI_MOVE_TO" | "AI_FOLLOW_PATH" | "AI_MOVE_AND_TIGHTEN")
+                        )
+                        .then(|| ai.unwrap().goal_position()),
                         selected: core.selection(o.actor.player).contains(&o.actor.id),
                         moving: ai
                             .and_then(|a| a.motion())

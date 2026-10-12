@@ -85,10 +85,8 @@ python3 tools/verify.py --full --profile artifacts/stock.json
 
 Full headless acceptance passed all 21 outer steps, including installed suites:
 `artifacts/verification/20261011T181113Z-8ca88618/summary.json`.
-At that checkpoint the force demo ended at `8936ddf8` (36 shots, target death tick 670); the existing
-terrain-backed command fixture intentionally becomes `b9ff157e` after physics
-attachment and absolute Z updates. Its events/AI/RNG stay unchanged. All seven
-legacy probes and the three unattached object-world fixtures retain their CRCs.
+At that checkpoint the force demo fired 36 shots (target death tick 670); the
+terrain-backed command fixture kept its events/AI/RNG after physics attachment.
 
 Idle acquisition now makes both Rangers fire during the force demo; its outcome
 assertions track the resulting duel ([ATTACK](ATTACK.md#idle-acquisition-and-return-fire)).

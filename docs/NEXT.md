@@ -1,34 +1,39 @@
-# Next task: Group move commands (milestone 4)
+# Next task: Infantry death lifecycle (milestone 4)
 
-PLAN milestone 4's sandbox has its command path: viewer clicks become original
-GameMessages and sessions replay headlessly ([VIEWER](VIEWER.md#sandbox-input)).
-[STATUS](STATUS.md) indexes prerequisites; [PARITY](PARITY.md) owns coverage.
+Milestone 4's sandbox has click commands, replayable sessions, idle acquisition and
+infantry group moves ([MOVEMENT](MOVEMENT.md#infantry-group-orders)). [STATUS](STATUS.md)
+indexes prerequisites; [PARITY](PARITY.md) owns coverage.
 
 ## Outcome
 
-Complete multi-unit ground move orders in the existing sandbox. Idle infantry
-acquisition/return fire is connected; [ATTACK](ATTACK.md#idle-acquisition-and-return-fire)
-owns timing, target choice, evidence and remaining targeting boundaries.
+Killed Rangers die as in the original instead of lingering at health zero: the
+body's death notification runs the template's die modules (the stock Ranger's
+SlowDeathBehavior/death types, DYING model condition, sink/destroy timing) and the
+object is destroyed, leaving selections, groups, pathfinder occupancy and attack
+targets consistently. The viewer shows the DYING clip until removal.
 
 ## Active contract
 
-- Port AIGroup groupMoveToPosition for supported infantry groups, including
-  per-member destinations, group path/column thresholds and gather/tighten rules.
-- Keep original cell occupancy, update order and RNG; expose unsupported vehicle
-  formations, bridges and collision response explicitly.
-- Retain frozen legacy probes and the sandbox session/replay command path.
+- Port ActiveBody death notification, onDie dispatch with DieMuxData filtering,
+  and the die/update modules the stock Ranger uses; other die modules stay explicit
+  boundaries. Keep update order and RNG draws literal.
+- Destruction goes through the existing destroy path (partition, pathfinder,
+  scheduler) at the original frame.
+- Retain frozen legacy probes; checks assert behavior, not checksum values (D28).
 
 ## First reads
 
-- PLAN milestone 4, D22/D25/D26; MOVEMENT and SOURCE_INDEX ground move orders.
-- Original AIGroup.cpp groupMoveToPosition, computeIndividualDestination,
-  groupTightenToPosition and friend_computeGroundPath; resolve symbols first.
-- `objects.rs` group_move_to_position and route/motion occupancy services.
+- `python3 tools/context.py`; PLAN milestone 4; D22, D24, D25, D28.
+- [SCHEDULER](SCHEDULER.md), [OBJECTS](OBJECTS.md); `sim/src/objects.rs` destroy and
+  death handling; the Ranger's Body/Die/Update modules via
+  `rsage assets definitions --object AmericaInfantryRanger`.
+- Original `ActiveBody.cpp` (death), `Object.cpp` onDie, `SlowDeathBehavior.cpp`,
+  `DieModule.cpp`; resolve symbols first.
 
 ## Acceptance
 
-- Synthetic/source-derived group destination/order tests and stock sandbox group
-  orders; CLI/viewer per-tick agreement and saved-session replay.
+- Source-derived timing/RNG vectors for the ported die/update modules; synthetic
+  death/destruction tests; sandbox and duel scenarios remove the dead.
 - `python3 tools/verify.py --full --profile artifacts/stock.json`.
 
 ## Visual review
@@ -49,6 +54,7 @@ python3 tools/demo.py combat --scenario scenarios/ranger-move-route.json --pathf
 python3 tools/demo.py combat --scenario scenarios/ranger-move-attack.json --paused
 python3 tools/demo.py combat --scenario scenarios/ranger-move-map.json --pathfind-grid --paused
 python3 tools/demo.py combat --scenario scenarios/ranger-sandbox.json --paused
+python3 tools/demo.py combat --scenario scenarios/ranger-group-move.json --paused
 ```
 
 Move route: Ranger 1 snaps half a unit onto its cell, walks north-east from 1 s,
@@ -65,4 +71,6 @@ or an enemy to attack, X stops, P saves `artifacts/sessions/session.json` (repla
 artifacts/sessions/session.json`). At 15 s both enemies walk over and attack Ranger 1;
 idle Rangers now acquire enemies in weapon range and return fire automatically.
 Autonomous combat in the sandbox, route, force and locomotor scenarios is pending
-user review. Keep these reviews pending until the user reports results.
+user review. Group move: three Rangers gather at 1 s, march in columns from 10 s around the
+cliff band and stop near (1900, 1600) at about 68 s; in the sandbox Shift-left-click
+adds to the selection. Keep these reviews pending until the user reports results.

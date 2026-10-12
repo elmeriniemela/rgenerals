@@ -973,13 +973,25 @@ fn movement_world_with(gap: bool, command: Message) -> World {
 }
 /// `wall: None` replaces the cliff wall with a 40x300 box structure (ID 50) at x = 600.
 fn build_movement_world(wall: Option<bool>, command: Message) -> World {
+    build_movement_group(wall, command, false)
+}
+fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> World {
     use rsage_sim::partition::{Geometry, Shape};
     let (mut s, t) = setup();
     s.objects.truncate(2);
     s.objects[0].position = [300.0, 300.0, 0.0]; // 91, player 1
     s.objects[1].position = [900.0, 650.0, 0.0]; // 7, player 2
     s.messages = vec![select(0, 1, &[91]), order(20, 1, command)];
-    s.tick_limit = 2400;
+    if group {
+        for (id, position) in [(92, [300.0, 325.0, 0.0]), (93, [320.0, 350.0, 0.0])] {
+            let mut o = s.objects[0].clone();
+            o.id = Some(id);
+            o.position = position;
+            s.objects.push(o);
+        }
+        s.messages[0] = select(0, 1, &[91, 92, 93]);
+    }
+    s.tick_limit = 4000;
     s.movement = true;
     s.terrain = Some(TerrainSetup {
         map: "synthetic.map".into(),
@@ -1077,11 +1089,19 @@ fn build_movement_world(wall: Option<bool>, command: Message) -> World {
             airborne_friction: false,
         },
         close_enough: 1.0,
+        group_priority: 1,
         surfaces: rsage_sim::pathfinding::LOCOMOTORSURFACE_GROUND,
         bounding_radius: 7.0,
         infantry: true,
         line_of_sight: true,
     });
+    if group {
+        w.set_group_config(GroupConfig {
+            distance_requires_group: 250.0,
+            ..Default::default()
+        })
+        .unwrap();
+    }
     w.enable_movement(
         &[spec, None][..templates_len(wall)],
         &[[12.0, 6.0], [20.0, 10.0]][..templates_len(wall)],
@@ -1090,7 +1110,7 @@ fn build_movement_world(wall: Option<bool>, command: Message) -> World {
     .unwrap();
     // Three constructor draws per mover, in object order.
     let mut draws = before.logic;
-    for _ in 0..2 {
+    for _ in 0..if group { 4 } else { 2 } {
         draws.real(-std::f32::consts::PI / 6.0, std::f32::consts::PI / 6.0);
         draws.real(0.8, 1.2);
         draws.int(0, 1);
@@ -1360,4 +1380,72 @@ fn idle_enemies_acquire_and_return_fire_without_messages() {
             Some(rsage_sim::ai::CommandSource::Ai)
         );
     }
+}
+
+#[test]
+fn group_march_follows_columns_and_preserves_goal_occupancy() {
+    let mut w = build_movement_group(
+        Some(true),
+        Message::DoMoveTo {
+            position: [903.0, 297.0, 0.0],
+        },
+        true,
+    );
+    let mut clone = w.clone();
+    let mut following = false;
+    for tick in 0..4000 {
+        w.step(|_| {});
+        clone.step(|_| {});
+        assert_eq!(w.checksum(), clone.checksum(), "tick {tick}");
+        following |= [91, 92, 93].iter().any(|&id| {
+            w.object(id).unwrap().ai().unwrap().state() == Some(rsage_sim::ai::AI_FOLLOW_PATH)
+        });
+    }
+    assert!(following, "original column state was entered");
+    for id in [91, 92, 93] {
+        let o = w.object(id).unwrap();
+        assert_eq!(o.ai().unwrap().state(), Some(AI_IDLE));
+        assert!(o.position[0] > 800.0, "unit {id}: {:?}", o.position);
+        let cells = w.pathfinder().unwrap().unit_cells(id);
+        assert_eq!(cells.goal, cells.current, "unit {id}");
+    }
+    assert!(w.boundaries().is_empty(), "{:?}", w.boundaries());
+}
+#[test]
+fn group_gather_uses_distinct_closest_goals_and_returns_to_idle() {
+    let mut w = build_movement_group(
+        Some(true),
+        Message::DoMoveTo {
+            position: [310.0, 325.0, 0.0],
+        },
+        true,
+    );
+    let mut tighten = false;
+    let mut clone = w.clone();
+    for tick in 0..1000 {
+        w.step(|_| {});
+        clone.step(|_| {});
+        assert_eq!(w.checksum(), clone.checksum(), "tick {tick}");
+        tighten |= [91, 92, 93].iter().any(|&id| {
+            w.object(id).unwrap().ai().unwrap().state() == Some(rsage_sim::ai::AI_MOVE_AND_TIGHTEN)
+        });
+    }
+    assert!(tighten);
+    let mut goals = vec![];
+    for id in [91, 92, 93] {
+        let o = w.object(id).unwrap();
+        assert_eq!(o.ai().unwrap().state(), Some(AI_IDLE));
+        assert!(
+            (o.position[0] - 310.0).abs() < 40.0 && (o.position[1] - 325.0).abs() < 40.0,
+            "{:?}",
+            o.position
+        );
+        let cells = w.pathfinder().unwrap().unit_cells(id);
+        assert_eq!(cells.goal, cells.current);
+        goals.push(cells.goal);
+    }
+    goals.sort();
+    goals.dedup();
+    assert_eq!(goals.len(), 3);
+    assert!(w.boundaries().is_empty(), "{:?}", w.boundaries());
 }

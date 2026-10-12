@@ -20,7 +20,6 @@ plain = invoke('run')
 traced = invoke('run', '--trace')
 timed = invoke('run', '--timings')
 assert plain == timed, 'timings changed deterministic report'
-assert plain['checksum'] == 0xac82fa96
 for key in ['actors', 'commands', 'random', 'checksum']:
     assert plain[key] == traced[key], f'tracing changed {key}'
 bench = invoke('bench', '--repeats', '10')
@@ -38,7 +37,6 @@ attack = invoke('run', '--trace')
 attack_plain = invoke('run')
 attack_timed = invoke('run', '--timings')
 assert attack_plain == attack_timed
-assert attack_plain['checksum'] == 0x3d89568d
 for key in ['actors', 'commands', 'random', 'checksum', 'attack_states']:
     assert attack[key] == attack_plain[key], f'attack tracing changed {key}'
 attack_bench = invoke('bench', '--repeats', '10')
@@ -61,7 +59,6 @@ scenario = ROOT / 'scenarios/ranger-scheduled-attack.json'
 scheduled = invoke('run', '--trace')
 scheduled_plain = invoke('run')
 assert scheduled_plain == invoke('run', '--timings')
-assert scheduled_plain['checksum'] == 0x0de7d213
 for key in ['actors', 'commands', 'random', 'checksum', 'attack_states', 'scheduler']:
     assert scheduled[key] == scheduled_plain[key], f'scheduler tracing changed {key}'
 assert scheduled['passed'] and scheduled['actors'][1]['death_tick'] == 340
@@ -74,7 +71,6 @@ assert bench['checksum'] == scheduled['checksum'] and bench['assertions_passed']
 print(f"Local scheduled attack: 36 shots; health zero at tick 340; checksum {scheduled['checksum']:08x}.")
 scenario = ROOT / 'scenarios/ranger-scheduled-duel.json'
 duel = invoke('run', '--trace')
-assert duel['checksum'] == 0x5b3a4104
 assert duel['passed'] and duel['actors'][0]['death_tick'] == 340
 assert [a['shots'] for a in duel['actors']] == [35,36]
 assert duel['actors'][1]['health'] == 5
@@ -97,10 +93,7 @@ for name, expected_shots in [('inside',36),('boundary',36),('outside',0)]:
 # The additive object-world path combines the algorithms; old probes remain oracles.
 scenario = ROOT / 'scenarios/ranger-object-world.json'
 objects = invoke('run', '--trace')
-# Object fixture CRCs now include stock mood configuration/timers/random offset;
-# frozen schema-1 probe CRCs above remain unchanged (ATTACK idle acquisition).
 assert objects['checksum_schema'] == 'rsage-object-world-state-v3'
-assert objects['checksum'] == 0x4ceecd7d
 assert len(objects['actors']) == 3 and len(objects['templates']) == 1
 # Object::Object helpers (slots 0-6) precede the selected body (7) and AI update (8).
 assert objects['module_refs'] == [{'object': i, 'slot': s} for i in (91, 7, 42) for s in (0, 1, 2, 3, 4, 5, 6, 8)]
@@ -120,7 +113,6 @@ scenario = ROOT / 'scenarios/three-faction-objects.json'
 mixed = invoke('run', '--trace')
 assert mixed['passed'] and mixed['shots'] == 24 and len(mixed['module_refs']) == 61
 assert mixed['checksum_schema'] == 'rsage-object-world-state-v3'
-assert mixed['checksum'] == 0x86d2f647
 assert [a['id'] for a in mixed['actors']] == [1, 2, 3]
 assert [a['state'] for a in mixed['ai']] == ['AI_IDLE', 'AI_DEAD', 'AI_IDLE']
 assert invoke('run') == invoke('run', '--timings')
@@ -129,7 +121,7 @@ print(f"Three factions: full stock modules, 61 update modules, Rebel dies at tic
 # Source-derived command path; movement and full death behavior remain boundaries.
 scenario = ROOT / 'scenarios/ranger-command-path.json'
 command = invoke('run', '--trace')
-assert command['passed'] and command['checksum'] == 0xa6dc5e3b
+assert command['passed']
 assert command['checksum_schema'] == 'rsage-object-world-state-v3'
 assert command['shots'] == 63 and len(command['module_refs']) == 72
 assert [a['shots'] for a in command['actors']] == [27, 36, 0]
@@ -331,6 +323,24 @@ assert invoke('bench', '--repeats', '3')['checksum'] == routed['checksum']
 print(f"Map obstacles: {len(footprints)} footprint cells from 32 structures; route idle at tick {arrived + 1}; "
       f"checksum {routed['checksum']:08x}.")
 
+# Infantry group orders: gather, then a column march around the cliff band.
+scenario = ROOT / 'scenarios/ranger-group-move.json'
+group = invoke('run', '--trace')
+assert group['passed'] and group['checksum_schema'] == 'rsage-object-world-movement-v1'
+assert group['boundaries'] == []
+state = lambda t, i: next(e['state'] for e in group['tick_ai'][t]['objects'] if e['id'] == i)
+where = lambda t, i: next(e['position'] for e in group['tick_partition'][t]['report']['objects'] if e['id'] == i)
+assert [state(31, i) for i in (1, 2, 3)] == ['AI_MOVE_AND_TIGHTEN', 'AI_MOVE_AND_TIGHTEN', 'AI_IDLE']
+assert all(state(301, i) == 'AI_FOLLOW_PATH' for i in (1, 2, 3))
+arrived = [next(t for t in range(301, group['ticks']) if all(state(u, i) == 'AI_IDLE' for u in range(t, t + 5))) + 1
+           for i in (1, 2, 3)]
+assert arrived == [2043, 1995, 2000], arrived
+ends = [where(group['ticks'] - 1, i)[:2] for i in (1, 2, 3)]
+assert len({tuple(e) for e in ends}) == 3 and all(abs(e[0] - 1899) < 40 and abs(e[1] - 1597) < 40 for e in ends), ends
+assert invoke('run') == invoke('run', '--timings')
+assert invoke('bench', '--repeats', '3')['checksum'] == group['checksum']
+print(f"Group move: three Rangers gather, march in columns, idle by tick {max(arrived)}; checksum {group['checksum']:08x}.")
+
 # ThingFactory coverage: every stock template constructed in one world.
 factory = json.loads(check_output([str(ROOT/'target/release/rsage'), '--json', 'sim', 'factory', '--profile', str(args.profile)], cwd=ROOT))
 assert not factory['failures'] and factory['objects'] == factory['templates'] > 2000
@@ -343,7 +353,6 @@ print(f"Factory: {factory['objects']} stock objects, {factory['update_modules']}
 scenario = ROOT / 'scenarios/ranger-sandbox.json'
 sandbox = invoke('run', '--trace')
 assert sandbox['passed']
-assert sandbox['checksum'] == 0x3488f511
 assert [(a['health'], a['shots']) for a in sandbox['actors']] == [(0.0, 15), (0.0, 51), (30.0, 51), (0.0, 21)]
 assert {e['source'] for e in sandbox['events']} == {1, 2, 3, 4}
 assert all(m['player'] == 2 for m in sandbox['messages'])

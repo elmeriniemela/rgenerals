@@ -173,6 +173,7 @@ struct App {
     cursor: [f32; 2],
     /// Cursor at the last button press (left, right): a release nearby is a click.
     pressed: [[f32; 2]; 2],
+    shift: bool,
     scenario: Option<PathBuf>,
     export: PathBuf,
     error: Option<String>,
@@ -290,7 +291,11 @@ impl ApplicationHandler for App {
                 if down {
                     self.pressed[index] = self.cursor;
                 } else if self.dragging[index] && moved < 4.0 {
-                    self.input([input::Button::Select, input::Button::Command][index]);
+                    self.input(if index == 0 && self.shift {
+                        input::Button::AddSelect
+                    } else {
+                        [input::Button::Select, input::Button::Command][index]
+                    });
                 }
                 self.dragging[index] = down;
                 if self.player.is_some()
@@ -301,6 +306,9 @@ impl ApplicationHandler for App {
                     self.dragging[0] = false;
                     self.action(action);
                 }
+            }
+            WindowEvent::ModifiersChanged(modifiers) => {
+                self.shift = modifiers.state().shift_key();
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let down = event.state == ElementState::Pressed;
@@ -776,6 +784,7 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         next_redraw: Instant::now(),
         cursor: [0.0; 2],
         pressed: [[0.0; 2]; 2],
+        shift: false,
         scenario: scenario_path,
         export: args.export,
         error: None,

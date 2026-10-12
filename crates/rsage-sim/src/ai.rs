@@ -18,6 +18,8 @@ use serde::{Deserialize, Serialize};
 
 pub const AI_IDLE: u32 = 0;
 pub const AI_MOVE_TO: u32 = 1;
+pub const AI_FOLLOW_PATH: u32 = 6;
+pub const AI_MOVE_AND_TIGHTEN: u32 = 24;
 pub const AI_ATTACK_OBJECT: u32 = 10;
 pub const AI_DEAD: u32 = 13;
 /// AIStates.cpp IDLE_COUNTDOWN_DELAY = LOGICFRAMES_PER_SECOND * 2.
@@ -132,6 +134,10 @@ struct AiState {
     force_idle_frames: u32,
     /// The AI_MOVE_TO state's AIInternalMoveToState instance.
     move_to: motion::MoveState,
+    goal_path: Vec<[f32; 3]>,
+    follow: motion::Follow,
+    tighten: motion::Tighten,
+    group_used: bool,
 }
 
 struct VictimContext<'a, W: World> {
@@ -199,6 +205,14 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                     .push("move: locomotor/pathfinder not ported");
                 sm::CONTINUE
             }
+            AI_FOLLOW_PATH => match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
+                (Some(m), Some(c)) => self.ai.follow.enter(m, c, &self.ai.goal_path),
+                _ => sm::FAILURE,
+            },
+            AI_MOVE_AND_TIGHTEN => match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
+                (Some(m), Some(c)) => self.ai.tighten.enter(m, c, self.ai.goal_position),
+                _ => sm::FAILURE,
+            },
             AI_ATTACK_OBJECT => {
                 // AIAttackState::onEnter (mood matrix, construction and ammo checks
                 // pass for the ported subset).
@@ -287,6 +301,18 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 }
                 time_to_sleep as i32
             }
+            AI_FOLLOW_PATH => match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
+                (Some(m), Some(c)) => {
+                    self.ai
+                        .follow
+                        .update(m, c, &self.ai.goal_path, &mut self.ai.goal_position)
+                }
+                _ => sm::FAILURE,
+            },
+            AI_MOVE_AND_TIGHTEN => match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
+                (Some(m), Some(c)) => self.ai.tighten.update(m, c),
+                _ => sm::FAILURE,
+            },
             AI_MOVE_TO => match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
                 (Some(m), Some(c)) => m.update_move_to(&mut self.ai.move_to, c),
                 _ => sm::CONTINUE,
@@ -339,6 +365,14 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
         {
             self.ai.move_to.on_exit(m);
         }
+        if let Some(m) = self.motion.as_deref_mut() {
+            if state == AI_FOLLOW_PATH {
+                self.ai.follow.exit(m);
+            }
+            if state == AI_MOVE_AND_TIGHTEN {
+                self.ai.tighten.exit(m);
+            }
+        }
         if state == AI_ATTACK_OBJECT {
             // AIAttackState::onExit deletes the child machine and clears attack state.
             let now = self.world.now();
@@ -381,6 +415,8 @@ impl Ai {
             machine: Machine::new(vec![
                 state(AI_IDLE),
                 state(AI_MOVE_TO),
+                state(AI_FOLLOW_PATH),
+                state(AI_MOVE_AND_TIGHTEN),
                 state(AI_ATTACK_OBJECT),
                 state(AI_DEAD),
             ])
@@ -397,6 +433,10 @@ impl Ai {
                 attacking: false,
                 force_idle_frames,
                 move_to: motion::MoveState::default(),
+                goal_path: vec![],
+                follow: motion::Follow::default(),
+                tighten: motion::Tighten::default(),
+                group_used: false,
             },
             attack: Attack::default(),
             last_source: None,
@@ -425,6 +465,17 @@ impl Ai {
             m.hash_state(crc);
             self.s.move_to.hash_state(crc);
             self.attack.hash_state(crc);
+            if self.s.group_used {
+                crc.update(b"group-v1");
+                self.s.follow.hash_state(crc);
+                self.s.tighten.hash_state(crc);
+                crc.update(&(self.s.goal_path.len() as u32).to_le_bytes());
+                for p in &self.s.goal_path {
+                    for v in p {
+                        crc.update(&v.to_bits().to_le_bytes());
+                    }
+                }
+            }
         }
     }
     pub fn motion(&self) -> Option<&Motion> {
@@ -596,6 +647,7 @@ impl Ai {
             // internalClear: goals reset before the command sets its own.
             b.ai.goal_object = None;
             b.ai.goal_position = [0.0; 3];
+            b.ai.goal_path.clear();
             setup(b.ai);
             b.last_source = Some(source);
             m.set(state, world.now(), b).unwrap();
@@ -650,6 +702,50 @@ impl Ai {
         self.command(world, id, rng, effects, ctx, source, AI_MOVE_TO, |s| {
             s.goal_position = position
         });
+        true
+    }
+    /// privateFollowPath / privateTightenToPosition for supported player infantry.
+    #[allow(clippy::too_many_arguments)]
+    pub fn group_move<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        path: Vec<[f32; 3]>,
+        tighten: bool,
+        forbid_player: bool,
+    ) -> bool {
+        if !self.allowed(
+            world.effectively_dead(id),
+            forbid_player,
+            CommandSource::Player,
+        ) || path.is_empty()
+        {
+            return false;
+        }
+        let goal = *path.last().unwrap();
+        self.command(
+            world,
+            id,
+            rng,
+            effects,
+            ctx,
+            CommandSource::Player,
+            if tighten {
+                AI_MOVE_AND_TIGHTEN
+            } else {
+                AI_FOLLOW_PATH
+            },
+            |s| {
+                s.goal_position = goal;
+                s.group_used = true;
+                if !tighten {
+                    s.goal_path = path;
+                }
+            },
+        );
         true
     }
     /// privateIdle (projectiles ignore it; no contained passengers exist yet).

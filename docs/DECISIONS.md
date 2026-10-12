@@ -196,3 +196,8 @@
   and exact negative integers floor to n − 1. Oracles use the extracted functions
   (asm helpers translated) and `rsage-compat::numeric` ports them; ported code never
   substitutes `ceilf`/`floorf`. [FOUNDATION](FOUNDATION.md) owns the vectors.
+
+- **D28 — Checks assert behavior, not checksum values.** Without a stock-executable
+  oracle a pinned checksum proves only "nothing changed" and fails on harmless state
+  additions. Checks compare checksums between runs (CLI/viewer per tick, replay,
+  timings, benchmark repeats) and assert events, states, positions and outcomes.
