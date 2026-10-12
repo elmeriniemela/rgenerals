@@ -540,6 +540,21 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
                     )?,
                     model,
                 )?;
+                // ConditionState MOVING: object worlds only (probes never move).
+                let run = match shown[0]
+                    .draw
+                    .as_ref()
+                    .and_then(|d| d.moving_animation.as_ref())
+                {
+                    Some((name, distance)) if player.world.core().is_some() => {
+                        let path = rifle::clip_path(name)?;
+                        Some((
+                            rsage_assets::w3d::animation::load(vfs, &path, model)?,
+                            *distance,
+                        ))
+                    }
+                    _ => None,
+                };
                 let idle = &view.animation.as_ref().unwrap().clip;
                 player.rifle = Some(rifle::Binding::new(
                     player
@@ -553,9 +568,13 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
                         idle_frames: idle.frame_count,
                         fire_fps: clip.clip.frame_rate,
                         fire_frames: clip.clip.frame_count,
+                        run: run
+                            .as_ref()
+                            .map(|(r, d)| (r.clip.frame_rate, r.clip.frame_count, *d)),
                     },
                 ));
                 view.rifle_clip = Some(clip);
+                view.run_clip = run.map(|(r, _)| r);
                 view.update_actor_poses(&player)?;
             }
             view.combat = true;

@@ -101,7 +101,8 @@ impl Playback {
         });
         if let Some(rifle) = &mut self.rifle {
             if let Some(conditions) = self.world.conditions() {
-                rifle.step_conditions(self.world.actors(), &conditions);
+                let motion = crate::rifle::motion_inputs(&self.world);
+                rifle.step_conditions(self.world.actors(), &conditions, &motion);
             } else {
                 rifle.step(self.world.tick(), self.world.actors(), &shots);
             }
@@ -289,6 +290,7 @@ mod tests {
             p.rifle = Some(crate::rifle::Binding::new(
                 p.world.actors().iter().map(|a| a.id),
                 crate::rifle::Config {
+                    run: None,
                     idle_fps: 30,
                     idle_frames: 168,
                     fire_fps: 30,

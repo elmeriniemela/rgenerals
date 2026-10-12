@@ -111,6 +111,9 @@ pub struct DrawData {
     pub model: String,
     pub primary_animation: Option<String>,
     pub primary_mode: Option<String>,
+    /// ConditionState MOVING: clip and its DistanceCovered (W3DAnimationInfo).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moving_animation: Option<(String, f32)>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

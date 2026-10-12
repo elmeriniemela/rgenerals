@@ -317,6 +317,8 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
     let mut model = None;
     let mut animation = None;
     let mut mode = None;
+    let mut moving = None;
+    let mut moving_count = 0;
     for e in &module.module.fields {
         let Value::Block { args, fields } = &e.value else {
             continue;
@@ -329,6 +331,19 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
                 .find_map(|f| token(&f.value))
             {
                 model = Some(m.to_owned());
+            }
+        } else if e.token == "ConditionState" && args.len() == 1 && args[0] == "MOVING" {
+            // Animation = name [DistanceCovered] (INI::scanReal, default 0).
+            for f in state.iter().filter(|f| f.token == "Animation") {
+                let Value::Tokens(t) = &f.value else { continue };
+                let distance = match t.get(1) {
+                    Some(d) => rsage_assets::ini::scan_real(d)?,
+                    None => 0.0,
+                };
+                // Several MOVING animations are a client random choice (unported):
+                // leave such templates without a run clip.
+                moving_count += 1;
+                moving = t.first().map(|name| (name.clone(), distance));
             }
         } else if e.token == "ConditionState" && args.len() == 1 && args[0] == "USING_WEAPON_A" {
             for f in state {
@@ -356,6 +371,7 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
         model,
         primary_animation: animation,
         primary_mode: mode,
+        moving_animation: moving.filter(|_| moving_count == 1),
     }))
 }
 

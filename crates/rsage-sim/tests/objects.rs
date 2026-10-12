@@ -317,6 +317,7 @@ fn draw_data_does_not_change_simulation_identity() {
         model: "presentation".into(),
         primary_animation: None,
         primary_mode: None,
+        moving_animation: None,
     });
     let a = World::new(&s, t, "synthetic").unwrap();
     let b = World::new(&s, changed.into(), "synthetic").unwrap();

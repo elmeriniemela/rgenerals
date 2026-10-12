@@ -58,8 +58,8 @@ Move/attack: Ranger 1 moves 1–10 s, stops, is ordered to attack at 11 s, walks
 about (1240, 950) and fires from about 18 s; Ranger 2 acquires Ranger 1 automatically and dies
 at about 29.5 s. Map structures: buildings are not drawn, but their footprints show as
 magenta cells; Ranger 1 heads north around both buildings from 1 s, turns down to its
-goal past the second and stops at about 17 s. Walking animation is not ported (idle pose
-slides). Sandbox: left-click a blue Ranger to select it, right-click ground to move
+goal past the second and stops at about 17 s. Moving Rangers now play the run clip
+(speed-matched); still pending review. Sandbox: left-click a blue Ranger to select it, right-click ground to move
 or an enemy to attack, X stops, P saves `artifacts/sessions/session.json` (replay with
 `target/release/rsage --json sim run --profile artifacts/stock.json
 artifacts/sessions/session.json`). At 15 s both enemies walk over and attack Ranger 1;

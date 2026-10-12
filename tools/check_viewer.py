@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Headless CLI/diagram/model-scene comparison; never creates a window or GPU."""
 import argparse
+import math
+import struct
 import json
 import os
 from headless import check_output
@@ -71,6 +73,20 @@ fire_path='art/w3d/airngr_ata.w3d'
 fire=run(cli+['assets','animation','--profile',args.profile,fire_path]+[str(v) for f in range(6) for v in ('--frame',f)])
 assert fire['animation']['clip']['frame_count']==6 and fire['animation']['clip']['frame_rate']==30
 fire_poses={p['sampled_frame']:p['geometry_sha256'] for p in fire['poses']}
+run_path='art/w3d/airngr_rna.w3d'
+run_clip=run(cli+['assets','animation','--profile',args.profile,run_path]+[str(v) for f in range(56) for v in ('--frame',f)])
+assert run_clip['animation']['clip']['frame_count']==56 and run_clip['animation']['clip']['frame_rate']==30
+run_poses={p['sampled_frame']:p['geometry_sha256'] for p in run_clip['poses']}
+def F(x):
+    '''Round to binary32 (Rust f32 arithmetic is IEEE single, round-to-nearest).'''
+    return struct.unpack('f',struct.pack('f',x))[0]
+
+
+def advance(frame, delta, frames):
+    frame=F(frame+delta); end=F(frames-1)
+    if frame>=end: frame=F(frame-end)
+    if frame>=end: frame=F(0)
+    return frame
 
 
 def verify_rifle(viewed, baseline):
@@ -84,7 +100,7 @@ def verify_rifle(viewed, baseline):
         assert viewed['tick_conditions']==baseline['tick_conditions']
     assert len(viewed['actor_animation_trace'])==viewed['ticks']
     assert viewed['actor_poses']==viewed['actor_animation_trace'][-1]['actors']
-    tracks={a['id']:{'firing':False,'frame':0,'last':None} for a in baseline['actors']}
+    tracks={a['id']:{'firing':False,'moving':False,'frame':F(0),'mult':F(1),'last':None} for a in baseline['actors']}
     shots={}
     for event in baseline['events']:
         shots.setdefault(event['tick']+1,set()).add(event['source'])
@@ -98,18 +114,31 @@ def verify_rifle(viewed, baseline):
             alive=actor['death_tick'] is None or tick<=actor['death_tick']
             firing=(baseline['tick_conditions'][tick-1]['objects'][source]['using_primary'] if production
                     else alive and state['last'] is not None and tick-state['last']<6)
-            if firing != state['firing']: state['frame']=0
-            else:
-                state['frame']+=1
-                end=(6 if firing else 168)-1
-                if state['frame']>=end: state['frame']-=end
-                if state['frame']>=end: state['frame']=0
-            state['firing']=firing
+            # MOVING (W3DModelDraw::adjustAnimSpeedToMovementSpeed, DistanceCovered 30).
+            moving=False; speed=0.0
+            if production:
+                ai=next(o for o in baseline['tick_ai'][tick-1]['objects'] if o['id']==actor['id'])
+                moving=not firing and ai.get('moving',False)
+                v=next((o['state']['velocity'] for o in baseline['tick_physics'][tick-1]['report']['objects'] if o['id']==actor['id']),[0,0,0]) if 'tick_physics' in baseline else [0,0,0]
+                v=[F(x) for x in v]  # JSON's shortest f32 text is not the exact binary32
+                speed=F(math.sqrt(F(F(F(v[0]*v[0])+F(v[1]*v[1]))+F(v[2]*v[2]))))
+            if firing != state['firing'] or moving != state['moving']: state['frame']=F(0); state['mult']=F(1)
+            elif moving:
+                if speed>0:
+                    desired=F(F(30/speed)*F(1000/30)); natural=F(F(56*1000)/30)
+                    if desired>0: state['mult']=F(natural/desired)
+                state['frame']=advance(state['frame'],state['mult'],56)
+            else: state['frame']=advance(state['frame'],F(1),6 if firing else 168)
+            state['firing']=firing; state['moving']=moving
+            sampled=round(state['frame'])  # FISTP nearest-even
+            if sampled>=(56 if moving else 6 if firing else 168): sampled=0
             assert pose['id']==actor['id'] and pose['firing']==firing
-            assert pose['clip']==(fire_path if firing else clip_path)
-            assert pose['requested_frame']==pose['sampled_frame']==state['frame']
+            assert pose['clip']==(fire_path if firing else run_path if moving else clip_path), (tick, pose['clip'])
+            assert F(pose['requested_frame'])==state['frame'] and pose['sampled_frame']==sampled, (tick, pose, state)
             assert pose['vertex_offset']==index*vertices
-            assert pose['geometry_sha256']==(fire_poses if firing else pose_by_frame)[state['frame']]
+            assert pose['geometry_sha256']==(fire_poses if firing else run_poses if moving else pose_by_frame)[sampled]
+    if production and any(o.get('moving') for f in baseline['tick_ai'] for o in f['objects']):
+        assert any(p['clip']==run_path for f in viewed['actor_animation_trace'] for p in f['actors'])
     if baseline['shots']:
         assert any(p['firing'] for f in viewed['actor_animation_trace'] for p in f['actors'])
     else:

@@ -42,6 +42,9 @@ pub struct AiView {
     pub goal_object: Option<u32>,
     pub goal_position: Option<[f32; 3]>,
     pub selected: bool,
+    /// MODELCONDITION_MOVING as the AI maintains it (presentation input).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub moving: bool,
 }
 impl World {
     pub fn core_mut(&mut self) -> Option<&mut objects::World> {
@@ -105,6 +108,9 @@ impl World {
                         goal_position: (state == Some("AI_MOVE_TO"))
                             .then(|| ai.unwrap().goal_position()),
                         selected: core.selection(o.actor.player).contains(&o.actor.id),
+                        moving: ai
+                            .and_then(|a| a.motion())
+                            .is_some_and(|m| m.snapshot().model_moving),
                     }
                 })
                 .collect(),

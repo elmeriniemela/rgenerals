@@ -298,6 +298,21 @@ not the source's reload/condition behavior. Each simulation tick updates each
 actor's track outside World, even without redraws; pause/step/speed/restart preserve
 poses and checksums. It never consumes simulation RNG.
 
+## Run animation
+
+Object worlds also play the Ranger's plain `MOVING` condition state,
+`AIRngr_SKL.AIRngr_RNA` (LOOP, 56 frames at 30 fps) with its `DistanceCovered` of 30
+read from the same draw module. The track selects it while the AI's
+MODELCONDITION_MOVING flag is set (the original sets it on path following and clears
+it after a quarter second blocked) and the unit is not using its primary weapon;
+fire wins over MOVING. `W3DModelDraw::adjustAnimSpeedToMovementSpeed` is ported:
+each tick the frame-rate multiplier becomes natural duration / (distance ÷ physics
+speed × MSEC_PER_LOGICFRAME_REAL), kept while speed is zero; a clip change restarts
+at frame zero with multiplier 1. CLIMBING, MOVING|ATTACKING aliases, injured run
+clips, stand/run transition clips and client random speed remain unported.
+`check_viewer.py` recomputes every run frame from the CLI's moving flags and physics
+velocities in binary32 and compares sampled poses with the CLI animation sampler.
+
 Decoded clips, textures, indices and material bindings are shared. CPU poses feed
 separate contiguous vertex regions for each actor, with shared indexed draws and
 matching instance indices. Opaque/additive ordering and diagnostic muzzle/hit

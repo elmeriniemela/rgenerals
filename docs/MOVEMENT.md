@@ -18,8 +18,8 @@ at 1 second. It settles onto its pathfind cell at start, walks north-east, turns
 the cliff band near (1216, 1134), then heads to the adjusted goal (1890.5, 1580.5)
 and returns to idle at tick 1662 (about 55 seconds). Ranger 2 stands near the
 destination and never moves; both acquire each other and fight after arrival. With `--pathfind-grid` the route can be compared with
-the cliff/water classification. Walking animation is not ported; the Ranger slides
-in its idle pose while turning to face its controller heading.
+the cliff/water classification. The Ranger plays its run clip while moving, at a
+rate matched to its speed ([MODELS](MODELS.md#run-animation)).
 
 ## Ported path
 
