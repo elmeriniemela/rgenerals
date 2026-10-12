@@ -293,6 +293,10 @@ pub struct Globals {
     /// AIData ForceIdleMSEC in frames (TAiData default 1).
     force_idle_frames: u32,
     guard_outer_human: f32,
+    guard_inner_human: f32,
+    guard_scan_rate: u32,
+    guard_return_scan_rate: u32,
+    guard_chase_frames: u32,
     pub partition_cell_size: f32,
     pub gravity: f32,
     /// GameData GroundStiffness (GlobalData default 0.5).
@@ -322,6 +326,10 @@ impl Globals {
             enable_repulsors: boolean(&ai, "EnableRepulsors", false),
             force_idle_frames: uint(&ai, "ForceIdleMSEC", 1),
             guard_outer_human: real(&ai, "GuardOuterModifierHuman", 0.0),
+            guard_inner_human: real(&ai, "GuardInnerModifierHuman", 0.0),
+            guard_scan_rate: uint(&ai, "GuardEnemyScanRate", 0),
+            guard_return_scan_rate: uint(&ai, "GuardEnemyReturnScanRate", 0),
+            guard_chase_frames: uint(&ai, "GuardChaseUnitsDuration", 0),
             partition_cell_size: real(&game, "PartitionCellSize", 0.0),
             gravity: real(&game, "Gravity", -1.0),
             ground_stiffness: real(&game, "GroundStiffness", 0.5),
@@ -761,6 +769,16 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                             .and_then(Value::real)
                             .unwrap_or(0.0)
                             * globals.guard_outer_human,
+                        guard: rsage_sim::ai::GuardData {
+                            inner_range: thing
+                                .field("VisionRange")
+                                .and_then(Value::real)
+                                .unwrap_or(0.0)
+                                * globals.guard_inner_human,
+                            scan_rate: globals.guard_scan_rate,
+                            return_scan_rate: globals.guard_return_scan_rate,
+                            chase_frames: globals.guard_chase_frames,
+                        },
                     }),
                     turret: (thing.name == "AmericaVehicleHumvee"
                         || definitions::single_gun_turret(thing))
@@ -836,6 +854,10 @@ mod tests {
             enable_repulsors: false,
             force_idle_frames: 1,
             guard_outer_human: 0.0,
+            guard_inner_human: 0.0,
+            guard_scan_rate: 0,
+            guard_return_scan_rate: 0,
+            guard_chase_frames: 0,
             partition_cell_size: 0.0,
             gravity: -1.0,
             ground_stiffness: 0.5,

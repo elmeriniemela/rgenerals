@@ -609,6 +609,21 @@ impl Motion {
         st.goal = goal;
         st.on_enter(self, ctx, &mut PlainRepath)
     }
+    /// AIGuardReturnState::onEnter: the goal is adjusted once here and again by the
+    /// internal move state's onEnter.
+    pub fn enter_guard_return(&mut self, st: &mut MoveState, ctx: &mut Ctx, goal: [f32; 3]) -> i32 {
+        let mut adjusted = goal;
+        if !self.mover.airborne {
+            ctx.finder.adjust_destination(
+                &self.mover,
+                ctx.units,
+                ctx.position,
+                &mut adjusted,
+                None,
+            );
+        }
+        self.enter_move_with(st, ctx, adjusted, true)
+    }
     pub fn update_move_to(&mut self, st: &mut MoveState, ctx: &mut Ctx) -> i32 {
         st.update(self, ctx, &mut PlainRepath)
     }

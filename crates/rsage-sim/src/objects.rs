@@ -291,6 +291,9 @@ pub enum Message {
     DoMoveTo { position: [f32; 3] },
     /// MSG_DO_ATTACKMOVETO.
     DoAttackMoveTo { position: [f32; 3] },
+    /// MSG_DO_GUARD_POSITION: argument 1 is the `GuardMode` (0 normal, 1 without
+    /// pursuit, 2 flying units only).
+    DoGuardPosition { position: [f32; 3], mode: u8 },
     /// MSG_DO_STOP.
     DoStop,
     /// MSG_DOCK: the selected group docks with a supply warehouse or center.
@@ -393,6 +396,12 @@ pub struct Object {
     max_health: f32,
     /// W3DDebrisDraw model name of an OCL debris object.
     debris_model: Option<String>,
+    /// ActiveBody `m_lastDamageInfo` source and `m_lastDamageTimestamp`
+    /// (0xFFFFFFFF until damaged); `m_lastDamageCleared` is cleared by AI callbacks
+    /// that only see a read-only world.
+    last_damage_source: Option<u32>,
+    last_damage_frame: u32,
+    last_damage_cleared: std::cell::Cell<bool>,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct ModuleRef {
@@ -571,6 +580,21 @@ impl ai::World for View<'_> {
         ctx: Option<&motion::Ctx>,
     ) -> Option<u32> {
         self.0.find_closest_enemy(id, range, attack_buildings, ctx)
+    }
+    fn guard_target(
+        &self,
+        id: u32,
+        center: [f32; 3],
+        range: f32,
+        flying_only: bool,
+    ) -> Option<u32> {
+        self.0.guard_target(id, center, range, flying_only)
+    }
+    fn attacker_to_return_fire(&self, id: u32) -> Option<u32> {
+        self.0.attacker_to_return_fire(id)
+    }
+    fn last_damage_source(&self, id: u32) -> Option<u32> {
+        self.0.object(id).and_then(|o| o.last_damage_source)
     }
     fn now(&self) -> u32 {
         self.0.tick
@@ -964,6 +988,9 @@ impl World {
                 })
                 .then_some(self.tick),
             debris_model: None,
+            last_damage_source: None,
+            last_damage_frame: u32::MAX,
+            last_damage_cleared: std::cell::Cell::new(false),
         }));
         if self.lookup.len() <= id as usize {
             self.lookup.resize(id as usize + 1, None);
@@ -2293,6 +2320,40 @@ impl World {
                     );
                 }
             }
+            Message::DoGuardPosition { position, mode } => {
+                // groupGuardPosition: every member with an AI guards the point.
+                let Some(members) = group else { return };
+                for id in members {
+                    let o = self.object(id).unwrap();
+                    let t = &self.templates[o.template];
+                    let mobile = !t.is_kind_of("IMMOBILE") && !t.is_kind_of("PROJECTILE");
+                    self.command(
+                        id,
+                        CommandSource::Player,
+                        |ai, view, rng, effects, data, ctx| {
+                            let ModuleData::AiUpdate {
+                                forbid_player_commands,
+                                ..
+                            } = *data
+                            else {
+                                unreachable!()
+                            };
+                            ai.guard_position(
+                                view,
+                                id,
+                                rng,
+                                effects,
+                                ctx,
+                                position,
+                                mode,
+                                mobile,
+                                forbid_player_commands,
+                                CommandSource::Player,
+                            )
+                        },
+                    );
+                }
+            }
             Message::DoStop => {
                 let Some(members) = group else { return };
                 for id in members {
@@ -2947,6 +3008,36 @@ impl World {
             died,
         })
     }
+    /// ActiveBody::attemptDamage's `m_lastDamageInfo` bookkeeping: damage in the same
+    /// or the next frame keeps the earlier record unless the new source is a vehicle,
+    /// infantry or faction structure (or the old source is gone).
+    fn record_damage(&mut self, j: usize, source: u32) {
+        let tick = self.tick;
+        let victim = self.objects[j].as_ref().unwrap();
+        let record = if victim.last_damage_frame != tick
+            && victim.last_damage_frame != tick.wrapping_sub(1)
+        {
+            true
+        } else {
+            let previous = victim.last_damage_source.and_then(|s| self.object(s));
+            match (self.object(source), previous) {
+                (Some(new), Some(_)) => {
+                    let t = &self.templates[new.template];
+                    t.is_kind_of("VEHICLE")
+                        || t.is_kind_of("INFANTRY")
+                        || t.kind_of.iter().any(|k| k.starts_with("FS_"))
+                }
+                (Some(_), None) => true,
+                (None, _) => false,
+            }
+        };
+        if record {
+            let victim = self.objects[j].as_mut().unwrap();
+            victim.last_damage_source = Some(source);
+            victim.last_damage_frame = tick;
+            victim.last_damage_cleared.set(false);
+        }
+    }
     /// The event, ActiveBody's fear check and the death callbacks of one hit.
     fn finish_hit(&mut self, source: u32, j: usize, hit: Hit, emit: &mut impl FnMut(Event)) {
         let Hit {
@@ -2965,6 +3056,9 @@ impl World {
             health,
             died,
         });
+        if damage > 0.0 {
+            self.record_damage(j, source);
+        }
         // ActiveBody::attemptDamage's fear check precedes onDie; audio itself is
         // outside the core. Exact threshold hits intentionally consume no draw.
         if before / maximum > 0.25 && health / maximum < 0.25 && health > 0.0 {

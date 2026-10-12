@@ -775,6 +775,26 @@ fn ctrl_click_attack_moves_a_ranger() {
 }
 
 #[test]
+#[ignore = "viewer change sweep: 9000-tick sandbox click session"]
+fn alt_click_guards_a_point_with_a_ranger() {
+    let Some(vfs) = vfs() else { return };
+    let (messages, _, frames) = scripted(vfs, "ranger-sandbox-guard.json", &[33]);
+    let own: Vec<Value> = messages
+        .iter()
+        .filter(|m| m.player == 1)
+        .map(|m| serde_json::to_value(&m.message).unwrap())
+        .collect();
+    assert_eq!(own[1]["type"], "do_guard_position");
+    assert_eq!(own[1]["mode"], 0);
+    let view = frames[0]
+        .ai_views()
+        .unwrap()
+        .into_iter()
+        .find(|v| v.id == 1);
+    assert_eq!(view.unwrap().state, Some("AI_GUARD"));
+}
+
+#[test]
 fn supply_gathering_presents_the_shared_economy_headlessly() {
     let Some(vfs) = vfs() else { return };
     present_supply(vfs, &root().join("scenarios/supply-gather.json"));

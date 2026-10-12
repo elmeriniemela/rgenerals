@@ -1138,3 +1138,46 @@ fn attack_move_engages_targets_on_the_way_then_resumes_deterministically() {
         assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
     }
 }
+
+#[test]
+fn a_guarding_crusader_kills_the_intruder_in_its_circle_and_returns_deterministically() {
+    let mut states = std::collections::BTreeSet::new();
+    let mut farthest: f32 = 0.0;
+    let Some(run) = play("crusader-guard.json", |world| {
+        let core = world.core().unwrap();
+        if let Some(o) = core.object(6) {
+            if let Some(state) = o.ai().and_then(|a| a.state()) {
+                states.insert(state);
+            }
+            if core.tick() > 460 {
+                farthest = farthest.max((o.position[0] - 600.0).hypot(o.position[1] - 520.0));
+            }
+        }
+    }) else {
+        return;
+    };
+    assert!(run.assertions);
+    assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
+    // The tank is in AI_GUARD throughout its nested attacks, leaves the post to shoot
+    // the Humvee 215 units away, and never engages the one 445 units away.
+    assert!(states.contains(&rsage_sim::ai::AI_GUARD));
+    assert!(!states.contains(&rsage_sim::ai::AI_ATTACK_OBJECT));
+    assert!(farthest > 40.0 && farthest < 270.0, "{farthest}");
+    let hits = |source, target| {
+        run.events
+            .iter()
+            .filter(|e| e.source == source && e.target == target)
+            .count()
+    };
+    assert_eq!((hits(6, 4), hits(6, 5)), (4, 0));
+    let vfs = vfs().unwrap();
+    let prepared =
+        rsage_scenario::load_with_vfs(vfs, &root().join("scenarios/crusader-guard.json")).unwrap();
+    let mut first = prepared.initial;
+    let mut replay = first.clone();
+    for tick in 0..prepared.scenario.tick_limit {
+        first.step(|_| {});
+        replay.step(|_| {});
+        assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
+    }
+}

@@ -54,6 +54,7 @@ fn idle_scan_waits_for_force_idle_draws_once_and_enters_attack_from_ai() {
         attack_buildings: false,
         check_rate: 60,
         vision_range: 150.0,
+        guard: Default::default(),
     }));
     ai.on_object_created(&view, 1, &mut rng);
     for _ in 0..ai::NESTED_IDLE_MACHINES {
@@ -95,6 +96,7 @@ fn disabled_auto_acquire_gate_preserves_random_draw_and_timer() {
         attack_buildings: false,
         check_rate: 60,
         vision_range: 150.0,
+        guard: Default::default(),
     }));
     ai.on_object_created(&view, 1, &mut rng);
     let expected = rng.clone();

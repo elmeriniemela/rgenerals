@@ -10,6 +10,7 @@
 //! lends movement services (see `motion`), otherwise the unit holds position;
 //! attacks need the ported weapon subset.
 mod dock;
+mod guard;
 mod truck;
 use crate::attack::{self, Attack};
 use crate::motion::{self, Motion};
@@ -28,6 +29,7 @@ pub const AI_MOVE_AND_TIGHTEN: u32 = 24;
 pub const AI_ATTACK_OBJECT: u32 = 10;
 pub const AI_DEAD: u32 = 13;
 pub const AI_DOCK: u32 = 14;
+pub const AI_GUARD: u32 = 16;
 pub const AI_ATTACK_MOVE_TO: u32 = 30;
 /// AIStates.h ATTACK_RETRY_COUNT / ATTACK_CLOSE_ENOUGH_CELLS.
 const ATTACK_RETRY_COUNT: i32 = 5;
@@ -46,6 +48,18 @@ pub struct Mood {
     pub attack_buildings: bool,
     pub check_rate: u32,
     pub vision_range: f32,
+    #[serde(default)]
+    pub guard: GuardData,
+}
+/// AIData guard settings as one unit sees them (`GuardInnerModifierHuman` applied to
+/// its vision range, scan rates and chase duration in frames).
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GuardData {
+    pub inner_range: f32,
+    pub scan_rate: u32,
+    pub return_scan_rate: u32,
+    pub chase_frames: u32,
 }
 
 pub const NO_MAX_SHOTS_LIMIT: i32 = 0x7fff_ffff;
@@ -68,6 +82,24 @@ pub trait World {
         _attack_buildings: bool,
         _ctx: Option<&motion::Ctx>,
     ) -> Option<u32> {
+        None
+    }
+    /// `AIGuardMachine::lookForInnerTarget`'s closest-object query.
+    fn guard_target(
+        &self,
+        _id: u32,
+        _center: [f32; 3],
+        _range: f32,
+        _flying_only: bool,
+    ) -> Option<u32> {
+        None
+    }
+    /// `hasAttackedMeAndICanReturnFire` (consumes the clearable last attacker).
+    fn attacker_to_return_fire(&self, _id: u32) -> Option<u32> {
+        None
+    }
+    /// The source of the body's last damage info.
+    fn last_damage_source(&self, _id: u32) -> Option<u32> {
         None
     }
     fn effectively_dead(&self, id: u32) -> bool;
@@ -187,8 +219,17 @@ struct Bound<'a, 'c, W: World> {
     motion: Option<&'a mut Motion>,
     ctx: Option<&'a mut motion::Ctx<'c>>,
     last_source: Option<CommandSource>,
-    /// Running the AIAttackMoveStateMachine (idle does not scan; goal is its own).
-    nested: bool,
+    /// The nested machine being run, if any (it has its own goal object).
+    nest: Nest,
+}
+/// Which nested machine a callback chain runs inside.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Nest {
+    None,
+    /// AIAttackMoveStateMachine: its idle does not scan.
+    AttackMove,
+    /// AIGuardMachine.
+    Guard,
 }
 /// The AI fields other than the machines (split from them for borrowing).
 #[derive(Debug, Clone)]
@@ -222,6 +263,8 @@ struct AiState {
     truck: Option<Truck>,
     /// The AI_ATTACK_MOVE_TO state instance and its nested machine.
     attack_move: AttackMove,
+    /// The AI_GUARD state's carried data and machine.
+    guard: guard::Guard,
 }
 /// AIAttackMoveToState: its own move state, retry counters and the nested
 /// AIAttackMoveStateMachine (AI_IDLE without scanning, AI_ATTACK_OBJECT).
@@ -273,14 +316,35 @@ fn mobile<'x, 'c, W: World>(
 impl<'c, W: World> Bound<'_, 'c, W> {
     /// Run `f` on the nested AIAttackMoveStateMachine with its own goal object.
     fn nested_run<R>(&mut self, f: impl FnOnce(&mut Machine, &mut Self) -> R) -> R {
-        let mut machine = self.ai.attack_move.machine.take().expect("nested machine");
-        std::mem::swap(&mut self.ai.goal_object, &mut self.ai.attack_move.goal);
-        self.nested = true;
+        self.run_nest(Nest::AttackMove, f)
+    }
+    /// Run `f` on a nested machine, whose goal object is swapped in for the call.
+    fn run_nest<R>(&mut self, nest: Nest, f: impl FnOnce(&mut Machine, &mut Self) -> R) -> R {
+        let mut machine = match nest {
+            Nest::AttackMove => self.ai.attack_move.machine.take(),
+            Nest::Guard => self.ai.guard.machine.take(),
+            Nest::None => unreachable!(),
+        }
+        .expect("nested machine");
+        self.swap_goal(nest);
+        let outer = std::mem::replace(&mut self.nest, nest);
         let result = f(&mut machine, self);
-        self.nested = false;
-        std::mem::swap(&mut self.ai.goal_object, &mut self.ai.attack_move.goal);
-        self.ai.attack_move.machine = Some(machine);
+        self.nest = outer;
+        self.swap_goal(nest);
+        match nest {
+            Nest::AttackMove => self.ai.attack_move.machine = Some(machine),
+            Nest::Guard => self.ai.guard.machine = Some(machine),
+            Nest::None => unreachable!(),
+        }
         result
+    }
+    fn swap_goal(&mut self, nest: Nest) {
+        let slot = match nest {
+            Nest::AttackMove => &mut self.ai.attack_move.goal,
+            Nest::Guard => &mut self.ai.guard.goal,
+            Nest::None => return,
+        };
+        std::mem::swap(&mut self.ai.goal_object, slot);
     }
     fn nested_idle(&self) -> bool {
         self.ai
@@ -387,6 +451,139 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         self.ai.attack_move.st = st;
         ret
     }
+    /// `AIAttackState::onEnter` (mood matrix, construction and ammo checks pass for
+    /// the ported subset); `exit` are the guard machine's attack parameters.
+    fn attack_enter(&mut self, exit: Option<&guard::Exit>) -> i32 {
+        let now = self.world.now();
+        if exit.is_some_and(|e| e.should_exit(self.world.now(), self.attack_goal_position())) {
+            return sm::SUCCESS;
+        }
+        // AIAttackState::onEnter (mood matrix, construction and ammo checks
+        // pass for the ported subset).
+        let Some(victim) = self.ai.goal_object else {
+            return sm::FAILURE;
+        };
+        if !self.world.exists(victim) || self.world.effectively_dead(victim) {
+            return sm::FAILURE; // notifyVictimIsDead
+        }
+        if !self.world.can_attack(self.id) {
+            self.effects
+                .boundaries
+                .push("attack: weapon not in ported subset");
+            return sm::FAILURE; // chooseWeapon would succeed in the original
+        }
+        if self.world.choose_weapon(self.id, victim) != Some(0) {
+            self.effects
+                .boundaries
+                .push("attack: selected weapon slot unsupported");
+            return sm::FAILURE;
+        }
+        let context = VictimContext {
+            world: self.world,
+            id: self.id,
+            victim,
+        };
+        let mut mobile = mobile(
+            self.attack.is_mobile(),
+            self.world,
+            self.id,
+            victim,
+            self.last_source,
+            self.motion.as_deref_mut(),
+            self.ctx.as_deref_mut(),
+        );
+        let status = self.attack.begin(now, &context, mobile.as_mut());
+        if status == sm::CONTINUE {
+            self.ai.attacking = true;
+            if let Some(turret) = self.turret.as_deref_mut() {
+                turret.set_target(Some(victim), now, self.ai.next_mood_check, self.rng);
+            }
+        }
+        status
+    }
+    /// `AIAttackState::update`.
+    fn attack_update(&mut self, exit: Option<&guard::Exit>) -> i32 {
+        let now = self.world.now();
+        if exit.is_some_and(|e| e.should_exit(now, self.attack_goal_position())) {
+            return sm::SUCCESS;
+        }
+        let Some(victim) = self.ai.goal_object else {
+            return sm::SUCCESS;
+        };
+        if !self.world.exists(victim) || self.world.effectively_dead(victim) {
+            return sm::SUCCESS; // "my, that was easy"
+        }
+        self.ai.current_victim = Some(victim);
+        if self.world.choose_weapon(self.id, victim) != Some(0) {
+            self.effects
+                .boundaries
+                .push("attack: selected weapon slot unsupported");
+            return sm::FAILURE;
+        }
+        let context = VictimContext {
+            world: self.world,
+            id: self.id,
+            victim,
+        };
+        let mobile_machine = self.attack.is_mobile();
+        let mut mobile = mobile(
+            self.attack.is_mobile(),
+            self.world,
+            self.id,
+            victim,
+            self.last_source,
+            self.motion.as_deref_mut(),
+            self.ctx.as_deref_mut(),
+        );
+        let (status, fired) = self.attack.step(now, &context, mobile.as_mut());
+        if let Some(turret) = self.turret.as_deref_mut() {
+            turret.set_target(Some(victim), now, self.ai.next_mood_check, self.rng);
+        }
+        if fired {
+            self.effects.fired = Some(victim);
+        }
+        if status == sm::FAILURE && !mobile_machine {
+            // The original AttackStateMachine would approach/chase a living
+            // victim that is out of range or not yet aimed at.
+            self.effects
+                .boundaries
+                .push("attack: approach/chase not ported");
+        }
+        // CONVERT_SLEEP_TO_CONTINUE
+        if status > 0 { sm::CONTINUE } else { status }
+    }
+    /// `AIAttackState::onExit`.
+    fn attack_exit(&mut self) {
+        // AIAttackState::onExit deletes the child machine and clears attack state.
+        let now = self.world.now();
+        let victim = self.ai.goal_object.unwrap_or(0);
+        let context = VictimContext {
+            world: self.world,
+            id: self.id,
+            victim,
+        };
+        let mut mobile = mobile(
+            self.attack.is_mobile(),
+            self.world,
+            self.id,
+            victim,
+            self.last_source,
+            self.motion.as_deref_mut(),
+            self.ctx.as_deref_mut(),
+        );
+        self.attack.stop_with(now, &context, mobile.as_mut());
+        if let Some(turret) = self.turret.as_deref_mut() {
+            turret.set_target(None, now, self.ai.next_mood_check, self.rng);
+        }
+        self.ai.attacking = false;
+        self.ai.current_victim = None;
+        self.ai.goal_object = None;
+    }
+    /// The machine goal object's position when it exists (`ExitConditions` input).
+    fn attack_goal_position(&self) -> Option<[f32; 3]> {
+        let goal = self.ai.goal_object?;
+        self.world.facts(goal).map(|f| f.position)
+    }
     fn moving(&mut self) -> Option<(&mut Motion, &mut motion::Ctx<'c>)> {
         match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
             (Some(m), Some(c)) => Some((m, c)),
@@ -457,50 +654,9 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 _ => sm::FAILURE,
             },
             AI_DOCK => dock::enter(self),
-            AI_ATTACK_OBJECT => {
-                // AIAttackState::onEnter (mood matrix, construction and ammo checks
-                // pass for the ported subset).
-                let Some(victim) = self.ai.goal_object else {
-                    return sm::FAILURE;
-                };
-                if !self.world.exists(victim) || self.world.effectively_dead(victim) {
-                    return sm::FAILURE; // notifyVictimIsDead
-                }
-                if !self.world.can_attack(self.id) {
-                    self.effects
-                        .boundaries
-                        .push("attack: weapon not in ported subset");
-                    return sm::FAILURE; // chooseWeapon would succeed in the original
-                }
-                if self.world.choose_weapon(self.id, victim) != Some(0) {
-                    self.effects
-                        .boundaries
-                        .push("attack: selected weapon slot unsupported");
-                    return sm::FAILURE;
-                }
-                let context = VictimContext {
-                    world: self.world,
-                    id: self.id,
-                    victim,
-                };
-                let mut mobile = mobile(
-                    self.attack.is_mobile(),
-                    self.world,
-                    self.id,
-                    victim,
-                    self.last_source,
-                    self.motion.as_deref_mut(),
-                    self.ctx.as_deref_mut(),
-                );
-                let status = self.attack.begin(now, &context, mobile.as_mut());
-                if status == sm::CONTINUE {
-                    self.ai.attacking = true;
-                    if let Some(turret) = self.turret.as_deref_mut() {
-                        turret.set_target(Some(victim), now, self.ai.next_mood_check, self.rng);
-                    }
-                }
-                status
-            }
+            AI_ATTACK_OBJECT => self.attack_enter(None),
+            AI_GUARD => self.guard_enter(),
+            guard::INNER..=guard::AGGRESSOR => self.guard_state_enter(state),
             _ => sm::CONTINUE,
         }
     }
@@ -520,7 +676,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 let old_offset = self.ai.idle_sleep_offset;
                 self.ai.idle_sleep_offset = 0;
                 // AIIdleState::DO_NOT_LOOK_FOR_TARGETS (the attack-move machine's idle).
-                if self.nested {
+                if self.nest == Nest::AttackMove {
                     return time_to_sleep as i32;
                 }
                 // getNextMoodTarget(true, true): gates precede the timer/random draw.
@@ -559,52 +715,9 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             // AIDeadState::update: no locomotor goal, stays effectively dead.
             AI_DEAD => sm::CONTINUE,
             AI_DOCK => dock::update(self),
-            AI_ATTACK_OBJECT => {
-                let Some(victim) = self.ai.goal_object else {
-                    return sm::SUCCESS;
-                };
-                if !self.world.exists(victim) || self.world.effectively_dead(victim) {
-                    return sm::SUCCESS; // "my, that was easy"
-                }
-                self.ai.current_victim = Some(victim);
-                if self.world.choose_weapon(self.id, victim) != Some(0) {
-                    self.effects
-                        .boundaries
-                        .push("attack: selected weapon slot unsupported");
-                    return sm::FAILURE;
-                }
-                let context = VictimContext {
-                    world: self.world,
-                    id: self.id,
-                    victim,
-                };
-                let mobile_machine = self.attack.is_mobile();
-                let mut mobile = mobile(
-                    self.attack.is_mobile(),
-                    self.world,
-                    self.id,
-                    victim,
-                    self.last_source,
-                    self.motion.as_deref_mut(),
-                    self.ctx.as_deref_mut(),
-                );
-                let (status, fired) = self.attack.step(now, &context, mobile.as_mut());
-                if let Some(turret) = self.turret.as_deref_mut() {
-                    turret.set_target(Some(victim), now, self.ai.next_mood_check, self.rng);
-                }
-                if fired {
-                    self.effects.fired = Some(victim);
-                }
-                if status == sm::FAILURE && !mobile_machine {
-                    // The original AttackStateMachine would approach/chase a living
-                    // victim that is out of range or not yet aimed at.
-                    self.effects
-                        .boundaries
-                        .push("attack: approach/chase not ported");
-                }
-                // CONVERT_SLEEP_TO_CONTINUE
-                if status > 0 { sm::CONTINUE } else { status }
-            }
+            AI_ATTACK_OBJECT => self.attack_update(None),
+            AI_GUARD => self.guard_update(),
+            guard::INNER..=guard::AGGRESSOR => self.guard_state_update(state),
             _ => sm::CONTINUE,
         }
     }
@@ -635,34 +748,17 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             }
         }
         if state == AI_ATTACK_OBJECT {
-            // AIAttackState::onExit deletes the child machine and clears attack state.
-            let now = self.world.now();
-            let victim = self.ai.goal_object.unwrap_or(0);
-            let context = VictimContext {
-                world: self.world,
-                id: self.id,
-                victim,
-            };
-            let mut mobile = mobile(
-                self.attack.is_mobile(),
-                self.world,
-                self.id,
-                victim,
-                self.last_source,
-                self.motion.as_deref_mut(),
-                self.ctx.as_deref_mut(),
-            );
-            self.attack.stop_with(now, &context, mobile.as_mut());
-            if let Some(turret) = self.turret.as_deref_mut() {
-                turret.set_target(None, now, self.ai.next_mood_check, self.rng);
-            }
-            self.ai.attacking = false;
-            self.ai.current_victim = None;
-            self.ai.goal_object = None;
+            self.attack_exit();
+        }
+        if state == AI_GUARD {
+            self.guard_exit();
+        }
+        if (guard::INNER..=guard::AGGRESSOR).contains(&state) {
+            self.guard_state_exit(state);
         }
     }
-    fn condition(&mut self, _: u32, _: u32) -> bool {
-        false
+    fn condition(&mut self, _: u32, condition: u32) -> bool {
+        self.nest == Nest::Guard && self.guard_condition(condition)
     }
 }
 
@@ -683,6 +779,7 @@ impl Ai {
                 state(AI_FOLLOW_EXITPRODUCTION_PATH),
                 state(AI_MOVE_AND_TIGHTEN),
                 state(AI_ATTACK_MOVE_TO),
+                state(AI_GUARD),
                 state(AI_ATTACK_OBJECT),
                 state(AI_DEAD),
                 state(AI_DOCK),
@@ -707,6 +804,7 @@ impl Ai {
                 group_used: false,
                 dock: None,
                 truck: None,
+                guard: guard::Guard::new(),
                 attack_move: AttackMove {
                     machine: Some(
                         Machine::new(vec![state(AI_IDLE), state(AI_ATTACK_OBJECT)]).unwrap(),
@@ -792,6 +890,9 @@ impl Ai {
         if let Some(m) = &self.motion {
             m.hash_state(crc);
             self.s.move_to.hash_state(crc);
+            if self.s.guard.used {
+                self.s.guard.hash_state(crc);
+            }
             if self.s.attack_move.used {
                 crc.update(b"attack-move-v1");
                 self.s.attack_move.st.hash_state(crc);
@@ -893,7 +994,7 @@ impl Ai {
             motion: self.motion.as_mut(),
             ctx,
             last_source: self.last_source,
-            nested: false,
+            nest: Nest::None,
         };
         let result = f(&mut self.machine, &mut b);
         // friend_setLastCommandSource calls made by state callbacks persist.
@@ -1101,6 +1202,31 @@ impl Ai {
         }
         self.command(world, id, rng, effects, ctx, source, AI_MOVE_TO, |s| {
             s.goal_position = position
+        });
+        true
+    }
+    /// privateGuardPosition (player/script branch).
+    #[allow(clippy::too_many_arguments)]
+    pub fn guard_position<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        position: [f32; 3],
+        mode: u8,
+        mobile: bool,
+        forbid_player: bool,
+        source: CommandSource,
+    ) -> bool {
+        if !self.allowed(world.effectively_dead(id), forbid_player, source) || !mobile {
+            return false;
+        }
+        self.command(world, id, rng, effects, ctx, source, AI_GUARD, |s| {
+            s.goal_position = position;
+            s.guard.position = position;
+            s.guard.mode = mode;
         });
         true
     }

@@ -1355,6 +1355,7 @@ fn idle_enemies_acquire_and_return_fire_without_messages() {
                 attack_buildings: false,
                 check_rate: 60,
                 vision_range: 150.0,
+                guard: Default::default(),
             });
         }
     }

@@ -166,6 +166,62 @@ impl World {
         let damage = d.damage * bonus.field(crate::veterancy::DAMAGE);
         armor.adjust_damage(d.damage_type, damage)
     }
+    /// `AIGuardMachine::lookForInnerTarget`'s closest-object query: enemies the weapon
+    /// can attack (new target), by 2D center distance from `center`, no range,
+    /// sight or building filters.
+    pub(super) fn guard_target(
+        &self,
+        id: u32,
+        center: [f32; 3],
+        range: f32,
+        flying_only: bool,
+    ) -> Option<u32> {
+        let me = self.object(id)?;
+        if !self.is_able_to_attack(me) {
+            return None;
+        }
+        self.partition.as_ref()?.closest(
+            id,
+            center,
+            range,
+            |other| {
+                let target = self.object(other)?;
+                let (dx, dy) = (
+                    target.position[0] - center[0],
+                    target.position[1] - center[1],
+                );
+                Some(dx * dx + dy * dy)
+            },
+            |other| {
+                let Some(target) = self.object(other) else {
+                    return false;
+                };
+                (!flying_only || self.templates[target.template].is_kind_of("AIRCRAFT"))
+                    && relationship_enemies(me.actor.player, target.actor.player)
+                    && self.able_to_attack(me, target, false, false).possible()
+            },
+        )
+    }
+    /// `hasAttackedMeAndICanReturnFire`: consumes the clearable last attacker and
+    /// returns it when it is a live enemy this object can attack.
+    pub(super) fn attacker_to_return_fire(&self, id: u32) -> Option<u32> {
+        let me = self.object(id)?;
+        if me.last_damage_cleared.get() {
+            return None;
+        }
+        let source = me.last_damage_source?;
+        me.last_damage_cleared.set(true);
+        let target = self.object(source)?;
+        if !relationship_enemies(me.actor.player, target.actor.player)
+            || Self::effectively_dead(target)
+            || !self.is_able_to_attack(me)
+        {
+            return None;
+        }
+        self.able_to_attack(me, target, false, false)
+            .possible()
+            .then_some(source)
+    }
     /// `AI::findClosestEnemy` for the idle/mood caller: live enemies the weapon can
     /// attack, within attack range (human players), in line of sight when the unit
     /// needs it, structures only when allowed.

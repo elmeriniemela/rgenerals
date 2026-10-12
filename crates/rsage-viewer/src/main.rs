@@ -61,6 +61,7 @@ struct App {
     pressed: [[f32; 2]; 2],
     shift: bool,
     ctrl: bool,
+    alt: bool,
     scenario: PathBuf,
     export: PathBuf,
     error: Option<String>,
@@ -173,6 +174,8 @@ impl ApplicationHandler for App {
                         input::Button::AddSelect
                     } else if index == 1 && self.ctrl {
                         input::Button::AttackMove
+                    } else if index == 1 && self.alt {
+                        input::Button::Guard
                     } else {
                         [input::Button::Select, input::Button::Command][index]
                     });
@@ -189,6 +192,7 @@ impl ApplicationHandler for App {
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.shift = modifiers.state().shift_key();
                 self.ctrl = modifiers.state().control_key();
+                self.alt = modifiers.state().alt_key();
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let down = event.state == ElementState::Pressed;
@@ -517,6 +521,7 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         pressed: [[0.0; 2]; 2],
         shift: false,
         ctrl: false,
+        alt: false,
         scenario: path,
         export: args.export,
         error: None,

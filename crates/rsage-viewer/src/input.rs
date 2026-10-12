@@ -21,6 +21,8 @@ pub enum Button {
     Command,
     /// Ctrl-right click: attack-move to the ground point.
     AttackMove,
+    /// Alt-right click: guard the ground point.
+    Guard,
     /// Stop key.
     Stop,
 }
@@ -136,6 +138,9 @@ pub fn press(
         }
         (Button::AttackMove, Some(Pick::Ground(position))) if selected => {
             Message::DoAttackMoveTo { position }
+        }
+        (Button::Guard, Some(Pick::Ground(position))) if selected => {
+            Message::DoGuardPosition { position, mode: 0 }
         }
         (Button::Stop, _) if selected => Message::DoStop,
         _ => return Ok(None),

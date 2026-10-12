@@ -132,3 +132,9 @@ Scenario `scenarios/crusader-attack-move.json`. New: a Crusader ordered to attac
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/crusader-attack-move.json --paused
 ```
+
+Scenario `scenarios/crusader-guard.json`. New: a Crusader ordered to guard (600, 520) drives to the point, leaves it to kill an enemy Humvee 215 units away (inside the guard circle), drives back and ignores a second Humvee 445 units away. In the sandbox, Alt plus right click guards a point. Known limits: no object/area guards, crates or follow attacks ([GUARD](GUARD.md)); headless checks cover it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/crusader-guard.json --paused
+```
