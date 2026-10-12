@@ -48,7 +48,6 @@ locomotor-goal demo. Open each pending scenario with
 its `review` text and expectations say what to look for. G shows the pathfinder
 overlay. Pending user review:
 
-- `scenarios/tournament-desert-map.json`: terrain primary blends; overlay with G.
 - `scenarios/ranger-move-route.json`: route around the cliff band, run clip.
 - `scenarios/ranger-move-attack.json`: move, stop, approach, fire, DYING clip and corpse removal.
 - `scenarios/ranger-move-map.json`: route around map structures.

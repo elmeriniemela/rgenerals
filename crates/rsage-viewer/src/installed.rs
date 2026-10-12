@@ -3,7 +3,7 @@
 //! through the real playback/presentation path and must keep the plain world's
 //! per-tick checksums, pass its expectations and pose/place every unit as the
 //! object conditions and partition say. Skips without RSAGE_PROFILE.
-use crate::{input, prepare, presentation, scene};
+use crate::{input, playback, prepare, presentation, scene, terrain};
 use rsage_assets::{profile::Profile, vfs::VirtualFileSystem};
 use serde_json::{Value, json};
 use std::{path::PathBuf, sync::OnceLock};
@@ -66,6 +66,26 @@ fn map_scenarios() -> Vec<PathBuf> {
     out
 }
 
+/// Worst drawn height of a ground unit's model foot above the drawn terrain mesh
+/// under it (the mesh the viewer actually uploads), in world units.
+fn float_above_mesh(
+    view: &terrain::View,
+    player: &playback::Playback,
+    foot: f32,
+    ground_ids: &[u32],
+) -> f32 {
+    let core = player.world.core().unwrap();
+    let instances = view.instances(player);
+    let mut worst = f32::MIN;
+    for (inst, id) in instances.iter().zip(ground_ids) {
+        let _ = core.object(*id).unwrap();
+        let (x, y) = (inst.position[0], inst.position[2]);
+        let mesh = view.mesh_height(x, y).unwrap();
+        worst = worst.max(inst.position[1] - foot - mesh);
+    }
+    worst
+}
+
 /// Static vehicle preparation shares authoritative instance positions and yaw.
 fn present_dozer(vfs: &VirtualFileSystem, path: &std::path::Path) -> String {
     let (mut player, mut view) = prepare(vfs, path, true).unwrap();
@@ -104,6 +124,11 @@ fn present_dozer(vfs: &VirtualFileSystem, path: &std::path::Path) -> String {
         assert_eq!(
             instances[0].position,
             [o.position[0], foot + o.position[2], o.position[1]]
+        );
+        let float = float_above_mesh(&view, &player, foot, &[143]);
+        assert!(
+            player.world.tick() < 3 || float.abs() < 3.0,
+            "dozer drawn {float} above the terrain mesh"
         );
         assert_eq!(
             instances[0].yaw,
@@ -717,6 +742,13 @@ fn present_construction(vfs: &VirtualFileSystem, path: &std::path::Path) -> Stri
         plain.step(|_| {});
         assert_eq!(player.world.checksum(), plain.checksum());
         view.update_actor_poses(&player).unwrap();
+        let foot = -view.model.as_ref().unwrap().bounds_min[2] + 0.5;
+        let float = float_above_mesh(&view, &player, foot, &[1]);
+        assert!(
+            player.world.tick() < 3 || float.abs() < 3.0,
+            "dozer drawn {float} above the terrain mesh at tick {}",
+            player.world.tick()
+        );
         let _ = scene::draw(&player, "dozer-build-power.json");
         assert_eq!(view.instances(&player).len(), 1);
         let groups = view.static_instances(&player);
