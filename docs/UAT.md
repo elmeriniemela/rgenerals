@@ -1,7 +1,8 @@
 # User acceptance review
 
-This is the shared queue for manual visual review. Agents add or update entries
-when headless checks are ready; the user removes entries after reviewing them.
+This is the shared queue for manual visual review. Agents append new scenario
+entries to the bottom after headless checks; users review from the top and remove
+entries after reviewing them. Agents update existing entries in place.
 Removal means reviewed within the stated scope, not complete original-game parity.
 Keep known implementation limitations in feature docs and [PARITY](PARITY.md).
 
@@ -19,6 +20,23 @@ cargo run --release -p rsage-viewer -- scenarios/<name>.json --paused
 ```
 
 ## Pending reviews
+
+### Barracks and war-factory production
+
+Scenarios `scenarios/barracks-production.json` and `scenarios/war-factory-production.json`.
+New: two Rangers are queued at a barracks ($225 each, built one after the other), a rally
+point is set, each Ranger appears at the barracks, walks out and parks at the rally point
+(the second beside the first), then both attack and kill an enemy Ranger. The war factory
+queues a Humvee: its progress passes 100% while the door opens (98 frames), the Humvee
+appears at tick 404 and drives to the rally point. Inspect the HUD expectations and that
+produced units appear at the building and keep to the rally point. Known limits: the
+barracks/war-factory models may not be drawn, no door animation or queue UI, no tank
+production ([PRODUCTION](PRODUCTION.md)).
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/barracks-production.json --paused
+cargo run --release -p rsage-viewer -- scenarios/war-factory-production.json --paused
+```
 
 ### Default armor targets
 
@@ -50,21 +68,4 @@ is pending.
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/base-expansion.json --paused
 cargo run --release -p rsage-viewer -- scenarios/tournament-desert-map.json --paused
-```
-
-### Barracks and war-factory production
-
-Scenarios `scenarios/barracks-production.json` and `scenarios/war-factory-production.json`.
-New: two Rangers are queued at a barracks ($225 each, built one after the other), a rally
-point is set, each Ranger appears at the barracks, walks out and parks at the rally point
-(the second beside the first), then both attack and kill an enemy Ranger. The war factory
-queues a Humvee: its progress passes 100% while the door opens (98 frames), the Humvee
-appears at tick 404 and drives to the rally point. Inspect the HUD expectations and that
-produced units appear at the building and keep to the rally point. Known limits: the
-barracks/war-factory models may not be drawn, no door animation or queue UI, no tank
-production ([PRODUCTION](PRODUCTION.md)).
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/barracks-production.json --paused
-cargo run --release -p rsage-viewer -- scenarios/war-factory-production.json --paused
 ```
