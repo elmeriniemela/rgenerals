@@ -183,3 +183,9 @@
   movement, acquisition and death callbacks are explicit boundaries. Schema v3
   includes message/group/selection and outer AI state; legacy probe CRCs stay
   frozen. [OBJECTS](OBJECTS.md) owns scope and migration evidence.
+
+- **D26 — GameMessages are inputs, not identity.** The object-world configuration
+  CRC hashes the scenario without its message list, so a viewer session's
+  interactive commands, exported as a scenario, replay under the same identity and
+  per-tick checksums. Fixture CRCs changed once for this; legacy probes stay frozen.
+  [VIEWER](VIEWER.md#sandbox-input) owns the input path.

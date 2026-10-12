@@ -91,6 +91,28 @@ impl Camera {
     pub fn zoom(&mut self, delta: f32) {
         self.distance = (self.distance * (-delta * 0.12).exp()).clamp(0.5, self.span * 6.0);
     }
+    /// terrain.wgsl's projection of a view-space point to logical canvas pixels.
+    pub fn project(&self, point: [f32; 3]) -> Option<[f32; 2]> {
+        let [eye, right, up, forward, projection] = self.uniform();
+        let delta = sub(point, [eye[0], eye[1], eye[2]]);
+        let dot = |a: [f32; 4]| delta[0] * a[0] + delta[1] * a[1] + delta[2] * a[2];
+        let z = dot(forward);
+        if z <= projection[2] {
+            return None;
+        }
+        let (x, y) = (dot(right) * projection[0] / z, dot(up) * projection[1] / z);
+        Some([(x + 1.0) * 0.5 * WIDTH, (1.0 - y) * 0.5 * HEIGHT])
+    }
+    /// The view-space ray (eye, direction) through a logical canvas pixel.
+    pub fn ray(&self, cursor: [f32; 2]) -> ([f32; 3], [f32; 3]) {
+        let [eye, right, up, forward, projection] = self.uniform();
+        let x = cursor[0] / WIDTH * 2.0 - 1.0;
+        let y = 1.0 - cursor[1] / HEIGHT * 2.0;
+        let direction = std::array::from_fn(|i| {
+            forward[i] + right[i] * x / projection[0] + up[i] * y / projection[1]
+        });
+        ([eye[0], eye[1], eye[2]], direction)
+    }
     pub fn uniform(&self) -> [[f32; 4]; 5] {
         let eye = [
             self.target[0] + self.distance * self.yaw.cos() * self.elevation.cos(),
@@ -118,7 +140,7 @@ impl Camera {
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable, serde::Serialize)]
 pub struct Instance {
-    position: [f32; 3],
+    pub position: [f32; 3],
     yaw: f32,
     color: [f32; 3],
     effect_visible: f32,

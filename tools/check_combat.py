@@ -99,7 +99,7 @@ scenario = ROOT / 'scenarios/ranger-object-world.json'
 objects = invoke('run', '--trace')
 # Schema v3 includes messages, selections and the outer AI machine.
 assert objects['checksum_schema'] == 'rsage-object-world-state-v3'
-assert objects['checksum'] == 0x788461ed
+assert objects['checksum'] == 0x787eeaed
 assert len(objects['actors']) == 3 and len(objects['templates']) == 1
 # Object::Object helpers (slots 0-6) precede the selected body (7) and AI update (8).
 assert objects['module_refs'] == [{'object': i, 'slot': s} for i in (91, 7, 42) for s in (0, 1, 2, 3, 4, 5, 6, 8)]
@@ -119,7 +119,7 @@ scenario = ROOT / 'scenarios/three-faction-objects.json'
 mixed = invoke('run', '--trace')
 assert mixed['passed'] and mixed['shots'] == 24 and len(mixed['module_refs']) == 61
 assert mixed['checksum_schema'] == 'rsage-object-world-state-v3'
-assert mixed['checksum'] == 0x2c745c5c
+assert mixed['checksum'] == 0x2c745ce7
 assert [a['id'] for a in mixed['actors']] == [1, 2, 3]
 assert [a['state'] for a in mixed['ai']] == ['AI_IDLE', 'AI_DEAD', 'AI_IDLE']
 assert invoke('run') == invoke('run', '--timings')
@@ -128,7 +128,7 @@ print(f"Three factions: full stock modules, 61 update modules, Rebel dies at tic
 # Source-derived command path; movement and full death behavior remain boundaries.
 scenario = ROOT / 'scenarios/ranger-command-path.json'
 command = invoke('run', '--trace')
-assert command['passed'] and command['checksum'] == 0x41bba2ed
+assert command['passed'] and command['checksum'] == 0x3e92a2ed
 assert command['checksum_schema'] == 'rsage-object-world-state-v3'
 assert command['shots'] == 63 and len(command['module_refs']) == 72
 assert [a['shots'] for a in command['actors']] == [27, 36, 0]

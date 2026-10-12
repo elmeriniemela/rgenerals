@@ -1,45 +1,41 @@
-# Next task: Interactive sandbox commands (milestone 4)
+# Next task: Idle auto-acquire and return fire (milestone 4)
 
-PLAN "Gameplay-first sequence" step 5 is closed (D22): stock map objects spawn and
-their structures block routes ([OBJECTS](OBJECTS.md#map-objects)). [STATUS](STATUS.md)
-indexes implemented prerequisites; [PARITY](PARITY.md) owns coverage and feature-doc
-links.
+PLAN milestone 4's sandbox has its command path: viewer clicks become original
+GameMessages and sessions replay headlessly ([VIEWER](VIEWER.md#sandbox-input)).
+[STATUS](STATUS.md) indexes prerequisites; [PARITY](PARITY.md) owns coverage.
 
 ## Outcome
 
-Milestone 4's sandbox: the user selects scenario Rangers in the viewer and issues move,
-attack and stop orders with the mouse/keyboard. Each input becomes an original
-GameMessage (create/select group, `do_move_to`, `do_attack_object`, `do_stop`) appended
-to the world's message stream at the current tick, so the shared core runs it exactly
-as a scripted scenario message. The session's messages are saved as a scenario that
-`rsage sim run` replays to the same per-tick checksums. Keep simulation authoritative
-and independent of presentation.
+Units fight back. Idle (and attacked) units acquire enemies the way the original
+does: AIIdleState's periodic enemy scan, `AIUpdateInterface::getNextMoodTarget`/mood
+timers, `PartitionManager` closest-enemy iteration within vision/weapon range, and
+the retaliation path when damaged, entering AI_ATTACK_OBJECT with CMD_FROM_AI. In
+`scenarios/ranger-sandbox.json` the user's Rangers return fire when the scripted
+enemies attack. Keep RNG draws (mood delays) and update order literal.
 
 ## Active contract
 
-- Viewer input: picking (screen ray to terrain/actor), selection, right-click
-  move/attack, a stop key; inputs are queued to the next tick boundary, never applied
-  mid-step. Map objects stay unpresented and unselectable.
-- Recording: a session export writes the scenario plus recorded messages; CLI replay
-  must match the viewer's checksums.
-- Multi-unit selections need `groupMoveToPosition` formation/column paths; until they
-  are ported, multi-unit orders are rejected with an explicit boundary.
-- Retain the frozen legacy probes and movement/map scenarios.
+- Port the idle-state auto-acquire scan and its timing/RNG, the target choice
+  (closest/priority subset needed by Rangers) and damage retaliation.
+- Explicit boundaries for stealth, garrisons, guard/hunt states and attack priority
+  tables beyond the ported unit subset.
+- Retain the frozen legacy probes; update pinned fixture CRCs only with evidence.
 
 ## First reads
 
-- `python3 tools/context.py`; PLAN milestone 4 and "Gameplay-first sequence"; D22.
-- [VIEWER](VIEWER.md), [MOVEMENT](MOVEMENT.md), [OBJECTS](OBJECTS.md);
-  `viewer/src/{main,playback,scene}.rs`, `sim/src/objects.rs` (messages).
-- Original `GameMessage` creation in `CommandXlat.cpp`/`SelectionXlat.cpp` for the
-  message shapes the ported dispatcher accepts. Resolve exact symbols first.
+- `python3 tools/context.py`; PLAN milestone 4; D22, D25 and D26.
+- [ATTACK](ATTACK.md), [OBJECTS](OBJECTS.md), [PARTITION](PARTITION.md);
+  `sim/src/{ai,objects,partition}.rs`.
+- Original `AIStates.cpp` AIIdleState, `AIUpdate.cpp` mood/auto-acquire,
+  `PartitionManager::getClosestObject*`, `ActiveBody`/`AIUpdate` damage notification.
+  Resolve exact symbols first.
 
 ## Acceptance
 
-- Headless scripted-input runs (`--headless-run` with an input script) produce the
-  same messages and checksums as the exported scenario under `rsage sim run`.
-- `python3 tools/verify.py --component viewer --profile artifacts/stock.json`, then
-  `python3 tools/verify.py --full --profile artifacts/stock.json`.
+- Source-derived oracle or synthetic vectors for target choice and timing; synthetic
+  tests of an idle unit acquiring and retaliating.
+- Sandbox: without user input both sides fight; CLI/viewer agreement and replay hold.
+- `python3 tools/verify.py --full --profile artifacts/stock.json`.
 
 ## Visual review
 
@@ -58,6 +54,7 @@ python3 tools/demo.py combat --build --scenario scenarios/ranger-move-route.json
 python3 tools/demo.py combat --scenario scenarios/ranger-move-route.json --pathfind-grid --paused
 python3 tools/demo.py combat --scenario scenarios/ranger-move-attack.json --paused
 python3 tools/demo.py combat --scenario scenarios/ranger-move-map.json --pathfind-grid --paused
+python3 tools/demo.py combat --scenario scenarios/ranger-sandbox.json --paused
 ```
 
 Move route: Ranger 1 snaps half a unit onto its cell, walks north-east from 1 s,
@@ -68,4 +65,9 @@ about (1240, 950) and fires from about 18 s; Ranger 2 returns fire from 20 s and
 at about 29.5 s. Map structures: buildings are not drawn, but their footprints show as
 magenta cells; Ranger 1 heads north around both buildings from 1 s, turns down to its
 goal past the second and stops at about 17 s. Walking animation is not ported (idle pose
-slides). Keep these reviews pending until the user reports results.
+slides). Sandbox: left-click a blue Ranger to select it, right-click ground to move
+or an enemy to attack, X stops, P saves `artifacts/sessions/session.json` (replay with
+`target/release/rsage --json sim run --profile artifacts/stock.json
+artifacts/sessions/session.json`). At 15 s both enemies walk over and attack Ranger 1;
+your Rangers do not return fire unless ordered (auto-acquire is the next task). Keep
+these reviews pending until the user reports results.

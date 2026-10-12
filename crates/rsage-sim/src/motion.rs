@@ -267,9 +267,15 @@ impl Motion {
             }
             self.is_attack_path = false;
             if let Some(t) = victim {
-                self.requested_destination = t.query.victim.unwrap().position;
-                ctx.boundaries
-                    .push("move: adjustToPossibleDestination not ported");
+                // Find a pathable destination near the victim.
+                let mut dest = t.query.victim.unwrap().position;
+                ctx.finder.adjust_to_possible_destination(
+                    &self.mover,
+                    ctx.units,
+                    ctx.position,
+                    &mut dest,
+                );
+                self.requested_destination = dest;
                 self.mover.ignored_obstacle = t.victim;
             }
         }
@@ -289,6 +295,23 @@ impl Motion {
             ctx.wake_now = true;
         }
     }
+    /// AIUpdateInterface::computeQuickPath for a ground (non-aircraft) unit.
+    fn compute_quick_path(&mut self, ctx: &mut Ctx, destination: [f32; 3]) -> bool {
+        // First, see if our path already goes to the destination.
+        if let Some(p) = &self.path {
+            let last = p.last();
+            let d: [f32; 3] = std::array::from_fn(|i| destination[i] - last.pos[i]);
+            if last.next_optimized.is_none() && d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < 0.25 {
+                return true;
+            }
+        }
+        self.destroy_path();
+        self.path = Some(Path::quick(ctx.position, destination));
+        self.path_timestamp = ctx.now;
+        self.blocked_frames = 0;
+        self.blocked_and_stuck = false;
+        true
+    }
     /// AIUpdateInterface::computePath for a ground unit.
     fn compute_path(&mut self, ctx: &mut Ctx, destination: [f32; 3]) -> bool {
         if !self.blocked_and_stuck {
@@ -297,8 +320,8 @@ impl Motion {
         self.retry_path = false;
         if !ctx.finder.in_maximum_extent(destination) && !ctx.finder.in_maximum_extent(ctx.position)
         {
-            ctx.boundaries.push("move: off-map quick path not ported");
-            return false;
+            // Starting off the map: no pathfinding, just a straight path.
+            return self.compute_quick_path(ctx, destination);
         }
         let mover = self.mover;
         ctx.finder.set_ignore_obstacle(mover.ignored_obstacle);
@@ -312,9 +335,8 @@ impl Motion {
                 true,
             )
         {
-            ctx.boundaries
-                .push("move: quick path for non-final goals not ported");
-            return false;
+            // Leaves the ignored obstacle set, as the original's early return does.
+            return self.compute_quick_path(ctx, destination);
         }
         let mut new_path = None;
         if ctx

@@ -78,6 +78,28 @@ models across that gap. These coordinates are never supplied to range, targeting
 RNG or checksums. The HUD explicitly labels this boundary. Asset format/pose
 scope: [MODELS](MODELS.md), [TERRAIN](TERRAIN.md). Death scope: [SCHEDULER](SCHEDULER.md).
 
+## Sandbox input
+
+Object worlds accept commands. A left click (press and release within 4 logical
+pixels; drags still orbit/pan) on one of the local player's Rangers selects it; a right
+click on an enemy attacks it and on the ground moves there; X stops; P writes the
+session scenario (default `artifacts/sessions/session.json`, `--export` overrides). The
+local player owns the first presented actor. Picking casts the camera ray against
+presented actors (8-unit radius cylinders) and then the logical terrain (2-unit march,
+bisection). Each input becomes an original GameMessage queued with
+`World::queue_message` on the current frame, after that frame's scripted messages,
+so it runs exactly like a scenario message (D26). Single selections only: group
+moves are unported.
+
+```bash
+python3 tools/demo.py combat --build --scenario scenarios/ranger-sandbox.json --paused
+target/release/rsage --json sim run --profile artifacts/stock.json artifacts/sessions/session.json
+```
+
+`--input` scripts headless clicks at game XY points through the same projection and
+picking (`scenarios/inputs/ranger-sandbox.json`); `check_viewer.py` replays the
+exported session in the CLI and requires identical per-tick checksums.
+
 ## Automated headless verification
 
 AI agents run only automated headless tests/scenarios. They must not launch a

@@ -196,5 +196,26 @@ if not args.headless_only:
             results.append({'scenario': scenario, 'mode': mode, 'ticks': viewed['ticks'],
                 'checksum': f"{viewed['checksum']:08x}", 'rendered_frames': viewed['rendered_frames'],
                 'adapter': viewed['adapter'], 'passed': True})
+# Sandbox input: scripted clicks at game points go through camera projection and
+# picking into GameMessages; the exported session replays to the same checksums.
+if not args.headless_only:
+    session = ROOT / 'target/viewer/sandbox-session.json'
+    flags = ['--world-view', '--animation', clip_path, '--rifle-fire']
+    played = run(viewer + ['scenarios/ranger-sandbox.json', '--headless-run', '--input',
+                           'scenarios/inputs/ranger-sandbox.json', '--export', str(session)] + flags)
+    replay = run(cli + ['sim', 'run', '--profile', args.profile, str(session), '--trace'])
+    assert played['passed'] and replay['passed']
+    assert replay['tick_checksums'] == played['tick_checksums'] and replay['messages'] == played['messages']
+    typed = [(m['tick'], m['message']['type']) for m in played['messages'] if m['player'] == 1]
+    assert typed == [(30, 'create_selected_group'), (31, 'do_move_to'), (60, 'create_selected_group'),
+                     (61, 'do_attack_object'), (300, 'create_selected_group'), (320, 'do_stop'),
+                     (330, 'do_attack_object')], typed
+    picked = [m['message'].get('objects', m['message'].get('target')) for m in played['messages'][:7]]
+    assert picked == [[1], None, [2], 3, [1], None, 4], picked
+    assert played['messages'][1]['message']['position'][:2] == [1100.0, 760.0]
+    assert [b['note'] for b in replay['boundaries']] == ['death: die modules not ported'] * 2
+    results.append({'scenario': 'scenarios/ranger-sandbox.json', 'mode': 'scripted-input',
+                    'ticks': played['ticks'], 'checksum': f"{played['checksum']:08x}",
+                    'rendered_frames': played['rendered_frames'], 'adapter': played['adapter'], 'passed': True})
 print(json.dumps({'evidence': 'headless asset/presentation preparation and shared-core tick agreement; no GPU or stock executable',
     'headless_assets_match': True, 'results': results}, indent=2))

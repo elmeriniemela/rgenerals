@@ -85,7 +85,7 @@ python3 tools/verify.py --full --profile artifacts/stock.json
 
 Full headless acceptance passed all 21 outer steps, including installed suites:
 `artifacts/verification/20261011T181113Z-8ca88618/summary.json`.
-The force demo ends at `9e35ddf8` (36 shots, target death tick 670); the existing
-terrain-backed command fixture intentionally becomes `baff157e` after physics
+The force demo ends at `8135ddf8` (36 shots, target death tick 670); the existing
+terrain-backed command fixture intentionally becomes `b7ff157e` after physics
 attachment and absolute Z updates. Its events/AI/RNG stay unchanged. All seven
 legacy probes and the three unattached object-world fixtures retain their CRCs.

@@ -461,7 +461,13 @@ impl World {
                 )
             })
             .collect();
-        config.update(&serde_json::to_vec(&(s, identity)).map_err(|e| e.to_string())?);
+        // GameMessages are inputs, not configuration: a session's interactive commands
+        // replay from an exported scenario under the same identity.
+        let setup = Scenario {
+            messages: vec![],
+            ..s.clone()
+        };
+        config.update(&serde_json::to_vec(&(&setup, identity)).map_err(|e| e.to_string())?);
         if let Some(t) = &terrain {
             config.update(b"logical-terrain-v1");
             config.update(&t.identity().to_le_bytes());
@@ -742,6 +748,28 @@ impl World {
     }
     pub fn messages(&self) -> &[MessageRecord] {
         &self.messages
+    }
+    /// Append a host GameMessage (interactive input) to the current frame's command
+    /// list, after the frame's recorded messages, under the scenario message rules.
+    /// A scenario listing the resulting `messages()` replays it exactly.
+    pub fn queue_message(&mut self, record: MessageRecord) -> Result<(), String> {
+        if record.tick != self.tick || record.player == 0 {
+            return Err("messages are queued for the current frame of a real player".into());
+        }
+        if record.message == Message::DoStop
+            && self
+                .objects()
+                .any(|o| self.templates[o.template].can_stealth)
+        {
+            return Err("MSG_DO_STOP with innate-stealth objects is not ported".into());
+        }
+        let at = self.next_message
+            + self.messages[self.next_message..]
+                .iter()
+                .take_while(|m| m.tick <= record.tick)
+                .count();
+        self.messages.insert(at, record);
+        Ok(())
     }
     /// Messages executed so far (the command list up to the current tick).
     pub fn executed_messages(&self) -> &[MessageRecord] {

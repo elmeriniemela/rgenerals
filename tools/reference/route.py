@@ -175,6 +175,7 @@ FINDER_SIGS = [
     'void Pathfinder::updatePos(', 'void Pathfinder::removePos(', 'void Pathfinder::removeUnitFromPathfindMap(', 'void Pathfinder::snapPosition(',
     'void Pathfinder::snapClosestGoalPosition(', 'Bool Pathfinder::goalPosition(', 'Bool Pathfinder::checkForAdjust(',
     'Bool Pathfinder::adjustDestination(', '/*static*/ Int Pathfinder::tightenPathCallback(',
+    'Bool Pathfinder::checkForPossible(', 'Bool Pathfinder::adjustToPossibleDestination(',
     'void Pathfinder::tightenPath(', 'Int Pathfinder::checkPathCost(',
     '/*static*/ Int Pathfinder::attackBlockedByObstacleCallback(', 'void Pathfinder::classifyObjectFootprint(',
     'void Pathfinder::internal_classifyObjectFootprint(', 'void PathfindZoneManager::markZonesDirty(',
@@ -292,6 +293,8 @@ int main(){
    else if(op=="rmpos"){finder->removePos(&o);std::cout<<"null";}
    else if(op=="adjust"){Coord3D d,g;int group;std::cin>>d.x>>d.y>>group>>g.x>>g.y;d.z=g.z=0;
     Bool ok=finder->adjustDestination(&o,loco,&d,group?&g:NULL);std::cout<<"["<<ok<<",";coord(d);std::cout<<"]";}
+   else if(op=="possible"){Coord3D d;std::cin>>d.x>>d.y;d.z=0;
+    Bool ok=finder->adjustToPossibleDestination(&o,loco,&d);std::cout<<"["<<ok<<",";coord(d);std::cout<<"]";}
    else if(op=="snap"){Coord3D d;std::cin>>d.x>>d.y;d.z=0;finder->snapClosestGoalPosition(&o,&d);coord(d);}
    else if(op=="snappos"){Coord3D d;std::cin>>d.x>>d.y;d.z=0;finder->snapPosition(&o,&d);coord(d);}
    else if(op=="goalpos"){Coord3D d;Bool ok=finder->goalPosition(&o,&d);std::cout<<"["<<ok<<",";coord(d);std::cout<<"]";}
@@ -540,6 +543,7 @@ def script(rng, span):
             target = rng.choice([point(), near(where[rng.randrange(len(objects))], 15)])
             group = rng.random() < 0.6
             ops.append(['adjust', k, *target, int(group), *(near(target, 25) if group else [0, 0])])
+            ops.append(['possible', k, *target])  # attack fallback toward a victim position
         elif kind in ('snap', 'snappos'):
             ops.append([kind, k, *near(where[rng.randrange(len(objects))], 20)])
         elif kind == 'attack':

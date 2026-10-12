@@ -175,6 +175,41 @@ fn modules_own_sleep_and_survive_heap_reordering_health_zero_and_explicit_destru
     assert_eq!(w.object(42).unwrap().actor.shots, 0);
 }
 #[test]
+fn queued_messages_replay_like_scripted_ones() {
+    let (mut s, t) = setup();
+    s.messages = vec![
+        select(0, 1, &[91]),
+        order(40, 1, Message::DoAttackObject { target: 7 }),
+        order(40, 1, Message::DoStop),
+        order(90, 1, Message::DoAttackObject { target: 42 }),
+    ];
+    let scripted = World::new(&s, t.clone(), "synthetic").unwrap();
+    // The session starts with the first and last messages; the others are input.
+    let input = s.messages[1..3].to_vec();
+    s.messages = vec![s.messages[0].clone(), s.messages[3].clone()];
+    let mut live = World::new(&s, t, "synthetic").unwrap();
+    let mut replay = scripted.clone();
+    assert_eq!(
+        live.checksum(),
+        replay.checksum(),
+        "messages are not identity"
+    );
+    for tick in 0..200 {
+        if tick == 40 {
+            assert!(live.queue_message(order(39, 1, Message::DoStop)).is_err());
+            assert!(live.queue_message(order(40, 0, Message::DoStop)).is_err());
+            for m in &input {
+                live.queue_message(m.clone()).unwrap();
+            }
+        }
+        live.step(|_| {});
+        replay.step(|_| {});
+        assert_eq!(live.checksum(), replay.checksum(), "tick {tick}");
+    }
+    assert_eq!(live.messages(), scripted.messages());
+}
+
+#[test]
 fn range_state_and_scheduler_compose_and_aim_provider_is_not_forced_aligned() {
     let (mut s, t) = setup();
     let mut inside = World::new(&s, t.clone(), "synthetic").unwrap();

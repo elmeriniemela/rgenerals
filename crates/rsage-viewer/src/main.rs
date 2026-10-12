@@ -1,5 +1,6 @@
 mod animation;
 mod font;
+mod input;
 mod model;
 mod playback;
 mod presentation;
@@ -42,9 +43,21 @@ struct Args {
     world_view: bool,
     #[arg(
         long,
-        help = "Overlay static ground classification; polygon water only, no routes"
+        help = "Overlay ground classification and map structure footprints; polygon water only, no routes"
     )]
     pathfind_grid: bool,
+    #[arg(
+        long,
+        requires_all = ["world_view", "headless_run"],
+        help = "Headless sandbox input script (JSON list of {tick, button, at})"
+    )]
+    input: Option<PathBuf>,
+    #[arg(
+        long,
+        help = "Session scenario written by the P key (or after a headless run)",
+        default_value = "artifacts/sessions/session.json"
+    )]
+    export: PathBuf,
     #[arg(
         long,
         requires = "world_view",
@@ -158,7 +171,10 @@ struct App {
     last: Instant,
     next_redraw: Instant,
     cursor: [f32; 2],
-
+    /// Cursor at the last button press (left, right): a release nearby is a click.
+    pressed: [[f32; 2]; 2],
+    scenario: Option<PathBuf>,
+    export: PathBuf,
     error: Option<String>,
 }
 impl App {
@@ -178,6 +194,18 @@ impl App {
             Action::Faster => player.faster(),
         }
         self.last = Instant::now();
+    }
+    /// Sandbox input on the shared world (queued for the current frame).
+    fn input(&mut self, button: input::Button) {
+        let (Some(player), Some(view)) = (&mut self.player, &self.terrain) else {
+            return;
+        };
+        let pick = input::pick(view, player, self.cursor);
+        match input::press(player, button, pick) {
+            Ok(Some(record)) => eprintln!("{}", presentation::message_text(&record)),
+            Ok(None) => {}
+            Err(error) => eprintln!("input rejected: {error}"),
+        }
     }
 }
 impl ApplicationHandler for App {
@@ -251,11 +279,20 @@ impl ApplicationHandler for App {
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 let down = state == ElementState::Pressed;
-                match button {
-                    MouseButton::Left => self.dragging[0] = down,
-                    MouseButton::Right => self.dragging[1] = down,
-                    _ => {}
+                let index = match button {
+                    MouseButton::Left => 0,
+                    MouseButton::Right => 1,
+                    _ => return,
+                };
+                // A press released within 4 logical pixels is a click, not a drag.
+                let moved = (self.cursor[0] - self.pressed[index][0])
+                    .hypot(self.cursor[1] - self.pressed[index][1]);
+                if down {
+                    self.pressed[index] = self.cursor;
+                } else if self.dragging[index] && moved < 4.0 {
+                    self.input([input::Button::Select, input::Button::Command][index]);
                 }
+                self.dragging[index] = down;
                 if self.player.is_some()
                     && down
                     && button == MouseButton::Left
@@ -291,6 +328,19 @@ impl ApplicationHandler for App {
                     return;
                 }
                 let action = match event.physical_key {
+                    PhysicalKey::Code(KeyCode::KeyX) => {
+                        self.input(input::Button::Stop);
+                        None
+                    }
+                    PhysicalKey::Code(KeyCode::KeyP) => {
+                        if let (Some(player), Some(source)) = (&self.player, &self.scenario) {
+                            match input::export(source, player, &self.export) {
+                                Ok(path) => eprintln!("Session saved: {}", path.display()),
+                                Err(error) => eprintln!("Session export failed: {error}"),
+                            }
+                        }
+                        None
+                    }
                     PhysicalKey::Code(KeyCode::Space) => Some(Action::Pause),
                     PhysicalKey::Code(KeyCode::ArrowRight) => Some(Action::Step),
                     PhysicalKey::Code(KeyCode::KeyR) => Some(Action::Restart),
@@ -409,6 +459,15 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
     if args.pathfind_grid && args.map.is_none() && !args.world_view {
         return Err("--pathfind-grid requires --map or --world-view".into());
     }
+    let scenario_path = (args.map.is_none()).then(|| {
+        args.scenario
+            .clone()
+            .unwrap_or_else(|| "scenarios/ranger-scheduled-duel.json".into())
+    });
+    let script: Vec<input::Scripted> = match &args.input {
+        Some(path) => serde_json::from_slice(&std::fs::read(path)?)?,
+        None => vec![],
+    };
     let (player, mut terrain, name) = if let Some(path) = args.map {
         let vfs = session.mount(&args.profile)?;
         let loaded = rsage_assets::map::load(vfs, &path)?;
@@ -554,6 +613,10 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
             let _ = scene::draw(&player, &name);
         }
         while !player.finished() {
+            let tick = player.world.tick();
+            for entry in script.iter().filter(|e| e.tick == tick) {
+                input::script(terrain.as_ref().unwrap(), &mut player, entry)?;
+            }
             player.single_step();
             if let Some(report) = player.world.physics_report() {
                 physics_trace.push(rsage_sim::physics::Frame {
@@ -678,6 +741,9 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         if !player.passed() {
             return Err("headless scenario assertions failed".into());
         }
+        if args.input.is_some() {
+            input::export(scenario_path.as_deref().unwrap(), &player, &args.export)?;
+        }
         return Ok(());
     }
     let mut app = App {
@@ -690,6 +756,9 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         last: Instant::now(),
         next_redraw: Instant::now(),
         cursor: [0.0; 2],
+        pressed: [[0.0; 2]; 2],
+        scenario: scenario_path,
+        export: args.export,
         error: None,
     };
     EventLoop::new()?.run_app(&mut app)?;

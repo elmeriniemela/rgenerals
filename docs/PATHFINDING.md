@@ -112,10 +112,11 @@ maps (flat, cliff walls, water islands, cliff noise) compare all cell zones, zon
 equivalency and block tables, then 1,160 sequential queries for three mover sizes and
 eight surface masks: zone screen, block passable flags, free cell infos, cumulative
 cells and every path node's bits, layer, optimize flag and next-optimized segment.
-127 queries find paths (2,953 nodes). Each map then runs a 270-operation script for
+127 queries find paths (2,953 nodes). Each map then runs a 295–299-operation script for
 six objects on two teams (infantry, vehicle, small and large footprints): positions,
 goals, removals, plain and group destination adjustment, snaps, path cost, line
-passability, attack view/range/paths (weapon, distance and LOS methods extracted from
+passability, `adjustToPossibleDestination` (after every adjustment, same target),
+attack view/range/paths (weapon, distance and LOS methods extracted from
 Weapon.cpp and PartitionManager.cpp) and findPath with eight point-on-path probes.
 Four structures (cylinder, transparent box, small and plain sphere) are inserted at
 frame 0 and randomly removed/reinserted with zone recalculations; results, every

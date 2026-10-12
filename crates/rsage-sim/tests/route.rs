@@ -311,6 +311,16 @@ fn original_occupancy_adjustment_cost_and_point_on_path() {
                         finder.adjust_destination(mover, &units, positions[k], &mut dest, group);
                     serde_json::json!([ok as u64, bits3(dest)])
                 }
+                "possible" => {
+                    let mut dest = p(2);
+                    let ok = finder.adjust_to_possible_destination(
+                        mover,
+                        &units,
+                        positions[k],
+                        &mut dest,
+                    );
+                    serde_json::json!([ok as u64, bits3(dest)])
+                }
                 "snap" => bits3(finder.snap_closest_goal_position(mover, &units, p(2))),
                 "snappos" => bits3(finder.snap_position(mover, p(2))),
                 "goalpos" => {

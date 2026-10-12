@@ -16,7 +16,7 @@ still incomplete. No stock executable has been run as an oracle.
 | Infantry turning/acceleration/braking controller and goal demo | [LOCOMOTOR](LOCOMOTOR.md) |
 | Static ground classification, original route search, occupancy and structure obstacles | [PATHFINDING](PATHFINDING.md) |
 | Single-unit move orders and attack approach along original routes | [MOVEMENT](MOVEMENT.md), [ATTACK](ATTACK.md) |
-| Live shared-core scenarios; Ranger combat view on stock terrain | [VIEWER](VIEWER.md) |
+| Live shared-core scenarios; Ranger combat view; sandbox click commands | [VIEWER](VIEWER.md) |
 | Logical ground height/normal/cliff/extent and terrain LOS provider | [GAMEPLAY_TERRAIN](GAMEPLAY_TERRAIN.md) |
 | Stock map heights, base tiles, primary blends and camera | [TERRAIN](TERRAIN.md) |
 | Stock Ranger textures, base pose and per-actor idle/fire previews | [MODELS](MODELS.md) |
@@ -28,8 +28,8 @@ death animation and full map semantics remain open. See [PARITY](PARITY.md) for 
 
 Priority (D22): gameplay breadth before presentation. Terrain/model polish is
 parked; definitions, object creation and the command path are available.
-Step 5 closed: stock map objects spawn and their structures block routes. Next is
-milestone 4's sandbox (PLAN).
+Step 5 closed: stock map objects spawn and their structures block routes. Milestone
+4's sandbox has click commands with replayable sessions; next is auto-acquire.
 
 Next: [bounded task and user visual-review state](NEXT.md).
 Executive overview: [project progress](progress.html).

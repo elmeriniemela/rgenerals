@@ -135,8 +135,12 @@ on exit. Range is the original `isWithinAttackRange`; the out-of-range condition
 checks terrain firing line of sight. Movers' aim input is alive-only (range is a
 condition, not a failed aim). `cannotPossiblyAttackObject` is false for the ported
 living-enemy subset; aiming still uses the scenario's explicit angle inputs because
-locomotor angle goals are unported. AI-sourced human chases (`isAllowedToChase`),
-`adjustToPossibleDestination` and `findClosestPath` fallbacks are recorded boundaries.
+locomotor angle goals are unported. When `findAttackPath` fails (for example a far
+victim beyond its 2,500-cell limit), `doPathfind` falls back literally to
+`adjustToPossibleDestination` near the victim (oracle-checked), ignores the victim as
+an obstacle and, being a non-final goal, takes `computeQuickPath`'s straight
+two-node path when the line is passable. AI-sourced human chases
+(`isAllowedToChase`) and `findClosestPath` remain recorded boundaries.
 
 `scenarios/ranger-move-attack.json` exercises it on stock data; `check_combat.py`
 asserts the move/stop, approach, first shot, return fire and outcome.

@@ -44,6 +44,12 @@ pub struct AiView {
     pub selected: bool,
 }
 impl World {
+    pub fn core_mut(&mut self) -> Option<&mut objects::World> {
+        match self {
+            Self::Probe(_) => None,
+            Self::Objects { core, .. } => Some(core),
+        }
+    }
     pub fn core(&self) -> Option<&objects::World> {
         match self {
             Self::Probe(_) => None,

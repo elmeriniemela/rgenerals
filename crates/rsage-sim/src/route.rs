@@ -855,6 +855,15 @@ impl Path {
     pub fn last(&self) -> &PathNode {
         self.nodes.last().unwrap()
     }
+    /// AIUpdateInterface::computeQuickPath's ground path: start (at the destination's
+    /// height) linked straight to the destination; not optimized.
+    pub fn quick(from: [f32; 3], destination: [f32; 3]) -> Self {
+        let mut path = Self::default();
+        path.prepend(destination, LAYER_GROUND);
+        path.prepend([from[0], from[1], destination[2]], LAYER_GROUND);
+        path.set_next_optimized(0, Some(1));
+        path
+    }
 }
 
 pub use crate::partition::Shape;
@@ -2302,6 +2311,114 @@ impl Pathfinder {
         }
         if group_dest.is_some() {
             return self.adjust_destination(mover, units, position, dest, None);
+        }
+        false
+    }
+    /// Pathfinder::checkForPossible: a passable cell in `from_zone` moves `dest` to it.
+    #[allow(clippy::too_many_arguments)]
+    fn check_for_possible(
+        &self,
+        crusher: bool,
+        from_zone: u16,
+        center: bool,
+        surfaces: u32,
+        cell: [i32; 2],
+        dest: &mut [f32; 3],
+        starting_in_obstacle: bool,
+    ) -> bool {
+        let Some(c) = self.get_cell(cell[0], cell[1]) else {
+            return false;
+        };
+        // IS_IMPASSABLE.
+        if matches!(
+            self.cells[c].kind,
+            CELL_IMPASSABLE | CELL_OBSTACLE | CELL_BRIDGE_IMPASSABLE
+        ) {
+            return false;
+        }
+        let mut zone = self
+            .zones
+            .effective_zone(surfaces, crusher, self.cells[c].zone);
+        if starting_in_obstacle {
+            zone = self.zones.effective_terrain_zone(zone);
+        }
+        if from_zone != zone {
+            return false;
+        }
+        *dest = self.adjust_coord_to_cell(cell[0], cell[1], center);
+        true
+    }
+    /// Pathfinder::adjustToPossibleDestination for a ground mover. As in the original,
+    /// a goal cell in the start zone that passes checkDestination leaves `dest`
+    /// unchanged, and `dest` keeps the last zone-matching spiral cell on failure.
+    pub fn adjust_to_possible_destination(
+        &mut self,
+        mover: &Mover,
+        units: &dyn Units,
+        position: [f32; 3],
+        dest: &mut [f32; 3],
+    ) -> bool {
+        let ctx = Ctx {
+            mover,
+            units,
+            position,
+        };
+        let (radius, center) = Self::radius_and_center(mover);
+        let mut adjust = *dest;
+        if !center {
+            adjust[0] += CELL_SIZE / 2.0;
+            adjust[1] += CELL_SIZE / 2.0;
+        }
+        let (goal, outside) = self.world_to_cell(adjust);
+        if outside {
+            return false;
+        }
+        let (surfaces, crusher) = (mover.surfaces, mover.crusher);
+        let parent = self.get_clipped_cell(position);
+        let mut zone1 = self
+            .zones
+            .effective_zone(surfaces, crusher, self.cells[parent].zone);
+        let obstacle = self.cells[parent].kind == CELL_OBSTACLE;
+        if obstacle {
+            zone1 = self.zones.effective_zone(
+                surfaces,
+                crusher,
+                self.zones.effective_terrain_zone(zone1),
+            );
+        }
+        let g = self.get_cell(goal[0], goal[1]).unwrap();
+        let zone2 = self
+            .zones
+            .effective_zone(surfaces, crusher, self.cells[g].zone);
+        if zone1 == zone2 && self.check_destination(&ctx, goal, radius, center) {
+            return true;
+        }
+        let (mut i, mut j) = (goal[0], goal[1]);
+        let mut limit = 400;
+        let mut delta = 1;
+        while limit > 0 {
+            for (di, dj, grow) in [(1, 0, false), (0, 1, true), (-1, 0, false), (0, -1, true)] {
+                for _ in 0..delta {
+                    i += di;
+                    j += dj;
+                    limit -= 1;
+                    if self.check_for_possible(
+                        crusher,
+                        zone1,
+                        center,
+                        surfaces,
+                        [i, j],
+                        dest,
+                        obstacle,
+                    ) && self.check_destination(&ctx, [i, j], radius, center)
+                    {
+                        return true;
+                    }
+                }
+                if grow {
+                    delta += 1;
+                }
+            }
         }
         false
     }

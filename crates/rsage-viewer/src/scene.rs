@@ -599,13 +599,23 @@ pub fn draw_combat(player: &Playback, name: &str, animated: bool) -> Canvas {
         "SPACE PAUSE / RIGHT STEP / R RESTART / - + SPEED / C CAMERA RESET / ESC EXIT",
         WHITE,
     );
-    c.text(
-        24.0,
-        764.0,
-        1.5,
-        "WASD PAN / Q E OR LEFT DRAG ORBIT / RIGHT DRAG PAN / WHEEL ZOOM",
-        MUTED,
-    );
+    if player.world.core().is_some() {
+        c.text(
+            24.0,
+            764.0,
+            1.2,
+            "WASD/RIGHT DRAG PAN / Q E/LEFT DRAG ORBIT / WHEEL ZOOM / CLICK SELECT / RIGHT CLICK MOVE OR ATTACK / X STOP / P SAVE",
+            MUTED,
+        );
+    } else {
+        c.text(
+            24.0,
+            764.0,
+            1.5,
+            "WASD PAN / Q E OR LEFT DRAG ORBIT / RIGHT DRAG PAN / WHEEL ZOOM",
+            MUTED,
+        );
+    }
     c.text(
         24.0,
         786.0,

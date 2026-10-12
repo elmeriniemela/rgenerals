@@ -76,7 +76,7 @@ with 30 health.
 ## Boundaries
 
 Recorded as diagnostics and never approximated: multi-unit/formation/column/gather
-moves, quick paths (air, off-map, non-final goals), `findClosestPath`, `patchPath`,
+moves, aircraft quick paths, `findClosestPath`, `patchPath`,
 `moveAllies`, blocked/stuck recovery (collisions are unported, so units never block),
 tightenPath's uninitialized position read, damaged locomotor speeds and climbing
 model conditions.
