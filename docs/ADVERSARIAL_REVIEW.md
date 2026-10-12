@@ -1,47 +1,56 @@
-# Adversarial workflow review
+# Adversarial review: viewer, demos and visual review
 
-Review date 2026-10-12, at HEAD `0f69454`. Evidence comes from the tree, the last 30 commits and
-82 saved reports under `artifacts/verification/`. No verification was run for this review.
-Savings figures are estimates.
+Review date 2026-10-12, against the working tree after the workflow-review fixes.
+The previous review's findings are implemented, except the trace-size finding,
+which is carried over below (row 6). No graphical launch was made; evidence comes
+from code, scenarios, docs, check scripts and saved reports. Savings figures are estimates.
+
+## Target
+
+There should be one way to look at progress. You pick a scenario, and the viewer
+always shows that scenario's map with its rendered units. The scenario file says
+what the headless checks assert and what to watch. Agents run the scenario from the
+command line and read text reports. You run the same file in the viewer and judge
+it visually.
 
 ## Findings
 
 | Impact | Kind | Target | Cost today | Evidence | Action |
 |---|---|---|---|---|---|
-| High | Speed up | Installed viewer suite | Takes 125 s of the 235 s full run. Full ran in 20 s on 2026-10-11. | Run `20261012T070122Z-12a8435c`: installed-viewer 125.2 s, installed-combat 45.1 s. There are 54 presentation replays: 17 scenarios × `diagram`/`combat`/`rifle`, plus 2 scripted. All three modes give the same checksum (`ac82fa96` for weapon-body). | Compare one mode per scenario: the world/rifle mode for schema-2, diagram for schema-1. Run the diagram/combat modes only on the scenario that exercises them. Estimate: about 80 s saved per run. |
-| High | Process | `--component combat` scope | The most-used development loop costs almost as much as `--full`. | `tools/verify.py:22-23,87-88`: combat runs 16 of 19 references plus the viewer suite. 25 of 82 saved runs were `combat`; 35 were `full`. | Drop the viewer suite and unrelated references (`terrain_tiles`, `animation`, `terrain`) from `combat`. Keep them in `viewer` and `full`. |
-| High | Process | Acceptance step in NEXT | Agents run full + stock repeatedly while iterating. | `docs/NEXT.md:37` names only `--full --profile`. 35 of 82 runs were full, including 5 full runs (3 failed) within 15 minutes on 2026-10-12 (`…022338Z` → `…023847Z`). | NEXT should name one focused command for iteration and run full once before the commit. |
-| High | Simplify | Per-task documentation tax | Up to 14 docs touched per gameplay commit. | `3546673` touched 14 docs (157 doc lines). `5b68eac`: 11 docs. `edd2d00`: 10 docs. `aa14303`: 189 doc lines. The D28 change rewrote checksum prose in 8 feature docs. | Each task updates only NEXT, PARITY and the one owning feature doc. Remove pinned checksums, shot counts and tick values from feature-doc prose: the checks already assert them (D28). |
-| Medium | Simplify | NEXT "Visual review" section | 37 of 76 lines in the packet every agent reads first. Pending items have been piling up since 2026-10-11. | `docs/NEXT.md:39-76` narrates expected timelines for 6 scenarios. | Cut it to a list of pending demo commands. Each scenario's expected behaviour belongs in the scenario's `scope` text or its feature doc. |
-| Medium | Delete | Stale overview documents | Readers get a wrong picture of current state, and someone has to maintain them. | `docs/ARCHITECTURE.md` has no inbound links, was last touched in `b0e1dc8`, and still describes the "milestone 2" contract. `docs/progress.html` (227 lines) was last updated in `b6002c7`, missing 8 capability commits. | Delete both. Move the one dependency-direction paragraph from ARCHITECTURE into PLAN's architecture section. |
-| Medium | Simplify | Long-range PLAN prose | About 30 dense lines of speculative requirements (bot batch suites, win rates, GPU timing, bug bundles), plus sections that repeat AGENTS/WORKFLOW/STATUS. | `docs/PLAN.md` sections "Implementation workflow and efficiency", "Headless scenarios and AI evaluation", "Performance profiling and benchmarks", "User-facing progress and demo releases", "Current checkpoint". | Cut each requirement section to a few one-line goals. Delete "Implementation workflow" and "Current checkpoint". |
-| Medium | Delete | Narrated probes and history in entry docs | Results are duplicated three ways (README, feature docs, check scripts), and the history goes stale. | README "Try the combat probes" and "Watch the same scenario" repeat tick 303/339/health 5. WORKFLOW still mentions "the former `--viewer` GPU switch" and has the "Batching checkpoint evidence" section. STATUS lines 38-46 repeat WORKFLOW's commands. | Replace them with links to VIEWER/WORKFLOW and delete the history. |
-| Medium | Merge | `docs/ARCH.md` | The name collides with ARCHITECTURE.md, and it contains a machine journal ("At the time of inspection, this machine…"). | 3 inbound links: README, PLAN, VIEWER. | Fold the two package lists into README setup, delete the file, and update the 3 links. |
-| Low | Simplify | `tools/check_combat.py` / `tools/check_viewer.py` | Every scenario re-proves that `--timings` and `bench` don't change the outcome. Scenario lists are maintained by hand. | `check_combat.py:21-26,38-43,61-70,102-103,118,160-163`; hand-written list at `check_viewer.py:18-23`. | Keep the timings/bench determinism checks for one scenario only. Glob `scenarios/*.json` instead of listing them. |
-| Low | Process | Ad hoc logs in `artifacts/` | Noise when listing artifacts: 277 MB, 76 top-level entries. | 16 `acquire-*` and 11 `group-*` session logs outside `verification/`. | Agents write scratch logs under `target/`. The user may delete the old ones. |
+| High | Delete | Diagram view | It shows panels and text instead of the game, and is still the default whenever `--world-view` is missing. You reported it as useless. | `scene::draw` and its panel helpers (`crates/rsage-viewer/src/scene.rs:30-404`); `demo.py scenario`; the "diagram" mode in `check_viewer.py`; diagram draws in `playback.rs` tests. | Delete the diagram. The viewer always renders the world. |
+| High | Simplify | Launch modes and flags | 4 demo modes, 12 launcher flags and 15 viewer flags. Presentation choices are made at launch, not by the scenario, so the same scenario looks different depending on flags. | `tools/demo.py:13-24` (`combat`/`scenario`/`model`/`terrain`, `--idle-only`, `--base-pose`, `--animation`, `--map`, `--model`); viewer `Args` (`--world-view`, `--scene-map`, `--scene-model`, `--animation`, `--rifle-fire`, `--map`, `--model`, `--inspect-scene`). | The only input is the scenario path, plus `--paused`. Animation comes from object conditions. Overlays (pathfinding grid) become in-viewer key toggles. |
+| High | Process | Scenario ↔ check link | You can't see what the agent verified. 11 of 12 schema-2 scenarios have `"assertions": []`; expectations live in 147 Python asserts and in NEXT prose. | `tools/check_combat.py` (333 lines, per-scenario blocks); `scenarios/*.json` assertions; the earlier NEXT visual-review narration. The `Assertion` enum has only `Health`/`DeathTick`/`Shots` (`crates/rsage-sim/src/probe.rs:94`). | Each scenario carries a short `review` text and tick-anchored expectations: AI state, position near, health, death, shots. `rsage sim run` evaluates them and writes a text report. The viewer HUD shows the same list with pass/fail as ticks pass. Python per-scenario asserts move into the files. |
+| High | Simplify | Map and models come from flags, not the scenario | Map-less scenarios get made-up grid placement; mixed-template scenarios can't be viewed at all. | Hardcoded `--scene-map`/`--scene-model` defaults (`main.rs` `Args`); "display-only grid samples"; "viewer requires one shared model" error; three-faction only works in diagram mode. | The viewer loads the scenario's own map and each template's draw model. Scenarios without a map are headless-only. |
+| Medium | Delete | Separate map/model inspection path | A second entry path with its own camera/reset rules and docs, duplicating what any map scenario shows. | The `args.map` branch in `main.rs::execute`; `terrain::View.inspect`/`combat` flags; `demo.py terrain/model`; `--inspect-scene` in `check_viewer.py`; README "Stock map preview"/"Stock Ranger preview". | Terrain blends, the classification overlay and idle animation are reviewed via a map scenario (`tournament-desert-map.json` already exists). Delete the inspection path. |
+| Medium | Merge | Per-tick traces collected twice | Two copies of the same trace loop, then a large JSON comparison between them (installed-viewer 86 s). A 9000-tick sandbox trace is about 96 MB, 54 MB of it scheduler heaps. | `crates/rsage-cli/src/simulation.rs:112-203` and `crates/rsage-viewer/src/main.rs:622-760`; run `20261012T080358Z-146b6c29`. | Build one trace/report in `rsage-scenario` that both hosts call, and emit the scheduler heap only when it changes. The viewer check then compares per-tick checksums and presentation preparation (poses, instances). |
+| Medium | Delete | Legacy presentation variants | Code paths that exist only for map-less schema-1 probes. | Shot-event rifle preview and "display-only" placement (`rifle.rs`, `animation_binding` strings in `main.rs`); `widen_for_force_demo`; explicit-clip mode (`--animation`, `animation.rs`). | Once schema-1 probes are headless-only (D19 keeps them as algorithm regressions), delete these variants. |
+| Medium | Process | Visual-review list | Review items are demo flag combinations, not scenarios, so they don't map to any agent check. | NEXT "Visual review" (`--pathfind-grid`, `--map`, `terrain`); VIEWER "Earlier demos", "Explicit idle animation preview", "Per-actor firing demo". | Make the review list a list of scenario files, each with its `review` text. The scenario file is the review record. |
+| Low | Simplify | World-view HUD | The world view carries the diagram's diagnostic panels (command feed, "not ported" notes, probe labels). | `scene::draw_combat` (`scene.rs:405-627`): "LIVE RANGER COMBAT PROBE", "COMMANDS / FORCE+LOCO = PROBES". | A small HUD: tick and state, expectation pass/fail, selected unit, boundaries reached. |
 
 ## Delete list
 
-Inbound links were found with `rg -l <name> docs AGENTS.md tools skills`.
-
-- `docs/ARCHITECTURE.md`: no inbound links. First move the "Implemented dependency direction" paragraph into PLAN.
-- `docs/progress.html`: one link, `docs/STATUS.md:35`; remove that line too.
-- `docs/ARCH.md`: links in README, PLAN and VIEWER. Move the package lists into README first.
-- `docs/WORKFLOW.md`, section "Batching checkpoint evidence", and the sentence about the former `--viewer` switch.
-- `docs/README.md`, sections "Try the combat probes" and "Watch the same scenario". Keep one link to VIEWER.
-- `docs/STATUS.md` lines 38-46 (command block). Keep the WORKFLOW link that `check_docs.py` requires.
-- `docs/PLAN.md`, sections "Implementation workflow and efficiency" and "Current checkpoint".
+- **Viewer code:** `scene::draw`, the diagram panel helpers and the diagram branches in `main.rs` (live, `--headless-run`). The `playback.rs` tests that draw the diagram switch to the world HUD.
+- **Viewer flags:** `--world-view`, `--map`, `--model`, `--animation`, `--rifle-fire`, `--scene-map`, `--scene-model`, `--inspect-scene`. `check_viewer.py` and `test_workflow.py` stop using them.
+- **Map/model inspection:** the `execute` branch, plus `terrain::View.inspect`/`combat` once there is one camera mode.
+- **Schema-1-only presentation:** the shot-event preview in `rifle.rs`, display-only placement and `widen_for_force_demo`.
+- **Launcher:** `tools/demo.py` modes `scenario`/`model`/`terrain` and all presentation flags. The launcher becomes `demo.py <scenario> [--paused] [--build]`, or is deleted if the viewer defaults the profile.
+- **Docs:** VIEWER "Earlier demos", "Explicit idle animation preview" and "Per-actor firing demo"; README "Stock map preview" and "Stock Ranger preview"; demo command blocks in TERRAIN/MODELS.
+- **Scenarios that go headless-only:** the 7 schema-1 probes and the map-less `ranger-object-world`, `ranger-command-path` and `three-faction-objects`. Delete any whose coverage a map scenario already exercises; check `rg -l <name> tools crates` first.
 
 ## Biggest cost sink
 
-Verification time has grown more than tenfold in one day (20 s → 235 s full). Most of it is
-the viewer suite replaying every scenario in three presentation modes that share one checksum.
-Because `--component combat` includes that suite, gameplay iteration pays almost the full price,
-and NEXT points agents at the full stock run anyway. Each new scenario adds three more replays.
+The viewer grew one demo per subsystem: diagram, terrain explorer, model preview,
+idle clip, shot-event rifle, force/locomotor widening. Each has its own flags,
+docs, checks and review items. Meanwhile, what the agents verify lives in Python
+asserts that neither the scenario nor the viewer shows. You're reviewing flag
+combinations, not behaviour, and agents keep presentation variants alive just
+to keep their checks passing.
 
 ## Highest-leverage change
 
-Do one viewer comparison per scenario and keep the viewer suite out of `--component combat`.
-Then make NEXT's acceptance a focused command plus a single full run before the commit. This
-keeps the CLI/viewer per-tick agreement and all source oracles. It should bring the inner loop
-back under a minute (estimate), and it stops the cost from growing three replays per new scenario.
+Make the scenario file the single contract. It names a map, objects, commands,
+tick-anchored expectations and a short review text. `rsage sim run` checks the
+expectations and writes a text report; `rsage-viewer <scenario>` renders the same
+world and shows the same expectations passing live. Then delete the diagram,
+inspection modes and presentation flags, and share one trace builder between the
+CLI and the viewer.
