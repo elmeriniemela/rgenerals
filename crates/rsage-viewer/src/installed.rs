@@ -120,7 +120,7 @@ fn present_dozer(vfs: &VirtualFileSystem, path: &std::path::Path) -> String {
         let o = core.object(143).unwrap();
         let instances = view.instances(&player);
         assert_eq!(instances.len(), 1);
-        let foot = -view.model.as_ref().unwrap().bounds_min[2] + 0.5;
+        let foot = terrain::FOOT;
         assert_eq!(
             instances[0].position,
             [o.position[0], foot + o.position[2], o.position[1]]
@@ -171,7 +171,7 @@ fn present_chinook(vfs: &VirtualFileSystem, path: &std::path::Path) -> String {
         let o = core.object(1).unwrap();
         let instances = view.instances(&player);
         assert_eq!(instances.len(), 1);
-        let foot = -view.model.as_ref().unwrap().bounds_min[2] + 0.5;
+        let foot = terrain::FOOT;
         assert_eq!(
             instances[0].position,
             [o.position[0], foot + o.position[2], o.position[1]]
@@ -219,7 +219,7 @@ fn present_supply(vfs: &VirtualFileSystem, path: &std::path::Path) -> String {
         let chinook = core.object(3).unwrap();
         let instances = view.instances(&player);
         assert_eq!(instances.len(), 1);
-        let foot = -view.model.as_ref().unwrap().bounds_min[2] + 0.5;
+        let foot = terrain::FOOT;
         assert_eq!(
             instances[0].position,
             [
@@ -288,7 +288,7 @@ fn present(
     }
     expected.sort_by_key(|b| b["additive"].as_bool());
     let vertices: usize = loaded.meshes.iter().map(|m| m.vertex_count).sum();
-    let foot = -loaded.bounds_min[2] + 0.5;
+    let foot = terrain::FOOT;
     // Scenarios are independent: check them in parallel, longest first.
     let check = |path: PathBuf| -> (String, String) {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -679,13 +679,9 @@ fn shift_click_group_selection_moves_two_rangers() {
         json!({"type": "create_selected_group", "new_group": false, "objects": [2]})
     );
     assert_eq!(own[2]["type"], "do_move_to");
-    assert_eq!(
-        (
-            own[2]["position"][0].as_f64(),
-            own[2]["position"][1].as_f64()
-        ),
-        (Some(1150.0), Some(860.0))
-    );
+    // A click unprojects through the camera: equal up to float rounding.
+    let click = [0, 1].map(|i| own[2]["position"][i].as_f64().unwrap());
+    assert!((click[0] - 1150.0).abs() < 0.01 && (click[1] - 860.0).abs() < 0.01);
     let at = |t: usize| &frames[usize::from(t == 440)];
     let state = |t: usize, id: u32| {
         at(t)
@@ -742,7 +738,7 @@ fn present_construction(vfs: &VirtualFileSystem, path: &std::path::Path) -> Stri
         plain.step(|_| {});
         assert_eq!(player.world.checksum(), plain.checksum());
         view.update_actor_poses(&player).unwrap();
-        let foot = -view.model.as_ref().unwrap().bounds_min[2] + 0.5;
+        let foot = terrain::FOOT;
         let float = float_above_mesh(&view, &player, foot, &[1]);
         assert!(
             player.world.tick() < 3 || float.abs() < 3.0,
@@ -764,7 +760,7 @@ fn present_construction(vfs: &VirtualFileSystem, path: &std::path::Path) -> Stri
             } else {
                 saw_complete = true;
                 let o = core.object(2).unwrap();
-                let foot = -view.static_models[0].model.bounds_min[2] + 0.5;
+                let foot = terrain::FOOT;
                 assert_eq!(
                     groups[0][0].position,
                     [o.position[0], foot + o.position[2], o.position[1]]

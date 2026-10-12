@@ -5,6 +5,9 @@ use rsage_assets::w3d::LoadedModel;
 use wgpu::util::DeviceExt;
 use winit::keyboard::KeyCode;
 
+/// Drawn height of a model's origin above its terrain point. The original draws the
+/// origin on the ground (the dozer's tires sink into it), so only a z-fight guard.
+pub const FOOT: f32 = 0.5;
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Vertex {
@@ -465,12 +468,12 @@ impl View {
     /// Frame the first and last presented units (scripted input replays depend on it).
     pub fn focus_positions(&mut self, positions: &[[f32; 3]]) {
         self.reset_camera();
-        if let (Some(model), Some(first), Some(last)) =
-            (&self.model, positions.first(), positions.last())
+        if let (true, Some(first), Some(last)) =
+            (self.model.is_some(), positions.first(), positions.last())
         {
             self.camera.target = [
                 (first[0] + last[0]) * 0.5,
-                -model.bounds_min[2] + 0.5 + (first[2] + last[2]) * 0.5 + 7.0,
+                FOOT + (first[2] + last[2]) * 0.5 + 7.0,
                 (first[1] + last[1]) * 0.5,
             ];
             let spread = (last[0] - first[0]).hypot(last[1] - first[1]);
@@ -483,7 +486,7 @@ impl View {
     pub fn static_instances(&self, player: &crate::playback::Playback) -> Vec<Vec<Instance>> {
         self.static_models
             .iter()
-            .map(|m| self.instances_for(player, &m.model, Some(&m.unit)))
+            .map(|m| self.instances_for(player, Some(&m.unit)))
             .collect()
     }
     pub fn frame<'a>(
@@ -508,19 +511,18 @@ impl View {
         (!self.actor_vertices.is_empty()).then_some(self.actor_vertices.as_slice())
     }
     pub fn instances(&self, player: &crate::playback::Playback) -> Vec<Instance> {
-        let Some(model) = &self.model else {
+        if self.model.is_none() {
             return vec![];
-        };
-        self.instances_for(player, model, self.primary_unit.as_deref())
+        }
+        self.instances_for(player, self.primary_unit.as_deref())
     }
     fn instances_for(
         &self,
         player: &crate::playback::Playback,
-        model: &LoadedModel,
         unit: Option<&str>,
     ) -> Vec<Instance> {
         // Authoritative XY/Z; only the model-foot offset is presentation.
-        let foot = -model.bounds_min[2] + 0.5;
+        let foot = FOOT;
         crate::presentation::actors(player)
             .iter()
             .enumerate()
