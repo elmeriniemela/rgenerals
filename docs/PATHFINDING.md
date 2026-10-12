@@ -64,9 +64,16 @@ victim, the closest-hierarchical pass, the attack-distance A* cost branch, the
 `Weapon::isGoalPosWithinAttackRange`/`getAttackDistance` (2D, RATIONALIZE range) and
 `isAttackViewBlockedByObstacle`'s terrain firing line of sight (cylinder heights).
 
-Obstacles/fences, dozer allowances, bridges, walls, aircraft goals, crusher levels
-above zero and closest/patch/safe searches are not ported.
-Obstacle/bridge cell state stays empty, so those branches cannot trigger here.
+Structure footprints are ported: `classifyObjectFootprint` and
+`internal_classifyObjectFootprint` (box corners via CRT `cosf`/`sinf`, cylinder and
+sphere radii, the impassable/pinched passes), `setTypeAsObstacle`/`removeObstacle`,
+`markZonesDirty`/`updateZonesForModify`, the obstacle branches of the movement
+predicates, `checkDestination`, `internalFindPath`'s goal re-zoning, the dozer
+allowance and `attackBlockedByObstacleCallback` in the attack line of sight. A frame
+whose `m_nextFrameToCalculateZones` has come recalculates zones and processes no
+pathfind requests. `classifyFence` reads an uninitialized `cellBounds.hi`, so fences
+(and wall-layer removal) are explicit boundaries. Bridges, walls, aircraft goals,
+crusher levels above zero and closest/patch/safe searches are not ported.
 
 ## Inspection and demo
 
@@ -105,13 +112,16 @@ maps (flat, cliff walls, water islands, cliff noise) compare all cell zones, zon
 equivalency and block tables, then 1,160 sequential queries for three mover sizes and
 eight surface masks: zone screen, block passable flags, free cell infos, cumulative
 cells and every path node's bits, layer, optimize flag and next-optimized segment.
-127 queries find paths (2,953 nodes). Each map then runs a 220-operation script for
+127 queries find paths (2,953 nodes). Each map then runs a 270-operation script for
 six objects on two teams (infantry, vehicle, small and large footprints): positions,
 goals, removals, plain and group destination adjustment, snaps, path cost, line
 passability, attack view/range/paths (weapon, distance and LOS methods extracted from
-Weapon.cpp and PartitionManager.cpp) and findPath with eight point-on-path probes;
-results, every occupied
-cell, free infos, uninitialized reads and dangling lists match after each operation.
+Weapon.cpp and PartitionManager.cpp) and findPath with eight point-on-path probes.
+Four structures (cylinder, transparent box, small and plain sphere) are inserted at
+frame 0 and randomly removed/reinserted with zone recalculations; results, every
+occupied cell, free infos, uninitialized reads, dangling lists, every obstacle cell's
+ID/type/pinched state, an FNV hash of all cell zones and the next zone frame match
+after each operation.
 The 135-degree turn-cost tie-break and ally-blocked paths are not yet sensitive in
 these vectors.
 

@@ -53,6 +53,9 @@ struct RunReport<'a> {
     physics: Option<rsage_sim::physics::Report>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tick_physics: Vec<rsage_sim::physics::Frame>,
+    /// Pathfinder cells changed by object footprints: (cell, obstacle ID, type | pinched << 4).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    obstacles: Option<Vec<([i32; 2], u32, u8)>>,
     positions: Option<&'a [[f32; 3]]>,
     range_queries: Option<Vec<rsage_sim::geometry::Query>>,
 }
@@ -214,6 +217,10 @@ pub fn run(
                     tick_partition: partition_trace,
                     physics: world.physics_report(),
                     tick_physics: physics_trace,
+                    obstacles: world
+                        .core()
+                        .and_then(|c| c.pathfinder())
+                        .map(|f| f.obstacles()),
                     positions: world.positions(),
                     range_queries: world.range_queries(),
                 })?;

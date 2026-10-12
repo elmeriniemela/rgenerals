@@ -166,8 +166,14 @@ fluff stay client-side, and every other entry is created in file order on
 `validateTeam(originalOwner)` at map XY with Z plus ground height and the normalized
 angle. Map sides become players 1000 + side index. The ported property subset is
 `objectInitialHealth` 100 and negative `objectMaxHPs` (no-ops); other values are
-rejected, and other property effects, onBuildComplete/team activation and structure
-pathfinding footprints are recorded per object as boundaries.
+rejected, and other property effects, onBuildComplete/team activation and map units'
+locomotors/pathfinder occupancy are recorded per object as boundaries. With
+`"movement": true` every created object goes through `addObjectToPathfindMap` in
+creation order, so immobile structures become Pathfinder obstacles
+([PATHFINDING](PATHFINDING.md#route-search)); destruction removes them. Movement specs
+cover scenario-placed units only. The map sides list no allies/enemies, so map players
+are NEUTRAL to every other player (scenario players stay mutual enemies); a map that
+declares relationship strings is rejected.
 
 ```bash
 target/release/rsage --json sim run --profile artifacts/stock.json \
@@ -175,5 +181,6 @@ target/release/rsage --json sim run --profile artifacts/stock.json \
 ```
 
 Tournament Desert spawns 142 of 784 entries (138 civilian, 4 neutral) before the
-scenario Ranger (ID 143). The viewer rejects map-object scenarios: it would draw every
-actor with the Ranger model, and map object presentation is not ported.
+scenario Ranger (ID 143); 32 structures mark 1,282 obstacle cells. The viewer simulates
+map objects but presents only scenario-placed actors (players below 1000); map object
+presentation is not ported. `--pathfind-grid` paints footprint cells magenta.

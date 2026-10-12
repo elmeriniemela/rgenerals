@@ -301,6 +301,7 @@ impl Motion {
             return false;
         }
         let mover = self.mover;
+        ctx.finder.set_ignore_obstacle(mover.ignored_obstacle);
         if !self.final_goal
             && ctx.finder.is_line_passable(
                 &mover,
@@ -332,6 +333,7 @@ impl Motion {
             ctx.boundaries.push("move: findClosestPath not ported");
             self.retry_path = true;
         }
+        ctx.finder.set_ignore_obstacle(0);
         if let Some(p) = new_path {
             self.destroy_path();
             let blocked = p.blocked_by_ally;
@@ -560,6 +562,7 @@ impl Motion {
         }
         self.destroy_path();
         let mover = self.mover;
+        ctx.finder.set_ignore_obstacle(mover.ignored_obstacle);
         self.path = ctx
             .finder
             .find_attack_path(&mover, ctx.units, ctx.position, &target.query);
@@ -588,6 +591,8 @@ impl Motion {
                     .push("move: moveAllies/aiMoveAwayFromUnit not ported");
             }
         }
+        // An early `return false` above leaves the ignore ID set, as the original does.
+        ctx.finder.set_ignore_obstacle(0);
         self.path_timestamp = ctx.now;
         self.blocked_frames = 0;
         self.blocked_and_stuck = false;

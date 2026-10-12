@@ -41,9 +41,19 @@ impl Binding {
             track.last_shot = None;
         }
     }
-    pub fn step_conditions(&mut self, conditions: &[rsage_sim::objects::Conditions]) {
-        assert_eq!(self.tracks.len(), conditions.len());
-        for (track, condition) in self.tracks.iter_mut().zip(conditions) {
+    /// Tracks follow presented actors; `actors` gives each condition's actor.
+    pub fn step_conditions(
+        &mut self,
+        actors: &[rsage_sim::Actor],
+        conditions: &[rsage_sim::objects::Conditions],
+    ) {
+        assert_eq!(actors.len(), conditions.len());
+        let tracked = actors
+            .iter()
+            .zip(conditions)
+            .filter(|(a, _)| crate::presentation::presented(a));
+        for (track, (actor, condition)) in self.tracks.iter_mut().zip(tracked) {
+            assert_eq!(track.id, actor.id);
             let firing = condition.using_primary;
             if firing != track.firing {
                 track.frame = 0.0;
@@ -60,7 +70,8 @@ impl Binding {
     }
     pub fn step(&mut self, tick: u32, actors: &[rsage_sim::Actor], shots: &[u32]) {
         let hold = (self.config.fire_frames * 30).div_ceil(self.config.fire_fps);
-        for (track, actor) in self.tracks.iter_mut().zip(actors) {
+        let tracked = actors.iter().filter(|a| crate::presentation::presented(a));
+        for (track, actor) in self.tracks.iter_mut().zip(tracked) {
             assert_eq!(track.id, actor.id);
             if shots.contains(&actor.id) {
                 track.last_shot = Some(tick);

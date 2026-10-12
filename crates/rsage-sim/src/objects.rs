@@ -6,7 +6,7 @@
 //! still applied. No scope switches; frozen probes live separately in probe.rs.
 use crate::ai::{self, Ai, CommandSource};
 use crate::motion::{self, LocoCommand, Motion};
-use crate::route::{Mover, Pathfinder, Units};
+use crate::route::{Footprint, Mover, Pathfinder, Units};
 use crate::{Actor, Assertion, Definitions, Event, RULES, attack, geometry, scheduler};
 use rsage_compat::{checksum::Crc, random::RandomStreams};
 use scheduler::{Handle, Phase, SLEEP_FOREVER, SLEEP_NONE};
@@ -127,6 +127,9 @@ pub struct ThingTemplate {
     /// A StealthUpdate with InnateStealth sets OBJECT_STATUS_CAN_STEALTH.
     #[serde(default)]
     pub can_stealth: bool,
+    /// FenceWidth: Pathfinder::classifyFence footprints (not ported).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fence_width: f32,
     pub draw: Option<DrawData>,
 }
 impl ThingTemplate {
@@ -318,7 +321,14 @@ pub struct MoveSpec {
     pub line_of_sight: bool,
 }
 
-/// The pathfinder's object queries. All distinct players are enemies.
+/// Map sides become players MAP_PLAYER_BASE + side index (scenario players stay below).
+pub const MAP_PLAYER_BASE: u32 = 1000;
+/// Player relationships: the same player is ALLIES; distinct scenario players are
+/// ENEMIES; map players (whose sides list no allies/enemies) are NEUTRAL to all others.
+fn relationship_enemies(a: u32, b: u32) -> bool {
+    a != b && a < MAP_PLAYER_BASE && b < MAP_PLAYER_BASE
+}
+/// The pathfinder's object queries.
 struct UnitsView<'a>(&'a World);
 impl Units for UnitsView<'_> {
     fn exists(&self, id: u32) -> bool {
@@ -327,6 +337,13 @@ impl Units for UnitsView<'_> {
     fn allies(&self, a: u32, b: u32) -> bool {
         let player = |id| self.0.object(id).map(|o| o.actor.player);
         player(a) == player(b)
+    }
+    fn enemies(&self, a: u32, b: u32) -> bool {
+        let player = |id| self.0.object(id).map(|o| o.actor.player);
+        match (player(a), player(b)) {
+            (Some(a), Some(b)) => relationship_enemies(a, b),
+            _ => false,
+        }
     }
     fn infantry(&self, id: u32) -> bool {
         self.0
@@ -996,6 +1013,14 @@ impl World {
                 continue;
             };
             let id = o.actor.id;
+            // startNewGame: addObjectToPathfindMap as each object is created.
+            let fp = self.footprint(index);
+            if let Some(fp) = fp
+                && let Err(note) = finder.classify_object_footprint(&fp, true, self.tick)
+            {
+                self.boundary(id, note);
+            }
+            let o = self.objects[index].as_ref().unwrap();
             let Some(spec) = &specs[o.template] else {
                 continue;
             };
@@ -1015,6 +1040,7 @@ impl World {
                 human: true,
                 infantry: spec.infantry,
                 vehicle: self.templates[o.template].is_kind_of("VEHICLE"),
+                dozer: self.templates[o.template].is_kind_of("DOZER"),
                 surfaces: spec.surfaces,
                 downhill_only: spec.locomotor.downhill_only,
                 ignored_obstacle: 0,
@@ -1038,6 +1064,58 @@ impl World {
     }
     pub fn pathfinder(&self) -> Option<&Pathfinder> {
         self.pathfinder.as_ref()
+    }
+    /// The classifyObjectFootprint inputs of object `index`.
+    fn footprint(&self, index: usize) -> Option<Footprint> {
+        let o = self.objects[index].as_ref()?;
+        let entry = self.partition.as_ref()?.entry(o.actor.id)?;
+        let t = &self.templates[o.template];
+        let ground = self
+            .terrain
+            .as_ref()?
+            .sample(o.position[0], o.position[1])
+            .ok()?
+            .height;
+        Some(Footprint {
+            id: o.actor.id,
+            position: o.position,
+            angle: entry.angle,
+            shape: entry.geometry.shape,
+            major: entry.geometry.major,
+            minor: entry.geometry.minor,
+            small: entry.geometry.small,
+            structure: t.is_kind_of("STRUCTURE"),
+            // isMobile: IMMOBILE, or disabled (no ported disabled states).
+            mobile: !t.is_kind_of("IMMOBILE"),
+            height_above_terrain: o.position[2] - ground,
+            blast_crater: t.is_kind_of("BLAST_CRATER"),
+            mine: t.is_kind_of("MINE"),
+            projectile: t.is_kind_of("PROJECTILE"),
+            bridge_tower: t.is_kind_of("BRIDGE_TOWER"),
+            // DEFENSIVE_WALL fences take the ordinary footprint path.
+            fence_width: if t.is_kind_of("DEFENSIVE_WALL") {
+                0.0
+            } else {
+                t.fence_width
+            },
+            walk_on_top_of_wall: t.is_kind_of("WALK_ON_TOP_OF_WALL"),
+            // BODY_RUBBLE needs ported damage states; bodies here are never rubble.
+            rubble: false,
+            transparent: t.is_kind_of("CAN_SEE_THROUGH_STRUCTURE"),
+        })
+    }
+    /// add/removeObjectFromPathfindMap's footprint part; unported kinds are boundaries.
+    fn classify_footprint(&mut self, index: usize, insert: bool) {
+        let Some(fp) = self.footprint(index) else {
+            return;
+        };
+        let tick = self.tick;
+        let Some(finder) = &mut self.pathfinder else {
+            return;
+        };
+        if let Err(note) = finder.classify_object_footprint(&fp, insert, tick) {
+            self.boundary(fp.id, note);
+        }
     }
     fn mover(&self, index: usize) -> Option<Mover> {
         self.objects[index]
@@ -1115,6 +1193,13 @@ impl World {
         let Some(finder) = self.pathfinder.as_mut() else {
             return;
         };
+        // A frame that recalculates zones processes no requests.
+        if finder
+            .recalculate_zones_if_needed(self.tick)
+            .expect("zone budget")
+        {
+            return;
+        }
         finder.reset_cumulative_cells();
         while let Some(id) = self.pathfinder.as_mut().unwrap().begin_queued() {
             if let Some(index) = self.index(id)
@@ -1330,6 +1415,7 @@ impl World {
             .as_ref()?;
         let (shooter_height, _, line_of_sight) = self.attack_geometry[o.template];
         let mut query = crate::route::AttackQuery {
+            shooter: id,
             attack_range: geometry::effective_range(range.attack_range),
             minimum_range: geometry::effective_range(range.minimum_range),
             shooter_radius: range.bounding_circle_radius,
@@ -1361,6 +1447,7 @@ impl World {
             .map(|s| s.height)
             .unwrap_or(0.0);
         query.victim = Some(crate::route::Victim {
+            id: victim,
             position: v.position,
             bounding_radius: victim_radius,
             center_offset,
@@ -1406,6 +1493,7 @@ impl World {
             finder.remove_pos(&mover);
             finder.remove_goal(&mover);
         }
+        self.classify_footprint(index, false);
         for &handle in &self.objects[index].as_ref().unwrap().handles {
             if self.scheduler.modules()[handle].index().is_some() {
                 self.scheduler.remove(handle);

@@ -104,6 +104,7 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
         ],
         kind_of: vec!["SELECTABLE".into()],
         can_stealth: false,
+        fence_width: 0.0,
     };
     let objects = [(91, 1, 0.0), (7, 2, 100.0), (42, 2, 1000.0)]
         .into_iter()
@@ -324,6 +325,7 @@ fn constructors_draw_randoms_and_pack_their_own_phase() {
     templates.push(ThingTemplate {
         kind_of: vec![],
         can_stealth: false,
+        fence_width: 0.0,
         build_variations: vec![],
         name: "rock".into(),
         definitions: None,
@@ -930,6 +932,10 @@ fn movement_world(gap: bool) -> World {
     )
 }
 fn movement_world_with(gap: bool, command: Message) -> World {
+    build_movement_world(Some(gap), command)
+}
+/// `wall: None` replaces the cliff wall with a 40x300 box structure (ID 50) at x = 600.
+fn build_movement_world(wall: Option<bool>, command: Message) -> World {
     use rsage_sim::partition::{Geometry, Shape};
     let (mut s, t) = setup();
     s.objects.truncate(2);
@@ -956,10 +962,22 @@ fn movement_world_with(gap: bool, command: Message) -> World {
             delay: 1,
         }],
     ));
+    if wall.is_none() {
+        templates.push(ThingTemplate {
+            name: "hut".into(),
+            definitions: None,
+            modules: vec![],
+            kind_of: vec!["STRUCTURE".into(), "IMMOBILE".into()],
+            ..templates[0].clone()
+        });
+        let mut hut = s.objects[1].clone();
+        (hut.id, hut.unit, hut.position) = (Some(50), "hut".into(), [600.0, 300.0, 0.0]);
+        s.objects.push(hut);
+    }
     let (width, border) = (122usize, 1usize);
     let mut cliff = vec![0u8; 16 * width];
     for y in 0..121 {
-        if !(gap && (80..86).contains(&y)) {
+        if wall.is_some_and(|gap| !(gap && (80..86).contains(&y))) {
             let (hx, hy) = (60 + border, y + border);
             cliff[hy * 16 + hx / 8] |= 1 << (hx % 8);
         }
@@ -979,54 +997,57 @@ fn movement_world_with(gap: bool, command: Message) -> World {
     let grid =
         rsage_sim::pathfinding::GroundGrid::new(terrain.clone(), Default::default()).unwrap();
     let mut w = World::with_terrain(&s, templates.into(), "synthetic", Some(terrain)).unwrap();
-    w.enable_partition(
-        40.0,
-        &[Geometry {
-            shape: Shape::Cylinder,
-            small: true,
-            major: 7.0,
-            minor: 7.0,
-        }],
-    )
-    .unwrap();
-    w.enable_physics(
-        &[Some(rsage_sim::physics::Definition {
-            mass: 5.0,
-            gravity: -0.1,
-            forward_friction: 0.15,
-            lateral_friction: 0.15,
-            aerodynamic_friction: 0.0,
-            min_fall_speed: 2.0,
-            fall_damage_factor: 1.0,
-        })],
-        &[],
-    )
-    .unwrap();
+    let unit = Geometry {
+        shape: Shape::Cylinder,
+        small: true,
+        major: 7.0,
+        minor: 7.0,
+    };
+    let hut = Geometry {
+        shape: Shape::Box,
+        small: false,
+        major: 20.0,
+        minor: 150.0,
+    };
+    w.enable_partition(40.0, &[unit, hut][..templates_len(wall)])
+        .unwrap();
+    let physics = Some(rsage_sim::physics::Definition {
+        mass: 5.0,
+        gravity: -0.1,
+        forward_friction: 0.15,
+        lateral_friction: 0.15,
+        aerodynamic_friction: 0.0,
+        min_fall_speed: 2.0,
+        fall_damage_factor: 1.0,
+    });
+    w.enable_physics(&[physics, None][..templates_len(wall)], &[])
+        .unwrap();
     let before = w.random().clone();
+    let spec = Some(rsage_sim::objects::MoveSpec {
+        locomotor: rsage_sim::locomotor::Definition {
+            speed: 1.0,
+            damaged_speed: 0.5,
+            turn_rate: 0.3,
+            damaged_turn_rate: 0.1,
+            acceleration: 0.1,
+            damaged_acceleration: 0.05,
+            braking: 0.1,
+            wander_width: 0.0,
+            wander_length: 1.0,
+            downhill_only: false,
+            allow_airborne_motive: false,
+            stick_to_ground: true,
+            airborne_friction: false,
+        },
+        close_enough: 1.0,
+        surfaces: rsage_sim::pathfinding::LOCOMOTORSURFACE_GROUND,
+        bounding_radius: 7.0,
+        infantry: true,
+        line_of_sight: true,
+    });
     w.enable_movement(
-        &[Some(rsage_sim::objects::MoveSpec {
-            locomotor: rsage_sim::locomotor::Definition {
-                speed: 1.0,
-                damaged_speed: 0.5,
-                turn_rate: 0.3,
-                damaged_turn_rate: 0.1,
-                acceleration: 0.1,
-                damaged_acceleration: 0.05,
-                braking: 0.1,
-                wander_width: 0.0,
-                wander_length: 1.0,
-                downhill_only: false,
-                allow_airborne_motive: false,
-                stick_to_ground: true,
-                airborne_friction: false,
-            },
-            close_enough: 1.0,
-            surfaces: rsage_sim::pathfinding::LOCOMOTORSURFACE_GROUND,
-            bounding_radius: 7.0,
-            infantry: true,
-            line_of_sight: true,
-        })],
-        &[[12.0, 6.0]],
+        &[spec, None][..templates_len(wall)],
+        &[[12.0, 6.0], [20.0, 10.0]][..templates_len(wall)],
         &grid,
     )
     .unwrap();
@@ -1100,6 +1121,70 @@ fn move_order_routes_through_the_cliff_gap_arrives_and_settles() {
             .iter()
             .any(|o| o.flags == 3 && o.pos_unit == 91)
     );
+}
+
+fn templates_len(wall: Option<bool>) -> usize {
+    if wall.is_some() { 1 } else { 2 }
+}
+
+#[test]
+fn move_order_routes_around_a_structure_footprint() {
+    use rsage_sim::ai::AI_IDLE;
+    let mut w = build_movement_world(
+        None,
+        Message::DoMoveTo {
+            position: [903.0, 297.0, 0.0],
+        },
+    );
+    // addObjectToPathfindMap: the box marks obstacle cells and dirty zones, so the
+    // frame-2 pathfind queue recalculates zones instead of searching.
+    let footprint = |w: &World| -> Vec<_> {
+        w.pathfinder()
+            .unwrap()
+            .obstacles()
+            .into_iter()
+            .filter(|c| c.1 == 50)
+            .collect()
+    };
+    let cells = footprint(&w);
+    assert!(
+        cells.iter().all(|c| c.2 == 4 && (57..63).contains(&c.0[0])),
+        "{cells:?}"
+    );
+    assert_eq!(cells.len(), 4 * 31, "{cells:?}");
+    assert_eq!(w.pathfinder().unwrap().next_zone_calculation(), 2);
+    let mut clone = w.clone();
+    let mut arrived = None;
+    let mut extreme: f32 = 300.0;
+    for tick in 0..2400 {
+        w.step(|_| {});
+        clone.step(|_| {});
+        assert_eq!(w.checksum(), clone.checksum(), "tick {tick}");
+        let p = w.object(91).unwrap().position;
+        assert!(
+            !(p[0] > 582.0 && p[0] < 618.0 && p[1] > 152.0 && p[1] < 448.0),
+            "tick {tick} {p:?}"
+        );
+        if (p[1] - 300.0).abs() > (extreme - 300.0).abs() {
+            extreme = p[1];
+        }
+        let state = w.object(91).unwrap().ai().unwrap().state();
+        if tick > 21 && state == Some(AI_IDLE) && arrived.is_none() {
+            arrived = Some(tick);
+        }
+    }
+    assert!(arrived.is_some());
+    assert!(
+        !(150.0..=450.0).contains(&extreme),
+        "detour around the box: {extreme}"
+    );
+    assert_eq!(w.pathfinder().unwrap().next_zone_calculation(), u32::MAX);
+    assert!(w.boundaries().is_empty(), "{:?}", w.boundaries());
+    // removeObjectFromPathfindMap clears the footprint and schedules a recalculation.
+    let tick = w.tick();
+    w.destroy(50).unwrap();
+    assert!(footprint(&w).is_empty());
+    assert_eq!(w.pathfinder().unwrap().next_zone_calculation(), tick + 300);
 }
 
 #[test]

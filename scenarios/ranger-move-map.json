@@ -1,0 +1,71 @@
+{
+  "schema_version": 2,
+  "rules": "zero_hour_1_04_source_subset_v1",
+  "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
+  "seed": 1,
+  "tick_limit": 540,
+  "terrain": {
+    "map": "maps/tournament desert/tournament desert.map",
+    "active_boundary": 0
+  },
+  "movement": true,
+  "objects": [
+    {
+      "player": 1,
+      "unit": "AmericaInfantryRanger",
+      "position": [
+        1220.0,
+        1215.0,
+        0.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 2,
+      "unit": "AmericaInfantryRanger",
+      "position": [
+        1540.0,
+        1300.0,
+        0.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    }
+  ],
+  "messages": [
+    {
+      "tick": 0,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          143
+        ]
+      }
+    },
+    {
+      "tick": 30,
+      "player": 1,
+      "message": {
+        "type": "do_move_to",
+        "position": [
+          1500.0,
+          1250.0,
+          0.0
+        ]
+      }
+    }
+  ],
+  "assertions": [],
+  "map_objects": true
+}

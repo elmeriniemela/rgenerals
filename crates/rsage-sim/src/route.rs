@@ -42,6 +42,9 @@ struct Info {
     pos: [i32; 2],
     goal_unit: u32,
     pos_unit: u32,
+    obstacle: u32,
+    obstacle_fence: bool,
+    obstacle_transparent: bool,
     blocked_by_ally: bool,
     open: bool,
     closed: bool,
@@ -56,6 +59,9 @@ const EMPTY_INFO: Info = Info {
     pos: [0; 2],
     goal_unit: 0,
     pos_unit: 0,
+    obstacle: 0,
+    obstacle_fence: false,
+    obstacle_transparent: false,
     blocked_by_ally: false,
     open: false,
     closed: false,
@@ -300,6 +306,8 @@ struct ZoneManager {
     terrain: Vec<u16>,
     crusher: Vec<u16>,
     hierarchical: Vec<u16>,
+    /// m_nextFrameToCalculateZones.
+    next_calculate: u32,
 }
 impl ZoneManager {
     fn block(&self, cell_x: i32, cell_y: i32) -> Option<usize> {
@@ -467,7 +475,101 @@ impl ZoneManager {
         flatten_zones(&mut self.ground_rubble, &hier, max);
         flatten_zones(&mut self.terrain, &hier, max);
         flatten_zones(&mut self.crusher, &hier, max);
+        self.next_calculate = 0xffffffff;
         Ok(())
+    }
+    /// markZonesDirty (ZONE_UPDATE_FREQUENCY = 300).
+    fn mark_dirty(&mut self, frame: u32) {
+        if frame < 2 {
+            self.next_calculate = 2;
+            return;
+        }
+        self.next_calculate = self.next_calculate.min(frame.wrapping_add(300));
+    }
+    /// updateZonesForModify: refill uninitialized zones around a footprint change.
+    fn update_for_modify(
+        &mut self,
+        cells: &mut [Cell],
+        height: usize,
+        footprint: [[i32; 2]; 2],
+        hi: [i32; 2],
+    ) {
+        let idx = |x: i32, y: i32| x as usize * height + y as usize;
+        let mut bounds = footprint;
+        bounds[1][0] = (bounds[1][0] + 1).min(hi[0]);
+        bounds[1][1] = (bounds[1][1] + 1).min(hi[1]);
+        for bx in 0..self.extent[0] {
+            for by in 0..self.extent[1] {
+                let mut lo = [bx * ZONE_BLOCK_SIZE, by * ZONE_BLOCK_SIZE];
+                let mut bhi = [lo[0] + ZONE_BLOCK_SIZE - 1, lo[1] + ZONE_BLOCK_SIZE - 1];
+                for k in 0..2 {
+                    bhi[k] = bhi[k].min(bounds[1][k]);
+                    lo[k] = lo[k].max(bounds[0][k]);
+                }
+                if lo[0] > bhi[0] || lo[1] > bhi[1] {
+                    continue;
+                }
+                self.blocks[(bx * self.extent[1] + by) as usize].interacts_with_bridge = false;
+                let fill = |cells: &mut [Cell], i: i32, j: i32, from: usize| {
+                    let z = cells[from].zone;
+                    cells[idx(i, j)].zone = z;
+                    cells[idx(i, j)].zone != 0
+                };
+                let same = |cells: &[Cell], a: usize, b: usize| cells[a].kind == cells[b].kind;
+                for j in lo[1]..=bhi[1] {
+                    for i in lo[0]..=bhi[0] {
+                        let c = idx(i, j);
+                        if cells[c].zone != 0 {
+                            continue;
+                        }
+                        if i > lo[0]
+                            && same(cells, c, idx(i - 1, j))
+                            && fill(cells, i, j, idx(i - 1, j))
+                        {
+                            continue;
+                        }
+                        if j > lo[1] {
+                            if same(cells, c, idx(i, j - 1)) && fill(cells, i, j, idx(i, j - 1)) {
+                                continue;
+                            }
+                            if i < bhi[0]
+                                && same(cells, c, idx(i + 1, j - 1))
+                                && same(cells, c, idx(i + 1, j))
+                                && fill(cells, i, j, idx(i + 1, j - 1))
+                            {
+                                continue;
+                            }
+                        }
+                    }
+                }
+                for j in (lo[1]..=bhi[1]).rev() {
+                    for i in (lo[0]..=bhi[0]).rev() {
+                        let c = idx(i, j);
+                        if cells[c].zone != 0 {
+                            continue;
+                        }
+                        if i < bhi[0]
+                            && same(cells, c, idx(i + 1, j))
+                            && fill(cells, i, j, idx(i + 1, j))
+                        {
+                            continue;
+                        }
+                        if j < bhi[1] {
+                            if same(cells, c, idx(i, j + 1)) && fill(cells, i, j, idx(i, j + 1)) {
+                                continue;
+                            }
+                            if i < bhi[0]
+                                && same(cells, c, idx(i + 1, j + 1))
+                                && same(cells, c, idx(i + 1, j))
+                                && fill(cells, i, j, idx(i + 1, j + 1))
+                            {
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
     fn set_passable(&mut self, x: i32, y: i32, passable: bool) {
         if let Some(b) = self.block(x, y) {
@@ -538,6 +640,8 @@ pub struct Mover {
     pub infantry: bool,
     /// KINDOF_VEHICLE (findAttackPath's blocked-route backoff, ally-goal cost).
     pub vehicle: bool,
+    /// KINDOF_DOZER (may path through non-enemy obstacles).
+    pub dozer: bool,
     pub surfaces: u32,
     pub downhill_only: bool,
     /// AIUpdateInterface::getIgnoredObstacleID (0 = INVALID_ID).
@@ -557,6 +661,10 @@ pub trait Units {
     fn can_crush_or_squish(&self, a: u32, b: u32) -> bool;
     /// getAI()->isIdle().
     fn idle(&self, id: u32) -> bool;
+    /// a->getRelationship(b) == ENEMIES.
+    fn enemies(&self, a: u32, b: u32) -> bool {
+        self.exists(b) && !self.allies(a, b)
+    }
 }
 /// No other objects exist.
 pub struct NoUnits;
@@ -584,6 +692,7 @@ impl Units for NoUnits {
 /// A victim object's geometry for attack range and line of sight.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Victim {
+    pub id: u32,
     pub position: [f32; 3],
     pub bounding_radius: f32,
     /// GeometryInfo::getZDeltaToCenterPosition (0 for spheres, height/2 otherwise).
@@ -592,6 +701,7 @@ pub struct Victim {
 /// The current weapon and geometry inputs of findAttackPath/isAttackViewBlockedByObstacle.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AttackQuery {
+    pub shooter: u32,
     /// WeaponTemplate::getAttackRange (neutral bonus, RATIONALIZE undersize).
     pub attack_range: f32,
     /// WeaponTemplate::getMinimumAttackRange.
@@ -747,6 +857,33 @@ impl Path {
     }
 }
 
+pub use crate::partition::Shape;
+/// The object inputs of Pathfinder::classifyObjectFootprint.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Footprint {
+    pub id: u32,
+    pub position: [f32; 3],
+    pub angle: f32,
+    pub shape: Shape,
+    pub major: f32,
+    pub minor: f32,
+    pub small: bool,
+    pub structure: bool,
+    pub mobile: bool,
+    /// getHeightAboveTerrain.
+    pub height_above_terrain: f32,
+    pub blast_crater: bool,
+    pub mine: bool,
+    pub projectile: bool,
+    pub bridge_tower: bool,
+    pub fence_width: f32,
+    pub walk_on_top_of_wall: bool,
+    /// Body damage state BODY_RUBBLE (setTypeAsObstacle makes rubble).
+    pub rubble: bool,
+    /// KINDOF_CAN_SEE_THROUGH_STRUCTURE.
+    pub transparent: bool,
+}
+
 #[derive(Clone)]
 pub struct Pathfinder {
     terrain: Arc<Terrain>,
@@ -764,6 +901,10 @@ pub struct Pathfinder {
     units: std::collections::BTreeMap<u32, UnitCells>,
     /// Times tightenPath reached checkForAdjust's read of an uninitialized position.
     uninitialized_reads: u32,
+    /// m_ignoreObstacleID (setIgnoreObstacleID around searches).
+    ignore_obstacle: u32,
+    /// The static classification (type | pinched << 4) before object footprints.
+    static_cells: Arc<[u8]>,
     /// m_queuedPathfindRequests ring (PATHFIND_QUEUE_LEN) with head/tail.
     queue: Vec<u32>,
     queue_head: usize,
@@ -871,6 +1012,8 @@ impl Pathfinder {
             zones,
             units: Default::default(),
             uninitialized_reads: 0,
+            ignore_obstacle: 0,
+            static_cells: grid.cells().into(),
             queue: vec![0; PATHFIND_QUEUE_LEN],
             queue_head: 0,
             queue_tail: 0,
@@ -1011,6 +1154,12 @@ impl Pathfinder {
                 crc.update(&v.to_le_bytes());
             }
         }
+        for (cell, id, kind) in self.obstacles() {
+            for v in [cell[0] as u32, cell[1] as u32, id, kind as u32] {
+                crc.update(&v.to_le_bytes());
+            }
+        }
+        crc.update(&self.zones.next_calculate.to_le_bytes());
         // Zone-block passable flags are per-search scratch, reset by every findPath.
         crc.update(&(self.queue_head as u32).to_le_bytes());
         crc.update(&(self.queue_tail as u32).to_le_bytes());
@@ -1430,9 +1579,302 @@ impl Pathfinder {
 
     // ---- predicates -------------------------------------------------------
     fn valid_movement_cell(&self, crusher: bool, acceptable: u32, cell: Option<usize>) -> bool {
-        // Obstacle presence/fences need object footprints, which are unported.
-        let _ = crusher;
-        cell.is_some_and(|c| surfaces(self.cells[c].kind) & acceptable != 0)
+        let Some(c) = cell else { return false };
+        if self.is_obstacle_present(c, self.ignore_obstacle) {
+            return true;
+        }
+        if crusher && self.is_obstacle_fence(c) {
+            return true;
+        }
+        surfaces(self.cells[c].kind) & acceptable != 0
+    }
+    /// PathfindCell::isObstaclePresent.
+    fn is_obstacle_present(&self, cell: usize, id: u32) -> bool {
+        id != 0
+            && self.cells[cell].kind == CELL_OBSTACLE
+            && self.has_info(cell)
+            && self.info(cell).obstacle == id
+    }
+    fn is_obstacle_fence(&self, cell: usize) -> bool {
+        self.has_info(cell) && self.info(cell).obstacle_fence
+    }
+    /// setIgnoreObstacleID.
+    pub fn set_ignore_obstacle(&mut self, id: u32) {
+        self.ignore_obstacle = id;
+    }
+
+    // ---- object footprints --------------------------------------------------
+    /// PathfindCell::setTypeAsObstacle.
+    fn set_type_as_obstacle(&mut self, cell: usize, fp: &Footprint, pos: [i32; 2]) -> bool {
+        if !matches!(self.cells[cell].kind, CELL_CLEAR | CELL_IMPASSABLE) {
+            return false;
+        }
+        if fp.rubble {
+            self.cells[cell].kind = CELL_RUBBLE;
+            if self.has_info(cell) {
+                self.info_mut(cell).obstacle = 0;
+                self.release_info(cell);
+            }
+            return true;
+        }
+        self.cells[cell].kind = CELL_OBSTACLE;
+        if !self.has_info(cell) && !self.allocate_info(cell, pos) {
+            return false;
+        }
+        let info = self.info_mut(cell);
+        info.obstacle = fp.id;
+        info.obstacle_fence = false;
+        info.obstacle_transparent = fp.transparent;
+        true
+    }
+    /// PathfindCell::removeObstacle.
+    fn remove_obstacle(&mut self, cell: usize, id: u32) -> bool {
+        if self.cells[cell].kind == CELL_RUBBLE {
+            self.cells[cell].kind = CELL_CLEAR;
+        }
+        if !self.has_info(cell) || self.info(cell).obstacle != id {
+            return false;
+        }
+        self.cells[cell].kind = CELL_CLEAR;
+        self.info_mut(cell).obstacle = 0;
+        self.release_info(cell);
+        true
+    }
+    /// PathfindCell::setType: obstacle cells keep their type.
+    fn set_type(&mut self, cell: usize, kind: u8) {
+        if self.has_info(cell) && self.info(cell).obstacle != 0 {
+            self.cells[cell].kind = CELL_OBSTACLE;
+            return;
+        }
+        self.cells[cell].kind = kind;
+    }
+    /// Pathfinder::classifyObjectFootprint (insert: addObjectToPathfindMap).
+    /// Unit goal/position removal on delete is the caller's removeUnitFromPathfindMap.
+    pub fn classify_object_footprint(
+        &mut self,
+        fp: &Footprint,
+        insert: bool,
+        frame: u32,
+    ) -> Result<(), &'static str> {
+        if fp.mine || fp.projectile || fp.bridge_tower {
+            return Ok(());
+        }
+        if fp.fence_width > 0.0 {
+            return Err("pathfinder: fence footprints not ported");
+        }
+        if !insert {
+            if fp.blast_crater {
+                return Ok(());
+            }
+            if fp.walk_on_top_of_wall {
+                return Err("pathfinder: wall layer pieces not ported");
+            }
+        }
+        if !fp.structure || fp.mobile || fp.small {
+            return Ok(());
+        }
+        if fp.height_above_terrain > CELL_SIZE && !fp.blast_crater {
+            return Ok(());
+        }
+        self.internal_classify_object_footprint(fp, insert, frame);
+        Ok(())
+    }
+    fn internal_classify_object_footprint(&mut self, fp: &Footprint, insert: bool, frame: u32) {
+        let pos = fp.position;
+        let start = [
+            floor_int((pos[0] + 0.5) / CELL_SIZE),
+            floor_int((pos[1] + 0.5) / CELL_SIZE),
+        ];
+        let mut bounds = [start, start];
+        let hi = self.extent[1];
+        let mark = |pf: &mut Self, i: i32, j: i32, bounds: &mut [[i32; 2]; 2]| {
+            if i >= 0 && j >= 0 && i < hi[0] && j < hi[1] {
+                let c = i as usize * pf.height + j as usize;
+                let changed = if insert {
+                    pf.set_type_as_obstacle(c, fp, [i, j])
+                } else {
+                    pf.remove_obstacle(c, fp.id)
+                };
+                if changed {
+                    pf.cells[c].set_zone(0);
+                }
+                bounds[0][0] = bounds[0][0].min(i);
+                bounds[0][1] = bounds[0][1].min(j);
+                bounds[1][0] = bounds[1][0].max(i);
+                bounds[1][1] = bounds[1][1].max(j);
+            }
+        };
+        match fp.shape {
+            Shape::Box => {
+                self.zones.mark_dirty(frame);
+                let (halfx, halfy) = (fp.major, fp.minor);
+                // DEFAULT_TRIG Cos/Sin are the CRT single-precision functions.
+                let (c, s) = (fp.angle.cos(), fp.angle.sin());
+                const STEP: f32 = CELL_SIZE * 0.5;
+                let (ydx, ydy, xdx, xdy) = (s * STEP, -c * STEP, c * STEP, s * STEP);
+                let steps_x = (2.0 * halfx / STEP).ceil() as i32;
+                let steps_y = (2.0 * halfy / STEP).ceil() as i32;
+                let mut tl_x = pos[0] - halfx * c - halfy * s;
+                let mut tl_y = pos[1] + halfy * c - halfx * s;
+                for _ in 0..steps_y {
+                    let (mut x, mut y) = (tl_x, tl_y);
+                    for _ in 0..steps_x {
+                        let cx = floor_int((x + 0.5) / CELL_SIZE);
+                        let cy = floor_int((y + 0.5) / CELL_SIZE);
+                        mark(self, cx, cy, &mut bounds);
+                        x += xdx;
+                        y += xdy;
+                    }
+                    tl_x += ydx;
+                    tl_y += ydy;
+                }
+            }
+            Shape::Sphere | Shape::Cylinder => {
+                self.zones.mark_dirty(frame);
+                let radius = fp.major;
+                let top_left = [
+                    floor_int(0.5 + (pos[0] - radius) / CELL_SIZE) - 1,
+                    floor_int(0.5 + (pos[1] - radius) / CELL_SIZE) - 1,
+                ];
+                let mut size = radius / CELL_SIZE;
+                let center = [pos[0] / CELL_SIZE, pos[1] / CELL_SIZE];
+                size += 0.4;
+                let r2 = size * size;
+                // Int + Real is a Real expression truncated back to Int.
+                let bottom_right = [
+                    (top_left[0] as f32 + 2.0 * size + 2.0) as i32,
+                    (top_left[1] as f32 + 2.0 * size + 2.0) as i32,
+                ];
+                for j in top_left[1]..bottom_right[1] {
+                    for i in top_left[0]..bottom_right[0] {
+                        let dx = i as f32 + 0.5 - center[0];
+                        let dy = j as f32 + 0.5 - center[1];
+                        if dx * dx + dy * dy <= r2 {
+                            mark(self, i, j, &mut bounds);
+                        }
+                    }
+                }
+            }
+        }
+        let height = self.height;
+        self.zones
+            .update_for_modify(&mut self.cells, height, bounds, self.extent[1]);
+        let [lo, hi] = self.extent;
+        let mut b = [
+            [bounds[0][0] - 2, bounds[0][1] - 2],
+            [bounds[1][0] + 2, bounds[1][1] + 2],
+        ];
+        b[0][0] = b[0][0].max(lo[0]);
+        b[0][1] = b[0][1].max(lo[1]);
+        b[1][0] = b[1][0].min(hi[0]);
+        b[1][1] = b[1][1].min(hi[1]);
+        let idx = |i: i32, j: i32| i as usize * height + j as usize;
+        if !insert {
+            for j in b[0][1]..=b[1][1] {
+                for i in b[0][0]..=b[1][0] {
+                    if self.cells[idx(i, j)].kind == CELL_IMPASSABLE {
+                        self.set_type(idx(i, j), CELL_CLEAR);
+                    }
+                }
+            }
+        }
+        for j in b[0][1]..=b[1][1] {
+            for i in b[0][0]..=b[1][0] {
+                self.cells[idx(i, j)].pinched = false;
+                if self.cells[idx(i, j)].kind != CELL_CLEAR {
+                    continue;
+                }
+                let (mut total, mut orthogonal) = (0, 0);
+                for k in i - 1..i + 2 {
+                    if k < lo[0] || k > hi[0] {
+                        continue;
+                    }
+                    for l in j - 1..j + 2 {
+                        if l < lo[1] || l > hi[1] || (k == i && l == j) {
+                            continue;
+                        }
+                        if self.cells[idx(k, l)].kind == CELL_CLEAR {
+                            total += 1;
+                            if k == i || l == j {
+                                orthogonal += 1;
+                            }
+                        }
+                    }
+                }
+                if orthogonal < 2 || total < 4 {
+                    self.cells[idx(i, j)].pinched = true;
+                }
+            }
+        }
+        for j in b[0][1]..=b[1][1] {
+            for i in b[0][0]..=b[1][0] {
+                let c = idx(i, j);
+                if self.cells[c].pinched && self.cells[c].kind == CELL_CLEAR {
+                    self.set_type(c, CELL_IMPASSABLE);
+                    self.cells[c].pinched = false;
+                }
+            }
+        }
+        // MARK_BORDER_PINCHED
+        for j in b[0][1]..=b[1][1] {
+            for i in b[0][0]..=b[1][0] {
+                if self.cells[idx(i, j)].kind != CELL_CLEAR {
+                    continue;
+                }
+                let mut adjacent = false;
+                'scan: for k in i - 1..i + 2 {
+                    if k < lo[0] || k > hi[0] {
+                        continue;
+                    }
+                    for l in j - 1..j + 2 {
+                        if l < lo[1] || l > hi[1] || (k == i && l == j) || (k != i && l != j) {
+                            continue;
+                        }
+                        if self.cells[idx(k, l)].kind == CELL_OBSTACLE {
+                            adjacent = true;
+                            break 'scan;
+                        }
+                    }
+                }
+                if adjacent {
+                    self.cells[idx(i, j)].pinched = true;
+                }
+            }
+        }
+    }
+    /// processPathfindQueue's zone recalculation; true means the queue waits a frame.
+    pub fn recalculate_zones_if_needed(&mut self, frame: u32) -> Result<bool, String> {
+        if self.zones.next_calculate > frame {
+            return Ok(false);
+        }
+        let (height, hi) = (self.height, self.extent[1]);
+        self.zones.calculate(&mut self.cells, height, hi)?;
+        Ok(true)
+    }
+    /// m_nextFrameToCalculateZones.
+    pub fn next_zone_calculation(&self) -> u32 {
+        self.zones.next_calculate
+    }
+    /// Cells whose type/pinched state differs from the static classification, as
+    /// (cell, obstacle ID, type | pinched << 4).
+    pub fn obstacles(&self) -> Vec<([i32; 2], u32, u8)> {
+        (0..self.cells.len())
+            .filter_map(|c| {
+                let state = self.cells[c].kind | (self.cells[c].pinched as u8) << 4;
+                let id = if self.has_info(c) {
+                    self.info(c).obstacle
+                } else {
+                    0
+                };
+                (state != self.static_cells[c] || id != 0).then(|| {
+                    (
+                        [(c / self.height) as i32, (c % self.height) as i32],
+                        id,
+                        state,
+                    )
+                })
+            })
+            .collect()
     }
     /// validMovementPosition(pos): REAL_TO_INT truncation, unlike worldToCell.
     pub fn valid_movement_position(&self, crusher: bool, surfaces: u32, pos: [f32; 3]) -> bool {
@@ -1538,11 +1980,13 @@ impl Pathfinder {
                 let Some(c) = self.get_cell(i, j) else {
                     return false;
                 };
-                // CELL_OBSTACLE needs footprints (unported): isObstaclePresent is false.
-                if matches!(
-                    self.cells[c].kind,
-                    CELL_IMPASSABLE | CELL_OBSTACLE | CELL_BRIDGE_IMPASSABLE
-                ) {
+                if self.cells[c].kind == CELL_OBSTACLE {
+                    if self.is_obstacle_present(c, ignore) {
+                        continue;
+                    }
+                    return false;
+                }
+                if matches!(self.cells[c].kind, CELL_IMPASSABLE | CELL_BRIDGE_IMPASSABLE) {
                     return false;
                 }
                 let flags = self.cells[c].flags;
@@ -1985,6 +2429,40 @@ impl Pathfinder {
     }
 
     // ---- line iteration ---------------------------------------------------
+    /// The `to` cells iterateCellsAlongLine visits (they do not depend on the callback).
+    fn line_steps(&self, start: [i32; 2], end: [i32; 2]) -> Vec<usize> {
+        let dx = (end[0] - start[0]).abs();
+        let dy = (end[1] - start[1]).abs();
+        let (mut x, mut y) = (start[0], start[1]);
+        let (mut xinc1, mut xinc2) = if end[0] >= start[0] { (1, 1) } else { (-1, -1) };
+        let (mut yinc1, mut yinc2) = if end[1] >= start[1] { (1, 1) } else { (-1, -1) };
+        let (den, mut num, numadd, pixels);
+        if dx >= dy {
+            (xinc1, yinc2, den, num, numadd, pixels) = (0, 0, dx, dx / 2, dy, dx);
+        } else {
+            (xinc2, yinc1, den, num, numadd, pixels) = (0, 0, dy, dy / 2, dx, dy);
+        }
+        let mut out = vec![];
+        for _ in 0..=pixels {
+            let Some(to) = self.get_cell(x, y) else {
+                return out;
+            };
+            out.push(to);
+            num += numadd;
+            if num >= den {
+                num -= den;
+                x += xinc1;
+                y += yinc1;
+                let Some(to) = self.get_cell(x, y) else {
+                    return out;
+                };
+                out.push(to);
+            }
+            x += xinc2;
+            y += yinc2;
+        }
+        out
+    }
     fn iterate_cells_along_line(
         &mut self,
         start: [i32; 2],
@@ -2214,8 +2692,13 @@ impl Pathfinder {
         let z2 = self
             .zones
             .effective_zone(mover.surfaces, crusher, self.cells[goal].zone);
-        // Goal obstacles and tunneling re-zone through terrain zones; obstacles are
-        // not classified, so tunneling can only come from an invalid start below.
+        let (mut z1, mut z2) = (z1, z2);
+        if self.is_obstacle_present(goal, self.ignore_obstacle) || self.tunneling {
+            // Moving into or out of a building: use terrain zones.
+            let z = &self.zones;
+            z2 = z.effective_zone(mover.surfaces, crusher, z.effective_terrain_zone(z2));
+            z1 = z.effective_zone(mover.surfaces, crusher, z.effective_terrain_zone(z1));
+        }
         if z1 != z2 {
             self.release_info(goal);
             self.release_info(parent);
@@ -2358,14 +2841,23 @@ impl Pathfinder {
                 }
             }
             let mut movement_valid = true;
+            let mut dozer_hack = false;
             if !self.valid_movement_cell(crusher, surfaces, Some(new)) {
                 movement_valid = false;
-                // Dozer obstacle allowance needs obstacles, which are unported.
-                if !self.tunneling {
+                if mover.dozer && self.cells[new].kind == CELL_OBSTACLE {
+                    let obstacle = self.info(new).obstacle;
+                    if ctx.units.exists(obstacle) && !ctx.units.enemies(mover.id, obstacle) {
+                        movement_valid = true;
+                        dozer_hack = true;
+                    }
+                }
+                if !movement_valid && !self.tunneling {
                     continue;
                 }
             }
-            flags[i] = true;
+            if !dozer_hack {
+                flags[i] = true;
+            }
             let dx = (coord[0] - start[0]).abs();
             let dy = (coord[1] - start[1]).abs();
             let (ok, info) = self.check_for_movement(ctx, coord, radius, center, false);
@@ -2473,10 +2965,39 @@ impl Pathfinder {
             None => q.victim_pos,
         };
         // An off-map or non-finite ray is treated as clear, like the terrain provider.
-        !self
+        if !self
             .terrain
             .clear_line_of_sight(origin, target)
             .unwrap_or(true)
+        {
+            return true;
+        }
+        // attackBlockedByObstacleCallback along the 2D cell line (ground layers; the
+        // attacker is neither contained nor slaved).
+        let victim_cell = self.get_cell_at(q.victim_pos);
+        let (s, _) = self.world_to_cell(attacker_pos);
+        let (e, _) = self.world_to_cell(q.victim_pos);
+        let pf = self;
+        self.line_steps(s, e).into_iter().any(|to| {
+            if pf.cells[to].kind != CELL_OBSTACLE {
+                return false;
+            }
+            if pf.is_obstacle_present(to, q.shooter)
+                || q.victim.is_some_and(|v| pf.is_obstacle_present(to, v.id))
+                || pf.has_info(to) && pf.info(to).obstacle_transparent
+                || victim_cell.is_some_and(|vc| {
+                    let id = if pf.has_info(vc) {
+                        pf.info(vc).obstacle
+                    } else {
+                        0
+                    };
+                    pf.is_obstacle_present(to, id)
+                })
+            {
+                return false;
+            }
+            true
+        })
     }
 
     /// Pathfinder::findAttackPath for a ground attacker (no bridges/walls).

@@ -228,12 +228,18 @@ fn player_color(player: u32) -> [f32; 3] {
 /// command list and the "not ported yet" boundaries reached so far.
 fn object_panels(c: &mut Canvas, player: &Playback) {
     use crate::presentation::{ai_label, boundary_notes, command_feed, selected};
-    let actors = player.world.actors();
+    let actors: Vec<_> = player
+        .world
+        .actors()
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| crate::presentation::presented(a))
+        .collect();
     let states = player.world.attack_states();
     let columns = actors.len().clamp(1, 4);
     let width = (1120.0 - 16.0 * (columns - 1) as f32) / columns as f32;
-    for (index, actor) in actors.iter().take(4).enumerate() {
-        let x = 40.0 + index as f32 * (width + 16.0);
+    for (column, &(index, actor)) in actors.iter().take(4).enumerate() {
+        let x = 40.0 + column as f32 * (width + 16.0);
         let color = player_color(actor.player);
         c.rect(x, 218.0, width, 252.0, PANEL);
         c.rect(x, 218.0, width, 4.0, color);

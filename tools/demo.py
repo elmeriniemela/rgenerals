@@ -19,7 +19,7 @@ def main(argv=None):
     parser.add_argument('--idle-only',action='store_true',help='Combat uses only the explicit shared clip')
     parser.add_argument('--base-pose',action='store_true',help='Keep the static inspection pose')
     parser.add_argument('--paused', action='store_true')
-    parser.add_argument('--pathfind-grid', action='store_true', help='Static ground classification overlay; no routes')
+    parser.add_argument('--pathfind-grid', action='store_true', help='Ground classification overlay (plus map structure footprints); no routes')
     parser.add_argument('--build', action='store_true', help='Build the release viewer before opening it')
     parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args(argv)

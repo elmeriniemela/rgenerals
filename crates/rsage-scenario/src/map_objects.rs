@@ -10,8 +10,7 @@ use rsage_sim::terrain::Terrain;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
-/// Map sides become players MAP_PLAYER_BASE + side index (scenario players stay below).
-pub const MAP_PLAYER_BASE: u32 = 1000;
+pub use rsage_sim::objects::MAP_PLAYER_BASE;
 const FLAG_ROAD_FLAGS: i32 = 0x2 | 0x4;
 const FLAG_BRIDGE_FLAGS: i32 = 0x10 | 0x20;
 
@@ -82,6 +81,14 @@ impl Teams {
                     .to_string()
             })
             .collect();
+        // World relationships treat map players as NEUTRAL to everyone.
+        if sides.sides.iter().any(|s| {
+            ["playerAllies", "playerEnemies"]
+                .iter()
+                .any(|k| s.properties.ascii(k).is_some_and(|v| !v.is_empty()))
+        }) {
+            return Err(Error("map side allies/enemies are not ported".into()));
+        }
         let neutral = names
             .iter()
             .position(String::is_empty)
@@ -223,8 +230,8 @@ pub fn spawn(
             object_notes.push("map: unknown team falls back to the neutral default team");
         }
         properties(&o.properties, &mut object_notes)?;
-        if class.structure {
-            object_notes.push("map: structure pathfinding footprints not ported");
+        if class.locomotor {
+            object_notes.push("map: unit locomotors and pathfinder occupancy not ported");
         }
         object_notes.push("map: onBuildComplete and team activation not ported");
         let ground = terrain

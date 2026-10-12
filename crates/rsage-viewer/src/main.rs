@@ -279,7 +279,10 @@ impl ApplicationHandler for App {
                                 || (code == KeyCode::KeyR && self.player.is_none()))
                         {
                             t.focus_positions(
-                                self.player.as_ref().and_then(|p| p.world.positions()),
+                                self.player
+                                    .as_ref()
+                                    .and_then(presentation::positions)
+                                    .as_deref(),
                             );
                         }
                     }
@@ -428,14 +431,6 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         let path = args
             .scenario
             .unwrap_or_else(|| "scenarios/ranger-scheduled-duel.json".into());
-        let header: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?)?;
-        if header.get("map_objects") == Some(&serde_json::Value::Bool(true)) {
-            // Every actor is drawn with the one loaded unit model; map structures and
-            // props would appear as Rangers. Their presentation is not ported.
-            return Err(
-                "map-object scenarios are CLI-only: map object presentation is not ported".into(),
-            );
-        }
         let prepared = rsage_scenario::load_with_vfs(session.mount(&args.profile)?, &path)?;
         let mut player = Playback::new(prepared, args.headless_run);
         player.paused = args.paused;
@@ -447,6 +442,9 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
             view.inspect = args.headless_run || args.inspect_scene;
             if args.pathfind_grid {
                 view.enable_pathfind_grid()?;
+                if let Some(finder) = player.world.core().and_then(|c| c.pathfinder()) {
+                    view.show_obstacles(&finder.obstacles());
+                }
             }
             if let Some(path) = &args.animation {
                 view.attach_animation(rsage_assets::w3d::animation::load(
@@ -456,13 +454,21 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
                 )?)?;
             }
             if args.rifle_fire {
-                if player.templates.iter().any(|t| {
+                // Templates of presented actors (legacy worlds have one template).
+                let shown: Vec<_> = match player.world.core() {
+                    Some(core) => player
+                        .world
+                        .actors()
+                        .iter()
+                        .filter(|a| presentation::presented(a))
+                        .map(|a| &player.templates[core.object(a.id).unwrap().template])
+                        .collect(),
+                    None => player.templates.iter().collect(),
+                };
+                let model = |t: &rsage_sim::objects::ThingTemplate| {
                     t.draw.as_ref().map(|d| d.model.to_ascii_lowercase())
-                        != player.templates[0]
-                            .draw
-                            .as_ref()
-                            .map(|d| d.model.to_ascii_lowercase())
-                }) {
+                };
+                if shown.iter().any(|t| model(t) != model(shown[0])) {
                     return Err("viewer requires one shared model; heterogeneous templates need separate draw groups".into());
                 }
 
@@ -470,17 +476,19 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
                 let clip = rsage_assets::w3d::animation::load(
                     vfs,
                     &rifle::resolve(
-                        player.templates[0]
-                            .draw
-                            .as_ref()
-                            .ok_or("template has no W3D draw")?,
+                        shown[0].draw.as_ref().ok_or("template has no W3D draw")?,
                         &model.name,
                     )?,
                     model,
                 )?;
                 let idle = &view.animation.as_ref().unwrap().clip;
                 player.rifle = Some(rifle::Binding::new(
-                    player.world.actors().iter().map(|a| a.id),
+                    player
+                        .world
+                        .actors()
+                        .iter()
+                        .filter(|a| presentation::presented(a))
+                        .map(|a| a.id),
                     rifle::Config {
                         idle_fps: idle.frame_rate,
                         idle_frames: idle.frame_count,
@@ -493,7 +501,7 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
             }
             view.combat = true;
             view.absolute_z = player.world.core().is_some_and(|w| w.has_physics());
-            view.focus_positions(player.world.positions());
+            view.focus_positions(presentation::positions(&player).as_deref());
             if player
                 .world
                 .core()

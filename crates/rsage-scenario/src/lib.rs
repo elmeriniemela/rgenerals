@@ -56,6 +56,8 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
     if header.get("schema_version").and_then(|v| v.as_u64()) == Some(2) {
         let mut source: rsage_sim::objects::Scenario = serde_json::from_slice(&bytes)?;
         let mut map_notes = vec![];
+        // Movement specs cover scenario-placed units only (map units are boundaries).
+        let movers: Vec<String> = source.objects.iter().map(|o| o.unit.clone()).collect();
         if source.map_objects {
             let setup = source
                 .terrain
@@ -150,7 +152,10 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 let grid = pathfinding::with_terrain(vfs, &setup.map, terrain.clone().unwrap())?;
                 let specs = templates
                     .iter()
-                    .map(|t| store.move_spec(&t.name))
+                    .map(|t| match movers.contains(&t.name) {
+                        true => store.move_spec(&t.name),
+                        false => Ok(None),
+                    })
                     .collect::<Result<Vec<_>>>()?;
                 let heights = templates
                     .iter()

@@ -14,6 +14,11 @@ pub struct ActorView {
     pub position: Option<[f32; 3]>,
     pub within_range: Option<bool>,
 }
+/// Map ObjectsList objects are simulated but not drawn (their presentation is not
+/// ported); only scenario-placed actors are presented.
+pub fn presented(actor: &rsage_sim::Actor) -> bool {
+    actor.player < rsage_sim::objects::MAP_PLAYER_BASE
+}
 pub fn actors(player: &Playback) -> Vec<ActorView> {
     let states = player.world.attack_states();
     let queries = player.world.range_queries();
@@ -22,6 +27,7 @@ pub fn actors(player: &Playback) -> Vec<ActorView> {
         .actors()
         .iter()
         .enumerate()
+        .filter(|(_, a)| presented(a))
         .map(|(i, a)| {
             let recent = |source: bool| {
                 player.recent.iter().any(|e| {
@@ -61,6 +67,10 @@ pub fn actors(player: &Playback) -> Vec<ActorView> {
             }
         })
         .collect()
+}
+/// Presented actor positions (camera focus).
+pub fn positions(player: &Playback) -> Option<Vec<[f32; 3]>> {
+    actors(player).iter().map(|a| a.position).collect()
 }
 pub fn color(actor: &ActorView, index: usize) -> [f32; 3] {
     if actor.health == 0.0 {

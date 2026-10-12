@@ -16,7 +16,7 @@ scenarios = args.scenario or [f'scenarios/{name}.json' for name in [
     'ranger-weapon-body', 'ranger-attack-states', 'ranger-scheduled-attack', 'ranger-scheduled-duel',
     'ranger-range-inside', 'ranger-range-boundary', 'ranger-range-outside', 'ranger-object-world',
     'three-faction-objects', 'ranger-command-path', 'ranger-gameplay-terrain', 'ranger-physics-forces', 'ranger-locomotor-goals',
-    'ranger-move-route', 'ranger-move-attack']]
+    'ranger-move-route', 'ranger-move-attack', 'ranger-move-map']]
 cli = [str(ROOT/'target/release/rsage'), '--json']
 viewer = [str(ROOT/'target/release/rsage-viewer'), '--profile', args.profile]
 headless_env = os.environ.copy()
@@ -91,11 +91,12 @@ def verify_rifle(viewed, baseline):
     vertices=sum(m['vertex_count'] for m in assets['model']['meshes'])
     for tick,frame in enumerate(viewed['actor_animation_trace'],1):
         assert frame['tick']==tick
-        for index,(actor,pose) in enumerate(zip(baseline['actors'],frame['actors'],strict=True)):
+        shown=[(i,a) for i,a in enumerate(baseline['actors']) if a['player']<1000]
+        for index,((source,actor),pose) in enumerate(zip(shown,frame['actors'],strict=True)):
             state=tracks[actor['id']]
             if actor['id'] in shots.get(tick,set()): state['last']=tick
             alive=actor['death_tick'] is None or tick<=actor['death_tick']
-            firing=(baseline['tick_conditions'][tick-1]['objects'][index]['using_primary'] if production
+            firing=(baseline['tick_conditions'][tick-1]['objects'][source]['using_primary'] if production
                     else alive and state['last'] is not None and tick-state['last']<6)
             if firing != state['firing']: state['frame']=0
             else:
@@ -119,6 +120,9 @@ results = []
 if not args.headless_only:
     for scenario in scenarios:
         headless = run(cli + ['sim', 'run', '--profile', args.profile, scenario, '--trace'])
+        # Map ObjectsList objects (players 1000+) are simulated but not presented.
+        presented = [i for i, a in enumerate(headless['actors']) if a['player'] < 1000]
+        shown_actors = [headless['actors'][i] for i in presented]
         modes = [('diagram', []), ('combat', ['--world-view','--animation',clip_path]),
                  ('rifle', ['--world-view','--animation',clip_path,'--rifle-fire'])]
         # Mixed templates have no per-template draw groups yet (presentation parked,
@@ -159,30 +163,34 @@ if not args.headless_only:
                     assert 'display-only' in viewed['placement']
                 else:
                     assert ('authoritative physics' if 'physics' in headless else 'authoritative fixed') in viewed['placement']
-                    assert [a['position'] for a in viewed['actors']] == headless['positions']
+                    assert [a['position'] for a in viewed['actors']] == [headless['positions'][i] for i in presented]
                     assert viewed['range_queries'] == headless['range_queries']
                     if 'physics' in headless:
                         offset = -assets['model']['bounds_min'][2] + 0.5
                         assert len(viewed['tick_instances']) == headless['ticks']
                         for frame, partition in zip(viewed['tick_instances'], headless['tick_partition'], strict=True):
                             by_id = {e['id']: e['position'] for e in partition['report']['objects']}
-                            for actor, instance in zip(headless['actors'], frame['instances'], strict=True):
+                            for actor, instance in zip(shown_actors, frame['instances'], strict=True):
                                 p = by_id[actor['id']]
                                 if source.get('movement') or actor['id'] in {p['object'] for p in source.get('locomotor_probes', [])}:
                                     angle = next(e['angle'] for e in partition['report']['objects'] if e['id'] == actor['id'])
                                     assert instance['yaw'] == -angle
                                 expected = [p[0], p[2] + offset, p[1]]
                                 assert all(abs(a-b)<0.0001 for a,b in zip(instance['position'], expected, strict=True))
-            if mode == 'combat' and scenario.endswith('ranger-locomotor-goals.json'):
+            if mode == 'combat' and scenario.endswith(('ranger-locomotor-goals.json', 'ranger-move-map.json')):
                 overlay = run(viewer + [scenario, '--headless-run', '--pathfind-grid'] + flags)
                 overlay_plan = overlay.pop('terrain_draw_plan')
                 baseline = {k:v for k,v in viewed.items() if k != 'terrain_draw_plan'}
                 assert overlay == baseline, 'classification overlay changed simulation or actor preparation'
                 assert overlay_plan['pathfind_grid']['water_polygons'] > 0
                 assert overlay_plan['classification_sha256']
+                if 'obstacles' in headless:
+                    plain = run(viewer + ['scenarios/ranger-move-route.json', '--headless-run', '--pathfind-grid'] + flags)
+                    # Structure footprints repaint the static classification.
+                    assert overlay_plan['classification_sha256'] != plain['terrain_draw_plan']['classification_sha256']
             if mode == 'rifle': verify_rifle(viewed, headless)
             # Both presentations must show final authoritative actor counters.
-            for shown, actual in zip(viewed['actors'], headless['actors'], strict=True):
+            for shown, actual in zip(viewed['actors'], shown_actors, strict=True):
                 for key in ['id', 'player', 'health', 'shots', 'ammo']:
                     assert shown[key] == actual[key], f'{scenario}/{mode}: actor {key} differs'
             results.append({'scenario': scenario, 'mode': mode, 'ticks': viewed['ticks'],

@@ -97,6 +97,7 @@ fn original_zones_hierarchical_pass_and_find_path() {
                 id: o["id"].as_u64().unwrap() as u32,
                 infantry: o["kinds"].as_u64().unwrap() & 1 != 0,
                 vehicle: o["kinds"].as_u64().unwrap() & 4 != 0,
+                dozer: false,
                 ignored_obstacle: 0,
                 can_path_through_units: false,
                 bounding_radius: f(&o["radius"]),
@@ -253,6 +254,7 @@ fn original_occupancy_adjustment_cost_and_point_on_path() {
                 human: o["human"].as_bool().unwrap(),
                 infantry: o["kinds"].as_u64().unwrap() & 1 != 0,
                 vehicle: o["kinds"].as_u64().unwrap() & 4 != 0,
+                dozer: false,
                 surfaces: o["surfaces"].as_u64().unwrap() as u32,
                 downhill_only: false,
                 ignored_obstacle: 0,
@@ -350,12 +352,52 @@ fn original_occupancy_adjustment_cost_and_point_on_path() {
                         }
                     }
                 }
+                "struct" => {
+                    let o = &objects[k];
+                    let kinds = o["kinds"].as_u64().unwrap();
+                    let fp = Footprint {
+                        id: mover.id,
+                        position: [f(&op[3]), f(&op[4]), 0.0],
+                        angle: f(&op[5]),
+                        shape: match o.get("geom").and_then(Value::as_u64).unwrap_or(1) {
+                            0 => Shape::Sphere,
+                            1 => Shape::Cylinder,
+                            _ => Shape::Box,
+                        },
+                        major: f(&o["radius"]),
+                        minor: o.get("minor").map_or(0.0, f),
+                        small: o.get("small").and_then(Value::as_bool).unwrap_or(false),
+                        structure: kinds & 16 != 0,
+                        mobile: kinds & 16 == 0,
+                        height_above_terrain: 0.0,
+                        blast_crater: false,
+                        mine: false,
+                        projectile: false,
+                        bridge_tower: false,
+                        fence_width: 0.0,
+                        walk_on_top_of_wall: false,
+                        rubble: false,
+                        transparent: kinds & 32 != 0,
+                    };
+                    positions[k] = [f(&op[3]), f(&op[4]), 0.0];
+                    let insert = op[2].as_u64().unwrap() != 0;
+                    finder
+                        .classify_object_footprint(&fp, insert, op[6].as_u64().unwrap() as u32)
+                        .unwrap();
+                    Value::Null
+                }
+                "zones" => serde_json::json!(
+                    finder
+                        .recalculate_zones_if_needed(op[2].as_u64().unwrap() as u32)
+                        .unwrap() as u64
+                ),
                 "attack" => {
                     let v = op[2].as_i64().unwrap();
                     let effective = |r: f32| (r - 2.5).max(0.0);
                     let victim = (v >= 0).then(|| {
                         let o = &objects[v as usize];
                         Victim {
+                            id: o["id"].as_u64().unwrap() as u32,
                             position: positions[v as usize],
                             bounding_radius: f(&o["radius"]),
                             // The oracle's cylinder stub: center at half height.
@@ -370,6 +412,7 @@ fn original_occupancy_adjustment_cost_and_point_on_path() {
                         .height;
                     let me = &objects[k];
                     let q = AttackQuery {
+                        shooter: mover.id,
                         attack_range: effective(f(&op[5])),
                         minimum_range: effective(f(&op[6])),
                         shooter_radius: f(&me["radius"]),
@@ -390,6 +433,33 @@ fn original_occupancy_adjustment_cost_and_point_on_path() {
                 other => panic!("unknown op {other}"),
             };
             assert_eq!(result, expected["result"], "{label} result");
+            if matches!(op[0].as_str().unwrap(), "struct" | "zones") {
+                let obstacles: Vec<Value> = finder
+                    .obstacles()
+                    .iter()
+                    .map(|(c, id, state)| serde_json::json!([c[0], c[1], id, state]))
+                    .collect();
+                assert_eq!(
+                    Value::from(obstacles),
+                    expected["obstacles"],
+                    "{label} obstacles"
+                );
+                let mut h = 2166136261u32;
+                for z in finder.zone_report().cell_zones {
+                    h ^= u32::from(z);
+                    h = h.wrapping_mul(16777619);
+                }
+                assert_eq!(
+                    u64::from(h),
+                    expected["zone_hash"].as_u64().unwrap(),
+                    "{label} zones"
+                );
+                assert_eq!(
+                    u64::from(finder.next_zone_calculation()),
+                    expected["next_zones"].as_u64().unwrap(),
+                    "{label} next zones"
+                );
+            }
             let occupancy: Vec<Value> = finder
                 .occupancy()
                 .iter()

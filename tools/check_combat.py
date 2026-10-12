@@ -300,10 +300,33 @@ assert spawned['actors'][-1]['player'] == 1  # scenario units follow the map obj
 assert Counter(a['player'] for a in spawned['actors'][:-1]) == {1001: 138, 1000: 4}
 notes = Counter(b['note'] for b in spawned['boundaries'])
 assert notes['map: onBuildComplete and team activation not ported'] == 142
-assert notes['map: structure pathfinding footprints not ported'] == 32
+assert notes['map: unit locomotors and pathfinder occupancy not ported'] == 4
 assert spawned == invoke('run', '--timings')
 assert invoke('bench', '--repeats', '3')['checksum'] == spawned['checksum']
 print(f"Map objects: 142 of 784 Tournament Desert entries spawned; checksum {spawned['checksum']:08x}.")
+
+# Map structures are Pathfinder obstacles: a move order routes around two buildings.
+scenario = ROOT / 'scenarios/ranger-move-map.json'
+routed = invoke('run', '--trace')
+assert routed['passed'] and routed['checksum_schema'] == 'rsage-object-world-movement-v1'
+footprints = {tuple(c): o for c, o, _ in routed['obstacles'] if o}
+assert len(set(footprints.values())) == 32 and len(footprints) == 1282
+assert not [b for b in routed['boundaries'] if b['object'] >= 143]
+pos = [next(e['position'] for e in f['report']['objects'] if e['id'] == 143) for f in routed['tick_partition']]
+states = [next(e['state'] for e in f['objects'] if e['id'] == 143) for f in routed['tick_ai']]
+cell = lambda p: (int(p[0] // 10), int(p[1] // 10))
+# The straight line crosses buildings 137 and 134; the route passes north of 137 and
+# only grazes one corner cell of 134 while the locomotor cuts between path nodes.
+assert all(footprints.get(cell(p)) != 137 for p in pos)
+assert [i for i, p in enumerate(pos) if cell(p) in footprints] == [451, 452, 453]
+assert max(p[1] for p in pos[:400]) > 1300.0
+arrived = states.index('AI_IDLE', 31)
+assert arrived == 501 and pos[arrived][:2] == pos[-1][:2]
+assert next(e['goal_position'] for e in routed['tick_ai'][arrived - 1]['objects'] if e['id'] == 143)[:2] == [1480.5, 1280.5]
+assert invoke('run') == invoke('run', '--timings')
+assert invoke('bench', '--repeats', '3')['checksum'] == routed['checksum']
+print(f"Map obstacles: {len(footprints)} footprint cells from 32 structures; route idle at tick {arrived + 1}; "
+      f"checksum {routed['checksum']:08x}.")
 
 # ThingFactory coverage: every stock template constructed in one world.
 factory = json.loads(check_output([str(ROOT/'target/release/rsage'), '--json', 'sim', 'factory', '--profile', str(args.profile)], cwd=ROOT))

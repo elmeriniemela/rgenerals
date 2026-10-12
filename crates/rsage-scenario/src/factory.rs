@@ -415,6 +415,11 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
         can_stealth: thing.behaviors.iter().any(|m| {
             m.module.name == "StealthUpdate" && boolean(&m.module.fields, "InnateStealth", true)
         }),
+        fence_width: match thing.field("FenceWidth") {
+            None => 0.0,
+            Some(Value::Real(v)) => *v,
+            _ => return Err(Error("unsupported FenceWidth".into())),
+        },
         build_variations: match thing.field("BuildVariations") {
             Some(Value::Strings(v)) => v.clone(),
             _ => vec![],

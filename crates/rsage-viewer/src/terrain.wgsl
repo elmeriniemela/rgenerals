@@ -44,6 +44,7 @@ fn classification_color(code: f32) -> vec3<f32> {
     if code == 1.0 { return vec3<f32>(0.12, 0.38, 0.95); }
     if code == 2.0 || code == 18.0 { return vec3<f32>(0.9, 0.16, 0.12); }
     if code == 16.0 { return vec3<f32>(1.0, 0.65, 0.12); }
+    if code == 4.0 || code == 6.0 || code == 20.0 || code == 22.0 { return vec3<f32>(0.85, 0.2, 0.85); }
     return vec3<f32>(0.18, 0.72, 0.28);
 }
 @fragment fn fs_main(in: Out) -> @location(0) vec4<f32> {

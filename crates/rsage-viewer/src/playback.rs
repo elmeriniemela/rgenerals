@@ -101,7 +101,7 @@ impl Playback {
         });
         if let Some(rifle) = &mut self.rifle {
             if let Some(conditions) = self.world.conditions() {
-                rifle.step_conditions(&conditions);
+                rifle.step_conditions(self.world.actors(), &conditions);
             } else {
                 rifle.step(self.world.tick(), self.world.actors(), &shots);
             }
@@ -185,6 +185,7 @@ mod tests {
             build_variations: vec![],
             kind_of: vec!["SELECTABLE".into()],
             can_stealth: false,
+            fence_width: 0.0,
             name: "AmericaInfantryRanger".into(),
             definitions: Some(definitions),
             draw: None,

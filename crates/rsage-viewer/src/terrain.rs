@@ -282,12 +282,29 @@ impl View {
         Ok(())
     }
 
+    /// Paint the world pathfinder's footprint cells (classification at load).
+    pub fn show_obstacles(&mut self, cells: &[([i32; 2], u32, u8)]) {
+        let map = &self.map.terrain;
+        for &([x, y], _, state) in cells {
+            let (vx, vy) = (x + map.border as i32, y + map.border as i32);
+            if vx < 0 || vy < 0 || vx >= map.width as i32 - 1 || vy >= map.height as i32 - 1 {
+                continue;
+            }
+            let first = ((vy as u32 * (map.width - 1) + vx as u32) * 4) as usize;
+            for vertex in &mut self.plan.vertices[first..first + 4] {
+                vertex.classification = f32::from(state);
+            }
+        }
+        self.plan.classification_sha256 = Some(rsage_assets::map::tiles::alpha_sha256(
+            self.plan.vertices.iter().map(|v| v.classification),
+        ));
+    }
     pub fn draw_pathfind_legend(&self, canvas: &mut Canvas, combat: bool) {
         if self.plan.pathfind_grid.is_some() {
             let top = if combat { 154.0 } else { 94.0 };
             canvas.rect(0.0, top, WIDTH, 28.0, [0.018, 0.025, 0.038]);
             canvas.text(24.0, top + 9.0, 1.3,
-                "GROUND GREEN / CLIFF RED / WATER BLUE / PINCHED AMBER / POLYGON WATER ONLY / NO ROUTES",
+                "GROUND GREEN / CLIFF RED / WATER BLUE / PINCHED AMBER / STRUCTURE MAGENTA / POLYGON WATER ONLY / NO ROUTES",
                 [0.8, 0.87, 0.92]);
         }
     }

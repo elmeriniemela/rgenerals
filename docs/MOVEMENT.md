@@ -45,6 +45,20 @@ each mover's position is registered in the pathfinder.
 - AIIdleState::doInitIdleState moves ground units onto their goal cell on frames 0–1.
 - Every position change updates pathfinder position occupancy; destruction removes it.
 
+## Around map structures
+
+```bash
+python3 tools/demo.py combat --build --scenario scenarios/ranger-move-map.json --pathfind-grid --paused
+```
+
+Tournament Desert with its ObjectsList: Ranger 1 (ID 143) starts at (1220, 1215) west
+of two civilian buildings and is ordered at 1 s to (1500, 1250), straight through
+them. The goal adjusts to (1480.5, 1280.5); the route detours north around both
+buildings (magenta cells), turns down to the goal and arrives at tick 502 (about
+17 s). Map objects are simulated but not drawn. The path cells avoid every footprint;
+the infantry locomotor cuts one corner cell for three ticks between path nodes
+(structure collision response is not ported).
+
 ## Attack approach
 
 Attack orders approach out-of-range targets through the same services; see

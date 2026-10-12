@@ -14,7 +14,7 @@ still incomplete. No stock executable has been run as an oracle.
 | Authoritative positions, partition coverage and original 2D Ranger range queries | [PARTITION](PARTITION.md), [GEOMETRY](GEOMETRY.md) |
 | Ground force/friction/translation physics and visible force demo | [PHYSICS](PHYSICS.md) |
 | Infantry turning/acceleration/braking controller and goal demo | [LOCOMOTOR](LOCOMOTOR.md) |
-| Static ground classification, original route search and occupancy | [PATHFINDING](PATHFINDING.md) |
+| Static ground classification, original route search, occupancy and structure obstacles | [PATHFINDING](PATHFINDING.md) |
 | Single-unit move orders and attack approach along original routes | [MOVEMENT](MOVEMENT.md), [ATTACK](ATTACK.md) |
 | Live shared-core scenarios; Ranger combat view on stock terrain | [VIEWER](VIEWER.md) |
 | Logical ground height/normal/cliff/extent and terrain LOS provider | [GAMEPLAY_TERRAIN](GAMEPLAY_TERRAIN.md) |
@@ -28,7 +28,8 @@ death animation and full map semantics remain open. See [PARITY](PARITY.md) for 
 
 Priority (D22): gameplay breadth before presentation. Terrain/model polish is
 parked; definitions, object creation and the command path are available.
-Step 4 closed: stock two-unit move/stop/attack scenario. Next is step 5: map objects.
+Step 5 closed: stock map objects spawn and their structures block routes. Next is
+milestone 4's sandbox (PLAN).
 
 Next: [bounded task and user visual-review state](NEXT.md).
 Executive overview: [project progress](progress.html).
