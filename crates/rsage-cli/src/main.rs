@@ -8,7 +8,7 @@ use rsage_assets::{
 use serde::Serialize;
 use std::{
     fs::{self, OpenOptions},
-    io::{self, BufRead, Write},
+    io::{self, Write},
     path::{Path, PathBuf},
     process::ExitCode,
     time::Instant,
@@ -34,8 +34,6 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
-    /// Read-only headless JSON-line requests on stdin; reuse verified mounts.
-    HeadlessBatch,
     Sim {
         #[command(subcommand)]
         command: Sim,
@@ -249,38 +247,6 @@ fn new_output(path: &Path, profile: &Profile) -> Result<std::fs::File> {
 
 fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
     match cli.command {
-        Command::HeadlessBatch => {
-            for line in io::stdin().lock().lines() {
-                let arguments: Vec<String> = serde_json::from_str(&line?)?;
-                let request =
-                    Cli::try_parse_from(std::iter::once("rsage".to_owned()).chain(arguments))
-                        .map_err(|e| Error(e.to_string()))?;
-                let allowed = matches!(
-                    &request.command,
-                    Command::Sim { .. }
-                        | Command::Assets {
-                            command: Assets::List { .. }
-                                | Assets::Read { output: None, .. }
-                                | Assets::Map { .. }
-                                | Assets::Pathfinding { .. }
-                                | Assets::Terrain { .. }
-                                | Assets::Model { .. }
-                                | Assets::Animation { .. }
-                                | Assets::Ini { .. }
-                                | Assets::Definitions { .. }
-                        }
-                );
-                if !request.json || !allowed {
-                    return Err(Error(
-                        "batch requires read-only JSON asset/simulation requests".into(),
-                    ));
-                }
-                if !run(request, session)? {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
-        }
         Command::Sim { command } => simulation::run(command, cli.json, cli.timings, session),
         Command::Assets {
             command:

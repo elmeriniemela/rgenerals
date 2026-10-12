@@ -3,15 +3,32 @@ use rsage_assets::{
     profile::{Profile, Root},
     vfs::VirtualFileSystem,
 };
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// Local content profile from RSAGE_PROFILE (relative to the repository root);
+/// `None` skips installed-content tests.
+fn profile() -> Option<PathBuf> {
+    let path = std::env::var_os("RSAGE_PROFILE");
+    if path.is_none() {
+        eprintln!("skipped: set RSAGE_PROFILE to run installed-content tests");
+    }
+    Some(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(path?),
+    )
+}
 
 #[test]
-#[ignore = "requires RSAGE_TEST_PROFILE pointing to a local, user-supplied game profile"]
 fn supplied_installation_indexes_and_lexes_original_ini() {
-    let profile_path = std::env::var("RSAGE_TEST_PROFILE").expect("set RSAGE_TEST_PROFILE");
-    let profile = Profile::load(Path::new(&profile_path)).unwrap();
+    let Some(profile_path) = profile() else {
+        return;
+    };
+    let profile = Profile::load(&profile_path).unwrap();
     let vfs = VirtualFileSystem::mount(&profile).unwrap();
     let data = vfs.read("DATA\\INI\\GameData.INI").unwrap();
+    // Original lookups ignore case and slash direction.
+    assert_eq!(data, vfs.read("Data/INI/GameData.ini").unwrap());
     assert_eq!(
         vfs.source("Data/INI/GameData.ini").unwrap().root,
         Root::ZeroHour
@@ -53,11 +70,12 @@ fn supplied_installation_indexes_and_lexes_original_ini() {
 /// Source-derived local integration: every stock INI loads through the generated
 /// original tables; spot values use the original parse conversions.
 #[test]
-#[ignore = "requires RSAGE_TEST_PROFILE pointing to a local, user-supplied game profile"]
 fn supplied_installation_loads_all_stock_definitions() {
     use rsage_assets::data::{Catalog, Things, Value, table};
-    let profile_path = std::env::var("RSAGE_TEST_PROFILE").expect("set RSAGE_TEST_PROFILE");
-    let vfs = VirtualFileSystem::mount(&Profile::load(Path::new(&profile_path)).unwrap()).unwrap();
+    let Some(profile_path) = profile() else {
+        return;
+    };
+    let vfs = VirtualFileSystem::mount(&Profile::load(&profile_path).unwrap()).unwrap();
     let catalog = Catalog::load(&vfs).unwrap();
     let things = Things::build(&catalog).unwrap();
     let report = &catalog.report;

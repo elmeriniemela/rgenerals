@@ -35,8 +35,8 @@ targets consistently. The viewer shows the DYING clip until removal.
 - Source-derived timing/RNG vectors for the ported die/update modules; synthetic
   death/destruction tests; sandbox and duel scenarios remove the dead, with `expect`
   entries (and `review` text) describing the death for user review.
-- Iterate with `python3 tools/verify.py --component combat --profile artifacts/stock.json`;
-  run `python3 tools/verify.py --full --profile artifacts/stock.json` once before commit.
+- Iterate with `bash tools/check.sh -p rsage-sim`; run
+  `RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh` once before commit.
 
 ## Visual review
 

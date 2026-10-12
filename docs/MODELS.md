@@ -28,11 +28,9 @@ timing. The idle clip uses the original animation data below.
 ## CLI and original-routine verification
 
 ```bash
-bash tools/check.sh
 python3 tools/reference/w3d.py --check
 python3 tools/reference/materials.py --check
-python3 tools/check_model.py --profile artifacts/stock.json \
-  > artifacts/model-parity.json
+RSAGE_PROFILE=artifacts/stock.json cargo test --release -p rsage-scenario --test installed_content
 ```
 
 The CLI reports both asset sources/hashes, recursive chunk inventory, mesh counts,
@@ -57,8 +55,8 @@ flags accompany the committed synthetic vectors. No stock bytes enter fixtures.
 The local integration checker independently walks the installed wire records,
 checks asset/mesh hashes and passes actual pivot bytes and local vertices/normals
 through the extracted original routines. Its full posed-geometry hash must equal
-the Rust CLI. `tools/check_viewer.py` additionally compares typed map/model
-metadata and combat presentation preparation headlessly. Agents never launch a
+the Rust loader. The viewer's installed test additionally checks presentation
+preparation headlessly. Agents never launch a
 window or GPU check; the user runs the visual commands above separately.
 
 The installed Ranger passes the source-derived static-pose and UV/DXT1 CPU checks,
@@ -154,9 +152,9 @@ cover TGA channels/alpha/all origins, malformed lengths/dimensions/mips, VFS DDS
 preference/fallback, material counts/IDs and unsupported branches. Source file
 hashes and compiler flags accompany vectors; no stock pixels enter fixtures.
 
-`tools/check_model.py` independently walks installed material records and feeds
+The `installed_content` test independently walks installed material records and feeds
 actual UV/DDS bytes to the original C++ oracle in memory, comparing decoded hashes;
-it independently traverses TGA rows/channels. `tools/check_viewer.py` compares the
+it independently traverses TGA rows/channels. The viewer's installed test compares the
 headless draw batches against the installed bindings and retains every scenario
 tick comparison. Naga validates shaders and checks host/shader vertex locations,
 types and uniform sizes without a GPU. These establish source-derived CPU/data
@@ -169,9 +167,8 @@ texture bytes. A present but unsupported/corrupt DDS fails explicitly instead of
 silently falling back to TGA. This is bounded subset rejection, not original
 malformed-input/failure-recovery parity.
 
-Full headless acceptance on 2026-10-11 passed all 18 steps:
-`artifacts/verification/20261011T115319Z-978b46ae/summary.json`. All seven scenario
-traces remain unchanged; headless CLI/viewer texture metadata and draw bindings
+Full headless acceptance on 2026-10-11 passed all 18 steps; all seven scenario
+traces remained unchanged; headless CLI/viewer texture metadata and draw bindings
 agree. The release viewer includes the updated texture/status labels. New visual
 texture review was subsequently accepted by the user; agents performed no
 GPU/window/screenshot verification.
@@ -190,8 +187,7 @@ and reselection are not claimed. It is not an original attack or death pose.
 ./target/release/rsage --json assets animation --profile artifacts/stock.json \
   --frame 0 --frame 30 --frame 83.5 art/w3d/airngr_sta.w3d
 python3 tools/reference/animation.py --check
-python3 tools/check_animation.py --profile artifacts/stock.json \
-  > artifacts/animation-parity.json
+RSAGE_PROFILE=artifacts/stock.json cargo test --release -p rsage-scenario --test installed_content
 ```
 
 `Animatable3DObjClass::Anim_Update` dispatches raw clips to the specialized
@@ -248,8 +244,7 @@ and upload layout are checked without a GPU. These are source-derived CPU and
 headless presentation checks, not GPU/stock executable or full original animation
 system compatibility. User visual-review state lives in [NEXT](NEXT.md).
 
-Current full headless acceptance on 2026-10-11 passed all 20 steps:
-`artifacts/verification/20261011T121928Z-29174cc1/summary.json`. This includes all
+Full headless acceptance on 2026-10-11 passed all 20 steps. This included all
 175 installed animation samples and every-tick CLI/animated-viewer agreement for
 all seven scenarios. All core checksums and the static base-pose hash remain
 unchanged. No agent GPU/window checks ran.
@@ -295,8 +290,8 @@ each tick the frame-rate multiplier becomes natural duration / (distance ÷ phys
 speed × MSEC_PER_LOGICFRAME_REAL), kept while speed is zero; a clip change restarts
 at frame zero with multiplier 1. CLIMBING, MOVING|ATTACKING aliases, injured run
 clips, stand/run transition clips and client random speed remain unported.
-`check_viewer.py` recomputes every run frame from the CLI's moving flags and physics
-velocities in binary32 and compares sampled poses with the CLI animation sampler.
+The viewer's installed test recomputes every run frame from the moving flags and
+physics velocities in binary32 and compares sampled poses with the asset sampler.
 
 Decoded clips, textures, indices and material bindings are shared. CPU poses feed
 separate contiguous vertex regions for each actor, with shared indexed draws and
@@ -313,8 +308,7 @@ idle return, health zero, pause, sparse redraws/speed/restart and draw offsets.
 This verifies source-derived CPU sampling and the synthetic binding; it is not
 GPU, original draw-state or stock-executable verification. User review: [NEXT](NEXT.md).
 
-Full headless acceptance for this slice passed all 16 outer steps in 16.868 seconds:
-`artifacts/verification/20261011T130540Z-810c4dce/summary.json`. All seven core
+Full headless acceptance for this slice passed on 2026-10-11. All seven core
 checksums stayed unchanged; 21 scenario/presentation runs and 188 installed pose
 samples passed. This is source-derived/local headless evidence only.
 

@@ -1,0 +1,366 @@
+//! Shipped scenarios on installed content: every assertion and tick-anchored
+//! expectation, the frozen probes against source-derived vectors, and structure a
+//! viewer cannot show. Skips without RSAGE_PROFILE.
+mod common;
+use common::*;
+use rsage_scenario::{World, expect::Checker};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+struct Run {
+    world: World,
+    events: Vec<rsage_sim::Event>,
+    assertions: bool,
+    checker: Checker,
+}
+
+/// Step a shipped scenario to its tick limit, calling `each` after every tick.
+fn play(name: &str, mut each: impl FnMut(&World)) -> Option<Run> {
+    let vfs = vfs()?;
+    let path = root().join("scenarios").join(name);
+    let prepared = rsage_scenario::load_with_vfs(vfs, &path).unwrap();
+    let mut world = prepared.initial;
+    let mut checker = Checker::new(&prepared.expect);
+    let mut events = vec![];
+    for _ in 0..prepared.scenario.tick_limit {
+        world.step(|e| events.push(e));
+        checker.observe(&world);
+        each(&world);
+    }
+    let assertions = prepared
+        .scenario
+        .assertions
+        .iter()
+        .all(|a| world.check_assertion(a));
+    Some(Run {
+        world,
+        events,
+        assertions,
+        checker,
+    })
+}
+
+fn vectors(name: &str) -> Value {
+    let path = root().join("tools/reference").join(name);
+    serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+}
+
+/// Python truthiness for oracle rows and report flags.
+fn truthy(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64() != Some(0.0),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(a) => !a.is_empty(),
+        Value::Object(o) => !o.is_empty(),
+    }
+}
+
+fn numbers(v: &Value) -> Vec<f64> {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_f64().unwrap())
+        .collect()
+}
+
+fn hits(events: &[rsage_sim::Event]) -> Vec<Vec<f64>> {
+    events
+        .iter()
+        .map(|e| {
+            vec![
+                e.tick as f64,
+                e.damage as f64,
+                e.clipped_damage as f64,
+                e.health as f64,
+            ]
+        })
+        .collect()
+}
+
+#[test]
+fn every_scenario_meets_its_assertions_and_expectations() {
+    let mut names: Vec<String> = std::fs::read_dir(root().join("scenarios"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.ends_with(".json"))
+        .collect();
+    names.sort();
+    for name in names {
+        let Some(run) = play(&name, |_| {}) else {
+            return;
+        };
+        let failed: Vec<_> = run
+            .checker
+            .outcomes
+            .iter()
+            .filter(|o| o.passed != Some(true))
+            .map(|o| {
+                format!(
+                    "T{} #{} {}: {}",
+                    o.expectation.tick, o.expectation.object, o.expectation.see, o.observed
+                )
+            })
+            .collect();
+        assert!(run.assertions && failed.is_empty(), "{name}: {failed:#?}");
+    }
+}
+
+#[test]
+fn frozen_probes_match_source_derived_vectors_on_stock_data() {
+    // Weapon/body: stock definitions and damage trace against the extracted source.
+    let Some(body) = play("ranger-weapon-body.json", |_| {}) else {
+        return;
+    };
+    let reference = &vectors("combat_vectors.json")["cases"][0];
+    let d = json(body.world.definitions().unwrap());
+    let fields = [
+        "initial_health",
+        "damage",
+        "small_arms_coefficient",
+        "clip_size",
+        "delay_frames",
+        "reload_frames",
+    ];
+    let keys = ["health", "damage", "coefficient", "clip", "delay", "reload"];
+    for (field, key) in fields.iter().zip(keys) {
+        assert_eq!(d[field].as_f64(), reference[key].as_f64(), "{field}");
+    }
+    let wanted: Vec<Vec<f64>> = reference["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(numbers)
+        .collect();
+    assert_eq!(
+        hits(&body.events),
+        wanted,
+        "stock-data projection differs from source-derived trace"
+    );
+
+    // Attack states: original aim/fire branches per tick.
+    let mut states = vec![];
+    let attack = play("ranger-attack-states.json", |w| {
+        states.push((w.tick() - 1, json(w.attack_states().unwrap())))
+    })
+    .unwrap();
+    let reference = vectors("attack_vectors.json")["cases"][0]["expected"].clone();
+    let rows = reference.as_array().unwrap();
+    let expected_ticks: Vec<u64> = rows
+        .iter()
+        .filter(|r| truthy(&r[3]))
+        .map(|r| r[0].as_u64().unwrap())
+        .take(36)
+        .collect();
+    assert_eq!(
+        attack
+            .events
+            .iter()
+            .map(|e| e.tick as u64)
+            .collect::<Vec<_>>(),
+        expected_ticks
+    );
+    for ((tick, frame), row) in states.iter().take(340).zip(rows) {
+        let s = &frame[0];
+        let flags =
+            s["aiming"].as_bool().unwrap() as u64 + 2 * s["firing"].as_bool().unwrap() as u64;
+        assert_eq!(
+            json!([tick, s["machine"]["current"], flags]),
+            json!(&row.as_array().unwrap()[..3])
+        );
+    }
+    assert!(attack.assertions && attack.events.len() == 36);
+    assert_eq!(attack.world.actors()[1].death_tick, Some(339));
+    assert!(json(attack.world.attack_states().unwrap())[0]["machine"]["current"].is_null());
+
+    // Scheduled attack: original registration adds the initial frame; heap order.
+    let mut heaps = vec![];
+    let scheduled = play("ranger-scheduled-attack.json", |w| {
+        heaps.push(json(w.scheduler().unwrap())["heap"].clone())
+    })
+    .unwrap();
+    assert!(scheduled.assertions);
+    assert_eq!(scheduled.world.actors()[1].death_tick, Some(340));
+    let shifted: Vec<u64> = expected_ticks.iter().map(|t| t + 1).collect();
+    assert_eq!(
+        scheduled
+            .events
+            .iter()
+            .map(|e| e.tick as u64)
+            .collect::<Vec<_>>(),
+        shifted
+    );
+    assert_eq!((&heaps[0], &heaps[1]), (&json!([0, 1]), &json!([1, 0])));
+
+    let duel = play("ranger-scheduled-duel.json", |_| {}).unwrap();
+    assert!(duel.assertions);
+    let actors = duel.world.actors();
+    assert_eq!(actors[0].death_tick, Some(340));
+    assert_eq!(
+        (actors[0].shots, actors[1].shots, actors[1].health),
+        (35, 36, 5.0)
+    );
+
+    // Range probes: the original 2D predicate gates the same damage trace.
+    for (name, shots) in [("inside", 36), ("boundary", 36), ("outside", 0)] {
+        let run = play(&format!("ranger-range-{name}.json"), |_| {}).unwrap();
+        assert!(run.assertions && run.events.len() == shots, "{name}");
+        let range = json(run.world.definitions().unwrap())["range"].clone();
+        assert_eq!(
+            range,
+            json!({"attack_range": 100.0, "minimum_range": 0.0, "bounding_circle_radius": 7.0})
+        );
+        assert_eq!(
+            run.world.range_queries().unwrap()[0].within_range,
+            shots > 0
+        );
+        if shots > 0 {
+            assert_eq!(hits(&run.events), hits(&body.events), "{name}");
+        } else {
+            assert_eq!(run.world.actors()[1].health, 180.0);
+        }
+    }
+}
+
+#[test]
+fn terrain_worlds_own_stock_geometry_partition_and_physics() {
+    let mut first_terrain = None;
+    let mut second_partition = None;
+    let Some(run) = play("ranger-gameplay-terrain.json", |w| {
+        if w.tick() == 1 {
+            first_terrain = Some(json(w.terrain_report().unwrap()));
+        }
+        if w.tick() == 2 {
+            second_partition = Some(json(w.partition_report().unwrap()));
+        }
+    }) else {
+        return;
+    };
+    let terrain = json(run.world.terrain_report().unwrap());
+    assert_eq!(terrain["terrain"]["active_boundary"], 0);
+    assert_eq!(terrain["points"].as_array().unwrap().len(), 3);
+    assert!(
+        !first_terrain.unwrap()["rays"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let partition = json(run.world.partition_report().unwrap());
+    assert_eq!(partition["config"]["cell_size"], 40.0);
+    assert_eq!(partition["objects"].as_array().unwrap().len(), 3);
+    for entry in partition["objects"].as_array().unwrap() {
+        assert_eq!(
+            entry["geometry"],
+            json!({"shape": "Cylinder", "small": true, "major": 7.0, "minor": 7.0})
+        );
+        assert!(entry["dirty"] == 0 && !entry["cells"].as_array().unwrap().is_empty());
+        let cell = partition["cells"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["at"] == entry["center_cell"])
+            .unwrap();
+        assert!(cell["objects"].as_array().unwrap().contains(&entry["id"]));
+    }
+    let processed = &second_partition.unwrap()["last_update"]["processed"];
+    assert!(truthy(processed));
+    assert_eq!(run.world.positions().unwrap()[0], [950.0, 1350.0, 11.25]);
+
+    // Source TWO_LEGS controller definition read from stock INI.
+    let mut turned = false;
+    let loco = play("ranger-locomotor-goals.json", |w| {
+        let r = json(w.physics_report().unwrap());
+        turned |= r["locomotors"]["objects"][0]["state"]["turning"] != 0;
+    })
+    .unwrap();
+    let controller = &json(loco.world.physics_report().unwrap())["locomotors"]["objects"][0];
+    let d = &controller["definition"];
+    let close = |v: &Value, want: f64| (v.as_f64().unwrap() - want).abs() < 1e-6;
+    assert!(close(&d["speed"], 20.0 / 30.0) && close(&d["acceleration"], 100.0 / 900.0));
+    assert!(close(
+        &d["turn_rate"],
+        500.0 * std::f64::consts::PI / 180.0 / 30.0
+    ));
+    assert!(d["stick_to_ground"] == true && controller["goal"].is_null() && turned);
+}
+
+#[test]
+fn map_objects_spawn_and_structures_block_routes() {
+    let Some(spawned) = play("tournament-desert-map.json", |_| {}) else {
+        return;
+    };
+    let actors = spawned.world.actors();
+    assert!(actors.len() == 143 && actors[142].id == 143 && actors[142].player == 1);
+    let mut players = BTreeMap::new();
+    for a in &actors[..142] {
+        *players.entry(a.player).or_insert(0) += 1;
+    }
+    assert_eq!(players, BTreeMap::from([(1000, 4), (1001, 138)]));
+    let mut notes = BTreeMap::new();
+    for b in spawned.world.core().unwrap().boundaries() {
+        *notes.entry(b.note).or_insert(0) += 1;
+    }
+    assert_eq!(
+        notes["map: onBuildComplete and team activation not ported"],
+        142
+    );
+    assert_eq!(
+        notes["map: unit locomotors and pathfinder occupancy not ported"],
+        4
+    );
+
+    // The route never enters building 137 and grazes one corner cell of 134.
+    let mut path = vec![];
+    let routed = play("ranger-move-map.json", |w| {
+        path.push(w.core().unwrap().object(143).unwrap().position)
+    })
+    .unwrap();
+    let footprints: BTreeMap<[i32; 2], u32> = routed
+        .world
+        .core()
+        .unwrap()
+        .pathfinder()
+        .unwrap()
+        .obstacles()
+        .into_iter()
+        .filter(|(_, o, _)| *o != 0)
+        .map(|(c, o, _)| (c, o))
+        .collect();
+    let structures: std::collections::BTreeSet<u32> = footprints.values().copied().collect();
+    assert!(structures.len() == 32 && footprints.len() == 1329);
+    let cell = |p: [f32; 3]| [(p[0] / 10.0).floor() as i32, (p[1] / 10.0).floor() as i32];
+    assert!(path.iter().all(|&p| footprints.get(&cell(p)) != Some(&137)));
+    let inside: Vec<usize> = path
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| footprints.contains_key(&cell(**p)))
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(inside, [451, 452, 453]);
+}
+
+#[test]
+fn fresh_worlds_repeat_and_every_stock_template_constructs() {
+    let Some(vfs) = vfs() else { return };
+    let path = root().join("scenarios/ranger-group-move.json");
+    let checksums: Vec<u32> = (0..2)
+        .map(|_| {
+            let prepared = rsage_scenario::load_with_vfs(vfs, &path).unwrap();
+            let mut world = prepared.initial;
+            for _ in 0..prepared.scenario.tick_limit {
+                world.step(|_| {});
+            }
+            world.checksum()
+        })
+        .collect();
+    assert_eq!(checksums[0], checksums[1]);
+    let factory = rsage_scenario::factory_report(vfs, 30).unwrap();
+    assert!(
+        factory.failures.is_empty()
+            && factory.objects == factory.templates
+            && factory.objects > 2000
+    );
+    assert_eq!(factory.modules["ActiveBody"][1], 0);
+    assert_eq!(factory.modules["ObjectSMCHelper"], [0, factory.objects]);
+}

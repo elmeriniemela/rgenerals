@@ -94,16 +94,14 @@ Controls and what the viewer shows: [VIEWER](VIEWER.md).
 From the repository root:
 
 ```bash
-python3 tools/verify.py
-python3 tools/verify.py --component models
-python3 tools/verify.py --full --profile artifacts/stock.json
+bash tools/check.sh                                     # fmt, clippy, every test
+RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh  # + installed-content tests
 ```
 
-The verification runner saves full logs and per-check timings under `artifacts/`
-and prints short results. All automated/agent verification is headless; it never
-opens windows or captures screenshots. Full local checks need the original-source
-submodule and installed game profile. The user runs the viewer separately.
-[WORKFLOW.md](WORKFLOW.md) owns commands, reports and session handoffs.
+Verification is `cargo test`; installed-content tests also need the original-source
+submodule and its built reference routines. All agent verification is headless;
+the user runs the viewer separately. [WORKFLOW.md](WORKFLOW.md) owns commands,
+timings and session handoffs.
 
 Use `--timings` for coarse JSON phase measurements on stderr; stdout and
 compatibility results remain unchanged. See [profiling](PROFILING.md) for

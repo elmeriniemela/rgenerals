@@ -205,8 +205,17 @@
 - **D29 — One viewer; the scenario is the review contract.** At the user's request,
   the viewer has a single world view chosen only by the scenario: its own map, its
   units' model and condition-driven clips. Scenario `review` text and tick-anchored
-  `expect` entries are checked by `rsage sim run`, `check_combat.py` and the viewer
+  `expect` entries are checked by `rsage sim run`, the installed tests and the viewer
   HUD alike. This supersedes D9's diagram, D12's display-only placement and the
   standalone terrain/model inspections and launch flags of D12/D16 (the idle clip
   stays explicit). Scenarios without a map are headless-only; `tools/demo.py` is gone.
   [VIEWER](VIEWER.md) owns the controls and checks.
+
+- **D30 — `cargo test` is the only verification harness.** At the user's request,
+  the Python runner, check scripts and host batch modes are gone. Installed-content
+  checks are Rust tests that skip unless `RSAGE_PROFILE` is set; they call the
+  libraries in-process and run extracted original routines from
+  `target/reference/`. Python remains only for generating source-derived vectors
+  and building those routines. `tools/check.sh` adds fmt/clippy and appends
+  per-step and per-test-binary durations to `artifacts/timings.tsv` for process
+  reviews. This supersedes D17's batch hosts and the per-run report folders.

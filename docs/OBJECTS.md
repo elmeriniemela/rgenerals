@@ -127,9 +127,8 @@ behavior change from the earlier fixture, separate from the checksum migration.
 Checks assert fixture behavior (events, states, determinism), not checksum values.
 
 Full headless acceptance passed (workspace lint/debug/release tests, all source
-references and installed suites):
-`artifacts/verification/20261011T170042Z-a5be567a/summary.json`.
-Ten scenarios cover 28 diagram/combat/rifle runs; no GPU/window checks ran.
+references and installed suites) at that checkpoint (2026-10-11); no GPU/window
+checks ran.
 
 ## Message and frame loop
 

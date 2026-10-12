@@ -92,6 +92,7 @@ impl Camera {
         self.distance = (self.distance * (-delta * 0.12).exp()).clamp(0.5, self.span * 6.0);
     }
     /// terrain.wgsl's projection of a view-space point to logical canvas pixels.
+    #[cfg(test)]
     pub fn project(&self, point: [f32; 3]) -> Option<[f32; 2]> {
         let [eye, right, up, forward, projection] = self.uniform();
         let delta = sub(point, [eye[0], eye[1], eye[2]]);
@@ -141,7 +142,7 @@ impl Camera {
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable, serde::Serialize)]
 pub struct Instance {
     pub position: [f32; 3],
-    yaw: f32,
+    pub yaw: f32,
     color: [f32; 3],
     effect_visible: f32,
 }
@@ -244,15 +245,12 @@ pub struct View {
     /// Draw the pathfinder classification (G toggles; computed once at load).
     pub show_grid: bool,
     pub animation: Option<rsage_assets::w3d::animation::LoadedClip>,
-    pub animation_pose: Option<rsage_assets::w3d::animation::Pose>,
-    animation_clock: crate::animation::Clock,
     pub rifle_clip: Option<rsage_assets::w3d::animation::LoadedClip>,
     /// ConditionState MOVING clip for object worlds.
     pub run_clip: Option<rsage_assets::w3d::animation::LoadedClip>,
     pub actor_poses: Vec<crate::rifle::PoseReport>,
     pub actor_vertices: Vec<crate::model::Vertex>,
     pub inspect: bool,
-    pose_workspace: rsage_assets::w3d::animation::Workspace,
     actor_samples: Vec<(
         rsage_assets::w3d::animation::Workspace,
         rsage_assets::w3d::animation::Pose,
@@ -271,14 +269,11 @@ impl View {
             model,
             show_grid: false,
             animation: None,
-            animation_pose: None,
-            animation_clock: Default::default(),
             rifle_clip: None,
             run_clip: None,
             actor_poses: vec![],
             actor_vertices: vec![],
             inspect: false,
-            pose_workspace: Default::default(),
             actor_samples: vec![],
             actor_keys: vec![],
         };
@@ -333,58 +328,6 @@ impl View {
         }
     }
 
-    pub fn attach_animation(
-        &mut self,
-        animation: rsage_assets::w3d::animation::LoadedClip,
-    ) -> rsage_assets::Result<()> {
-        self.animation_pose = None;
-        self.animation_clock = Default::default();
-        self.animation = Some(animation);
-        self.update_animation(Some(0), 0.0)
-    }
-    pub fn update_animation(
-        &mut self,
-        tick: Option<u32>,
-        seconds: f32,
-    ) -> rsage_assets::Result<()> {
-        if self.rifle_clip.is_some() && !self.inspect {
-            return Ok(());
-        }
-        let Some(animation) = &self.animation else {
-            return Ok(());
-        };
-        if let Some(tick) = tick {
-            self.animation_clock.seek_tick(
-                tick,
-                animation.clip.frame_rate,
-                animation.clip.frame_count,
-            );
-        } else {
-            self.animation_clock.advance_seconds(
-                seconds,
-                animation.clip.frame_rate,
-                animation.clip.frame_count,
-            );
-        }
-        let pose = self.animation_pose.get_or_insert_default();
-        if pose.meshes.is_empty()
-            || pose.requested_frame.to_bits() != self.animation_clock.frame.to_bits()
-        {
-            let model = self.model.as_ref().unwrap();
-            rsage_assets::w3d::animation::sample_into(
-                model,
-                &animation.clip,
-                self.animation_clock.frame,
-                &mut self.pose_workspace,
-                pose,
-            )?;
-            if self.inspect {
-                rsage_assets::w3d::animation::hash_pose(model, &self.pose_workspace, pose);
-            }
-            self.model_plan.as_mut().unwrap().update_pose(pose);
-        }
-        Ok(())
-    }
     pub fn update_actor_poses(
         &mut self,
         player: &crate::playback::Playback,
@@ -476,13 +419,7 @@ impl View {
         }
     }
     pub fn animated_vertices(&self) -> Option<&[crate::model::Vertex]> {
-        if self.rifle_clip.is_some() {
-            Some(&self.actor_vertices)
-        } else if self.animation.is_some() {
-            self.model_plan.as_ref().map(|p| p.vertices.as_slice())
-        } else {
-            None
-        }
+        Some(&self.actor_vertices)
     }
     pub fn instances(&self, player: &crate::playback::Playback) -> Vec<Instance> {
         let Some(model) = &self.model else {

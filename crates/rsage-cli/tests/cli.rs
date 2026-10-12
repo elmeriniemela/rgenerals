@@ -89,41 +89,6 @@ fn synthetic_probe_cli_traces_timings_bench_and_failure_codes() {
         traced["definitions"]["excluded_modules"][0],
         "AIUpdateInterface Test"
     );
-    // Batch requests reuse content but must produce fresh worlds and exact reports.
-    use std::io::Write;
-    use std::process::Stdio;
-    let mut batch = Command::new(env!("CARGO_BIN_EXE_rsage"))
-        .arg("headless-batch")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let request = serde_json::json!([
-        "--json",
-        "sim",
-        "run",
-        "--profile",
-        profile_path,
-        scenario_path,
-        "--trace"
-    ]);
-    let mut input = batch.stdin.take().unwrap();
-    writeln!(input, "{request}").unwrap();
-    writeln!(input, "{request}").unwrap();
-    drop(input);
-    let output = batch.wait_with_output().unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let responses: Vec<serde_json::Value> = String::from_utf8(output.stdout)
-        .unwrap()
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
-    assert_eq!(responses, vec![traced.clone(), traced.clone()]);
     let bench = invoke(&["--warmup", "1", "--repeats", "2"], "bench");
     assert!(bench.status.success());
     let bench: serde_json::Value = serde_json::from_slice(&bench.stdout).unwrap();
@@ -228,28 +193,4 @@ fn synthetic_probe_cli_traces_timings_bench_and_failure_codes() {
         String::from_utf8_lossy(&rejected.stderr).contains("unsupported nonzero SecondaryDamage")
     );
     fs::remove_dir_all(base).unwrap();
-}
-
-#[test]
-fn batch_rejects_writes_nested_batches_and_malformed_requests() {
-    use std::io::Write;
-    use std::process::Stdio;
-    for request in [
-        r#"["--json","headless-batch"]"#,
-        r#"["--json","assets","audit","--generals","missing","--zero-hour","missing"]"#,
-        r#"["--json","assets","read","--profile","missing","x","--output","missing"]"#,
-        "not JSON",
-    ] {
-        let mut batch = Command::new(env!("CARGO_BIN_EXE_rsage"))
-            .arg("headless-batch")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        writeln!(batch.stdin.take().unwrap(), "{request}").unwrap();
-        let output = batch.wait_with_output().unwrap();
-        assert_eq!(output.status.code(), Some(2));
-        assert!(output.stdout.is_empty());
-    }
 }

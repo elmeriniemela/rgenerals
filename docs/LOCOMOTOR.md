@@ -87,12 +87,8 @@ and per-tick physics reports.
 
 ```bash
 python3 tools/reference/locomotor.py --check
-python3 tools/verify.py --component combat --profile artifacts/stock.json
-python3 tools/verify.py --full --profile artifacts/stock.json
+RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh
 ```
 
-Full headless acceptance passed all 22 outer steps:
-`artifacts/verification/20261011T183424Z-1f7091d8/summary.json`.
-After strengthening the blocked-turn regression, affected combat/reference/stock
-and CLI/viewer checks also passed:
-`artifacts/verification/20261011T183612Z-25bd0ee5/summary.json`.
+Full headless acceptance passed at that checkpoint (2026-10-11), including after
+strengthening the blocked-turn regression.

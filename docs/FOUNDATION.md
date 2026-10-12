@@ -24,8 +24,7 @@ integration processed 136 INIs / 549,544 lines. These numbers describe supplied
 content, not original executable/version authentication. The profile fingerprint
 is `a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9`.
 
-`tools/check_installation.py` tests the installed content, including base fallback
-and CLI case/slash equivalence. The verification runner includes it when a local
-profile is selected for full/asset acceptance. Keep installations/reference sources
+The `installation` test in `rsage-assets` checks installed content (with
+`RSAGE_PROFILE`), including base fallback and case/slash equivalence. Keep installations/reference sources
 read-only and generated reports under `artifacts/`. See [WORKFLOW](WORKFLOW.md) for
 commands; no stock-executable oracle has yet been run.

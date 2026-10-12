@@ -90,9 +90,9 @@ ready frame, including strict angle equality and aim prevention. Source hashes
 and compiler flags accompany committed vectors. This is source-derived evidence,
 not stock executable verification. Run both generators with `--check`.
 
-`tools/check_combat.py --profile artifacts/stock.json` verifies both stock-data
-fixtures, tracing/timing invariance and fresh-world benchmark repeats. Synthetic
-CLI fixtures exercise the new scope without requiring installation data.
+The `installed_scenarios` test (with `RSAGE_PROFILE`) verifies both stock-data
+fixtures; synthetic CLI fixtures cover tracing/timing invariance and benchmark
+repeats without installation data.
 
 The next layer now implements the resident sleepy-update heap in a separate
 `scheduled_attack_probe_v1`; see [SCHEDULER.md](SCHEDULER.md). The older attack scope
@@ -143,8 +143,8 @@ two-node path when the line is passable. Auto-acquired human Rangers fail the
 original non-contact chase gate when targets leave range; guard/deploy/contact
 exceptions and `findClosestPath` remain unsupported.
 
-`scenarios/ranger-move-attack.json` exercises it on stock data; `check_combat.py`
-asserts the move/stop, approach, first shot, return fire and outcome.
+`scenarios/ranger-move-attack.json` exercises it on stock data; its expectations
+assert the move/stop, approach, first shot, return fire and outcome.
 
 ## Idle acquisition and return fire
 

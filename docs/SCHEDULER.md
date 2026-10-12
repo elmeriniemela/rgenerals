@@ -88,8 +88,8 @@ in JSON. Default/benchmark runs avoid collecting snapshots. The SCH1 checksum
 extension includes every module's priority, phase and heap index, heap order and
 current handle. Scenario registration order also enters configuration identity.
 Cloning/repeating a world preserves this state. Existing scope CRC layouts stay
-unchanged. `tools/check_combat.py` checks supplied-data fixtures, trace/timing
-invariance, benchmark resets and the duel assertions.
+unchanged. The `installed_scenarios` test checks supplied-data fixtures and the
+duel assertions; synthetic CLI tests cover trace/timing invariance and benchmarks.
 
 Next port controlled target geometry and the original attack legality/range/LOS
 predicates, then normal player attack messages and outer AI callbacks/sleep rules.

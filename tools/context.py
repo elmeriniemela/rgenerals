@@ -5,7 +5,7 @@ import hashlib
 from pathlib import Path
 import re
 
-from workflow import ROOT
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def read(path):

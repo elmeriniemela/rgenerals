@@ -66,8 +66,7 @@ extracted original configurations; iterator/priority sorting remains open.
 
 ```bash
 python3 tools/reference/partition.py --check
-python3 tools/verify.py --component combat --profile artifacts/stock.json
-python3 tools/verify.py --full --profile artifacts/stock.json
+RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh
 ```
 
 The C++ oracle extracts whole original coverage, capacity, coordinate and transform
@@ -84,6 +83,5 @@ identity, orientation, destruction and RNG isolation. Installed checks verify
 Ranger geometry and partition cells, unchanged events/AI/RNG, trace/timing/benchmark
 invariance and CLI/viewer per-tick reports without creating a window or GPU device.
 
-Full headless acceptance passed all 20 outer steps in 70.0 seconds:
-`artifacts/verification/20261011T174724Z-ee1a723e/summary.json`.
+Full headless acceptance passed at that checkpoint (2026-10-11).
 [Physics](PHYSICS.md) now extends the partition fixture.

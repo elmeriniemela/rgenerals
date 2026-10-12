@@ -81,7 +81,5 @@ bytes enter committed fixtures. Evidence is synthetic/source-derived plus local
 integration, not stock-executable verification or complete terrain/gameplay parity.
 
 Full headless acceptance passed all 19 outer steps, including debug/release tests,
-all source generators and installed suites:
-`artifacts/verification/20261011T172815Z-2afade01/summary.json`. Eleven scenarios
-cover 31 CLI/viewer presentation runs.
+all source generators and installed suites, at that checkpoint (2026-10-11).
 [Partition attachment](PARTITION.md) now extends that fixture and its checksum schema.

@@ -22,9 +22,10 @@ pub enum Button {
     /// Stop key.
     Stop,
 }
-/// Headless input script entry, applied before frame `tick` runs. Clicks name a game
+/// Test input script entry, applied before frame `tick` runs. Clicks name a game
 /// XY point; its ground point is projected through the camera and picked like a mouse
 /// click, so scripts exercise the same projection, picking and message path.
+#[cfg(test)]
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Scripted {
@@ -148,6 +149,7 @@ pub fn press(
 }
 
 /// Apply a scripted entry: project its ground point, pick and press.
+#[cfg(test)]
 pub fn script(view: &View, player: &mut Playback, entry: &Scripted) -> Result<(), String> {
     let pick = match entry.at {
         Some([x, y]) => {

@@ -11,8 +11,7 @@ and scheduler scopes/checksums remain unchanged.
 ```bash
 ./target/release/rsage --json sim run --profile artifacts/stock.json \
   scenarios/ranger-range-boundary.json --trace
-python3 tools/check_combat.py --profile artifacts/stock.json
-python3 tools/check_viewer.py --profile artifacts/stock.json
+RSAGE_PROFILE=artifacts/stock.json cargo test --release -p rsage-scenario --test installed_scenarios
 python3 tools/reference/geometry.py --check
 ```
 

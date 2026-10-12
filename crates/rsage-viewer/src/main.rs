@@ -1,6 +1,7 @@
-mod animation;
 mod font;
 mod input;
+#[cfg(test)]
+mod installed;
 mod model;
 mod playback;
 mod presentation;
@@ -15,7 +16,6 @@ use render::Renderer;
 use scene::Action;
 use std::{
     error::Error,
-    io::BufRead,
     path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
@@ -42,73 +42,10 @@ struct Args {
     paused: bool,
     #[arg(
         long,
-        conflicts_with = "paused",
-        help = "Run the scenario and presentation preparation without a window, GPU or playback clock"
-    )]
-    headless_run: bool,
-    #[arg(long, help = "Read headless-only JSON-line argument arrays from stdin")]
-    headless_batch: bool,
-    #[arg(
-        long,
-        requires = "headless_run",
-        help = "Headless sandbox input script (JSON list of {tick, button, at})"
-    )]
-    input: Option<PathBuf>,
-    #[arg(
-        long,
-        help = "Session scenario written by the P key (or after a headless input run)",
+        help = "Session scenario written by the P key",
         default_value = "artifacts/sessions/session.json"
     )]
     export: PathBuf,
-}
-#[derive(serde::Serialize)]
-struct AiFrame {
-    tick: u32,
-    objects: Vec<rsage_scenario::AiView>,
-}
-
-#[derive(serde::Serialize)]
-struct ScenarioReport<'a> {
-    terrain_draw_plan: &'a terrain::Plan,
-    checksum_schema: &'static str,
-    conditions: Option<Vec<rsage_sim::objects::Conditions>>,
-    tick_conditions: Vec<rsage_scenario::ConditionFrame>,
-    ai: Option<Vec<rsage_scenario::AiView>>,
-    tick_ai: Vec<AiFrame>,
-    terrain: Option<rsage_scenario::terrain::Report>,
-    tick_terrain: Vec<rsage_scenario::terrain::Frame>,
-    partition: Option<rsage_sim::partition::Report>,
-    tick_partition: Vec<rsage_sim::partition::Frame>,
-    physics: Option<rsage_sim::physics::Report>,
-    tick_physics: Vec<rsage_sim::physics::Frame>,
-    messages: Option<&'a [rsage_sim::objects::MessageRecord]>,
-    boundaries: Option<&'a [rsage_sim::objects::Boundary]>,
-    module_refs: Option<&'a [rsage_sim::objects::ModuleRef]>,
-    review: &'a str,
-    expectations: &'a [rsage_scenario::expect::Outcome],
-    ticks: u32,
-    checksum: u32,
-    passed: bool,
-    tick_checksums: &'a Option<Vec<u32>>,
-    rendered_frames: u32,
-    adapter: Option<&'a str>,
-    map: &'a rsage_assets::map::LoadedMap,
-    model: Option<&'a rsage_assets::w3d::LoadedModel>,
-    model_draw_plan: Option<&'a model::Plan>,
-    animation: Option<&'a rsage_assets::w3d::animation::LoadedClip>,
-    animation_pose: Option<&'a rsage_assets::w3d::animation::Pose>,
-    animation_trace: &'a [animation::Frame],
-    rifle_clip: Option<&'a rsage_assets::w3d::animation::LoadedClip>,
-    actor_animation_trace: &'a [rifle::TickReport],
-    actor_poses: &'a [rifle::PoseReport],
-    actors: Vec<presentation::ActorView>,
-    instances: Vec<terrain::Instance>,
-    tick_instances: Vec<InstanceFrame>,
-}
-#[derive(serde::Serialize)]
-struct InstanceFrame {
-    tick: u32,
-    instances: Vec<terrain::Instance>,
 }
 struct App {
     player: Playback,
@@ -303,10 +240,7 @@ impl ApplicationHandler for App {
                 self.player.advance(elapsed);
                 let t = &mut self.terrain;
                 t.camera.advance(elapsed.as_secs_f32());
-                if let Err(error) = t
-                    .update_animation(Some(self.player.world.tick()), elapsed.as_secs_f32())
-                    .and_then(|()| t.update_actor_poses(&self.player))
-                {
+                if let Err(error) = t.update_actor_poses(&self.player) {
                     self.fail(event_loop, error);
                     return;
                 }
@@ -343,35 +277,16 @@ impl ApplicationHandler for App {
     }
 }
 fn main() -> Result<(), Box<dyn Error>> {
-    let args = Args::parse();
-    let mut session = rsage_scenario::Session::default();
-    if args.headless_batch {
-        for line in std::io::stdin().lock().lines() {
-            let arguments: Vec<String> = serde_json::from_str(&line?)?;
-            let request =
-                Args::try_parse_from(std::iter::once("rsage-viewer".to_owned()).chain(arguments))?;
-            require_headless_request(&request)?;
-            execute(request, &mut session)?;
-        }
-        return Ok(());
-    }
-    execute(args, &mut session)
-}
-
-fn require_headless_request(args: &Args) -> Result<(), Box<dyn Error>> {
-    if args.headless_batch || !args.headless_run {
-        return Err("batch requires --headless-run".into());
-    }
-    Ok(())
+    execute(Args::parse(), &mut rsage_scenario::Session::default())
 }
 
 /// The scenario's map, its units' shared model and their condition-driven clips.
+/// `inspect` also hashes every sampled pose for headless tests.
 fn prepare(
-    args: &Args,
+    vfs: &rsage_assets::vfs::VirtualFileSystem,
     path: &std::path::Path,
-    session: &mut rsage_scenario::Session,
+    inspect: bool,
 ) -> Result<(Playback, terrain::View), Box<dyn Error>> {
-    let vfs = session.mount(&args.profile)?;
     let prepared = rsage_scenario::load_with_vfs(vfs, path)?;
     let map = prepared.map.clone().ok_or_else(|| {
         format!(
@@ -379,8 +294,7 @@ fn prepare(
             path.display()
         )
     })?;
-    let mut player = Playback::new(prepared, args.headless_run);
-    player.paused = args.paused;
+    let mut player = Playback::new(prepared, inspect);
     let core = player
         .world
         .core()
@@ -417,7 +331,7 @@ fn prepare(
         &format!("art/w3d/{}.w3d", draw.model.to_ascii_lowercase()),
     )?;
     let mut view = terrain::View::new(rsage_assets::map::load(vfs, &map)?, Some(model));
-    view.inspect = args.headless_run;
+    view.inspect = inspect;
     view.enable_pathfind_grid()?;
     if let Some(cells) = &obstacles {
         view.show_obstacles(cells);
@@ -425,7 +339,7 @@ fn prepare(
     let load = |path: &str, view: &terrain::View| {
         rsage_assets::w3d::animation::load(vfs, path, view.model.as_ref().unwrap())
     };
-    view.attach_animation(load(IDLE_CLIP, &view)?)?;
+    view.animation = Some(load(IDLE_CLIP, &view)?);
     let fire = load(
         &rifle::resolve(&draw, &view.model.as_ref().unwrap().name)?,
         &view,
@@ -456,122 +370,9 @@ fn prepare(
 
 fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<dyn Error>> {
     let path = args.scenario.clone().ok_or("a scenario path is required")?;
-    let script: Vec<input::Scripted> = match &args.input {
-        Some(path) => serde_json::from_slice(&std::fs::read(path)?)?,
-        None => vec![],
-    };
-    let (mut player, mut terrain) = prepare(&args, &path, session)?;
-    if args.input.is_some() {
-        // Scripted clicks make a new session; the source's expectations no longer apply.
-        player.checker = rsage_scenario::expect::Checker::new(&[]);
-    }
+    let (mut player, terrain) = prepare(session.mount(&args.profile)?, &path, false)?;
+    player.paused = args.paused;
     let name = path.display().to_string();
-    if args.headless_run {
-        let mut animation_trace = vec![];
-        let mut actor_animation_trace = vec![];
-        let mut condition_trace = vec![];
-        let mut ai_trace = vec![];
-        let mut terrain_trace = vec![];
-        let mut partition_trace = vec![];
-        let mut physics_trace = vec![];
-        let mut instance_trace = vec![];
-        // Exercise the actual paused-start presentation before any command runs.
-        terrain.update_animation(Some(0), 0.0)?;
-        terrain.update_actor_poses(&player)?;
-        let _ = terrain.instances(&player);
-        let _ = terrain.camera.uniform();
-        let _ = scene::draw(&player, &name);
-        while !player.finished() {
-            let tick = player.world.tick();
-            for entry in script.iter().filter(|e| e.tick == tick) {
-                input::script(&terrain, &mut player, entry)?;
-            }
-            player.single_step();
-            let tick = player.world.tick();
-            if let Some(report) = player.world.physics_report() {
-                physics_trace.push(rsage_sim::physics::Frame { tick, report });
-            }
-            instance_trace.push(InstanceFrame {
-                tick,
-                instances: terrain.instances(&player),
-            });
-            if let Some(report) = player.world.partition_report() {
-                partition_trace.push(rsage_sim::partition::Frame { tick, report });
-            }
-            if let Some(report) = player.world.terrain_report() {
-                terrain_trace.push(rsage_scenario::terrain::Frame { tick, report });
-            }
-            if let Some(objects) = player.world.ai_views() {
-                ai_trace.push(AiFrame { tick, objects });
-            }
-            if let Some(objects) = player.world.conditions() {
-                condition_trace.push(rsage_scenario::ConditionFrame { tick, objects });
-            }
-            terrain.update_animation(Some(tick), 0.0)?;
-            terrain.update_actor_poses(&player)?;
-            actor_animation_trace.push(rifle::TickReport {
-                tick,
-                actors: terrain.actor_poses.clone(),
-            });
-            if let Some(pose) = &terrain.animation_pose {
-                animation_trace.push(animation::Frame {
-                    tick,
-                    requested_frame: pose.requested_frame,
-                    sampled_frame: pose.sampled_frame,
-                    geometry_sha256: pose.geometry_sha256.clone(),
-                });
-            }
-            let _ = terrain.camera.uniform();
-            let _ = scene::draw(&player, &name);
-        }
-        println!(
-            "{}",
-            serde_json::to_string(&ScenarioReport {
-                checksum_schema: player.world.checksum_schema(),
-                conditions: player.world.conditions(),
-                tick_conditions: condition_trace,
-                ai: player.world.ai_views(),
-                tick_ai: ai_trace,
-                terrain: player.world.terrain_report(),
-                tick_terrain: terrain_trace,
-                partition: player.world.partition_report(),
-                tick_partition: partition_trace,
-                physics: player.world.physics_report(),
-                tick_physics: physics_trace,
-                messages: player.world.core().map(|w| w.executed_messages()),
-                boundaries: player.world.core().map(|w| w.boundaries()),
-                module_refs: player.world.module_refs(),
-                review: &player.review,
-                expectations: &player.checker.outcomes,
-                ticks: player.world.tick(),
-                checksum: player.world.checksum(),
-                passed: player.passed(),
-                tick_checksums: &player.checksums,
-                rendered_frames: 0,
-                adapter: None,
-                terrain_draw_plan: &terrain.plan,
-                map: &terrain.map,
-                model: terrain.model.as_ref(),
-                model_draw_plan: terrain.model_plan.as_ref(),
-                animation: terrain.animation.as_ref(),
-                animation_pose: terrain.animation_pose.as_ref(),
-                animation_trace: &animation_trace,
-                rifle_clip: terrain.rifle_clip.as_ref(),
-                actor_animation_trace: &actor_animation_trace,
-                actor_poses: &terrain.actor_poses,
-                actors: presentation::actors(&player),
-                instances: terrain.instances(&player),
-                tick_instances: instance_trace,
-            })?
-        );
-        if !player.passed() {
-            return Err("headless scenario assertions or expectations failed".into());
-        }
-        if args.input.is_some() {
-            input::export(&path, &player, &args.export)?;
-        }
-        return Ok(());
-    }
     let mut app = App {
         player,
         terrain,
@@ -597,25 +398,6 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
 
 #[cfg(test)]
 mod shader_tests {
-    #[test]
-    fn batch_gate_rejects_graphical_and_nested_requests_before_execution() {
-        use clap::Parser;
-        for (flags, allowed) in [
-            (vec![], false),
-            (vec!["--paused"], false),
-            (vec!["--headless-batch"], false),
-            (vec!["--headless-run"], true),
-        ] {
-            let args = super::Args::try_parse_from(
-                ["viewer", "--profile", "missing.json", "example.json"]
-                    .into_iter()
-                    .chain(flags),
-            )
-            .unwrap();
-            assert_eq!(super::require_headless_request(&args).is_ok(), allowed);
-        }
-    }
-
     #[test]
     fn shaders_parse_and_validate_without_a_device() {
         for source in [include_str!("terrain.wgsl"), include_str!("shader.wgsl")] {

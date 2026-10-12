@@ -73,9 +73,8 @@ excludes shared-reload and body callbacks explicitly. Rust tests compare event
 floats by their bits, final ammo and next-shot frame. This is source-derived
 arithmetic/timing evidence, not stock-executable or object/AI parity.
 
-After a release build, `python3 tools/check_combat.py --profile artifacts/stock.json`
-compares the installed-data trace to those source vectors and checks tracing,
-timings and benchmark repeat invariance. Normal tests use constructed data and
+The installed-content test `installed_scenarios` (with `RSAGE_PROFILE`) compares the
+installed-data trace to those source vectors. Normal tests use constructed data and
 committed vectors without requiring a game installation.
 
 A second fixture now implements selected aim/fire state transitions; see

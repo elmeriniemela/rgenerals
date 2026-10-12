@@ -1,78 +1,49 @@
 # Development, verification and visual checkpoints
 
-Run these repository workflows from the repository root. They wrap existing
-commands; direct CLI/verification scripts remain supported. No dependencies are
-installed or game files modified. The launcher/runner use an explicitly selected
-Rust toolchain, or reuse installed stable only when its version exactly matches
-`rust-toolchain.toml`. Otherwise Rustup's normal pinned-toolchain rules apply.
+Run commands from the repository root. Nothing installs dependencies or modifies
+game files. The toolchain is pinned in `rust-toolchain.toml`; if the installed
+`stable` toolchain is exactly that version, `RUSTUP_TOOLCHAIN=stable` reuses it.
 
 ## Verification
 
-```bash
-python3 tools/verify.py                         # tooling tests + existing fast check
-python3 tools/verify.py --component models      # affected checks + W3D source oracle
-python3 tools/verify.py --component models --profile artifacts/stock.json
-python3 tools/verify.py --full                   # all source suites + debug/release checks/build
-python3 tools/verify.py --full --profile artifacts/stock.json
-python3 tools/verify.py --component models --dry-run
-```
-
-Initialize the original-source submodule before reference checks:
-`git submodule update --init --depth 1 -- assets/CnC_Generals_Zero_Hour`.
-Components are `assets`, `compat`, `combat`, `terrain`, `models`, `viewer`.
-
-| Selection | Development scope | With local profile (headless) |
-|---|---|---|
-| Default | Workflow tests + unchanged `tools/check.sh` | Use a component or full for local checks |
-| assets | Asset/CLI suites; primitive, terrain and W3D references | Installation, terrain, model; asset comparisons |
-| compat | Compat/CLI suites; primitive reference | Content-independent |
-| combat | Sim/scenario/CLI suites; gameplay source references | Stock combat and pathfinding checks |
-| terrain | Height reader tests, host compile/playback tests, terrain reference | Original installed heights; height metadata |
-| models | W3D reader tests, host compile/playback tests, W3D reference | Original installed pose; pose metadata |
-| viewer | Viewer tests; terrain/W3D references | Terrain/model data checks; per-tick viewer/CLI agreement for every scenario |
-| full | All existing fast/reference/release suites and one release build | All local checks; all scenario/terrain/pose metadatas |
-
-Focused checks do not replace full acceptance. `--profile` triggers the release
-build before integration. All verification is headless: no graphical desktop,
-GPU/window launch, screenshots or visual interaction. `check_viewer.py` runs
-headless asset serialization and per-tick presentation comparisons.
-Existing lower-level scripts remain available: `check.sh`, `reference/*.py --check`,
-`check_installation.py`, `check_combat.py`, `check_viewer.py`, `check_terrain.py`,
-`check_model.py` (local scripts use `--profile`).
-
-Each run creates a unique `artifacts/verification/<run>/` containing complete
-stdout/stderr logs and `summary.json`: exact commands, step status/exit code,
-elapsed seconds, scope, profile, toolchain override and Git HEAD/dirty indicator.
-Console output shows step progress and short results. Failures print bounded log
-tails, return nonzero and leave later steps marked `not_run`; timeout and Ctrl-C
-also stop the runner's child process group. Default timeout is 600 seconds per
-step; change it with `--timeout`. `--output` accepts a new directory under
-`artifacts/` and refuses existing directories. `--dry-run` executes nothing and
-creates no files. There is no persistent verification cache or pass reuse.
-
-Installed suites run together through `tools/check_batch.py`. Each CLI/viewer host
-verifies each profile once per process and reuses its read-only VFS; world state is
-fresh for every simulation request/repeat. Profiles, scenarios and installation files must remain unchanged
-during a run; restart verification after changing inputs. Independent C++ source
-oracles and the installation Rust tests still execute. CLI asset reports and traced
-scenario baselines are shared in memory within the run; plain/timed/benchmark runs
-always execute independently. The viewer executes every requested presentation.
-Decoded viewer scenes are still rebuilt per request; this first batch optimization
-removes repeated mount/hash/process costs without sharing mutable presentation state.
-
-The report groups installed suites into one `installed-batch` step. Its log records
-RUN/PASS and elapsed time for each suite; failure stops the batch and remaining
-suites never print PASS. The outer timeout covers the entire installed batch.
-Lower-level scripts use the same host batching when run individually.
+`cargo test` is the only verification harness; `tools/check.sh` adds format and
+lint and records timings. All verification is headless: no window, GPU,
+screenshots or visual interaction.
 
 ```bash
-python3 tools/check_batch.py --profile artifacts/stock.json --suite combat --suite viewer
+bash tools/check.sh -p rsage-sim                        # iterate: one crate's tests
+bash tools/check.sh                                     # fmt, clippy, every test
+RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh  # + installed content, before commit
+cargo test --release -p rsage-scenario --test installed_scenarios  # any single test binary
 ```
 
-The report's revision/dirty indicator is context, not proof of identical dirty
-file contents. Profile/content hashes and per-tick comparisons remain the actual
-integration evidence. Reports measure wall time and check outcomes; they do not
-invent token usage or measure full-game performance.
+Tests that need installed game content skip unless `RSAGE_PROFILE` names a local
+content profile (relative to the repository root). They cover every scenario's
+assertions and expectations, the frozen probes against source-derived vectors, the
+viewer's per-tick presentation of every map scenario, and installed maps, models
+and clips against extracted original routines. Those routines run from
+`target/reference/<name>/oracle`; build them once, and again after the source
+submodule changes:
+
+```bash
+git submodule update --init --depth 1 -- assets/CnC_Generals_Zero_Hour
+for n in terrain terrain_tiles gameplay_terrain pathfinding w3d materials animation; do
+    python3 tools/reference/$n.py --check
+done
+```
+
+`tools/reference/*.py` generate the committed source-derived vectors that ordinary
+tests compare against on every run. Rerun one (with `--check`) only when changing
+its harness or the original routine it extracts.
+
+## Timings
+
+Each passing `tools/check.sh` run appends to `artifacts/timings.tsv`: UTC time,
+`synthetic` or `installed`, kind, name, duration. Kinds are `step` (fmt+clippy, and
+`cargo test` including compilation) and `test` (one row per test binary, run time
+only). To review: `sort -t$'\t' -k5 -rn artifacts/timings.tsv | head`. Keep slow
+checks in their own test binaries so the log points at them. Timings are local
+wall-clock observations, not controlled benchmarks.
 
 ## Visual checkpoints (user only)
 
@@ -81,8 +52,8 @@ viewable scenario names a map, its units and commands, a `review` text and
 tick-anchored `expect` entries (`tick`, `object`, `see`, plus any of `state`,
 `near`/`within`, `health`, `shots`, `min_shots`, `dead`). Agents run
 `target/release/rsage sim run --profile artifacts/stock.json <scenario>`, which
-prints every expectation with PASS/FAIL and the observed state, and
-`check_combat.py` requires all of them. The user opens the same file:
+prints every expectation with PASS/FAIL and the observed state, and the installed
+scenario tests require all of them. The user opens the same file:
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/<name>.json --paused
@@ -107,15 +78,16 @@ until the user reports the visual result. Controls: [VIEWER](VIEWER.md).
    or flag; defer new overlays and presentation work unless necessary. Preserve original semantics without shortcuts.
    Reuse extracted oracle harnesses and generate repetitive bindings mechanically;
    reuse proven small helpers when duplication is evident, without new frameworks.
-3. Check affected interface/schema/vertex-layout contracts first, then run focused
-   component checks while editing. Compare shared data/serialization headlessly
-   without windows or a GPU. Iterate with `--component`; save full logs and expose
-   only bounded failure details, including the first differing tick/field/random
-   state. Scratch logs go under `target/`; `artifacts/` holds reports and profiles.
-4. Run full acceptance once substantive changes settle. Repeat only checks affected
+3. Check affected interface/schema/vertex-layout contracts first, then iterate with
+   `bash tools/check.sh -p <crate>` (or a single `cargo test` binary). Failing
+   tests report the first differing tick/field/random state. New behaviour gets a
+   Rust test or a scenario expectation, never a separate script. Scratch logs go
+   under `target/`; `artifacts/` holds profiles, sessions and `timings.tsv`.
+4. Run `RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh` once substantive
+   changes settle and before committing. Repeat only checks affected
    by a new change, failure or unresolved concern; packaging-only/doc edits do not
-   require rerunning unrelated oracles. Documentation-only edits use
-   `python3 tools/check_docs.py`; changed packaging needs its affected checks.
+   require rerunning unrelated tests. Documentation-only edits use
+   `cargo test --release -p rsage-cli --test docs`.
    Give the user the scenario to open in the viewer; agent acceptance stays
    headless and user visual review remains pending.
 5. Update NEXT, the PARITY row and the one owning feature document. Touch other
@@ -123,7 +95,7 @@ until the user reports the visual result. Controls: [VIEWER](VIEWER.md).
    already assert (checksums, shot counts, ticks) in prose.
 
 A compact handoff needs the active outcome, changed files/relevant symbols, remaining
-boundaries, latest check results/report paths and one next action. NEXT owns the
+boundaries, latest check results and one next action. NEXT owns the
 active contract; refresh it at task completion. Keep detailed evidence in feature
 docs/artifacts and include acceptance commands only where needed to resume.
 Do not copy investigation transcripts, temporary commands or all historical
@@ -132,7 +104,7 @@ arrays into context; summarize hashes/counts and retrieve only failing cases.
 Keep commentary focused on findings, uncertainty and the next verification.
 Token measurements may be recorded if exposed by the host; no fixed savings
 percentage is assumed. Compare useful capability delivered and verification time
-per checkpoint using the saved reports before tuning workflow further. Distinguish
+per checkpoint using `artifacts/timings.tsv` before tuning workflow further. Distinguish
 token costs (context reads, carried summaries, handwritten scaffolding) from elapsed
 verification time; neither justifies weakening compatibility checks.
 
@@ -141,7 +113,7 @@ verification time; neither justifies weakening compatibility checks.
 Markdown and legal documents live in `docs/`; only `AGENTS.md` stays at the root.
 Commands run from the repository root. Use repository-relative paths in tools and
 relative links within docs. Linux packages retain this `docs/` layout, including
-LICENSE and NOTICE. `tools/check_docs.py` checks root placement and local links.
+LICENSE and NOTICE. The `docs` test checks root placement and local links.
 
 ## Documentation ownership
 
@@ -158,7 +130,7 @@ LICENSE and NOTICE. `tools/check_docs.py` checks root placement and local links.
 
 Do not copy the current task, visual-review state, or verification journal across
 these documents. Preserve historical evidence with its original scope/date.
-`tools/check_docs.py` enforces brief budgets and required links/headings; it does
+The `docs` test enforces brief budgets and required links/headings; it does
 not attempt to infer semantic duplication from prose.
 
 ## Bounded task context

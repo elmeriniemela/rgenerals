@@ -158,11 +158,6 @@ pub struct PoseReport {
     pub geometry_sha256: String,
     pub vertex_offset: u32,
 }
-#[derive(serde::Serialize)]
-pub struct TickReport {
-    pub tick: u32,
-    pub actors: Vec<PoseReport>,
-}
 
 #[cfg(test)]
 mod tests {

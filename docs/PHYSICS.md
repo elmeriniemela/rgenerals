@@ -79,12 +79,11 @@ force-driven displacement, leaving/returning to range, re-attack and shared repo
 
 ```bash
 python3 tools/reference/physics.py --check
-python3 tools/verify.py --component combat --profile artifacts/stock.json
-python3 tools/verify.py --full --profile artifacts/stock.json
+RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh
 ```
 
-Full headless acceptance passed all 21 outer steps, including installed suites:
-`artifacts/verification/20261011T181113Z-8ca88618/summary.json`.
+Full headless acceptance, including installed suites, passed at that checkpoint
+(2026-10-11).
 At that checkpoint the force demo fired 36 shots (target death tick 670); the
 terrain-backed command fixture kept its events/AI/RNG after physics attachment.
 

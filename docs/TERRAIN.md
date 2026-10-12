@@ -44,10 +44,8 @@ are committed with the vectors. Seismic services are stubbed; no stock executabl
 is involved.
 
 ```bash
-bash tools/check.sh
 python3 tools/reference/terrain.py --check
-python3 tools/check_terrain.py --profile artifacts/stock.json \
-  > artifacts/terrain-parity.json
+RSAGE_PROFILE=artifacts/stock.json cargo test --release -p rsage-scenario --test installed_content
 ```
 
 The integration command requires installation content and a release CLI,
@@ -55,8 +53,8 @@ but no display. It passes actual installed RefPack bytes and height payloads
 through the extracted original routines and compares decoded/sample hashes,
 metadata and chunk inventory with the Rust CLI. Bytes stay in memory and are
 never added to fixtures. This integration currently requires an EAR/RefPack map;
-raw/zlib containers are covered by synthetic tests. CLI/viewer metadata is compared
-headlessly by `tools/check_viewer.py`; agents never open graphical previews.
+raw/zlib containers are covered by synthetic tests. The viewer's installed test
+checks its prepared terrain plan headlessly; agents never open graphical previews.
 The user can use the launch above to verify terrain visually.
 
 Tournament Desert passes the installed-data check: 270 × 340
@@ -123,7 +121,7 @@ GPU or stock-executable verification. User visual-review state: [NEXT](NEXT.md).
 
 ```bash
 python3 tools/reference/terrain_tiles.py --check
-python3 tools/check_terrain.py --profile artifacts/stock.json
+RSAGE_PROFILE=artifacts/stock.json cargo test --release -p rsage-scenario --test installed_content
 cargo run --release -p rsage-viewer -- scenarios/tournament-desert-map.json --paused
 ```
 

@@ -1,0 +1,485 @@
+//! Viewer presentation on installed content, headless: every map scenario steps
+//! through the real playback/presentation path and must keep the plain world's
+//! per-tick checksums, pass its expectations and pose/place every unit as the
+//! object conditions and partition say. Skips without RSAGE_PROFILE.
+use crate::{input, prepare, presentation, scene};
+use rsage_assets::{profile::Profile, vfs::VirtualFileSystem};
+use serde_json::{Value, json};
+use std::{path::PathBuf, sync::OnceLock};
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn vfs() -> Option<&'static VirtualFileSystem> {
+    static VFS: OnceLock<Option<VirtualFileSystem>> = OnceLock::new();
+    let vfs = VFS
+        .get_or_init(|| {
+            let path = root().join(std::env::var_os("RSAGE_PROFILE")?);
+            Some(VirtualFileSystem::mount(&Profile::load(&path).unwrap()).unwrap())
+        })
+        .as_ref();
+    if vfs.is_none() {
+        eprintln!("skipped: set RSAGE_PROFILE to run installed-content tests");
+    }
+    vfs
+}
+
+/// Geometry hash of every whole frame of a clip, from the asset sampler.
+fn poses(
+    vfs: &VirtualFileSystem,
+    model: &rsage_assets::w3d::LoadedModel,
+    path: &str,
+) -> Vec<String> {
+    let clip = rsage_assets::w3d::animation::load(vfs, path, model).unwrap();
+    (0..clip.clip.frame_count)
+        .map(|f| {
+            rsage_assets::w3d::animation::sample(model, &clip.clip, f as f32)
+                .unwrap()
+                .geometry_sha256
+        })
+        .collect()
+}
+
+/// Original clip loop wrap (`advance_loop`) at binary32.
+fn advance(frame: f32, delta: f32, frames: u32) -> f32 {
+    let end = (frames - 1) as f32;
+    let mut frame = frame + delta;
+    if frame >= end {
+        frame -= end;
+    }
+    if frame >= end { 0.0 } else { frame }
+}
+
+fn map_scenarios() -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = std::fs::read_dir(root().join("scenarios"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| {
+            p.extension().is_some_and(|e| e == "json")
+                && serde_json::from_slice::<Value>(&std::fs::read(p).unwrap()).unwrap()["terrain"]
+                    .is_object()
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn every_map_scenario_presents_the_shared_world_tick_by_tick() {
+    let Some(vfs) = vfs() else { return };
+    let loaded = rsage_assets::w3d::load(vfs, "art/w3d/airngr_skn.w3d").unwrap();
+    let model = serde_json::to_value(&loaded).unwrap();
+    let idle = poses(vfs, &loaded, crate::IDLE_CLIP);
+    let fire = poses(vfs, &loaded, "art/w3d/airngr_ata.w3d");
+    let run = poses(vfs, &loaded, "art/w3d/airngr_rna.w3d");
+    // Original contiguous texture runs; the plan feeds the GPU buffers unchanged.
+    let mut expected = vec![];
+    let mut offset = 0;
+    for mesh in model["meshes"].as_array().unwrap() {
+        let mat = &mesh["material"];
+        let ids: Vec<u64> = mat["triangle_texture_ids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap())
+            .collect();
+        let channel = |key: &str, last: f64| {
+            let mut v: Vec<f32> = mat[key]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| (c.as_f64().unwrap() / 255.0) as f32)
+                .collect();
+            v.push(last as f32);
+            v
+        };
+        let mut first = 0;
+        while first < ids.len() {
+            let end = (first..ids.len())
+                .find(|&i| ids[i] != ids[first])
+                .unwrap_or(ids.len());
+            expected.push(json!({
+                "indices": {"start": offset, "end": offset + (end - first) * 3},
+                "texture": mesh["texture_indices"][ids[first] as usize],
+                "diffuse": channel("diffuse", mat["opacity"].as_f64().unwrap()),
+                "emissive": channel("emissive", 0.0),
+                "additive": mat["shader"][3] == 1,
+                "depth_write": mat["shader"][1] != 0,
+            }));
+            offset += (end - first) * 3;
+            first = end;
+        }
+    }
+    expected.sort_by_key(|b| b["additive"].as_bool());
+    let vertices: usize = loaded.meshes.iter().map(|m| m.vertex_count).sum();
+    let foot = -loaded.bounds_min[2] + 0.5;
+    // Scenarios are independent: check them in parallel, longest first.
+    let check = |path: PathBuf| -> (String, String) {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let (mut player, mut view) = prepare(vfs, &path, true).unwrap();
+        let mut plain = rsage_scenario::load_with_vfs(vfs, &path).unwrap().initial;
+        assert_eq!(
+            serde_json::to_value(&view.model_plan.as_ref().unwrap().batches).unwrap(),
+            Value::Array(expected.clone())
+        );
+        let map = serde_json::to_value(&view.map).unwrap();
+        let (plan, texture) = (
+            serde_json::to_value(&view.plan).unwrap(),
+            &map["terrain_texture"],
+        );
+        let cells = (map["summary"]["width"].as_u64().unwrap() - 1)
+            * (map["summary"]["height"].as_u64().unwrap() - 1);
+        assert!(plan["vertex_count"] == cells * 4 && plan["triangle_count"] == cells * 2);
+        for key in [
+            "cell_uv_sha256",
+            "blend_uv_sha256",
+            "blend_alpha_sha256",
+            "flipped_cells",
+            "custom_edge_cells",
+        ] {
+            assert_eq!(plan[key], texture[key], "{key}");
+        }
+        assert!(plan["pathfind_grid"]["water_polygons"].as_u64().unwrap() > 0);
+        let classification = plan["classification_sha256"].as_str().unwrap().to_owned();
+
+        let shown: Vec<usize> = player
+            .world
+            .actors()
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| presentation::presented(a))
+            .map(|(i, _)| i)
+            .collect();
+        let mut tracks = vec![(false, false, 0.0f32, 1.0f32); shown.len()];
+        let mut any_fire = false;
+        view.update_actor_poses(&player).unwrap();
+        let _ = scene::draw(&player, &name);
+        while !player.finished() {
+            player.single_step();
+            plain.step(|_| {});
+            let tick = player.world.tick();
+            assert_eq!(
+                player.world.checksum(),
+                plain.checksum(),
+                "{name} tick {tick}"
+            );
+            view.update_actor_poses(&player).unwrap();
+            let _ = scene::draw(&player, &name);
+            let _ = view.camera.uniform();
+            // Instances sit at authoritative positions and facing.
+            let core = player.world.core().unwrap();
+            for (instance, &i) in view.instances(&player).iter().zip(&shown) {
+                let entry = core
+                    .partition()
+                    .unwrap()
+                    .entry(player.world.actors()[i].id)
+                    .unwrap();
+                let p = core.object(entry.id).unwrap().position;
+                assert_eq!(instance.yaw, -entry.angle);
+                let want = [p[0], p[2] + foot, p[1]];
+                assert!(
+                    instance
+                        .position
+                        .iter()
+                        .zip(want)
+                        .all(|(a, b)| (a - b).abs() < 1e-4),
+                    "{name} tick {tick}"
+                );
+            }
+            // Per-unit clips: USING_WEAPON_A wins over MOVING (speed-matched run).
+            let conditions = player.world.conditions().unwrap();
+            let ai = player.world.ai_views().unwrap();
+            let physics = player.world.physics_report();
+            for (index, (&i, pose)) in shown.iter().zip(&view.actor_poses).enumerate() {
+                let actor = &player.world.actors()[i];
+                let firing = conditions[i].using_primary;
+                let moving = !firing && ai.iter().any(|o| o.id == actor.id && o.moving);
+                let v = physics
+                    .as_ref()
+                    .and_then(|r| r.objects.iter().find(|o| o.id == actor.id))
+                    .map_or([0.0; 3], |o| o.state.velocity);
+                let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+                let track = &mut tracks[index];
+                if (firing, moving) != (track.0, track.1) {
+                    (track.2, track.3) = (0.0, 1.0);
+                } else if moving {
+                    if speed > 0.0 {
+                        let desired = 30.0 / speed * (1000.0 / 30.0);
+                        if desired > 0.0 {
+                            track.3 = 56.0 * 1000.0 / 30.0 / desired;
+                        }
+                    }
+                    track.2 = advance(track.2, track.3, 56);
+                } else {
+                    track.2 = advance(track.2, 1.0, if firing { 6 } else { 168 });
+                }
+                (track.0, track.1) = (firing, moving);
+                let frames = if moving {
+                    56
+                } else if firing {
+                    6
+                } else {
+                    168
+                };
+                let mut sampled = track.2.round_ties_even() as usize;
+                if sampled >= frames {
+                    sampled = 0;
+                }
+                let (clip, hashes) = if firing {
+                    ("art/w3d/airngr_ata.w3d", &fire)
+                } else if moving {
+                    ("art/w3d/airngr_rna.w3d", &run)
+                } else {
+                    (crate::IDLE_CLIP, &idle)
+                };
+                assert!(
+                    pose.id == actor.id && pose.firing == firing && pose.clip == clip,
+                    "{name} tick {tick}"
+                );
+                assert!(
+                    pose.requested_frame == track.2 && pose.sampled_frame as usize == sampled,
+                    "{name} tick {tick}"
+                );
+                assert_eq!(pose.vertex_offset as usize, index * vertices);
+                assert_eq!(pose.geometry_sha256, hashes[sampled]);
+                any_fire |= firing;
+            }
+        }
+        assert!(player.passed(), "{name}");
+        assert!(player.checksums.as_ref().unwrap().len() == player.scenario.tick_limit as usize);
+        assert_eq!(
+            any_fire,
+            player
+                .world
+                .actors()
+                .iter()
+                .any(|a| presentation::presented(a) && a.shots > 0),
+            "{name}"
+        );
+        for (shown, actual) in presentation::actors(&player)
+            .iter()
+            .zip(plain.actors().iter().filter(|a| presentation::presented(a)))
+        {
+            assert_eq!(
+                (shown.id, shown.health, shown.shots, shown.ammo),
+                (actual.id, actual.health, actual.shots, actual.ammo)
+            );
+        }
+        (name, classification)
+    };
+    let classification: std::collections::BTreeMap<String, String> = std::thread::scope(|scope| {
+        let workers: Vec<_> = map_scenarios()
+            .into_iter()
+            .map(|p| scope.spawn(move || check(p)))
+            .collect();
+        workers.into_iter().map(|w| w.join().unwrap()).collect()
+    });
+    // Structure footprints repaint the static classification.
+    assert_ne!(
+        classification["ranger-move-map.json"],
+        classification["ranger-move-route.json"]
+    );
+}
+
+#[test]
+fn classification_overlay_paints_the_pathfinder_grid() {
+    let Some(vfs) = vfs() else { return };
+    // A scenario on Tournament Desert without structures: cells come straight from the grid.
+    let (_, view) = prepare(
+        vfs,
+        &root().join("scenarios/ranger-locomotor-goals.json"),
+        true,
+    )
+    .unwrap();
+    let grid = rsage_scenario::pathfinding::load(vfs, &view.map.path, 0).unwrap();
+    let report =
+        serde_json::to_value(rsage_scenario::pathfinding::inspect(&grid, &[], true, &[]).unwrap())
+            .unwrap();
+    let plan = serde_json::to_value(&view.plan).unwrap();
+    assert_eq!(plan["pathfind_grid"], report["grid"]);
+    let (gw, gh) = (
+        report["grid"]["width"].as_i64().unwrap(),
+        report["grid"]["height"].as_i64().unwrap(),
+    );
+    let cells = report["cells_x_major"].as_array().unwrap();
+    let t = &view.map.terrain;
+    let mut codes = vec![];
+    for y in 0..t.height as i64 - 1 {
+        for x in 0..t.width as i64 - 1 {
+            let (gx, gy) = (x - t.border as i64, y - t.border as i64);
+            let code = if (0..gw).contains(&gx) && (0..gh).contains(&gy) {
+                cells[(gx * gh + gy) as usize].as_f64().unwrap() as f32
+            } else {
+                -1.0
+            };
+            codes.extend([code; 4]);
+        }
+    }
+    assert_eq!(
+        plan["classification_sha256"],
+        rsage_assets::map::tiles::alpha_sha256(codes.into_iter())
+    );
+}
+
+/// Scripted clicks go through camera projection and picking into GameMessages; the
+/// exported session replays headlessly to the same checksums and messages.
+/// `keep` names the replayed world indices (index t = after tick t + 1) to return.
+fn scripted(
+    vfs: &VirtualFileSystem,
+    script: &str,
+    keep: &[usize],
+) -> (
+    Vec<rsage_sim::objects::MessageRecord>,
+    rsage_scenario::World,
+    Vec<rsage_scenario::World>,
+) {
+    let source = root().join("scenarios/ranger-sandbox.json");
+    let (mut player, view) = prepare(vfs, &source, true).unwrap();
+    player.checker = rsage_scenario::expect::Checker::new(&[]);
+    let entries: Vec<input::Scripted> = serde_json::from_slice(
+        &std::fs::read(root().join("scenarios/inputs").join(script)).unwrap(),
+    )
+    .unwrap();
+    while !player.finished() {
+        let tick = player.world.tick();
+        for entry in entries.iter().filter(|e| e.tick == tick) {
+            input::script(&view, &mut player, entry).unwrap();
+        }
+        player.single_step();
+    }
+    let session = root().join("target/viewer").join(script);
+    input::export(&source, &player, &session).unwrap();
+    let mut replay = rsage_scenario::load_with_vfs(vfs, &session)
+        .unwrap()
+        .initial;
+    let mut frames = vec![];
+    for (index, checksum) in player.checksums.as_ref().unwrap().iter().enumerate() {
+        replay.step(|_| {});
+        assert_eq!(replay.checksum(), *checksum);
+        if keep.contains(&index) {
+            frames.push(replay.clone());
+        }
+    }
+    let messages = player.world.core().unwrap().messages().to_vec();
+    assert_eq!(replay.core().unwrap().messages(), messages.as_slice());
+    (messages, replay, frames)
+}
+
+#[test]
+fn scripted_sandbox_clicks_select_move_attack_and_replay() {
+    let Some(vfs) = vfs() else { return };
+    let (messages, replay, _) = scripted(vfs, "ranger-sandbox.json", &[]);
+    let own: Vec<Value> = messages
+        .iter()
+        .filter(|m| m.player == 1)
+        .map(|m| json!([m.tick, serde_json::to_value(&m.message).unwrap()]))
+        .collect();
+    let typed: Vec<(u64, String)> = own
+        .iter()
+        .map(|m| {
+            (
+                m[0].as_u64().unwrap(),
+                m[1]["type"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    let want = [
+        (30, "create_selected_group"),
+        (31, "do_move_to"),
+        (60, "create_selected_group"),
+        (61, "do_attack_object"),
+        (300, "create_selected_group"),
+        (320, "do_stop"),
+        (330, "do_attack_object"),
+    ];
+    assert_eq!(typed, want.map(|(t, s)| (t, s.to_owned())));
+    let picked: Vec<Value> = own
+        .iter()
+        .map(|m| {
+            m[1].get("objects")
+                .or(m[1].get("target"))
+                .cloned()
+                .unwrap_or(Value::Null)
+        })
+        .collect();
+    assert_eq!(
+        picked,
+        [
+            json!([1]),
+            Value::Null,
+            json!([2]),
+            json!(3),
+            json!([1]),
+            Value::Null,
+            json!(4)
+        ]
+    );
+    let position = &own[1][1]["position"];
+    assert_eq!(
+        (position[0].as_f64(), position[1].as_f64()),
+        (Some(1100.0), Some(760.0))
+    );
+    let notes: Vec<&str> = replay
+        .core()
+        .unwrap()
+        .boundaries()
+        .iter()
+        .map(|b| b.note)
+        .collect();
+    assert_eq!(notes, ["death: die modules not ported"; 3]);
+    let ends: Vec<(f32, u32)> = replay
+        .actors()
+        .iter()
+        .map(|a| (a.health, a.shots))
+        .collect();
+    assert_eq!(ends, [(0.0, 19), (0.0, 51), (0.0, 27), (10.0, 45)]);
+}
+
+#[test]
+fn shift_click_group_selection_moves_two_rangers() {
+    let Some(vfs) = vfs() else { return };
+    let (messages, _, frames) = scripted(vfs, "ranger-sandbox-group.json", &[33, 440]);
+    let own: Vec<Value> = messages
+        .iter()
+        .filter(|m| m.player == 1)
+        .map(|m| serde_json::to_value(&m.message).unwrap())
+        .collect();
+    assert_eq!(
+        own[0],
+        json!({"type": "create_selected_group", "new_group": true, "objects": [1]})
+    );
+    assert_eq!(
+        own[1],
+        json!({"type": "create_selected_group", "new_group": false, "objects": [2]})
+    );
+    assert_eq!(own[2]["type"], "do_move_to");
+    assert_eq!(
+        (
+            own[2]["position"][0].as_f64(),
+            own[2]["position"][1].as_f64()
+        ),
+        (Some(1150.0), Some(860.0))
+    );
+    let at = |t: usize| &frames[usize::from(t == 440)];
+    let state = |t: usize, id: u32| {
+        at(t)
+            .ai_views()
+            .unwrap()
+            .into_iter()
+            .find(|v| v.id == id)
+            .unwrap()
+            .state
+    };
+    assert!(state(33, 1) == Some("AI_MOVE_TO") && state(33, 2) == Some("AI_MOVE_TO"));
+    assert!(state(440, 1) == Some("AI_IDLE") && state(440, 2) == Some("AI_IDLE"));
+    let ends: Vec<[f32; 3]> = [1, 2]
+        .map(|id| at(440).core().unwrap().object(id).unwrap().position)
+        .to_vec();
+    assert_ne!(ends[0][..2], ends[1][..2]);
+    assert!(
+        ends.iter()
+            .all(|e| (e[0] - 1150.0).abs() < 40.0 && (e[1] - 860.0).abs() < 40.0),
+        "{ends:?}"
+    );
+}

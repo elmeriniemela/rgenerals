@@ -67,9 +67,9 @@ Each input becomes an original GameMessage queued with `World::queue_message` on
 current frame (D26). Sessions drop the source's review and expectations; replay one with
 `target/release/rsage sim run --profile artifacts/stock.json artifacts/sessions/session.json`.
 
-`--input` scripts headless clicks at game XY points through the same projection and
-picking (`scenarios/inputs/*.json`); `check_viewer.py` replays the exported sessions
-in the CLI and requires identical per-tick checksums.
+The viewer's installed tests script clicks at game XY points through the same
+projection and picking (`scenarios/inputs/*.json`), export the sessions and replay them
+headlessly, requiring identical per-tick checksums and messages.
 
 ## Automated headless verification
 
@@ -78,16 +78,16 @@ Visual verification belongs to the user; [NEXT](NEXT.md) owns its current state.
 
 ```bash
 target/release/rsage sim run --profile artifacts/stock.json scenarios/ranger-group-move.json
-python3 tools/check_viewer.py --profile artifacts/stock.json
-target/release/rsage-viewer scenarios/ranger-group-move.json --headless-run
+RSAGE_PROFILE=artifacts/stock.json cargo test --release -p rsage-viewer
 ```
 
 `sim run` prints the review text and every expectation with PASS/FAIL and the observed
-state. For every scenario with a map, the comparator runs the viewer headlessly once
-and requires agreement with the CLI on every tick checksum, AI/terrain/partition/
-physics trace and expectation outcome; typed map/model metadata and the model draw
-plan against original texture runs; per-tick idle/fire/run pose hashes and instance
-positions/yaw; and the classification overlay. The headless viewer prepares HUD,
-instances, camera and poses each tick without an event loop, window or GPU. Both WGSL
-shaders validate through Naga. This establishes shared-core and asset agreement, not
+state. For every scenario with a map, the viewer's installed test steps the real
+playback and presentation path and requires the plain world's checksum at every
+tick, the scenario's expectations, the model draw plan against original texture
+runs, per-unit idle/fire/run pose hashes from the asset sampler, and instance
+positions/yaw from the authoritative world; the classification overlay must equal
+the pathfinder grid. HUD, instances, camera and poses are prepared each tick without
+an event loop, window or GPU. Both WGSL shaders validate through Naga. This
+establishes shared-core and asset agreement, not
 GPU execution, visual fidelity or stock-executable compatibility.

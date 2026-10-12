@@ -86,9 +86,9 @@ Search, occupancy, adjustment and point-on-path methods are covered by the route
 oracle ([PATHFINDING](PATHFINDING.md#route-search)). Synthetic sim tests order a unit
 across a cliff wall (it routes through the gap, arrives within one unit of its goal
 and leaves fixed goal/position occupancy) and into an unreachable zone (boundary,
-back to idle), with clone lockstep checksums every tick. `check_combat.py` asserts the
-stock route, arrival tick and determinism; `check_viewer.py` compares every prepared
-actor position and controller yaw with the CLI each tick.
+back to idle), with clone lockstep checksums every tick. The scenario expectations
+assert the stock route and arrival; the viewer's installed test compares every
+prepared actor position and controller yaw with the world each tick.
 
 ## Infantry group orders
 

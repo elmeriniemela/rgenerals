@@ -29,11 +29,6 @@ pub struct Plan {
     pub indices: Vec<u32>,
     pub batches: Vec<Batch>,
 }
-impl Plan {
-    pub fn update_pose(&mut self, pose: &rsage_assets::w3d::animation::Pose) {
-        write_pose(&mut self.vertices, pose);
-    }
-}
 pub fn write_pose(vertices: &mut [Vertex], pose: &rsage_assets::w3d::animation::Pose) {
     let mut index = 0;
     for mesh in &pose.meshes {
@@ -414,7 +409,7 @@ mod tests {
             indices: vec![0, 0, 0],
             batches: vec![],
         };
-        plan.update_pose(&pose);
+        write_pose(&mut plan.vertices, &pose);
         let uploaded: &[u32] = bytemuck::cast_slice(&plan.vertices);
         assert_eq!(
             uploaded,
