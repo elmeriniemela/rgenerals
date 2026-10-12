@@ -2242,7 +2242,7 @@ impl World {
             |x, y| terrain.sample(x, y).expect("bounded core position").height,
         );
         let refreshed_angle = self.locomotors.get_mut(&id).map_or_else(
-            || angle.sin().atan2(angle.cos()),
+            || rsage_compat::numeric::atan2(angle.sin(), angle.cos()),
             |(l, _)| l.orientation_after_physics(angle),
         );
         self.set_position(id, result.position)

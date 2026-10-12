@@ -2,6 +2,14 @@
 //! blanket assertion of floating-point parity for the eventual simulation.
 //! WWMath translations: original source copyright Electronic Arts; see docs/LICENSE.md.
 
+/// Host-independent yaw calculation for the source-derived locomotor vectors.
+/// Evaluate in binary64 and round once to binary32: host `atan2f` implementations
+/// disagree by an ULP even for ordinary headings (including the first 0.2 turn).
+/// This is scoped vector evidence, not Windows CRT/stock-executable parity.
+pub fn atan2(y: f32, x: f32) -> f32 {
+    libm::atan2(f64::from(y), f64::from(x)) as f32
+}
+
 /// x87 FISTP under the original round-to-nearest, ties-to-even mode. Out-of-range
 /// values and NaNs return the x86 integer-indefinite result, unlike Rust casts.
 pub fn float_to_long_nearest(value: f32) -> i32 {

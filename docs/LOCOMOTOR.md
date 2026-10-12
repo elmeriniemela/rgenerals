@@ -79,6 +79,14 @@ cover goal/hold/return, loaded limits and per-tick CLI/viewer agreement. The
 current demo also runs an autonomous duel through
 [ATTACK](ATTACK.md#idle-acquisition-and-return-fire).
 
+Yaw uses pinned `libm` binary64 `atan2`, rounded once to binary32, to retain
+the frozen source-derived vectors across host math libraries. Ubuntu 24.04's
+glibc 2.39 `atan2f` differs by one ULP on the first infantry turn from the
+glibc 2.44 oracle-generation host. The unchanged full vectors pass with either
+host's trig functions; a focused regression also covers signed zero and quadrants.
+This scopes yaw rounding to these vectors, not Windows CRT or stock-executable
+parity; oracle regeneration still depends on the generation host's math library.
+
 Opt-in worlds use `rsage-object-world-locomotor-v1`: configuration includes the
 controller definitions and probe records; state includes cursor, goals, wander,
 turn/braking flags and object BRAKING status. Reports live inside the shared final

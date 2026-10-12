@@ -6,6 +6,31 @@ use rsage_compat::{
 use serde::Deserialize;
 
 #[test]
+fn yaw_rounding_is_independent_of_host_atan2f() {
+    use rsage_compat::numeric::atan2;
+
+    // Source-derived locomotor case 0, tick 0: sinf/cosf of the first 0.2 turn.
+    // Ubuntu 24.04 atan2f returns 0x3e4ccccd; the frozen oracle needs 0x3e4ccccc.
+    let y = f32::from_bits(0x3e4b6ff9);
+    let x = f32::from_bits(0x3f7ae5a5);
+    assert_eq!(atan2(y, x).to_bits(), 0x3e4ccccc);
+    assert_eq!(atan2(-y, x).to_bits(), 0xbe4ccccc);
+    for (y, x, expected) in [
+        (0.0, 1.0, 0x00000000),
+        (-0.0, 1.0, 0x80000000),
+        (0.0, -1.0, 0x40490fdb),
+        (-0.0, -1.0, 0xc0490fdb),
+        (1.0, 0.0, 0x3fc90fdb),
+        (-1.0, 0.0, 0xbfc90fdb),
+        (1.0, 1.0, 0x3f490fdb),
+        (1.0, -1.0, 0x4016cbe4),
+        (-1.0, -1.0, 0xc016cbe4),
+    ] {
+        assert_eq!(atan2(y, x).to_bits(), expected);
+    }
+}
+
+#[test]
 fn original_cpp_primitive_vectors() {
     let report = verify::verify();
     assert!(report.checks > 1500);

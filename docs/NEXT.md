@@ -15,6 +15,7 @@ first slice is the supply center producing a Chinook (it also needs the center's
 
 ## Active contract
 
+- Retain [host-independent yaw rounding](LOCOMOTOR.md) and exact source-vector checks.
 - Trace `ProductionUpdate` (queue, cost, time, refund on cancel, maximum counts,
   prerequisites), the exit modules, rally points and `MSG_QUEUE_*` commands before
   editing: command predicates, transitions, callbacks, accounting and cleanup.

@@ -1,7 +1,7 @@
 //! Original zero-minimum-speed TWO_LEGS / FOUR_WHEELS ground controllers.
 //! The caller supplies legal ground goals and path distance. This is not Pathfinder.
 use crate::physics::Physics;
-use rsage_compat::{checksum::Crc, random::Random};
+use rsage_compat::{checksum::Crc, numeric::atan2, random::Random};
 use serde::{Deserialize, Serialize};
 use std::f32::consts::PI;
 
@@ -223,7 +223,7 @@ impl Locomotor {
         }
     }
     fn rotate(&mut self, position: [f32; 3], angle: f32, goal: [f32; 3], rate: f32) -> f32 {
-        let desired = (goal[1] - position[1]).atan2(goal[0] - position[0]);
+        let desired = atan2(goal[1] - position[1], goal[0] - position[0]);
         let mut amount = normalize(desired - angle);
         self.state.turning = if amount > rate {
             amount = rate;
@@ -394,7 +394,7 @@ impl Locomotor {
             self.state.turning = 0;
             return angle;
         }
-        let mut amount = normalize(dy.atan2(dx) - angle);
+        let mut amount = normalize(atan2(dy, dx) - angle);
         self.state.turning = if amount > rate {
             amount = rate;
             1
@@ -422,7 +422,7 @@ impl Locomotor {
             c * old[0] + -s * old[1] + 0.0,
             s * old[0] + c * old[1] + 0.0,
         ];
-        let angle = rotation[1].atan2(rotation[0]);
+        let angle = atan2(rotation[1], rotation[0]);
         w.rotation = Some(rotation);
         w.angle_bits = angle.to_bits();
         angle
@@ -440,7 +440,7 @@ impl Locomotor {
         let max_speed = self.max_speed(input.damaged);
         let turn_rate = self.turn_rate(input.damaged);
         let turn_speed = d.min_turn_speed.max(max_speed / 4.0);
-        let mut desired_angle = (input.goal[1] - position[1]).atan2(input.goal[0] - position[0]);
+        let mut desired_angle = atan2(input.goal[1] - position[1], input.goal[0] - position[0]);
         let mut rel = normalize(desired_angle - angle);
         let mut actual = physics.forward_speed_2d([angle.cos(), angle.sin()]);
         let mut backwards = false;
@@ -583,7 +583,7 @@ impl Locomotor {
             return angle;
         }
         let actual_speed = physics.forward_speed_2d([angle.cos(), angle.sin()]);
-        let mut desired_angle = (input.goal[1] - position[1]).atan2(input.goal[0] - position[0]);
+        let mut desired_angle = atan2(input.goal[1] - position[1], input.goal[0] - position[0]);
         if self.definition.wander_width != 0.0 {
             let limit = PI / 8.0 * self.definition.wander_width;
             if self.state.offset_increasing {
@@ -751,7 +751,7 @@ impl Locomotor {
                 .rotation
                 .filter(|_| w.angle_bits == angle.to_bits())
                 .unwrap_or([angle.cos(), angle.sin()]);
-            let refreshed = rotation[1].atan2(rotation[0]);
+            let refreshed = atan2(rotation[1], rotation[0]);
             w.rotation = Some(rotation);
             w.angle_bits = refreshed.to_bits();
             refreshed
@@ -760,11 +760,11 @@ impl Locomotor {
                 .air_rotation
                 .filter(|(_, bits)| *bits == angle.to_bits())
                 .map_or([angle.cos(), angle.sin()], |(r, _)| r);
-            let refreshed = rotation[1].atan2(rotation[0]);
+            let refreshed = atan2(rotation[1], rotation[0]);
             self.air_rotation = Some((rotation, refreshed.to_bits()));
             refreshed
         } else {
-            angle.sin().atan2(angle.cos())
+            atan2(angle.sin(), angle.cos())
         }
     }
     /// maintainCurrentPositionHover plus handleBehaviorZ. Returns constant calling.
