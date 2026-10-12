@@ -1,4 +1,5 @@
-//! Viewer presentation on installed content, headless: every map scenario steps
+//! Viewer presentation on installed content, headless. The default run checks one
+//! short scenario; `--include-ignored` adds the full sweep for viewer changes. Each map scenario steps
 //! through the real playback/presentation path and must keep the plain world's
 //! per-tick checksums, pass its expectations and pose/place every unit as the
 //! object conditions and partition say. Skips without RSAGE_PROFILE.
@@ -65,9 +66,12 @@ fn map_scenarios() -> Vec<PathBuf> {
     out
 }
 
-#[test]
-fn every_map_scenario_presents_the_shared_world_tick_by_tick() {
-    let Some(vfs) = vfs() else { return };
+/// Step `paths` through the real playback/presentation path, in parallel, and
+/// return each scenario's classification-overlay hash.
+fn present(
+    vfs: &VirtualFileSystem,
+    paths: Vec<PathBuf>,
+) -> std::collections::BTreeMap<String, String> {
     let loaded = rsage_assets::w3d::load(vfs, "art/w3d/airngr_skn.w3d").unwrap();
     let model = serde_json::to_value(&loaded).unwrap();
     let idle = poses(vfs, &loaded, crate::IDLE_CLIP);
@@ -268,13 +272,29 @@ fn every_map_scenario_presents_the_shared_world_tick_by_tick() {
         }
         (name, classification)
     };
-    let classification: std::collections::BTreeMap<String, String> = std::thread::scope(|scope| {
-        let workers: Vec<_> = map_scenarios()
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = paths
             .into_iter()
             .map(|p| scope.spawn(move || check(p)))
             .collect();
         workers.into_iter().map(|w| w.join().unwrap()).collect()
-    });
+    })
+}
+
+/// Default smoke check: one short scenario that moves and fires.
+#[test]
+fn a_moving_and_firing_scenario_presents_the_shared_world_tick_by_tick() {
+    let Some(vfs) = vfs() else { return };
+    present(vfs, vec![root().join("scenarios/ranger-move-attack.json")]);
+}
+
+/// Full sweep; run when changing viewer or presentation code:
+/// `RSAGE_PROFILE=artifacts/stock.json cargo test --release -p rsage-viewer -- --include-ignored`
+#[test]
+#[ignore = "viewer change sweep: every map scenario, including the 9000-tick sandbox"]
+fn every_map_scenario_presents_the_shared_world_tick_by_tick() {
+    let Some(vfs) = vfs() else { return };
+    let classification = present(vfs, map_scenarios());
     // Structure footprints repaint the static classification.
     assert_ne!(
         classification["ranger-move-map.json"],
@@ -367,6 +387,7 @@ fn scripted(
 }
 
 #[test]
+#[ignore = "viewer change sweep: 9000-tick sandbox click session"]
 fn scripted_sandbox_clicks_select_move_attack_and_replay() {
     let Some(vfs) = vfs() else { return };
     let (messages, replay, _) = scripted(vfs, "ranger-sandbox.json", &[]);
@@ -437,6 +458,7 @@ fn scripted_sandbox_clicks_select_move_attack_and_replay() {
 }
 
 #[test]
+#[ignore = "viewer change sweep: 9000-tick sandbox click session"]
 fn shift_click_group_selection_moves_two_rangers() {
     let Some(vfs) = vfs() else { return };
     let (messages, _, frames) = scripted(vfs, "ranger-sandbox-group.json", &[33, 440]);

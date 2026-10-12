@@ -78,11 +78,13 @@ Visual verification belongs to the user; [NEXT](NEXT.md) owns its current state.
 
 ```bash
 target/release/rsage sim run --profile artifacts/stock.json scenarios/ranger-group-move.json
-RSAGE_PROFILE=artifacts/stock.json cargo test --release -p rsage-viewer
+RSAGE_PROFILE=artifacts/stock.json cargo test --release -p rsage-viewer -- --include-ignored
 ```
 
 `sim run` prints the review text and every expectation with PASS/FAIL and the observed
-state. For every scenario with a map, the viewer's installed test steps the real
+state. The default run checks one short map scenario; `--include-ignored` adds every
+map scenario and the scripted sandbox sessions (run it after viewer or presentation
+changes). For each scenario, the viewer's installed test steps the real
 playback and presentation path and requires the plain world's checksum at every
 tick, the scenario's expectations, the model draw plan against original texture
 runs, per-unit idle/fire/run pose hashes from the asset sampler, and instance

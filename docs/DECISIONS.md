@@ -218,4 +218,6 @@
   `target/reference/`. Python remains only for generating source-derived vectors
   and building those routines. `tools/check.sh` adds fmt/clippy and appends
   per-step and per-test-binary durations to `artifacts/timings.tsv` for process
-  reviews. This supersedes D17's batch hosts and the per-run report folders.
+  reviews. Checks that only viewer changes can break (the full viewer sweep) are
+  `#[ignore]`d and run with `--include-ignored` after such changes. This supersedes
+  D17's batch hosts and the per-run report folders.

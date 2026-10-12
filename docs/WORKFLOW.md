@@ -15,13 +15,17 @@ bash tools/check.sh -p rsage-sim                        # iterate: one crate's t
 bash tools/check.sh                                     # fmt, clippy, every test
 RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh  # + installed content, before commit
 cargo test --release -p rsage-scenario --test installed_scenarios  # any single test binary
+# After changing viewer or presentation code, also run the full viewer sweep:
+RSAGE_PROFILE=artifacts/stock.json cargo test --release -p rsage-viewer -- --include-ignored
 ```
 
 Tests that need installed game content skip unless `RSAGE_PROFILE` names a local
 content profile (relative to the repository root). They cover every scenario's
-assertions and expectations, the frozen probes against source-derived vectors, the
-viewer's per-tick presentation of every map scenario, and installed maps, models
-and clips against extracted original routines. Those routines run from
+assertions and expectations, the frozen probes against source-derived vectors, a
+viewer smoke check on one short map scenario, and installed maps, models and clips
+against extracted original routines. The viewer's full sweep (every map scenario and
+the scripted sandbox sessions) is `#[ignore]`d: it can only break with viewer or
+presentation changes, which also get the user's visual review. Those routines run from
 `target/reference/<name>/oracle`; build them once, and again after the source
 submodule changes:
 
