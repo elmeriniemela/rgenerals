@@ -137,6 +137,7 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
             movement: false,
             construction: None,
             supply: false,
+            production: false,
             map_objects: false,
             objects,
             messages: vec![

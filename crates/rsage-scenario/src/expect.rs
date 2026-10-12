@@ -48,6 +48,12 @@ pub struct Expectation {
     /// Supply boxes a warehouse still stores.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stored: Option<i32>,
+    /// Entries in the producer's production queue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued: Option<u32>,
+    /// Percent complete of the producer's head queue entry, within one point.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -117,6 +123,10 @@ impl Checker {
             let construction = world.core().and_then(|c| c.construction_report());
             let site = construction.and_then(|c| c.sites.get(&e.object));
             let player = construction.and_then(|c| c.players.get(&actor.player));
+            let queue = world
+                .core()
+                .and_then(|c| c.production_report())
+                .and_then(|p| p.queues.get(&e.object));
             o.passed = Some(
                 e.construction
                     .is_none_or(|p| site.is_some_and(|s| s.percent == p))
@@ -128,6 +138,13 @@ impl Checker {
                     })
                     && e.stored.is_none_or(|b| {
                         world.core().and_then(|c| c.warehouse_boxes(e.object)) == Some(b)
+                    })
+                    && e.queued
+                        .is_none_or(|n| queue.is_some_and(|q| q.entries.len() == n as usize))
+                    && e.progress.is_none_or(|p| {
+                        queue
+                            .and_then(|q| q.entries.first())
+                            .is_some_and(|h| (h.percent - p).abs() <= 1.0)
                     })
                     && e.removed != Some(true)
                     && e.state.as_deref().is_none_or(|s| state == Some(s))
@@ -163,6 +180,13 @@ impl Checker {
                 o.observed
                     .push_str(&format!(" money {} power {}", p.money, p.production));
             }
+            if let Some(q) = queue {
+                o.observed.push_str(&format!(
+                    " queued {} progress {:.1}",
+                    q.entries.len(),
+                    q.entries.first().map_or(0.0, |h| h.percent)
+                ));
+            }
         }
     }
     /// Every expectation was reached and held.
@@ -186,7 +210,9 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.money.is_some()
                 || e.power.is_some()
                 || e.boxes.is_some()
-                || e.stored.is_some())
+                || e.stored.is_some()
+                || e.queued.is_some()
+                || e.progress.is_some())
         {
             return Err(crate::Error(
                 "removed expectation cannot assert live object fields".into(),

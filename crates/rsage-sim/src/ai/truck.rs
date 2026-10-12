@@ -343,6 +343,9 @@ impl Ai {
     pub fn truck(&self) -> Option<&Truck> {
         self.s.truck.as_ref()
     }
+    pub fn truck_mut(&mut self) -> Option<&mut Truck> {
+        self.s.truck.as_mut()
+    }
     pub(crate) fn init_truck<W: World>(&mut self, world: &W, id: u32, rng: &mut Random) {
         let Some(mut machine) = self.supply.take() else {
             return;

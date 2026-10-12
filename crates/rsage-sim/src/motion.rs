@@ -1019,12 +1019,24 @@ impl Follow {
             self.st.adjusts_destination = true;
         }
     }
-    pub fn enter(&mut self, m: &mut Motion, ctx: &mut Ctx, path: &[[f32; 3]]) -> i32 {
+    /// AIFollowPathState::onEnter; `exit_production` is AI_FOLLOW_EXITPRODUCTION_PATH,
+    /// which may path through units and does not adjust the first goal.
+    pub fn enter(
+        &mut self,
+        m: &mut Motion,
+        ctx: &mut Ctx,
+        path: &[[f32; 3]],
+        exit_production: bool,
+    ) -> i32 {
         self.index = 0;
         let Some(&goal) = path.first() else {
             return crate::state_machine::FAILURE;
         };
         self.st.goal = goal;
+        if exit_production {
+            m.mover.can_path_through_units = true;
+            self.st.adjusts_destination = false;
+        }
         let result = self.st.on_enter(m, ctx, &mut PlainRepath);
         self.segment(m, path);
         if path.len() == 1 {
@@ -1065,6 +1077,8 @@ impl Follow {
         m.starting_move();
         self.st.goal = pos;
         self.segment(m, path);
+        // m_adjustFinal && isDoingGroundMovement(): flyers never adjust their goal.
+        self.st.adjusts_destination &= !m.mover.airborne;
         if self.st.adjusts_destination {
             if !ctx.finder.adjust_destination(
                 &m.mover,

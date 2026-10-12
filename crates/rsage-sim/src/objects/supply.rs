@@ -72,19 +72,10 @@ impl World {
             let Some(o) = &self.objects[index] else {
                 continue;
             };
-            let id = o.actor.id;
             let Some(spec) = trucks[o.template] else {
                 continue;
             };
-            if o.ai.is_none() {
-                return Err("supply truck template without an AI module".into());
-            }
-            let mut module = self.objects[index].as_mut().unwrap().ai.take().unwrap();
-            module.set_truck(crate::supply::Truck::new(spec));
-            let mut rng = self.random.logic.clone();
-            module.init_truck(&View(self), id, &mut rng);
-            self.random.logic = rng;
-            self.objects[index].as_mut().unwrap().ai = Some(module);
+            self.attach_truck(index, spec)?;
         }
         identity.update(
             &serde_json::to_vec(&(
@@ -96,6 +87,21 @@ impl World {
         self.config_crc = identity.value();
         self.hub = std::cell::RefCell::new(hub);
         self.supply_enabled = true;
+        self.truck_specs = trucks.into();
+        Ok(())
+    }
+    /// SupplyTruckAIUpdate's carried state and its quietly initialized machine.
+    pub(super) fn attach_truck(&mut self, index: usize, spec: TruckSpec) -> Result<(), String> {
+        let id = self.objects[index].as_ref().unwrap().actor.id;
+        if self.objects[index].as_ref().unwrap().ai.is_none() {
+            return Err("supply truck template without an AI module".into());
+        }
+        let mut module = self.objects[index].as_mut().unwrap().ai.take().unwrap();
+        module.set_truck(crate::supply::Truck::new(spec));
+        let mut rng = self.random.logic.clone();
+        module.init_truck(&View(self), id, &mut rng);
+        self.random.logic = rng;
+        self.objects[index].as_mut().unwrap().ai = Some(module);
         Ok(())
     }
     pub fn supply_enabled(&self) -> bool {

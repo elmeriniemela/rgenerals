@@ -49,6 +49,14 @@ pub struct Prepared {
     pub expect: Vec<expect::Expectation>,
 }
 
+/// The product template of a recorded MSG_QUEUE_UNIT_CREATE.
+fn queued_unit(m: &rsage_sim::objects::MessageRecord) -> Option<String> {
+    match &m.message {
+        rsage_sim::objects::Message::QueueUnitCreate { unit, .. } => Some(unit.clone()),
+        _ => None,
+    }
+}
+
 pub fn load(profile: &Path, scenario: &Path) -> Result<Prepared> {
     let profile = Profile::load(profile)?;
     let vfs = VirtualFileSystem::mount(&profile)?;
@@ -74,7 +82,8 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         let mut source: rsage_sim::objects::Scenario = serde_json::from_value(header)?;
         let mut map_notes = vec![];
         // Movement specs cover scenario-placed units only (map units are boundaries).
-        let movers: Vec<String> = source.objects.iter().map(|o| o.unit.clone()).collect();
+        let mut movers: Vec<String> = source.objects.iter().map(|o| o.unit.clone()).collect();
+        movers.extend(source.messages.iter().filter_map(queued_unit));
         if source.map_objects {
             let setup = source
                 .terrain
@@ -91,7 +100,7 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         let mut wanted: Vec<String> = source.objects.iter().map(|o| o.unit.clone()).collect();
         wanted.extend(source.messages.iter().filter_map(|m| match &m.message {
             rsage_sim::objects::Message::DozerConstruct { unit, .. } => Some(unit.clone()),
-            _ => None,
+            _ => queued_unit(m),
         }));
         while let Some(name) = wanted.pop() {
             if data.iter().any(|t| t.name == name) {
@@ -230,6 +239,13 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 .enable_supply(&docks, &trucks, store.supply_box_value())
                 .map_err(Error)?;
         }
+        if source.production {
+            let specs = templates
+                .iter()
+                .map(|t| store.production_spec(&t.name))
+                .collect::<Result<Vec<_>>>()?;
+            initial.enable_production(specs).map_err(Error)?;
+        }
         // Common host report/playback configuration; production core has no scope flags.
         let scenario = Scenario {
             schema_version: 2,
@@ -343,6 +359,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
         movement: false,
         construction: None,
         supply: false,
+        production: false,
         map_objects: false,
         schema_version: 2,
         rules: rsage_sim::RULES.into(),

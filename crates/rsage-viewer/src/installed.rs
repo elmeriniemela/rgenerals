@@ -307,6 +307,9 @@ fn present(
         if name == "supply-gather.json" {
             return (name, present_supply(vfs, &path));
         }
+        if name == "supply-production.json" {
+            return (name, present_production(vfs, &path));
+        }
         let (mut player, mut view) = prepare(vfs, &path, true).unwrap();
         let mut plain = rsage_scenario::load_with_vfs(vfs, &path).unwrap().initial;
         assert_eq!(
@@ -709,6 +712,50 @@ fn shift_click_group_selection_moves_two_rangers() {
 fn supply_gathering_presents_the_shared_economy_headlessly() {
     let Some(vfs) = vfs() else { return };
     present_supply(vfs, &root().join("scenarios/supply-gather.json"));
+}
+
+/// Production: the produced Chinook appears as a static model at its shared position.
+fn present_production(vfs: &VirtualFileSystem, path: &std::path::Path) -> String {
+    let (mut player, mut view) = prepare(vfs, path, true).unwrap();
+    let mut plain = rsage_scenario::load_with_vfs(vfs, path).unwrap().initial;
+    let classification = serde_json::to_value(&view.plan).unwrap()["classification_sha256"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let chinook = view
+        .static_models
+        .iter()
+        .position(|m| m.unit == "AmericaVehicleChinook")
+        .expect("the queued template has a static model");
+    let mut drawn = 0;
+    while !player.finished() {
+        player.single_step();
+        plain.step(|_| {});
+        assert_eq!(player.world.checksum(), plain.checksum());
+        view.update_actor_poses(&player).unwrap();
+        let _ = scene::draw(&player, "supply-production.json");
+        let groups = view.static_instances(&player);
+        let produced = player.world.core().unwrap().object(4);
+        assert_eq!(groups[chinook].len(), usize::from(produced.is_some()));
+        if let Some(o) = produced {
+            drawn += 1;
+            assert_eq!(
+                groups[chinook][0].position,
+                [o.position[0], terrain::FOOT + o.position[2], o.position[1]]
+            );
+        }
+    }
+    assert!(drawn > 2000 && player.passed());
+    player.restart();
+    view.update_actor_poses(&player).unwrap();
+    assert!(view.static_instances(&player)[chinook].is_empty());
+    classification
+}
+
+#[test]
+fn produced_chinook_presents_as_a_static_model_at_its_shared_position_headlessly() {
+    let Some(vfs) = vfs() else { return };
+    present_production(vfs, &root().join("scenarios/supply-production.json"));
 }
 
 #[test]

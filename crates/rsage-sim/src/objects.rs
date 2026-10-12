@@ -17,6 +17,7 @@ use std::sync::Arc;
 mod construction;
 pub mod death;
 mod group;
+mod production;
 mod supply;
 pub use group::GroupConfig;
 
@@ -216,6 +217,10 @@ pub enum Message {
     DoStop,
     /// MSG_DOCK: the selected group docks with a supply warehouse or center.
     Dock { target: u32 },
+    /// MSG_QUEUE_UNIT_CREATE: template ID resolved to its catalog name by the host.
+    QueueUnitCreate { unit: String, production_id: u32 },
+    /// MSG_CANCEL_UNIT_CREATE.
+    CancelUnitCreate { production_id: u32 },
 }
 /// One recorded command-list entry, executed on `tick` for player index `player`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -254,6 +259,9 @@ pub struct Scenario {
     /// Supply economy (docks, Chinook gathering); needs movement and construction.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub supply: bool,
+    /// Unit production (ProductionUpdate queues); needs movement and construction.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub production: bool,
     /// Spawn the terrain map's ObjectsList before `objects` (host-prepared).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub map_objects: bool,
@@ -355,6 +363,13 @@ pub struct World {
     move_priorities: Arc<[i32]>,
     group_config: GroupConfig,
     construction: Option<crate::construction::System>,
+    /// Per-template host specs retained so objects created during play (production)
+    /// are registered like setup objects.
+    geometries: Arc<[crate::partition::Geometry]>,
+    physics_defs: Arc<[Option<crate::physics::Definition>]>,
+    move_specs: Arc<[Option<MoveSpec>]>,
+    truck_specs: Arc<[Option<crate::supply::TruckSpec>]>,
+    production: Option<crate::production::System>,
     /// Supply docks and manager lists; interior mutability lets AI callbacks that
     /// only see a read-only world view reserve and release docking slots.
     hub: std::cell::RefCell<crate::supply::Hub>,
@@ -658,6 +673,11 @@ impl World {
             move_priorities: Arc::new([]),
             group_config: GroupConfig::default(),
             construction: None,
+            geometries: Arc::new([]),
+            physics_defs: Arc::new([]),
+            move_specs: Arc::new([]),
+            truck_specs: Arc::new([]),
+            production: None,
             hub: Default::default(),
             supply_enabled: false,
             pending_destroy: vec![],
@@ -1006,6 +1026,7 @@ impl World {
             cell_size,
         )?;
         self.partition_cell_size = cell_size;
+        self.geometries = geometries.into();
         for o in self.objects() {
             partition.register(
                 o.actor.id,
@@ -1079,6 +1100,7 @@ impl World {
         identity.update(&serde_json::to_vec(&(definitions, forces)).map_err(|e| e.to_string())?);
         self.config_crc = identity.value();
         self.physics_enabled = true;
+        self.physics_defs = definitions.into();
         self.physics = modules;
         self.forces = forces.to_vec();
         Ok(())
@@ -1240,41 +1262,54 @@ impl World {
             if o.ai.is_none() || !self.physics.contains_key(&id) {
                 continue;
             }
-            if !spec.locomotor.validate() || !(0..=2).contains(&spec.group_priority) {
-                return Err("invalid legs locomotor definition".into());
-            }
-            let position = o.position;
-            let locomotor =
-                crate::locomotor::Locomotor::new(spec.locomotor.clone(), &mut self.random.logic)?;
-            let mover = Mover {
-                id,
-                bounding_radius: spec.bounding_radius,
-                crusher: spec.crusher,
-                human: true,
-                infantry: spec.infantry,
-                vehicle: self.templates[o.template].is_kind_of("VEHICLE"),
-                dozer: self.templates[o.template].is_kind_of("DOZER"),
-                surfaces: spec.surfaces,
-                downhill_only: spec.locomotor.downhill_only,
-                ignored_obstacle: 0,
-                can_path_through_units: false,
-                airborne: spec.locomotor.air.is_some(),
-                aircraft: self.templates[o.template].is_kind_of("AIRCRAFT"),
-            };
-            let max_speed = locomotor.max_speed(false);
-            self.objects[index]
-                .as_mut()
-                .unwrap()
-                .ai
-                .as_mut()
-                .unwrap()
-                .set_motion(Motion::new(mover, spec.close_enough, max_speed));
-            self.locomotors.insert(id, (locomotor, None));
-            finder.update_pos(&mover, position);
+            self.attach_mover(&mut finder, index, spec)?;
         }
         self.config_crc = identity.value();
         self.pathfinder = Some(finder);
         self.movement_enabled = true;
+        self.move_specs = specs.into();
+        Ok(())
+    }
+    /// A mover's locomotor, motion state and initial pathfinder occupancy.
+    fn attach_mover(
+        &mut self,
+        finder: &mut Pathfinder,
+        index: usize,
+        spec: &MoveSpec,
+    ) -> Result<(), String> {
+        let o = self.objects[index].as_ref().unwrap();
+        let id = o.actor.id;
+        if !spec.locomotor.validate() || !(0..=2).contains(&spec.group_priority) {
+            return Err("invalid legs locomotor definition".into());
+        }
+        let position = o.position;
+        let locomotor =
+            crate::locomotor::Locomotor::new(spec.locomotor.clone(), &mut self.random.logic)?;
+        let mover = Mover {
+            id,
+            bounding_radius: spec.bounding_radius,
+            crusher: spec.crusher,
+            human: true,
+            infantry: spec.infantry,
+            vehicle: self.templates[o.template].is_kind_of("VEHICLE"),
+            dozer: self.templates[o.template].is_kind_of("DOZER"),
+            surfaces: spec.surfaces,
+            downhill_only: spec.locomotor.downhill_only,
+            ignored_obstacle: 0,
+            can_path_through_units: false,
+            airborne: spec.locomotor.air.is_some(),
+            aircraft: self.templates[o.template].is_kind_of("AIRCRAFT"),
+        };
+        let max_speed = locomotor.max_speed(false);
+        self.objects[index]
+            .as_mut()
+            .unwrap()
+            .ai
+            .as_mut()
+            .unwrap()
+            .set_motion(Motion::new(mover, spec.close_enough, max_speed));
+        self.locomotors.insert(id, (locomotor, None));
+        finder.update_pos(&mover, position);
         Ok(())
     }
     pub fn pathfinder(&self) -> Option<&Pathfinder> {
@@ -1741,6 +1776,9 @@ impl World {
         }
         let index = self.index(id).ok_or("missing object")?;
         self.remove_construction_power(index);
+        if let Some(p) = &mut self.production {
+            p.queues.remove(&id);
+        }
         self.pending_destroy.retain(|&pending| pending != id);
         // Object::~Object -> removeObjectFromPathfindMap -> removeUnitFromPathfindMap.
         if let Some(mover) = self.mover(index)
@@ -1903,6 +1941,23 @@ impl World {
                     for id in members {
                         self.resume_construction(id, target, CommandSource::Player);
                     }
+                }
+            }
+            Message::QueueUnitCreate {
+                unit,
+                production_id,
+            } => {
+                if let Some(group) = group
+                    && group.len() == 1
+                {
+                    self.queue_unit(group[0], &unit, production_id);
+                }
+            }
+            Message::CancelUnitCreate { production_id } => {
+                if let Some(group) = group
+                    && group.len() == 1
+                {
+                    self.cancel_unit(player, group[0], production_id);
                 }
             }
             Message::DozerCancelConstruct => {
@@ -2178,6 +2233,8 @@ impl World {
                         self.update_physics(index)
                     } else if self.is_dock_module(reference.object, handle) {
                         self.update_dock(reference.object)
+                    } else if self.is_production_module(reference.object, slot) {
+                        self.update_production(index)
                     } else {
                         self.stub_updates += 1;
                         SLEEP_FOREVER
@@ -2339,6 +2396,7 @@ impl World {
     fn on_die(&mut self, index: usize, actual: f32, clipped: f32, maximum: f32) {
         let modules = self.objects[index].as_ref().unwrap().modules.clone();
         let id = self.objects[index].as_ref().unwrap().actor.id;
+        self.cancel_all_production(id);
         let mut handled = false;
         let mut slow_started = false;
         for module in modules {
@@ -2696,6 +2754,9 @@ impl World {
                     ai.hash_supply(&mut crc);
                 }
             }
+        }
+        if let Some(p) = &self.production {
+            p.hash_state(&mut crc);
         }
         if let Some(c) = &self.construction {
             for o in self.objects() {

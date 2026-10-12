@@ -314,19 +314,9 @@ impl World {
             self.boundary(id, "construction: unsupported construction template");
             return;
         }
-        for group in &spec.prerequisites {
-            if !self.objects().any(|o| {
-                o.actor.player == player
-                    && o.actor.health > 0.0
-                    && group.contains(&self.templates[o.template].name)
-                    && c.report
-                        .sites
-                        .get(&o.actor.id)
-                        .is_none_or(|s| !s.under_construction)
-            }) {
-                self.boundary(id, "construction: prerequisite missing");
-                return;
-            }
+        if !self.prerequisites_met(player, template) {
+            self.boundary(id, "construction: prerequisite missing");
+            return;
         }
         if spec.maximum > 0
             && self
@@ -431,6 +421,22 @@ impl World {
             site,
             "construction: create-complete upgrade/script/audio callbacks not ported",
         );
+    }
+    /// ProductionPrerequisite::isSatisfied for every object prerequisite: a living,
+    /// finished object of the player's for each group.
+    pub(super) fn prerequisites_met(&self, player: u32, template: usize) -> bool {
+        let c = self.construction.as_ref().unwrap();
+        c.specs[template].prerequisites.iter().all(|group| {
+            self.objects().any(|o| {
+                o.actor.player == player
+                    && o.actor.health > 0.0
+                    && group.contains(&self.templates[o.template].name)
+                    && c.report
+                        .sites
+                        .get(&o.actor.id)
+                        .is_none_or(|s| !s.under_construction)
+            })
+        })
     }
     fn new_build_task(&mut self, id: u32, site: u32) {
         if self

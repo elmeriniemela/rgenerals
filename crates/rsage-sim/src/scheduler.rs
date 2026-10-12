@@ -71,10 +71,9 @@ impl Scheduler {
     /// Registration order is supplied by object creation, not sorted by handle.
     /// This implements the original build without ALLOW_NONSLEEPY_UPDATES.
     pub fn register(&mut self, id: Handle, now: u32) {
-        assert!(
-            self.current.is_none(),
-            "registration inside update unsupported"
-        );
+        // GameLogic::registerObject may run inside an update (a factory producing a
+        // unit): the module is pushed and sifted up like any other, and the running
+        // update's finish still rebalances the root.
         assert!(self.modules[id].index.is_none());
         let now = now.max(1);
         if self.modules[id].next_frame() == 0 {
@@ -156,7 +155,7 @@ impl Scheduler {
         Some(id)
     }
     /// Mirrors GameLogic::UPDATE's release fallback for nonpositive sleep lengths and
-    /// its root rebalance. Callers must not remove/register modules in an update.
+    /// its root rebalance. Callers must not remove modules in an update.
     pub fn finish_update(&mut self, now: u32, sleep: i32) {
         let id = self.current.take().expect("no update in progress");
         self.modules[id].set_frame(now.wrapping_add(sleep.max(SLEEP_NONE as i32) as u32));

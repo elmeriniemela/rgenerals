@@ -1,41 +1,44 @@
-# Next task: USA unit production (milestone 5)
+# Next task: barracks and war-factory production (milestone 5)
 
 Construction ([CONSTRUCTION](CONSTRUCTION.md)), Chinook flight
-([LOCOMOTOR](LOCOMOTOR.md#airborne-hover-chinook)) and supply gathering
-([SUPPLY](SUPPLY.md)) are implemented. [STATUS](STATUS.md) indexes capabilities;
-[PARITY](PARITY.md) owns coverage; [UAT](UAT.md) owns user review.
+([LOCOMOTOR](LOCOMOTOR.md#airborne-hover-chinook)), supply gathering ([SUPPLY](SUPPLY.md))
+and supply-center production ([PRODUCTION](PRODUCTION.md)) are implemented.
+[STATUS](STATUS.md) indexes capabilities; [PARITY](PARITY.md) owns coverage;
+[UAT](UAT.md) owns user review.
 
 ## Outcome
 
-A selected completed USA structure produces a stock unit through original commands:
-cost is withdrawn, the queue advances at the original rate, and the unit exits and
-joins the shared world, ready for the existing move/attack/gather commands. The
-first slice is the supply center producing a Chinook (it also needs the center's
-`SpawnBehavior` and `SupplyCenterProductionExitUpdate`, which start gathering).
+A selected completed USA barracks produces Rangers and a war factory produces a
+Crusader/Humvee through original commands: ground units leave through
+`DefaultProductionExitUpdate`, walk the exit path to the rally point and are ready for
+the existing move/attack commands. `MSG_SET_RALLY_POINT` moves where they gather. The war
+factory adds its door animation condition (open/wait/close timing gates creation).
 
 ## Active contract
 
 - Retain [host-independent yaw rounding](LOCOMOTOR.md) and exact source-vector checks.
-- Trace `ProductionUpdate` (queue, cost, time, refund on cancel, maximum counts,
-  prerequisites), the exit modules, rally points and `MSG_QUEUE_*` commands before
-  editing: command predicates, transitions, callbacks, accounting and cleanup.
-- Preserve original update order, arithmetic and random draws. State unsupported
-  upgrades, veterancy, hordes and production-queue UI explicitly; use stock USA data.
-- Expose queue progress, spawned units and money in recorded scenarios with
+- Trace `DefaultProductionExitUpdate` (door reserve/unreserve, exit position and path,
+  rally point validity through `clientSafeQuickDoesPathExist`), the `ProductionUpdate`
+  door states (`updateDoors`, `setHoldDoorOpen`) and `QuantityModifier` before editing:
+  predicates, transitions, accounting and cleanup. Reuse the queue code in
+  [PRODUCTION](PRODUCTION.md); do not copy it.
+- Preserve update order, arithmetic and random draws. State unsupported upgrades,
+  veterancy, hordes, parking places and the queue UI explicitly; use stock USA data.
+- Expose queue progress, produced units, rally and money in recorded scenarios with
   expectations through the existing CLI/viewer, without new viewer modes.
 
 ## First reads
 
 - `python3 tools/context.py`; PLAN milestone 5; D22, D31 and construction decisions.
-- [SOURCE_INDEX](SOURCE_INDEX.md), stock structure definitions and the original
-  production modules; [CONSTRUCTION](CONSTRUCTION.md) for shared player accounting.
+- [SOURCE_INDEX](SOURCE_INDEX.md) unit-production row, stock barracks/war-factory
+  definitions, [PRODUCTION](PRODUCTION.md) for the shared queue and exit registration.
 
 ## Acceptance
 
-- Finish focused cases before full checks: queue/cancel/refund accounting, blocked
-  exits, simultaneous queues, invalid commands, and a Chinook that leaves the center
-  and gathers on its own.
-- Use synthetic state/accounting tests and a stock-data scenario; verify
-  deterministic replay and headless CLI/viewer agreement.
+- Finish focused cases before full checks: blocked exits, door timing, rally-point
+  rejection, simultaneous queues, invalid commands, and a produced Ranger that
+  receives and executes a move/attack order.
+- Use synthetic state tests and a stock-data scenario; verify deterministic replay and
+  headless CLI/viewer agreement.
 - Full installed-content acceptance and headless viewer sweep before committing
   ([WORKFLOW](WORKFLOW.md)); add new visual checks to [UAT](UAT.md).

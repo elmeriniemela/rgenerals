@@ -44,8 +44,8 @@ deposit equals $75 per carried box, that 50 boxes pay $3750 exactly, two Chinook
 sharing a pile, and a stop freeing the dock; fresh worlds run in lockstep and the
 headless viewer matches the CLI every tick. No stock executable was run.
 
-Not ported: producing Chinooks (`SupplyCenterProductionExitUpdate`, the center's
-`SpawnBehavior`), supply-center construction near supplies, takeoff/landing, the
+Producing Chinooks is in [PRODUCTION](PRODUCTION.md). Not ported: the center's free
+`SpawnBehavior` Chinook, supply-center construction near supplies, takeoff/landing, the
 supply-lines upgrade boost, stealth grants, the depleted-supplies voice, drawable
 stock displays, dock crippling and sabotage, captured or destroyed centers (their
 manager cleanup in the original is undefined), the computer player's doubled scan

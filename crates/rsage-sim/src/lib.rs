@@ -8,6 +8,7 @@ pub mod motion;
 pub mod partition;
 pub mod pathfinding;
 pub mod physics;
+pub mod production;
 pub mod route;
 pub mod scheduler;
 pub mod state_machine;

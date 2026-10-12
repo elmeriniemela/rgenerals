@@ -374,28 +374,35 @@ fn prepare(
     }
     view.set_primary_unit(player.templates[primary_template].name.clone());
     let mut focus = presentation::positions(&player).unwrap_or_default();
+    // Structures placed and units produced by recorded commands appear mid-run: their
+    // templates draw as static models too.
     for record in player.world.core().unwrap().messages() {
-        if let rsage_sim::objects::Message::DozerConstruct { unit, position, .. } = &record.message
-        {
-            focus.push(*position);
-            if !view.static_models.iter().any(|m| m.unit == *unit) {
-                let template = player
-                    .templates
-                    .iter()
-                    .find(|t| t.name == *unit)
-                    .ok_or("construction draw template missing")?;
-                let draw = template.draw.as_ref().ok_or("construction draw missing")?;
-                let model = rsage_assets::w3d::load(
-                    vfs,
-                    &format!("art/w3d/{}.w3d", draw.model.to_ascii_lowercase()),
-                )?;
-                let plan = model::prepare(&model);
-                view.static_models.push(terrain::StaticModel {
-                    unit: unit.clone(),
-                    model,
-                    plan,
-                });
+        use rsage_sim::objects::Message;
+        let unit = match &record.message {
+            Message::DozerConstruct { unit, position, .. } => {
+                focus.push(*position);
+                unit
             }
+            Message::QueueUnitCreate { unit, .. } => unit,
+            _ => continue,
+        };
+        if !view.static_models.iter().any(|m| m.unit == *unit) {
+            let template = player
+                .templates
+                .iter()
+                .find(|t| t.name == *unit)
+                .ok_or("command draw template missing")?;
+            let draw = template.draw.as_ref().ok_or("command draw missing")?;
+            let model = rsage_assets::w3d::load(
+                vfs,
+                &format!("art/w3d/{}.w3d", draw.model.to_ascii_lowercase()),
+            )?;
+            let plan = model::prepare(&model);
+            view.static_models.push(terrain::StaticModel {
+                unit: unit.clone(),
+                model,
+                plan,
+            });
         }
     }
     view.inspect = inspect;

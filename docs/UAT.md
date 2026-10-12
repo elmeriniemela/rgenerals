@@ -20,4 +20,17 @@ cargo run --release -p rsage-viewer -- scenarios/<name>.json --paused
 
 ## Pending reviews
 
-No pending reviews. The user reported reviewing all remaining items on 2026-10-12.
+### Supply-center Chinook production
+
+Scenario `scenarios/supply-production.json`. New: the player queues a Chinook at the
+supply center ($1200 leaves the account at once); after 300 frames it appears at the
+center, lifts toward the rally point and then, unordered, flies to the supply pile,
+loads eight boxes and delivers them for $600. Inspect the HUD money and expectations
+(queue progress 0.3 / 50 / done, state `AI_FOLLOW_EXITPRODUCTION_PATH`, then
+`AI_DOCK`), that the Chinook is drawn at the center position when it appears and that
+it flies on its own. Known limits: the supply center and pile models are not drawn,
+no queue UI, door/rally behavior or free starting Chinook ([PRODUCTION](PRODUCTION.md)).
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/supply-production.json --paused
+```

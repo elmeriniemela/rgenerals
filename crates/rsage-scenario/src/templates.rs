@@ -183,6 +183,59 @@ impl Store {
                 .unwrap_or(100.0),
         }))
     }
+    /// ProductionUpdate + SupplyCenterProductionExitUpdate module data. Producers with
+    /// door animations or any other exit module are not ported and have no spec.
+    pub fn production_spec(&self, name: &str) -> Result<Option<rsage_sim::production::Spec>> {
+        let thing = self.thing(name)?;
+        let module = |class: &str| thing.behaviors.iter().find(|m| m.module.name == class);
+        let (Some(update), Some(exit)) = (
+            module("ProductionUpdate"),
+            module("SupplyCenterProductionExitUpdate"),
+        ) else {
+            return Ok(None);
+        };
+        let last = |m: &rsage_assets::data::objects::ModuleInfo, token: &str| {
+            m.module
+                .fields
+                .iter()
+                .rev()
+                .find(|e| e.token == token)
+                .map(|e| e.value.clone())
+        };
+        let point = |token| match last(exit, token) {
+            Some(Value::Reals(v)) if v.len() == 3 => [v[0], v[1], v[2]],
+            _ => [0.0; 3],
+        };
+        if matches!(last(update, "NumDoorAnimations"), Some(Value::Int(n)) if n > 0) {
+            return Ok(None);
+        }
+        let quantity = update
+            .module
+            .fields
+            .iter()
+            .filter(|e| e.token == "QuantityModifier")
+            .map(|e| match &e.value {
+                Value::Tokens(t) if t.len() == 2 => t[1]
+                    .parse()
+                    .map(|n| (t[0].clone(), n))
+                    .map_err(|_| Error("invalid QuantityModifier".into())),
+                _ => Err(Error("unsupported QuantityModifier value".into())),
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Some(rsage_sim::production::Spec {
+            max_queue: match last(update, "MaxQueueEntries") {
+                Some(Value::Int(n)) => n.max(0) as u32,
+                _ => 9,
+            },
+            quantity,
+            complete_frames: match last(update, "ConstructionCompleteDuration") {
+                Some(Value::UInt(n)) => n,
+                _ => 0,
+            },
+            create_point: point("UnitCreatePoint"),
+            natural_rally: point("NaturalRallyPoint"),
+        }))
+    }
     pub fn group_config(&self) -> rsage_sim::objects::GroupConfig {
         self.globals.group
     }

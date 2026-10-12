@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 pub const AI_IDLE: u32 = 0;
 pub const AI_MOVE_TO: u32 = 1;
 pub const AI_FOLLOW_PATH: u32 = 6;
+pub const AI_FOLLOW_EXITPRODUCTION_PATH: u32 = 7;
 pub const AI_MOVE_AND_TIGHTEN: u32 = 24;
 pub const AI_ATTACK_OBJECT: u32 = 10;
 pub const AI_DEAD: u32 = 13;
@@ -181,6 +182,8 @@ struct AiState {
     /// The AI_MOVE_TO state's AIInternalMoveToState instance.
     move_to: motion::MoveState,
     goal_path: Vec<[f32; 3]>,
+    /// ignoreObstacle argument of the pending follow-path command.
+    goal_ignore: u32,
     follow: motion::Follow,
     tighten: motion::Tighten,
     group_used: bool,
@@ -255,10 +258,17 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                     .push("move: locomotor/pathfinder not ported");
                 sm::CONTINUE
             }
-            AI_FOLLOW_PATH => match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
-                (Some(m), Some(c)) => self.ai.follow.enter(m, c, &self.ai.goal_path),
-                _ => sm::FAILURE,
-            },
+            AI_FOLLOW_PATH | AI_FOLLOW_EXITPRODUCTION_PATH => {
+                let exit = state == AI_FOLLOW_EXITPRODUCTION_PATH;
+                match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
+                    (Some(m), Some(c)) => {
+                        // privateFollowPath: ignoreObstacle precedes setState.
+                        m.mover.ignored_obstacle = self.ai.goal_ignore;
+                        self.ai.follow.enter(m, c, &self.ai.goal_path, exit)
+                    }
+                    _ => sm::FAILURE,
+                }
+            }
             AI_MOVE_AND_TIGHTEN => match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
                 (Some(m), Some(c)) => self.ai.tighten.enter(m, c, self.ai.goal_position),
                 _ => sm::FAILURE,
@@ -352,14 +362,16 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 }
                 time_to_sleep as i32
             }
-            AI_FOLLOW_PATH => match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
-                (Some(m), Some(c)) => {
-                    self.ai
-                        .follow
-                        .update(m, c, &self.ai.goal_path, &mut self.ai.goal_position)
+            AI_FOLLOW_PATH | AI_FOLLOW_EXITPRODUCTION_PATH => {
+                match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
+                    (Some(m), Some(c)) => {
+                        self.ai
+                            .follow
+                            .update(m, c, &self.ai.goal_path, &mut self.ai.goal_position)
+                    }
+                    _ => sm::FAILURE,
                 }
-                _ => sm::FAILURE,
-            },
+            }
             AI_MOVE_AND_TIGHTEN => match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
                 (Some(m), Some(c)) => self.ai.tighten.update(m, c),
                 _ => sm::FAILURE,
@@ -421,7 +433,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             self.ai.move_to.on_exit(m);
         }
         if let Some(m) = self.motion.as_deref_mut() {
-            if state == AI_FOLLOW_PATH {
+            if state == AI_FOLLOW_PATH || state == AI_FOLLOW_EXITPRODUCTION_PATH {
                 self.ai.follow.exit(m);
             }
             if state == AI_MOVE_AND_TIGHTEN {
@@ -471,6 +483,7 @@ impl Ai {
                 state(AI_IDLE),
                 state(AI_MOVE_TO),
                 state(AI_FOLLOW_PATH),
+                state(AI_FOLLOW_EXITPRODUCTION_PATH),
                 state(AI_MOVE_AND_TIGHTEN),
                 state(AI_ATTACK_OBJECT),
                 state(AI_DEAD),
@@ -490,6 +503,7 @@ impl Ai {
                 force_idle_frames,
                 move_to: motion::MoveState::default(),
                 goal_path: vec![],
+                goal_ignore: 0,
                 follow: motion::Follow::default(),
                 tighten: motion::Tighten::default(),
                 group_used: false,
@@ -746,6 +760,7 @@ impl Ai {
             b.ai.goal_object = None;
             b.ai.goal_position = [0.0; 3];
             b.ai.goal_path.clear();
+            b.ai.goal_ignore = 0;
             setup(b.ai);
             b.last_source = Some(source);
             m.set(state, world.now(), b).unwrap();
@@ -842,6 +857,41 @@ impl Ai {
                 if !tighten {
                     s.goal_path = path;
                 }
+            },
+        );
+        true
+    }
+    /// privateFollowPath(exitProduction = TRUE), as aiFollowExitProductionPath issues it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn follow_exit_path<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        path: Vec<[f32; 3]>,
+        ignore: u32,
+        mobile: bool,
+    ) -> bool {
+        if !self.allowed(world.effectively_dead(id), false, CommandSource::Ai) || !mobile {
+            return false;
+        }
+        self.command(
+            world,
+            id,
+            rng,
+            effects,
+            ctx,
+            CommandSource::Ai,
+            AI_FOLLOW_EXITPRODUCTION_PATH,
+            |s| {
+                if let Some(&goal) = path.last() {
+                    s.goal_position = goal;
+                }
+                s.group_used = true;
+                s.goal_ignore = ignore;
+                s.goal_path = path;
             },
         );
         true

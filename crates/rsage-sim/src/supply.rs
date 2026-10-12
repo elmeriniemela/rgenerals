@@ -55,6 +55,17 @@ pub struct TruckSpec {
     pub scan_distance: f32,
 }
 
+/// Matrix3D::Transform_Vector for a yaw-only object transform (Matrix3D row order),
+/// as Thing::convertBonePosToWorldPos and the production exit modules use it.
+pub fn to_world(p: [f32; 3], angle: f32, v: [f32; 3]) -> [f32; 3] {
+    let (s, c) = (angle.sin(), angle.cos());
+    [
+        c * v[0] + -s * v[1] + 0.0 * v[2] + p[0],
+        s * v[0] + c * v[1] + 0.0 * v[2] + p[1],
+        0.0 * v[0] + 0.0 * v[1] + 1.0 * v[2] + p[2],
+    ]
+}
+
 /// SupplyTruckAIUpdate's carried state.
 #[derive(Debug, Clone)]
 pub struct Truck {
@@ -180,15 +191,8 @@ impl Dock {
     pub fn active_docker(&self) -> u32 {
         self.active
     }
-    /// Thing::convertBonePosToWorldPos for a yaw-only transform (Matrix3D row order).
     fn to_world(&self, v: [f32; 3]) -> [f32; 3] {
-        let (s, c) = (self.angle.sin(), self.angle.cos());
-        let p = self.position;
-        [
-            c * v[0] + -s * v[1] + 0.0 * v[2] + p[0],
-            s * v[0] + c * v[1] + 0.0 * v[2] + p[1],
-            0.0 * v[0] + 0.0 * v[1] + 1.0 * v[2] + p[2],
-        ]
+        to_world(self.position, self.angle, v)
     }
     /// The start of computeApproachPosition, before findPositionAround.
     pub fn approach_origin(&self, index: usize, docker: [f32; 3]) -> [f32; 3] {

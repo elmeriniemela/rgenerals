@@ -123,6 +123,11 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
         }
         Message::DoStop => "STOP".into(),
         Message::Dock { target } => format!("DOCK {target}"),
+        Message::QueueUnitCreate {
+            unit,
+            production_id,
+        } => format!("QUEUE {unit} #{production_id}"),
+        Message::CancelUnitCreate { production_id } => format!("CANCEL QUEUED #{production_id}"),
     };
     format!("T{} P{} {}", r.tick, r.player, body)
 }
@@ -135,13 +140,19 @@ pub fn ai_label(player: &Playback, id: u32) -> Option<(String, Option<&'static s
             format!("AI ATTACK > {}", view.goal_object.unwrap_or(0)),
             None,
         ),
-        Some("AI_MOVE_TO" | "AI_FOLLOW_PATH" | "AI_MOVE_AND_TIGHTEN") => {
+        Some(
+            "AI_MOVE_TO"
+            | "AI_FOLLOW_PATH"
+            | "AI_FOLLOW_EXITPRODUCTION_PATH"
+            | "AI_MOVE_AND_TIGHTEN",
+        ) => {
             let p = view.goal_position.unwrap_or_default();
             (
                 format!(
                     "{} {:.0} {:.0}",
                     match view.state {
                         Some("AI_FOLLOW_PATH") => "AI FOLLOW PATH",
+                        Some("AI_FOLLOW_EXITPRODUCTION_PATH") => "AI EXIT FACTORY",
                         Some("AI_MOVE_AND_TIGHTEN") => "AI GATHER",
                         _ => "AI MOVE TO",
                     },
