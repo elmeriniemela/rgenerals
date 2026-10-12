@@ -24,6 +24,7 @@ mod projectile;
 mod sell;
 mod supply;
 mod targeting;
+mod upgrade;
 mod veterancy;
 mod victory;
 pub use group::GroupConfig;
@@ -121,6 +122,12 @@ pub enum ModuleData {
         mux: death::DieMux,
         crates: Vec<death::Crate>,
     },
+    /// An upgrade module (`UpgradeMux`): fires once when its triggers are complete.
+    Upgrade {
+        tag: String,
+        trigger: crate::upgrade::Trigger,
+        effect: crate::upgrade::Effect,
+    },
     /// CreateObjectDie: run an ObjectCreationList when the object dies.
     CreateObjectDie {
         tag: String,
@@ -157,6 +164,7 @@ impl ModuleData {
             | Self::SlowDeath { tag, .. }
             | Self::DestroyDie { tag, .. }
             | Self::CrateDie { tag, .. }
+            | Self::Upgrade { tag, .. }
             | Self::CreateObjectDie { tag, .. }
             | Self::UnportedDie { tag, .. }
             | Self::DiagnosticSleep { tag, .. }
@@ -326,6 +334,10 @@ pub enum Message {
     QueueUnitCreate { unit: String, production_id: u32 },
     /// MSG_CANCEL_UNIT_CREATE.
     CancelUnitCreate { production_id: u32 },
+    /// MSG_QUEUE_UPGRADE: every selected producer that can research it tries to queue it.
+    QueueUpgrade { upgrade: String },
+    /// MSG_CANCEL_UPGRADE: the single selected producer.
+    CancelUpgrade { upgrade: String },
     /// MSG_SET_RALLY_POINT: object ID and location argument; no selection involved.
     SetRallyPoint { object: u32, position: [f32; 3] },
 }
@@ -431,6 +443,9 @@ pub struct Object {
     last_damage_cleared: std::cell::Cell<bool>,
     /// OBJECT_STATUS_SOLD.
     sold: bool,
+    /// Upgrade module slots that already fired, and the ExperienceTracker scalar.
+    upgraded: Vec<usize>,
+    experience_scalar: f32,
     /// `m_soleHealingBenefactorID` and its expiration frame.
     healer: Option<u32>,
     healer_until: u32,
@@ -506,6 +521,8 @@ pub struct World {
     pending_destroy: Vec<u32>,
     /// `BuildAssistant::m_sellList`, newest first.
     sell_list: Vec<sell::SellInfo>,
+    /// `Player::m_upgradesCompleted` / `m_upgradesInProgress` by player index.
+    player_upgrades: BTreeMap<u32, crate::upgrade::PlayerState>,
     /// The victory conditions once enabled, and `Player::m_isPlayerDead` flags.
     victory: Option<victory::Victory>,
     dead_players: std::collections::BTreeSet<u32>,
@@ -533,6 +550,8 @@ struct RetainedSpecs {
     move_specs: Arc<[Option<MoveSpec>]>,
     truck_specs: Arc<[Option<crate::supply::TruckSpec>]>,
     dock_specs: Arc<[Option<Arc<crate::supply::DockSpec>>]>,
+    /// `Upgrade` definitions by name.
+    upgrades: Arc<BTreeMap<String, crate::upgrade::Template>>,
     /// ObjectCreationLists by name.
     ocls: Arc<BTreeMap<String, crate::ocl::Ocl>>,
 }
@@ -819,6 +838,7 @@ impl World {
             veterancy: None,
             pending_destroy: vec![],
             sell_list: vec![],
+            player_upgrades: BTreeMap::new(),
             victory: None,
             dead_players: Default::default(),
             next_force: 0,
@@ -1046,6 +1066,8 @@ impl World {
             sold: false,
             healer: None,
             healer_until: 0,
+            upgraded: vec![],
+            experience_scalar: 1.0,
         }));
         if self.lookup.len() <= id as usize {
             self.lookup.resize(id as usize + 1, None);
@@ -1065,6 +1087,8 @@ impl World {
                 self.apply_step(step, None, now);
             }
         }
+        // Object::onObjectCreated: run the upgrade modules with the owner's upgrades.
+        self.update_upgrade_modules(index as usize);
         if let Some(p) = &mut self.production
             && p.specs[template].is_some()
         {
@@ -2187,6 +2211,18 @@ impl World {
                     self.queue_unit(group[0], &unit, production_id);
                 }
             }
+            Message::QueueUpgrade { upgrade } => {
+                for id in group.unwrap_or_default() {
+                    self.queue_upgrade(id, &upgrade);
+                }
+            }
+            Message::CancelUpgrade { upgrade } => {
+                if let Some(group) = group
+                    && group.len() == 1
+                {
+                    self.cancel_upgrade(player, group[0], &upgrade);
+                }
+            }
             Message::SetRallyPoint { object, position } => {
                 self.set_rally_point(object, position);
             }
@@ -2588,6 +2624,7 @@ impl World {
                 | ModuleData::DestroyDie { .. }
                 | ModuleData::CrateDie { .. }
                 | ModuleData::CreateObjectDie { .. }
+                | ModuleData::Upgrade { .. }
                 | ModuleData::UnportedDie { .. } => {
                     unreachable!("non-update module")
                 }
@@ -3174,6 +3211,9 @@ impl World {
         word(self.next_message as u32);
         word(self.next_object_id);
         word(self.next_group_id);
+        for v in self.hash_upgrades() {
+            word(v);
+        }
         for s in self.selling() {
             word(s.0);
             word(s.1.to_bits());
@@ -3430,6 +3470,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         ModuleData::DestroyDie { .. }
         | ModuleData::CrateDie { .. }
         | ModuleData::CreateObjectDie { .. }
+        | ModuleData::Upgrade { .. }
         | ModuleData::UnportedDie { .. } => !update,
         ModuleData::DiagnosticSleep { frames, .. } => update && (1..=1_000_000).contains(frames),
         ModuleData::Projectile { data, .. } => {

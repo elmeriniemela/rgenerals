@@ -1,0 +1,199 @@
+{
+  "presented": [
+    {
+      "unit": "AmericaTankCrusader",
+      "ids": [
+        4,
+        5
+      ]
+    }
+  ],
+  "review": "A USA war factory (id 1), power plant and Strategy Center (id 3) with $5000. At tick 5 the war factory queues a Crusader (id 4, 480 health) that is out at tick 404. At tick 12 the Strategy Center queues Composite Armor ($2000, 60 s = 1800 frames; the research is a production-queue entry shown in the HUD queue). When it completes at tick 1812 the player's upgrade set gains Upgrade_AmericaCompositeArmor and every Crusader's two MaxHealthUpgrade modules fire (+100 maximum health each, ADD_CURRENT_HEALTH_TOO): the existing Crusader goes from 480 to 680 health at once. A second Crusader queued at tick 1901 (id 5) is created with the upgrade already applied and appears with 680 health. Only player upgrades with MaxHealthUpgrade and ExperienceScalarUpgrade modules are ported; other upgrade modules, object upgrades and upgrade removal are recorded as boundaries.",
+  "expect": [
+    {
+      "tick": 14,
+      "object": 3,
+      "see": "Composite Armor is queued for $2000",
+      "money": 2100,
+      "queued": 1,
+      "progress": 0.1
+    },
+    {
+      "tick": 700,
+      "object": 4,
+      "see": "The first Crusader waits at the rally point with stock health",
+      "state": "AI_IDLE",
+      "health": 480
+    },
+    {
+      "tick": 1810,
+      "object": 3,
+      "see": "The research is about to finish",
+      "queued": 1,
+      "progress": 99.9
+    },
+    {
+      "tick": 1813,
+      "object": 3,
+      "see": "Research complete: the queue is empty",
+      "queued": 0
+    },
+    {
+      "tick": 1813,
+      "object": 4,
+      "see": "The upgrade reached the existing Crusader: +200 maximum and current health",
+      "health": 680
+    },
+    {
+      "tick": 2300,
+      "object": 5,
+      "see": "A Crusader built after the research is born upgraded",
+      "state": "AI_FOLLOW_EXITPRODUCTION_PATH",
+      "health": 680
+    }
+  ],
+  "schema_version": 2,
+  "rules": "zero_hour_1_04_source_subset_v1",
+  "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
+  "seed": 1,
+  "tick_limit": 2600,
+  "terrain": {
+    "map": "maps/tournament desert/tournament desert.map",
+    "active_boundary": 0
+  },
+  "movement": true,
+  "objects": [
+    {
+      "player": 1,
+      "unit": "AmericaWarFactory",
+      "position": [
+        450.0,
+        500.0,
+        43.75
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 1,
+      "unit": "AmericaPowerPlant",
+      "position": [
+        450.0,
+        750.0,
+        41.25
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 1,
+      "unit": "AmericaStrategyCenter",
+      "position": [
+        250.0,
+        500.0,
+        60.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    }
+  ],
+  "messages": [
+    {
+      "tick": 0,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          1
+        ]
+      }
+    },
+    {
+      "tick": 5,
+      "player": 1,
+      "message": {
+        "type": "queue_unit_create",
+        "unit": "AmericaTankCrusader",
+        "production_id": 1
+      }
+    },
+    {
+      "tick": 8,
+      "player": 1,
+      "message": {
+        "type": "set_rally_point",
+        "object": 1,
+        "position": [
+          650.0,
+          400.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "tick": 10,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          3
+        ]
+      }
+    },
+    {
+      "tick": 12,
+      "player": 1,
+      "message": {
+        "type": "queue_upgrade",
+        "upgrade": "Upgrade_AmericaCompositeArmor"
+      }
+    },
+    {
+      "tick": 1900,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          1
+        ]
+      }
+    },
+    {
+      "tick": 1901,
+      "player": 1,
+      "message": {
+        "type": "queue_unit_create",
+        "unit": "AmericaTankCrusader",
+        "production_id": 2
+      }
+    }
+  ],
+  "assertions": [],
+  "map_objects": false,
+  "supply": false,
+  "construction": {
+    "players": [
+      {
+        "player": 1,
+        "money": 5000
+      }
+    ],
+    "shroud_disabled": true
+  },
+  "production": true
+}

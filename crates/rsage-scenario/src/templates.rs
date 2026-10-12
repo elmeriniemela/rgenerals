@@ -202,6 +202,8 @@ impl Store {
         ) {
             (Some(m), None) => (Exit::SupplyCenter, m),
             (None, Some(m)) => (Exit::Default, m),
+            // Only upgrades can be researched here.
+            (None, None) => (Exit::None, update),
             _ => return Ok(None),
         };
         let last = |m: &rsage_assets::data::objects::ModuleInfo, token: &str| {
@@ -256,7 +258,76 @@ impl Store {
             complete_frames: frames("ConstructionCompleteDuration"),
             create_point: point("UnitCreatePoint"),
             natural_rally: point("NaturalRallyPoint"),
+            upgrades: self.offered_upgrades(thing),
         }))
+    }
+    /// Upgrades the template's command set can research (`Object::canProduceUpgrade`).
+    fn offered_upgrades(&self, thing: &rsage_assets::data::ThingTemplate) -> Vec<String> {
+        let mut out = vec![];
+        let name = |v: &Value| match v {
+            Value::Str(s) => Some(s.clone()),
+            Value::Tokens(t) => t.first().cloned(),
+            _ => None,
+        };
+        let Some(set) = thing.field("CommandSet").and_then(name) else {
+            return out;
+        };
+        for e in self
+            .catalog
+            .definitions("CommandSet", &set)
+            .iter()
+            .flat_map(|b| &b.fields)
+        {
+            let Some(button) = name(&e.value) else {
+                continue;
+            };
+            let upgrade = self
+                .catalog
+                .definitions("CommandButton", &button)
+                .iter()
+                .flat_map(|b| &b.fields)
+                .rev()
+                .find(|f| f.token == "Upgrade")
+                .and_then(|f| name(&f.value));
+            if let Some(upgrade) = upgrade {
+                out.push(upgrade);
+            }
+        }
+        out
+    }
+    /// Every stock `Upgrade` definition (`UpgradeCenter`).
+    pub fn upgrade_templates(&self) -> Vec<rsage_sim::upgrade::Template> {
+        let mut names: Vec<String> = self
+            .catalog
+            .of_kind("Upgrade")
+            .map(|b| b.name().to_owned())
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+            .iter()
+            .map(|name| {
+                let fields: Vec<&Entry> = self
+                    .catalog
+                    .definitions("Upgrade", name)
+                    .iter()
+                    .flat_map(|b| &b.fields)
+                    .collect();
+                let find = |token: &str| fields.iter().rev().find(|e| e.token == token);
+                rsage_sim::upgrade::Template {
+                    name: name.clone(),
+                    seconds: find("BuildTime")
+                        .and_then(|e| e.value.real())
+                        .unwrap_or(0.0),
+                    cost: match find("BuildCost").map(|e| &e.value) {
+                        Some(Value::Int(v)) => *v,
+                        _ => 0,
+                    },
+                    // UpgradeTypeNames: PLAYER (the default), OBJECT.
+                    player: !matches!(find("Type").map(|e| &e.value), Some(Value::Index(1))),
+                }
+            })
+            .collect()
     }
     /// LocomotorSurfaces of BasicHumanLocomotor, with which `doSetRallyPoint` checks paths.
     pub fn rally_surfaces(&self) -> Result<u32> {

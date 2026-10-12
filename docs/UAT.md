@@ -162,3 +162,11 @@ Scenario `scenarios/dozer-repair.json`. New: a dozer 80 units from a damaged pow
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/dozer-repair.json --paused
 ```
+
+Scenario `scenarios/upgrade-composite-armor.json`. New: the Strategy Center researches Composite Armor ($2000, 1800 frames; the queue entry shows in the HUD); at tick 1812 the existing Crusader's health goes 480 to 680 and a Crusader built later has 680. Known limits: only MaxHealth and ExperienceScalar upgrade modules; no object upgrades ([UPGRADES](UPGRADES.md)); headless checks cover it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/upgrade-composite-armor.json --paused
+```
+
+Scenario `scenarios/scripted-rush.json`. Changed: producers without an exit module (such as a Strategy Center) now keep their ProductionUpdate awake every frame like the original, which shifts update order; the player 1 barracks ends the wave at 530 health instead of 525. Headless checks cover it.

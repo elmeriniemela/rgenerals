@@ -875,6 +875,8 @@ impl World {
                             p.consumption -= spec.energy;
                         }
                         self.supply_build_complete(task.target);
+                        // The completed structure runs its upgrade modules now.
+                        self.update_upgrade_modules(target_index);
                         let fp = self.footprint(target_index).unwrap();
                         let finder = self.pathfinder.as_mut().unwrap();
                         let _ = finder.classify_object_footprint(&fp, false, self.tick);

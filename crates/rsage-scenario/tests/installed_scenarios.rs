@@ -1317,3 +1317,112 @@ fn a_dozer_repairs_on_order_and_one_dozer_heals_a_building_at_a_time() {
     let healed = healed.expect("repaired");
     assert!((500 + 150..900).contains(&healed), "{healed}");
 }
+
+#[test]
+fn composite_armor_research_upgrades_existing_and_new_crusaders_deterministically() {
+    let Some(run) = play("upgrade-composite-armor.json", |_| {}) else {
+        return;
+    };
+    assert!(run.assertions);
+    assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
+    let core = run.world.core().unwrap();
+    let state = core.upgrades_of(1).unwrap();
+    assert!(state.completed.contains("Upgrade_AmericaCompositeArmor"));
+    assert!(state.in_production.is_empty());
+    // Two MaxHealthUpgrade modules of +100 each, ADD_CURRENT_HEALTH_TOO.
+    assert_eq!(core.max_health_of(4), Some(680.0));
+    assert_eq!(core.max_health_of(5), Some(680.0));
+    let vfs = vfs().unwrap();
+    let prepared =
+        rsage_scenario::load_with_vfs(vfs, &root().join("scenarios/upgrade-composite-armor.json"))
+            .unwrap();
+    let mut first = prepared.initial;
+    let mut replay = first.clone();
+    for tick in 0..prepared.scenario.tick_limit {
+        first.step(|_| {});
+        replay.step(|_| {});
+        assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
+    }
+}
+
+#[test]
+fn a_cancelled_upgrade_is_refunded_and_can_be_queued_again() {
+    use rsage_sim::objects::{Message, MessageRecord};
+    let Some(vfs) = vfs() else { return };
+    let mut value: Value = serde_json::from_slice(
+        &std::fs::read(root().join("scenarios/upgrade-composite-armor.json")).unwrap(),
+    )
+    .unwrap();
+    value["expect"] = json!([]);
+    let path = root().join("target/construction-tests/upgrade-cancel.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+    let mut w = rsage_scenario::load_with_vfs(vfs, &path).unwrap().initial;
+    let queue = |w: &mut World, tick, message| {
+        w.core_mut()
+            .unwrap()
+            .queue_message(MessageRecord {
+                tick,
+                player: 1,
+                message,
+            })
+            .unwrap()
+    };
+    for tick in 0..400 {
+        if tick == 100 {
+            queue(
+                &mut w,
+                tick,
+                Message::CreateSelectedGroup {
+                    new_group: true,
+                    objects: vec![3],
+                },
+            );
+            queue(
+                &mut w,
+                tick,
+                Message::CancelUpgrade {
+                    upgrade: "Upgrade_AmericaCompositeArmor".into(),
+                },
+            );
+        }
+        w.step(|_| {});
+        let core = w.core().unwrap();
+        let money = core.construction_report().unwrap().players[&1].money;
+        let queued = core.production_report().unwrap().queues[&3].entries.len();
+        match tick {
+            99 => assert_eq!((money, queued), (2100, 1)),
+            100 => {
+                // $2000 back; the Crusader's $900 is still spent.
+                assert_eq!((money, queued), (4100, 0));
+                assert!(core.upgrades_of(1).unwrap().in_production.is_empty());
+            }
+            _ => {}
+        }
+    }
+    // Queued again after the cancel: charged again.
+    queue(
+        &mut w,
+        400,
+        Message::CreateSelectedGroup {
+            new_group: true,
+            objects: vec![3],
+        },
+    );
+    queue(
+        &mut w,
+        400,
+        Message::QueueUpgrade {
+            upgrade: "Upgrade_AmericaCompositeArmor".into(),
+        },
+    );
+    w.step(|_| {});
+    let core = w.core().unwrap();
+    assert_eq!(core.construction_report().unwrap().players[&1].money, 2100);
+    assert!(
+        core.upgrades_of(1)
+            .unwrap()
+            .in_production
+            .contains("Upgrade_AmericaCompositeArmor")
+    );
+}

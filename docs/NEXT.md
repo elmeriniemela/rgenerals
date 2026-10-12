@@ -1,29 +1,27 @@
-# Next task: unit veterancy promotion presentation and upgrades (Upgrade system)
+# Next task: Tomahawk missiles (MissileAIUpdate)
 
-Units level up, but nothing can be researched. [STATUS](STATUS.md) indexes capabilities,
-[PARITY](PARITY.md) owns coverage and [UAT](UAT.md) owns pending visual review.
+Tanks fire shells and infantry fire bullets, but guided missiles do not exist yet.
+[STATUS](STATUS.md) indexes capabilities, [PARITY](PARITY.md) owns coverage and
+[UAT](UAT.md) owns pending visual review.
 
 ## Outcome
 
-Port the `Upgrade` system: `UpgradeCenter`/`UpgradeTemplate` data, player upgrade state
-(`Player::addUpgrade`, `hasUpgradeComplete`), the production-queue entry for an upgrade
-(`MSG_QUEUE_UPGRADE`, `ProductionUpdate` upgrade branch with cost/refund/cancel), and the
-upgrade modules stock USA units use (`MaxHealthUpgrade`, `ArmorUpgrade`, `WeaponSetUpgrade`,
-`ExperienceScalarUpgrade`). Deliver a scenario where the USA war factory researches
-Composite Armor and a Crusader's maximum health rises, with expectations.
+Port `MissileAIUpdate` and the projectile launch of missile weapons: the prelaunch, launch,
+ignition, attack (guidance toward the victim, turn rate, fuel) and kill states, detonation
+with the weapon's damage, and the Tomahawk launcher's weapon (`TomahawkMissileWeapon`
+range, damage and reload). Deliver a scenario where a produced Tomahawk launcher destroys
+an enemy structure from long range, with expectations.
 
 ## Active contract
 
-- Port the original upgrade trigger order and cost arithmetic; unsupported modules
-  (powers, sciences, locomotor upgrades) are explicit boundaries, never silent skips.
+- Port the original update order, locomotor use and random draws of the missile; unsupported
+  parts (countermeasures, jamming, exhaust FX) are explicit boundaries, never silent skips.
 - Evidence: stock-data scenario with replay determinism; unchanged earlier scenarios.
 
 ## First reads
 
-- `Upgrade.cpp`, `UpgradeModule.cpp`, `ProductionUpdate.cpp` (upgrade queue entries),
-  `Player.cpp` upgrade state, `MaxHealthUpgrade.cpp`, `ArmorUpgrade.cpp`; stock
-  `Upgrade.ini` entries.
-- [PRODUCTION](PRODUCTION.md), [VETERANCY](VETERANCY.md).
+- `MissileAIUpdate.cpp` (whole), `Weapon.cpp` projectile launch, stock `TomahawkMissile`
+  object and weapon definitions; [PROJECTILE](PROJECTILE.md).
 
 ## Acceptance
 

@@ -93,6 +93,8 @@ impl World {
             return; // not trainable
         };
         let old = o.level;
+        // canScaleForBonus: the ExperienceTracker scalar (ExperienceScalarUpgrade).
+        let gain = (gain as f32 * o.experience_scalar) as i32;
         let total = o.experience + gain;
         let new = vet::level_for(&experience.required, total);
         let o = self.objects[index].as_mut().unwrap();

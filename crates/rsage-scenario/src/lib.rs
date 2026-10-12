@@ -324,6 +324,9 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 .collect::<Result<Vec<_>>>()?;
             initial.enable_projectiles(specs).map_err(Error)?;
         }
+        initial
+            .enable_upgrades(store.upgrade_templates())
+            .map_err(Error)?;
         if source.production {
             let specs = templates
                 .iter()
@@ -477,6 +480,13 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::DestroyDie { .. } => ("DestroyDie", true),
                 ModuleData::CrateDie { .. } => ("CreateCrateDie", true),
                 ModuleData::CreateObjectDie { .. } => ("CreateObjectDie", true),
+                ModuleData::Upgrade { effect, .. } => match effect {
+                    rsage_sim::upgrade::Effect::MaxHealth { .. } => ("MaxHealthUpgrade", true),
+                    rsage_sim::upgrade::Effect::ExperienceScalar { .. } => {
+                        ("ExperienceScalarUpgrade", true)
+                    }
+                    rsage_sim::upgrade::Effect::Unported { name } => (name.as_str(), false),
+                },
                 ModuleData::UnportedDie { name, .. } => (name.as_str(), false),
                 ModuleData::DiagnosticSleep { .. } => ("DiagnosticSleep", true),
                 ModuleData::Projectile { .. } => ("DumbProjectileBehavior", true),

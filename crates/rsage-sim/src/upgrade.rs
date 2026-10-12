@@ -1,0 +1,69 @@
+//! Upgrade templates (`UpgradeCenter`), the per-player upgrade sets and the
+//! `UpgradeMux` trigger rule shared by every upgrade module. World effects live in
+//! `objects/upgrade.rs`; see docs/UPGRADES.md.
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+/// One `Upgrade` definition.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Template {
+    pub name: String,
+    /// `BuildTime` in seconds and `BuildCost`.
+    pub seconds: f32,
+    pub cost: i32,
+    /// `Type = PLAYER` (the default); `OBJECT` upgrades belong to one object.
+    pub player: bool,
+}
+
+/// `UpgradeMuxData`: which upgrades trigger a module and which forbid it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Trigger {
+    pub triggered_by: Vec<String>,
+    pub conflicts_with: Vec<String>,
+    pub removes: Vec<String>,
+    pub requires_all: bool,
+}
+impl Trigger {
+    /// `UpgradeMux::wouldUpgrade` for the completed names `keys` (names that are not
+    /// upgrade templates never match).
+    pub fn would_upgrade(&self, keys: &BTreeSet<String>, known: impl Fn(&str) -> bool) -> bool {
+        let activation: Vec<&String> = self.triggered_by.iter().filter(|n| known(n)).collect();
+        if activation.is_empty() || keys.is_empty() {
+            return false;
+        }
+        if self
+            .conflicts_with
+            .iter()
+            .any(|n| known(n) && keys.contains(n))
+        {
+            return false;
+        }
+        if self.requires_all {
+            activation.iter().all(|n| keys.contains(*n))
+        } else {
+            activation.iter().any(|n| keys.contains(*n))
+        }
+    }
+}
+
+/// What a module does when it fires.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Effect {
+    /// `MaxHealthUpgrade`: `AddMaxHealth` with `ChangeType` (0 same current health,
+    /// 1 preserve ratio, 2 add current health too, 3 fully heal).
+    MaxHealth { add: f32, change: u8 },
+    /// `ExperienceScalarUpgrade`: `AddXPScalar`.
+    ExperienceScalar { add: f32 },
+    /// A module type that is not ported.
+    Unported { name: String },
+}
+
+/// `Player::m_upgradesCompleted` and `m_upgradesInProgress`.
+#[derive(Debug, Clone, Default)]
+pub struct PlayerState {
+    pub completed: BTreeSet<String>,
+    pub in_production: BTreeSet<String>,
+}

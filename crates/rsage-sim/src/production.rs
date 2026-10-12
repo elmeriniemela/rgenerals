@@ -11,6 +11,8 @@ pub enum Exit {
     SupplyCenter,
     /// DefaultProductionExitUpdate.
     Default,
+    /// No exit module: the producer only researches upgrades.
+    None,
 }
 
 /// ProductionUpdateModuleData door timing (NumDoorAnimations = 1), in frames.
@@ -36,6 +38,8 @@ pub struct Spec {
     /// SupplyCenterProductionExitUpdate UnitCreatePoint / NaturalRallyPoint (model space).
     pub create_point: [f32; 3],
     pub natural_rally: [f32; 3],
+    /// Upgrades the producer's command set offers (`PLAYER_UPGRADE`/`OBJECT_UPGRADE`).
+    pub upgrades: Vec<String>,
 }
 
 /// ProductionEntry for a unit.
@@ -47,6 +51,8 @@ pub struct Entry {
     pub frames: i32,
     pub total: i32,
     pub produced: i32,
+    /// `PRODUCTION_UPGRADE` entries research this upgrade instead of making a unit.
+    pub upgrade: Option<String>,
 }
 impl Entry {
     pub fn remaining(&self) -> i32 {
@@ -97,6 +103,9 @@ impl System {
                     e.produced as u32,
                 ] {
                     word(v);
+                }
+                if let Some(name) = &e.upgrade {
+                    name.bytes().for_each(|b| word(u32::from(b)));
                 }
             }
         }

@@ -74,7 +74,11 @@ impl World {
                 count += 1;
             }
             if queued && let Some(q) = self.production.as_ref().unwrap().queues.get(&o.actor.id) {
-                count += q.entries.iter().filter(|e| e.template == template).count();
+                count += q
+                    .entries
+                    .iter()
+                    .filter(|e| e.upgrade.is_none() && e.template == template)
+                    .count();
             }
         }
         count < maximum as usize
@@ -151,6 +155,7 @@ impl World {
                 frames: 0,
                 total,
                 produced: 0,
+                upgrade: None,
             });
     }
     /// MSG_CANCEL_UNIT_CREATE: the first entry with the ID is refunded and removed.
@@ -168,7 +173,11 @@ impl World {
         else {
             return;
         };
-        let Some(at) = q.entries.iter().position(|e| e.id == production_id) else {
+        let Some(at) = q
+            .entries
+            .iter()
+            .position(|e| e.upgrade.is_none() && e.id == production_id)
+        else {
             return;
         };
         let e = q.entries.remove(at);
@@ -195,7 +204,10 @@ impl World {
         };
         let entries = std::mem::take(&mut q.entries);
         for e in entries {
-            self.refund(player, e.template);
+            match e.upgrade {
+                Some(name) => self.refund_upgrade(player, &name),
+                None => self.refund(player, e.template),
+            }
         }
     }
     /// ProductionUpdate::updateDoors for DOOR_1 (model-condition flags are presentation).
@@ -252,6 +264,17 @@ impl World {
             return SLEEP_NONE;
         }
         head.frames += 1;
+        if let Some(name) = head.upgrade.clone() {
+            // UpgradeTemplate::calcTimeToBuild: BuildTime in frames, no power penalty.
+            let seconds = self.retained.upgrades.get(&name).map_or(0.0, |u| u.seconds);
+            let total = (seconds * 30.0) as i32;
+            head.percent = head.frames as f32 / total as f32 * 100.0;
+            if head.percent >= 100.0 {
+                q.entries.remove(0);
+                self.complete_upgrade(player, &name);
+            }
+            return SLEEP_NONE;
+        }
         let c = self.construction.as_ref().unwrap();
         let Some(money) = c.report.players.get(&player) else {
             q.entries.remove(0);
@@ -387,6 +410,7 @@ impl World {
         let mover = self.mover(index);
         if let Some(mut rally) = self.queue_mut(producer).rally {
             match spec.exit {
+                prod::Exit::None => {}
                 prod::Exit::SupplyCenter => path.push(rally),
                 prod::Exit::Default => {
                     if let Some(mover) = mover.filter(|m| !m.airborne) {

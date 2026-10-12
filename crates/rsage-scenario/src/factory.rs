@@ -214,6 +214,26 @@ fn die_mux(fields: &[Entry]) -> Result<rsage_sim::objects::death::DieMux> {
         required_status: flags(fields, "RequiredStatus", statuses, &[]),
     })
 }
+/// `UpgradeMuxData` of an upgrade module.
+fn upgrade_trigger(fields: &[Entry]) -> rsage_sim::upgrade::Trigger {
+    let names = |token: &str| -> Vec<String> {
+        fields
+            .iter()
+            .filter(|e| e.token == token)
+            .flat_map(|e| match &e.value {
+                Value::Strings(v) | Value::Tokens(v) => v.clone(),
+                Value::Str(s) => vec![s.clone()],
+                _ => vec![],
+            })
+            .collect()
+    };
+    rsage_sim::upgrade::Trigger {
+        triggered_by: names("TriggeredBy"),
+        conflicts_with: names("ConflictsWith"),
+        removes: names("RemovesUpgrades"),
+        requires_all: boolean(fields, "RequiresAllTriggers", false),
+    }
+}
 /// The `CrateData` templates a CreateCrateDie names (unknown names are skipped).
 fn crate_templates(catalog: &Catalog, fields: &[Entry]) -> Vec<rsage_sim::objects::death::Crate> {
     fields
@@ -750,6 +770,26 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 tag,
                 name: m.module.name.clone(),
                 mux: die_mux(fields)?,
+            },
+            // Pure upgrade modules (MODULEINTERFACE_UPGRADE only).
+            name if entry.interfaces == 0x80 => ModuleData::Upgrade {
+                tag,
+                trigger: upgrade_trigger(fields),
+                effect: match name {
+                    "MaxHealthUpgrade" => rsage_sim::upgrade::Effect::MaxHealth {
+                        add: real(fields, "AddMaxHealth", 0.0),
+                        change: match last(fields, "ChangeType") {
+                            Some(Value::Index(i)) => *i as u8,
+                            _ => 0,
+                        },
+                    },
+                    "ExperienceScalarUpgrade" => rsage_sim::upgrade::Effect::ExperienceScalar {
+                        add: real(fields, "AddXPScalar", 0.0),
+                    },
+                    other => rsage_sim::upgrade::Effect::Unported {
+                        name: other.to_owned(),
+                    },
+                },
             },
             "SlowDeathBehavior" => ModuleData::SlowDeath {
                 tag,
