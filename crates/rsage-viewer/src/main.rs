@@ -365,9 +365,12 @@ fn prepare(
     let load = |path: &str, view: &terrain::View| {
         rsage_assets::w3d::animation::load(vfs, path, view.model.as_ref().unwrap())
     };
-    if draw.primary_animation.is_none()
-        && draw.moving_animation.is_none()
-        && draw.dying_animation.is_none()
+    // Only the Ranger clips are ported; other models (dozer, Chinook) show their
+    // static bind pose, whatever their template animates.
+    if !draw.model.eq_ignore_ascii_case("AIRngr_SKN")
+        || (draw.primary_animation.is_none()
+            && draw.moving_animation.is_none()
+            && draw.dying_animation.is_none())
     {
         view.focus_positions(&focus);
         return Ok((player, view));

@@ -493,7 +493,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 max_health: real(fields, "MaxHealth", 0.0),
                 initial_health: real(fields, "InitialHealth", 0.0),
             },
-            "AIUpdateInterface" | "DozerAIUpdate" => ModuleData::AiUpdate {
+            "AIUpdateInterface" | "DozerAIUpdate" | "ChinookAIUpdate" => ModuleData::AiUpdate {
                 tag,
                 dozer_bored_frames: (m.module.name == "DozerAIUpdate")
                     .then(|| real(fields, "BoredTime", 0.0)),

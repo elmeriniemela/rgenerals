@@ -57,11 +57,16 @@ struct Matrix3D {
     code=code.replace('bool getIsStunned()const{return false;}', 'bool stunned=false;bool getIsStunned()const{return stunned;}')
     code=code.replace(' Object* obj;PhysicsBehaviorModuleData', '''
  void setTurning(int v){turning=v;}int turning=0;
+ const Coord3D* getVelocity()const{return &m_vel;}
  float getForwardSpeed2D()const;void scrubVelocity2D(float);
  float getVelocityMagnitude(){return sqrtf(m_vel.x*m_vel.x+m_vel.y*m_vel.y+m_vel.z*m_vel.z);}
  Object* obj;PhysicsBehaviorModuleData''')
     code=code.replace('struct Status {bool test(int)const{return false;}};', 'struct Status {bool braking=false;bool test(int t)const{return t==OBJECT_STATUS_BRAKING && braking;}};')
     code=code.replace('static Status s;return s;', 'static Status s;s.braking=braking;return s;')
+    code=code.replace('struct Coord3D {float x=0,y=0,z=0; void zero(){x=y=z=0;} };','struct Coord3D {float x=0,y=0,z=0; void zero(){x=y=z=0;} float length()const{return (float)sqrt(x*x+y*y+z*z);} void normalize(){float len=length();if(len!=0){x/=len;y/=len;z/=len;}} bool operator==(const Coord3D& o)const{return x==o.x&&y==o.y&&z==o.z;}};\ntemplate<class T> T max(T a,T b){return a>b?a:b;}')
+    code=code.replace(' bool isNearly',' bool isNearly')
+    code=code.replace('struct Terrain {float base=0,sx=0,sy=0;float getLayerHeight(float x,float y,int){return base+x*sx+y*sy;}} terrain;',
+        'struct Terrain {float base=0,sx=0,sy=0;float getLayerHeight(float x,float y,int,Coord3D* n=nullptr,bool c=true){return base+x*sx+y*sy;}bool isUnderwater(float x,float y,float* w=nullptr,float* z=nullptr){if(z)*z=getLayerHeight(x,y,0);return false;}int getHighestLayerForDestination(const Coord3D*){return 0;}} terrain;struct Partition {float getGroundOrStructureHeight(float x,float y){return terrain.getLayerHeight(x,y,0);}} partition;auto ThePartitionManager=&partition;')
     code+='\nfloat Cos(float a){return cosf(a);}\n'
     for sig in ['Real PhysicsBehavior::getForwardSpeed2D() const','void PhysicsBehavior::scrubVelocity2D(']:
         code+=function(PHYSICS.read_text(),sig)+'\n'
@@ -78,7 +83,9 @@ struct Matrix3D {
 using BodyDamageType=int;using PhysicsTurningType=int;
 const float BIGNUM=99999.0f,PATHFIND_CELL_SIZE_F=10,PATHFIND_CELL_SIZE=10,DONUT_DISTANCE=40,MAX_BRAKING_FACTOR=5;
 const int TURN_NONE=0,TURN_POSITIVE=1,TURN_NEGATIVE=-1,LOCOMOTORSURFACE_AIR=1,DONUT_TIME_DELAY_SECONDS=3;
-enum {MAINTAIN_POS_IS_VALID,ULTRA_ACCURATE,IS_BRAKING,NO_SLOW_DOWN_AS_APPROACHING_DEST,OFFSET_INCREASING,MOVING_BACKWARDS,DOING_THREE_POINT_TURN,ALLOW_INVALID_POSITION,IS_CLOSE_ENOUGH_DIST_3D};
+enum {MAINTAIN_POS_IS_VALID,ULTRA_ACCURATE,IS_BRAKING,NO_SLOW_DOWN_AS_APPROACHING_DEST,OFFSET_INCREASING,MOVING_BACKWARDS,DOING_THREE_POINT_TURN,ALLOW_INVALID_POSITION,IS_CLOSE_ENOUGH_DIST_3D,PRECISE_Z_POS,OVER_WATER};
+enum {Z_NO_Z_MOTIVE_FORCE,Z_SEA_LEVEL,Z_SURFACE_RELATIVE_HEIGHT,Z_ABSOLUTE_HEIGHT,Z_FIXED_SURFACE_RELATIVE_HEIGHT,Z_FIXED_ABSOLUTE_HEIGHT,Z_RELATIVE_TO_GROUND_AND_BUILDINGS,Z_SMOOTH_RELATIVE_TO_HIGHEST_LAYER};
+enum {MODELCONDITION_OVER_WATER=100};using PathfindLayerEnum=int;
 enum {LOCO_LEGS_TWO,LOCO_CLIMBER,LOCO_WHEELS_FOUR,LOCO_MOTORCYCLE,LOCO_TREADS,LOCO_HOVER,LOCO_WINGS,LOCO_THRUST,LOCO_OTHER};
 struct Pathfind {bool bad=false;int calls=0;bool validMovementTerrain(int,void*,const Coord3D*){return ++calls==1 || !bad;}} pathfind;
 struct AIManager {Pathfind* pathfinder(){return &pathfind;}} ai;auto TheAI=&ai;
@@ -88,6 +95,7 @@ struct LocomotorTemplate {
  bool downhill=false,airborne=false,stick=false,friction=false;
  float m_minTurnSpeed=0.833333333f,m_turnPivotOffset=0;bool m_canMoveBackward=true;float m_minSpeed=0,m_closeEnoughDist=1,m_preferredHeight=0,m_preferredHeightDamping=1;
  bool m_isCloseEnoughDist3D=false;int m_appearance=LOCO_LEGS_TWO,m_surfaces=0;
+ float m_lift=0,m_liftDamaged=0,m_speedLimitZ=999999.0f,m_ultraAccurateSlideIntoPlaceFactor=0;int m_behaviorZ=Z_NO_Z_MOTIVE_FORCE;
 };
 struct Locomotor {
  const LocomotorTemplate* m_template;float m_brakingFactor,m_maxLift,m_maxSpeed,m_maxAccel,m_maxBraking,m_maxTurnRate,m_closeEnoughDist,m_preferredHeight,m_preferredHeightDamping,m_angleOffset,m_offsetIncrement;
@@ -103,10 +111,18 @@ struct Locomotor {
  void moveTowardsPositionWheels(Object*,PhysicsBehavior*,const Coord3D&,float,float);
  void moveTowardsPositionLegs(Object*,PhysicsBehavior*,const Coord3D&,float,float);
  void maintainCurrentPositionOther(Object*,PhysicsBehavior*);
- bool handleBehaviorZ(Object*,PhysicsBehavior*,const Coord3D&){return false;}
+ Coord3D m_maintainPos;
+ float getPreferredHeightDamping()const{return m_preferredHeightDamping;}
+ float getMaxLift(int)const;bool handleBehaviorZ(Object*,PhysicsBehavior*,const Coord3D&);
+ float calcLiftToUseAtPt(Object*,PhysicsBehavior*,float,float,float);float getSurfaceHtAtPt(float,float);
+ void moveTowardsPositionHover(Object*,PhysicsBehavior*,const Coord3D&,float,float);
+ void moveTowardsPositionOther(Object*,PhysicsBehavior*,const Coord3D&,float,float);
+ void maintainCurrentPositionHover(Object*,PhysicsBehavior*);bool locoUpdate_maintainCurrentPosition(Object*);
+#define MSTUB(name) void name(Object*,PhysicsBehavior*){std::abort();}
+ MSTUB(maintainCurrentPositionThrust) MSTUB(maintainCurrentPositionLegs) MSTUB(maintainCurrentPositionWheels) MSTUB(maintainCurrentPositionTreads) MSTUB(maintainCurrentPositionWings)
  bool fixInvalidPosition(Object*,PhysicsBehavior*){std::abort();}
 #define STUB(name) void name(Object*,PhysicsBehavior*,const Coord3D&,float,float){std::abort();}
- STUB(moveTowardsPositionClimb) STUB(moveTowardsPositionTreads) STUB(moveTowardsPositionHover) STUB(moveTowardsPositionWings) STUB(moveTowardsPositionThrust) STUB(moveTowardsPositionOther)
+ STUB(moveTowardsPositionClimb) STUB(moveTowardsPositionTreads) STUB(moveTowardsPositionWings) STUB(moveTowardsPositionThrust)
 };
 '''
     code+=function(COMMON.read_text(),'Real normalizeAngle(')+'\n'
@@ -119,7 +135,10 @@ struct Locomotor {
                 'void Locomotor::locoUpdate_moveTowardsAngle(', 'PhysicsTurningType Locomotor::rotateTowardsPosition(',
                 'PhysicsTurningType Locomotor::rotateObjAroundLocoPivot(',
                 'void Locomotor::locoUpdate_moveTowardsPosition(', 'void Locomotor::moveTowardsPositionLegs(',
-                'void Locomotor::moveTowardsPositionWheels(', 'void Locomotor::maintainCurrentPositionOther(']:code+=function(source,sig)+'\n'
+                'void Locomotor::moveTowardsPositionWheels(', 'void Locomotor::maintainCurrentPositionOther(',
+                'Real Locomotor::getMaxLift(', 'void Locomotor::moveTowardsPositionHover(', 'void Locomotor::moveTowardsPositionOther(',
+                'void Locomotor::maintainCurrentPositionHover(', 'Bool Locomotor::locoUpdate_maintainCurrentPosition(', 'Bool Locomotor::handleBehaviorZ(',
+                'Real Locomotor::calcLiftToUseAtPt(', 'Real Locomotor::getSurfaceHtAtPt(']:code+=function(source,sig)+'\n'
     code+=r'''
 void bits(float v){std::cout<<std::bit_cast<uint32_t>(v);}
 int main(){
@@ -127,20 +146,22 @@ int main(){
  float x,y,z,angle,goalx,goaly,goalz,pathdist,desired,width;int seed,variant,steps,wheels;float pivot;bool first=true;
  std::cout<<"[";
  while(std::cin>>seed>>variant>>x>>y>>z>>angle>>goalx>>goaly>>goalz>>pathdist>>desired>>width>>wheels>>pivot>>steps){
-  seedRandom(seed,theGameLogicSeed);logic.frame=0;globals.m_gravity=-0.1f;terrain={0,0,0};
-  Object obj;obj.matrix.p={x,y,z};obj.setOrientation(angle);obj.body.damage=variant==1;
+  seedRandom(seed,theGameLogicSeed);logic.frame=0;globals.m_gravity=-0.1f;terrain={variant>=10?5.0f:0.0f,variant>=10?0.02f:0.0f,variant>=10?-0.01f:0.0f};
+  Object obj;obj.matrix.p={x,y,z};obj.setOrientation(angle);obj.body.damage=variant==1||variant==11;
   PhysicsBehavior p;p.obj=&obj;p.m_mass=5;p.data={0.15f,0.15f,0.0f,0.8f,2.0f,1.0f};obj.physics=&p;
   LocomotorTemplate t{2,1,0.2f,0.1f,0.1f,0.05f,0.1f,width,1};t.downhill=variant==4;t.airborne=variant==5;
   t.m_appearance=wheels?LOCO_WHEELS_FOUR:LOCO_LEGS_TWO;t.m_turnPivotOffset=pivot;
+  if(variant>=10){t.m_appearance=LOCO_HOVER;t.m_surfaces=LOCOMOTORSURFACE_AIR;t.m_behaviorZ=Z_SURFACE_RELATIVE_HEIGHT;t.m_lift=0.3f;t.m_liftDamaged=0.2f;t.m_preferredHeight=30;t.airborne=true;if(variant==13){t.m_preferredHeightDamping=0.5f;t.m_speedLimitZ=0.8f;}}
   Locomotor loco(&t);loco.setFlag(NO_SLOW_DOWN_AS_APPROACHING_DEST,variant==7);Coord3D goal{goalx,goaly,goalz};
   if(!first)std::cout<<",";first=false;std::cout<<"{\"rng\":[";
   for(int j=0;j<6;j++){if(j)std::cout<<",";std::cout<<theGameLogicSeed[j];}
   std::cout<<"],\"frames\":[";
   for(int tick=0;tick<steps;tick++){
-   logic.frame=tick;pathfind.calls=0;pathfind.bad=variant==9;p.stunned=variant==8 && tick<20;bool blocked=variant==2 && tick>20 && tick<40;
-   if(variant==2&&tick==20){Coord3D f{40,-80,0};p.applyForce(&f);}
-   Coord3D activeGoal=goal;if(variant==2&&tick>20&&tick<40)activeGoal={-20,140,0};
-   if(variant==3&&tick>60){loco.setFlag(IS_BRAKING,false);loco.maintainCurrentPositionOther(&obj,&p);}
+   logic.frame=tick;pathfind.calls=0;pathfind.bad=variant==9;p.stunned=variant==8 && tick<20;bool blocked=(variant==2||variant==14) && tick>20 && tick<40;
+   if((variant==2||variant==14)&&tick==20){Coord3D f{40,-80,0};p.applyForce(&f);}
+   Coord3D activeGoal=goal;if((variant==2||variant==14)&&tick>20&&tick<40)activeGoal={-20,140,0};
+   if(variant==12&&tick>60){loco.locoUpdate_maintainCurrentPosition(&obj);}
+   else if(variant==3&&tick>60){loco.setFlag(IS_BRAKING,false);loco.maintainCurrentPositionOther(&obj,&p);}
    else loco.locoUpdate_moveTowardsPosition(&obj,activeGoal,pathdist,desired,&blocked);
    p.stunned=false;p.update();if(tick)std::cout<<",";
    std::cout<<"{\"bits\":[";
@@ -170,6 +191,11 @@ int main(){
             for variant in [0,1,2,3,5,7,8,9]:
                 cases.append(dict(seed=17,variant=variant,position=[50,70,20 if variant==5 else 0],angle=angle,
                                   goal=[180,95,0],path_distance=999,desired_speed=2,width=0,wheels=True,pivot=pivot,steps=120))
+    for angle in [0,0.7853981852531433,3.1415927410125732,-2.4]:
+        for variant in range(10,15):
+            for distance in [999,60]:
+                cases.append(dict(seed=23,variant=variant,position=[50,70,12 if variant==13 else 0],angle=angle,goal=[180,95,0],
+                                  path_distance=distance,desired_speed=2,width=0,wheels=False,pivot=0,steps=160))
     for angle in [0,3.1415927410125732]:
         for distance in [0,5,30,80]:
             cases.append(dict(seed=19,variant=0,position=[50,70,0],angle=angle,goal=[30,65,0],path_distance=distance,
@@ -177,7 +203,7 @@ int main(){
     rows=[[c['seed'],c['variant'],*c['position'],c['angle'],*c['goal'],c['path_distance'],c['desired_speed'],c['width'],int(c['wheels']),c['pivot'],c['steps']] for c in cases]
     expected=json.loads(subprocess.check_output([str(build/'oracle')],input='\n'.join(' '.join(map(str,r)) for r in rows),text=True))
     paths=[SRC,PHYSICS,RANDOM,COMMON,BASE/'Include/Common/GameCommon.h',mathbase/'matrix3d.h',mathbase/'matrix3d.cpp']
-    return dict(evidence='whole original TWO_LEGS/FOUR_WHEELS ground controllers, zero minimum speed, planar Matrix3D pivot, NO_Z_MOTIVE_FORCE; synthetic terrain projection binding and original force physics; not stock executable',
+    return dict(evidence='whole original TWO_LEGS/FOUR_WHEELS ground controllers (zero minimum speed, planar Matrix3D pivot, NO_Z_MOTIVE_FORCE) and HOVER/Z_SURFACE_RELATIVE_HEIGHT lift on a sloped synthetic surface; synthetic terrain projection binding and original force physics; not stock executable',
                 flags=flags,source_sha256={str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths},
                 cases=[dict(**c,expected=e) for c,e in zip(cases,expected,strict=True)])
 

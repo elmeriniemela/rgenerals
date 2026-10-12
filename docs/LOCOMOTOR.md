@@ -108,3 +108,28 @@ blocked projection and stun. Stock dozer integration covers routing, stop and re
 Construction, repair/mine tasks, suspension, crushing collisions and vehicle groups
 remain outside this slice. The source arithmetic agreement does not establish full
 runtime compatibility.
+
+## Airborne HOVER (Chinook)
+
+`ChinookLocomotor` (HOVER, Surfaces AIR, ZAxisBehavior SURFACE_RELATIVE_HEIGHT,
+PreferredHeight 100) runs through the same wrapper. Motion is the original
+`moveTowardsPositionOther` (force along the pre-rotation direction, 1.05-fudged
+slowdown, braking at `Braking`); `handleBehaviorZ` and `calcLiftToUseAtPt` apply
+mass-scaled lift against gravity after every move or hold, and `maintainCurrentPositionHover`
+brakes a drifting hold. Airborne objects never count as blocked. Yaw keeps the
+transform-row rounding after idle physics refreshes. Flying movers build the
+two-node `getAircraftPath` immediately (`canComputeQuickPath`), measure
+`computeFlightDistToGoal`, skip ground goal/occupancy bookkeeping and the ground
+arrival sanity check, and `checkForAdjust` assumes aircraft paths exist; a goal on a
+cliff cell still moves to the nearest legal cell like the original. The diagonal
+overshoot visible in `scenarios/chinook-flight.json` comes from the original
+`getForwardSpeed2D` product quirk (above), not from the port.
+
+The oracle gained 40 HOVER cases (sloped synthetic surface, damaged lift, hold,
+Z damping/speed limit, airborne blocked input; 6,400 frames) that match bit for bit.
+`AllowAirborneMotiveForce` replaces a misspelled host token. Water surfaces,
+ultra-accurate/precise-Z takeoff and landing, pitch/roll suspension,
+tall-building path jogs, aircraft goal cells, WINGS/THRUST and ChinookAIUpdate's
+passenger/airfield/combat-drop states remain unported. Sources: [SOURCE_INDEX](SOURCE_INDEX.md).
+Demo: `cargo run --release -p rsage-viewer -- scenarios/chinook-flight.json --paused`
+(static Chinook bind pose; rotor animation is unported).

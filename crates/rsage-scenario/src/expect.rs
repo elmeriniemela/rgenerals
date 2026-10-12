@@ -20,6 +20,9 @@ pub struct Expectation {
     pub near: Option<[f32; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub within: Option<f32>,
+    /// Height above the logical terrain, within one unit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub altitude: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub health: Option<f32>,
     /// Cumulative shots fired.
@@ -95,7 +98,12 @@ impl Checker {
             };
             let actor = &object.actor;
             let state = ai.iter().find(|v| v.id == e.object).and_then(|v| v.state);
-            let [x, y, _] = object.position;
+            let [x, y, z] = object.position;
+            let altitude_above_ground = world
+                .core()
+                .and_then(|c| c.terrain())
+                .and_then(|t| t.sample(x, y).ok())
+                .map(|g| z - g.height);
             let distance = e
                 .near
                 .map(|[nx, ny]| ((x - nx).powi(2) + (y - ny).powi(2)).sqrt());
@@ -112,6 +120,9 @@ impl Checker {
                     && e.removed != Some(true)
                     && e.state.as_deref().is_none_or(|s| state == Some(s))
                     && distance.is_none_or(|d| d <= e.within.unwrap_or(20.0))
+                    && e.altitude.is_none_or(|a| {
+                        altitude_above_ground.is_some_and(|h| (h - a).abs() <= 1.0)
+                    })
                     && e.health.is_none_or(|h| actor.health == h)
                     && e.shots.is_none_or(|s| actor.shots == s)
                     && e.min_shots.is_none_or(|s| actor.shots >= s)
@@ -124,6 +135,9 @@ impl Checker {
                 actor.shots,
                 if dead { " dead" } else { "" }
             );
+            if let Some(h) = altitude_above_ground.filter(|h| *h > 0.0) {
+                o.observed.push_str(&format!(" altitude {h:.1}"));
+            }
             if let Some(s) = site {
                 o.observed.push_str(&format!(" construction {}", s.percent));
             }
@@ -145,6 +159,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
         if e.removed == Some(true)
             && (e.state.is_some()
                 || e.near.is_some()
+                || e.altitude.is_some()
                 || e.health.is_some()
                 || e.shots.is_some()
                 || e.min_shots.is_some()

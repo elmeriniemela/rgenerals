@@ -62,6 +62,7 @@ fn definition(width: f32) -> Definition {
         allow_airborne_motive: false,
         stick_to_ground: false,
         airborne_friction: false,
+        air: None,
     }
 }
 fn physics() -> Physics {
@@ -86,7 +87,16 @@ fn whole_original_legs_controller_and_physics_match_every_float_bit() {
         let mut rng = Random::new(c.seed);
         let mut d = definition(c.width);
         d.downhill_only = c.variant == 4;
-        d.allow_airborne_motive = c.variant == 5;
+        d.allow_airborne_motive = c.variant == 5 || c.variant >= 10;
+        if c.variant >= 10 {
+            d.air = Some(rsage_sim::locomotor::Air {
+                lift: 0.3,
+                damaged_lift: 0.2,
+                preferred_height: 30.0,
+                preferred_height_damping: if c.variant == 13 { 0.5 } else { 1.0 },
+                speed_limit_z: if c.variant == 13 { 0.8 } else { 999_999.0 },
+            });
+        }
         if c.wheels {
             d.wheels = Some(rsage_sim::locomotor::Wheels {
                 min_turn_speed: 25.0 / 30.0,
@@ -102,17 +112,29 @@ fn whole_original_legs_controller_and_physics_match_every_float_bit() {
         let mut position = c.position;
         let mut angle = c.angle;
         for tick in 0..c.steps {
-            let mut blocked = c.variant == 2 && tick > 20 && tick < 40;
-            if c.variant == 2 && tick == 20 {
+            let sloped = c.variant >= 10;
+            let surface = |p: [f32; 3]| {
+                if sloped {
+                    5.0 + p[0] * 0.02 - p[1] * 0.01
+                } else {
+                    0.0
+                }
+            };
+            let damaged = c.variant == 1 || c.variant == 11;
+            let kicked = c.variant == 2 || c.variant == 14;
+            let mut blocked = kicked && tick > 20 && tick < 40;
+            if kicked && tick == 20 {
                 p.apply_force([40.0, -80.0, 0.0], [angle.cos(), angle.sin()], tick)
                     .unwrap();
             }
-            let goal = if c.variant == 2 && tick > 20 && tick < 40 {
+            let goal = if kicked && tick > 20 && tick < 40 {
                 [-20.0, 140.0, 0.0]
             } else {
                 c.goal
             };
-            if c.variant == 3 && tick > 60 {
+            if c.variant == 12 && tick > 60 {
+                loco.maintain_air(tick, position, angle, &mut p, surface(position), damaged);
+            } else if c.variant == 3 && tick > 60 {
                 loco.maintain(tick, &mut p);
             } else {
                 let r = loco.step_on_ground(
@@ -120,12 +142,12 @@ fn whole_original_legs_controller_and_physics_match_every_float_bit() {
                     position,
                     angle,
                     &mut p,
-                    0.0,
+                    surface(position),
                     Inputs {
                         goal,
                         path_distance: c.path_distance,
                         desired_speed: c.desired_speed,
-                        damaged: c.variant == 1,
+                        damaged,
                         blocked,
                         stunned: c.variant == 8 && tick < 20,
                         no_slow_down: c.variant == 7,
@@ -145,7 +167,7 @@ fn whole_original_legs_controller_and_physics_match_every_float_bit() {
                         braking: p.locomotor_braking(),
                         ..Default::default()
                     },
-                    |_, _| 0.0,
+                    |x, y| surface([x, y, 0.0]),
                 )
                 .position;
             angle = loco.orientation_after_physics(angle);

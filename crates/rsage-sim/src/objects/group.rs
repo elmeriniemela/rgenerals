@@ -531,6 +531,8 @@ mod tests {
                         downhill_only: false,
                         ignored_obstacle: 0,
                         can_path_through_units: false,
+                        airborne: false,
+                        aircraft: false,
                     },
                 })
                 .collect();

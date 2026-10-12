@@ -96,6 +96,8 @@ pub fn infantry() -> Mover {
         dozer: false,
         ignored_obstacle: 0,
         can_path_through_units: false,
+        airborne: false,
+        aircraft: false,
         surfaces: pathfinding::LOCOMOTORSURFACE_GROUND | pathfinding::LOCOMOTORSURFACE_RUBBLE,
         downhill_only: false,
     }

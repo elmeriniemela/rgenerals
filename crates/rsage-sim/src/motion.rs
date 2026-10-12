@@ -238,6 +238,11 @@ impl Motion {
         self.final_goal = final_goal;
         self.is_attack_path = false;
         self.requested_victim = 0;
+        if self.mover.airborne {
+            // canComputeQuickPath: flying units build their path immediately.
+            self.compute_quick_path(ctx, destination);
+            return;
+        }
         self.waiting_for_path = true;
         if self.path_timestamp > ctx.now.wrapping_sub(3) {
             self.set_queue_for_path_time(ctx, LOGICFRAMES_PER_SECOND);
@@ -316,7 +321,7 @@ impl Motion {
             ctx.wake_now = true;
         }
     }
-    /// AIUpdateInterface::computeQuickPath for a ground (non-aircraft) unit.
+    /// AIUpdateInterface::computeQuickPath (aircraft paths use getAircraftPath).
     fn compute_quick_path(&mut self, ctx: &mut Ctx, destination: [f32; 3]) -> bool {
         // First, see if our path already goes to the destination.
         if let Some(p) = &self.path {
@@ -327,7 +332,11 @@ impl Motion {
             }
         }
         self.destroy_path();
-        self.path = Some(Path::quick(ctx.position, destination));
+        self.path = Some(if self.mover.airborne {
+            Path::aircraft(ctx.position, destination)
+        } else {
+            Path::quick(ctx.position, destination)
+        });
         self.path_timestamp = ctx.now;
         self.blocked_frames = 0;
         self.blocked_and_stuck = false;
@@ -405,6 +414,18 @@ impl Motion {
                     return 0.0;
                 };
                 let pos = ctx.position;
+                if self.mover.airborne {
+                    // Flying: distance direct to the goal, ignoring obstacles.
+                    let (dist, _) = path.flight_distance_to_goal(pos);
+                    let goal = path.last().pos;
+                    let (dx, dy) = (goal[0] - pos[0], goal[1] - pos[1]);
+                    let dist_sqr = dx * dx + dy * dy;
+                    return if dist * dist > dist_sqr {
+                        dist_sqr.sqrt()
+                    } else {
+                        dist
+                    };
+                }
                 // getTreatAsAircraftForLocoDistToGoal: ground, no extra distance.
                 let info = ctx
                     .finder
@@ -430,7 +451,9 @@ impl Motion {
             self.destroy_path();
             self.goal_type = GoalType::None;
             self.model_moving = false;
-            if let Some(mut goal) = ctx.finder.goal_position(&self.mover) {
+            if !self.mover.airborne
+                && let Some(mut goal) = ctx.finder.goal_position(&self.mover)
+            {
                 let (dx, dy) = (goal[0] - ctx.position[0], goal[1] - ctx.position[1]);
                 if dx * dx + dy * dy >= CELL * CELL {
                     goal = ctx.finder.snap_position(&self.mover, ctx.position);
@@ -480,12 +503,17 @@ impl Motion {
         let command = match self.goal_type {
             GoalType::OnPath => {
                 if let Some(path) = self.path.as_mut() {
-                    let info = ctx.finder.compute_point_on_path(
-                        path,
-                        &self.mover,
-                        ctx.units,
-                        ctx.position,
-                    );
+                    let info = if self.mover.airborne {
+                        let (dist, goal) = path.flight_distance_to_goal(ctx.position);
+                        crate::route::PointOnPath {
+                            dist_along_path: dist,
+                            pos_on_path: goal,
+                            layer: LAYER_GROUND,
+                        }
+                    } else {
+                        ctx.finder
+                            .compute_point_on_path(path, &self.mover, ctx.units, ctx.position)
+                    };
                     let mut speed = self.desired_speed;
                     if speed == FAST_AS_POSSIBLE || speed > self.max_speed {
                         speed = self.max_speed;
@@ -529,7 +557,11 @@ impl Motion {
             self.blocked_frames = 1;
         }
         self.cur_max_blocked_speed = FAST_AS_POSSIBLE;
-        let sleep = if self.goal_type == GoalType::None && command == LocoCommand::Maintain {
+        // HOVER maintain (handleBehaviorZ) requires constant calling.
+        let sleep = if self.goal_type == GoalType::None
+            && command == LocoCommand::Maintain
+            && !self.mover.airborne
+        {
             SLEEP_FOREVER
         } else {
             SLEEP_NONE
@@ -541,7 +573,7 @@ impl Motion {
     /// AIIdleState::doInitIdleState's ground-movement settling (NO_STOP_AND_SLIDE).
     pub fn settle_idle(&mut self, ctx: &mut Ctx) {
         let mut goal = ctx.position;
-        if goal[0] != 0.0 || goal[1] != 0.0 || goal[2] != 0.0 {
+        if !self.mover.airborne && (goal[0] != 0.0 || goal[1] != 0.0 || goal[2] != 0.0) {
             ctx.finder.update_goal(&self.mover, goal, LAYER_GROUND);
             if let Some(g) = ctx.finder.goal_position(&self.mover) {
                 goal = g;
@@ -766,11 +798,13 @@ impl MoveState {
         }
         let distance = m.distance_to_goal(ctx);
         if distance < m.close_enough {
-            // isDoingGroundMovement
-            let goal = m.path.as_ref().map_or(self.goal, |p| p.last().pos);
-            let (dx, dy) = (ctx.position[0] - goal[0], ctx.position[1] - goal[1]);
-            if (dx * dx + dy * dy).sqrt() > 4.0 * CELL {
-                return CONTINUE;
+            if !m.mover.airborne {
+                // isDoingGroundMovement
+                let goal = m.path.as_ref().map_or(self.goal, |p| p.last().pos);
+                let (dx, dy) = (ctx.position[0] - goal[0], ctx.position[1] - goal[1]);
+                if (dx * dx + dy * dy).sqrt() > 4.0 * CELL {
+                    return CONTINUE;
+                }
             }
             if self.adjusts_destination {
                 m.goal_type = GoalType::None;

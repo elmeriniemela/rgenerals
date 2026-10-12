@@ -98,15 +98,22 @@ impl Store {
         };
         let ground_surfaces = matches!(field("Surfaces"), Some(Value::Flags(v))
             if v.iter().any(|s| s == "GROUND") && v.iter().all(|s| matches!(s.as_str(), "GROUND" | "RUBBLE")));
+        let air_surfaces =
+            matches!(field("Surfaces"), Some(Value::Flags(v)) if v.len() == 1 && v[0] == "AIR");
         let appearance = named("Appearance", "TheLocomotorAppearanceNames", "OTHER")?;
-        if !ground_surfaces
+        let behavior_z = named(
+            "ZAxisBehavior",
+            "TheLocomotorBehaviorZNames",
+            "NO_Z_MOTIVE_FORCE",
+        )?;
+        let ground_mover = ground_surfaces
+            && matches!(appearance.as_str(), "TWO_LEGS" | "FOUR_WHEELS")
+            && behavior_z == "NO_Z_MOTIVE_FORCE";
+        // Flying HOVER with lift (Chinook); other airborne appearances stay unsupported.
+        let hover =
+            air_surfaces && appearance == "HOVER" && behavior_z == "SURFACE_RELATIVE_HEIGHT";
+        if !(ground_mover || hover)
             || thing.is_kind_of("IMMOBILE")
-            || !matches!(appearance.as_str(), "TWO_LEGS" | "FOUR_WHEELS")
-            || named(
-                "ZAxisBehavior",
-                "TheLocomotorBehaviorZNames",
-                "NO_Z_MOTIVE_FORCE",
-            )? != "NO_Z_MOTIVE_FORCE"
             || ["MinSpeed", "Extra2DFriction"]
                 .iter()
                 .any(|t| field(t).is_some_and(|v| !matches!(v, Value::Real(v) if *v == 0.0)))
@@ -152,9 +159,21 @@ impl Store {
             wander_width: scalar("WanderWidthFactor", 0.0)?,
             wander_length: scalar("WanderLengthFactor", 1.0)?,
             downhill_only: boolean("DownhillOnly"),
-            allow_airborne_motive: boolean("AllowMotiveForceWhileAirborne"),
+            allow_airborne_motive: boolean("AllowAirborneMotiveForce"),
             stick_to_ground: boolean("StickToGround"),
             airborne_friction: boolean("Apply2DFrictionWhenAirborne"),
+            air: if hover {
+                let lift = scalar("Lift", 0.0)?;
+                Some(rsage_sim::locomotor::Air {
+                    lift,
+                    damaged_lift: damaged("LiftDamaged", lift)?,
+                    preferred_height: scalar("PreferredHeight", 0.0)?,
+                    preferred_height_damping: scalar("PreferredHeightDamping", 1.0)?,
+                    speed_limit_z: scalar("SpeedLimitZ", 999_999.0)?,
+                })
+            } else {
+                None
+            },
         })
     }
     /// Ground movement inputs: SET_NORMAL legs locomotor, CloseEnoughDist, Surfaces
@@ -187,16 +206,28 @@ impl Store {
             Some(Value::Real(v)) => *v,
             _ => return Err(Error("unsupported CloseEnoughDist".into())),
         };
-        let Some(Value::Flags(surfaces)) = field("Surfaces") else {
-            return Err(Error("missing locomotor surfaces".into()));
-        };
+        // LocomotorSet::getValidSurfaces: the union over every locomotor of the template.
         let mut mask = 0;
-        for s in surfaces {
-            mask |= match s.as_str() {
-                "GROUND" => rsage_sim::pathfinding::LOCOMOTORSURFACE_GROUND,
-                "RUBBLE" => rsage_sim::pathfinding::LOCOMOTORSURFACE_RUBBLE,
-                _ => return Err(Error(format!("unsupported locomotor surface {s}"))),
+        for set in &thing.locomotors {
+            let Some(set_loco) = set.get(1) else { continue };
+            let blocks = self.catalog.definitions("Locomotor", set_loco);
+            let Some(Value::Flags(surfaces)) = blocks
+                .iter()
+                .flat_map(|b| b.fields.iter())
+                .rev()
+                .find(|e| e.token == "Surfaces")
+                .map(|e| &e.value)
+            else {
+                return Err(Error("missing locomotor surfaces".into()));
             };
+            for s in surfaces {
+                mask |= match s.as_str() {
+                    "GROUND" => rsage_sim::pathfinding::LOCOMOTORSURFACE_GROUND,
+                    "RUBBLE" => rsage_sim::pathfinding::LOCOMOTORSURFACE_RUBBLE,
+                    "AIR" => rsage_sim::pathfinding::LOCOMOTORSURFACE_AIR,
+                    _ => return Err(Error(format!("unsupported locomotor surface {s}"))),
+                };
+            }
         }
         let g = self.geometry(name)?;
         let bounding_radius = match g.shape {
@@ -243,14 +274,8 @@ impl Store {
         else {
             return Ok(None);
         };
-        if thing
-            .kind_of()
-            .iter()
-            .any(|k| matches!(k.as_str(), "PROJECTILE" | "AIRCRAFT"))
-        {
-            return Err(Error(format!(
-                "physics for projectile/aircraft {name} not ported"
-            )));
+        if thing.kind_of().iter().any(|k| k == "PROJECTILE") {
+            return Err(Error(format!("physics for projectile {name} not ported")));
         }
         let field = |token| {
             m.module

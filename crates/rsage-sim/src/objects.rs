@@ -1221,6 +1221,8 @@ impl World {
                 downhill_only: spec.locomotor.downhill_only,
                 ignored_obstacle: 0,
                 can_path_through_units: false,
+                airborne: spec.locomotor.air.is_some(),
+                aircraft: self.templates[o.template].is_kind_of("AIRCRAFT"),
             };
             let max_speed = locomotor.max_speed(false);
             self.objects[index]
@@ -1447,6 +1449,18 @@ impl World {
                     .expect("bounded locomotor position");
                 self.set_orientation(id, r.angle)
                     .expect("bounded locomotor angle");
+                self.scheduler.set_wake_delay(handle, self.tick, SLEEP_NONE);
+            }
+            LocoCommand::Maintain if loco.definition().air.is_some() => {
+                let ground = self
+                    .terrain
+                    .as_ref()
+                    .unwrap()
+                    .sample(position[0], position[1])
+                    .unwrap()
+                    .height;
+                loco.maintain_air(self.tick, position, angle, physics, ground, false);
+                let handle = *handle;
                 self.scheduler.set_wake_delay(handle, self.tick, SLEEP_NONE);
             }
             LocoCommand::Maintain => loco.maintain(self.tick, physics),

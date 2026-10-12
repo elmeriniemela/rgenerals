@@ -100,6 +100,8 @@ fn original_zones_hierarchical_pass_and_find_path() {
                 dozer: false,
                 ignored_obstacle: 0,
                 can_path_through_units: false,
+                airborne: false,
+                aircraft: false,
                 bounding_radius: f(&o["radius"]),
                 crusher: o["crusher"].as_i64().unwrap() > 0,
                 human: o["human"].as_bool().unwrap(),
@@ -265,6 +267,8 @@ fn original_occupancy_adjustment_cost_and_point_on_path() {
                 downhill_only: false,
                 ignored_obstacle: 0,
                 can_path_through_units: false,
+                airborne: false,
+                aircraft: false,
             })
             .collect();
         let units = Registry(

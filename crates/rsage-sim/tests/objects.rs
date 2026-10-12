@@ -890,6 +890,7 @@ fn locomotor_probe_wakes_ai_before_physics_holds_and_clones_without_draws_per_ti
         allow_airborne_motive: false,
         stick_to_ground: true,
         airborne_friction: false,
+        air: None,
     };
     let before = w.random().clone();
     let crc = w.checksum();
@@ -1095,6 +1096,7 @@ fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> Wo
             allow_airborne_motive: false,
             stick_to_ground: true,
             airborne_friction: false,
+            air: None,
         },
         crusher: false,
         close_enough: 1.0,

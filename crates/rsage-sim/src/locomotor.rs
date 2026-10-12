@@ -23,6 +23,21 @@ pub struct Definition {
     pub allow_airborne_motive: bool,
     pub stick_to_ground: bool,
     pub airborne_friction: bool,
+    /// HOVER appearance with SURFACE_RELATIVE_HEIGHT lift (Chinook).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub air: Option<Air>,
+}
+/// Airborne HOVER controller inputs: `moveTowardsPositionHover` (OTHER motion, zero
+/// minimum speed) and `handleBehaviorZ` for Z_SURFACE_RELATIVE_HEIGHT. Water
+/// surfaces, ultra-accurate/precise-Z landing modes and pitch/roll are unported.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Air {
+    pub lift: f32,
+    pub damaged_lift: f32,
+    pub preferred_height: f32,
+    pub preferred_height_damping: f32,
+    pub speed_limit_z: f32,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -35,7 +50,18 @@ pub struct Wheels {
 }
 impl Definition {
     pub fn validate(&self) -> bool {
-        self.wheels.as_ref().is_none_or(|w| {
+        self.air.as_ref().is_none_or(|a| {
+            self.wheels.is_none()
+                && [
+                    a.lift,
+                    a.damaged_lift,
+                    a.preferred_height,
+                    a.preferred_height_damping,
+                    a.speed_limit_z,
+                ]
+                .iter()
+                .all(|v| v.is_finite() && (0.0..=999_999.0).contains(v))
+        }) && self.wheels.as_ref().is_none_or(|w| {
             w.min_turn_speed.is_finite()
                 && w.min_turn_speed > 0.0
                 && w.pivot.is_finite()
@@ -94,6 +120,9 @@ pub struct WheelState {
 pub struct Locomotor {
     definition: Definition,
     state: Snapshot,
+    /// Air controllers: the transform's X column after the last setOrientation and
+    /// the yaw read back from it, so idle refreshes keep the original rounding.
+    air_rotation: Option<([f32; 2], u32)>,
 }
 #[derive(Debug, Clone, Copy)]
 pub struct Inputs {
@@ -124,6 +153,8 @@ pub struct Report {
     pub objects: Vec<ObjectReport>,
     pub probes: Vec<ProbeRecord>,
 }
+/// Locomotor.cpp BIGNUM: the unset maximum for speed, lift and similar limits.
+const BIGNUM: f32 = 99999.0;
 fn normalize(mut angle: f32) -> f32 {
     while angle > PI {
         angle -= 2.0 * PI;
@@ -159,6 +190,7 @@ impl Locomotor {
             angle_bits: 0,
         });
         Ok(Self {
+            air_rotation: None,
             definition,
             state: Snapshot {
                 wheels,
@@ -202,7 +234,11 @@ impl Locomotor {
         } else {
             0
         };
-        normalize(angle + amount)
+        let rotated = normalize(angle + amount);
+        if self.definition.air.is_some() {
+            self.air_rotation = Some(([rotated.cos(), rotated.sin()], rotated.to_bits()));
+        }
+        rotated
     }
     /// Literal ground/no-Z-force branch of locoUpdate_moveTowardsPosition.
     /// Requires a legal terrain position; invalid-position recovery, containment,
@@ -265,6 +301,10 @@ impl Locomotor {
             if desired_speed > (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt() {
                 blocked = false;
             }
+            // Airborne flying objects don't collide.
+            if airborne && self.definition.air.is_some() {
+                blocked = false;
+            }
         }
         if blocked {
             physics.scrub_velocity_2d(desired_speed);
@@ -295,12 +335,15 @@ impl Locomotor {
                 desired_speed,
                 ..input
             };
-            angle = if self.definition.wheels.is_some() {
+            angle = if self.definition.air.is_some() {
+                self.move_hover(now, position, angle, physics, input)
+            } else if self.definition.wheels.is_some() {
                 self.move_wheels(now, &mut position, angle, physics, input, &mut passable)
             } else {
                 self.move_legs(now, position, angle, physics, input)
             };
         }
+        self.handle_behavior_z(now, position, angle, physics, ground, input.damaged);
         physics.set_locomotor_braking(self.state.braking);
         if was_braking && distance > 0.001 {
             let mut velocity = physics.forward_speed_2d([angle.cos(), angle.sin()]).abs();
@@ -599,6 +642,108 @@ impl Locomotor {
         }
         angle
     }
+    /// moveTowardsPositionHover: the OTHER 2D motion (its OverWater model-condition
+    /// bookkeeping is client-visible state and unported).
+    fn move_hover(
+        &mut self,
+        now: u32,
+        position: [f32; 3],
+        angle: f32,
+        physics: &mut Physics,
+        input: Inputs,
+    ) -> f32 {
+        let actual_speed = physics.forward_speed_2d([angle.cos(), angle.sin()]);
+        // The force direction is the unit vector captured before rotating.
+        let force_direction = [angle.cos(), angle.sin()];
+        let angle = self.rotate(position, angle, input.goal, self.turn_rate(input.damaged));
+        let mut goal_speed = input.desired_speed;
+        if !input.no_slow_down
+            && input.path_distance < slowdown(actual_speed, self.definition.braking)
+        {
+            goal_speed = 0.0;
+        }
+        let delta = goal_speed - actual_speed;
+        if delta != 0.0 {
+            let mass = physics.definition().mass;
+            let acceleration = if delta > 0.0 {
+                if input.damaged {
+                    self.definition.damaged_acceleration
+                } else {
+                    self.definition.acceleration
+                }
+            } else {
+                -self.definition.braking
+            };
+            let mut force = mass * acceleration;
+            let maximum = mass * delta;
+            if force.abs() > maximum.abs() {
+                force = maximum;
+            }
+            physics
+                .apply_motive_force(
+                    [force * force_direction[0], force * force_direction[1], 0.0],
+                    [angle.cos(), angle.sin()],
+                    now,
+                )
+                .expect("bounded locomotor force");
+        }
+        angle
+    }
+    /// handleBehaviorZ for Z_SURFACE_RELATIVE_HEIGHT; NO_Z_MOTIVE_FORCE does nothing.
+    /// `surface` is the terrain height (water surfaces are unported).
+    fn handle_behavior_z(
+        &mut self,
+        now: u32,
+        position: [f32; 3],
+        angle: f32,
+        physics: &mut Physics,
+        surface: f32,
+        damaged: bool,
+    ) {
+        let Some(air) = &self.definition.air else {
+            return;
+        };
+        if air.preferred_height == 0.0 {
+            return;
+        }
+        let mut preferred = air.preferred_height + surface;
+        let delta = (preferred - position[2]) * air.preferred_height_damping;
+        preferred = position[2] + delta;
+        let lift = self.lift_to_use(position[2], preferred, physics, damaged);
+        if lift != 0.0 {
+            physics
+                .apply_motive_force(
+                    [0.0, 0.0, lift * physics.definition().mass],
+                    [angle.cos(), angle.sin()],
+                    now,
+                )
+                .expect("bounded locomotor lift");
+        }
+    }
+    /// calcLiftToUseAtPt without the ultra-accurate cheating branch.
+    fn lift_to_use(&self, z: f32, preferred: f32, physics: &Physics, damaged: bool) -> f32 {
+        let air = self.definition.air.as_ref().unwrap();
+        let gravity = physics.definition().gravity;
+        let gross = if damaged { air.damaged_lift } else { air.lift };
+        let gross = gross.min(BIGNUM);
+        let net = (gross + gravity).max(0.0);
+        let vz = physics.snapshot().velocity[2];
+        let max_accel = if vz < 0.0 { net } else { gravity };
+        let desired = if max_accel.abs() > 0.001 {
+            let dz = preferred - z;
+            let brake_distance = vz * vz / max_accel.abs();
+            if brake_distance.abs() > dz.abs() {
+                max_accel
+            } else if vz.abs() > air.speed_limit_z {
+                air.speed_limit_z - vz
+            } else {
+                2.0 * (dz - vz)
+            }
+        } else {
+            0.0
+        };
+        (desired - gravity).clamp(0.0, gross)
+    }
     /// Thing::setTransformMatrix refreshes cached yaw after PhysicsBehavior::update.
     pub fn orientation_after_physics(&mut self, angle: f32) -> f32 {
         if let Some(w) = &mut self.state.wheels {
@@ -610,9 +755,60 @@ impl Locomotor {
             w.rotation = Some(rotation);
             w.angle_bits = refreshed.to_bits();
             refreshed
+        } else if self.definition.air.is_some() {
+            let rotation = self
+                .air_rotation
+                .filter(|(_, bits)| *bits == angle.to_bits())
+                .map_or([angle.cos(), angle.sin()], |(r, _)| r);
+            let refreshed = rotation[1].atan2(rotation[0]);
+            self.air_rotation = Some((rotation, refreshed.to_bits()));
+            refreshed
         } else {
             angle.sin().atan2(angle.cos())
         }
+    }
+    /// maintainCurrentPositionHover plus handleBehaviorZ. Returns constant calling.
+    pub fn maintain_air(
+        &mut self,
+        now: u32,
+        position: [f32; 3],
+        angle: f32,
+        physics: &mut Physics,
+        surface: f32,
+        damaged: bool,
+    ) {
+        self.state.braking = false;
+        self.state.turning = 0;
+        if physics.motive(now) {
+            let actual_speed = physics.forward_speed_2d([angle.cos(), angle.sin()]);
+            let min_speed = 1.0e-10_f32;
+            let delta = min_speed - actual_speed;
+            if delta.abs() > min_speed {
+                let mass = physics.definition().mass;
+                let acceleration = if delta > 0.0 {
+                    if damaged {
+                        self.definition.damaged_acceleration
+                    } else {
+                        self.definition.acceleration
+                    }
+                } else {
+                    -self.definition.braking
+                };
+                let mut force = mass * acceleration;
+                let maximum = mass * delta;
+                if force.abs() > maximum.abs() {
+                    force = maximum;
+                }
+                physics
+                    .apply_motive_force(
+                        [force * angle.cos(), force * angle.sin(), 0.0],
+                        [angle.cos(), angle.sin()],
+                        now,
+                    )
+                    .expect("bounded locomotor force");
+            }
+        }
+        self.handle_behavior_z(now, position, angle, physics, surface, damaged);
     }
     pub fn maintain(&mut self, now: u32, physics: &mut Physics) {
         self.state.braking = false;
@@ -635,6 +831,12 @@ impl Locomotor {
                 w.rotation.map_or(0, |r| r[1].to_bits()),
                 w.angle_bits,
             ] {
+                crc.update(&v.to_le_bytes());
+            }
+        }
+        if let Some((r, bits)) = self.air_rotation {
+            crc.update(b"air-rotation-v1");
+            for v in [r[0].to_bits(), r[1].to_bits(), bits] {
                 crc.update(&v.to_le_bytes());
             }
         }

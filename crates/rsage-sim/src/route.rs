@@ -649,6 +649,11 @@ pub struct Mover {
     /// AIUpdateInterface::getIgnoredObstacleID (0 = INVALID_ID).
     pub ignored_obstacle: u32,
     pub can_path_through_units: bool,
+    /// The current locomotor flies (`!isDoingGroundMovement`): updateGoal/updatePos
+    /// leave the ground occupancy maps alone (aircraft goal cells are unported).
+    pub airborne: bool,
+    /// KINDOF_AIRCRAFT (checkForAdjust assumes a path exists).
+    pub aircraft: bool,
 }
 
 /// Object queries the original pathfinder makes through TheGameLogic.
@@ -802,6 +807,8 @@ pub struct Path {
     cpop_countdown: i32,
     cpop_in: [f32; 3],
     cpop_out: PointOnPath,
+    /// m_cpopRecentStart: computeFlightDistToGoal's cached start node.
+    recent_start: Option<usize>,
 }
 const MAX_CPOP: i32 = 20;
 impl Default for Path {
@@ -818,6 +825,7 @@ impl Default for Path {
                 pos_on_path: [0.0; 3],
                 layer: LAYER_GROUND,
             },
+            recent_start: None,
         }
     }
 }
@@ -865,6 +873,51 @@ impl Path {
         path.prepend([from[0], from[1], destination[2]], LAYER_GROUND);
         path.set_next_optimized(0, Some(1));
         path
+    }
+    /// Pathfinder::getAircraftPath without tall-building jogs (KINDOF_AIRCRAFT_PATH_AROUND
+    /// and WINGS clipping are unported): start at the destination's height, marked optimized.
+    pub fn aircraft(from: [f32; 3], destination: [f32; 3]) -> Self {
+        let mut path = Self::quick(from, destination);
+        path.optimized = true;
+        path
+    }
+    /// Path::computeFlightDistToGoal: distance and goal for straight flying paths.
+    pub fn flight_distance_to_goal(&mut self, pos: [f32; 3]) -> (f32, [f32; 3]) {
+        if self.nodes.is_empty() {
+            return (0.0, [0.0; 3]);
+        }
+        let mut cur = match self.recent_start {
+            Some(n) => n,
+            None => {
+                self.recent_start = Some(0);
+                0
+            }
+        };
+        let mut goal = self.nodes[cur].pos;
+        let mut distance = 0.0_f32;
+        let mut use_next = true;
+        while let Some(next) = self.nodes[cur].next_optimized {
+            if use_next {
+                goal = self.nodes[next].pos;
+            }
+            let (start, end) = (self.nodes[cur].pos, self.nodes[next].pos);
+            let to_goal = [end[0] - pos[0], end[1] - pos[1]];
+            let mut path_vector = [end[0] - start[0], end[1] - start[1]];
+            // Coord2D::normalize leaves a zero-length vector unchanged.
+            let length = (path_vector[0] * path_vector[0] + path_vector[1] * path_vector[1]).sqrt();
+            if length != 0.0 {
+                path_vector = [path_vector[0] / length, path_vector[1] / length];
+            }
+            let dot = to_goal[0] * path_vector[0] + to_goal[1] * path_vector[1];
+            if dot >= 0.0 {
+                distance += dot;
+                use_next = false;
+            } else if use_next {
+                self.recent_start = Some(next);
+            }
+            cur = next;
+        }
+        (distance, goal)
     }
 }
 
@@ -2039,6 +2092,9 @@ impl Pathfinder {
     }
     /// Pathfinder::updateGoal for a ground mover.
     pub fn update_goal(&mut self, mover: &Mover, pos: [f32; 3], layer: u8) {
+        if mover.airborne {
+            return;
+        }
         let unit = self.unit_cells(mover.id);
         let layer_changed = unit.destination_layer != layer;
         let (radius, center) = Self::radius_and_center(mover);
@@ -2085,6 +2141,9 @@ impl Pathfinder {
     }
     /// Pathfinder::updatePos for a ground mover on the ground layer.
     pub fn update_pos(&mut self, mover: &Mover, pos: [f32; 3]) {
+        if mover.airborne {
+            return;
+        }
         let current = self.unit_cells(mover.id).current;
         let (radius, center) = Self::radius_and_center(mover);
         let above = radius + center as i32;
@@ -2235,7 +2294,8 @@ impl Pathfinder {
         }
         let mut adjust = self.adjust_coord_to_cell(cell[0], cell[1], center);
         let surfaces = ctx.mover.surfaces;
-        let mut adjusted = self.quick_does_path_exist(surfaces, ctx.position, adjust);
+        let mut adjusted =
+            ctx.mover.aircraft || self.quick_does_path_exist(surfaces, ctx.position, adjust);
         if !adjusted {
             let Some(dest) = dest else {
                 // The original reads an uninitialized Coord3D here; reject the cell.

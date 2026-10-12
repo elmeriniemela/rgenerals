@@ -1,7 +1,8 @@
 # Next task: USA supply collection (milestone 5)
 
-Construction creation, resume/cancel/refund and replacement are implemented
-([CONSTRUCTION](CONSTRUCTION.md)). [STATUS](STATUS.md) indexes capabilities;
+Construction ([CONSTRUCTION](CONSTRUCTION.md)) and the Chinook's airborne flight
+([LOCOMOTOR](LOCOMOTOR.md#airborne-hover-chinook)) are implemented; the supply
+economy itself is next. [STATUS](STATUS.md) indexes capabilities;
 [PARITY](PARITY.md) owns coverage.
 
 ## Outcome
@@ -58,4 +59,5 @@ overlay. Pending user review:
 - `scenarios/dozer-build-lifecycle.json`: stop/resume, full refund, footprint reuse and two completed plants.
 - `scenarios/dozer-build-power.json`: docking, progress/cash/power, completed plant and departure.
 - `scenarios/dozer-move-map.json`: reverse, obstacle detour, stop/resume and static stock model.
+- `scenarios/chinook-flight.json`: Chinook lifts to 100 units, flies two legs and overshoots diagonally (original speed quirk); static model.
 - The unified viewer itself (D29): one world view per scenario, review/expectation HUD.
