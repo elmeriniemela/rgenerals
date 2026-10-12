@@ -451,7 +451,10 @@ fn prepare(
         .transpose()?;
     let idle = &view.animation.as_ref().unwrap().clip;
     player.rifle = Some(rifle::Binding::new(
-        presented.iter().map(|&(id, _)| id),
+        presented
+            .iter()
+            .filter(|&&(_, t)| t == primary_template)
+            .map(|&(id, _)| id),
         rifle::Config {
             idle_fps: idle.frame_rate,
             idle_frames: idle.frame_count,
@@ -465,6 +468,7 @@ fn prepare(
                 .map(|(r, d)| (r.clip.frame_rate, r.clip.frame_count, *d)),
         },
     ));
+    player.rifle.as_mut().unwrap().template = primary_template;
     view.dying_clip = dying;
     view.rifle_clip = Some(fire);
     view.run_clip = run.map(|(r, _)| r);

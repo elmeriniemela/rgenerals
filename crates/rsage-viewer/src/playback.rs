@@ -104,7 +104,18 @@ impl Playback {
             && let Some(conditions) = self.world.conditions()
         {
             let motion = crate::rifle::motion_inputs(&self.world);
-            rifle.step_conditions(self.world.actors(), &conditions, &motion);
+            let core = self.world.core();
+            let drawn = |a: &rsage_sim::Actor| {
+                core.and_then(|c| c.object(a.id))
+                    .is_none_or(|o| o.template == rifle.template)
+            };
+            let keep: Vec<usize> = (0..conditions.len())
+                .filter(|&i| drawn(&self.world.actors()[i]))
+                .collect();
+            let actors: Vec<_> = keep.iter().map(|&i| self.world.actors()[i].clone()).collect();
+            let conditions: Vec<_> = keep.iter().map(|&i| conditions[i].clone()).collect();
+            let motion: Vec<_> = keep.iter().map(|&i| motion[i]).collect();
+            rifle.step_conditions(&actors, &conditions, &motion);
         }
         // Presentation history only; no event feeds back into the world.
         if self.recent.len() > 12 {

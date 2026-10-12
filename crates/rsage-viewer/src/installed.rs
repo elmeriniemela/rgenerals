@@ -734,6 +734,20 @@ fn present_production(vfs: &VirtualFileSystem, path: &std::path::Path) -> String
         assert_eq!(player.world.checksum(), plain.checksum());
         view.update_actor_poses(&player).unwrap();
         let _ = scene::draw(&player, "production");
+        // Instance N is posed by track N: tracks cover exactly the animated template's actors.
+        if let Some(rifle) = &player.rifle {
+            let core = player.world.core().unwrap();
+            let want: Vec<u32> = player
+                .world
+                .actors()
+                .iter()
+                .filter(|a| presentation::presented(a))
+                .filter(|a| core.object(a.id).unwrap().template == rifle.template)
+                .map(|a| a.id)
+                .collect();
+            let ids: Vec<u32> = rifle.tracks.iter().map(|t| t.id).collect();
+            assert_eq!(ids, want, "tick {}", player.world.tick());
+        }
         let groups = view.static_instances(&player);
         for group in &produced {
             let unit = &group.unit;

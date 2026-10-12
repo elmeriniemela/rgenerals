@@ -59,6 +59,9 @@ pub struct Binding {
     pub tracks: Vec<Track>,
     config: Config,
     initial_ids: Vec<u32>,
+    /// Only actors of this template are drawn with the animated model, so only they
+    /// get tracks (instance N uses track N).
+    pub template: usize,
 }
 impl Binding {
     pub fn new(ids: impl Iterator<Item = u32>, config: Config) -> Self {
@@ -78,6 +81,7 @@ impl Binding {
                 .collect(),
             config,
             initial_ids,
+            template: 0,
         }
     }
     pub fn reset(&mut self) {
