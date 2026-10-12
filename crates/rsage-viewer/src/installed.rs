@@ -307,14 +307,19 @@ fn present(
         if name == "supply-gather.json" {
             return (name, present_supply(vfs, &path));
         }
-        let produced: Option<(&str, &[u32])> = match name.as_str() {
-            "supply-production.json" => Some(("AmericaVehicleChinook", &[4])),
-            "barracks-production.json" => Some(("AmericaInfantryRanger", &[4, 5])),
-            "war-factory-production.json" => Some(("AmericaVehicleHumvee", &[3])),
+        let produced: Option<&[(&str, &[u32])]> = match name.as_str() {
+            "supply-production.json" => Some(&[("AmericaVehicleChinook", &[4])]),
+            "barracks-production.json" => Some(&[("AmericaInfantryRanger", &[4, 5])]),
+            "war-factory-production.json" => Some(&[("AmericaVehicleHumvee", &[3])]),
+            "base-expansion.json" => Some(&[
+                ("AmericaInfantryRanger", &[6]),
+                ("AmericaVehicleChinook", &[8]),
+                ("AmericaVehicleHumvee", &[9]),
+            ]),
             _ => None,
         };
-        if let Some((unit, ids)) = produced {
-            return (name, present_production(vfs, &path, unit, ids));
+        if let Some(produced) = produced {
+            return (name, present_production(vfs, &path, produced));
         }
         let (mut player, mut view) = prepare(vfs, &path, true).unwrap();
         let mut plain = rsage_scenario::load_with_vfs(vfs, &path).unwrap().initial;
@@ -726,8 +731,7 @@ fn supply_gathering_presents_the_shared_economy_headlessly() {
 fn present_production(
     vfs: &VirtualFileSystem,
     path: &std::path::Path,
-    unit: &str,
-    ids: &[u32],
+    produced: &[(&str, &[u32])],
 ) -> String {
     let (mut player, mut view) = prepare(vfs, path, true).unwrap();
     let mut plain = rsage_scenario::load_with_vfs(vfs, path).unwrap().initial;
@@ -735,7 +739,6 @@ fn present_production(
         .as_str()
         .unwrap()
         .to_owned();
-    let static_model = view.static_models.iter().position(|m| m.unit == unit);
     let mut drawn = 0;
     while !player.finished() {
         player.single_step();
@@ -743,20 +746,23 @@ fn present_production(
         assert_eq!(player.world.checksum(), plain.checksum());
         view.update_actor_poses(&player).unwrap();
         let _ = scene::draw(&player, "production");
-        let instances = match static_model {
-            Some(m) => view.static_instances(&player).swap_remove(m),
-            None => view.instances(&player),
-        };
-        let core = player.world.core().unwrap();
-        for &id in ids {
-            let Some(o) = core.object(id) else { continue };
-            drawn += 1;
-            let at = [o.position[0], terrain::FOOT + o.position[2], o.position[1]];
-            assert!(
-                instances.iter().any(|i| i.position == at),
-                "{unit} #{id} is not drawn at {at:?} on tick {}",
-                player.world.tick()
-            );
+        let groups = view.static_instances(&player);
+        for &(unit, ids) in produced {
+            let instances = match view.static_models.iter().position(|m| m.unit == unit) {
+                Some(m) => groups[m].clone(),
+                None => view.instances(&player),
+            };
+            let core = player.world.core().unwrap();
+            for &id in ids {
+                let Some(o) = core.object(id) else { continue };
+                drawn += 1;
+                let at = [o.position[0], terrain::FOOT + o.position[2], o.position[1]];
+                assert!(
+                    instances.iter().any(|i| i.position == at),
+                    "{unit} #{id} is not drawn at {at:?} on tick {}",
+                    player.world.tick()
+                );
+            }
         }
     }
     assert!(drawn > 300 && player.passed());
@@ -771,8 +777,21 @@ fn produced_chinook_presents_as_a_static_model_at_its_shared_position_headlessly
     present_production(
         vfs,
         &root().join("scenarios/supply-production.json"),
-        "AmericaVehicleChinook",
-        &[4],
+        &[("AmericaVehicleChinook", &[4])],
+    );
+}
+
+#[test]
+fn the_built_base_presents_its_produced_units_headlessly() {
+    let Some(vfs) = vfs() else { return };
+    present_production(
+        vfs,
+        &root().join("scenarios/base-expansion.json"),
+        &[
+            ("AmericaInfantryRanger", &[6]),
+            ("AmericaVehicleChinook", &[8]),
+            ("AmericaVehicleHumvee", &[9]),
+        ],
     );
 }
 
@@ -783,8 +802,8 @@ fn produced_rangers_and_humvee_present_at_their_shared_positions_headlessly() {
         root().join("scenarios/barracks-production.json"),
         root().join("scenarios/war-factory-production.json"),
     );
-    present_production(vfs, &barracks, "AmericaInfantryRanger", &[4, 5]);
-    present_production(vfs, &factory, "AmericaVehicleHumvee", &[3]);
+    present_production(vfs, &barracks, &[("AmericaInfantryRanger", &[4, 5])]);
+    present_production(vfs, &factory, &[("AmericaVehicleHumvee", &[3])]);
 }
 
 #[test]

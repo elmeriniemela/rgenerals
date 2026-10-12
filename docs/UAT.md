@@ -35,6 +35,20 @@ no queue UI, door/rally behavior or free starting Chinook ([PRODUCTION](PRODUCTI
 cargo run --release -p rsage-viewer -- scenarios/supply-production.json --paused
 ```
 
+### USA base expansion
+
+Scenario `scenarios/base-expansion.json`. New: from one dozer, a power plant, a supply pile and
+$9000 the dozer builds a barracks, is refused a supply center beside the pile (no charge) and builds
+it at a legal spot, then a war factory (needs the center). The new barracks trains a Ranger, the new
+center a Chinook that flies to the pile alone and delivers $600, the new war factory a Humvee. Inspect
+HUD money and expectations (site progress, queues, `AI_FOLLOW_EXITPRODUCTION_PATH` then `AI_IDLE`/
+`AI_DOCK`) and the produced units standing at the right buildings. Known limits: construction meshes,
+supply-center model, door animation, the center's free Chinook and tank production are not ported.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/base-expansion.json --paused
+```
+
 ### Barracks and war-factory production
 
 Scenarios `scenarios/barracks-production.json` and `scenarios/war-factory-production.json`.

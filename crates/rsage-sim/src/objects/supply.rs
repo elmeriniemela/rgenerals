@@ -35,26 +35,11 @@ impl World {
             let Some(o) = &self.objects[index] else {
                 continue;
             };
-            let id = o.actor.id;
             if let Some(spec) = &docks[o.template] {
-                let name = match spec.kind {
-                    crate::supply::DockKind::Center => "SupplyCenterDockUpdate",
-                    crate::supply::DockKind::Warehouse => "SupplyWarehouseDockUpdate",
-                };
-                let handle = o
-                    .handles
-                    .iter()
-                    .copied()
-                    .find(|&h| {
-                        matches!(&o.modules[self.module_refs[h].slot],
-                            ModuleData::Stub { name: n, .. } if n == name)
-                    })
-                    .ok_or("dock template without its dock update module")?;
-                let angle = self.partition.as_ref().unwrap().entry(id).unwrap().angle;
-                hub.docks.insert(
-                    id,
-                    Dock::new(spec.clone(), o.position, angle, o.actor.player, handle),
-                );
+                let spec = spec.clone();
+                let (id, dock) = self.make_dock(index, &spec)?;
+                hub.docks.insert(id, dock);
+                let o = self.objects[index].as_ref().unwrap();
                 match spec.kind {
                     // SupplyWarehouseCreate::onCreate: warehouses are never built.
                     crate::supply::DockKind::Warehouse => hub.warehouses.push(id),
@@ -88,7 +73,53 @@ impl World {
         self.hub = std::cell::RefCell::new(hub);
         self.supply_enabled = true;
         self.truck_specs = trucks.into();
+        self.dock_specs = docks.to_vec().into();
         Ok(())
+    }
+    /// The dock state of a DockUpdate-bearing object (position and yaw as placed).
+    fn make_dock(&self, index: usize, spec: &Arc<DockSpec>) -> Result<(u32, Dock), String> {
+        let o = self.objects[index].as_ref().unwrap();
+        let id = o.actor.id;
+        let name = match spec.kind {
+            crate::supply::DockKind::Center => "SupplyCenterDockUpdate",
+            crate::supply::DockKind::Warehouse => "SupplyWarehouseDockUpdate",
+        };
+        let handle = o
+            .handles
+            .iter()
+            .copied()
+            .find(|&h| {
+                matches!(&o.modules[self.module_refs[h].slot],
+                    ModuleData::Stub { name: n, .. } if n == name)
+            })
+            .ok_or("dock template without its dock update module")?;
+        let angle = self.partition.as_ref().unwrap().entry(id).unwrap().angle;
+        Ok((
+            id,
+            Dock::new(spec.clone(), o.position, angle, o.actor.player, handle),
+        ))
+    }
+    /// A supply center built during play: its dock exists from creation; it joins the
+    /// player's supply managers only when construction completes (`onBuildComplete`).
+    pub(super) fn attach_dock(&mut self, index: usize) -> Result<(), String> {
+        let template = self.objects[index].as_ref().unwrap().template;
+        let Some(spec) = self.dock_specs.get(template).cloned().flatten() else {
+            return Ok(());
+        };
+        let (id, dock) = self.make_dock(index, &spec)?;
+        self.hub.get_mut().docks.insert(id, dock);
+        Ok(())
+    }
+    /// SupplyCenterCreate::onBuildComplete.
+    pub(super) fn supply_build_complete(&mut self, id: u32) {
+        let hub = self.hub.get_mut();
+        if hub
+            .docks
+            .get(&id)
+            .is_some_and(|d| d.spec.kind == crate::supply::DockKind::Center)
+        {
+            hub.centers.push(id);
+        }
     }
     /// SupplyTruckAIUpdate's carried state and its quietly initialized machine.
     pub(super) fn attach_truck(&mut self, index: usize, spec: TruckSpec) -> Result<(), String> {

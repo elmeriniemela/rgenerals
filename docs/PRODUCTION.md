@@ -22,6 +22,9 @@ authoritative world. This is a bounded milestone 5 increment.
 | Cancel | Same player; first entry with the ID is refunded (wrapping unsigned deposit) and removed. | `MSG_CANCEL_UNIT_CREATE`; `ProductionUpdate::cancelUnitCreate` |
 | Producer death | Every entry is refunded in order. | `ProductionUpdate::onDie`, `cancelAndRefundAllProduction` |
 
+Producers built by a dozer get their queue at creation, so a finished barracks, supply center or war
+factory produces like a placed one (`scenarios/base-expansion.json`).
+
 Unit creation happens inside a scheduler update, so `Scheduler::register` accepts a
 registration while an update runs (`GameLogic::registerObject` pushes and sifts up like
 any other; the running update's finish still rebalances the root).

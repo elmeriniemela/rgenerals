@@ -13,7 +13,12 @@ Schema-2 scenarios enable construction with explicit player balances and
 stock command sets/buttons, buildability, object prerequisites, maximum counts,
 cost/time/energy, geometry, terrain restrictions and placement GameData. Neutral
 handicap/faction modifiers and human construction rules are the current scope.
-Science prerequisites, non-box structures and special supply-placement rules reject.
+Science prerequisites and non-box structures reject. Supply centers (`CANNOT_BUILD_NEAR_SUPPLIES`) follow
+`BuildAssistant`'s border rule: only the closest `SUPPLY_SOURCE` by bounding-circle distance within
+the footprint radius plus twice `SupplyBuildBorder` is tested, against its footprint expanded by the
+border. A finished structure runs `SupplyCenterCreate::onBuildComplete` (the center joins the supply
+managers; its dock exists from site creation) and a producer's queue exists from creation. Barracks,
+supply center and war factory are covered by [PRODUCTION](PRODUCTION.md) and the base-expansion scenario.
 
 The command validates the builder's command set, idles the dozer, checks money and
 legal placement, and uses the shared object factory (including module constructor
@@ -43,6 +48,10 @@ its 600-frame calculated duration. Completion sets percent to the original `-1`,
 clears construction flags, adds power/build/spend accounting, refreshes the path
 footprint and orders the dozer to leave. Player move/stop interrupts an active task;
 the original site's active-construction flag remains set on interruption.
+
+The USA base-expansion scenario (`scenarios/base-expansion.json`) builds a barracks, a supply center and a war
+factory in sequence; the center and factory prerequisites, the refused site beside a supply pile, a
+cancelled center and full-base lockstep replay are checked with stock data.
 
 The following source-derived ordering governs resume/cancel within the current
 same-owner scope; alliances remain unported. Entry points are in

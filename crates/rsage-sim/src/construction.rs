@@ -35,6 +35,8 @@ pub struct Spec {
 pub struct Rules {
     pub height_variation: f32,
     pub edge_distance: f32,
+    /// GlobalData SupplyBuildBorder.
+    pub supply_border: f32,
     pub low_energy_penalty: f32,
     pub min_low_energy_speed: f32,
     pub max_low_energy_speed: f32,

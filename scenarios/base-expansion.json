@@ -1,0 +1,295 @@
+{
+  "review": "A USA dozer, a power plant, a supply pile and $9000. The dozer builds a barracks (tick 30), is told to put a supply center right beside the pile at tick 600 (refused: SupplyBuildBorder keeps it away, nothing is charged) and then builds it at a legal spot. The finished barracks trains a Ranger; the finished supply center trains a Chinook that flies to the pile on its own and delivers $600; the dozer then builds a war factory (it needs the supply center) which makes a Humvee after its door opens. Watch the HUD money, build progress and queues. Construction meshes, the supply center model and door animations are not drawn; see PRODUCTION and CONSTRUCTION.",
+  "expect": [
+    {
+      "tick": 601,
+      "object": 1,
+      "see": "A supply center beside the pile is refused and nothing is charged",
+      "money": 8400
+    },
+    {
+      "tick": 606,
+      "object": 5,
+      "see": "The legal supply center site is placed and $2000 leaves the account",
+      "construction": 0,
+      "money": 6400
+    },
+    {
+      "tick": 1000,
+      "object": 6,
+      "see": "The barracks' Ranger waits at the natural rally point",
+      "state": "AI_IDLE",
+      "near": [
+        674.0,
+        500.0
+      ],
+      "within": 15
+    },
+    {
+      "tick": 1300,
+      "object": 5,
+      "see": "The supply center is complete",
+      "construction": -1
+    },
+    {
+      "tick": 1700,
+      "object": 8,
+      "see": "The Chinook from the new center flies to the pile by itself",
+      "state": "AI_DOCK"
+    },
+    {
+      "tick": 1700,
+      "object": 7,
+      "see": "The war factory site exists once the supply center prerequisite is met",
+      "construction": 0,
+      "money": 2975
+    },
+    {
+      "tick": 2300,
+      "object": 7,
+      "see": "The war factory is complete",
+      "construction": -1
+    },
+    {
+      "tick": 2312,
+      "object": 7,
+      "see": "The Humvee is queued and $700 is gone",
+      "queued": 1,
+      "money": 2275
+    },
+    {
+      "tick": 2500,
+      "object": 8,
+      "see": "The first delivery from the new center paid $600",
+      "boxes": 0,
+      "money": 2875
+    },
+    {
+      "tick": 2720,
+      "object": 9,
+      "see": "The Humvee leaves the new factory",
+      "state": "AI_FOLLOW_EXITPRODUCTION_PATH"
+    },
+    {
+      "tick": 2800,
+      "object": 9,
+      "see": "The Humvee parks at the factory's natural rally point",
+      "state": "AI_IDLE",
+      "near": [
+        970.0,
+        760.0
+      ],
+      "within": 15
+    }
+  ],
+  "schema_version": 2,
+  "rules": "zero_hour_1_04_source_subset_v1",
+  "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
+  "seed": 1,
+  "tick_limit": 3300,
+  "terrain": {
+    "map": "maps/tournament desert/tournament desert.map",
+    "active_boundary": 0
+  },
+  "movement": true,
+  "objects": [
+    {
+      "player": 1,
+      "unit": "AmericaVehicleDozer",
+      "position": [
+        350.0,
+        500.0,
+        0.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 1,
+      "unit": "AmericaPowerPlant",
+      "position": [
+        350.0,
+        800.0,
+        0.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 1000,
+      "unit": "SupplyPileSmall",
+      "position": [
+        900.0,
+        500.0,
+        0.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    }
+  ],
+  "messages": [
+    {
+      "tick": 0,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          1
+        ]
+      }
+    },
+    {
+      "tick": 30,
+      "player": 1,
+      "message": {
+        "type": "dozer_construct",
+        "unit": "AmericaBarracks",
+        "position": [
+          600,
+          500,
+          0.0
+        ],
+        "angle": 0
+      }
+    },
+    {
+      "tick": 600,
+      "player": 1,
+      "message": {
+        "type": "dozer_construct",
+        "unit": "AmericaSupplyCenter",
+        "position": [
+          820.0,
+          500.0,
+          0.0
+        ],
+        "angle": 0
+      }
+    },
+    {
+      "tick": 605,
+      "player": 1,
+      "message": {
+        "type": "dozer_construct",
+        "unit": "AmericaSupplyCenter",
+        "position": [
+          650,
+          800,
+          0.0
+        ],
+        "angle": 0
+      }
+    },
+    {
+      "tick": 610,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          4
+        ]
+      }
+    },
+    {
+      "tick": 611,
+      "player": 1,
+      "message": {
+        "type": "queue_unit_create",
+        "unit": "AmericaInfantryRanger",
+        "production_id": 1
+      }
+    },
+    {
+      "tick": 1320,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          5
+        ]
+      }
+    },
+    {
+      "tick": 1321,
+      "player": 1,
+      "message": {
+        "type": "queue_unit_create",
+        "unit": "AmericaVehicleChinook",
+        "production_id": 2
+      }
+    },
+    {
+      "tick": 1500,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          1
+        ]
+      }
+    },
+    {
+      "tick": 1501,
+      "player": 1,
+      "message": {
+        "type": "dozer_construct",
+        "unit": "AmericaWarFactory",
+        "position": [
+          900,
+          800,
+          0.0
+        ],
+        "angle": 0
+      }
+    },
+    {
+      "tick": 2310,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          7
+        ]
+      }
+    },
+    {
+      "tick": 2311,
+      "player": 1,
+      "message": {
+        "type": "queue_unit_create",
+        "unit": "AmericaVehicleHumvee",
+        "production_id": 3
+      }
+    }
+  ],
+  "assertions": [],
+  "map_objects": false,
+  "construction": {
+    "players": [
+      {
+        "player": 1,
+        "money": 9000
+      }
+    ],
+    "shroud_disabled": true
+  },
+  "supply": true,
+  "production": true
+}

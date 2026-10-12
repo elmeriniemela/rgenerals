@@ -97,6 +97,8 @@ impl Store {
         Ok(Rules {
             height_variation: real("AllowedHeightVariationForBuilding")?,
             edge_distance: real("MinDistFromEdgeOfMapForBuild")?,
+            // Optional in GameData: the engine default is zero (no rule).
+            supply_border: real("SupplyBuildBorder").unwrap_or(0.0),
             low_energy_penalty: real("LowEnergyPenaltyModifier")?,
             min_low_energy_speed: real("MinLowEnergyProductionSpeed")?,
             max_low_energy_speed: real("MaxLowEnergyProductionSpeed")?,

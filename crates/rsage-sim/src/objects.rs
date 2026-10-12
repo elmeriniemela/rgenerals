@@ -371,6 +371,7 @@ pub struct World {
     physics_defs: Arc<[Option<crate::physics::Definition>]>,
     move_specs: Arc<[Option<MoveSpec>]>,
     truck_specs: Arc<[Option<crate::supply::TruckSpec>]>,
+    dock_specs: Arc<[Option<Arc<crate::supply::DockSpec>>]>,
     production: Option<crate::production::System>,
     /// Supply docks and manager lists; interior mutability lets AI callbacks that
     /// only see a read-only world view reserve and release docking slots.
@@ -679,6 +680,7 @@ impl World {
             physics_defs: Arc::new([]),
             move_specs: Arc::new([]),
             truck_specs: Arc::new([]),
+            dock_specs: Arc::new([]),
             production: None,
             hub: Default::default(),
             supply_enabled: false,
@@ -895,6 +897,11 @@ impl World {
             for step in &spec.created {
                 self.apply_step(step, None, now);
             }
+        }
+        if let Some(p) = &mut self.production
+            && p.specs[template].is_some()
+        {
+            p.queues.insert(id, Default::default());
         }
         // GameLogic::registerObject: unscheduled updates wake now (frame >= 1).
         for &handle in &handles {

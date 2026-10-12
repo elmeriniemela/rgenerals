@@ -1,44 +1,44 @@
-# Next task: USA base expansion by dozer (milestone 5)
+# Next task: scripted opponent skirmish (milestone 5)
 
-Construction ([CONSTRUCTION](CONSTRUCTION.md)), Chinook flight
-([LOCOMOTOR](LOCOMOTOR.md#airborne-hover-chinook)), supply gathering ([SUPPLY](SUPPLY.md))
-and unit production ([PRODUCTION](PRODUCTION.md)) are implemented, but only the dozer's
-first power plant is buildable. [STATUS](STATUS.md) indexes capabilities;
-[PARITY](PARITY.md) owns coverage; [UAT](UAT.md) owns user review.
+Construction ([CONSTRUCTION](CONSTRUCTION.md)), supply gathering ([SUPPLY](SUPPLY.md)) and unit
+production ([PRODUCTION](PRODUCTION.md)) work for the USA: `scenarios/base-expansion.json` builds a
+barracks, supply center and war factory from a dozer and trains units there.
+[STATUS](STATUS.md) indexes capabilities; [PARITY](PARITY.md) owns coverage; [UAT](UAT.md) owns
+user review.
 
 ## Outcome
 
-One recorded USA game from a dozer, a power plant and starting money: the dozer builds a
-barracks, a supply center near (but not on) supplies and a war factory, each completed
-structure becomes a working producer or dock, and the new buildings produce a Ranger and a
-Humvee and a Chinook that starts gathering. Completion hooks matter: `SupplyCenterCreate::
-onBuildComplete` registers the center with the supply managers, producers get their queue.
+A deterministic scripted opponent (explicitly not the stock skirmish AI) plays a second USA
+player against the human commands of a recorded scenario: it queues Rangers at its barracks,
+sets a rally point, then sends the produced squad at the player's base; defenders fight back and
+the first structure or squad is destroyed. The opponent observes the world each tick through a
+read-only controller view and can only emit original `GameMessage` commands, so controller runs
+replay from the same recorded messages and are never mistaken for stock-AI evidence.
 
 ## Active contract
 
 - Retain [host-independent yaw rounding](LOCOMOTOR.md) and exact source-vector checks.
-- Trace `BuildAssistant::isLocationLegalToBuild` for `CANNOT_BUILD_NEAR_SUPPLIES` and
-  `isPossibleToMakeUnit`/prerequisite handling, `DozerAIUpdate` completion, and
-  `Object::onBuildComplete` create modules before editing: predicates, transitions,
-  accounting and cleanup. Reuse [CONSTRUCTION](CONSTRUCTION.md) and
-  [PRODUCTION](PRODUCTION.md); do not copy them.
-- Preserve update order, arithmetic and random draws. State unsupported upgrades, science
-  prerequisites, non-box structures, rubble and bibs explicitly; use stock USA data.
-- Expose build progress, money, power, queues and produced units in recorded scenarios
-  with expectations through the existing CLI/viewer, without new viewer modes.
+- Define the controller boundary first (inputs: tick, own and visible-by-ownership objects,
+  queue state; outputs: `MessageRecord`s) and keep simulation independent of controller code.
+  Trace the structure-attack path (`AIAttackState` against a building, `StructureBody` damage and
+  `DestroyDie`/death callbacks, pathfinder footprint removal) before editing.
+- Preserve update order, arithmetic and random draws. State unsupported: stock AI, fog of war,
+  victory conditions, rubble/death effects and upgrades.
+- Expose results in scenarios with expectations through the existing CLI/viewer, without new
+  viewer modes; record the controller decisions as ordinary messages in session output.
 
 ## First reads
 
-- `python3 tools/context.py`; PLAN milestone 5; D22, D31 and construction decisions.
-- [SOURCE_INDEX](SOURCE_INDEX.md) construction and production rows, stock barracks,
-  supply center and war factory definitions.
+- `python3 tools/context.py`; PLAN milestone 5 and 6 boundary; D22, D31.
+- [SOURCE_INDEX](SOURCE_INDEX.md) attack and construction rows; [PRODUCTION](PRODUCTION.md)
+  for queue commands; [VIEWER](VIEWER.md) for session recording.
 
 ## Acceptance
 
-- Finish focused cases before full checks: supply-adjacent placement rejection, missing
-  prerequisites (war factory needs the supply center), insufficient money, a completed
-  center gathering from the first Chinook, simultaneous builds, and cancellation.
-- Use synthetic state tests and a stock-data scenario; verify deterministic replay and
+- Focused cases first: command validity for the opponent (money, prerequisites), repeated runs with
+  identical checksums, a controller-less replay from the recorded messages, structure death and
+  footprint removal, and no controller state in checksums.
+- Use synthetic controller tests and a stock-data skirmish scenario; verify deterministic replay and
   headless CLI/viewer agreement.
 - Full installed-content acceptance and headless viewer sweep before committing
   ([WORKFLOW](WORKFLOW.md)); add new visual checks to [UAT](UAT.md).

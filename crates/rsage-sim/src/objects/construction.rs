@@ -224,6 +224,69 @@ impl World {
                 }
             }
         }
+        // Supply centers keep SupplyBuildBorder clear of the closest supply source.
+        if self.templates[template].is_kind_of("CANNOT_BUILD_NEAR_SUPPLIES")
+            && c.rules.supply_border > 0.0
+        {
+            let radius = |g: Geometry| match g.shape {
+                Shape::Box => (g.major * g.major + g.minor * g.minor).sqrt(),
+                _ => g.major,
+            };
+            let range = radius(spec.geometry) + c.rules.supply_border * 2.0;
+            // getClosestObject(FROM_BOUNDINGSPHERE_2D): the position side has no radius.
+            let mut closest: Option<(f32, &Object)> = None;
+            for other in self
+                .objects()
+                .filter(|o| self.templates[o.template].is_kind_of("SUPPLY_SOURCE"))
+            {
+                let e = self
+                    .partition
+                    .as_ref()
+                    .unwrap()
+                    .entry(other.actor.id)
+                    .unwrap();
+                let (dx, dy) = (other.position[0] - p[0], other.position[1] - p[1]);
+                let actual = dx * dx + dy * dy;
+                let total = radius(e.geometry);
+                let shrunken = if total > 0.0 {
+                    let distance = actual.sqrt() - total;
+                    if distance <= 0.0 {
+                        0.0
+                    } else {
+                        distance * distance
+                    }
+                } else {
+                    actual
+                };
+                if shrunken < range * range && closest.is_none_or(|(d, _)| shrunken < d) {
+                    closest = Some((shrunken, other));
+                }
+            }
+            if let Some((_, near)) = closest {
+                let e = self
+                    .partition
+                    .as_ref()
+                    .unwrap()
+                    .entry(near.actor.id)
+                    .unwrap();
+                let mut expanded = e.geometry;
+                expanded.major += c.rules.supply_border;
+                expanded.minor += c.rules.supply_border;
+                let height = c.specs[near.template].height;
+                if build::collides(
+                    p,
+                    spec.geometry,
+                    spec.height,
+                    a,
+                    near.position,
+                    expanded,
+                    height,
+                    e.angle,
+                ) {
+                    return Err("construction: too close to supplies");
+                }
+            }
+        }
         let mover = self
             .mover(self.index(builder).unwrap())
             .ok_or("construction: no ground mover")?;
@@ -309,7 +372,6 @@ impl World {
             || spec.cost < 0
             || spec.geometry.major <= 0.0
             || spec.geometry.minor <= 0.0
-            || self.templates[template].is_kind_of("CANNOT_BUILD_NEAR_SUPPLIES")
         {
             self.boundary(id, "construction: unsupported construction template");
             return;
@@ -390,6 +452,10 @@ impl World {
             .register(site, position, angle, spec.geometry, true)
             .unwrap();
         let index = self.index(site).unwrap();
+        if self.supply_enabled {
+            self.attach_dock(index)
+                .expect("validated supply center registration");
+        }
         let fp = self.footprint(index).unwrap();
         if let Err(note) = self
             .pathfinder
@@ -748,6 +814,7 @@ impl World {
                         } else {
                             p.consumption -= spec.energy;
                         }
+                        self.supply_build_complete(task.target);
                         let fp = self.footprint(target_index).unwrap();
                         let finder = self.pathfinder.as_mut().unwrap();
                         let _ = finder.classify_object_footprint(&fp, false, self.tick);
