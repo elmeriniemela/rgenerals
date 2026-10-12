@@ -50,7 +50,8 @@ fn boolean(fields: &[Entry], token: &str, default: bool) -> bool {
     }
 }
 
-fn auto_acquire_idle(fields: &[Entry]) -> bool {
+/// (idle acquisition, may attack buildings) of AutoAcquireEnemiesWhenIdle.
+fn auto_acquire_idle(fields: &[Entry]) -> (bool, bool) {
     let names = table::names("TheAutoAcquireEnemiesNames").expect("generated auto-acquire names");
     let mut flags = vec![];
     for e in fields
@@ -61,7 +62,10 @@ fn auto_acquire_idle(fields: &[Entry]) -> bool {
             flags = rsage_assets::data::objects::apply_flags(&flags, tokens, names);
         }
     }
-    flags.iter().any(|s| s == "YES")
+    (
+        flags.iter().any(|s| s == "YES"),
+        flags.iter().any(|s| s == "ATTACK_BUILDINGS"),
+    )
 }
 
 /// The bounded yaw-only TurretAIData supported by the default stock Humvee.
@@ -682,7 +686,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     locomotor_sleep: locomotor_sleep(thing, catalog),
                     force_idle_frames: globals.force_idle_frames,
                     mood: Some(rsage_sim::ai::Mood {
-                        idle: auto_acquire_idle(fields),
+                        idle: auto_acquire_idle(fields).0,
+                        attack_buildings: auto_acquire_idle(fields).1,
                         check_rate: uint(fields, "MoodAttackCheckRate", 60),
                         vision_range: thing
                             .field("VisionRange")

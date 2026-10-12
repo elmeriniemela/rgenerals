@@ -83,6 +83,7 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
         weapon_slots: None,
         projectile: None,
         bonus: None,
+        anti: rsage_sim::weapon_set::ANTI_GROUND,
         excluded_modules: vec![],
         range: Some(RangeDefinition {
             attack_range: 100.0,
@@ -1335,6 +1336,7 @@ fn idle_enemies_acquire_and_return_fire_without_messages() {
         if let ModuleData::AiUpdate { mood, .. } = &mut spec.data {
             *mood = Some(Mood {
                 idle: true,
+                attack_buildings: false,
                 check_rate: 60,
                 vision_range: 150.0,
             });

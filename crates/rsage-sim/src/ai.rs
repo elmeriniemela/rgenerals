@@ -35,6 +35,9 @@ pub const IDLE_COUNTDOWN_DELAY: u32 = 60;
 #[serde(deny_unknown_fields)]
 pub struct Mood {
     pub idle: bool,
+    /// `AAS_Idle_Attack_Buildings`: idle acquisition may target enemy structures.
+    #[serde(default)]
+    pub attack_buildings: bool,
     pub check_rate: u32,
     pub vision_range: f32,
 }
@@ -51,7 +54,14 @@ pub enum CommandSource {
 /// What the AI needs to know about the world for one callback.
 pub trait World {
     fn now(&self) -> u32;
-    fn closest_enemy(&self, _id: u32, _range: f32, _ctx: Option<&motion::Ctx>) -> Option<u32> {
+    /// `AI::findClosestEnemy` as `getNextMoodTarget` calls it.
+    fn closest_enemy(
+        &self,
+        _id: u32,
+        _range: f32,
+        _attack_buildings: bool,
+        _ctx: Option<&motion::Ctx>,
+    ) -> Option<u32> {
         None
     }
     fn effectively_dead(&self, id: u32) -> bool;
@@ -366,6 +376,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                         self.effects.mood_target = self.world.closest_enemy(
                             self.id,
                             mood.vision_range,
+                            mood.attack_buildings,
                             self.ctx.as_deref(),
                         );
                         if self.effects.mood_target.is_some() {

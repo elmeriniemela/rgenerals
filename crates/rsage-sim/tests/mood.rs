@@ -23,7 +23,7 @@ impl World for View {
     fn can_attack(&self, _: u32) -> bool {
         true
     }
-    fn closest_enemy(&self, _: u32, _: f32, _: Option<&motion::Ctx>) -> Option<u32> {
+    fn closest_enemy(&self, _: u32, _: f32, _: bool, _: Option<&motion::Ctx>) -> Option<u32> {
         self.target
     }
     fn attack_target(&self, _: u32, _: u32) -> Option<motion::AttackTarget> {
@@ -51,6 +51,7 @@ fn idle_scan_waits_for_force_idle_draws_once_and_enters_attack_from_ai() {
     let mut ai = Ai::new(10);
     ai.set_mood(Some(Mood {
         idle: true,
+        attack_buildings: false,
         check_rate: 60,
         vision_range: 150.0,
     }));
@@ -88,6 +89,7 @@ fn disabled_auto_acquire_gate_preserves_random_draw_and_timer() {
     let mut ai = Ai::new(1);
     ai.set_mood(Some(Mood {
         idle: false,
+        attack_buildings: false,
         check_rate: 60,
         vision_range: 150.0,
     }));

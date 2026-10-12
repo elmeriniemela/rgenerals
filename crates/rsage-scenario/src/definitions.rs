@@ -202,6 +202,7 @@ pub fn load_named(
         weapon_slots: None,
         projectile: None,
         bonus: None,
+        anti: rsage_sim::weapon_set::ANTI_GROUND,
         range: None,
         excluded_modules: declared_behaviors(catalog, unit),
     };
@@ -332,6 +333,30 @@ pub fn load_named(
                 if index_name("TheWeaponReloadNames", v) != Some("YES") {
                     return Err(Error("manual reload unsupported".into()));
                 }
+            }
+            "AntiGround"
+            | "AntiAirborneVehicle"
+            | "AntiAirborneInfantry"
+            | "AntiProjectile"
+            | "AntiSmallMissile"
+            | "AntiMine"
+            | "AntiParachute"
+            | "AntiBallisticMissile" => {
+                let Value::Bool(on) = v else {
+                    return Err(Error(format!("unsupported {}", e.token)));
+                };
+                use rsage_sim::weapon_set as w;
+                let bit = match e.token.as_str() {
+                    "AntiGround" => w::ANTI_GROUND,
+                    "AntiAirborneVehicle" => w::ANTI_AIRBORNE_VEHICLE,
+                    "AntiAirborneInfantry" => w::ANTI_AIRBORNE_INFANTRY,
+                    "AntiProjectile" => w::ANTI_PROJECTILE,
+                    "AntiSmallMissile" => w::ANTI_SMALL_MISSILE,
+                    "AntiMine" => w::ANTI_MINE,
+                    "AntiParachute" => w::ANTI_PARACHUTE,
+                    _ => w::ANTI_BALLISTIC_MISSILE,
+                };
+                d.anti = if *on { d.anti | bit } else { d.anti & !bit };
             }
             "WeaponBonus" => {
                 let Value::Tokens(t) = v else { unreachable!() };

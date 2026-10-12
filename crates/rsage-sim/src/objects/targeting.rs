@@ -1,0 +1,245 @@
+//! Target selection: `AI::findClosestEnemy` with its partition filters and
+//! `WeaponSet::getAbleToAttackSpecificObject` / `getAbleToUseWeaponAgainstTarget`.
+//! See docs/TARGETING.md.
+use super::*;
+use crate::weapon_set as w;
+
+/// `CanAttackResult` of the ported subset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CanAttack {
+    Possible,
+    PossibleAfterMoving,
+    InvalidShot,
+    NotPossible,
+}
+impl CanAttack {
+    /// `PartitionFilterPossibleToAttack`.
+    pub fn possible(self) -> bool {
+        matches!(self, Self::Possible | Self::PossibleAfterMoving)
+    }
+}
+
+impl World {
+    /// `getVictimAntiMask` (no airborne target statuses exist yet: aircraft count as
+    /// airborne, and nothing is a parachute).
+    fn victim_anti_mask(&self, victim: &Object) -> u32 {
+        let t = &self.templates[victim.template];
+        if t.is_kind_of("SMALL_MISSILE") {
+            w::ANTI_SMALL_MISSILE
+        } else if t.is_kind_of("BALLISTIC_MISSILE") {
+            w::ANTI_BALLISTIC_MISSILE
+        } else if t.is_kind_of("PROJECTILE") {
+            w::ANTI_PROJECTILE
+        } else if t.is_kind_of("MINE") || t.is_kind_of("DEMOTRAP") {
+            w::ANTI_MINE | w::ANTI_GROUND
+        } else if t.is_kind_of("AIRCRAFT") {
+            if t.is_kind_of("VEHICLE") {
+                w::ANTI_AIRBORNE_VEHICLE
+            } else if t.is_kind_of("INFANTRY") {
+                w::ANTI_AIRBORNE_INFANTRY
+            } else {
+                0
+            }
+        } else {
+            w::ANTI_GROUND
+        }
+    }
+    /// `m_totalAntiMask` of the object's weapon set.
+    fn total_anti_mask(&self, template: usize) -> u32 {
+        let Some(d) = self.templates[template].definitions.as_ref() else {
+            return 0;
+        };
+        match &d.weapon_slots {
+            None => d.anti,
+            Some(slots) => slots.iter().flatten().fold(0, |mask, c| {
+                mask | if c.anti_ground { w::ANTI_GROUND } else { 0 }
+                    | if c.anti_air {
+                        w::ANTI_AIRBORNE_VEHICLE | w::ANTI_AIRBORNE_INFANTRY
+                    } else {
+                        0
+                    }
+            }),
+        }
+    }
+    /// `Object::isAbleToAttack` for the statuses the world models.
+    pub(super) fn is_able_to_attack(&self, o: &Object) -> bool {
+        self.templates[o.template]
+            .definitions
+            .as_ref()
+            .is_some_and(|d| d.range.is_some())
+            && !o.conditions.constructing
+    }
+    /// `WeaponSet::getAbleToAttackSpecificObject` (a new target, no container,
+    /// stealth detection or special-power cases).
+    pub(super) fn able_to_attack(
+        &self,
+        source: &Object,
+        victim: &Object,
+        forced: bool,
+        from_player: bool,
+    ) -> CanAttack {
+        let victim_template = &self.templates[victim.template];
+        if source.actor.id == victim.actor.id
+            || Self::effectively_dead(source)
+            || Self::effectively_dead(victim)
+            || victim_template.is_kind_of("UNATTACKABLE")
+            // The world has no stealth detection: stealth-capable victims count as
+            // stealthed and undetected (they are never acquired).
+            || victim_template.can_stealth
+        {
+            return CanAttack::NotPossible;
+        }
+        let enemies = relationship_enemies(source.actor.player, victim.actor.player);
+        let allies = source.actor.player == victim.actor.player;
+        let mine = victim_template.is_kind_of("MINE");
+        if !enemies && !forced && !(mine && !allies) && from_player {
+            return CanAttack::NotPossible;
+        }
+        self.able_to_use_weapon_against(source, victim)
+    }
+    /// `WeaponSet::getAbleToUseWeaponAgainstTarget` for an object victim.
+    fn able_to_use_weapon_against(&self, source: &Object, victim: &Object) -> CanAttack {
+        let source_template = &self.templates[source.template];
+        let Some(definition) = source_template.definitions.as_ref() else {
+            return CanAttack::InvalidShot;
+        };
+        let target_mask = self.victim_anti_mask(victim);
+        let total = self.total_anti_mask(source.template);
+        let has_weapon = definition.range.is_some();
+        // The range loop tests the current weapon for as long as the mask matches.
+        let within_range = has_weapon
+            && total & target_mask != 0
+            && self
+                .query(source.actor.id, victim.actor.id)
+                .is_some_and(|q| q.within_range);
+        if source_template.is_kind_of("IMMOBILE") && has_weapon && !within_range {
+            return CanAttack::InvalidShot;
+        }
+        let ok = if within_range {
+            CanAttack::Possible
+        } else {
+            CanAttack::PossibleAfterMoving
+        };
+        if has_weapon {
+            if total & target_mask == 0 {
+                return CanAttack::InvalidShot;
+            }
+            if !self.within_target_pitch(source, victim) {
+                return CanAttack::InvalidShot;
+            }
+            if self.estimate_weapon_damage(source, victim) > 0.0 {
+                return ok;
+            }
+        }
+        CanAttack::InvalidShot
+    }
+    /// `Weapon::estimateWeaponDamage` of the primary weapon against `victim`.
+    fn estimate_weapon_damage(&self, source: &Object, victim: &Object) -> f32 {
+        let template = &self.templates[source.template];
+        let Some(d) = template.definitions.as_ref() else {
+            return 0.0;
+        };
+        // WeaponTemplate::estimateWeaponTemplateDamage: shrubbery only burns.
+        if self.templates[victim.template].is_kind_of("SHRUBBERY") {
+            return 0.0;
+        }
+        let victim_template = &self.templates[victim.template];
+        let armor = victim_template
+            .definitions
+            .as_ref()
+            .map(|v| &v.armor_table)
+            .or(victim_template.default_armor.as_ref());
+        let Some(armor) = armor else { return 0.0 };
+        let flags = self
+            .veterancy
+            .as_ref()
+            .map_or(0, |rules| rules.flags(source.level));
+        let bonus = self.weapon_bonus(source.template, flags);
+        let damage = d.damage * bonus.field(crate::veterancy::DAMAGE);
+        armor.adjust_damage(d.damage_type, damage)
+    }
+    /// `AI::findClosestEnemy` for the idle/mood caller: live enemies the weapon can
+    /// attack, within attack range (human players), in line of sight when the unit
+    /// needs it, structures only when allowed.
+    pub(super) fn find_closest_enemy(
+        &self,
+        id: u32,
+        range: f32,
+        attack_buildings: bool,
+        ctx: Option<&motion::Ctx>,
+    ) -> Option<u32> {
+        let me = self.object(id)?;
+        let position = ctx.map_or(me.position, |c| c.position);
+        // CAN_ATTACK: PartitionFilterPossibleToAttack filters everything otherwise.
+        if !self.is_able_to_attack(me) {
+            return None;
+        }
+        let definition = self.templates[me.template].definitions.as_ref()?;
+        let range_definition = definition.range.as_ref()?;
+        let my_radius = range_definition.bounding_circle_radius;
+        self.partition.as_ref()?.closest(
+            id,
+            position,
+            range,
+            |other| {
+                let target = self.object(other)?;
+                let radius = self.bounding_circle_radius(target.template)?;
+                Some(geometry::boundary_distance(position, target.position, my_radius, radius).0)
+            },
+            |other| {
+                let Some(target) = self.object(other) else {
+                    return false;
+                };
+                let t = &self.templates[target.template];
+                // PartitionFilterLiveMapEnemies
+                if Self::effectively_dead(target)
+                    || !relationship_enemies(me.actor.player, target.actor.player)
+                {
+                    return false;
+                }
+                // PartitionFilterRejectBuildings
+                if !attack_buildings
+                    && t.is_kind_of("STRUCTURE")
+                    && !t.is_kind_of("FS_BASE_DEFENSE")
+                {
+                    return false;
+                }
+                // PartitionFilterWithinAttackRange (human-controlled)
+                let radius = self.bounding_circle_radius(target.template).unwrap_or(0.0);
+                let distance =
+                    geometry::boundary_distance(position, target.position, my_radius, radius).0;
+                if !geometry::within_range(
+                    distance,
+                    range_definition.attack_range,
+                    range_definition.minimum_range,
+                ) {
+                    return false;
+                }
+                // PartitionFilterLineOfSight
+                if let Some(ctx) = ctx {
+                    let (top, _, los) = self.attack_geometry[me.template];
+                    if los {
+                        let from = [position[0], position[1], position[2] + top];
+                        let to = [
+                            target.position[0],
+                            target.position[1],
+                            target.position[2] + self.attack_geometry[target.template].0,
+                        ];
+                        let clear = self.terrain.as_ref().is_some_and(|terrain| {
+                            terrain.clear_line_of_sight(from, to).unwrap_or(true)
+                        }) && self.attack_target(id, other).is_some_and(|mut t| {
+                            t.query.line_of_sight = true;
+                            !ctx.finder.attack_view_blocked(&t.query, position)
+                        });
+                        if !clear {
+                            return false;
+                        }
+                    }
+                }
+                // PartitionFilterPossibleToAttack (CMD_FROM_AI, new target) and the
+                // stealth filter (stealth-capable targets are never acquired).
+                self.able_to_attack(me, target, false, false).possible()
+            },
+        )
+    }
+}

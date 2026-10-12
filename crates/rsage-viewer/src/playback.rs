@@ -169,6 +169,7 @@ mod tests {
             weapon_slots: None,
             projectile: None,
             bonus: None,
+            anti: rsage_sim::weapon_set::ANTI_GROUND,
         };
         let initial = World::new(&scenario, definitions, "synthetic").unwrap();
         Playback::new(

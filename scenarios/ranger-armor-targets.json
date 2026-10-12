@@ -1,5 +1,5 @@
 {
-  "review": "Two Rangers fire at a USA dozer and power plant. Each rifle bullet removes 1.25 health from DozerArmor and 2.5 from StructureArmor. Watch both Rangers fire, compare the target health expectations, then stop together at tick 120. This exercises default armor tables; vehicle weapons and turrets are not enabled.",
+  "review": "Two Rangers fire at a USA dozer and power plant. Each rifle bullet removes 1.25 health from DozerArmor and 2.5 from StructureArmor. Watch both Rangers fire, compare the target health expectations, then stop together at tick 120: the Ranger beside the dozer promptly re-acquires it, the one beside the plant stays idle (idle units never choose structures). This exercises default armor tables; vehicle weapons and turrets are not enabled.",
   "expect": [
     {
       "tick": 120,
@@ -28,9 +28,9 @@
     {
       "tick": 150,
       "object": 1,
-      "see": "Stop ends the attack",
-      "state": "AI_IDLE",
-      "shots": 12
+      "see": "Stop ends the attack, then the idle Ranger acquires the dozer again (it can attack vehicles); the other Ranger does not re-acquire the power plant",
+      "state": "AI_ATTACK_OBJECT",
+      "shots": 15
     }
   ],
   "schema_version": 2,

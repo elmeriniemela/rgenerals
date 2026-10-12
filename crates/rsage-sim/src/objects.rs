@@ -21,6 +21,7 @@ mod group;
 mod production;
 mod projectile;
 mod supply;
+mod targeting;
 mod veterancy;
 pub use group::GroupConfig;
 pub use projectile::{ProjectileSpec, System as ProjectileSystem};
@@ -537,76 +538,14 @@ struct MotionOutcome {
 /// Read-only world view for AI callbacks.
 struct View<'a>(&'a World);
 impl ai::World for View<'_> {
-    fn closest_enemy(&self, id: u32, range: f32, ctx: Option<&motion::Ctx>) -> Option<u32> {
-        let world = self.0;
-        let me = world.object(id)?;
-        let position = ctx.map_or(me.position, |c| c.position);
-        let radius = world.templates[me.template]
-            .definitions
-            .as_ref()?
-            .range
-            .as_ref()?
-            .bounding_circle_radius;
-        world.partition.as_ref()?.closest(
-            id,
-            position,
-            range,
-            |other| {
-                let target = world.object(other)?;
-                let r = world.templates[target.template]
-                    .definitions
-                    .as_ref()?
-                    .range
-                    .as_ref()?
-                    .bounding_circle_radius;
-                Some(geometry::boundary_distance(position, target.position, radius, r).0)
-            },
-            |other| {
-                let Some(target) = world.object(other) else {
-                    return false;
-                };
-                let t = &world.templates[target.template];
-                !World::effectively_dead(target)
-                    && relationship_enemies(me.actor.player, target.actor.player)
-                    && t.is_kind_of("INFANTRY")
-                    && !t.can_stealth
-                    && world.templates[me.template]
-                        .definitions
-                        .as_ref()
-                        .and_then(|d| d.range.as_ref())
-                        .is_some_and(|r| {
-                            let rb = t
-                                .definitions
-                                .as_ref()
-                                .and_then(|d| d.range.as_ref())
-                                .map_or(0.0, |r| r.bounding_circle_radius);
-                            geometry::within_range(
-                                geometry::boundary_distance(position, target.position, radius, rb)
-                                    .0,
-                                r.attack_range,
-                                r.minimum_range,
-                            )
-                        })
-                    && ctx.is_none_or(|ctx| {
-                        let (top, _, los) = world.attack_geometry[me.template];
-                        if !los {
-                            return true;
-                        }
-                        let from = [position[0], position[1], position[2] + top];
-                        let to = [
-                            target.position[0],
-                            target.position[1],
-                            target.position[2] + world.attack_geometry[target.template].0,
-                        ];
-                        world.terrain.as_ref().is_some_and(|terrain| {
-                            terrain.clear_line_of_sight(from, to).unwrap_or(true)
-                        }) && world.attack_target(id, other).is_some_and(|mut t| {
-                            t.query.line_of_sight = true;
-                            !ctx.finder.attack_view_blocked(&t.query, position)
-                        })
-                    })
-            },
-        )
+    fn closest_enemy(
+        &self,
+        id: u32,
+        range: f32,
+        attack_buildings: bool,
+        ctx: Option<&motion::Ctx>,
+    ) -> Option<u32> {
+        self.0.find_closest_enemy(id, range, attack_buildings, ctx)
     }
     fn now(&self) -> u32 {
         self.0.tick

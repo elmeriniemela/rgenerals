@@ -1,0 +1,28 @@
+# Targeting
+
+Idle units choose targets with `AI::findClosestEnemy` and its partition filters, so
+tanks, vehicles and (when the mood allows) structures are acquired like infantry
+were. Evidence is source-derived logic plus stock-data scenarios; no stock executable
+was used.
+
+## Demo
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/crusader-structure-attack.json --paused
+```
+
+The enemy Humvee now acquires the Crusader and shoots back until it dies (the tank
+ends at 415 of 480 health); `crusader-veterancy.json` shows the same return fire.
+
+## Original path and implemented subset
+
+| Step | Source | Rust |
+|---|---|---|
+| Closest enemy | `AI::findClosestEnemy`, `PartitionManager::getClosestObject` | `objects/targeting.rs::find_closest_enemy` |
+| Filters | live map enemies, reject buildings unless `ATTACK_BUILDINGS` (base defenses pass), within attack range (human players), line of sight, possible to attack | same order |
+| Possible to attack | `WeaponSet::getAbleToAttackSpecificObject`, `getAbleToUseWeaponAgainstTarget`, `getVictimAntiMask`, `Weapon::estimateWeaponDamage` | `able_to_attack`, `victim_anti_mask`, `estimate_weapon_damage` |
+| Weapon masks | `Anti*` weapon fields, `m_totalAntiMask` | `weapon_set::ANTI_*`, `Definitions.anti` |
+
+Not ported: fog/shroud, stealth detection (stealth-capable victims are never
+acquired), containers and garrisons, the insignificant-building filter,
+computer-player acquisition, `AttackPriorityInfo` and airborne target statuses.

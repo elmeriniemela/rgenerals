@@ -30,12 +30,18 @@ pub struct Definitions {
     /// ProjectileObject weapons: the shell is launched and damages on detonation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub projectile: Option<crate::projectile::Weapon>,
+    /// `m_antiMask` of the (primary) weapon; the template default is ANTI_GROUND.
+    #[serde(default = "default_anti")]
+    pub anti: u32,
     /// The weapon's own `WeaponBonus` lines (`WeaponTemplate::m_extraBonus`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bonus: Option<crate::veterancy::BonusSet>,
     pub excluded_modules: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range: Option<geometry::RangeDefinition>,
+}
+fn default_anti() -> u32 {
+    crate::weapon_set::ANTI_GROUND
 }
 impl Definitions {
     pub fn validate(&self) -> Result<(), String> {

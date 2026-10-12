@@ -5,6 +5,16 @@ use crate::armor::ArmorTable;
 use crate::damage_types::DamageType;
 use serde::{Deserialize, Serialize};
 
+/// `WEAPON_ANTI_*` bits (Weapon.h): what a weapon may target.
+pub const ANTI_AIRBORNE_VEHICLE: u32 = 0x01;
+pub const ANTI_GROUND: u32 = 0x02;
+pub const ANTI_PROJECTILE: u32 = 0x04;
+pub const ANTI_SMALL_MISSILE: u32 = 0x08;
+pub const ANTI_MINE: u32 = 0x10;
+pub const ANTI_AIRBORNE_INFANTRY: u32 = 0x20;
+pub const ANTI_BALLISTIC_MISSILE: u32 = 0x40;
+pub const ANTI_PARACHUTE: u32 = 0x80;
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Candidate {

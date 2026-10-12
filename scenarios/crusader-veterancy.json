@@ -7,7 +7,7 @@
       ]
     }
   ],
-  "review": "A USA war factory produces a Crusader (id 8). Five enemy Humvees (ids 3-7, 240 health, 50 experience each) stand in a cluster. The Crusader is ordered at tick 451, 698, 940 and 1181 to attack Humvees 3, 4, 6 and 7 in turn: the first dies at tick 693, the next two together at 935 (a shell's 5-unit burst catches both) and the fourth at 1176. Each kill adds the victim's ExperienceValue; at 200 experience (ExperienceRequired) the tank becomes a veteran at tick 1176: its 480 maximum health becomes 576 with the same fraction, its shells hit for 66 (110%) and it fires every 50 frames instead of 60 (the delay is divided by the 120% rate of fire and floored). Humvee 7 therefore dies four 66-damage shells later at tick 1384 and the Crusader ends with 250 experience. Shells are drawn as the static shell model (yaw only); use the HUD experience, level, health and shot expectations. Level-up effects, sounds and the promotion icon are client side and not shown.",
+  "review": "A USA war factory produces a Crusader (id 8). Five enemy Humvees (ids 3-7, 240 health, 50 experience each) stand in a cluster. The Crusader is ordered at tick 451, 698, 940 and 1181 to attack Humvees 3, 4, 6 and 7 in turn: the first dies at tick 693, the next two together at 935 (a shell's 5-unit burst catches both) and the fourth at 1176. Each kill adds the victim's ExperienceValue; at 200 experience (ExperienceRequired) the tank becomes a veteran at tick 1176: its 480 maximum health becomes 576 with the same fraction, its shells hit for 66 (110%) and it fires every 50 frames instead of 60 (the delay is divided by the 120% rate of fire and floored). Humvee 7 therefore dies four 66-damage shells later at tick 1384 and the Crusader ends with 250 experience. Shells are drawn as the static shell model (yaw only); use the HUD experience, level, health and shot expectations. The idle Humvees acquire the Crusader and shoot back (their machine guns), so it survives the fight with 37.5 of 576 health. Level-up effects, sounds and the promotion icon are client side and not shown.",
   "expect": [
     {
       "tick": 404,
@@ -23,10 +23,10 @@
     {
       "tick": 700,
       "object": 8,
-      "see": "The first Humvee is dead: 50 experience, still a regular tank",
+      "see": "The first Humvee is dead: 50 experience, still a regular tank; the others have shot back (480 health became 347.5)",
       "experience": 50,
       "level": 0,
-      "health": 480.0
+      "health": 347.5
     },
     {
       "tick": 940,
@@ -38,10 +38,10 @@
     {
       "tick": 1200,
       "object": 8,
-      "see": "The fourth kill makes the Crusader a veteran: 480 health became 576",
+      "see": "The fourth kill makes the Crusader a veteran: maximum health 576, 105 left after the return fire",
       "experience": 200,
       "level": 1,
-      "health": 576.0
+      "health": 105.0
     },
     {
       "tick": 1240,

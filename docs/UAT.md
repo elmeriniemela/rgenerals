@@ -108,3 +108,9 @@ headless checks cover all of it, visual review is pending.
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/crusader-veterancy.json --paused
 ```
+
+Scenarios `scenarios/crusader-structure-attack.json`, `scenarios/crusader-veterancy.json`. Changed: idle enemy Humvees now acquire the Crusader (any attackable unit, not only infantry) and shoot back, so the tank takes damage (415 of 480 health after the Humvee duel; 37.5 of 576 at the end of the veterancy fight). Kill ticks and veterancy are unchanged; in `ranger-armor-targets.json` the stopped Ranger re-acquires the dozer. Inspect the HUD health expectations. Known limits: no stealth, fog or attack priorities ([TARGETING](TARGETING.md)); headless checks cover it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/crusader-veterancy.json --paused
+```

@@ -975,9 +975,15 @@ fn crusader_shells_hit_their_victims_and_structures_on_contact_deterministically
     assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
     let hits = |target| run.events.iter().filter(|e| e.target == target).count();
     // 18 shells, every one a hit: four destroy the 240-health Humvee, fourteen
-    // the 800-health plant.
+    // the 800-health plant. The Humvee's own gun hits the Crusader meanwhile.
     assert_eq!((hits(4), hits(3)), (4, 14));
-    assert!(run.events.iter().all(|e| e.source == 5 && e.damage == 60.0));
+    assert!(
+        run.events
+            .iter()
+            .filter(|e| e.source == 5)
+            .all(|e| e.damage == 60.0)
+    );
+    assert!(run.events.iter().any(|e| e.source == 4 && e.target == 5));
     assert_eq!(shells.len(), 18);
     assert!(
         run.world
@@ -1046,7 +1052,11 @@ fn kills_promote_a_crusader_whose_shells_then_hit_harder_and_faster() {
     let ticks: Vec<u32> = on_last.iter().map(|e| e.tick).collect();
     assert_eq!(ticks, [1234, 1284, 1334, 1384]);
     // Before the promotion every shell does 60 on a 60-frame cadence.
-    let early: Vec<_> = run.events.iter().filter(|e| e.tick < 1176).collect();
+    let early: Vec<_> = run
+        .events
+        .iter()
+        .filter(|e| e.tick < 1176 && e.source == 8)
+        .collect();
     assert!(!early.is_empty() && early.iter().all(|e| e.damage == 60.0));
     let world = run.world.core().unwrap();
     assert_eq!(world.veterancy_of(8), Some((250, 1)));

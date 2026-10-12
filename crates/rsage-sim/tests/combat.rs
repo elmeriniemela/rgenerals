@@ -48,6 +48,7 @@ fn definitions() -> Definitions {
         weapon_slots: None,
         projectile: None,
         bonus: None,
+        anti: rsage_sim::weapon_set::ANTI_GROUND,
         excluded_modules: vec![],
         range: None,
     }
