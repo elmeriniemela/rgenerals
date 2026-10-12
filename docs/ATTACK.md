@@ -20,6 +20,8 @@ the new timing does not replace the weapon-only regression expectation.
 
 ## Original path and implemented boundary
 
+Projectile guns (the Crusader) share this lifecycle and fire through [PROJECTILE](PROJECTILE.md).
+
 ### Turreted vehicle lifecycle (source trace)
 
 | Step | Zero Hour source path and ordering |

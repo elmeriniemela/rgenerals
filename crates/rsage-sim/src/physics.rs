@@ -107,6 +107,12 @@ impl Physics {
     pub fn snapshot(&self) -> &Snapshot {
         &self.state
     }
+    /// `PhysicsBehavior::transferVelocityTo`: add this velocity to `that`.
+    pub fn add_velocity(&mut self, velocity: [f32; 3]) {
+        for (v, a) in self.state.velocity.iter_mut().zip(velocity) {
+            *v += a;
+        }
+    }
     pub fn locomotor_braking(&self) -> bool {
         self.locomotor_braking
     }

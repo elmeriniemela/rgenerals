@@ -921,3 +921,43 @@ fn produced_humvee_uses_its_turret_gun_against_stock_ground_victims() {
         assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
     }
 }
+
+#[test]
+fn crusader_shells_fly_and_splash_the_ranger_group_deterministically() {
+    let mut max_flying = 0;
+    let Some(run) = play("crusader-shell-attack.json", |world| {
+        let core = world.core().unwrap();
+        max_flying = max_flying.max(core.projectile_system().unwrap().flights().len());
+    }) else {
+        return;
+    };
+    assert!(run.assertions);
+    assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
+    // 17 shells: ARMOR_PIERCING 60 at 10% on the aimed Ranger every time, and on
+    // two neighbors for the bursts that landed within 5 units of them.
+    let hits = |target| run.events.iter().filter(|e| e.target == target).count();
+    assert_eq!((hits(3), hits(4), hits(5), hits(6)), (17, 6, 6, 0));
+    assert!(run.events.iter().all(|e| e.source == 7 && e.damage == 6.0));
+    // One shell at a time (a 10-frame flight every 60 frames), all gone afterwards.
+    assert_eq!(max_flying, 1);
+    assert!(
+        run.world
+            .core()
+            .unwrap()
+            .projectile_system()
+            .unwrap()
+            .flights()
+            .is_empty()
+    );
+    let vfs = vfs().unwrap();
+    let prepared =
+        rsage_scenario::load_with_vfs(vfs, &root().join("scenarios/crusader-shell-attack.json"))
+            .unwrap();
+    let mut first = prepared.initial;
+    let mut replay = first.clone();
+    for tick in 0..prepared.scenario.tick_limit {
+        first.step(|_| {});
+        replay.step(|_| {});
+        assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
+    }
+}

@@ -424,7 +424,7 @@ impl World {
     }
     /// ThingFactory/GameLogic registration of an object created during play, in the
     /// order the setup path registers each subsystem.
-    fn register_spawned(&mut self, id: u32) -> Result<(), String> {
+    pub(super) fn register_spawned(&mut self, id: u32) -> Result<(), String> {
         let index = self.index(id).unwrap();
         let o = self.objects[index].as_ref().unwrap();
         let (template, position, angle) = (o.template, o.position, o.angle);

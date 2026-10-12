@@ -884,6 +884,16 @@ fn resolve_hierarchy(
 /// Pristine (unanimated) bone translations by lowercase name, in pivot order:
 /// what `W3DModelDraw::getPristineBonePositions` reads. Meshes are not validated.
 pub fn pristine_bones(vfs: &VirtualFileSystem, path: &str) -> Result<Vec<(String, [f32; 3])>> {
+    Ok(pristine_bone_transforms(vfs, path)?
+        .into_iter()
+        .map(|(name, m)| (name, [m[0][3], m[1][3], m[2][3]]))
+        .collect())
+}
+/// Pristine bone transforms by lowercase name, in pivot order (`findPristineBone`).
+pub fn pristine_bone_transforms(
+    vfs: &VirtualFileSystem,
+    path: &str,
+) -> Result<Vec<(String, Matrix)>> {
     let mut files = vec![read_chunks(vfs, path, false)?];
     let (hname, transforms) = resolve_hierarchy(vfs, &mut files, false)?;
     let Some(hierarchy) = files
@@ -897,7 +907,7 @@ pub fn pristine_bones(vfs: &VirtualFileSystem, path: &str) -> Result<Vec<(String
         .pivots
         .iter()
         .zip(&transforms)
-        .map(|(p, t)| (p.name.to_ascii_lowercase(), [t[0][3], t[1][3], t[2][3]]))
+        .map(|(p, t)| (p.name.to_ascii_lowercase(), *t))
         .collect())
 }
 /// Resolve the HLOD's referenced hierarchy through the same verified VFS.

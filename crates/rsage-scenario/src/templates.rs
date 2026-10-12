@@ -488,6 +488,113 @@ impl Store {
             _ => [height, height * 0.5],
         })
     }
+    /// Launch data and geometry height of one template (see `ProjectileSpec`).
+    pub fn projectile_spec(
+        &self,
+        vfs: &VirtualFileSystem,
+        template: &ThingTemplate,
+    ) -> Result<rsage_sim::objects::ProjectileSpec> {
+        use rsage_sim::matrix::Matrix;
+        use rsage_sim::projectile::LaunchSpec;
+        let thing = self.thing(&template.name)?;
+        let height = thing
+            .field("GeometryHeight")
+            .and_then(Value::real)
+            .unwrap_or(1.0);
+        let launches = template
+            .definitions
+            .as_ref()
+            .is_some_and(|d| d.projectile.is_some());
+        if !launches {
+            return Ok(rsage_sim::objects::ProjectileSpec {
+                launch: None,
+                height,
+            });
+        }
+        // W3DModelDraw's default ConditionState: the tank draw's model and bone names.
+        let module = thing
+            .draws
+            .iter()
+            .find(|m| {
+                matches!(
+                    m.module.name.as_str(),
+                    "W3DModelDraw" | "W3DTruckDraw" | "W3DTankDraw"
+                )
+            })
+            .ok_or_else(|| Error(format!("{} has no model draw", template.name)))?;
+        let state = module
+            .module
+            .fields
+            .iter()
+            .find_map(|e| match (&e.token[..], &e.value) {
+                ("DefaultConditionState", Value::Block { fields, .. }) => Some(fields),
+                _ => None,
+            })
+            .ok_or_else(|| Error(format!("{} has no default condition state", template.name)))?;
+        let tokens = |token: &str| -> Option<Vec<String>> {
+            state.iter().rev().find_map(|e| match &e.value {
+                Value::Tokens(t) if e.token == token => Some(t.clone()),
+                _ => None,
+            })
+        };
+        let angle = |token: &str| {
+            state
+                .iter()
+                .rev()
+                .find(|e| e.token == token)
+                .and_then(|e| e.value.real())
+                .unwrap_or(0.0)
+        };
+        let model = state
+            .iter()
+            .find_map(|e| match (&e.token[..], &e.value) {
+                ("Model", Value::Tokens(t)) if t.len() == 1 => Some(t[0].clone()),
+                _ => None,
+            })
+            .ok_or_else(|| Error(format!("{} has no model", template.name)))?;
+        let launch_bone = state
+            .iter()
+            .filter(|e| e.token == "WeaponLaunchBone")
+            .find_map(|e| match &e.value {
+                Value::Tokens(t) if t.len() == 2 && t[0] == "PRIMARY" => Some(t[1].to_lowercase()),
+                _ => None,
+            })
+            .ok_or_else(|| Error(format!("{} has no PRIMARY launch bone", template.name)))?;
+        let turret_bone = tokens("Turret").and_then(|t| t.first().map(|b| b.to_lowercase()));
+        let pitch_bone = tokens("TurretPitch").and_then(|t| t.first().map(|b| b.to_lowercase()));
+        let bones = rsage_assets::w3d::pristine_bone_transforms(
+            vfs,
+            &format!("art/w3d/{}.w3d", model.to_ascii_lowercase()),
+        )?;
+        let find = |name: &str| bones.iter().find(|(n, _)| n == name).map(|(_, m)| *m);
+        // validateWeaponBarrelInfo: numbered bones first, then the unadorned name.
+        let bone = find(&format!("{launch_bone}01"))
+            .or_else(|| find(&launch_bone))
+            .ok_or_else(|| {
+                Error(format!(
+                    "{}: launch bone {launch_bone} not found",
+                    template.name
+                ))
+            })?;
+        let position = |name: Option<String>| -> Result<[f32; 3]> {
+            match name {
+                None => Ok([0.0; 3]),
+                Some(n) => find(&n)
+                    .map(|m| [m[0][3], m[1][3], m[2][3]])
+                    .ok_or_else(|| Error(format!("{}: turret bone {n} not found", template.name))),
+            }
+        };
+        Ok(rsage_sim::objects::ProjectileSpec {
+            launch: Some(LaunchSpec {
+                bone: Matrix(bone),
+                turret_position: position(turret_bone)?,
+                pitch_position: position(pitch_bone)?,
+                art_angle: angle("TurretArtAngle"),
+                art_pitch: angle("TurretArtPitch"),
+            }),
+            height,
+        })
+    }
     pub fn physics(&self, name: &str) -> Result<Option<rsage_sim::physics::Definition>> {
         let thing = self.thing(name)?;
         let Some(m) = thing
@@ -497,9 +604,6 @@ impl Store {
         else {
             return Ok(None);
         };
-        if thing.kind_of().iter().any(|k| k == "PROJECTILE") {
-            return Err(Error(format!("physics for projectile {name} not ported")));
-        }
         let field = |token| {
             m.module
                 .fields

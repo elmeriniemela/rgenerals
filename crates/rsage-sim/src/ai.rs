@@ -572,6 +572,10 @@ impl Ai {
         self.turret = Some(Turret::new(data, now, rng));
         self.attack.set_turreted();
     }
+    /// `TurretAI::getTurretAngle` of the (single) turret, when present.
+    pub fn turret_angle(&self) -> Option<f32> {
+        self.turret.as_ref().map(|t| t.snapshot().angle)
+    }
     pub fn hash_turret(&self, crc: &mut rsage_compat::checksum::Crc) {
         let Some(turret) = &self.turret else { return };
         let s = turret.snapshot();

@@ -74,6 +74,7 @@ fn setup() -> (Scenario, Definitions) {
         reload_frames: 21,
         clip_size: 3,
         weapon_slots: None,
+        projectile: None,
         excluded_modules: vec![],
         range: None,
     };

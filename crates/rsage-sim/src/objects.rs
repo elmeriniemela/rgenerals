@@ -18,8 +18,10 @@ mod construction;
 pub mod death;
 mod group;
 mod production;
+mod projectile;
 mod supply;
 pub use group::GroupConfig;
+pub use projectile::{ProjectileSpec, System as ProjectileSystem};
 
 pub const MODULEINTERFACE_UPDATE: u32 = 0x1;
 pub const MODULEINTERFACE_BODY: u32 = 0x20;
@@ -101,6 +103,11 @@ pub enum ModuleData {
         tag: String,
         frames: u32,
     },
+    /// DumbProjectileBehavior: the ported projectile flight.
+    Projectile {
+        tag: String,
+        data: crate::projectile::Data,
+    },
     /// An original module that is not ported: constructed and registered, inert.
     Stub {
         tag: String,
@@ -115,6 +122,7 @@ impl ModuleData {
             | Self::SlowDeath { tag, .. }
             | Self::DestroyDie { tag, .. }
             | Self::DiagnosticSleep { tag, .. }
+            | Self::Projectile { tag, .. }
             | Self::Stub { tag, .. } => tag,
         }
     }
@@ -413,9 +421,20 @@ pub struct World {
     /// only see a read-only world view reserve and release docking slots.
     hub: std::cell::RefCell<crate::supply::Hub>,
     supply_enabled: bool,
+    projectiles: Option<projectile::System>,
     pending_destroy: Vec<u32>,
     stub_updates: u64,
     boundaries: Vec<Boundary>,
+}
+
+/// One victim's health change from `hit`.
+#[derive(Debug, Clone, Copy)]
+struct Hit {
+    damage: f32,
+    before: f32,
+    health: f32,
+    maximum: f32,
+    died: bool,
 }
 
 /// Immutable template catalogs used by setup and runtime-created objects.
@@ -755,6 +774,7 @@ impl World {
             production: None,
             hub: Default::default(),
             supply_enabled: false,
+            projectiles: None,
             pending_destroy: vec![],
             next_force: 0,
             stub_updates: 0,
@@ -1765,6 +1785,9 @@ impl World {
         let owner = self.object(source)?;
         let victim = self.object(target)?;
         let definition = self.templates[owner.template].definitions.as_ref()?;
+        if !self.within_target_pitch(owner, victim) {
+            return None;
+        }
         let Some(slots) = &definition.weapon_slots else {
             return Some(0);
         };
@@ -1939,6 +1962,9 @@ impl World {
         }
         self.physics.remove(&id);
         self.locomotors.remove(&id);
+        if let Some(p) = &mut self.projectiles {
+            p.flights.remove(&id);
+        }
         // AIDockState's destructor halts the dock machine: say goodbye to every dock.
         let hub = self.hub.get_mut();
         hub.docks.remove(&id);
@@ -2358,6 +2384,7 @@ impl World {
                     }
                     SLEEP_NONE
                 }
+                ModuleData::Projectile { .. } => self.update_projectile(index, &mut emit),
                 // Unported module: do nothing and sleep until something wakes it.
                 ModuleData::Stub { .. } => {
                     if self
@@ -2365,7 +2392,7 @@ impl World {
                         .get(&reference.object)
                         .is_some_and(|(h, _)| *h == handle)
                     {
-                        self.update_physics(index)
+                        self.update_physics(index, &mut emit)
                     } else if self.is_dock_module(reference.object, handle) {
                         self.update_dock(reference.object)
                     } else if self.is_production_module(reference.object, slot) {
@@ -2412,7 +2439,7 @@ impl World {
         }
         self.tick += 1;
     }
-    fn update_physics(&mut self, index: usize) -> u32 {
+    fn update_physics(&mut self, index: usize, emit: &mut impl FnMut(Event)) -> u32 {
         let o = self.objects[index].as_ref().unwrap();
         let id = o.actor.id;
         let angle = self.partition.as_ref().unwrap().entry(id).unwrap().angle;
@@ -2433,18 +2460,30 @@ impl World {
             inputs,
             |x, y| terrain.sample(x, y).expect("bounded core position").height,
         );
-        let refreshed_angle = self.locomotors.get_mut(&id).map_or_else(
-            || rsage_compat::numeric::atan2(angle.sin(), angle.cos()),
-            |(l, _)| l.orientation_after_physics(angle),
-        );
+        let projectile = self
+            .projectiles
+            .as_ref()
+            .is_some_and(|p| p.flights.contains_key(&id));
         self.set_position(id, result.position)
             .expect("bounded physics position");
-        self.set_orientation(id, refreshed_angle)
-            .expect("physics transform yaw");
-        if result.landed {
-            self.boundary(id, "physics: ground-contact callbacks not ported");
+        if !projectile {
+            let refreshed_angle = self.locomotors.get_mut(&id).map_or_else(
+                || rsage_compat::numeric::atan2(angle.sin(), angle.cos()),
+                |(l, _)| l.orientation_after_physics(angle),
+            );
+            self.set_orientation(id, refreshed_angle)
+                .expect("physics transform yaw");
         }
-        if result.falling_damage > 0.0 {
+        if result.landed {
+            if projectile {
+                // obj->onCollide(NULL, ...) -> projectileHandleCollision(NULL).
+                self.detonate_projectile(id, emit);
+            } else {
+                self.boundary(id, "physics: ground-contact callbacks not ported");
+            }
+        }
+        // Projectiles carry a projectile-update interface: no falling damage.
+        if result.falling_damage > 0.0 && !projectile {
             self.boundary(id, "physics: falling-damage application not ported");
         }
         result.sleep
@@ -2659,8 +2698,46 @@ impl World {
         let damage_type = d.damage_type;
         let (raw_damage, reload, delay, clip) =
             (d.damage, d.reload_frames, d.delay_frames, d.clip_size);
+        let projectile = d.projectile.is_some();
         let j = self.index(target).unwrap();
+        // A projectile weapon deals no damage until its shell detonates.
+        let hit = if projectile {
+            None
+        } else {
+            match self.hit(j, raw_damage, damage_type) {
+                Some(hit) => Some(hit),
+                None => return,
+            }
+        };
+        let source = self.objects[index].as_mut().unwrap();
+        source.actor.shots += 1;
+        source.actor.ammo -= 1;
+        source.last_shot = Some(tick);
+        if source.actor.ammo == 0 {
+            source.actor.ammo = if clip == 0 { i32::MAX as u32 } else { clip };
+            source.actor.ready_at = tick + reload;
+            source.reloading = true;
+        } else {
+            source.actor.ready_at = tick + delay;
+            source.reloading = false;
+        }
+        match hit {
+            Some(hit) => self.finish_hit(id, j, hit, emit),
+            None => self.launch_projectile(index, target),
+        }
+    }
+    /// ActiveBody::attemptDamage's health change for one victim: armor adjustment
+    /// by the victim's own table, clamp to its own maximum. `None` when the victim's
+    /// armor is not representable (recorded as a boundary).
+    fn hit(
+        &mut self,
+        j: usize,
+        raw_damage: f32,
+        damage_type: crate::damage_types::DamageType,
+    ) -> Option<Hit> {
+        let tick = self.tick;
         let victim = self.objects[j].as_ref().unwrap();
+        let target = victim.actor.id;
         let template = &self.templates[victim.template];
         // Victim's armor/body maximum, not the shooter's.
         let (maximum, armor) = match &template.definitions {
@@ -2679,7 +2756,7 @@ impl World {
         };
         let Some(armor) = armor else {
             self.boundary(target, "damage: default ArmorSet not representable");
-            return;
+            return None;
         };
         let damage = armor.adjust_damage(damage_type, raw_damage);
         let victim = self.objects[j].as_mut().unwrap();
@@ -2692,22 +2769,27 @@ impl World {
         if died {
             victim.actor.death_tick = Some(tick);
         }
-        let source = self.objects[index].as_mut().unwrap();
-        source.actor.shots += 1;
-        source.actor.ammo -= 1;
-        source.last_shot = Some(tick);
-        if source.actor.ammo == 0 {
-            source.actor.ammo = if clip == 0 { i32::MAX as u32 } else { clip };
-            source.actor.ready_at = tick + reload;
-            source.reloading = true;
-        } else {
-            source.actor.ready_at = tick + delay;
-            source.reloading = false;
-        }
+        Some(Hit {
+            damage,
+            before,
+            health,
+            maximum,
+            died,
+        })
+    }
+    /// The event, ActiveBody's fear check and the death callbacks of one hit.
+    fn finish_hit(&mut self, source: u32, j: usize, hit: Hit, emit: &mut impl FnMut(Event)) {
+        let Hit {
+            damage,
+            before,
+            health,
+            maximum,
+            died,
+        } = hit;
         emit(Event {
-            tick,
-            source: id,
-            target,
+            tick: self.tick,
+            source,
+            target: self.objects[j].as_ref().unwrap().actor.id,
             damage,
             clipped_damage: before - health,
             health,
@@ -2904,6 +2986,9 @@ impl World {
         if let Some(p) = &self.production {
             p.hash_state(&mut crc);
         }
+        if let Some(p) = &self.projectiles {
+            p.hash_state(&mut crc);
+        }
         if let Some(c) = &self.construction {
             for o in self.objects() {
                 crc.update(&[u8::from(o.conditions.constructing)]);
@@ -2961,6 +3046,19 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         }
         ModuleData::DestroyDie { .. } => !update,
         ModuleData::DiagnosticSleep { frames, .. } => update && (1..=1_000_000).contains(frames),
+        ModuleData::Projectile { data, .. } => {
+            update
+                && data.max_lifespan > 0
+                && [
+                    data.first_height,
+                    data.second_height,
+                    data.first_percent_indent,
+                    data.second_percent_indent,
+                    data.adjust_per_frame,
+                ]
+                .iter()
+                .all(|v| v.is_finite())
+        }
         ModuleData::Stub { name, .. } => !name.is_empty(),
     };
     let wakes = |steps: &[ConstructStep]| {

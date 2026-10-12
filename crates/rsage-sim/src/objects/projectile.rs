@@ -1,0 +1,454 @@
+//! World integration of projectile weapons: `Weapon::fireWeaponTemplate`'s
+//! projectile branch, `DumbProjectileBehavior`'s per-frame update and detonation,
+//! and `WeaponTemplate::dealDamageInternal`'s radius loop. See docs/PROJECTILE.md.
+use super::*;
+use crate::matrix::Matrix;
+use crate::projectile::{self as proj, Flight, LaunchSpec};
+use rsage_compat::numeric::atan2;
+use std::f32::consts::PI;
+
+/// Host-prepared per-template inputs.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ProjectileSpec {
+    /// Pristine launch data of the template's first PRIMARY barrel.
+    pub launch: Option<LaunchSpec>,
+    /// GeometryHeight (bounding sphere and center for radius damage).
+    pub height: f32,
+}
+
+/// Projectile weapons enabled on a world: specs and the shells in flight.
+#[derive(Debug, Clone, Default)]
+pub struct System {
+    specs: Vec<ProjectileSpec>,
+    bounds: Vec<proj::Bounds>,
+    pub(super) flights: BTreeMap<u32, Flight>,
+}
+impl System {
+    pub fn flights(&self) -> &BTreeMap<u32, Flight> {
+        &self.flights
+    }
+    pub(super) fn hash_state(&self, crc: &mut Crc) {
+        crc.update(b"projectile-flight-v1");
+        for (&id, f) in &self.flights {
+            let mut word = |v: u32| crc.update(&v.to_le_bytes());
+            word(id);
+            word(f.launcher);
+            word(f.victim.unwrap_or(u32::MAX));
+            word(f.lifespan_frame);
+            word(f.step as u32);
+            word(f.segments as u32);
+            word(u32::from(f.detonated));
+            for v in f.start.iter().chain(&f.end) {
+                word(v.to_bits());
+            }
+            word(f.path.len() as u32);
+        }
+    }
+}
+
+impl World {
+    pub fn projectile_system(&self) -> Option<&System> {
+        self.projectiles.as_ref()
+    }
+    /// `Weapon::isWithinTargetPitch` for the weapon `source` would fire at `target`.
+    pub(super) fn within_target_pitch(&self, source: &Object, target: &Object) -> bool {
+        let Some(system) = &self.projectiles else {
+            return true;
+        };
+        let Some(limits) = self.templates[source.template]
+            .definitions
+            .as_ref()
+            .and_then(|d| d.projectile.as_ref())
+            .and_then(|w| w.pitch)
+        else {
+            return true;
+        };
+        proj::within_target_pitch(
+            source.position,
+            &system.bounds[source.template],
+            target.position,
+            &system.bounds[target.template],
+            limits,
+        )
+    }
+    /// Prepare projectile weapons once after movement. `specs` is indexed by template.
+    pub fn enable_projectiles(&mut self, specs: Vec<ProjectileSpec>) -> Result<(), String> {
+        if self.projectiles.is_some()
+            || self.tick != 0
+            || !self.movement_enabled
+            || !self.physics_enabled
+            || specs.len() != self.templates.len()
+            || specs
+                .iter()
+                .any(|s| !s.height.is_finite() || s.height < 0.0)
+        {
+            return Err("projectiles must be prepared once after movement".into());
+        }
+        let mut bounds = vec![];
+        for (template, spec) in self.templates.iter().zip(&specs) {
+            let g = self.retained.geometries[bounds.len()];
+            bounds.push(proj::bounds(g.shape, g.major, g.minor, spec.height));
+            let Some(weapon) = template
+                .definitions
+                .as_ref()
+                .and_then(|d| d.projectile.as_ref())
+            else {
+                continue;
+            };
+            let shell = self
+                .templates
+                .iter()
+                .position(|t| t.name == weapon.template)
+                .ok_or_else(|| format!("missing projectile template {}", weapon.template))?;
+            if !self.templates[shell]
+                .modules
+                .iter()
+                .any(|m| matches!(m.data, ModuleData::Projectile { .. }))
+                || self.retained.physics_defs[shell].is_none()
+            {
+                return Err(format!("{} is not a flying projectile", weapon.template));
+            }
+            if spec.launch.is_none() {
+                return Err(format!("{} has no projectile launch bone", template.name));
+            }
+        }
+        if let Some(partition) = &mut self.partition {
+            let terrain = self.terrain.as_ref().ok_or("projectiles require terrain")?;
+            partition.cache_terrain(|x, y| terrain.sample(x, y).map_or(0.0, |s| s.height));
+        }
+        let mut identity = Crc::default();
+        identity.update(&self.config_crc.to_le_bytes());
+        identity.update(b"projectile-weapons-v1");
+        identity.update(&serde_json::to_vec(&specs).map_err(|e| e.to_string())?);
+        self.config_crc = identity.value();
+        self.projectiles = Some(System {
+            specs,
+            bounds,
+            flights: BTreeMap::new(),
+        });
+        Ok(())
+    }
+    fn ground_height(&self, x: f32, y: f32) -> f32 {
+        self.terrain
+            .as_ref()
+            .and_then(|t| t.sample(x, y).ok())
+            .map_or(0.0, |s| s.height)
+    }
+    /// The victim's `getCenterPosition`.
+    fn center_position(&self, o: &Object) -> [f32; 3] {
+        let delta = self.projectiles.as_ref().unwrap().bounds[o.template].center;
+        [o.position[0], o.position[1], o.position[2] + delta]
+    }
+    /// `estimateTerrainExtremesAlongLine`'s highest ground height.
+    fn highest_terrain(&self, a: [f32; 3], b: [f32; 3]) -> Option<f32> {
+        self.partition
+            .as_ref()?
+            .terrain_extremes_along_line([a[0], a[1]], [b[0], b[1]])
+            .map(|e| e[1])
+    }
+    /// `WeaponTemplate::fireWeaponTemplate`, projectile branch: pick the scatter
+    /// point, create the shell, position it at the launch bone and start its flight.
+    pub(super) fn launch_projectile(&mut self, index: usize, target: u32) {
+        if self.projectiles.is_none() {
+            let id = self.objects[index].as_ref().unwrap().actor.id;
+            self.boundary(id, "projectile: weapons are not enabled on this world");
+            return;
+        }
+        let now = self.tick;
+        let launcher = self.objects[index].as_ref().unwrap();
+        let (id, player, template, position) = (
+            launcher.actor.id,
+            launcher.actor.player,
+            launcher.template,
+            launcher.position,
+        );
+        let weapon = self.templates[template]
+            .definitions
+            .as_ref()
+            .and_then(|d| d.projectile.clone())
+            .expect("projectile weapon");
+        let (damage, damage_type) = {
+            let d = self.templates[template].definitions.as_ref().unwrap();
+            (d.damage, d.damage_type)
+        };
+        let victim = self.object(target).expect("fired at an existing victim");
+        let victim_template = &self.templates[victim.template];
+        let infantry = victim_template.is_kind_of("INFANTRY");
+        let structure = victim_template.is_kind_of("STRUCTURE");
+        let mut destination = victim.position;
+        let victim_center = self.center_position(victim);
+        let mut scatter_radius = 0.0;
+        if weapon.scatter > 0.0 || (weapon.scatter_infantry > 0.0 && infantry) {
+            // This weapon scatters: the victim object is no longer shot directly.
+            scatter_radius = weapon.scatter;
+            if structure {
+                destination = victim_center;
+            }
+            if weapon.scatter_infantry > 0.0 && infantry {
+                scatter_radius += weapon.scatter_infantry;
+            }
+            scatter_radius = self.random.logic.real(0.0, scatter_radius);
+            let angle = self.random.logic.real(0.0, 2.0 * PI);
+            destination[0] += scatter_radius * angle.cos();
+            destination[1] += scatter_radius * angle.sin();
+            destination[2] = self.ground_height(destination[0], destination[1]);
+        }
+        let shell = self
+            .templates
+            .iter()
+            .position(|t| t.name == weapon.template)
+            .expect("validated projectile template");
+        let setup = Setup {
+            id: None,
+            player,
+            unit: self.templates[shell].name.clone(),
+            position: [0.0; 3],
+            angle: 0.0,
+            aim_inputs: AimInputs {
+                relative_angle: 0.0,
+                aim_delta: 0.0,
+                preventing_aim: false,
+            },
+            module_tags: None,
+        };
+        let pid = self.new_object(&setup).expect("validated projectile");
+        self.register_spawned(pid)
+            .expect("validated projectile registration");
+        // Weapon::positionProjectileForLaunch.
+        let yaw = self.partition.as_ref().unwrap().entry(id).unwrap().angle;
+        let object = Matrix::from_yaw(position, yaw);
+        let turret_angle = self.objects[index]
+            .as_ref()
+            .unwrap()
+            .ai
+            .as_ref()
+            .and_then(Ai::turret_angle)
+            .unwrap_or(0.0);
+        let spec = self.projectiles.as_ref().unwrap().specs[template]
+            .launch
+            .clone()
+            .expect("validated launch bone");
+        let world = proj::launch_transform(&object, &spec, turret_angle, 0.0);
+        let launch = world.translation();
+        self.set_position(pid, launch)
+            .expect("bounded launch position");
+        self.set_orientation(pid, atan2(world.0[1][0], world.0[0][0]))
+            .expect("launch yaw");
+        let velocity = self.physics.get(&id).map(|(_, p)| p.snapshot().velocity);
+        if let (Some(velocity), Some((_, physics))) = (velocity, self.physics.get_mut(&pid)) {
+            physics.add_velocity(velocity);
+        }
+        // DumbProjectileBehavior::projectileFireAtObjectOrPosition.
+        let (aim_victim, end) = if scatter_radius > 0.0 {
+            (None, destination)
+        } else {
+            (Some(target), victim_center)
+        };
+        let data = self.objects[self.index(pid).unwrap()]
+            .as_ref()
+            .unwrap()
+            .modules
+            .iter()
+            .find_map(|m| match m {
+                ModuleData::Projectile { data, .. } => Some(data.clone()),
+                _ => None,
+            })
+            .expect("projectile module");
+        let flight = Flight::launch(
+            &data,
+            &weapon,
+            id,
+            aim_victim,
+            now + data.max_lifespan,
+            launch,
+            end,
+            |a, b| self.highest_terrain(a, b),
+        );
+        // Narrow-phase collisions (the shell hitting a structure or wall it flies
+        // through, or its intended victim) are an explicit boundary.
+        if let Some(flight) = &flight
+            && weapon.collide_mask & (proj::COLLIDE_STRUCTURES | proj::COLLIDE_WALLS) != 0
+            && self.objects().any(|o| {
+                let t = &self.templates[o.template];
+                (t.is_kind_of("STRUCTURE") || t.fence_width > 0.0)
+                    && o.actor.player != player
+                    && o.actor.id != pid
+                    && self
+                        .bounding_circle_radius(o.template)
+                        .is_some_and(|radius| {
+                            flight.path.iter().any(|p| {
+                                let (dx, dy) = (p[0] - o.position[0], p[1] - o.position[1]);
+                                dx * dx + dy * dy <= radius * radius
+                            })
+                        })
+            })
+        {
+            self.boundary(
+                pid,
+                "projectile: collision with structures along the flight path not ported",
+            );
+        }
+        match flight {
+            Some(mut flight) => {
+                flight.damage = damage;
+                flight.damage_type = damage_type;
+                flight.launcher_player = player;
+                self.projectiles
+                    .as_mut()
+                    .unwrap()
+                    .flights
+                    .insert(pid, flight);
+            }
+            None => self.queue_destroy(pid),
+        }
+    }
+    /// `DumbProjectileBehavior::update` for the shell at `index`.
+    pub(super) fn update_projectile(&mut self, index: usize, emit: &mut impl FnMut(Event)) -> u32 {
+        let object = self.objects[index].as_ref().unwrap();
+        let id = object.actor.id;
+        let data = object
+            .modules
+            .iter()
+            .find_map(|m| match m {
+                ModuleData::Projectile { data, .. } => Some(data.clone()),
+                _ => None,
+            })
+            .expect("projectile module");
+        let Some(mut flight) = self
+            .projectiles
+            .as_mut()
+            .and_then(|p| p.flights.remove(&id))
+        else {
+            // No flight path (never launched, or the launch failed): the step index
+            // is past the empty path, so detonate() kills the shell without a weapon.
+            self.detonate_without_weapon(index);
+            return SLEEP_NONE;
+        };
+        let victim = flight.victim.and_then(|v| self.object(v));
+        let victim_center = victim.map(|v| self.center_position(v));
+        let update = flight.update(self.tick, &data, victim_center, |a, b| {
+            self.highest_terrain(a, b)
+        });
+        self.projectiles
+            .as_mut()
+            .unwrap()
+            .flights
+            .insert(id, flight);
+        match update {
+            proj::Update::Detonate => self.detonate_projectile(id, emit),
+            proj::Update::Move { position, angle } => {
+                self.set_position(id, position)
+                    .expect("bounded flight position");
+                if let Some(angle) = angle {
+                    self.set_orientation(id, angle).expect("flight yaw");
+                }
+            }
+        }
+        SLEEP_NONE
+    }
+    /// `detonate()` with no detonation weapon: UNRESISTABLE damage of the maximum
+    /// health with DEATH_DETONATED (the shell's DestroyDie then destroys it).
+    fn detonate_without_weapon(&mut self, index: usize) {
+        let o = self.objects[index].as_ref().unwrap();
+        if o.actor.health <= 0.0 {
+            return;
+        }
+        let maximum = o
+            .modules
+            .iter()
+            .find_map(|m| match m {
+                ModuleData::ActiveBody { max_health, .. } => Some(*max_health),
+                _ => None,
+            })
+            .unwrap_or(0.0);
+        if let Some(hit) = self.hit(
+            index,
+            maximum,
+            crate::damage_types::DamageType::Unresistable,
+        ) && hit.died
+        {
+            self.on_die(index, hit.damage, hit.before - hit.health, hit.maximum);
+        }
+    }
+    /// `DumbProjectileBehavior::detonate` (a no-op after the first call).
+    pub(super) fn detonate_projectile(&mut self, id: u32, emit: &mut impl FnMut(Event)) {
+        let Some(flight) = self.projectiles.as_ref().unwrap().flights.get(&id) else {
+            return;
+        };
+        if flight.detonated {
+            return;
+        }
+        let flight = flight.clone();
+        let position = self.object(id).expect("detonating shell").position;
+        self.radius_damage(id, &flight, position, emit);
+        self.queue_destroy(id);
+        self.projectiles
+            .as_mut()
+            .unwrap()
+            .flights
+            .get_mut(&id)
+            .unwrap()
+            .detonated = true;
+    }
+    /// `WeaponTemplate::dealDamageInternal` for a projectile detonation.
+    fn radius_damage(
+        &mut self,
+        shell: u32,
+        flight: &Flight,
+        position: [f32; 3],
+        emit: &mut impl FnMut(Event),
+    ) {
+        let weapon = &flight.weapon;
+        let radius = weapon.primary_radius.max(weapon.secondary_radius);
+        let primary_squared = weapon.primary_radius * weapon.primary_radius;
+        let bounds = self.projectiles.as_ref().unwrap().bounds.clone();
+        // FROM_BOUNDINGSPHERE_3D from a point (no geometry on the origin side).
+        let distance = |id: u32| {
+            let o = self.object(id)?;
+            Some(proj::point_distance_squared(
+                position,
+                o.position,
+                &bounds[o.template],
+            ))
+        };
+        let mut victims = if radius > 0.0 {
+            self.partition
+                .as_ref()
+                .unwrap()
+                .in_range(position, radius, distance)
+        } else {
+            vec![]
+        };
+        // SimpleObjectIterator::insert prepends: the last encountered comes first.
+        victims.reverse();
+        for (id, distance_squared) in victims {
+            if id == shell || id == flight.launcher {
+                continue;
+            }
+            let Some(j) = self.index(id) else { continue };
+            let victim = self.objects[j].as_ref().unwrap();
+            let required = if victim.actor.player == flight.launcher_player {
+                proj::AFFECTS_ALLIES
+            } else if relationship_enemies(victim.actor.player, flight.launcher_player) {
+                proj::AFFECTS_ENEMIES
+            } else {
+                proj::AFFECTS_NEUTRALS
+            };
+            if weapon.affects & required == 0 {
+                continue;
+            }
+            let amount = if distance_squared <= primary_squared {
+                flight.damage
+            } else {
+                weapon.secondary_damage
+            };
+            // ActiveBody::attemptDamage ignores objects without a body and dead ones.
+            if !victim.has_body || Self::effectively_dead(victim) {
+                continue;
+            }
+            if let Some(hit) = self.hit(j, amount, flight.damage_type) {
+                self.finish_hit(flight.launcher, j, hit, emit);
+            }
+        }
+    }
+}

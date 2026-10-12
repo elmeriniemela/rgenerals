@@ -5,6 +5,8 @@ use rsage_compat::numeric::{real_to_int_ceil, real_to_int_floor};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// `HUGE_DIST` (PartitionManager.h).
+const HUGE_DIST: f32 = 1_000_000.0;
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub enum Shape {
     Sphere,
@@ -92,6 +94,8 @@ pub struct Partition {
     last_update: Update,
     /// FASTER_GCO m_radiusVec: cell offsets by minimum possible distance in cells.
     radius_vec: std::sync::Arc<Vec<Vec<[i32; 2]>>>,
+    /// PM_CACHE_TERRAIN_HEIGHT: per cell `[lowest, highest]` ground height, row-major.
+    terrain: Option<std::sync::Arc<Vec<[f32; 2]>>>,
 }
 impl Partition {
     pub fn new(lo: [f32; 2], mut hi: [f32; 2], cell_size: f32) -> Result<Self, String> {
@@ -130,7 +134,92 @@ impl Partition {
             dirty: vec![],
             cells: BTreeMap::new(),
             last_update: Update::default(),
+            terrain: None,
         })
+    }
+    /// `calcHeights` for every cell, as `PartitionManager::init` caches them.
+    pub fn cache_terrain(&mut self, ground: impl Fn(f32, f32) -> f32) {
+        let size = self.config.cell_size;
+        let [cols, rows] = self.config.counts;
+        let steps = (size / 10.0).ceil();
+        let step = size / steps;
+        let mut heights = Vec::with_capacity((cols * rows) as usize);
+        for y in 0..rows {
+            for x in 0..cols {
+                let xbase = self.config.lo[0] + (x as f32 * size);
+                let ybase = self.config.lo[1] + (y as f32 * size);
+                let (mut lo, mut hi) = (HUGE_DIST, -HUGE_DIST);
+                let mut yy = 0.0f32;
+                while yy <= size {
+                    let mut xx = 0.0f32;
+                    while xx <= size {
+                        let h = ground(xbase + xx, ybase + yy);
+                        lo = lo.min(h);
+                        hi = hi.max(h);
+                        xx += step;
+                    }
+                    yy += step;
+                }
+                heights.push([lo, hi]);
+            }
+        }
+        self.terrain = Some(std::sync::Arc::new(heights));
+    }
+    /// `iterateCellsAlongLine` (Bresenham): the cells inside the grid, in walk order.
+    pub fn cells_along_line(&self, a: [f32; 2], b: [f32; 2]) -> Vec<[i32; 2]> {
+        let start = self.world_to_cell(a);
+        let end = self.world_to_cell(b);
+        let delta = [(end[0] - start[0]).abs(), (end[1] - start[1]).abs()];
+        let (mut x, mut y) = (start[0], start[1]);
+        let step = |d: i32| if d >= 0 { 1 } else { -1 };
+        let (mut xinc1, mut xinc2) = (step(end[0] - start[0]), step(end[0] - start[0]));
+        let (mut yinc1, mut yinc2) = (step(end[1] - start[1]), step(end[1] - start[1]));
+        let (den, mut num, numadd, pixels);
+        if delta[0] >= delta[1] {
+            xinc1 = 0;
+            yinc2 = 0;
+            den = delta[0];
+            num = delta[0] / 2;
+            numadd = delta[1];
+            pixels = delta[0];
+        } else {
+            xinc2 = 0;
+            yinc1 = 0;
+            den = delta[1];
+            num = delta[1] / 2;
+            numadd = delta[0];
+            pixels = delta[1];
+        }
+        let mut cells = vec![];
+        for _ in 0..=pixels {
+            if self.valid_cell([x, y]) {
+                cells.push([x, y]);
+            }
+            num += numadd;
+            if num >= den {
+                num -= den;
+                x += xinc1;
+                y += yinc1;
+            }
+            x += xinc2;
+            y += yinc2;
+        }
+        cells
+    }
+    /// `estimateTerrainExtremesAlongLine`: `[lowest, highest]` cached ground height
+    /// over the cells the line crosses, or `None` when none are on the map.
+    pub fn terrain_extremes_along_line(&self, a: [f32; 2], b: [f32; 2]) -> Option<[f32; 2]> {
+        let heights = self.terrain.as_ref()?;
+        let cols = self.config.counts[0];
+        let mut extremes = [HUGE_DIST, -HUGE_DIST];
+        let mut valid = false;
+        for [x, y] in self.cells_along_line(a, b) {
+            let [lo, hi] = heights[(y * cols + x) as usize];
+            valid = true;
+            extremes[0] = extremes[0].min(lo);
+            extremes[1] = extremes[1].max(hi);
+        }
+        valid.then_some(extremes)
     }
     pub fn radius_buckets(&self) -> &[Vec<[i32; 2]>] {
         &self.radius_vec
@@ -186,6 +275,37 @@ impl Partition {
             }
         }
         closest
+    }
+    /// FASTER_GCO `getClosestObjects` with an iterator: every object whose
+    /// `distance` (squared) is below `range`², in encounter order. The iterator the
+    /// original returns lists the last encountered first.
+    pub fn in_range(
+        &self,
+        position: [f32; 3],
+        range: f32,
+        mut distance: impl FnMut(u32) -> Option<f32>,
+    ) -> Vec<(u32, f32)> {
+        let center = self.world_to_cell([position[0], position[1]]);
+        let max = self
+            .world_to_cell_dist(range)
+            .min(self.radius_vec.len() as i32 - 1);
+        let mut seen = BTreeSet::new();
+        let mut found = vec![];
+        for radius in 0..=max {
+            for offset in &self.radius_vec[radius as usize] {
+                for &other in self.cell_objects([center[0] + offset[0], center[1] + offset[1]]) {
+                    if !seen.insert(other) {
+                        continue;
+                    }
+                    if let Some(d) = distance(other)
+                        && d < range * range
+                    {
+                        found.push((other, d));
+                    }
+                }
+            }
+        }
+        found
     }
     pub fn entry(&self, id: u32) -> Option<&Entry> {
         self.entries.get(&id)

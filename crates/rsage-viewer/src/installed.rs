@@ -845,6 +845,7 @@ fn produced_rangers_humvee_and_crusader_present_at_their_shared_positions_headle
     present_production(vfs, &barracks);
     present_production(vfs, &factory);
     present_production(vfs, &tank);
+    present_production(vfs, &root().join("scenarios/crusader-shell-attack.json"));
 }
 
 #[test]

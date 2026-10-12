@@ -146,6 +146,14 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 continue;
             }
             let template = store.load_unit(&name)?.clone();
+            // A projectile weapon's shell is created when it fires.
+            wanted.extend(
+                template
+                    .definitions
+                    .iter()
+                    .filter_map(|d| d.projectile.as_ref())
+                    .map(|p| p.template.clone()),
+            );
             // BuildVariations are chosen at creation; missing ones keep the original.
             wanted.extend(
                 template
@@ -277,6 +285,20 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             initial
                 .enable_supply(&docks, &trucks, store.supply_box_value())
                 .map_err(Error)?;
+        }
+        if templates.iter().any(|t| {
+            t.definitions
+                .as_ref()
+                .is_some_and(|d| d.projectile.is_some())
+        }) {
+            if !source.movement {
+                return Err(Error("projectile weapons require ground movement".into()));
+            }
+            let specs = templates
+                .iter()
+                .map(|t| store.projectile_spec(vfs, t))
+                .collect::<Result<Vec<_>>>()?;
+            initial.enable_projectiles(specs).map_err(Error)?;
         }
         if source.production {
             let specs = templates
@@ -430,6 +452,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::SlowDeath { .. } => ("SlowDeathBehavior", true),
                 ModuleData::DestroyDie { .. } => ("DestroyDie", true),
                 ModuleData::DiagnosticSleep { .. } => ("DiagnosticSleep", true),
+                ModuleData::Projectile { .. } => ("DumbProjectileBehavior", true),
             };
             modules.entry(name.into()).or_default()[usize::from(!ported)] += 1;
         }

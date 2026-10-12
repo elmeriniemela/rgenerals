@@ -27,6 +27,9 @@ pub struct Definitions {
     pub clip_size: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weapon_slots: Option<[Option<crate::weapon_set::Candidate>; 3]>,
+    /// ProjectileObject weapons: the shell is launched and damages on detonation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projectile: Option<crate::projectile::Weapon>,
     pub excluded_modules: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range: Option<geometry::RangeDefinition>,

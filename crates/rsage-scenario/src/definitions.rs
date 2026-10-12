@@ -55,6 +55,36 @@ pub(crate) fn declared_behaviors(catalog: &Catalog, unit: &str) -> Vec<String> {
     out
 }
 
+/// A turreted vehicle the ported turret AI can drive: one Turret block with only
+/// the supported fields and exactly one weapon set holding a lone PRIMARY gun.
+pub(crate) fn single_gun_turret(template: &ThingTemplate) -> bool {
+    let turrets: Vec<_> = template
+        .behaviors
+        .iter()
+        .flat_map(|m| &m.module.fields)
+        .filter(|e| matches!(e.token.as_str(), "Turret" | "AltTurret"))
+        .collect();
+    let [turret] = turrets.as_slice() else {
+        return false;
+    };
+    let Value::Block { fields, .. } = &turret.value else {
+        return false;
+    };
+    turret.token == "Turret"
+        && ["TurretTurnRate", "ControlledWeaponSlots"]
+            .iter()
+            .all(|t| fields.iter().any(|e| e.token == *t))
+        && fields.iter().all(|e| {
+            matches!(
+                e.token.as_str(),
+                "TurretTurnRate" | "RecenterTime" | "ControlledWeaponSlots"
+            )
+        })
+        && matches!(template.weapon_sets.as_slice(), [set]
+            if set.iter().filter(|e| e.token == "Weapon").count() == 1
+                && set.iter().any(|e| matches!(&e.value, Value::Slot(0, _))))
+}
+
 pub fn load_named(
     catalog: &Catalog,
     template: &ThingTemplate,
@@ -70,6 +100,7 @@ pub fn load_named(
                 .any(|e| matches!(e.token.as_str(), "Turret" | "AltTurret"))
         })
         && !default_humvee
+        && !single_gun_turret(template)
     {
         return Err(Error("turret aiming/weapon selection unsupported".into()));
     }
@@ -89,7 +120,7 @@ pub fn load_named(
             "MaxHealth" => max_health = Some(finite(&e.token, e.value.real())?),
             "InitialHealth" => initial_health = Some(finite(&e.token, e.value.real())?),
             "SubdualDamageCap" | "SubdualDamageHealRate" | "SubdualDamageHealAmount"
-                if default_humvee => {}
+                if default_humvee || single_gun_turret(template) => {}
             _ => return Err(Error(format!("unsupported ActiveBody field: {}", e.token))),
         }
     }
@@ -169,9 +200,21 @@ pub fn load_named(
         reload_frames: 0,
         clip_size: 0,
         weapon_slots: None,
+        projectile: None,
         range: None,
         excluded_modules: declared_behaviors(catalog, unit),
     };
+    // Projectile weapons: the shell and its detonation parameters.
+    let mut projectile_name = None;
+    let (mut primary_radius, mut secondary_radius, mut secondary_damage) = (0.0, 0.0, 0.0);
+    let (mut scatter, mut scatter_infantry, mut speed) = (0.0, 0.0, None);
+    let (mut min_pitch, mut max_pitch) = (-std::f32::consts::PI, std::f32::consts::PI);
+    let (mut collide_mask, mut affects) = (
+        rsage_sim::projectile::COLLIDE_STRUCTURES,
+        rsage_sim::projectile::AFFECTS_ALLIES
+            | rsage_sim::projectile::AFFECTS_ENEMIES
+            | rsage_sim::projectile::AFFECTS_NEUTRALS,
+    );
     for e in &one("Weapon", &weapon)? {
         let v = &e.value;
         match e.token.as_str() {
@@ -200,15 +243,48 @@ pub fn load_named(
                     return Err(Error(format!("unsupported projectile/death: {}", e.token)));
                 }
             }
-            "ProjectileObject" => {
-                if !v.str().is_some_and(|s| s.eq_ignore_ascii_case("NONE")) {
-                    return Err(Error(format!("unsupported projectile/death: {}", e.token)));
+            "ProjectileObject" => match v.str() {
+                Some(s) if s.eq_ignore_ascii_case("NONE") => {}
+                Some(s) => projectile_name = Some(s.to_owned()),
+                None => return Err(Error(format!("unsupported projectile/death: {}", e.token))),
+            },
+            "PrimaryDamageRadius" => primary_radius = finite(&e.token, v.real())?,
+            "SecondaryDamage" => secondary_damage = finite(&e.token, v.real())?,
+            "SecondaryDamageRadius" => secondary_radius = finite(&e.token, v.real())?,
+            "ScatterRadius" => scatter = finite(&e.token, v.real())?,
+            "ScatterRadiusVsInfantry" => scatter_infantry = finite(&e.token, v.real())?,
+            "MinTargetPitch" => min_pitch = finite(&e.token, v.real())?,
+            "MaxTargetPitch" => max_pitch = finite(&e.token, v.real())?,
+            "ProjectileCollidesWith" => {
+                let Value::Flags(names) = v else {
+                    return Err(Error("unsupported ProjectileCollidesWith".into()));
+                };
+                collide_mask = 0;
+                for name in names {
+                    collide_mask |= match name.as_str() {
+                        "STRUCTURES" => rsage_sim::projectile::COLLIDE_STRUCTURES,
+                        "WALLS" => rsage_sim::projectile::COLLIDE_WALLS,
+                        other => {
+                            return Err(Error(format!("unsupported projectile collision {other}")));
+                        }
+                    };
                 }
             }
-            "PrimaryDamageRadius"
-            | "SecondaryDamage"
-            | "SecondaryDamageRadius"
-            | "PreAttackDelay" => {
+            "RadiusDamageAffects" => {
+                let Value::Flags(names) = v else {
+                    return Err(Error("unsupported RadiusDamageAffects".into()));
+                };
+                affects = 0;
+                for name in names {
+                    affects |= match name.as_str() {
+                        "ALLIES" => rsage_sim::projectile::AFFECTS_ALLIES,
+                        "ENEMIES" => rsage_sim::projectile::AFFECTS_ENEMIES,
+                        "NEUTRALS" => rsage_sim::projectile::AFFECTS_NEUTRALS,
+                        other => return Err(Error(format!("unsupported damage affects {other}"))),
+                    };
+                }
+            }
+            "PreAttackDelay" => {
                 let zero = match v {
                     Value::Real(x) => *x == 0.0,
                     Value::UInt(x) => *x == 0,
@@ -218,6 +294,8 @@ pub fn load_named(
                     return Err(Error(format!("unsupported nonzero {}", e.token)));
                 }
             }
+            // Client-side recoil / FX only.
+            "WeaponRecoil" | "ProjectileDetonationFX" => {}
             "AttackRange" => {
                 let value = finite(&e.token, v.real())?;
                 if value <= 0.0 {
@@ -234,9 +312,11 @@ pub fn load_named(
                 }
             }
             "WeaponSpeed" => {
-                if finite(&e.token, v.real())? <= 0.0 {
+                let value = finite(&e.token, v.real())?;
+                if value <= 0.0 {
                     return Err(Error("invalid range/speed".into()));
                 }
+                speed = Some(value);
             }
             "AutoReloadsClip" => {
                 if index_name("TheWeaponReloadNames", v) != Some("YES") {
@@ -255,8 +335,49 @@ pub fn load_named(
                 // Inactive: no weapon bonus condition provider is ported yet.
                 rsage_assets::ini::scan_percent(&t[2])?;
             }
-            "FireFX" | "VeterancyFireFX" | "FireSound" | "RadiusDamageAffects" => {}
+            "FireFX" | "VeterancyFireFX" | "FireSound" => {}
             _ => return Err(Error(format!("unsupported weapon field {}", e.token))),
+        }
+    }
+    match projectile_name {
+        Some(template) => {
+            if primary_radius < 0.0
+                || secondary_radius < 0.0
+                || scatter < 0.0
+                || scatter_infantry < 0.0
+            {
+                return Err(Error("invalid projectile weapon radius".into()));
+            }
+            d.projectile = Some(rsage_sim::projectile::Weapon {
+                template,
+                speed: speed.ok_or_else(|| Error("projectile weapon needs WeaponSpeed".into()))?,
+                scatter,
+                scatter_infantry,
+                primary_radius,
+                secondary_radius,
+                secondary_damage,
+                collide_mask,
+                affects,
+                pitch: (min_pitch > -std::f32::consts::PI || max_pitch < std::f32::consts::PI)
+                    .then_some([min_pitch, max_pitch]),
+            });
+        }
+        None => {
+            let nonzero = [
+                ("PrimaryDamageRadius", primary_radius),
+                ("SecondaryDamage", secondary_damage),
+                ("SecondaryDamageRadius", secondary_radius),
+                ("ScatterRadius", scatter),
+                ("ScatterRadiusVsInfantry", scatter_infantry),
+            ]
+            .into_iter()
+            .find(|(_, value)| *value != 0.0);
+            if let Some((token, _)) = nonzero {
+                return Err(Error(format!("unsupported nonzero {token}")));
+            }
+            if min_pitch > -std::f32::consts::PI || max_pitch < std::f32::consts::PI {
+                return Err(Error("unsupported weapon field MinTargetPitch".into()));
+            }
         }
     }
     if default_humvee {

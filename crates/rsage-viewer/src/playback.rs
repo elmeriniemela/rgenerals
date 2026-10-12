@@ -167,6 +167,7 @@ mod tests {
             excluded_modules: vec![],
             range: None,
             weapon_slots: None,
+            projectile: None,
         };
         let initial = World::new(&scenario, definitions, "synthetic").unwrap();
         Playback::new(

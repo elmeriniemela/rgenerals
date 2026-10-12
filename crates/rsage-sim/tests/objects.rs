@@ -81,6 +81,7 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
         reload_frames: 21,
         clip_size: 3,
         weapon_slots: None,
+        projectile: None,
         excluded_modules: vec![],
         range: Some(RangeDefinition {
             attack_range: 100.0,

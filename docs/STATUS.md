@@ -20,6 +20,7 @@ still incomplete. No stock executable has been run as an oracle.
 | USA dozer → power plant placement, construction, money and power | [CONSTRUCTION](CONSTRUCTION.md) |
 | Chinook supply gathering: docks, `AI_DOCK`, truck autopilot, deposits | [SUPPLY](SUPPLY.md) |
 | Unit production: supply center, barracks and war factory queues, exits, doors, rally points | [PRODUCTION](PRODUCTION.md) |
+| Crusader tank gun: turret, Bezier shell flight, ground burst and splash damage | [PROJECTILE](PROJECTILE.md) |
 | Scripted (non-stock) opponent controller and structure targets | [CONTROLLER](CONTROLLER.md) |
 | Live shared-core scenarios; Ranger combat view; sandbox click commands | [VIEWER](VIEWER.md) |
 | Logical ground height/normal/cliff/extent and terrain LOS provider | [GAMEPLAY_TERRAIN](GAMEPLAY_TERRAIN.md) |
@@ -34,7 +35,7 @@ full death animation selection and map semantics remain open. See [PARITY](PARIT
 Priority (D22): gameplay breadth before presentation. Terrain/model polish is
 parked; definitions, object creation and the command path are available.
 Step 5 closed: stock map objects spawn and their structures block routes. Milestone
-4's sandbox has click commands with replayable sessions; idle infantry acquire enemies and return fire; infantry group moves are ported. Ranger normal-death removal is ported. USA dozer move/stop is ported. First USA power-plant construction is ported. Resume/cancel/refund and replacement are ported. Chinook flight (hover locomotor, air paths), supply gathering and unit production (supply center, barracks, war factory) are ported. USA base expansion by dozer (barracks, supply center, war factory) is ported. A scripted opponent skirmish is ported. Stock Humvee turret gun attacks are ported. Next: remaining vehicle combat (tanks, projectiles).
+4's sandbox has click commands with replayable sessions; idle infantry acquire enemies and return fire; infantry group moves are ported. Ranger normal-death removal is ported. USA dozer move/stop is ported. First USA power-plant construction is ported. Resume/cancel/refund and replacement are ported. Chinook flight (hover locomotor, air paths), supply gathering and unit production (supply center, barracks, war factory) are ported. USA base expansion by dozer (barracks, supply center, war factory) is ported. A scripted opponent skirmish is ported. Stock Humvee turret gun attacks and the Crusader's projectile gun are ported. Next: shell collisions with structures and victims.
 
 Next: [bounded task](NEXT.md). User review: [UAT](UAT.md).
 Start with `python3 tools/context.py`; [PARITY](PARITY.md) owns coverage and

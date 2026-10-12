@@ -111,6 +111,46 @@ fn humvee_turret(fields: &[Entry]) -> Result<rsage_sim::turret::Data> {
     })
 }
 
+/// DumbProjectileBehaviorModuleData for the bounded tank-shell subset.
+fn dumb_projectile(fields: &[Entry]) -> Result<rsage_sim::projectile::Data> {
+    const SUPPORTED: [&str; 8] = [
+        "MaxLifespan",
+        "OrientToFlightPath",
+        "FirstHeight",
+        "SecondHeight",
+        "FirstPercentIndent",
+        "SecondPercentIndent",
+        "FlightPathAdjustDistPerSecond",
+        "DetonateCallsKill",
+    ];
+    if let Some(e) = fields
+        .iter()
+        .find(|e| !SUPPORTED.contains(&e.token.as_str()))
+    {
+        return Err(Error(format!(
+            "unsupported DumbProjectileBehavior field {}",
+            e.token
+        )));
+    }
+    if boolean(fields, "DetonateCallsKill", false) {
+        return Err(Error("DetonateCallsKill is unported".into()));
+    }
+    Ok(rsage_sim::projectile::Data {
+        max_lifespan: uint(
+            fields,
+            "MaxLifespan",
+            rsage_sim::projectile::DEFAULT_MAX_LIFESPAN,
+        ),
+        detonate_calls_kill: false,
+        orient_to_flight_path: boolean(fields, "OrientToFlightPath", true),
+        first_height: real(fields, "FirstHeight", 0.0),
+        second_height: real(fields, "SecondHeight", 0.0),
+        first_percent_indent: real(fields, "FirstPercentIndent", 0.0),
+        second_percent_indent: real(fields, "SecondPercentIndent", 0.0),
+        adjust_per_frame: real(fields, "FlightPathAdjustDistPerSecond", 0.0),
+    })
+}
+
 fn flags(fields: &[Entry], token: &str, names: &[&str], default: &[&str]) -> Vec<String> {
     let mut flags: Vec<String> = default.iter().map(|s| (*s).into()).collect();
     for e in fields.iter().filter(|e| e.token == token) {
@@ -533,6 +573,9 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             )?);
         }
         let tag = m.module.tag.clone();
+        let mut dumb_shell = (m.module.name == "DumbProjectileBehavior")
+            .then(|| dumb_projectile(fields).ok())
+            .flatten();
         let mut created = vec![];
         let data = match m.module.name.as_str() {
             "DestroyDie" => ModuleData::DestroyDie {
@@ -565,11 +608,17 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                             .unwrap_or(0.0)
                             * globals.guard_outer_human,
                     }),
-                    turret: (thing.name == "AmericaVehicleHumvee")
-                        .then(|| humvee_turret(fields))
-                        .transpose()?,
+                    turret: (thing.name == "AmericaVehicleHumvee"
+                        || definitions::single_gun_turret(thing))
+                    .then(|| humvee_turret(fields))
+                    .transpose()?,
                 }
             }
+            // Shells outside the bounded subset stay inert stubs (no weapon can use them).
+            "DumbProjectileBehavior" if dumb_shell.is_some() => ModuleData::Projectile {
+                tag,
+                data: dumb_shell.take().unwrap(),
+            },
             name => {
                 // Unported AI subclasses still build an AIStateMachine in
                 // onObjectCreated, entering AIIdleState (one logic random draw).

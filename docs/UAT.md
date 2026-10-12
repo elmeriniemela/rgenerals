@@ -48,3 +48,19 @@ scroll, the turret does not aim), no weapon yet. Headless checks cover the contr
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/crusader-production.json --paused
 ```
+
+### Crusader shell gun
+
+Scenario `scenarios/crusader-shell-attack.json`. New: the produced Crusader's turret
+gun fires `GenericTankShell` projectiles at four Rangers (each shell is a simulated
+object with a 10-frame arc and a ground burst up to 10 units from its aim point).
+Inspect the HUD expectations: first shot at tick 520 with the shell at ~16 units
+altitude, removal by 530, the aimed Ranger down to 78 health after 17 shots and its
+neighbors at 144. Known limits: shells and the turret are not drawn or animated;
+object collisions along the path are not ported ([PROJECTILE](PROJECTILE.md)).
+Headless checks cover bit-level flight/launch arithmetic, the scenario and replay;
+visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/crusader-shell-attack.json --paused
+```
