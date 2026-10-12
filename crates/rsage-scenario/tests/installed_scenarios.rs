@@ -750,7 +750,7 @@ fn group_resume_pending_handoff_uses_last_builder_and_rejects_busy_target() {
 }
 
 #[test]
-fn stock_default_armor_tables_cover_all_types_without_enabling_humvee_attacks() {
+fn stock_default_armor_and_humvee_weapon_slots_project_from_the_catalog() {
     use rsage_sim::damage_types::DamageType as D;
     let Some(vfs) = vfs() else { return };
     let mut store = rsage_scenario::templates::Store::new(vfs).unwrap();
@@ -773,17 +773,47 @@ fn stock_default_armor_tables_cover_all_types_without_enabling_humvee_attacks() 
         assert_eq!(a.0.len(), D::ALL.len());
         assert_eq!(a.0[kind as usize], coefficient, "{unit} {kind:?}");
     }
-    assert!(
-        store
-            .load_unit("AmericaVehicleHumvee")
-            .unwrap()
-            .definitions
-            .is_none(),
-        "turret and weapon-set selection remain unsupported"
+    let humvee = store.load_unit("AmericaVehicleHumvee").unwrap();
+    let gun = humvee
+        .definitions
+        .as_ref()
+        .expect("stock Humvee default gun must project");
+    assert_eq!(gun.weapon, "HumveeGun");
+    assert_eq!(gun.damage_type, D::ComancheVulcan);
+    assert_eq!(
+        (gun.damage, gun.range.as_ref().unwrap().attack_range),
+        (10.0, 150.0)
     );
+    let slots = gun.weapon_slots.as_ref().unwrap();
+    let ranger_armor = &ranger.armor_table;
+    assert_eq!(
+        rsage_sim::weapon_set::choose(
+            slots,
+            rsage_sim::weapon_set::Target::Ground,
+            ranger_armor,
+            [true, true, true],
+        ),
+        Some(0)
+    );
+    assert_eq!(
+        rsage_sim::weapon_set::choose(
+            slots,
+            rsage_sim::weapon_set::Target::Air,
+            ranger_armor,
+            [true, true, true],
+        ),
+        Some(1)
+    );
+    assert!(humvee.modules.iter().any(|m| matches!(
+        &m.data,
+        rsage_sim::objects::ModuleData::AiUpdate {
+            turret: Some(_),
+            ..
+        }
+    )));
     let mut catalog = rsage_assets::data::Catalog::load(vfs).unwrap();
-    // Synthetic actor wrapper around stock HumveeGun and DozerArmor; no claim of
-    // Humvee AI/turret behavior. It exercises the normal definition projection.
+    // Synthetic actor wrapper around stock HumveeGun and DozerArmor exercises
+    // the independent normal definition projection.
     catalog.load_file(b"Object ArmorTest\nBody = ActiveBody body\nMaxHealth = 250\nInitialHealth = 250\nEnd\nWeaponSet\nConditions = None\nWeapon = PRIMARY HumveeGun\nEnd\nArmorSet\nConditions = None\nArmor = DozerArmor\nEnd\nGeometry = CYLINDER\nGeometryMajorRadius = 7\nEnd\n", "synthetic-armor.ini").unwrap();
     let store = rsage_scenario::templates::Store::from_catalog(catalog).unwrap();
     let d = store.probe_definitions("ArmorTest", true).unwrap();
@@ -841,4 +871,53 @@ fn map_scenarios_do_not_start_visible_ground_actors_below_terrain() {
         failures.len(),
         failures.join("\n")
     );
+}
+
+#[test]
+fn produced_humvee_uses_its_turret_gun_against_stock_ground_victims() {
+    let mut turret = BTreeMap::new();
+    let Some(run) = play("humvee-turret-attack.json", |world| {
+        if [500, 900, 1040, 1100].contains(&world.tick()) {
+            let state = world
+                .core()
+                .unwrap()
+                .object(5)
+                .unwrap()
+                .ai()
+                .unwrap()
+                .snapshot()
+                .turret
+                .unwrap();
+            turret.insert(world.tick(), state);
+        }
+    }) else {
+        return;
+    };
+    assert!(run.assertions);
+    assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
+    let ranger: Vec<_> = run.events.iter().filter(|e| e.target == 3).collect();
+    let structure: Vec<_> = run.events.iter().filter(|e| e.target == 4).collect();
+    assert_eq!((ranger.len(), structure.len()), (18, 160));
+    assert!(ranger.iter().all(|e| e.source == 5 && e.damage == 10.0));
+    assert!(structure.iter().all(|e| e.source == 5 && e.damage == 5.0));
+    assert!(run.events.iter().all(|e| !(850..=1050).contains(&e.tick)));
+    assert_eq!(turret[&900].machine.current, Some(rsage_sim::turret::HOLD));
+    assert_eq!(turret[&1040].machine.current, Some(rsage_sim::turret::IDLE));
+    assert_eq!(turret[&1040].angle, 0.0);
+    assert_eq!(
+        run.world.core().unwrap().object(5).unwrap().actor.shots,
+        178
+    );
+
+    let vfs = vfs().unwrap();
+    let prepared =
+        rsage_scenario::load_with_vfs(vfs, &root().join("scenarios/humvee-turret-attack.json"))
+            .unwrap();
+    let mut first = prepared.initial;
+    let mut replay = first.clone();
+    for tick in 0..prepared.scenario.tick_limit {
+        first.step(|_| {});
+        replay.step(|_| {});
+        assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
+    }
 }

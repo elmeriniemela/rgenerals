@@ -20,6 +20,21 @@ the new timing does not replace the weapon-only regression expectation.
 
 ## Original path and implemented boundary
 
+### Turreted vehicle lifecycle (source trace)
+
+| Step | Zero Hour source path and ordering |
+|---|---|
+| Create | `AIUpdateInterface` constructs each `TurretAI` before choosing a locomotor; its default IDLE entry draws an idle-scan interval, even when scan angles are zero (`AIUpdate.cpp`, `TurretAI.cpp`). |
+| Command | `TransportAIUpdate::privateAttackObject` forwards eligible passenger orders first, then calls the base attack command. The current unoccupied Humvee reaches the ordinary attack state. |
+| Choose | `AIAttackState` chooses a weapon on entry and every update. `WeaponSet::chooseBestWeaponForTarget` walks slots backwards, prefers a ready usable weapon, and resolves ties toward PRIMARY. The default Humvee set has PRIMARY `HumveeGun` and SECONDARY air-only `HumveeMissileWeaponAirDummy`; its upgraded missile set is a separate condition. |
+| Aim/fire | The body AIM state sets the turret target and stays in CONTINUE when the turret has a nonzero turn rate. `AIUpdateInterface::update` runs the body machine before `TurretAI::updateTurretAI`; turret AIM rotates relative to chassis and checks range, then its FIRE state uses `AIAttackFireWeaponState` (`AIStates.cpp`, `TurretAI.cpp`). |
+| Exit | Body attack exit clears the current victim and turret targets. Turret AIM/FIRE then enter HOLD, wait `RecenterTime`, RECENTER at half rate and return to IDLE; death skips turret updates (`AIStates.cpp`, `TurretAI.cpp`, `AIUpdate.cpp`). |
+
+The stock Humvee has one active ground weapon and a 0.10471976-radian/frame
+turret turn rate. Its air-only dummy weapon must be rejected for ground victims;
+upgraded missiles, passengers firing, pitch and fire-angle sweep need separate
+support rather than being folded into the gun path.
+
 The source path is `GameLogicDispatch.cpp::MSG_DO_ATTACK_OBJECT` →
 `AIGroup::groupAttackObjectPrivate` → `AIUpdateInterface::privateAttackObject` →
 `AIAttackState` → `AttackStateMachine` → aim/fire states. The command dispatcher

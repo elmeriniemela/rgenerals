@@ -61,6 +61,7 @@ pub fn load_named(
     positioned: bool,
 ) -> Result<Definitions> {
     let unit = template.name.as_str();
+    let default_humvee = unit == "AmericaVehicleHumvee";
     if positioned
         && template.behaviors.iter().any(|m| {
             m.module
@@ -68,6 +69,7 @@ pub fn load_named(
                 .iter()
                 .any(|e| matches!(e.token.as_str(), "Turret" | "AltTurret"))
         })
+        && !default_humvee
     {
         return Err(Error("turret aiming/weapon selection unsupported".into()));
     }
@@ -86,6 +88,8 @@ pub fn load_named(
         match e.token.as_str() {
             "MaxHealth" => max_health = Some(finite(&e.token, e.value.real())?),
             "InitialHealth" => initial_health = Some(finite(&e.token, e.value.real())?),
+            "SubdualDamageCap" | "SubdualDamageHealRate" | "SubdualDamageHealAmount"
+                if default_humvee => {}
             _ => return Err(Error(format!("unsupported ActiveBody field: {}", e.token))),
         }
     }
@@ -104,6 +108,29 @@ pub fn load_named(
                 ..
             },
         ] => name.clone(),
+        [
+            Entry {
+                value: Value::Slot(0, name),
+                ..
+            },
+            Entry {
+                value: Value::Slot(1, dummy),
+                ..
+            },
+        ] if default_humvee && dummy == "HumveeMissileWeaponAirDummy" => {
+            let fields = catalog.definitions("Weapon", dummy);
+            let [block] = fields.as_slice() else {
+                return Err(Error("missing Humvee air-only dummy weapon".into()));
+            };
+            if !block
+                .fields
+                .iter()
+                .any(|e| e.token == "AntiGround" && matches!(e.value, Value::Bool(false)))
+            {
+                return Err(Error("Humvee secondary is not air-only".into()));
+            }
+            name.clone()
+        }
         _ => return Err(Error("probe supports one primary weapon".into())),
     };
     let armor_set = default_set(&template.armor_sets, "ArmorSet")?;
@@ -141,6 +168,7 @@ pub fn load_named(
         delay_frames: 0,
         reload_frames: 0,
         clip_size: 0,
+        weapon_slots: None,
         range: None,
         excluded_modules: declared_behaviors(catalog, unit),
     };
@@ -231,6 +259,56 @@ pub fn load_named(
             _ => return Err(Error(format!("unsupported weapon field {}", e.token))),
         }
     }
+    if default_humvee {
+        use rsage_sim::weapon_set::Candidate;
+        let Value::Slot(1, dummy) = &weapons[1].value else {
+            unreachable!("validated Humvee secondary slot")
+        };
+        let fields = one("Weapon", dummy)?;
+        let get_bool = |name: &str| {
+            fields
+                .iter()
+                .find(|e| e.token == name)
+                .and_then(|e| match e.value {
+                    Value::Bool(value) => Some(value),
+                    _ => None,
+                })
+        };
+        if get_bool("AntiGround") != Some(false)
+            || get_bool("AntiAirborneVehicle") != Some(true)
+            || get_bool("AntiAirborneInfantry") != Some(true)
+        {
+            return Err(Error(
+                "unsupported Humvee default secondary target mask".into(),
+            ));
+        }
+        let damage = fields
+            .iter()
+            .find(|e| e.token == "PrimaryDamage")
+            .and_then(|e| e.value.real())
+            .ok_or_else(|| Error("missing Humvee dummy damage".into()))?;
+        let damage_type = fields
+            .iter()
+            .find(|e| e.token == "DamageType")
+            .and_then(|e| index_name("DamageTypeFlags::parseFromINI", &e.value))
+            .and_then(DamageType::from_name)
+            .ok_or_else(|| Error("missing Humvee dummy damage type".into()))?;
+        d.weapon_slots = Some([
+            Some(Candidate {
+                damage: d.damage,
+                damage_type: d.damage_type,
+                anti_ground: true,
+                anti_air: false,
+            }),
+            Some(Candidate {
+                damage,
+                damage_type,
+                anti_ground: false,
+                anti_air: true,
+            }),
+            None,
+        ]);
+    }
     if !d.damage_type.supported_health_damage() {
         return Err(Error(format!(
             "unsupported ActiveBody damage type {:?}",
@@ -238,17 +316,25 @@ pub fn load_named(
         )));
     }
     if positioned {
-        if index_name(
+        let geometry = index_name(
             "GeometryNames",
             template.field("Geometry").unwrap_or(&Value::Int(-1)),
-        ) != Some("CYLINDER")
-        {
-            return Err(Error("range probe supports stock cylinder only".into()));
-        }
-        let radius = finite(
+        );
+        let major = finite(
             "GeometryMajorRadius",
             template.field("GeometryMajorRadius").and_then(Value::real),
         )?;
+        let radius = match geometry {
+            Some("CYLINDER") => major,
+            Some("BOX") => {
+                let minor = finite(
+                    "GeometryMinorRadius",
+                    template.field("GeometryMinorRadius").and_then(Value::real),
+                )?;
+                (major * major + minor * minor).sqrt()
+            }
+            _ => return Err(Error("range probe supports stock cylinder/box only".into())),
+        };
         d.range
             .as_mut()
             .ok_or_else(|| Error("missing AttackRange".into()))?

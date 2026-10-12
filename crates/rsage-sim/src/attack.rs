@@ -57,6 +57,7 @@ pub struct Attack {
     aiming: bool,
     firing: bool,
     mobile: bool,
+    turreted: bool,
     approach: Approach,
 }
 struct Bound<'a, 'm, 'c, C: Context> {
@@ -66,6 +67,7 @@ struct Bound<'a, 'm, 'c, C: Context> {
     shot: bool,
     approach: &'a mut Approach,
     mobile: Option<&'a mut Mobile<'m, 'c>>,
+    turreted: bool,
 }
 impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
     fn enter(&mut self, state: u32) -> i32 {
@@ -99,6 +101,11 @@ impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
             return sm::FAILURE;
         }
         if state == AIM {
+            if self.turreted {
+                // AIAttackAimAtTargetState delegates a turning turret's aim/fire
+                // to TurretAI and deliberately never succeeds itself.
+                return sm::CONTINUE;
+            }
             let aim_delta = self.context.inputs().aim_delta.max(0.035);
             if self.context.inputs().relative_angle.abs() < aim_delta
                 && !self.context.inputs().preventing_aim
@@ -169,6 +176,7 @@ impl Default for Attack {
             aiming: false,
             firing: false,
             mobile: false,
+            turreted: false,
             approach: Approach::default(),
         }
     }
@@ -229,11 +237,15 @@ impl Attack {
             aiming: false,
             firing: false,
             mobile: true,
+            turreted: false,
             approach: Approach::default(),
         }
     }
     pub fn is_mobile(&self) -> bool {
         self.mobile
+    }
+    pub fn set_turreted(&mut self) {
+        self.turreted = true;
     }
     pub fn hash_state(&self, crc: &mut rsage_compat::checksum::Crc) {
         self.approach.hash_state(crc);
@@ -280,6 +292,7 @@ impl Attack {
                 shot: false,
                 approach: &mut self.approach,
                 mobile: None,
+                turreted: self.turreted,
             },
         );
     }
@@ -298,6 +311,7 @@ impl Attack {
                 shot: false,
                 approach: &mut self.approach,
                 mobile,
+                turreted: self.turreted,
             },
         )
     }
@@ -315,6 +329,7 @@ impl Attack {
             shot: false,
             approach: &mut self.approach,
             mobile,
+            turreted: self.turreted,
         };
         let status = self.machine.update(now, &mut b);
         (status, b.shot)
@@ -335,6 +350,7 @@ impl Attack {
                     shot: false,
                     approach: &mut self.approach,
                     mobile,
+                    turreted: self.turreted,
                 },
             )
             .unwrap();
@@ -355,6 +371,7 @@ impl Attack {
             shot: false,
             approach: &mut self.approach,
             mobile: None,
+            turreted: self.turreted,
         };
         self.machine.update(now, &mut b);
         b.shot

@@ -25,6 +25,8 @@ pub struct Definitions {
     pub delay_frames: u32,
     pub reload_frames: u32,
     pub clip_size: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weapon_slots: Option<[Option<crate::weapon_set::Candidate>; 3]>,
     pub excluded_modules: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range: Option<geometry::RangeDefinition>,
@@ -49,6 +51,14 @@ impl Definitions {
             || self.clip_size > i32::MAX as u32
             || self.delay_frames > 1_000_000
             || self.reload_frames > 1_000_000
+            || self.weapon_slots.as_ref().is_some_and(|slots| {
+                slots[0].is_none_or(|primary| {
+                    primary.damage != self.damage || primary.damage_type != self.damage_type
+                }) || slots
+                    .iter()
+                    .flatten()
+                    .any(|candidate| !candidate.damage.is_finite() || candidate.damage <= 0.0)
+            })
         {
             return Err("unsupported weapon/body numeric domain".into());
         }

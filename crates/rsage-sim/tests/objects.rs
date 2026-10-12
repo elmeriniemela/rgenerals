@@ -31,6 +31,7 @@ fn ai() -> ModuleSpec {
             locomotor_sleep: SLEEP_FOREVER,
             force_idle_frames: 1,
             mood: None,
+            turret: None,
         },
         MODULEINTERFACE_UPDATE,
         Phase::Initial,
@@ -79,6 +80,7 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
         delay_frames: 3,
         reload_frames: 21,
         clip_size: 3,
+        weapon_slots: None,
         excluded_modules: vec![],
         range: Some(RangeDefinition {
             attack_range: 100.0,

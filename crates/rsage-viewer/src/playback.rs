@@ -166,6 +166,7 @@ mod tests {
             clip_size: 3,
             excluded_modules: vec![],
             range: None,
+            weapon_slots: None,
         };
         let initial = World::new(&scenario, definitions, "synthetic").unwrap();
         Playback::new(
@@ -229,6 +230,7 @@ mod tests {
                         locomotor_sleep: rsage_sim::scheduler::SLEEP_FOREVER,
                         force_idle_frames: 1,
                         mood: None,
+                        turret: None,
                     },
                     objects::MODULEINTERFACE_UPDATE,
                 ),

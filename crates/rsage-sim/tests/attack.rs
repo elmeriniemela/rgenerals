@@ -73,6 +73,7 @@ fn setup() -> (Scenario, Definitions) {
         delay_frames: 3,
         reload_frames: 21,
         clip_size: 3,
+        weapon_slots: None,
         excluded_modules: vec![],
         range: None,
     };

@@ -64,6 +64,53 @@ fn auto_acquire_idle(fields: &[Entry]) -> bool {
     flags.iter().any(|s| s == "YES")
 }
 
+/// The bounded yaw-only TurretAIData supported by the default stock Humvee.
+fn humvee_turret(fields: &[Entry]) -> Result<rsage_sim::turret::Data> {
+    let turrets: Vec<_> = fields.iter().filter(|e| e.token == "Turret").collect();
+    let [turret] = turrets.as_slice() else {
+        return Err(Error("Humvee requires one Turret block".into()));
+    };
+    let Value::Block { fields: data, .. } = &turret.value else {
+        return Err(Error("invalid Humvee Turret block".into()));
+    };
+    if data.iter().any(|e| {
+        !matches!(
+            e.token.as_str(),
+            "TurretTurnRate" | "RecenterTime" | "ControlledWeaponSlots"
+        )
+    }) {
+        return Err(Error("unsupported Humvee turret field".into()));
+    }
+    let turn_rate = real(data, "TurretTurnRate", 0.0);
+    let recenter_frames = uint(data, "RecenterTime", 60);
+    let Some(Value::Tokens(slots)) = last(data, "ControlledWeaponSlots") else {
+        return Err(Error("Humvee turret needs controlled slots".into()));
+    };
+    let mut controlled_slots = 0u8;
+    for slot in slots {
+        let bit = match slot.as_str() {
+            "PRIMARY" => 0,
+            "SECONDARY" => 1,
+            "TERTIARY" => 2,
+            _ => return Err(Error(format!("unknown Humvee turret weapon slot {slot}"))),
+        };
+        controlled_slots |= 1 << bit;
+    }
+    if !turn_rate.is_finite() || turn_rate <= 0.0 || controlled_slots & 1 == 0 {
+        return Err(Error("invalid Humvee turret rate/slots".into()));
+    }
+    Ok(rsage_sim::turret::Data {
+        turn_rate,
+        natural_angle: 0.0,
+        min_idle_scan_angle: 0.0,
+        max_idle_scan_angle: 0.0,
+        min_idle_scan_interval: 9_999_999,
+        max_idle_scan_interval: 9_999_999,
+        recenter_frames,
+        controlled_slots,
+    })
+}
+
 fn flags(fields: &[Entry], token: &str, names: &[&str], default: &[&str]) -> Vec<String> {
     let mut flags: Vec<String> = default.iter().map(|s| (*s).into()).collect();
     for e in fields.iter().filter(|e| e.token == token) {
@@ -518,6 +565,9 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                             .unwrap_or(0.0)
                             * globals.guard_outer_human,
                     }),
+                    turret: (thing.name == "AmericaVehicleHumvee")
+                        .then(|| humvee_turret(fields))
+                        .transpose()?,
                 }
             }
             name => {

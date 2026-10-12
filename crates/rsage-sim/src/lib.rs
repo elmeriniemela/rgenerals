@@ -16,6 +16,8 @@ pub mod scheduler;
 pub mod state_machine;
 pub mod supply;
 pub mod terrain;
+pub mod turret;
+pub mod weapon_set;
 
 pub mod objects;
 mod probe;

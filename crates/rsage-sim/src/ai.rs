@@ -16,6 +16,7 @@ use crate::motion::{self, Motion};
 use crate::scheduler::{SLEEP_FOREVER, SLEEP_NONE};
 use crate::state_machine::{self as sm, Bindings, Definition, Machine};
 use crate::supply::{FindOptions, Hub, Truck};
+use crate::turret::{self, Turret};
 use rsage_compat::random::Random;
 use serde::{Deserialize, Serialize};
 
@@ -59,8 +60,14 @@ pub trait World {
     fn attack_inputs(&self, id: u32, victim: u32) -> attack::Inputs;
     /// Whether the ported weapon/attack subset can drive this object's attacks.
     fn can_attack(&self, id: u32) -> bool;
+    fn choose_weapon(&self, id: u32, _victim: u32) -> Option<usize> {
+        self.can_attack(id).then_some(0)
+    }
     /// Weapon/victim inputs of attack movement for a ground mover.
     fn attack_target(&self, id: u32, victim: u32) -> Option<motion::AttackTarget>;
+    fn turret_inputs(&self, _id: u32, _victim: u32) -> Option<turret::Inputs> {
+        None
+    }
     /// The supply hub (dock modules and manager lists), when supply is enabled.
     fn hub(&self) -> Option<std::cell::RefMut<'_, Hub>> {
         None
@@ -118,6 +125,8 @@ pub struct Snapshot {
     pub attack: attack::Snapshot,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub motion: Option<motion::Snapshot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turret: Option<turret::Snapshot>,
 }
 
 #[derive(Debug, Clone)]
@@ -133,6 +142,7 @@ pub struct Ai {
     motion: Option<Motion>,
     /// SupplyTruckStateMachine (SupplyTruckAIUpdate only).
     supply: Option<Machine>,
+    turret: Option<Turret>,
 }
 
 /// Outputs of one callback chain that the caller applies to the world.
@@ -153,6 +163,7 @@ pub struct Effects {
 struct Bound<'a, 'c, W: World> {
     ai: &'a mut AiState,
     attack: &'a mut Attack,
+    turret: Option<&'a mut Turret>,
     world: &'a W,
     id: u32,
     rng: &'a mut Random,
@@ -289,6 +300,12 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                         .push("attack: weapon not in ported subset");
                     return sm::FAILURE; // chooseWeapon would succeed in the original
                 }
+                if self.world.choose_weapon(self.id, victim) != Some(0) {
+                    self.effects
+                        .boundaries
+                        .push("attack: selected weapon slot unsupported");
+                    return sm::FAILURE;
+                }
                 let context = VictimContext {
                     world: self.world,
                     id: self.id,
@@ -306,6 +323,9 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 let status = self.attack.begin(now, &context, mobile.as_mut());
                 if status == sm::CONTINUE {
                     self.ai.attacking = true;
+                    if let Some(turret) = self.turret.as_deref_mut() {
+                        turret.set_target(Some(victim), now, self.ai.next_mood_check, self.rng);
+                    }
                 }
                 status
             }
@@ -391,6 +411,12 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                     return sm::SUCCESS; // "my, that was easy"
                 }
                 self.ai.current_victim = Some(victim);
+                if self.world.choose_weapon(self.id, victim) != Some(0) {
+                    self.effects
+                        .boundaries
+                        .push("attack: selected weapon slot unsupported");
+                    return sm::FAILURE;
+                }
                 let context = VictimContext {
                     world: self.world,
                     id: self.id,
@@ -407,6 +433,9 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                     self.ctx.as_deref_mut(),
                 );
                 let (status, fired) = self.attack.step(now, &context, mobile.as_mut());
+                if let Some(turret) = self.turret.as_deref_mut() {
+                    turret.set_target(Some(victim), now, self.ai.next_mood_check, self.rng);
+                }
                 if fired {
                     self.effects.fired = Some(victim);
                 }
@@ -459,6 +488,9 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 self.ctx.as_deref_mut(),
             );
             self.attack.stop_with(now, &context, mobile.as_mut());
+            if let Some(turret) = self.turret.as_deref_mut() {
+                turret.set_target(None, now, self.ai.next_mood_check, self.rng);
+            }
             self.ai.attacking = false;
             self.ai.current_victim = None;
             self.ai.goal_object = None;
@@ -516,6 +548,7 @@ impl Ai {
             locked: false,
             motion: None,
             supply: None,
+            turret: None,
         }
     }
     pub fn set_mood(&mut self, mood: Option<Mood>) {
@@ -531,6 +564,30 @@ impl Ai {
     pub fn set_motion(&mut self, motion: Motion) {
         self.motion = Some(motion);
         self.attack = Attack::mobile();
+        if self.turret.is_some() {
+            self.attack.set_turreted();
+        }
+    }
+    pub fn set_turret(&mut self, data: turret::Data, now: u32, rng: &mut Random) {
+        self.turret = Some(Turret::new(data, now, rng));
+        self.attack.set_turreted();
+    }
+    pub fn hash_turret(&self, crc: &mut rsage_compat::checksum::Crc) {
+        let Some(turret) = &self.turret else { return };
+        let s = turret.snapshot();
+        crc.update(b"turret-v1");
+        for value in [
+            s.machine.current.unwrap_or(u32::MAX),
+            s.machine.sleep_till,
+            u32::from(s.machine.initialized),
+            s.angle.to_bits(),
+            s.target.unwrap_or(u32::MAX),
+            s.next_idle_scan,
+            s.hold_until,
+            s.scan_angle.to_bits(),
+        ] {
+            crc.update(&value.to_le_bytes());
+        }
     }
     /// Supply state words for the world checksum (trucks only).
     pub fn hash_supply(&self, crc: &mut rsage_compat::checksum::Crc) {
@@ -601,6 +658,7 @@ impl Ai {
             last_source: self.last_source,
             attack: self.attack.snapshot(),
             motion: self.motion.as_ref().map(Motion::snapshot),
+            turret: self.turret.as_ref().map(Turret::snapshot),
         }
     }
     pub fn attack_snapshot(&self) -> attack::Snapshot {
@@ -632,6 +690,7 @@ impl Ai {
         let mut b = Bound {
             ai: &mut self.s,
             attack: &mut self.attack,
+            turret: self.turret.as_mut(),
             world,
             id,
             rng,
@@ -689,6 +748,21 @@ impl Ai {
         let status = self.with(world, id, rng, effects, ctx.as_deref_mut(), |m, b| {
             m.update(world.now(), b)
         });
+        let turret_sleep = if !self.dead {
+            self.turret.as_mut().map(|turret| {
+                let input = turret
+                    .snapshot()
+                    .target
+                    .and_then(|target| world.turret_inputs(id, target));
+                let (sleep, shot) = turret.update(world.now(), rng, input, self.s.next_mood_check);
+                if let Some(target) = shot {
+                    effects.fired = Some(target);
+                }
+                sleep
+            })
+        } else {
+            None
+        };
         if let Some(victim) = effects.mood_target.take() {
             self.attack_object(
                 world,
@@ -706,6 +780,9 @@ impl Ai {
         } else {
             SLEEP_NONE
         };
+        if let Some(turret_sleep) = turret_sleep {
+            sleep = sleep.min(turret_sleep);
+        }
         if let (Some(m), Some(c)) = (self.motion.as_mut(), ctx.as_deref_mut()) {
             m.after_state_machine(c);
             if let Some(delta) = m.queue_timing(c) {

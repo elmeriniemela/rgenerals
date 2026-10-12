@@ -26,6 +26,43 @@ pub const MODULEINTERFACE_BODY: u32 = 0x20;
 /// Bounded like GameLogic's object lookup vector; IDs index it directly.
 pub const MAX_OBJECT_ID: u32 = 1 << 20;
 
+/// PartitionManager::getRelativeAngle2D for the turret's target point.
+fn relative_angle_2d(dx: f32, dy: f32, yaw: f32) -> f32 {
+    let distance = (dx * dx + dy * dy).sqrt();
+    if distance == 0.0 {
+        return 0.0;
+    }
+    let inverse = 1.0 / distance;
+    let (direction_x, direction_y) = (yaw.cos(), yaw.sin());
+    let (vector_x, vector_y) = (dx * inverse, dy * inverse);
+    let cosine = (direction_x * vector_x + direction_y * vector_y).clamp(-1.0, 1.0);
+    let value = cosine.acos();
+    if direction_x * vector_y - direction_y * vector_x < 0.0 {
+        -value
+    } else {
+        value
+    }
+}
+
+#[cfg(test)]
+mod turret_angle_tests {
+    use super::relative_angle_2d;
+    #[test]
+    fn partition_relative_angle_matches_the_extracted_source_arithmetic() {
+        // C++ getRelativeAngle2D fragment, compiled with float sqrt/cos/sin/acos.
+        for (dx, dy, yaw, bits) in [
+            (50.0, 0.0, 0.0, 0x0000_0000),
+            (0.0, 50.0, 0.0, 0x3fc9_0fdb),
+            (-50.0, 0.0, 0.0, 0x4049_0fdb),
+            (0.0, -50.0, 0.0, 0xbfc9_0fdb),
+            (166.0, 96.0, 0.0, 0x3f06_39e3),
+            (166.0, 96.0, 0.5, 0x3cc7_3e53),
+        ] {
+            assert_eq!(relative_angle_2d(dx, dy, yaw).to_bits(), bits);
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ModuleData {
@@ -49,6 +86,8 @@ pub enum ModuleData {
         force_idle_frames: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mood: Option<ai::Mood>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        turret: Option<crate::turret::Data>,
     },
     SlowDeath {
         tag: String,
@@ -546,6 +585,9 @@ impl ai::World for View<'_> {
     fn attack_inputs(&self, id: u32, victim: u32) -> attack::Inputs {
         self.0.attack_inputs(id, victim)
     }
+    fn turret_inputs(&self, id: u32, victim: u32) -> Option<crate::turret::Inputs> {
+        self.0.turret_inputs(id, victim)
+    }
     fn can_attack(&self, id: u32) -> bool {
         self.0.object(id).is_some_and(|o| {
             self.0.templates[o.template]
@@ -553,6 +595,9 @@ impl ai::World for View<'_> {
                 .as_ref()
                 .is_some_and(|d| d.range.is_some())
         })
+    }
+    fn choose_weapon(&self, id: u32, victim: u32) -> Option<usize> {
+        self.0.choose_weapon(id, victim)
     }
     fn hub(&self) -> Option<std::cell::RefMut<'_, crate::supply::Hub>> {
         self.0.supply_enabled.then(|| self.0.hub.borrow_mut())
@@ -858,11 +903,15 @@ impl World {
             if let ModuleData::AiUpdate {
                 force_idle_frames,
                 mood,
+                turret,
                 ..
             } = spec.data
             {
                 let mut module = Ai::new(force_idle_frames);
                 module.set_mood(mood);
+                if let Some(data) = turret {
+                    module.set_turret(data, now, &mut self.random.logic);
+                }
                 ai = Some(module);
             }
             if let Some(handle) = handle {
@@ -1712,6 +1761,35 @@ impl World {
             within_range: geometry::within_range(distance_squared, r.attack_range, r.minimum_range),
         })
     }
+    fn choose_weapon(&self, source: u32, target: u32) -> Option<usize> {
+        let owner = self.object(source)?;
+        let victim = self.object(target)?;
+        let definition = self.templates[owner.template].definitions.as_ref()?;
+        let Some(slots) = &definition.weapon_slots else {
+            return Some(0);
+        };
+        let victim_template = &self.templates[victim.template];
+        let armor = victim_template
+            .definitions
+            .as_ref()
+            .map(|d| &d.armor_table)
+            .or(victim_template.default_armor.as_ref())?;
+        let kind = if victim_template
+            .kind_of
+            .iter()
+            .any(|kind| kind == "AIRCRAFT")
+        {
+            crate::weapon_set::Target::Air
+        } else {
+            crate::weapon_set::Target::Ground
+        };
+        crate::weapon_set::choose(
+            slots,
+            kind,
+            armor,
+            [self.tick >= owner.actor.ready_at, true, true],
+        )
+    }
     /// computeAttackPath/approach/condition inputs for a ground mover's attack.
     fn attack_target(&self, id: u32, victim: u32) -> Option<motion::AttackTarget> {
         // The AI module may be lent out during its own update: use the template.
@@ -1787,6 +1865,21 @@ impl World {
                 attack::WeaponStatus::NotReady
             },
         }
+    }
+    fn turret_inputs(&self, id: u32, victim: u32) -> Option<crate::turret::Inputs> {
+        let source = self.object(id)?;
+        let target = self.object(victim)?;
+        let yaw = self.partition.as_ref()?.entry(id)?.angle;
+        let dx = target.position[0] - source.position[0];
+        let dy = target.position[1] - source.position[1];
+        let angle = relative_angle_2d(dx, dy, yaw);
+        Some(crate::turret::Inputs {
+            relative_angle: angle,
+            victim_alive: target.actor.health > 0.0,
+            in_range: self.query(id, victim)?.within_range,
+            preventing_aim: target.aim.preventing_aim,
+            weapon_ready: self.tick >= source.actor.ready_at,
+        })
     }
     fn death_status(&self, id: u32) -> Vec<&'static str> {
         let mut status = vec![];
@@ -2397,11 +2490,11 @@ impl World {
         for note in effects.boundaries {
             self.boundary(id, note);
         }
-        // Idle settling happens inside the state machine, before doLocomotor.
-        self.apply_motion(index, outcome);
         if let Some(target) = effects.fired {
             self.fire(index, target, emit);
         }
+        // Both body and turret fire inside AIUpdate before doLocomotor.
+        self.apply_motion(index, outcome);
         if let Some((command, _)) = effects.loco {
             self.run_locomotor(id, command);
             return sleep;
@@ -2755,6 +2848,7 @@ impl World {
         for o in self.objects.iter().flatten() {
             if let Some(ai) = &o.ai {
                 ai.hash_mood(&mut crc);
+                ai.hash_turret(&mut crc);
             }
         }
         if let Some(p) = &self.partition {
