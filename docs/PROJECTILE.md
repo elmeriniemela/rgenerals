@@ -12,8 +12,8 @@ cargo run --release -p rsage-viewer -- scenarios/crusader-shell-attack.json --pa
 
 A produced Crusader attacks a group of four Rangers; the second scenario has it destroy
 an enemy Humvee and power plant by shell contact, and `scenarios/crusader-duel.json`
-pits it against an enemy Crusader that shoots back. Shells are simulated but not drawn;
-read the HUD expectations (health, shots, shell altitude/removal).
+pits it against an enemy Crusader that shoots back. Shells are drawn as the static `AVTankShel` model (yaw only, no
+turret animation); read the HUD expectations (health, shots, shell altitude/removal).
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/crusader-structure-attack.json --paused
@@ -76,4 +76,4 @@ tumbling and garrison-kill shells, `DetonateCallsKill`, countermeasures, project
 streams, lasers, the damaged `AVLeopard_D` model's bones, other tanks' conditional
 weapon sets, draw-side recoil and the turret pitch bone, airfield parking
 reservations and sneaky-target offsets in `shouldProjectileCollideWith`. Shell and
-turret presentation is not drawn.
+turret animation and shell pitch are not presented.

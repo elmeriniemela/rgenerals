@@ -849,6 +849,11 @@ fn resolve_hierarchy(
     files: &mut Vec<FileInfo>,
     meshes: bool,
 ) -> Result<(String, Vec<Matrix>)> {
+    if files[0].document.hlods.is_empty() && !files[0].document.meshes.is_empty() {
+        // A bare mesh asset (a shell): Create_Render_Obj builds the mesh itself, with
+        // no hierarchy, so its single pivot is the identity.
+        return Ok((String::new(), vec![identity()]));
+    }
     if files[0].document.hlods.len() != 1 {
         return Err(Error("model requires exactly one HLOD".into()));
     }
@@ -915,7 +920,30 @@ pub fn pristine_bone_transforms(
 pub fn load(vfs: &VirtualFileSystem, path: &str) -> Result<LoadedModel> {
     let mut files = vec![read(vfs, path)?];
     let (hname, transforms) = resolve_hierarchy(vfs, &mut files, true)?;
-    let hlod = &files[0].document.hlods[0];
+    // A bare mesh asset behaves as an HLOD holding its meshes on the root pivot.
+    let bare;
+    let hlod = match files[0].document.hlods.first() {
+        Some(hlod) => hlod,
+        None => {
+            bare = Hlod {
+                name: files[0].document.meshes[0].name.clone(),
+                version: 0,
+                hierarchy: String::new(),
+                lods: vec![
+                    files[0]
+                        .document
+                        .meshes
+                        .iter()
+                        .map(|m| SubObject {
+                            bone: 0,
+                            name: m.name.clone(),
+                        })
+                        .collect(),
+                ],
+            };
+            &bare
+        }
+    };
     let lod_index = hlod.lods.len() - 1;
     let mut meshes = vec![];
     let mut omitted_subobjects = vec![];

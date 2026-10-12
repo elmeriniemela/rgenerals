@@ -56,7 +56,7 @@ gun fires `GenericTankShell` projectiles at four Rangers (each shell is a simula
 object with a 10-frame arc and a ground burst up to 10 units from its aim point).
 Inspect the HUD expectations: first shot at tick 520 with the shell at ~16 units
 altitude, removal by 530, the aimed Ranger down to 78 health after 17 shots and its
-neighbors at 144. Known limits: shells and the turret are not drawn or animated
+neighbors at 144. Known limits: shells are drawn as a static yaw-only model and the turret is not animated
 ([PROJECTILE](PROJECTILE.md)).
 Headless checks cover bit-level flight/launch arithmetic, the scenario and replay;
 visual review is pending.
@@ -71,7 +71,7 @@ Scenario `scenarios/crusader-structure-attack.json`. New: shells stop on contact
 Crusader kills an enemy Humvee with four 60-damage hits (tick 693) and then wears down
 an enemy power plant 60 health per hit until it is removed (about tick 1800).
 Inspect the HUD expectations for health, shots and states. Known limits: shells and the
-turret are not drawn; moving targets' physics reaction to passing shells is a boundary
+turret is not animated; moving targets' physics reaction to passing shells is a boundary
 ([PROJECTILE](PROJECTILE.md#collisions)). Headless checks cover the collision
 arithmetic (360 oracle pairs), the scenario and replay; visual review is pending.
 
@@ -85,7 +85,7 @@ Scenario `scenarios/crusader-duel.json`. New: our produced Crusader and an enemy
 Crusader (ordered to fight back by the enemy player at tick 452) trade shells aimed at
 each other: both drive to range 150, stop and fire every 60 frames; after eight 60-damage
 hits each, ours dies at tick 929 and the enemy at tick 930. Inspect the HUD health, shots
-and AI-state expectations. Known limits: shells and turrets are not drawn or animated,
+and AI-state expectations. Known limits: shells are drawn as a static yaw-only model, turrets are not animated,
 and death effects (wrecks, ejected pilots, crates) are not ported
 ([PROJECTILE](PROJECTILE.md)). Headless checks cover the scenario and replay; visual review
 is pending.

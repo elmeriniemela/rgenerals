@@ -927,3 +927,36 @@ fn construction_presents_completed_stock_structure_and_shared_economy_headlessly
     present_construction(vfs, &root().join("scenarios/dozer-build-power.json"));
     present_construction(vfs, &root().join("scenarios/dozer-build-lifecycle.json"));
 }
+
+/// Shells are real objects: while in flight each is drawn as the static shell model
+/// at its shared position.
+#[test]
+fn crusader_shells_present_at_their_shared_positions_in_flight_headlessly() {
+    let Some(vfs) = vfs() else { return };
+    let path = root().join("scenarios/crusader-shell-attack.json");
+    let (mut player, mut view) = prepare(vfs, &path, true).unwrap();
+    let shell = view
+        .static_models
+        .iter()
+        .position(|m| m.unit == "GenericTankShell")
+        .expect("the shell model is presented");
+    let mut seen = std::collections::BTreeSet::new();
+    while !player.finished() && player.world.tick() < 700 {
+        player.single_step();
+        view.update_actor_poses(&player).unwrap();
+        let instances = view.static_instances(&player)[shell].clone();
+        let core = player.world.core().unwrap();
+        for &id in core.projectile_system().unwrap().flights().keys() {
+            let o = core.object(id).unwrap();
+            let at = [o.position[0], terrain::FOOT + o.position[2], o.position[1]];
+            assert!(
+                instances.iter().any(|i| i.position == at),
+                "shell #{id} is not drawn at {at:?} on tick {}",
+                player.world.tick()
+            );
+            seen.insert(id);
+        }
+    }
+    // Shots at ticks ~510 and ~570 are in flight within the window.
+    assert!(seen.len() >= 2, "{seen:?}");
+}

@@ -52,6 +52,10 @@ composition, ignored root-local transforms, bone links and signed zero. Rust
 compares transform and posed vertex/normal float bits; source hashes and compiler
 flags accompany the committed synthetic vectors. No stock bytes enter fixtures.
 
+A W3D file with meshes but no HLOD (the tank shell `AVTankShel`) loads as a bare mesh
+on the identity pivot, as `Create_Render_Obj` builds it; the scrolling tread UV mapper
+of tank models (`AVLeopard`) is accepted and drawn unscrolled.
+
 The local integration checker independently walks the installed wire records,
 checks asset/mesh hashes and passes actual pivot bytes and local vertices/normals
 through the extracted original routines. Its full posed-geometry hash must equal
