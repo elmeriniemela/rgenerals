@@ -120,3 +120,9 @@ Scenario `scenarios/crusader-duel.json`. New: destroyed Crusaders (ticks 929/930
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/crusader-duel.json --paused
 ```
+
+Scenarios `ranger-locomotor-goals.json`, `ranger-physics-forces.json`, `ranger-sandbox.json`, `scripted-rush.json`, `crusader-veterancy.json`, `crusader-shell-attack.json`. Changed: every AI object's state-machine construction now draws the three nested attack-move machines' idle offsets (`AIAttackMoveToState` and the two `AIAttackFollowWaypointPathState` constructors, then the main machine), which shifts the logic random stream. Outcomes that depended on it changed: in `ranger-locomotor-goals.json` Ranger 1 now dies and Ranger 2 survives with 5 health; in `ranger-physics-forces.json` Ranger 2 dies and Ranger 1 survives with 30; the sandbox's last Ranger ends with 42 health; the barracks in `scripted-rush.json` ends at 525. Headless checks cover it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/ranger-sandbox.json --paused
+```

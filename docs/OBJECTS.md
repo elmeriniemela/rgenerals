@@ -195,3 +195,11 @@ ONCE clip, its held final pose, sinking positions and removal against the shared
 core. This is a preview: client random clip selection, FX/audio playback, fling,
 OCL/weapon phases, LOD acceleration, experience/score and other die/destroy modules
 remain explicit boundaries. No stock executable comparison has been made.
+
+## AI state-machine construction draws
+
+`AIUpdateInterface::onObjectCreated` builds an `AIStateMachine`. Its constructor makes the
+`AI_ATTACK_MOVE_TO` and the two `AI_ATTACKFOLLOW_WAYPOINT_PATH` states, each owning an
+`AIAttackMoveStateMachine` whose `initDefaultState` enters its idle state (one logic draw
+of 0..`IDLE_COUNTDOWN_DELAY` each); then the main machine enters `AI_IDLE` (a fourth draw).
+Every AI-bearing object therefore consumes four draws at creation (`ai::NESTED_IDLE_MACHINES`).

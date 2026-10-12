@@ -56,6 +56,9 @@ fn idle_scan_waits_for_force_idle_draws_once_and_enters_attack_from_ai() {
         vision_range: 150.0,
     }));
     ai.on_object_created(&view, 1, &mut rng);
+    for _ in 0..ai::NESTED_IDLE_MACHINES {
+        expected.int(0, 60); // nested attack-move machines enter their idle states
+    }
     let offset = expected.int(0, 60) as u16;
     let mut effects = ai::Effects::default();
     assert_eq!(

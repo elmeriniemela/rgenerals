@@ -469,10 +469,11 @@ fn constructors_draw_randoms_and_pack_their_own_phase() {
 #[test]
 fn messages_route_through_selection_groups_to_the_ai_state_machine() {
     let (mut s, t) = setup();
-    // Creation enters AIIdleState: one logic draw per AI, three AIs.
+    // Creation enters AIIdleState: the three nested attack-move machines and the
+    // main machine draw once each, per AI; three AIs.
     let w = World::new(&s, t.clone(), "synthetic").unwrap();
     let mut expected = rsage_compat::random::RandomStreams::new(s.seed).logic;
-    for _ in 0..3 {
+    for _ in 0..3 * (1 + rsage_sim::ai::NESTED_IDLE_MACHINES) {
         expected.int(0, 60);
     }
     assert_eq!(w.random().logic, expected);

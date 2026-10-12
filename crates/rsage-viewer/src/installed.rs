@@ -704,8 +704,8 @@ fn scripted_sandbox_clicks_select_move_attack_and_replay() {
         .iter()
         .map(|a| (a.health, a.shots))
         .collect();
-    // The surviving Ranger was promoted by its kills: 20 health became 20 x 1.2.
-    assert_eq!(ends, [(24.000002, 52)]);
+    // The surviving Ranger was promoted by its kills (its health is scaled by 1.2).
+    assert_eq!(ends, [(37.000004, 51)]);
 }
 
 #[test]

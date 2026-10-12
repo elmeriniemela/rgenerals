@@ -30,6 +30,8 @@ pub const AI_DEAD: u32 = 13;
 pub const AI_DOCK: u32 = 14;
 /// AIStates.cpp IDLE_COUNTDOWN_DELAY = LOGICFRAMES_PER_SECOND * 2.
 pub const IDLE_COUNTDOWN_DELAY: u32 = 60;
+/// Nested AIAttackMoveStateMachines the AIStateMachine constructor initializes.
+pub const NESTED_IDLE_MACHINES: usize = 3;
 /// Human-controlled, uncontained infantry with default attack priorities.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -725,6 +727,12 @@ impl Ai {
     }
     /// AIUpdateInterface::onObjectCreated: makeStateMachine + initDefaultState.
     pub fn on_object_created<W: World>(&mut self, world: &W, id: u32, rng: &mut Random) {
+        // AIStateMachine's constructor builds the AI_ATTACK_MOVE_TO and the two
+        // AI_ATTACKFOLLOW_WAYPOINT_PATH states; each owns an AIAttackMoveStateMachine
+        // whose initDefaultState enters its idle state (one draw apiece).
+        for _ in 0..NESTED_IDLE_MACHINES {
+            rng.int(0, IDLE_COUNTDOWN_DELAY as i32);
+        }
         let mut effects = Effects::default();
         self.with(world, id, rng, &mut effects, None, |m, b| {
             m.initialize(world.now(), b)

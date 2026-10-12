@@ -775,12 +775,15 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             },
             name => {
                 // Unported AI subclasses still build an AIStateMachine in
-                // onObjectCreated, entering AIIdleState (one logic random draw).
+                // onObjectCreated: its nested attack-move machines and then the main
+                // machine enter AIIdleState (one logic random draw each).
                 if entry.ai {
-                    created.push(ConstructStep::LogicInt {
-                        lo: 0,
-                        hi: rsage_sim::ai::IDLE_COUNTDOWN_DELAY as i32,
-                    });
+                    for _ in 0..=rsage_sim::ai::NESTED_IDLE_MACHINES {
+                        created.push(ConstructStep::LogicInt {
+                            lo: 0,
+                            hi: rsage_sim::ai::IDLE_COUNTDOWN_DELAY as i32,
+                        });
+                    }
                 }
                 ModuleData::Stub {
                     tag,

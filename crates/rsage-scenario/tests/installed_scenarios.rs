@@ -273,12 +273,16 @@ fn terrain_worlds_own_stock_geometry_partition_and_physics() {
 
     // Source TWO_LEGS controller definition read from stock INI.
     let mut turned = false;
-    let loco = play("ranger-locomotor-goals.json", |w| {
+    let mut controller = Value::Null;
+    play("ranger-locomotor-goals.json", |w| {
         let r = json(w.physics_report().unwrap());
         turned |= r["locomotors"]["objects"][0]["state"]["turning"] != 0;
+        // Ranger 1 dies on its way home; keep the controller of its walking phase.
+        if w.core().unwrap().tick() == 400 {
+            controller = r["locomotors"]["objects"][0].clone();
+        }
     })
     .unwrap();
-    let controller = &json(loco.world.physics_report().unwrap())["locomotors"]["objects"][0];
     let d = &controller["definition"];
     let close = |v: &Value, want: f64| (v.as_f64().unwrap() - want).abs() < 1e-6;
     assert!(close(&d["speed"], 20.0 / 30.0) && close(&d["acceleration"], 100.0 / 900.0));
@@ -286,7 +290,7 @@ fn terrain_worlds_own_stock_geometry_partition_and_physics() {
         &d["turn_rate"],
         500.0 * std::f64::consts::PI / 180.0 / 30.0
     ));
-    assert!(d["stick_to_ground"] == true && controller["goal"].is_null() && turned);
+    assert!(d["stick_to_ground"] == true && turned);
 }
 
 #[test]

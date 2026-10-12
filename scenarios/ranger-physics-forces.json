@@ -1,12 +1,12 @@
 {
-  "review": "Diagnostic pushes: Ranger 2 slides east at 2 s and walks nowhere (no locomotor); Ranger 1 is pushed north-west at about 10 s; both return fire between pushes until Ranger 1 dies.",
+  "review": "Diagnostic pushes: Ranger 2 slides east at 2 s and walks nowhere (no locomotor); Ranger 1 is pushed north-west at about 10 s; both return fire between pushes until Ranger 2 dies.",
   "expect": [
     {"tick": 120, "object": 2, "see": "Ranger 2 slid east after the push", "near": [1138.2, 1350], "within": 10},
     {"tick": 240, "object": 2, "see": "Ranger 2 slid back and fires again", "state": "AI_ATTACK_OBJECT", "near": [1011.6, 1350], "within": 5},
     {"tick": 360, "object": 1, "see": "Ranger 1 slid north-west after its push", "near": [846.9, 1401.5], "within": 10},
     {"tick": 480, "object": 1, "see": "Ranger 1 slid back and fires again", "state": "AI_ATTACK_OBJECT", "near": [953.6, 1348.2], "within": 5},
-    {"tick": 720, "object": 1, "see": "Ranger 1 dies", "dead": true},
-    {"tick": 720, "object": 2, "see": "Ranger 2 survives with 30 health", "health": 30.0, "shots": 36}
+    {"tick": 720, "object": 2, "see": "Ranger 2 dies", "dead": true},
+    {"tick": 720, "object": 1, "see": "Ranger 1 survives with 30 health", "health": 30.0, "shots": 36}
   ],
   "schema_version": 2,
   "rules": "zero_hour_1_04_source_subset_v1",
@@ -53,12 +53,12 @@
   "assertions": [
     {
       "kind": "health",
-      "actor": 1,
+      "actor": 2,
       "value": 0.0
     },
     {
       "kind": "health",
-      "actor": 2,
+      "actor": 1,
       "value": 30.0
     }
   ],
