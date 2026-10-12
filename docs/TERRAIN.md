@@ -181,3 +181,23 @@ objects/props and complete map semantics remain open.
 No terrain interpolation, collision, movement or LOS queries enter gameplay.
 The existing textured/animated Ranger and shared-core combat demos remain available;
 [MODELS](MODELS.md) and [OBJECTS](OBJECTS.md) own their respective boundaries.
+
+## Map world chunks
+
+The map reader also decodes the chunks that place the world, as bounded readers of the
+original formats: ObjectsList v1–3 (`WorldHeightMap::ParseObjectData`: position,
+angle, flags, template name and `readDict` properties; v≤2 forces Z to 0 and objects
+outside the original Z range are dropped), SidesList v1–3 (side Dicts, build lists
+with version-3 fields and Z forced to 0, team Dicts; nested PlayerScriptsList bytes
+are counted, scripts are not loaded), WaypointsList v1 links and the WorldInfo Dict.
+Dict keys resolve through the map's symbol table; all five value types are kept.
+
+```bash
+target/release/rsage --json assets map --profile artifacts/stock.json \
+  'maps/tournament desert/tournament desert.map'   # summary.world inventory
+```
+
+Tournament Desert lists 784 objects (28 waypoints, 20 links), 14 sides and 14 teams.
+140 of 150 installed maps decode; the rest stop at existing terrain-texture limits.
+Synthetic tests cover every Dict type, duplicate keys, versions, the Z filter,
+build lists, truncation and trailing data. Spawning these objects is the next step.

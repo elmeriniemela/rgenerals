@@ -152,6 +152,7 @@ fn original_blend_parser_packing_and_quadrant_uv_bits_match() {
             samples: vec![0; (w * h) as usize],
             blend: None,
             polygons: None,
+            world: Default::default(),
         };
         let data = case["input"]
             .as_array()
@@ -368,6 +369,7 @@ fn original_terrain_tga_stored_rows_and_complete_packed_atlas_match() {
         samples: vec![0; 20],
         blend: None,
         polygons: None,
+        world: Default::default(),
     };
     let blend = map::tiles::decode(&bytes, 8, &map).unwrap();
     let atlas = map::tiles::load(&vfs, &map, &blend).unwrap();
@@ -395,6 +397,7 @@ fn original_terrain_tga_stored_rows_and_complete_packed_atlas_match() {
         samples: vec![0; (width * height) as usize],
         blend: None,
         polygons: None,
+        world: Default::default(),
     };
     let rich_bytes = rich["input"]
         .as_array()

@@ -9,6 +9,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
+pub mod objects;
 pub mod polygons;
 pub mod tiles;
 
@@ -26,6 +27,7 @@ pub struct HeightMap {
     pub samples: Vec<u8>,
     pub blend: Option<tiles::Blend>,
     pub polygons: Option<polygons::Polygons>,
+    pub world: objects::World,
 }
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ChunkSummary {
@@ -52,6 +54,7 @@ pub struct MapSummary {
     pub chunks: Vec<ChunkSummary>,
     pub blend: Option<serde_json::Value>,
     pub polygons: Option<polygons::Summary>,
+    pub world: objects::Summary,
 }
 #[derive(Debug, Serialize)]
 pub struct LoadedMap {
@@ -277,6 +280,7 @@ pub fn decode(stored: &[u8]) -> Result<(HeightMap, MapSummary)> {
     let mut height = None;
     let mut blend = None;
     let mut polygons = None;
+    let mut world = objects::World::default();
     while !r.done() {
         if chunks.len() >= 4096 {
             return Err(Error("too many map chunks".into()));
@@ -310,6 +314,15 @@ pub fn decode(stored: &[u8]) -> Result<(HeightMap, MapSummary)> {
             }
             polygons = Some(polygons::decode(payload, version)?);
         }
+        match name.as_str() {
+            "ObjectsList" => world
+                .objects
+                .extend(objects::objects(payload, version, &symbols)?),
+            "SidesList" => world.sides = Some(objects::sides(payload, version, &symbols)?),
+            "WaypointsList" => world.waypoint_links = objects::waypoint_links(payload, version)?,
+            "WorldInfo" => world.info = Some(objects::world_info(payload, &symbols)?),
+            _ => {}
+        }
         chunks.push(ChunkSummary {
             name,
             version,
@@ -321,8 +334,10 @@ pub fn decode(stored: &[u8]) -> Result<(HeightMap, MapSummary)> {
         .map(|(data, version)| tiles::decode(data, version, &terrain))
         .transpose()?;
     terrain.polygons = polygons;
+    terrain.world = world;
     let summary = MapSummary {
         polygons: terrain.polygons.as_ref().map(polygons::Polygons::summary),
+        world: terrain.world.summary(),
         blend: terrain
             .blend
             .as_ref()
@@ -394,5 +409,6 @@ fn read_heights(data: &[u8], version: u16) -> Result<HeightMap> {
         samples,
         blend: None,
         polygons: None,
+        world: Default::default(),
     })
 }
