@@ -1,4 +1,12 @@
 {
+  "review": "Three Rangers stand on stock terrain without locomotors: Ranger 2 returns fire on its own, Ranger 1 takes attack/move/stop/re-attack orders in place and dies; Ranger 3 never fights.",
+  "expect": [
+    {"tick": 8, "object": 2, "see": "Ranger 2 returns fire on its own", "min_shots": 1},
+    {"tick": 240, "object": 1, "see": "Ranger 1 accepted a move order (it has no locomotor here)", "state": "AI_MOVE_TO"},
+    {"tick": 400, "object": 1, "see": "Ranger 1 dies", "dead": true},
+    {"tick": 600, "object": 2, "see": "Ranger 2 survives with 45 health", "health": 45.0, "shots": 36},
+    {"tick": 600, "object": 3, "see": "Ranger 3 never fired", "health": 180.0, "shots": 0}
+  ],
   "schema_version": 2,
   "rules": "zero_hour_1_04_source_subset_v1",
   "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",

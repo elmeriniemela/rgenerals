@@ -9,7 +9,7 @@ stock-executable verification or completed move-command gameplay.
 ## Demo
 
 ```bash
-python3 tools/demo.py combat --scenario scenarios/ranger-physics-forces.json --paused
+cargo run --release -p rsage-viewer -- scenarios/ranger-physics-forces.json --paused
 ```
 
 Space plays, Right steps, R restarts and C resets the camera. At roughly 2 seconds

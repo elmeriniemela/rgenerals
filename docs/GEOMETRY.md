@@ -73,17 +73,10 @@ tick and final positions/range reports against the CLI across all seven probes.
 New fractional report fields serialize directly as f32 rather than through a
 widening JSON value. These checks create no window or GPU device.
 
-The user accepted the fixed-position range view. Commands to revisit it:
+The user accepted the fixed-position range view. These map-less probes are
+headless-only since D29:
 
 ```bash
-python3 tools/demo.py combat --scenario scenarios/ranger-range-boundary.json --paused
-python3 tools/demo.py combat --scenario scenarios/ranger-range-outside.json --paused
+target/release/rsage sim run --profile artifacts/stock.json scenarios/ranger-range-boundary.json
+target/release/rsage sim run --profile artifacts/stock.json scenarios/ranger-range-outside.json
 ```
-
-Space plays; Right steps; R restarts; C resets the camera. Both show IN/OUT OF RANGE
-and edge distance/effective maximum. The models use authoritative XY and relative
-Z with a common presentation height offset to put the diagnostic scene near stock
-terrain. That offset never enters simulation and is not terrain collision. The
-old probes retain labeled display-only placement. Ranger textures and explicit idle animation are now implemented;
-see [MODELS](MODELS.md) for their separate verification boundary. Original combat
-animation-state selection and full stock visual parity remain open.

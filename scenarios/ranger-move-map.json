@@ -1,4 +1,11 @@
 {
+  "review": "Ranger 143 walks east to its goal, routing north around two map buildings (magenta footprints with G); the enemy Ranger 144 fires as it arrives.",
+  "expect": [
+    {"tick": 32, "object": 143, "see": "Ranger 143 starts walking", "state": "AI_MOVE_TO"},
+    {"tick": 400, "object": 143, "see": "the route passes north of the buildings", "state": "AI_MOVE_TO", "near": [1423.3, 1310.4], "within": 20},
+    {"tick": 502, "object": 143, "see": "Ranger 143 stops at its goal", "state": "AI_IDLE", "near": [1480.5, 1280.5], "within": 2},
+    {"tick": 540, "object": 144, "see": "enemy Ranger 144 opened fire", "min_shots": 1}
+  ],
   "schema_version": 2,
   "rules": "zero_hour_1_04_source_subset_v1",
   "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",

@@ -1,4 +1,12 @@
 {
+  "review": "Diagnostic goals: Ranger 1 turns and walks to a goal, holds, walks to a second goal, then returns home while the two Rangers duel; Ranger 2 dies.",
+  "expect": [
+    {"tick": 180, "object": 1, "see": "Ranger 1 reached the first goal and holds", "near": [1010, 1400], "within": 1},
+    {"tick": 420, "object": 1, "see": "Ranger 1 reached the second goal", "near": [920, 1420], "within": 1},
+    {"tick": 600, "object": 1, "see": "Ranger 1 is back home", "near": [950, 1350], "within": 1},
+    {"tick": 600, "object": 2, "see": "Ranger 2 died in the duel", "dead": true},
+    {"tick": 780, "object": 1, "see": "Ranger 1 survives with 5 health", "health": 5.0, "shots": 36}
+  ],
   "schema_version": 2,
   "rules": "zero_hour_1_04_source_subset_v1",
   "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",

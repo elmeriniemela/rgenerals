@@ -241,8 +241,8 @@ pub struct View {
     pub model: Option<LoadedModel>,
     pub model_plan: Option<crate::model::Plan>,
     pub camera: Camera,
-    pub combat: bool,
-    pub absolute_z: bool,
+    /// Draw the pathfinder classification (G toggles; computed once at load).
+    pub show_grid: bool,
     pub animation: Option<rsage_assets::w3d::animation::LoadedClip>,
     pub animation_pose: Option<rsage_assets::w3d::animation::Pose>,
     animation_clock: crate::animation::Clock,
@@ -269,8 +269,7 @@ impl View {
             map,
             camera,
             model,
-            combat: false,
-            absolute_z: false,
+            show_grid: false,
             animation: None,
             animation_pose: None,
             animation_clock: Default::default(),
@@ -324,9 +323,9 @@ impl View {
             self.plan.vertices.iter().map(|v| v.classification),
         ));
     }
-    pub fn draw_pathfind_legend(&self, canvas: &mut Canvas, combat: bool) {
-        if self.plan.pathfind_grid.is_some() {
-            let top = if combat { 154.0 } else { 94.0 };
+    pub fn draw_pathfind_legend(&self, canvas: &mut Canvas) {
+        if self.show_grid {
+            let top = 572.0;
             canvas.rect(0.0, top, WIDTH, 28.0, [0.018, 0.025, 0.038]);
             canvas.text(24.0, top + 9.0, 1.3,
                 "GROUND GREEN / CLIFF RED / WATER BLUE / PINCHED AMBER / STRUCTURE MAGENTA / POLYGON WATER ONLY / NO ROUTES",
@@ -455,6 +454,27 @@ impl View {
         }
         Ok(())
     }
+    pub fn reset_camera(&mut self) {
+        self.camera = Camera::new(&self.map.terrain);
+        self.camera.distance = 150.0;
+        self.camera.elevation = 0.65;
+        self.camera.yaw = 1.45;
+    }
+    /// Frame the first and last presented units (scripted input replays depend on it).
+    pub fn focus_positions(&mut self, positions: &[[f32; 3]]) {
+        self.reset_camera();
+        if let (Some(model), Some(first), Some(last)) =
+            (&self.model, positions.first(), positions.last())
+        {
+            self.camera.target = [
+                (first[0] + last[0]) * 0.5,
+                -model.bounds_min[2] + 0.5 + (first[2] + last[2]) * 0.5 + 7.0,
+                (first[1] + last[1]) * 0.5,
+            ];
+            let spread = (last[0] - first[0]).hypot(last[1] - first[1]);
+            self.camera.distance = (spread + 50.0).max(100.0) * 1.4;
+        }
+    }
     pub fn animated_vertices(&self) -> Option<&[crate::model::Vertex]> {
         if self.rifle_clip.is_some() {
             Some(&self.actor_vertices)
@@ -464,194 +484,39 @@ impl View {
             None
         }
     }
-    pub fn instances(&self, player: Option<&crate::playback::Playback>) -> Vec<Instance> {
+    pub fn instances(&self, player: &crate::playback::Playback) -> Vec<Instance> {
         let Some(model) = &self.model else {
             return vec![];
         };
-        let anchor = model_anchor(&self.map.terrain, model);
-        if let Some(player) = player {
-            crate::presentation::actors(player)
-                .iter()
-                .enumerate()
-                .map(|(i, actor)| {
-                    // Exact grid samples +/- three cells from map center. Display only.
-                    let center = self.map.terrain.width / 2;
-                    let x = if i == 0 {
-                        center.saturating_sub(3)
+        // Authoritative XY/Z; only the model-foot offset is presentation.
+        let foot = -model.bounds_min[2] + 0.5;
+        crate::presentation::actors(player)
+            .iter()
+            .enumerate()
+            .filter_map(|(i, actor)| {
+                let p = actor.position?;
+                Some(Instance {
+                    position: [p[0], foot + p[2], p[1]],
+                    // Swap game XY/Z into view XZ/Y: positive game Z rotation
+                    // becomes negative view Y rotation.
+                    yaw: player
+                        .world
+                        .core()
+                        .and_then(|c| c.partition())
+                        .and_then(|p| p.entry(actor.id))
+                        .map_or(0.0, |e| -e.angle),
+                    color: if actor.health == 0.0 || actor.hit_flash {
+                        crate::presentation::color(actor, i)
                     } else {
-                        (center + 3).min(self.map.terrain.width - 1)
-                    };
-                    let y = self.map.terrain.height / 2;
-                    let display_position = [
-                        (x as f32 - self.map.terrain.border as f32) * XY_SCALE,
-                        f32::from(
-                            self.map.terrain.samples[(y * self.map.terrain.width + x) as usize],
-                        ) * HEIGHT_SCALE
-                            - model.bounds_min[2]
-                            + 0.5,
-                        anchor[2],
-                    ];
-                    Instance {
-                        position: actor
-                            .position
-                            .map(|p| [p[0], self.placement_offset(model, anchor[1]) + p[2], p[1]])
-                            .unwrap_or(display_position),
-                        yaw: if let Some(core) = player.world.core()
-                            && (core.locomotor_probes().iter().any(|p| p.object == actor.id)
-                                || core
-                                    .object(actor.id)
-                                    .and_then(|o| o.ai())
-                                    .is_some_and(|a| a.motion().is_some()))
-                        {
-                            // Swap game XY/Z into view XZ/Y: positive game Z
-                            // rotation becomes negative view Y rotation.
-                            -core.partition().unwrap().entry(actor.id).unwrap().angle
-                        } else if i == 0 {
-                            -std::f32::consts::FRAC_PI_2
-                        } else {
-                            std::f32::consts::FRAC_PI_2
-                        },
-                        color: if actor.health == 0.0 || actor.hit_flash {
-                            crate::presentation::color(actor, i)
-                        } else {
-                            crate::presentation::tint(player, actor)
-                        },
-                        effect_visible: if actor.shot_flash { 1.0 } else { 0.0 },
-                    }
+                        crate::presentation::tint(player, actor)
+                    },
+                    effect_visible: if actor.shot_flash { 1.0 } else { 0.0 },
                 })
-                .collect()
-        } else {
-            vec![Instance {
-                position: anchor,
-                yaw: 0.0,
-                color: [1.0; 3],
-                effect_visible: 0.0,
-            }]
-        }
-    }
-    pub fn reset_camera(&mut self) {
-        self.camera = Camera::new(&self.map.terrain);
-        if let Some(model) = &self.model {
-            let anchor = model_anchor(&self.map.terrain, model);
-            let mid = |i: usize| (model.bounds_min[i] + model.bounds_max[i]) * 0.5;
-            self.camera.target = [anchor[0] + mid(0), anchor[1] + mid(2), anchor[2] + mid(1)];
-            let size = (0..3)
-                .map(|i| model.bounds_max[i] - model.bounds_min[i])
-                .fold(1.0, f32::max);
-            self.camera.distance = size * 1.8;
-            self.camera.yaw = 0.8;
-            self.camera.elevation = 0.30;
-            if self.combat {
-                self.camera.distance = 150.0;
-                self.camera.elevation = 0.65;
-                self.camera.yaw = 1.45;
-            }
-        }
-    }
-    fn placement_offset(&self, model: &LoadedModel, legacy: f32) -> f32 {
-        if self.absolute_z {
-            -model.bounds_min[2] + 0.5
-        } else {
-            legacy
-        }
-    }
-    pub fn widen_for_force_demo(&mut self) {
-        self.camera.distance *= 1.8;
-    }
-    pub fn focus_positions(&mut self, positions: Option<&[[f32; 3]]>) {
-        self.reset_camera();
-        if let (Some(all), Some(model)) = (positions, &self.model)
-            && let (Some(first), Some(last)) = (all.first(), all.last())
-        {
-            let p = [*first, *last];
-            let anchor = model_anchor(&self.map.terrain, model);
-            self.camera.target = [
-                (p[0][0] + p[1][0]) * 0.5,
-                self.placement_offset(model, anchor[1]) + (p[0][2] + p[1][2]) * 0.5 + 7.0,
-                (p[0][1] + p[1][1]) * 0.5,
-            ];
-            let dx = p[1][0] - p[0][0];
-            let dy = p[1][1] - p[0][1];
-            self.camera.distance = ((dx * dx + dy * dy).sqrt() + 50.0).max(100.0) * 1.4;
-        }
-    }
-    pub fn canvas(&self) -> Canvas {
-        let mut c = Canvas::default();
-        c.rect(0.0, 0.0, WIDTH, 92.0, [0.018, 0.025, 0.038]);
-        c.text(
-            24.0,
-            18.0,
-            3.0,
-            if self.model.is_some() {
-                if self.animation.is_some() {
-                    "RSAGE / STOCK RANGER IDLE CLIP"
-                } else {
-                    "RSAGE / STOCK MODEL BASE POSE"
-                }
-            } else {
-                "RSAGE / STOCK TERRAIN PREVIEW"
-            },
-            [0.80, 0.87, 0.92],
-        );
-        c.text(24.0, 53.0, 1.5, &self.map.path, [0.45, 0.65, 0.75]);
-        c.text(
-            24.0,
-            74.0,
-            1.5,
-            &format!(
-                "{} X {} / BORDER {} / ORIGINAL HEIGHT SAMPLES / {}",
-                self.map.summary.width,
-                self.map.summary.height,
-                self.map.summary.border,
-                if self.map.terrain_texture.is_some() {
-                    "BASE TILES + PRIMARY BLENDS"
-                } else {
-                    "UNTEXTURED TERRAIN"
-                }
-            ),
-            [0.95, 0.65, 0.18],
-        );
-        c.rect(0.0, HEIGHT - 76.0, WIDTH, 76.0, [0.018, 0.025, 0.038]);
-        c.text(
-            24.0,
-            HEIGHT - 62.0,
-            1.5,
-            "WASD PAN / Q E OR LEFT DRAG ORBIT / RIGHT DRAG PAN / WHEEL ZOOM / R RESET / ESC EXIT",
-            [0.80, 0.87, 0.92],
-        );
-        c.text(
-            24.0,
-            HEIGHT - 38.0,
-            1.5,
-            if self.animation.is_some() {"EXPLICIT IDLE CLIP / PREVIEW LOOP / DISPLAY PLACEMENT / NO DRAW-STATE SELECTION"} else if self.model.is_some() {"STOCK TEXTURES / STATIC BASE POSE / DISPLAY PLACEMENT / NO ANIMATION OR GAMEPLAY POSITIONS"} else {"TERRAIN INSPECTION / PRIMARY BLENDS / NO CUSTOM EDGES EXTRA BLENDS CLIFF UV WATER PROPS OR GAMEPLAY QUERIES"},
-            [0.45, 0.65, 0.75],
-        );
-        c.text(
-            24.0,
-            HEIGHT - 17.0,
-            1.2,
-            &if let Some(m) = &self.model {
-                format!("MODEL {} / POSE SHA256 {}", m.name, m.posed_geometry_sha256)
-            } else {
-                format!("HEIGHT DATA SHA256 {}", self.map.summary.heights_sha256)
-            },
-            [0.45, 0.65, 0.75],
-        );
-        c
+            })
+            .collect()
     }
 }
 
-fn model_anchor(map: &HeightMap, model: &LoadedModel) -> [f32; 3] {
-    // Presentation-only placement at an exact grid sample; no gameplay height query.
-    let x = map.width / 2;
-    let y = map.height / 2;
-    [
-        (x as f32 - map.border as f32) * XY_SCALE,
-        f32::from(map.samples[(y * map.width + x) as usize]) * HEIGHT_SCALE - model.bounds_min[2]
-            + 0.5,
-        (y as f32 - map.border as f32) * XY_SCALE,
-    ]
-}
 pub struct ModelFrame<'a> {
     pub instances: &'a [Instance],
     pub vertices: Option<&'a [crate::model::Vertex]>,
@@ -677,7 +542,22 @@ impl Gpu {
         height: u32,
         view: &View,
     ) -> Self {
-        let vertices = &view.plan.vertices;
+        // The classification overlay is baked into vertices; G re-creates the GPU view.
+        let hidden: Vec<Vertex>;
+        let vertices = if view.show_grid {
+            &view.plan.vertices
+        } else {
+            hidden = view
+                .plan
+                .vertices
+                .iter()
+                .map(|v| Vertex {
+                    classification: -1.0,
+                    ..*v
+                })
+                .collect();
+            &hidden
+        };
         let indices = &view.plan.indices;
         let model = view.model.as_ref().zip(view.model_plan.as_ref());
         let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {

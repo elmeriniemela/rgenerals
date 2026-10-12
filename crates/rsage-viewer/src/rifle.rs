@@ -1,4 +1,4 @@
-//! Client tracks for object condition inputs and legacy shot-event probe previews.
+//! Client animation tracks driven by object condition inputs.
 //! Full original Drawable model-condition matching remains unimplemented.
 use rsage_assets::{Error, Result, w3d::animation::advance_loop};
 
@@ -22,7 +22,6 @@ pub struct Track {
     pub frame: f32,
     /// HLOD animation frame-rate multiplier (setCurAnimDurationInMsec).
     pub multiplier: f32,
-    last_shot: Option<u32>,
 }
 /// Per-actor presentation inputs: MODELCONDITION_MOVING and physics speed (dist/frame).
 pub fn motion_inputs(world: &rsage_scenario::World) -> Vec<(bool, f32)> {
@@ -68,7 +67,6 @@ impl Binding {
                     moving: false,
                     frame: 0.0,
                     multiplier: 1.0,
-                    last_shot: None,
                 })
                 .collect(),
             config,
@@ -80,7 +78,6 @@ impl Binding {
             track.moving = false;
             track.frame = 0.0;
             track.multiplier = 1.0;
-            track.last_shot = None;
         }
     }
     /// Tracks follow presented actors; `actors` gives each condition's actor and
@@ -127,29 +124,6 @@ impl Binding {
             track.moving = moving;
         }
     }
-    pub fn step(&mut self, tick: u32, actors: &[rsage_sim::Actor], shots: &[u32]) {
-        let hold = (self.config.fire_frames * 30).div_ceil(self.config.fire_fps);
-        let tracked = actors.iter().filter(|a| crate::presentation::presented(a));
-        for (track, actor) in self.tracks.iter_mut().zip(tracked) {
-            assert_eq!(track.id, actor.id);
-            if shots.contains(&actor.id) {
-                track.last_shot = Some(tick);
-            }
-            let firing =
-                actor.health > 0.0 && track.last_shot.is_some_and(|last| tick - last < hold);
-            if track.firing != firing {
-                track.frame = 0.0;
-            } else {
-                let (fps, frames) = if firing {
-                    (self.config.fire_fps, self.config.fire_frames)
-                } else {
-                    (self.config.idle_fps, self.config.idle_frames)
-                };
-                track.frame = advance_loop(track.frame, fps as f32 / 30.0, frames);
-            }
-            track.firing = firing;
-        }
-    }
 }
 
 /// Read the shared typed template; no second INI parser in the viewer.
@@ -193,61 +167,6 @@ pub struct TickReport {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn shot_window_is_per_actor_continuous_and_returns_to_idle_after_gap_or_death() {
-        let mut actors = vec![
-            rsage_sim::Actor {
-                id: 41,
-                player: 1,
-                health: 10.0,
-                ammo: 1,
-                ready_at: 0,
-                target: None,
-                shots: 0,
-                death_tick: None,
-            },
-            rsage_sim::Actor {
-                id: 99,
-                player: 2,
-                health: 10.0,
-                ammo: 1,
-                ready_at: 0,
-                target: None,
-                shots: 0,
-                death_tick: None,
-            },
-        ];
-        let mut binding = Binding::new(
-            actors.iter().map(|a| a.id),
-            Config {
-                run: None,
-                idle_fps: 30,
-                idle_frames: 168,
-                fire_fps: 30,
-                fire_frames: 6,
-            },
-        );
-        binding.step(1, &actors, &[41]);
-        assert!(binding.tracks[0].firing);
-        assert!(!binding.tracks[1].firing);
-        assert_eq!(binding.tracks[0].frame, 0.0);
-        for tick in 2..=4 {
-            binding.step(tick, &actors, if tick == 4 { &[41] } else { &[] });
-        }
-        assert_eq!(binding.tracks[0].frame, 3.0); // next bullet must not restart LOOP
-        for tick in 5..=10 {
-            binding.step(tick, &actors, &[]);
-        }
-        assert!(!binding.tracks[0].firing);
-        assert_eq!(binding.tracks[0].frame, 0.0);
-        binding.step(11, &actors, &[99]);
-        assert!(binding.tracks[1].firing);
-        actors[1].health = 0.0;
-        binding.step(12, &actors, &[]);
-        assert!(!binding.tracks[1].firing);
-        binding.reset();
-        assert!(binding.tracks.iter().all(|t| !t.firing && t.frame == 0.0));
-    }
     #[test]
     fn moving_plays_the_run_clip_at_the_distance_covered_rate_and_firing_wins() {
         let actor = rsage_sim::Actor {

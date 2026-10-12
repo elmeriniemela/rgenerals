@@ -45,7 +45,7 @@ pub fn pick(view: &View, player: &Playback, cursor: [f32; 2]) -> Option<Pick> {
     let (eye, dir) = view.camera.ray(cursor);
     let mut best: Option<(f32, u32)> = None;
     let actors = crate::presentation::actors(player);
-    for (actor, instance) in actors.iter().zip(view.instances(Some(player))) {
+    for (actor, instance) in actors.iter().zip(view.instances(player)) {
         let p = instance.position;
         let a = dir[0] * dir[0] + dir[2] * dir[2];
         if actor.health == 0.0 || a == 0.0 {
@@ -173,6 +173,11 @@ pub fn export(source: &Path, player: &Playback, output: &Path) -> Result<PathBuf
     let mut scenario: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     scenario["messages"] = serde_json::to_value(core.messages()).map_err(|e| e.to_string())?;
+    // A recorded session has its own outcome; the source's review contract no longer applies.
+    if let Some(object) = scenario.as_object_mut() {
+        object.remove("review");
+        object.remove("expect");
+    }
     if let Some(parent) = output.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }

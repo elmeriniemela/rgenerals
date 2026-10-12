@@ -1,9 +1,9 @@
 # rsage
 
 A Rust reimplementation targeting stock Zero Hour 1.04, Linux first. The current
-release includes the **compatibility toolkit and milestone 2 weapon/body,
-attack-state and scheduled combat probes**, plus a live Linux scenario viewer. It reads game data and runs deterministic combat scenarios;
-Stock terrain and textured, animated Ranger combat previews are available; full matches are not implemented. See [PLAN.md](PLAN.md), [STATUS.md](STATUS.md), and the
+release reads game data, runs deterministic scenarios (combat, movement, group
+orders and click commands on stock maps) and renders them in a live Linux viewer;
+full matches are not implemented. See [PLAN.md](PLAN.md), [STATUS.md](STATUS.md), and the
 [parity checklist](PARITY.md).
 
 ## Build and try it
@@ -73,10 +73,21 @@ unverified even when all captured hashes match.
 
 ## Try the scenarios
 
-`./target/release/rsage sim run --profile artifacts/stock.json <scenario>` runs any
-file in `scenarios/` headlessly; `rsage-viewer` plays the same scenario live. Demo
-commands are in [WORKFLOW](WORKFLOW.md#visual-checkpoints-user-only) and viewer
-controls in [VIEWER](VIEWER.md).
+Every file in `scenarios/` runs headlessly and prints its review text and
+expectations with PASS/FAIL:
+
+```bash
+./target/release/rsage sim run --profile artifacts/stock.json scenarios/ranger-group-move.json
+```
+
+Scenarios with a map also open in the viewer, which renders that map and its units
+over the same simulation (profile defaults to `artifacts/stock.json`):
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/ranger-group-move.json --paused
+```
+
+Controls and what the viewer shows: [VIEWER](VIEWER.md).
 
 ## Development and profiling
 
@@ -86,13 +97,12 @@ From the repository root:
 python3 tools/verify.py
 python3 tools/verify.py --component models
 python3 tools/verify.py --full --profile artifacts/stock.json
-python3 tools/demo.py combat --build --paused  # user visual verification
 ```
 
 The verification runner saves full logs and per-check timings under `artifacts/`
 and prints short results. All automated/agent verification is headless; it never
 opens windows or captures screenshots. Full local checks need the original-source
-submodule and installed game profile. The user runs graphical demos separately.
+submodule and installed game profile. The user runs the viewer separately.
 [WORKFLOW.md](WORKFLOW.md) owns commands, reports and session handoffs.
 
 Use `--timings` for coarse JSON phase measurements on stderr; stdout and
@@ -104,38 +114,3 @@ bash tools/package-linux.sh
 ```
 
 See [NOTICE.md](NOTICE.md) and [LICENSE.md](LICENSE.md) for source origin and terms.
-
-## Stock map preview
-
-Explore Tournament Desert's original heights and base terrain textures:
-
-```bash
-./target/release/rsage-viewer --profile artifacts/stock.json \
-  --map 'maps/tournament desert/tournament desert.map'
-```
-
-WASD pans, Q/E or left drag orbits, the wheel zooms, and R resets. This checkpoint
-shows original base tiles and primary blend overlays. Custom edges, extra
-blends, cliffs, water and props remain open. A textured Ranger idle-animation preview is available below. CLI inspection
-and headless original-routine verification are documented in
-[stock terrain preview](TERRAIN.md). Existing combat demos remain available.
-
-## Stock Ranger preview
-
-Inspect the actual Ranger mesh, skeleton, textures and selected original idle clip:
-
-```bash
-./target/release/rsage-viewer --profile artifacts/stock.json \
-  --map 'maps/tournament desert/tournament desert.map' \
-  --model art/w3d/airngr_skn.w3d --animation art/w3d/airngr_sta.w3d
-```
-
-The camera starts near the unit; controls match terrain inspection. The model
-retains its original scale, with presentation-only placement. See [model scope
-and CLI/source checks](MODELS.md). `python3 tools/demo.py model` launches
-the same explicit idle preview; add `--base-pose` for static inspection. Random
-idle choices, combat/death animation states and broader rendering remain open.
-
-The schema-2 object/module foundation can be tried with
-`python3 tools/demo.py combat --scenario scenarios/ranger-object-world.json --paused`.
-Its implementation and headless commands are in [OBJECTS](OBJECTS.md).

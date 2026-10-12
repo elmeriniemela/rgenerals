@@ -173,67 +173,6 @@ pub fn selected(player: &Playback, id: u32) -> bool {
         .ai_views()
         .is_some_and(|v| v.iter().any(|v| v.id == id && v.selected))
 }
-/// The command list so far (last `count` executed) and the next pending message.
-pub type CommandFeed = (Vec<(String, bool)>, Option<String>);
-
-pub fn command_feed(player: &Playback, count: usize) -> Option<CommandFeed> {
-    let core = player.world.core()?;
-    let done = core.executed_messages();
-    let now = player.world.tick().saturating_sub(1);
-    let force_text = |f: &rsage_sim::physics::ForceRecord| {
-        format!(
-            "T{} FORCE {} [{:.0} {:.0} {:.0}] / PROBE",
-            f.tick, f.object, f.force[0], f.force[1], f.force[2]
-        )
-    };
-    let loco_text = |p: &rsage_sim::locomotor::ProbeRecord| match p.goal {
-        Some(g) => format!(
-            "T{} LOCO {} GOAL {:.0} {:.0} / PROBE",
-            p.tick, p.object, g[0], g[1]
-        ),
-        None => format!("T{} LOCO {} HOLD / PROBE", p.tick, p.object),
-    };
-    let mut executed: Vec<_> = done.iter().map(|m| (m.tick, message_text(m))).collect();
-    executed.extend(
-        core.force_inputs()
-            .iter()
-            .filter(|f| f.tick < player.world.tick())
-            .map(|f| (f.tick, force_text(f))),
-    );
-    executed.extend(
-        core.locomotor_probes()
-            .iter()
-            .filter(|p| p.tick < player.world.tick())
-            .map(|p| (p.tick, loco_text(p))),
-    );
-    executed.sort_by_key(|(tick, _)| *tick);
-    let lines = executed
-        .iter()
-        .skip(executed.len().saturating_sub(count))
-        .map(|(tick, text)| (text.clone(), *tick == now && player.world.tick() > 0))
-        .collect();
-    let mut pending: Vec<_> = core
-        .messages()
-        .get(done.len())
-        .map(|m| (m.tick, message_text(m)))
-        .into_iter()
-        .collect();
-    pending.extend(
-        core.force_inputs()
-            .iter()
-            .find(|f| f.tick >= player.world.tick())
-            .map(|f| (f.tick, force_text(f))),
-    );
-    pending.extend(
-        core.locomotor_probes()
-            .iter()
-            .find(|p| p.tick >= player.world.tick())
-            .map(|p| (p.tick, loco_text(p))),
-    );
-    pending.sort_by_key(|(tick, _)| *tick);
-    let next = pending.into_iter().next().map(|(_, text)| text);
-    Some((lines, next))
-}
 /// Distinct "not ported yet" notes reached so far, newest first.
 pub fn boundary_notes(player: &Playback, count: usize) -> Vec<String> {
     let Some(core) = player.world.core() else {

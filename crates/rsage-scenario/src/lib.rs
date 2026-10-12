@@ -1,6 +1,7 @@
 //! Shared read-only scenario preparation for command-line and graphical hosts.
 //! Asset I/O belongs here; the authoritative simulation remains in rsage-sim.
 mod definitions;
+pub mod expect;
 pub mod factory;
 pub mod map_objects;
 pub mod pathfinding;
@@ -40,6 +41,11 @@ pub struct Prepared {
     pub initial: World,
     pub fingerprint: String,
     pub templates: Arc<[rsage_sim::objects::ThingTemplate]>,
+    /// Logical terrain map; scenarios without one are headless-only.
+    pub map: Option<String>,
+    /// What the user should watch for in the viewer.
+    pub review: String,
+    pub expect: Vec<expect::Expectation>,
 }
 
 pub fn load(profile: &Path, scenario: &Path) -> Result<Prepared> {
@@ -51,10 +57,20 @@ pub fn load(profile: &Path, scenario: &Path) -> Result<Prepared> {
 /// Reuse verified immutable content, but construct a fresh world for every request.
 pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepared> {
     let bytes = fs::read(scenario)?;
-    let header: serde_json::Value = serde_json::from_slice(&bytes)?;
+    let mut header: serde_json::Value = serde_json::from_slice(&bytes)?;
+    // Host-level review fields; the simulation scenario never sees them.
+    let review = match header.as_object_mut().and_then(|o| o.remove("review")) {
+        Some(v) => serde_json::from_value(v)?,
+        None => String::new(),
+    };
+    let expectations: Vec<expect::Expectation> =
+        match header.as_object_mut().and_then(|o| o.remove("expect")) {
+            Some(v) => serde_json::from_value(v)?,
+            None => vec![],
+        };
     let mut store = templates::Store::new(vfs)?;
     if header.get("schema_version").and_then(|v| v.as_u64()) == Some(2) {
-        let mut source: rsage_sim::objects::Scenario = serde_json::from_slice(&bytes)?;
+        let mut source: rsage_sim::objects::Scenario = serde_json::from_value(header)?;
         let mut map_notes = vec![];
         // Movement specs cover scenario-placed units only (map units are boundaries).
         let movers: Vec<String> = source.objects.iter().map(|o| o.unit.clone()).collect();
@@ -206,14 +222,22 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             commands: vec![],
             assertions: source.assertions,
         };
+        let initial: World = initial.into();
+        expect::validate(&expectations, &initial, scenario.tick_limit)?;
         return Ok(Prepared {
             scenario,
-            initial: initial.into(),
+            initial,
             fingerprint: vfs.fingerprint.clone(),
             templates,
+            map: source.terrain.map(|t| t.map),
+            review,
+            expect: expectations,
         });
     }
-    let scenario: Scenario = serde_json::from_slice(&bytes)?;
+    if !expectations.is_empty() {
+        return Err(Error("expectations require a schema-2 object world".into()));
+    }
+    let scenario: Scenario = serde_json::from_value(header)?;
     let definitions = store.probe_definitions(
         "AmericaInfantryRanger",
         scenario.scope == rsage_sim::RANGE_SCOPE,
@@ -226,6 +250,9 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         initial: initial.into(),
         fingerprint: vfs.fingerprint.clone(),
         templates: vec![template].into(),
+        map: None,
+        review,
+        expect: vec![],
     })
 }
 

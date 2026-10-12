@@ -75,24 +75,20 @@ pathfind requests. `classifyFence` reads an uninitialized `cellBounds.hi`, so fe
 (and wall-layer removal) are explicit boundaries. Bridges, walls, aircraft goals,
 crusher levels above zero and closest/patch/safe searches are not ported.
 
-## Inspection and demo
+## Inspection and viewing
 
 ```bash
 target/release/rsage --json assets pathfinding --profile artifacts/stock.json \
   'maps/tournament desert/tournament desert.map' --point 950 1350
 target/release/rsage --json assets pathfinding --profile artifacts/stock.json \
   'maps/tournament desert/tournament desert.map' --route 1010 649 1899 1597
-python3 tools/demo.py terrain --pathfind-grid
-python3 tools/demo.py terrain --pathfind-grid \
-  --map 'maps/tournament island/tournament island.map'
-python3 tools/demo.py combat --scenario scenarios/ranger-locomotor-goals.json \
-  --pathfind-grid --paused
+cargo run --release -p rsage-viewer -- scenarios/ranger-locomotor-goals.json --paused  # press G
 ```
 
 Green is clear ground, red is original/expanded cliff, blue is polygon water and
 amber is the outer clear pinched margin. Outside the maximum pathfind extent keeps
 the regular terrain texture. The overlay shows categories on the existing height
-mesh, not a rendered water surface. Without the flag the normal terrain preview
+mesh, not a rendered water surface. With G off the normal terrain preview
 is retained. The same immutable classified grid feeds CLI inspection and actual
 prepared viewer vertex values; the overlay has no simulation/RNG side effects.
 User visual-review state lives only in [NEXT](NEXT.md).

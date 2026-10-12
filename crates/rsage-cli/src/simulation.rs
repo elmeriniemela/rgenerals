@@ -58,6 +58,8 @@ struct RunReport<'a> {
     obstacles: Option<Vec<([i32; 2], u32, u8)>>,
     positions: Option<&'a [[f32; 3]]>,
     range_queries: Option<Vec<rsage_sim::geometry::Query>>,
+    review: &'a str,
+    expectations: &'a [rsage_scenario::expect::Outcome],
 }
 
 pub fn run(
@@ -105,6 +107,9 @@ pub fn run(
         initial,
         fingerprint,
         templates,
+        review,
+        expect,
+        ..
     } = timed(timings, "sim.prepare", || {
         rsage_scenario::load_with_vfs(session.mount(profile_path)?, scenario_path)
     })?;
@@ -121,6 +126,7 @@ pub fn run(
             let mut partition_trace = vec![];
             let mut physics_trace = vec![];
             let mut shots = 0_u32;
+            let mut checker = rsage_scenario::expect::Checker::new(&expect);
             timed(timings, "sim.ticks", || {
                 for _ in 0..scenario.tick_limit {
                     world.step(|event| {
@@ -129,6 +135,7 @@ pub fn run(
                             events.push(event);
                         }
                     });
+                    checker.observe(&world);
                     if trace {
                         if let Some(report) = world.physics_report() {
                             physics_trace.push(rsage_sim::physics::Frame {
@@ -182,7 +189,8 @@ pub fn run(
                 .iter()
                 .map(|a| serde_json::json!({"assertion": a, "passed": world.check_assertion(a)}))
                 .collect();
-            let passed = scenario.assertions.iter().all(|a| world.check_assertion(a));
+            let passed =
+                scenario.assertions.iter().all(|a| world.check_assertion(a)) && checker.passed();
             if as_json {
                 json(&RunReport {
                     report: serde_json::json!({
@@ -223,6 +231,8 @@ pub fn run(
                         .map(|f| f.obstacles()),
                     positions: world.positions(),
                     range_queries: world.range_queries(),
+                    review: &review,
+                    expectations: &checker.outcomes,
                 })?;
             } else {
                 println!(
@@ -231,14 +241,32 @@ pub fn run(
                     world.tick(),
                     world.checksum()
                 );
-                for a in world.actors() {
+                if !review.is_empty() {
+                    println!("Review: {review}");
+                }
+                for a in world.actors().iter().filter(|a| a.player < 1000) {
                     println!(
                         "Actor {}: health {}, shots {}, death tick {:?}",
                         a.id, a.health, a.shots, a.death_tick
                     );
                 }
+                for o in &checker.outcomes {
+                    let e = &o.expectation;
+                    println!(
+                        "{} tick {} object {}: {} [{}]",
+                        match o.passed {
+                            Some(true) => "PASS",
+                            Some(false) => "FAIL",
+                            None => "NOT REACHED",
+                        },
+                        e.tick,
+                        e.object,
+                        e.see,
+                        o.observed
+                    );
+                }
                 println!(
-                    "Assertions: {}. Full-unit gameplay remains unsupported.",
+                    "Assertions and expectations: {}. Full-unit gameplay remains unsupported.",
                     if passed { "PASS" } else { "FAIL" }
                 );
             }

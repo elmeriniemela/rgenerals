@@ -76,26 +76,21 @@ invent token usage or measure full-game performance.
 
 ## Visual checkpoints (user only)
 
-AI agents must not execute these launches. Once implementation and headless
-verification are ready, provide commands for the user to try and report visual
-results. Record visual verification as pending until the user reports it.
+A scenario file is the contract between agent checks and user review. Each
+viewable scenario names a map, its units and commands, a `review` text and
+tick-anchored `expect` entries (`tick`, `object`, `see`, plus any of `state`,
+`near`/`within`, `health`, `shots`, `min_shots`, `dead`). Agents run
+`target/release/rsage sim run --profile artifacts/stock.json <scenario>`, which
+prints every expectation with PASS/FAIL and the observed state, and
+`check_combat.py` requires all of them. The user opens the same file:
 
 ```bash
-python3 tools/demo.py combat --build --paused  # live Rangers on terrain, user launch
-python3 tools/demo.py combat --scenario scenarios/ranger-range-boundary.json --paused
-python3 tools/demo.py model                    # single Ranger base-pose preview
-python3 tools/demo.py terrain                  # full stock map inspection
-python3 tools/demo.py scenario --paused        # scheduled duel diagram
-python3 tools/demo.py scenario --scenario scenarios/ranger-attack-states.json
+cargo run --release -p rsage-viewer -- scenarios/<name>.json --paused
 ```
 
-Default content profile is `artifacts/stock.json`; override with `--profile`.
-Map/model defaults are Tournament Desert and AIRngr_SKN; override with `--map`
-and `--model`. `--build` compiles the release viewer; omit it to launch the existing
-binary immediately. Use it again after code changes. `--dry-run` prints the launch
-command. Full controls and presentation limits live in [VIEWER](VIEWER.md),
-[TERRAIN](TERRAIN.md) and [MODELS](MODELS.md). Packaged releases use `rsage-viewer`
-directly; Python workflow scripts are development tools, not part of that archive.
+AI agents must not execute this launch. When a task adds or changes behaviour, add
+or update the scenario's expectations, then list the scenario as pending in NEXT
+until the user reports the visual result. Controls: [VIEWER](VIEWER.md).
 
 ## Work cadence and context budget
 
@@ -105,11 +100,11 @@ directly; Python workflow scripts are development tools, not part of that archiv
    reads with bounded output; narrow truncated queries instead of repeating broad reads.
 2. Implement one coherent end-to-end increment with explicit parity boundaries.
    Prefer a usable gameplay command/outcome; include its necessary prerequisites.
-   An isolated provider or diagnostic demo is not the default stopping point. If a
+   An isolated provider or diagnostic view is not the default stopping point. If a
    dependency prevents integration, record the exact boundary and next connection.
    Define required behavior, source symbols, prerequisites, acceptance and exclusions.
-   Reuse existing demos/diagnostics; defer new overlays and presentation work unless
-   necessary for the active outcome. Preserve original semantics without shortcuts.
+   Expose the outcome through a scenario with expectations, not a new viewer mode
+   or flag; defer new overlays and presentation work unless necessary. Preserve original semantics without shortcuts.
    Reuse extracted oracle harnesses and generate repetitive bindings mechanically;
    reuse proven small helpers when duplication is evident, without new frameworks.
 3. Check affected interface/schema/vertex-layout contracts first, then run focused
@@ -121,8 +116,8 @@ directly; Python workflow scripts are development tools, not part of that archiv
    by a new change, failure or unresolved concern; packaging-only/doc edits do not
    require rerunning unrelated oracles. Documentation-only edits use
    `python3 tools/check_docs.py`; changed packaging needs its affected checks.
-   Give the user commands to inspect new behavior in the existing demo;
-   agent acceptance stays headless and user visual review remains pending.
+   Give the user the scenario to open in the viewer; agent acceptance stays
+   headless and user visual review remains pending.
 5. Update NEXT, the PARITY row and the one owning feature document. Touch other
    documents only for a new durable fact. Do not restate values the checks
    already assert (checksums, shot counts, ticks) in prose.

@@ -28,88 +28,38 @@ use winit::{
     keyboard::{KeyCode, PhysicalKey},
     window::{Window, WindowId},
 };
+/// Explicit raw idle clip (D16): the template's idle draw state is not parsed yet.
+const IDLE_CLIP: &str = "art/w3d/airngr_sta.w3d";
+
 #[derive(Parser)]
-#[command(about = "Live scenario playback and stock terrain/model inspection")]
+#[command(about = "Live scenario viewer: the scenario's map and units over the shared simulation")]
 struct Args {
+    /// Scenario with a map; scenarios without one are headless-only (`rsage sim run`).
+    scenario: Option<PathBuf>,
+    #[arg(long, default_value = "artifacts/stock.json")]
+    profile: PathBuf,
+    #[arg(long, help = "Start paused for single stepping")]
+    paused: bool,
+    #[arg(
+        long,
+        conflicts_with = "paused",
+        help = "Run the scenario and presentation preparation without a window, GPU or playback clock"
+    )]
+    headless_run: bool,
     #[arg(long, help = "Read headless-only JSON-line argument arrays from stdin")]
     headless_batch: bool,
-    #[arg(long)]
-    profile: PathBuf,
     #[arg(
         long,
-        conflicts_with = "map",
-        help = "Show live scenario Rangers on stock terrain; legacy probes use display-only placement"
-    )]
-    world_view: bool,
-    #[arg(
-        long,
-        help = "Overlay ground classification and map structure footprints; polygon water only, no routes"
-    )]
-    pathfind_grid: bool,
-    #[arg(
-        long,
-        requires_all = ["world_view", "headless_run"],
+        requires = "headless_run",
         help = "Headless sandbox input script (JSON list of {tick, button, at})"
     )]
     input: Option<PathBuf>,
     #[arg(
         long,
-        help = "Session scenario written by the P key (or after a headless run)",
+        help = "Session scenario written by the P key (or after a headless input run)",
         default_value = "artifacts/sessions/session.json"
     )]
     export: PathBuf,
-    #[arg(
-        long,
-        requires = "world_view",
-        default_value = "maps/tournament desert/tournament desert.map"
-    )]
-    scene_map: String,
-    #[arg(
-        long,
-        requires = "world_view",
-        default_value = "art/w3d/airngr_skn.w3d"
-    )]
-    scene_model: String,
-    #[arg(
-        long,
-        requires = "world_view",
-        conflicts_with = "headless_run",
-        help = "Emit typed scene asset metadata without a window or GPU"
-    )]
-    inspect_scene: bool,
-    #[arg(conflicts_with = "map")]
-    scenario: Option<PathBuf>,
-    #[arg(long, conflicts_with = "paused")]
-    map: Option<String>,
-    #[arg(
-        long,
-        requires = "map",
-        help = "Place a textured W3D base pose on the map"
-    )]
-    model: Option<String>,
-    #[arg(
-        long,
-        help = "Explicit raw idle clip; preview loop, no original state selection"
-    )]
-    animation: Option<String>,
-    #[arg(long, requires_all = ["animation", "world_view"], help = "Per-actor shot-event rifle preview; not original draw-state matching")]
-    rifle_fire: bool,
-    #[arg(long, help = "Start paused for inspection/single stepping")]
-    paused: bool,
-    #[arg(long, conflicts_with_all = ["map", "paused"], help = "Run the scenario and presentation preparation without a window, GPU or playback clock")]
-    headless_run: bool,
-}
-#[derive(serde::Serialize)]
-struct InspectionReport<'a> {
-    terrain_draw_plan: &'a terrain::Plan,
-    map: &'a rsage_assets::map::LoadedMap,
-    model: Option<&'a rsage_assets::w3d::LoadedModel>,
-    model_draw_plan: Option<&'a model::Plan>,
-    animation: Option<&'a rsage_assets::w3d::animation::LoadedClip>,
-    animation_pose: Option<&'a rsage_assets::w3d::animation::Pose>,
-    rendered_frames: u32,
-    adapter: Option<&'a str>,
-    passed: bool,
 }
 #[derive(serde::Serialize)]
 struct AiFrame {
@@ -119,7 +69,7 @@ struct AiFrame {
 
 #[derive(serde::Serialize)]
 struct ScenarioReport<'a> {
-    terrain_draw_plan: Option<&'a terrain::Plan>,
+    terrain_draw_plan: &'a terrain::Plan,
     checksum_schema: &'static str,
     conditions: Option<Vec<rsage_sim::objects::Conditions>>,
     tick_conditions: Vec<rsage_scenario::ConditionFrame>,
@@ -134,13 +84,15 @@ struct ScenarioReport<'a> {
     messages: Option<&'a [rsage_sim::objects::MessageRecord]>,
     boundaries: Option<&'a [rsage_sim::objects::Boundary]>,
     module_refs: Option<&'a [rsage_sim::objects::ModuleRef]>,
+    review: &'a str,
+    expectations: &'a [rsage_scenario::expect::Outcome],
     ticks: u32,
     checksum: u32,
     passed: bool,
     tick_checksums: &'a Option<Vec<u32>>,
     rendered_frames: u32,
     adapter: Option<&'a str>,
-    map: Option<&'a rsage_assets::map::LoadedMap>,
+    map: &'a rsage_assets::map::LoadedMap,
     model: Option<&'a rsage_assets::w3d::LoadedModel>,
     model_draw_plan: Option<&'a model::Plan>,
     animation: Option<&'a rsage_assets::w3d::animation::LoadedClip>,
@@ -149,10 +101,7 @@ struct ScenarioReport<'a> {
     rifle_clip: Option<&'a rsage_assets::w3d::animation::LoadedClip>,
     actor_animation_trace: &'a [rifle::TickReport],
     actor_poses: &'a [rifle::PoseReport],
-    animation_binding: &'static str,
     actors: Vec<presentation::ActorView>,
-    placement: &'static str,
-    range_queries: Option<Vec<rsage_sim::geometry::Query>>,
     instances: Vec<terrain::Instance>,
     tick_instances: Vec<InstanceFrame>,
 }
@@ -162,8 +111,8 @@ struct InstanceFrame {
     instances: Vec<terrain::Instance>,
 }
 struct App {
-    player: Option<Playback>,
-    terrain: Option<terrain::View>,
+    player: Playback,
+    terrain: terrain::View,
     dragging: [bool; 2],
     name: String,
     window: Option<Arc<Window>>,
@@ -174,7 +123,7 @@ struct App {
     /// Cursor at the last button press (left, right): a release nearby is a click.
     pressed: [[f32; 2]; 2],
     shift: bool,
-    scenario: Option<PathBuf>,
+    scenario: PathBuf,
     export: PathBuf,
     error: Option<String>,
 }
@@ -184,9 +133,7 @@ impl App {
         event_loop.exit();
     }
     fn action(&mut self, action: Action) {
-        let Some(player) = &mut self.player else {
-            return;
-        };
+        let player = &mut self.player;
         match action {
             Action::Pause => player.toggle_pause(),
             Action::Step => player.single_step(),
@@ -198,15 +145,16 @@ impl App {
     }
     /// Sandbox input on the shared world (queued for the current frame).
     fn input(&mut self, button: input::Button) {
-        let (Some(player), Some(view)) = (&mut self.player, &self.terrain) else {
-            return;
-        };
-        let pick = input::pick(view, player, self.cursor);
-        match input::press(player, button, pick) {
+        let pick = input::pick(&self.terrain, &self.player, self.cursor);
+        match input::press(&mut self.player, button, pick) {
             Ok(Some(record)) => eprintln!("{}", presentation::message_text(&record)),
             Ok(None) => {}
             Err(error) => eprintln!("input rejected: {error}"),
         }
+    }
+    fn focus(&mut self) {
+        let positions = presentation::positions(&self.player).unwrap_or_default();
+        self.terrain.focus_positions(&positions);
     }
 }
 impl ApplicationHandler for App {
@@ -218,15 +166,13 @@ impl ApplicationHandler for App {
             let window = Arc::new(
                 event_loop.create_window(
                     Window::default_attributes()
-                        .with_title("rsage / live scenario viewer")
+                        .with_title(format!("rsage / {}", self.name))
                         .with_inner_size(LogicalSize::new(1200.0, 800.0))
                         .with_min_inner_size(LogicalSize::new(720.0, 480.0)),
                 )?,
             );
             let mut renderer = pollster::block_on(Renderer::new(window.clone()))?;
-            if let Some(terrain) = &self.terrain {
-                renderer.set_terrain(terrain);
-            }
+            renderer.set_terrain(&self.terrain);
             Ok((window, renderer))
         })();
         match result {
@@ -250,33 +196,27 @@ impl ApplicationHandler for App {
             WindowEvent::CursorMoved { position, .. } => {
                 if let Some(renderer) = &self.renderer {
                     let next = renderer.logical_position(position.x, position.y);
-                    if let Some(terrain) = &mut self.terrain {
-                        let dx = next[0] - self.cursor[0];
-                        let dy = next[1] - self.cursor[1];
-                        if self.dragging[0] {
-                            terrain.camera.orbit(dx, dy);
-                        }
-                        if self.dragging[1] {
-                            terrain.camera.pan(dx / 1200.0, dy / 800.0);
-                        }
+                    let dx = next[0] - self.cursor[0];
+                    let dy = next[1] - self.cursor[1];
+                    if self.dragging[0] {
+                        self.terrain.camera.orbit(dx, dy);
+                    }
+                    if self.dragging[1] {
+                        self.terrain.camera.pan(dx / 1200.0, dy / 800.0);
                     }
                     self.cursor = next;
                 }
             }
             WindowEvent::Focused(false) => {
                 self.dragging = [false; 2];
-                if let Some(t) = &mut self.terrain {
-                    t.camera.clear_keys();
-                }
+                self.terrain.camera.clear_keys();
             }
             WindowEvent::MouseWheel { delta, .. } => {
-                if let Some(t) = &mut self.terrain {
-                    let amount = match delta {
-                        MouseScrollDelta::LineDelta(_, y) => y,
-                        MouseScrollDelta::PixelDelta(p) => p.y as f32 / 80.0,
-                    };
-                    t.camera.zoom(amount);
-                }
+                let amount = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y,
+                    MouseScrollDelta::PixelDelta(p) => p.y as f32 / 80.0,
+                };
+                self.terrain.camera.zoom(amount);
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 let down = state == ElementState::Pressed;
@@ -298,8 +238,7 @@ impl ApplicationHandler for App {
                     });
                 }
                 self.dragging[index] = down;
-                if self.player.is_some()
-                    && down
+                if down
                     && button == MouseButton::Left
                     && let Some(action) = scene::hit_test(self.cursor)
                 {
@@ -317,35 +256,31 @@ impl ApplicationHandler for App {
                         event_loop.exit();
                         return;
                     }
-                    if let Some(t) = &mut self.terrain {
-                        t.camera.key(code, down);
-                        if down
-                            && (code == KeyCode::KeyC
-                                || (code == KeyCode::KeyR && self.player.is_none()))
-                        {
-                            t.focus_positions(
-                                self.player
-                                    .as_ref()
-                                    .and_then(presentation::positions)
-                                    .as_deref(),
-                            );
-                        }
-                    }
+                    self.terrain.camera.key(code, down);
                 }
                 if !down || event.repeat {
                     return;
                 }
                 let action = match event.physical_key {
+                    PhysicalKey::Code(KeyCode::KeyC) => {
+                        self.focus();
+                        None
+                    }
+                    PhysicalKey::Code(KeyCode::KeyG) => {
+                        self.terrain.show_grid = !self.terrain.show_grid;
+                        if let Some(renderer) = &mut self.renderer {
+                            renderer.set_terrain(&self.terrain);
+                        }
+                        None
+                    }
                     PhysicalKey::Code(KeyCode::KeyX) => {
                         self.input(input::Button::Stop);
                         None
                     }
                     PhysicalKey::Code(KeyCode::KeyP) => {
-                        if let (Some(player), Some(source)) = (&self.player, &self.scenario) {
-                            match input::export(source, player, &self.export) {
-                                Ok(path) => eprintln!("Session saved: {}", path.display()),
-                                Err(error) => eprintln!("Session export failed: {error}"),
-                            }
+                        match input::export(&self.scenario, &self.player, &self.export) {
+                            Ok(path) => eprintln!("Session saved: {}", path.display()),
+                            Err(error) => eprintln!("Session export failed: {error}"),
                         }
                         None
                     }
@@ -365,58 +300,28 @@ impl ApplicationHandler for App {
             WindowEvent::RedrawRequested => {
                 let now = Instant::now();
                 let elapsed = now.duration_since(self.last);
-                if let Some(player) = &mut self.player {
-                    player.advance(elapsed);
-                }
-                if let Some(t) = &mut self.terrain {
-                    t.camera.advance(elapsed.as_secs_f32());
-                    if let Err(error) = t
-                        .update_animation(
-                            self.player.as_ref().map(|p| p.world.tick()),
-                            elapsed.as_secs_f32(),
-                        )
-                        .and_then(|()| {
-                            if let Some(player) = &self.player {
-                                t.update_actor_poses(player)?;
-                            }
-                            Ok(())
-                        })
-                    {
-                        self.fail(event_loop, error);
-                        return;
-                    }
+                self.player.advance(elapsed);
+                let t = &mut self.terrain;
+                t.camera.advance(elapsed.as_secs_f32());
+                if let Err(error) = t
+                    .update_animation(Some(self.player.world.tick()), elapsed.as_secs_f32())
+                    .and_then(|()| t.update_actor_poses(&self.player))
+                {
+                    self.fail(event_loop, error);
+                    return;
                 }
                 self.last = now;
-                let mut canvas = if let (Some(_), Some(player)) = (&self.terrain, &self.player) {
-                    scene::draw_combat(
-                        player,
-                        &self.name,
-                        self.terrain.as_ref().is_some_and(|t| t.animation.is_some()),
-                    )
-                } else if let Some(t) = &self.terrain {
-                    t.canvas()
-                } else {
-                    scene::draw(self.player.as_ref().unwrap(), &self.name)
-                };
-                if let Some(t) = &self.terrain {
-                    t.draw_pathfind_legend(&mut canvas, self.player.is_some());
-                }
+                let mut canvas = scene::draw(&self.player, &self.name);
+                self.terrain.draw_pathfind_legend(&mut canvas);
                 if let Some(renderer) = &mut self.renderer {
-                    let instances = self
-                        .terrain
-                        .as_ref()
-                        .map(|t| t.instances(self.player.as_ref()))
-                        .unwrap_or_default();
-                    match renderer.draw(
+                    let instances = self.terrain.instances(&self.player);
+                    if let Err(error) = renderer.draw(
                         &canvas,
-                        self.terrain.as_ref().map(|t| &t.camera),
+                        Some(&self.terrain.camera),
                         &instances,
-                        self.terrain.as_ref().and_then(|t| t.animated_vertices()),
+                        self.terrain.animated_vertices(),
                     ) {
-                        Ok(_) => {}
-                        Err(error) => {
-                            self.fail(event_loop, error);
-                        }
+                        self.fail(event_loop, error);
                     }
                 }
             }
@@ -454,173 +359,114 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 
 fn require_headless_request(args: &Args) -> Result<(), Box<dyn Error>> {
-    if args.headless_batch || !(args.inspect_scene || args.headless_run) {
-        return Err("batch requires --inspect-scene or --headless-run".into());
+    if args.headless_batch || !args.headless_run {
+        return Err("batch requires --headless-run".into());
     }
     Ok(())
 }
 
+/// The scenario's map, its units' shared model and their condition-driven clips.
+fn prepare(
+    args: &Args,
+    path: &std::path::Path,
+    session: &mut rsage_scenario::Session,
+) -> Result<(Playback, terrain::View), Box<dyn Error>> {
+    let vfs = session.mount(&args.profile)?;
+    let prepared = rsage_scenario::load_with_vfs(vfs, path)?;
+    let map = prepared.map.clone().ok_or_else(|| {
+        format!(
+            "{} has no map and is headless-only; run it with `rsage sim run`",
+            path.display()
+        )
+    })?;
+    let mut player = Playback::new(prepared, args.headless_run);
+    player.paused = args.paused;
+    let core = player
+        .world
+        .core()
+        .ok_or("the viewer needs a schema-2 object world")?;
+    let presented: Vec<_> = player
+        .world
+        .actors()
+        .iter()
+        .filter(|a| presentation::presented(a))
+        .map(|a| (a.id, core.object(a.id).unwrap().template))
+        .collect();
+    let draws: Vec<_> = presented
+        .iter()
+        .map(|&(_, t)| player.templates[t].draw.clone())
+        .collect();
+    let draw = draws
+        .first()
+        .cloned()
+        .flatten()
+        .ok_or("the scenario presents no unit with a W3D draw")?;
+    let model_name =
+        |d: &Option<rsage_sim::objects::DrawData>| d.as_ref().map(|d| d.model.to_ascii_lowercase());
+    if draws
+        .iter()
+        .any(|d| model_name(d) != Some(draw.model.to_ascii_lowercase()))
+    {
+        return Err(
+            "the viewer draws one shared model; heterogeneous templates need draw groups".into(),
+        );
+    }
+    let obstacles = core.pathfinder().map(|f| f.obstacles());
+    let model = rsage_assets::w3d::load(
+        vfs,
+        &format!("art/w3d/{}.w3d", draw.model.to_ascii_lowercase()),
+    )?;
+    let mut view = terrain::View::new(rsage_assets::map::load(vfs, &map)?, Some(model));
+    view.inspect = args.headless_run;
+    view.enable_pathfind_grid()?;
+    if let Some(cells) = &obstacles {
+        view.show_obstacles(cells);
+    }
+    let load = |path: &str, view: &terrain::View| {
+        rsage_assets::w3d::animation::load(vfs, path, view.model.as_ref().unwrap())
+    };
+    view.attach_animation(load(IDLE_CLIP, &view)?)?;
+    let fire = load(
+        &rifle::resolve(&draw, &view.model.as_ref().unwrap().name)?,
+        &view,
+    )?;
+    let run = match &draw.moving_animation {
+        Some((name, distance)) => Some((load(&rifle::clip_path(name)?, &view)?, *distance)),
+        None => None,
+    };
+    let idle = &view.animation.as_ref().unwrap().clip;
+    player.rifle = Some(rifle::Binding::new(
+        presented.iter().map(|&(id, _)| id),
+        rifle::Config {
+            idle_fps: idle.frame_rate,
+            idle_frames: idle.frame_count,
+            fire_fps: fire.clip.frame_rate,
+            fire_frames: fire.clip.frame_count,
+            run: run
+                .as_ref()
+                .map(|(r, d)| (r.clip.frame_rate, r.clip.frame_count, *d)),
+        },
+    ));
+    view.rifle_clip = Some(fire);
+    view.run_clip = run.map(|(r, _)| r);
+    view.update_actor_poses(&player)?;
+    view.focus_positions(&presentation::positions(&player).unwrap_or_default());
+    Ok((player, view))
+}
+
 fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<dyn Error>> {
-    if args.animation.is_some() && !args.world_view && args.model.is_none() {
-        return Err("--animation requires --model or --world-view".into());
-    }
-    if args.pathfind_grid && args.map.is_none() && !args.world_view {
-        return Err("--pathfind-grid requires --map or --world-view".into());
-    }
-    let scenario_path = (args.map.is_none()).then(|| {
-        args.scenario
-            .clone()
-            .unwrap_or_else(|| "scenarios/ranger-scheduled-duel.json".into())
-    });
+    let path = args.scenario.clone().ok_or("a scenario path is required")?;
     let script: Vec<input::Scripted> = match &args.input {
         Some(path) => serde_json::from_slice(&std::fs::read(path)?)?,
         None => vec![],
     };
-    let (player, mut terrain, name) = if let Some(path) = args.map {
-        let vfs = session.mount(&args.profile)?;
-        let loaded = rsage_assets::map::load(vfs, &path)?;
-        let model = args
-            .model
-            .as_deref()
-            .map(|p| rsage_assets::w3d::load(vfs, p))
-            .transpose()?;
-        let mut view = terrain::View::new(loaded, model);
-        view.inspect = args.headless_run || args.inspect_scene;
-        if args.pathfind_grid {
-            view.enable_pathfind_grid()?;
-        }
-        if let Some(path) = &args.animation {
-            let model = view.model.as_ref().ok_or("--animation requires a model")?;
-            view.attach_animation(rsage_assets::w3d::animation::load(vfs, path, model)?)?;
-        }
-        (None, Some(view), path)
-    } else {
-        let path = args
-            .scenario
-            .unwrap_or_else(|| "scenarios/ranger-scheduled-duel.json".into());
-        let prepared = rsage_scenario::load_with_vfs(session.mount(&args.profile)?, &path)?;
-        let mut player = Playback::new(prepared, args.headless_run);
-        player.paused = args.paused;
-        let terrain = if args.world_view {
-            let vfs = session.mount(&args.profile)?;
-            let map = rsage_assets::map::load(vfs, &args.scene_map)?;
-            let model = rsage_assets::w3d::load(vfs, &args.scene_model)?;
-            let mut view = terrain::View::new(map, Some(model));
-            view.inspect = args.headless_run || args.inspect_scene;
-            if args.pathfind_grid {
-                view.enable_pathfind_grid()?;
-                if let Some(finder) = player.world.core().and_then(|c| c.pathfinder()) {
-                    view.show_obstacles(&finder.obstacles());
-                }
-            }
-            if let Some(path) = &args.animation {
-                view.attach_animation(rsage_assets::w3d::animation::load(
-                    vfs,
-                    path,
-                    view.model.as_ref().unwrap(),
-                )?)?;
-            }
-            if args.rifle_fire {
-                // Templates of presented actors (legacy worlds have one template).
-                let shown: Vec<_> = match player.world.core() {
-                    Some(core) => player
-                        .world
-                        .actors()
-                        .iter()
-                        .filter(|a| presentation::presented(a))
-                        .map(|a| &player.templates[core.object(a.id).unwrap().template])
-                        .collect(),
-                    None => player.templates.iter().collect(),
-                };
-                let model = |t: &rsage_sim::objects::ThingTemplate| {
-                    t.draw.as_ref().map(|d| d.model.to_ascii_lowercase())
-                };
-                if shown.iter().any(|t| model(t) != model(shown[0])) {
-                    return Err("viewer requires one shared model; heterogeneous templates need separate draw groups".into());
-                }
-
-                let model = view.model.as_ref().unwrap();
-                let clip = rsage_assets::w3d::animation::load(
-                    vfs,
-                    &rifle::resolve(
-                        shown[0].draw.as_ref().ok_or("template has no W3D draw")?,
-                        &model.name,
-                    )?,
-                    model,
-                )?;
-                // ConditionState MOVING: object worlds only (probes never move).
-                let run = match shown[0]
-                    .draw
-                    .as_ref()
-                    .and_then(|d| d.moving_animation.as_ref())
-                {
-                    Some((name, distance)) if player.world.core().is_some() => {
-                        let path = rifle::clip_path(name)?;
-                        Some((
-                            rsage_assets::w3d::animation::load(vfs, &path, model)?,
-                            *distance,
-                        ))
-                    }
-                    _ => None,
-                };
-                let idle = &view.animation.as_ref().unwrap().clip;
-                player.rifle = Some(rifle::Binding::new(
-                    player
-                        .world
-                        .actors()
-                        .iter()
-                        .filter(|a| presentation::presented(a))
-                        .map(|a| a.id),
-                    rifle::Config {
-                        idle_fps: idle.frame_rate,
-                        idle_frames: idle.frame_count,
-                        fire_fps: clip.clip.frame_rate,
-                        fire_frames: clip.clip.frame_count,
-                        run: run
-                            .as_ref()
-                            .map(|(r, d)| (r.clip.frame_rate, r.clip.frame_count, *d)),
-                    },
-                ));
-                view.rifle_clip = Some(clip);
-                view.run_clip = run.map(|(r, _)| r);
-                view.update_actor_poses(&player)?;
-            }
-            view.combat = true;
-            view.absolute_z = player.world.core().is_some_and(|w| w.has_physics());
-            view.focus_positions(presentation::positions(&player).as_deref());
-            if player
-                .world
-                .core()
-                .is_some_and(|w| !w.force_inputs().is_empty() || !w.locomotor_probes().is_empty())
-            {
-                view.widen_for_force_demo();
-            }
-            Some(view)
-        } else {
-            None
-        };
-        (Some(player), terrain, path.display().to_string())
-    };
-    if args.inspect_scene {
-        let t = terrain.as_ref().unwrap();
-        println!(
-            "{}",
-            serde_json::to_string(&InspectionReport {
-                terrain_draw_plan: &t.plan,
-                map: &t.map,
-                model: t.model.as_ref(),
-                model_draw_plan: t.model_plan.as_ref(),
-                animation: t.animation.as_ref(),
-                animation_pose: t.animation_pose.as_ref(),
-                rendered_frames: 0,
-                adapter: None,
-                passed: true,
-            })?
-        );
-        return Ok(());
+    let (mut player, mut terrain) = prepare(&args, &path, session)?;
+    if args.input.is_some() {
+        // Scripted clicks make a new session; the source's expectations no longer apply.
+        player.checker = rsage_scenario::expect::Checker::new(&[]);
     }
+    let name = path.display().to_string();
     if args.headless_run {
-        let mut player = player.unwrap();
         let mut animation_trace = vec![];
         let mut actor_animation_trace = vec![];
         let mut condition_trace = vec![];
@@ -630,82 +476,53 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         let mut physics_trace = vec![];
         let mut instance_trace = vec![];
         // Exercise the actual paused-start presentation before any command runs.
-        if let Some(t) = &mut terrain {
-            t.update_animation(Some(0), 0.0)?;
-            t.update_actor_poses(&player)?;
-            let _ = t.instances(Some(&player));
-            let _ = t.camera.uniform();
-            let _ = scene::draw_combat(&player, &name, t.animation.is_some());
-        } else {
-            let _ = scene::draw(&player, &name);
-        }
+        terrain.update_animation(Some(0), 0.0)?;
+        terrain.update_actor_poses(&player)?;
+        let _ = terrain.instances(&player);
+        let _ = terrain.camera.uniform();
+        let _ = scene::draw(&player, &name);
         while !player.finished() {
             let tick = player.world.tick();
             for entry in script.iter().filter(|e| e.tick == tick) {
-                input::script(terrain.as_ref().unwrap(), &mut player, entry)?;
+                input::script(&terrain, &mut player, entry)?;
             }
             player.single_step();
+            let tick = player.world.tick();
             if let Some(report) = player.world.physics_report() {
-                physics_trace.push(rsage_sim::physics::Frame {
-                    tick: player.world.tick(),
-                    report,
-                });
+                physics_trace.push(rsage_sim::physics::Frame { tick, report });
             }
-            if player.world.core().is_some_and(|w| w.has_physics())
-                && let Some(t) = &terrain
-            {
-                instance_trace.push(InstanceFrame {
-                    tick: player.world.tick(),
-                    instances: t.instances(Some(&player)),
-                });
-            }
+            instance_trace.push(InstanceFrame {
+                tick,
+                instances: terrain.instances(&player),
+            });
             if let Some(report) = player.world.partition_report() {
-                partition_trace.push(rsage_sim::partition::Frame {
-                    tick: player.world.tick(),
-                    report,
-                });
+                partition_trace.push(rsage_sim::partition::Frame { tick, report });
             }
             if let Some(report) = player.world.terrain_report() {
-                terrain_trace.push(rsage_scenario::terrain::Frame {
-                    tick: player.world.tick(),
-                    report,
-                });
+                terrain_trace.push(rsage_scenario::terrain::Frame { tick, report });
             }
             if let Some(objects) = player.world.ai_views() {
-                ai_trace.push(AiFrame {
-                    tick: player.world.tick(),
-                    objects,
-                });
+                ai_trace.push(AiFrame { tick, objects });
             }
             if let Some(objects) = player.world.conditions() {
-                condition_trace.push(rsage_scenario::ConditionFrame {
-                    tick: player.world.tick(),
-                    objects,
+                condition_trace.push(rsage_scenario::ConditionFrame { tick, objects });
+            }
+            terrain.update_animation(Some(tick), 0.0)?;
+            terrain.update_actor_poses(&player)?;
+            actor_animation_trace.push(rifle::TickReport {
+                tick,
+                actors: terrain.actor_poses.clone(),
+            });
+            if let Some(pose) = &terrain.animation_pose {
+                animation_trace.push(animation::Frame {
+                    tick,
+                    requested_frame: pose.requested_frame,
+                    sampled_frame: pose.sampled_frame,
+                    geometry_sha256: pose.geometry_sha256.clone(),
                 });
             }
-            if let Some(t) = &mut terrain {
-                t.update_animation(Some(player.world.tick()), 0.0)?;
-                t.update_actor_poses(&player)?;
-                if t.rifle_clip.is_some() {
-                    actor_animation_trace.push(rifle::TickReport {
-                        tick: player.world.tick(),
-                        actors: t.actor_poses.clone(),
-                    });
-                }
-                if let Some(pose) = &t.animation_pose {
-                    animation_trace.push(animation::Frame {
-                        tick: player.world.tick(),
-                        requested_frame: pose.requested_frame,
-                        sampled_frame: pose.sampled_frame,
-                        geometry_sha256: pose.geometry_sha256.clone(),
-                    });
-                }
-                let _ = t.instances(Some(&player));
-                let _ = t.camera.uniform();
-                let _ = scene::draw_combat(&player, &name, t.animation.is_some());
-            } else {
-                let _ = scene::draw(&player, &name);
-            }
+            let _ = terrain.camera.uniform();
+            let _ = scene::draw(&player, &name);
         }
         println!(
             "{}",
@@ -724,52 +541,34 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
                 messages: player.world.core().map(|w| w.executed_messages()),
                 boundaries: player.world.core().map(|w| w.boundaries()),
                 module_refs: player.world.module_refs(),
+                review: &player.review,
+                expectations: &player.checker.outcomes,
                 ticks: player.world.tick(),
                 checksum: player.world.checksum(),
                 passed: player.passed(),
                 tick_checksums: &player.checksums,
                 rendered_frames: 0,
                 adapter: None,
-                terrain_draw_plan: terrain.as_ref().map(|t| &t.plan),
-                map: terrain.as_ref().map(|t| &t.map),
-                model: terrain.as_ref().and_then(|t| t.model.as_ref()),
-                model_draw_plan: terrain.as_ref().and_then(|t| t.model_plan.as_ref()),
-                animation: terrain.as_ref().and_then(|t| t.animation.as_ref()),
-                animation_pose: terrain.as_ref().and_then(|t| t.animation_pose.as_ref()),
+                terrain_draw_plan: &terrain.plan,
+                map: &terrain.map,
+                model: terrain.model.as_ref(),
+                model_draw_plan: terrain.model_plan.as_ref(),
+                animation: terrain.animation.as_ref(),
+                animation_pose: terrain.animation_pose.as_ref(),
                 animation_trace: &animation_trace,
-                rifle_clip: terrain.as_ref().and_then(|t| t.rifle_clip.as_ref()),
+                rifle_clip: terrain.rifle_clip.as_ref(),
                 actor_animation_trace: &actor_animation_trace,
-                actor_poses: terrain.as_ref().map_or(&[], |t| t.actor_poses.as_slice()),
-                animation_binding: if player.world.conditions().is_some() && player.rifle.is_some()
-                {
-                    "object condition projection: primary LOOP; original outer AI/Drawable transition machinery excluded"
-                } else if player.rifle.is_some() {
-                    "shot-event preview: per-actor LOOP, one clip-length hold after last shot; no original condition matching/transitions"
-                } else {
-                    "explicit shared clip/base pose"
-                },
+                actor_poses: &terrain.actor_poses,
                 actors: presentation::actors(&player),
-                range_queries: player.world.range_queries(),
-                instances: terrain
-                    .as_ref()
-                    .map_or_else(Vec::new, |t| t.instances(Some(&player))),
+                instances: terrain.instances(&player),
                 tick_instances: instance_trace,
-                placement: if player.world.core().is_some_and(|w| w.has_physics()) {
-                    "authoritative physics XY/Z; model-foot offset only"
-                } else if player.world.positions().is_some() {
-                    "authoritative fixed XY/Z; common terrain display height offset only"
-                } else if terrain.is_some() {
-                    "display-only grid samples; no gameplay positions"
-                } else {
-                    "diagram only"
-                },
             })?
         );
         if !player.passed() {
-            return Err("headless scenario assertions failed".into());
+            return Err("headless scenario assertions or expectations failed".into());
         }
         if args.input.is_some() {
-            input::export(scenario_path.as_deref().unwrap(), &player, &args.export)?;
+            input::export(&path, &player, &args.export)?;
         }
         return Ok(());
     }
@@ -785,7 +584,7 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         cursor: [0.0; 2],
         pressed: [[0.0; 2]; 2],
         shift: false,
-        scenario: scenario_path,
+        scenario: path,
         export: args.export,
         error: None,
     };
@@ -803,13 +602,12 @@ mod shader_tests {
         use clap::Parser;
         for (flags, allowed) in [
             (vec![], false),
-            (vec!["--map", "example.map"], false),
+            (vec!["--paused"], false),
             (vec!["--headless-batch"], false),
             (vec!["--headless-run"], true),
-            (vec!["--world-view", "--inspect-scene"], true),
         ] {
             let args = super::Args::try_parse_from(
-                ["viewer", "--profile", "missing.json"]
+                ["viewer", "--profile", "missing.json", "example.json"]
                     .into_iter()
                     .chain(flags),
             )

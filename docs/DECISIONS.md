@@ -201,3 +201,12 @@
   oracle a pinned checksum proves only "nothing changed" and fails on harmless state
   additions. Checks compare checksums between runs (CLI/viewer per tick, replay,
   timings, benchmark repeats) and assert events, states, positions and outcomes.
+
+- **D29 — One viewer; the scenario is the review contract.** At the user's request,
+  the viewer has a single world view chosen only by the scenario: its own map, its
+  units' model and condition-driven clips. Scenario `review` text and tick-anchored
+  `expect` entries are checked by `rsage sim run`, `check_combat.py` and the viewer
+  HUD alike. This supersedes D9's diagram, D12's display-only placement and the
+  standalone terrain/model inspections and launch flags of D12/D16 (the idle clip
+  stays explicit). Scenarios without a map are headless-only; `tools/demo.py` is gone.
+  [VIEWER](VIEWER.md) owns the controls and checks.

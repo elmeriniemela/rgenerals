@@ -9,7 +9,7 @@ executable verification or completed movement-order gameplay.
 ## Demo and input boundary
 
 ```bash
-python3 tools/demo.py combat --scenario scenarios/ranger-locomotor-goals.json --paused
+cargo run --release -p rsage-viewer -- scenarios/ranger-locomotor-goals.json --paused
 ```
 
 Unit 1 receives its first controller goal at 1 second, holds at 6 seconds, turns

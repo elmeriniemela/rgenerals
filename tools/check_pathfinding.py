@@ -78,9 +78,12 @@ def main():
             w=a['water'];value=[w['polygon'] if w['polygon'] is not None else -2147483647,
                 bits(w['water_height'] if w['water_height'] is not None else -1234),bits(w['terrain_height']),int(w['underwater'])]
             assert value==e,(path,a['position'],value,e)
-        # Compare actual prepared vertex classifications, including border/outside cells.
+        results.append(dict(map=path,grid=actual['grid'],water_queries=len(points)))
+        if path!=DEFAULT_MAP:continue
+        # Compare the viewer's prepared vertex classifications, including border/outside
+        # cells, on a scenario of this map without structures (one map suffices: same code).
         viewer=run([str(ROOT/'target/release/rsage-viewer'),'--profile',args.profile,
-            'scenarios/ranger-locomotor-goals.json','--world-view','--scene-map',path,'--inspect-scene','--pathfind-grid'])
+            'scenarios/ranger-locomotor-goals.json','--headless-run'])
         assert viewer['passed'] and viewer['rendered_frames']==0 and viewer['adapter'] is None
         plan=viewer['terrain_draw_plan'];grid=actual['grid'];assert plan['pathfind_grid']==grid
         vertex_codes=bytearray();border=height['border']
@@ -90,7 +93,7 @@ def main():
                 code=expected['cells'][gx*grid['height']+gy] if 0<=gx<grid['width'] and 0<=gy<grid['height'] else -1
                 vertex_codes.extend(struct.pack('<f',code)*4)
         assert hashlib.sha256(vertex_codes).hexdigest()==plan['classification_sha256'],path
-        results.append(dict(map=path,grid=grid,water_queries=len(points),vertex_classification_match=True))
+        results[-1]['vertex_classification_match']=True
     print(json.dumps(dict(evidence='source-derived original routines on installed data; polygon water/grid disabled; no stock executable',maps=results),indent=2))
 
 

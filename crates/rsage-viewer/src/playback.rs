@@ -13,6 +13,8 @@ pub struct Playback {
     pub rifle: Option<crate::rifle::Binding>,
     pub templates: std::sync::Arc<[rsage_sim::objects::ThingTemplate]>,
     pub checksums: Option<Vec<u32>>,
+    pub review: String,
+    pub checker: rsage_scenario::expect::Checker,
     initial: World,
     credit: u128,
     speed: usize,
@@ -28,6 +30,8 @@ impl Playback {
             rifle: None,
             templates: prepared.templates,
             checksums: verify.then(Vec::new),
+            review: prepared.review,
+            checker: rsage_scenario::expect::Checker::new(&prepared.expect),
             credit: 0,
             speed: 2,
         }
@@ -42,6 +46,7 @@ impl Playback {
                 .assertions
                 .iter()
                 .all(|a| self.world.check_assertion(a))
+            && self.checker.passed()
     }
     pub fn speed_label(&self) -> &'static str {
         ["0.25X", "0.5X", "1X", "2X", "4X", "8X"][self.speed]
@@ -62,6 +67,7 @@ impl Playback {
         self.world = self.initial.clone();
         self.credit = 0;
         self.recent.clear();
+        self.checker.reset();
         if let Some(rifle) = &mut self.rifle {
             rifle.reset();
         }
@@ -92,20 +98,13 @@ impl Playback {
         if self.finished() {
             return;
         }
-        let mut shots = vec![];
-        self.world.step(|event| {
-            if self.rifle.is_some() {
-                shots.push(event.source);
-            }
-            self.recent.push(event);
-        });
-        if let Some(rifle) = &mut self.rifle {
-            if let Some(conditions) = self.world.conditions() {
-                let motion = crate::rifle::motion_inputs(&self.world);
-                rifle.step_conditions(self.world.actors(), &conditions, &motion);
-            } else {
-                rifle.step(self.world.tick(), self.world.actors(), &shots);
-            }
+        self.world.step(|event| self.recent.push(event));
+        self.checker.observe(&self.world);
+        if let Some(rifle) = &mut self.rifle
+            && let Some(conditions) = self.world.conditions()
+        {
+            let motion = crate::rifle::motion_inputs(&self.world);
+            rifle.step_conditions(self.world.actors(), &conditions, &motion);
         }
         // Presentation history only; no event feeds back into the world.
         if self.recent.len() > 12 {
@@ -121,6 +120,16 @@ impl Playback {
 mod tests {
     use super::*;
     use rsage_sim::{Definitions, SCHEDULED_SCOPE, World};
+
+    /// Synthetic three-Ranger object world (no terrain): HUD and restart checks.
+    const OBJECT_WORLD: &str = r#"{"schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
+        "content_fingerprint": "synthetic", "seed": 1, "tick_limit": 400,
+        "messages": [{"tick": 0, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [91]}},
+                     {"tick": 0, "player": 1, "message": {"type": "do_attack_object", "target": 7}}],
+        "objects": [
+          {"id": 91, "player": 1, "unit": "AmericaInfantryRanger", "position": [950.0, 1350.0, 0.0], "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}, "module_tags": ["ModuleTag_03", "ModuleTag_06"]},
+          {"id": 7, "player": 2, "unit": "AmericaInfantryRanger", "position": [1061.5, 1350.0, 0.0], "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}, "module_tags": ["ModuleTag_03", "ModuleTag_06"]},
+          {"id": 42, "player": 2, "unit": "AmericaInfantryRanger", "position": [1200.0, 1350.0, 0.0], "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}, "module_tags": ["ModuleTag_03", "ModuleTag_06"]}]}"#;
 
     fn playback() -> Playback {
         let mut scenario: Scenario = serde_json::from_str(include_str!(
@@ -150,6 +159,9 @@ mod tests {
                 initial: initial.into(),
                 templates: vec![].into(),
                 fingerprint: "synthetic".into(),
+                map: None,
+                review: String::new(),
+                expect: vec![],
             },
             true,
         )
@@ -157,9 +169,7 @@ mod tests {
     #[test]
     fn object_hud_handles_paused_start_stop_and_restart_without_range_queries() {
         use rsage_sim::{geometry::RangeDefinition, objects};
-        let mut source: objects::Scenario =
-            serde_json::from_str(include_str!("../../../scenarios/ranger-object-world.json"))
-                .unwrap();
+        let mut source: objects::Scenario = serde_json::from_str(OBJECT_WORLD).unwrap();
         source.content_fingerprint = "synthetic".into();
         source.assertions.clear();
         source.messages.push(objects::MessageRecord {
@@ -219,15 +229,15 @@ mod tests {
                 initial: core.into(),
                 templates,
                 fingerprint: "synthetic".into(),
+                map: None,
+                review: String::new(),
+                expect: vec![],
             },
             true,
         );
         player.toggle_pause();
         let draw = |player: &Playback| {
             let checksum = player.world.checksum();
-            for animated in [false, true] {
-                let _ = crate::scene::draw_combat(player, "synthetic objects", animated);
-            }
             let _ = crate::scene::draw(player, "synthetic objects");
             assert_eq!(player.world.checksum(), checksum);
         };
@@ -285,58 +295,6 @@ mod tests {
         assert_eq!(player.checksums.as_ref().unwrap(), &expected);
     }
     #[test]
-    fn independent_rifle_tracks_follow_all_ticks_pause_speed_sparse_redraw_and_restart() {
-        fn attach(p: &mut Playback) {
-            p.rifle = Some(crate::rifle::Binding::new(
-                p.world.actors().iter().map(|a| a.id),
-                crate::rifle::Config {
-                    run: None,
-                    idle_fps: 30,
-                    idle_frames: 168,
-                    fire_fps: 30,
-                    fire_frames: 6,
-                },
-            ));
-        }
-        let mut reference = playback();
-        attach(&mut reference);
-        let mut expected = vec![reference.rifle.as_ref().unwrap().tracks.clone()];
-        let mut baseline = reference.world.clone();
-        while !reference.finished() {
-            reference.single_step();
-            baseline.step(|_| {});
-            assert_eq!(reference.world.checksum(), baseline.checksum());
-            expected.push(reference.rifle.as_ref().unwrap().tracks.clone());
-        }
-        let mut sparse = playback();
-        attach(&mut sparse);
-        while !sparse.finished() {
-            sparse.advance(Duration::from_millis(250));
-            assert_eq!(
-                sparse.rifle.as_ref().unwrap().tracks,
-                expected[sparse.world.tick() as usize]
-            );
-            sparse.faster();
-        }
-        sparse.restart();
-        assert_eq!(sparse.rifle.as_ref().unwrap().tracks, expected[0]);
-        for tracks in expected.iter().skip(1) {
-            sparse.single_step();
-            sparse.advance(Duration::from_secs(10)); // paused, cannot advance any pose
-            assert_eq!(&sparse.rifle.as_ref().unwrap().tracks, tracks);
-        }
-        // Shot observations start fire at frame zero; subsequent bullets retain phase.
-        for index in 0..2 {
-            let first = expected.iter().find(|tracks| tracks[index].firing).unwrap();
-            assert_eq!(first[index].frame, 0.0);
-        }
-        assert!(
-            expected
-                .iter()
-                .any(|tracks| tracks.iter().any(|t| !t.firing && t.frame == 0.0))
-        );
-    }
-    #[test]
     fn combat_indicators_follow_events_and_restart_without_mutating_world() {
         let mut player = playback();
         let mut scenario = player.scenario.clone();
@@ -362,6 +320,9 @@ mod tests {
                 initial: initial.into(),
                 templates: vec![].into(),
                 fingerprint: "synthetic".into(),
+                map: None,
+                review: String::new(),
+                expect: vec![],
             },
             true,
         );
@@ -429,6 +390,9 @@ mod tests {
                 initial: initial.into(),
                 templates: vec![].into(),
                 fingerprint: "synthetic".into(),
+                map: None,
+                review: String::new(),
+                expect: vec![],
             },
             true,
         );
@@ -438,7 +402,7 @@ mod tests {
         let checksum = p.world.checksum();
         while !p.finished() {
             p.single_step();
-            let _ = crate::scene::draw_combat(&p, "synthetic", false);
+            let _ = crate::scene::draw(&p, "synthetic");
         }
         assert!(p.passed());
         assert!(p.world.actors().iter().all(|a| a.shots == 0));

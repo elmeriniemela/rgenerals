@@ -12,9 +12,10 @@ from workflow import ROOT, DEFAULT_MAP, DEFAULT_MODEL
 parser = argparse.ArgumentParser()
 parser.add_argument('--profile', required=True)
 parser.add_argument('--scenario', action='append', help='Defaults to all shipped probes')
-parser.add_argument('--headless-only', action='store_true', help='Compare scene assets without opening a window')
 args = parser.parse_args()
-scenarios = args.scenario or sorted(str(p.relative_to(ROOT)) for p in (ROOT/'scenarios').glob('*.json'))
+# Only scenarios with a map are viewable; the rest are headless-only probes.
+scenarios = args.scenario or sorted(str(p.relative_to(ROOT)) for p in (ROOT/'scenarios').glob('*.json')
+                                    if 'terrain' in json.loads(p.read_text()))
 cli = [str(ROOT/'target/release/rsage'), '--json']
 viewer = [str(ROOT/'target/release/rsage-viewer'), '--profile', args.profile]
 headless_env = os.environ.copy()
@@ -26,27 +27,11 @@ def run(command):
     return json.loads(check_output(command, cwd=ROOT, timeout=60, env=headless_env))
 
 
-# Fail serialization/loading mismatches before creating any GPU or window.
 assets = {kind: run(cli + ['assets', kind, '--profile', args.profile, path])
           for kind, path in [('map', DEFAULT_MAP), ('model', DEFAULT_MODEL)]}
-inspection = run(viewer + [scenarios[0], '--world-view', '--inspect-scene'])
-assert inspection['passed'] and inspection['rendered_frames'] == 0 and inspection['adapter'] is None
-terrain_plan=inspection['terrain_draw_plan'];map_asset=assets['map'];cells=(map_asset['summary']['width']-1)*(map_asset['summary']['height']-1)
-assert terrain_plan['vertex_count']==cells*4 and terrain_plan['triangle_count']==cells*2
-texture=map_asset['terrain_texture']
-assert terrain_plan['cell_uv_sha256']==texture['cell_uv_sha256']
-assert terrain_plan['blend_uv_sha256']==texture['blend_uv_sha256']
-assert terrain_plan['blend_alpha_sha256']==texture['blend_alpha_sha256']
-assert terrain_plan['flipped_cells']==texture['flipped_cells']
-assert terrain_plan['custom_edge_cells']==texture['custom_edge_cells']
-coverage=texture['coverage']
-assert 'primary blend' in coverage and 'custom edges' in coverage and 'extra blends' in coverage and 'cliff' in coverage
-
-for kind in assets:
-    assert inspection[kind] == assets[kind], f'headless scene {kind} metadata differs from CLI'
 # The very same immutable plan feeds GPU buffers/bindings. Check every original
 # contiguous texture run and index range without creating a device.
-model=assets['model'];plan=inspection['model_draw_plan'];expected=[];offset=0
+model=assets['model'];expected=[];offset=0
 for mesh in model['meshes']:
     mat=mesh['material'];ids=mat['triangle_texture_ids'];first=0
     while first<len(ids):
@@ -59,7 +44,6 @@ for mesh in model['meshes']:
             'additive':mat['shader'][3]==1,'depth_write':mat['shader'][1]!=0})
         offset+=(end-first)*3;first=end
 expected.sort(key=lambda b:b['additive'])
-assert plan['batches']==expected, 'headless material draw preparation differs'
 # Batch-sample the same explicit idle clip in the CLI once. Compare the viewer's
 # pose at every tick, including loop resets, with that headless asset sampler.
 clip_path='art/w3d/airngr_sta.w3d'
@@ -88,7 +72,7 @@ def advance(frame, delta, frames):
 def verify_rifle(viewed, baseline):
     assert viewed['rifle_clip']==fire['animation']
     production='tick_conditions' in baseline
-    assert ('object condition projection' if production else 'shot-event preview') in viewed['animation_binding']
+    assert production, 'viewable scenarios are object worlds'
     if production:
         assert viewed['checksum_schema']==baseline['checksum_schema']
         assert viewed['module_refs']==baseline['module_refs']
@@ -96,20 +80,14 @@ def verify_rifle(viewed, baseline):
         assert viewed['tick_conditions']==baseline['tick_conditions']
     assert len(viewed['actor_animation_trace'])==viewed['ticks']
     assert viewed['actor_poses']==viewed['actor_animation_trace'][-1]['actors']
-    tracks={a['id']:{'firing':False,'moving':False,'frame':F(0),'mult':F(1),'last':None} for a in baseline['actors']}
-    shots={}
-    for event in baseline['events']:
-        shots.setdefault(event['tick']+1,set()).add(event['source'])
+    tracks={a['id']:{'firing':False,'moving':False,'frame':F(0),'mult':F(1)} for a in baseline['actors']}
     vertices=sum(m['vertex_count'] for m in assets['model']['meshes'])
     for tick,frame in enumerate(viewed['actor_animation_trace'],1):
         assert frame['tick']==tick
         shown=[(i,a) for i,a in enumerate(baseline['actors']) if a['player']<1000]
         for index,((source,actor),pose) in enumerate(zip(shown,frame['actors'],strict=True)):
             state=tracks[actor['id']]
-            if actor['id'] in shots.get(tick,set()): state['last']=tick
-            alive=actor['death_tick'] is None or tick<=actor['death_tick']
-            firing=(baseline['tick_conditions'][tick-1]['objects'][source]['using_primary'] if production
-                    else alive and state['last'] is not None and tick-state['last']<6)
+            firing=baseline['tick_conditions'][tick-1]['objects'][source]['using_primary']
             # MOVING (W3DModelDraw::adjustAnimSpeedToMovementSpeed, DistanceCovered 30).
             moving=False; speed=0.0
             if production:
@@ -141,130 +119,110 @@ def verify_rifle(viewed, baseline):
         assert not any(p['firing'] for f in viewed['actor_animation_trace'] for p in f['actors'])
 
 
+
+
+def check_terrain_plan(terrain_plan):
+    map_asset = assets['map']
+    cells = (map_asset['summary']['width']-1)*(map_asset['summary']['height']-1)
+    assert terrain_plan['vertex_count'] == cells*4 and terrain_plan['triangle_count'] == cells*2
+    texture = map_asset['terrain_texture']
+    for key in ['cell_uv_sha256', 'blend_uv_sha256', 'blend_alpha_sha256', 'flipped_cells', 'custom_edge_cells']:
+        assert terrain_plan[key] == texture[key], key
+    coverage = texture['coverage']
+    assert 'primary blend' in coverage and 'custom edges' in coverage and 'extra blends' in coverage and 'cliff' in coverage
+    # The classification overlay (G) is prepared at load for every scenario.
+    assert terrain_plan['pathfind_grid']['water_polygons'] > 0 and terrain_plan['classification_sha256']
+
+
 results = []
-if not args.headless_only:
-    for scenario in scenarios:
-        headless = run(cli + ['sim', 'run', '--profile', args.profile, scenario, '--trace'])
-        # Map ObjectsList objects (players 1000+) are simulated but not presented.
-        presented = [i for i, a in enumerate(headless['actors']) if a['player'] < 1000]
-        shown_actors = [headless['actors'][i] for i in presented]
-        # Presentation modes share one core run; the rifle world view checks every
-        # world-view assertion, so only the first scenario also covers the others.
-        modes = [('rifle', ['--world-view','--animation',clip_path,'--rifle-fire'])]
-        if scenario == scenarios[0]:
-            modes = [('diagram', []), ('combat', ['--world-view','--animation',clip_path])] + modes
-        # Mixed templates have no per-template draw groups yet (presentation parked,
-        # D22): compare their per-tick core agreement through the diagram view.
-        source = json.loads((ROOT/scenario).read_text())
-        if len({o['unit'] for o in source.get('objects', [])}) > 1:
-            modes = [('diagram', [])]
-        for mode, flags in modes:
-            viewed = run(viewer + [scenario, '--headless-run'] + flags)
-            assert headless['passed'] and viewed['passed'], (scenario, mode)
-            assert viewed['rendered_frames'] == 0 and viewed['adapter'] is None, (scenario, mode)
-            for key in ['ticks', 'checksum', 'tick_checksums']:
-                assert viewed[key] == headless[key], f'{scenario}/{mode}: viewer changed {key}'
-            if 'tick_ai' in headless:
-                for key in ['ai', 'tick_ai', 'messages', 'boundaries']:
-                    assert viewed[key] == headless[key], f'{scenario}/{mode}: viewer changed {key}'
-            if 'terrain' in headless:
-                for key in ['terrain', 'tick_terrain', 'partition', 'tick_partition', 'physics', 'tick_physics']:
-                    assert viewed[key] == headless[key], f'{scenario}/{mode}: viewer changed {key}'
-            if mode in ('combat','rifle'):
-                assert viewed['model_draw_plan']==plan
-                assert viewed['terrain_draw_plan']==terrain_plan
-                assert viewed['animation']==animated['animation']
-                assert len(viewed['animation_trace'])==viewed['ticks']
-                for tick,pose in enumerate(viewed['animation_trace'],1):
-                    assert pose['tick']==tick
-                    # Installed clip has 30fps; one frame per 30Hz simulation tick.
-                    expected_frame=tick%(animated['animation']['clip']['frame_count']-1)
-                    assert pose['requested_frame']==expected_frame and pose['sampled_frame']==expected_frame
-                    assert pose['geometry_sha256']==pose_by_frame[expected_frame]
-                assert viewed['animation_pose']['geometry_sha256']==viewed['animation_trace'][-1]['geometry_sha256']
-            else:
-                assert viewed['model_draw_plan'] is None
-            if mode in ('combat','rifle'):
-                for kind in assets:
-                    assert viewed[kind] == assets[kind], f'headless scene {kind} metadata differs from CLI'
-                if headless['positions'] is None:
-                    assert 'display-only' in viewed['placement']
-                else:
-                    assert ('authoritative physics' if 'physics' in headless else 'authoritative fixed') in viewed['placement']
-                    assert [a['position'] for a in viewed['actors']] == [headless['positions'][i] for i in presented]
-                    assert viewed['range_queries'] == headless['range_queries']
-                    if 'physics' in headless:
-                        offset = -assets['model']['bounds_min'][2] + 0.5
-                        assert len(viewed['tick_instances']) == headless['ticks']
-                        for frame, partition in zip(viewed['tick_instances'], headless['tick_partition'], strict=True):
-                            by_id = {e['id']: e['position'] for e in partition['report']['objects']}
-                            for actor, instance in zip(shown_actors, frame['instances'], strict=True):
-                                p = by_id[actor['id']]
-                                if source.get('movement') or actor['id'] in {p['object'] for p in source.get('locomotor_probes', [])}:
-                                    angle = next(e['angle'] for e in partition['report']['objects'] if e['id'] == actor['id'])
-                                    assert instance['yaw'] == -angle
-                                expected = [p[0], p[2] + offset, p[1]]
-                                assert all(abs(a-b)<0.0001 for a,b in zip(instance['position'], expected, strict=True))
-            if mode == 'rifle' and scenario.endswith(('ranger-locomotor-goals.json', 'ranger-move-map.json')):
-                overlay = run(viewer + [scenario, '--headless-run', '--pathfind-grid'] + flags)
-                overlay_plan = overlay.pop('terrain_draw_plan')
-                baseline = {k:v for k,v in viewed.items() if k != 'terrain_draw_plan'}
-                assert overlay == baseline, 'classification overlay changed simulation or actor preparation'
-                assert overlay_plan['pathfind_grid']['water_polygons'] > 0
-                assert overlay_plan['classification_sha256']
-                if 'obstacles' in headless:
-                    plain = run(viewer + ['scenarios/ranger-move-route.json', '--headless-run', '--pathfind-grid'] + flags)
-                    # Structure footprints repaint the static classification.
-                    assert overlay_plan['classification_sha256'] != plain['terrain_draw_plan']['classification_sha256']
-            if mode == 'rifle': verify_rifle(viewed, headless)
-            # Both presentations must show final authoritative actor counters.
-            for shown, actual in zip(viewed['actors'], shown_actors, strict=True):
-                for key in ['id', 'player', 'health', 'shots', 'ammo']:
-                    assert shown[key] == actual[key], f'{scenario}/{mode}: actor {key} differs'
-            results.append({'scenario': scenario, 'mode': mode, 'ticks': viewed['ticks'],
-                'checksum': f"{viewed['checksum']:08x}", 'rendered_frames': viewed['rendered_frames'],
-                'adapter': viewed['adapter'], 'passed': True})
+classification = {}
+for scenario in scenarios:
+    headless = run(cli + ['sim', 'run', '--profile', args.profile, scenario, '--trace'])
+    # Map ObjectsList objects (players 1000+) are simulated but not presented.
+    presented = [i for i, a in enumerate(headless['actors']) if a['player'] < 1000]
+    shown_actors = [headless['actors'][i] for i in presented]
+    source = json.loads((ROOT/scenario).read_text())
+    assert source['terrain']['map'] == DEFAULT_MAP, 'asset comparison assumes the default map'
+    viewed = run(viewer + [scenario, '--headless-run'])
+    assert headless['passed'] and viewed['passed'], scenario
+    assert viewed['rendered_frames'] == 0 and viewed['adapter'] is None, scenario
+    for key in ['ticks', 'checksum', 'tick_checksums', 'review', 'expectations']:
+        assert viewed[key] == headless[key], f'{scenario}: viewer changed {key}'
+    for key in ['ai', 'tick_ai', 'messages', 'boundaries', 'terrain', 'tick_terrain',
+                'partition', 'tick_partition', 'physics', 'tick_physics']:
+        assert viewed[key] == headless[key], f'{scenario}: viewer changed {key}'
+    check_terrain_plan(viewed['terrain_draw_plan'])
+    classification[scenario] = viewed['terrain_draw_plan']['classification_sha256']
+    assert viewed['model_draw_plan']['batches'] == expected, 'headless material draw preparation differs'
+    for kind in assets:
+        assert viewed[kind] == assets[kind], f'headless scene {kind} metadata differs from CLI'
+    assert viewed['animation'] == animated['animation']
+    assert len(viewed['animation_trace']) == viewed['ticks']
+    for tick, pose in enumerate(viewed['animation_trace'], 1):
+        assert pose['tick'] == tick
+        # Installed clip has 30fps; one frame per 30Hz simulation tick.
+        expected_frame = tick % (animated['animation']['clip']['frame_count']-1)
+        assert pose['requested_frame'] == expected_frame and pose['sampled_frame'] == expected_frame
+        assert pose['geometry_sha256'] == pose_by_frame[expected_frame]
+    assert viewed['animation_pose']['geometry_sha256'] == viewed['animation_trace'][-1]['geometry_sha256']
+    foot = -assets['model']['bounds_min'][2] + 0.5
+    assert len(viewed['tick_instances']) == headless['ticks']
+    for frame, partition in zip(viewed['tick_instances'], headless['tick_partition'], strict=True):
+        entries = {e['id']: e for e in partition['report']['objects']}
+        for actor, instance in zip(shown_actors, frame['instances'], strict=True):
+            entry = entries[actor['id']]
+            p = entry['position']
+            assert instance['yaw'] == -entry['angle']
+            want = [p[0], p[2] + foot, p[1]]
+            assert all(abs(a-b) < 0.0001 for a, b in zip(instance['position'], want, strict=True))
+    verify_rifle(viewed, headless)
+    for shown, actual in zip(viewed['actors'], shown_actors, strict=True):
+        for key in ['id', 'player', 'health', 'shots', 'ammo']:
+            assert shown[key] == actual[key], f'{scenario}: actor {key} differs'
+    results.append({'scenario': scenario, 'mode': 'world', 'ticks': viewed['ticks'],
+        'checksum': f"{viewed['checksum']:08x}", 'expectations': len(viewed['expectations']),
+        'rendered_frames': viewed['rendered_frames'], 'adapter': viewed['adapter'], 'passed': True})
+# Structure footprints repaint the static classification.
+if {'scenarios/ranger-move-map.json', 'scenarios/ranger-move-route.json'} <= classification.keys():
+    assert classification['scenarios/ranger-move-map.json'] != classification['scenarios/ranger-move-route.json']
 # Sandbox input: scripted clicks at game points go through camera projection and
 # picking into GameMessages; the exported session replays to the same checksums.
-if not args.headless_only:
-    session = ROOT / 'target/viewer/sandbox-session.json'
-    flags = ['--world-view', '--animation', clip_path, '--rifle-fire']
-    played = run(viewer + ['scenarios/ranger-sandbox.json', '--headless-run', '--input',
-                           'scenarios/inputs/ranger-sandbox.json', '--export', str(session)] + flags)
-    replay = run(cli + ['sim', 'run', '--profile', args.profile, str(session), '--trace'])
-    assert played['passed'] and replay['passed']
-    assert replay['tick_checksums'] == played['tick_checksums'] and replay['messages'] == played['messages']
-    typed = [(m['tick'], m['message']['type']) for m in played['messages'] if m['player'] == 1]
-    assert typed == [(30, 'create_selected_group'), (31, 'do_move_to'), (60, 'create_selected_group'),
-                     (61, 'do_attack_object'), (300, 'create_selected_group'), (320, 'do_stop'),
-                     (330, 'do_attack_object')], typed
-    picked = [m['message'].get('objects', m['message'].get('target')) for m in played['messages'][:7]]
-    assert picked == [[1], None, [2], 3, [1], None, 4], picked
-    assert played['messages'][1]['message']['position'][:2] == [1100.0, 760.0]
-    assert [b['note'] for b in replay['boundaries']] == ['death: die modules not ported'] * 3
-    assert [(a['health'], a['shots']) for a in replay['actors']] == [(0.0, 19), (0.0, 51), (0.0, 27), (10.0, 45)]
-    results.append({'scenario': 'scenarios/ranger-sandbox.json', 'mode': 'scripted-input',
-                    'ticks': played['ticks'], 'checksum': f"{played['checksum']:08x}",
-                    'rendered_frames': played['rendered_frames'], 'adapter': played['adapter'], 'passed': True})
+session = ROOT / 'target/viewer/sandbox-session.json'
+played = run(viewer + ['scenarios/ranger-sandbox.json', '--headless-run', '--input',
+                       'scenarios/inputs/ranger-sandbox.json', '--export', str(session)])
+replay = run(cli + ['sim', 'run', '--profile', args.profile, str(session), '--trace'])
+assert played['passed'] and replay['passed']
+assert replay['tick_checksums'] == played['tick_checksums'] and replay['messages'] == played['messages']
+typed = [(m['tick'], m['message']['type']) for m in played['messages'] if m['player'] == 1]
+assert typed == [(30, 'create_selected_group'), (31, 'do_move_to'), (60, 'create_selected_group'),
+                 (61, 'do_attack_object'), (300, 'create_selected_group'), (320, 'do_stop'),
+                 (330, 'do_attack_object')], typed
+picked = [m['message'].get('objects', m['message'].get('target')) for m in played['messages'][:7]]
+assert picked == [[1], None, [2], 3, [1], None, 4], picked
+assert played['messages'][1]['message']['position'][:2] == [1100.0, 760.0]
+assert [b['note'] for b in replay['boundaries']] == ['death: die modules not ported'] * 3
+assert [(a['health'], a['shots']) for a in replay['actors']] == [(0.0, 19), (0.0, 51), (0.0, 27), (10.0, 45)]
+results.append({'scenario': 'scenarios/ranger-sandbox.json', 'mode': 'scripted-input',
+                'ticks': played['ticks'], 'checksum': f"{played['checksum']:08x}",
+                'rendered_frames': played['rendered_frames'], 'adapter': played['adapter'], 'passed': True})
 # Shift-left-click group selection and a two-Ranger group move, replayed in the CLI.
-if not args.headless_only:
-    session = ROOT / 'target/viewer/group-session.json'
-    played = run(viewer + ['scenarios/ranger-sandbox.json', '--headless-run', '--input',
-                           'scenarios/inputs/ranger-sandbox-group.json', '--export', str(session)] + flags)
-    replay = run(cli + ['sim', 'run', '--profile', args.profile, str(session), '--trace'])
-    assert played['passed'] and replay['passed']
-    assert replay['tick_checksums'] == played['tick_checksums'] and replay['messages'] == played['messages']
-    own = [m['message'] for m in played['messages'] if m['player'] == 1]
-    assert own[:2] == [{'type': 'create_selected_group', 'new_group': True, 'objects': [1]},
-                       {'type': 'create_selected_group', 'new_group': False, 'objects': [2]}], own
-    assert own[2]['type'] == 'do_move_to' and own[2]['position'][:2] == [1150.0, 860.0]
-    state = lambda t, i: next(e['state'] for e in replay['tick_ai'][t]['objects'] if e['id'] == i)
-    where = lambda t, i: next(e['position'] for e in replay['tick_partition'][t]['report']['objects'] if e['id'] == i)
-    assert state(33, 1) == state(33, 2) == 'AI_MOVE_TO' and state(440, 1) == state(440, 2) == 'AI_IDLE'
-    ends = [where(440, i) for i in (1, 2)]
-    assert ends[0][:2] != ends[1][:2] and all(abs(e[0]-1150) < 40 and abs(e[1]-860) < 40 for e in ends), ends
-    results.append({'scenario': 'scenarios/ranger-sandbox.json', 'mode': 'scripted-group-input',
-                    'ticks': played['ticks'], 'checksum': f"{played['checksum']:08x}",
-                    'rendered_frames': played['rendered_frames'], 'adapter': played['adapter'], 'passed': True})
+session = ROOT / 'target/viewer/group-session.json'
+played = run(viewer + ['scenarios/ranger-sandbox.json', '--headless-run', '--input',
+                       'scenarios/inputs/ranger-sandbox-group.json', '--export', str(session)])
+replay = run(cli + ['sim', 'run', '--profile', args.profile, str(session), '--trace'])
+assert played['passed'] and replay['passed']
+assert replay['tick_checksums'] == played['tick_checksums'] and replay['messages'] == played['messages']
+own = [m['message'] for m in played['messages'] if m['player'] == 1]
+assert own[:2] == [{'type': 'create_selected_group', 'new_group': True, 'objects': [1]},
+                   {'type': 'create_selected_group', 'new_group': False, 'objects': [2]}], own
+assert own[2]['type'] == 'do_move_to' and own[2]['position'][:2] == [1150.0, 860.0]
+state = lambda t, i: next(e['state'] for e in replay['tick_ai'][t]['objects'] if e['id'] == i)
+where = lambda t, i: next(e['position'] for e in replay['tick_partition'][t]['report']['objects'] if e['id'] == i)
+assert state(33, 1) == state(33, 2) == 'AI_MOVE_TO' and state(440, 1) == state(440, 2) == 'AI_IDLE'
+ends = [where(440, i) for i in (1, 2)]
+assert ends[0][:2] != ends[1][:2] and all(abs(e[0]-1150) < 40 and abs(e[1]-860) < 40 for e in ends), ends
+results.append({'scenario': 'scenarios/ranger-sandbox.json', 'mode': 'scripted-group-input',
+                'ticks': played['ticks'], 'checksum': f"{played['checksum']:08x}",
+                'rendered_frames': played['rendered_frames'], 'adapter': played['adapter'], 'passed': True})
 print(json.dumps({'evidence': 'headless asset/presentation preparation and shared-core tick agreement; no GPU or stock executable',
     'headless_assets_match': True, 'results': results}, indent=2))

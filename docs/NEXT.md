@@ -33,26 +33,23 @@ targets consistently. The viewer shows the DYING clip until removal.
 ## Acceptance
 
 - Source-derived timing/RNG vectors for the ported die/update modules; synthetic
-  death/destruction tests; sandbox and duel scenarios remove the dead.
+  death/destruction tests; sandbox and duel scenarios remove the dead, with `expect`
+  entries (and `review` text) describing the death for user review.
 - Iterate with `python3 tools/verify.py --component combat --profile artifacts/stock.json`;
   run `python3 tools/verify.py --full --profile artifacts/stock.json` once before commit.
 
 ## Visual review
 
 Accepted by the user on 2026-10-11: command-path HUD/AI badges, physics-force demo,
-locomotor-goal demo. Pending user review (agents never launch these):
+locomotor-goal demo. Open each pending scenario with
+`cargo run --release -p rsage-viewer -- <scenario> --paused` (agents never launch it);
+its `review` text and expectations say what to look for. G shows the pathfinder
+overlay. Pending user review:
 
-```bash
-python3 tools/demo.py terrain                    # primary blends
-python3 tools/demo.py terrain --pathfind-grid    # classification; also --map 'maps/tournament island/tournament island.map'
-python3 tools/demo.py combat --build --scenario scenarios/ranger-move-route.json --paused  # route around cliffs, run clip
-python3 tools/demo.py combat --scenario scenarios/ranger-move-route.json --pathfind-grid --paused
-python3 tools/demo.py combat --scenario scenarios/ranger-move-attack.json --paused  # move, stop, approach and fire
-python3 tools/demo.py combat --scenario scenarios/ranger-move-map.json --pathfind-grid --paused  # route around magenta footprints
-python3 tools/demo.py combat --scenario scenarios/ranger-sandbox.json --paused  # clicks, X stops, P saves a session
-python3 tools/demo.py combat --scenario scenarios/ranger-group-move.json --paused  # three Rangers march in columns
-```
-
-Also pending: autonomous return fire in the sandbox, route, force and locomotor
-scenarios. Sandbox controls and session replay are in [VIEWER](VIEWER.md); expected
-behaviour per scenario is in [MOVEMENT](MOVEMENT.md) and [ATTACK](ATTACK.md).
+- `scenarios/tournament-desert-map.json`: terrain primary blends; overlay with G.
+- `scenarios/ranger-move-route.json`: route around the cliff band, run clip.
+- `scenarios/ranger-move-attack.json`: move, stop, approach and fire.
+- `scenarios/ranger-move-map.json`: route around map structures.
+- `scenarios/ranger-group-move.json`: three Rangers march in columns.
+- `scenarios/ranger-sandbox.json`: click commands and automatic return fire.
+- The unified viewer itself (D29): one world view per scenario, review/expectation HUD.

@@ -8,8 +8,7 @@ read-only VFS. CLI inspection and graphical viewing use the same production
 RUSTUP_TOOLCHAIN=stable cargo build --release --locked
 ./target/release/rsage --json assets map --profile artifacts/stock.json \
   'maps/tournament desert/tournament desert.map'
-./target/release/rsage-viewer --profile artifacts/stock.json \
-  --map 'maps/tournament desert/tournament desert.map'
+cargo run --release -p rsage-viewer -- scenarios/tournament-desert-map.json --paused
 ```
 
 The CLI reports archive provenance, profile fingerprint, compression, dimensions,
@@ -19,19 +18,10 @@ bytes. `assets list --profile artifacts/stock.json --prefix maps/` lists other
 virtual paths; the same map arguments accept supported maps from that inventory.
 `--timings` on the CLI measures profile mounting and map reading separately.
 
-| Viewer control | Action |
-|---|---|
-| WASD / right mouse drag | Pan |
-| Q/E / left mouse drag | Orbit; drag also changes elevation |
-| Mouse wheel | Zoom |
-| R | Reset camera |
-| Escape / close window | Exit |
-
 Terrain geometry uploads once. Each frame updates only the presentation camera
 uniform and diagnostic overlay. Resize recreates the depth attachment. Camera,
 lighting, mesh normals and wall time belong to the viewer, outside the simulation.
-Scenario playback remains available through its existing positional argument;
-`--map` selects a separate inspection mode and cannot be combined with a scenario.
+Any scenario with a map shows its terrain; controls are in [VIEWER](VIEWER.md).
 
 ## Format and evidence
 
@@ -134,9 +124,7 @@ GPU or stock-executable verification. User visual-review state: [NEXT](NEXT.md).
 ```bash
 python3 tools/reference/terrain_tiles.py --check
 python3 tools/check_terrain.py --profile artifacts/stock.json
-python3 tools/demo.py terrain
-python3 tools/demo.py model
-python3 tools/demo.py combat --scenario scenarios/ranger-object-world.json --paused
+cargo run --release -p rsage-viewer -- scenarios/tournament-desert-map.json --paused
 ```
 
 ## Primary blend overlays

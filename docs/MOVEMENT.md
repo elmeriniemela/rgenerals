@@ -9,15 +9,15 @@ stock executable comparison has run.
 ## Demo
 
 ```bash
-python3 tools/demo.py combat --scenario scenarios/ranger-move-route.json --paused
-python3 tools/demo.py combat --scenario scenarios/ranger-move-route.json --pathfind-grid --paused
+cargo run --release -p rsage-viewer -- scenarios/ranger-move-route.json --paused
+cargo run --release -p rsage-viewer -- scenarios/ranger-move-route.json --paused  # G: pathfinder overlay
 ```
 
 On Tournament Desert, Ranger 1 starts at (1010, 649) and is ordered to (1899, 1597)
 at 1 second. It settles onto its pathfind cell at start, walks north-east, turns at
 the cliff band near (1216, 1134), then heads to the adjusted goal (1890.5, 1580.5)
 and returns to idle at tick 1662 (about 55 seconds). Ranger 2 stands near the
-destination and never moves; both acquire each other and fight after arrival. With `--pathfind-grid` the route can be compared with
+destination and never moves; both acquire each other and fight after arrival. With the G overlay the route can be compared with
 the cliff/water classification. The Ranger plays its run clip while moving, at a
 rate matched to its speed ([MODELS](MODELS.md#run-animation)).
 
@@ -47,7 +47,7 @@ each mover's position is registered in the pathfinder.
 ## Around map structures
 
 ```bash
-python3 tools/demo.py combat --build --scenario scenarios/ranger-move-map.json --pathfind-grid --paused
+cargo run --release -p rsage-viewer -- scenarios/ranger-move-map.json --paused  # G: pathfinder overlay
 ```
 
 Tournament Desert with its ObjectsList: Ranger 1 (ID 143) starts at (1220, 1215) west
@@ -64,7 +64,7 @@ Attack orders approach out-of-range targets through the same services; see
 [ATTACK](ATTACK.md#approach-and-chase-for-ground-movers). Two-unit demo:
 
 ```bash
-python3 tools/demo.py combat --build --scenario scenarios/ranger-move-attack.json --paused
+cargo run --release -p rsage-viewer -- scenarios/ranger-move-attack.json --paused
 ```
 
 Ranger 1 walks north-east (1 s), stops at 10 s, is ordered at 11 s to attack Ranger 2
@@ -93,7 +93,7 @@ actor position and controller yaw with the CLI each tick.
 ## Infantry group orders
 
 ```bash
-python3 tools/demo.py combat --build --scenario scenarios/ranger-group-move.json --paused
+cargo run --release -p rsage-viewer -- scenarios/ranger-group-move.json --paused
 ```
 
 Three Rangers gather at 1 s, then march from 10 s around the Tournament Desert cliff

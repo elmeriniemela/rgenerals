@@ -42,7 +42,7 @@ The original-source tree is a pinned Git submodule; initialize it using the
 command in [README.md](README.md#development-and-profiling) before regeneration.
 
 Early presentation now uses `rsage-viewer` and the same `rsage-scenario` loader as
-the CLI; see [VIEWER.md](VIEWER.md). Its diagnostic layout has no original renderer
+the CLI; see [VIEWER.md](VIEWER.md). Its HUD and layout have no original renderer
 parity claim. The existing simulation rows above remain its authoritative sources.
 
 Implemented terrain inspection: `GameEngine/Source/Common/System/DataChunk.cpp`:
@@ -102,7 +102,7 @@ plain `USING_WEAPON_A`: `AIRngr_SKL.AIRngr_ATA`, LOOP. `Object.cpp`:
 `Object::adjustModelConditionForWeaponStatus`; `WeaponSet.cpp`:
 `WeaponSet::getModelConditionForWeaponSlot`; `W3DModelDraw.cpp`:
 `W3DModelDraw::adjustAnimation`. These providers/transitions are traced, not ported.
-Host adapter: `rsage-viewer/src/rifle.rs`: `resolve`, `Binding::step`;
+Host adapter: `rsage-viewer/src/rifle.rs`: `resolve`, `Binding::step_conditions`;
 `playback.rs`: `tick`; `terrain.rs`: `update_actor_poses`; `model.rs`: `pose_draws`.
 Sampling uses the existing raw HTree path above. Scope/evidence: [MODELS](MODELS.md).
 
@@ -137,6 +137,7 @@ rather than scanning all AI state files.
 Host batching: `rsage-scenario/src/lib.rs`: `Session::mount`, `load_with_vfs`;
 `rsage-cli/src/main.rs`: `Command::HeadlessBatch`; `rsage-viewer/src/main.rs`:
 `execute`, `Args::headless_batch`. Host-only reuse, no additional original behavior.
+Scenario expectations: `rsage-scenario/src/expect.rs`: `Checker::observe` (host-only, D29).
 
 Implemented terrain base atlas: `map/tiles.rs`: `decode`, `pack`, `uv`, `read_tga`,
 `load`; `viewer/terrain.rs`: `prepare`, `Gpu::new`; `terrain.wgsl`: `fs_terrain`.

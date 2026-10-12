@@ -1,4 +1,4 @@
-"""Regression checks for acceptance coverage, failure handling and demo routing."""
+"""Regression checks for acceptance coverage and failure handling."""
 import contextlib
 import io
 import json
@@ -12,7 +12,6 @@ from unittest.mock import patch
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
-import demo
 import verify
 from workflow import ROOT
 
@@ -39,7 +38,6 @@ class WorkflowTests(unittest.TestCase):
             for step in verify.build_plan(verify.parse_args(argv)):
                 self.assertNotIn('--viewer', step.command)
                 self.assertNotIn('--smoke-test', step.command)
-                self.assertNotIn('tools/demo.py', step.command)
                 self.assertNotIn('rsage-viewer', Path(step.command[0]).name)
 
     def test_targeted_model_plan_checks_source_and_skips_unrelated_suites(self):
@@ -106,37 +104,6 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(code, 130)
         self.assertEqual(report['steps'][0]['status'], 'interrupted')
         self.assertFalse(report['passed'])
-
-    def test_demo_dry_run_routes_modes_without_starting_processes(self):
-        for mode, required, absent in [('combat', '--world-view', '--smoke-test'),
-                                       ('model', '--model', '--paused'),
-                                       ('terrain', '--map', '--model'),
-                                       ('scenario', 'ranger-scheduled-duel.json', '--map')]:
-            output = io.StringIO()
-            with contextlib.redirect_stdout(output), patch.object(demo.subprocess, 'run') as run:
-                self.assertEqual(demo.main([mode, '--dry-run']), 0)
-            run.assert_not_called()
-            self.assertIn(required, output.getvalue())
-            self.assertNotIn(absent, output.getvalue())
-
-    def test_demo_idle_clip_is_explicit_and_base_pose_stays_available(self):
-        for mode in ('model','combat'):
-            for base in (False,True):
-                output=io.StringIO()
-                with contextlib.redirect_stdout(output),patch.object(demo.subprocess,'run') as run:
-                    self.assertEqual(demo.main([mode,'--dry-run']+(['--base-pose'] if base else [])),0)
-                run.assert_not_called()
-                self.assertEqual('--animation' in output.getvalue(),not base)
-                self.assertEqual('--rifle-fire' in output.getvalue(), mode=='combat' and not base)
-                if not base:self.assertIn('art/w3d/airngr_sta.w3d',output.getvalue())
-
-    def test_combat_shared_clip_inspection_remains_available(self):
-        output=io.StringIO()
-        with contextlib.redirect_stdout(output),patch.object(demo.subprocess,'run') as run:
-            self.assertEqual(demo.main(['combat','--idle-only','--dry-run']),0)
-        run.assert_not_called()
-        self.assertIn('--animation',output.getvalue())
-        self.assertNotIn('--rifle-fire',output.getvalue())
 
 
 if __name__ == '__main__':

@@ -1,24 +1,15 @@
 # Stock Ranger model checkpoint
 
-The viewer can now display the original Ranger mesh with its original skeleton
-with its stock diffuse textures and explicit idle/rifle-fire previews on Tournament
-Desert. Static base-pose inspection remains available with `--base-pose`. The CLI and viewer use the same
-bounded W3D reader and base-pose builder, outside authoritative gameplay.
+The viewer displays the original Ranger mesh with its original skeleton, stock
+diffuse textures and condition-driven idle/rifle-fire/run clips in every map
+scenario ([VIEWER](VIEWER.md)). The CLI and viewer use the same bounded W3D reader
+and base-pose builder, outside authoritative gameplay.
 
 ```bash
-python3 tools/demo.py model
-python3 tools/demo.py combat --scenario scenarios/ranger-range-boundary.json --paused
-# Direct asset metadata / viewer commands:
 ./target/release/rsage --json assets model --profile artifacts/stock.json \
   art/w3d/airngr_skn.w3d
-./target/release/rsage-viewer --profile artifacts/stock.json \
-  --map 'maps/tournament desert/tournament desert.map' \
-  --model art/w3d/airngr_skn.w3d --animation art/w3d/airngr_sta.w3d
+cargo run --release -p rsage-viewer -- scenarios/ranger-move-attack.json --paused
 ```
-
-The camera starts near the model. WASD/right drag pans, Q/E/left drag orbits,
-the wheel zooms, and R returns to the model. Omit `--model` to retain the full-map
-terrain preview. Existing combat scenario launches also remain available.
 
 `AmericaInfantryRanger` in stock `data/ini/object/americainfantry.ini` selects
 `AIRngr_SKN` in its default W3DModelDraw condition. Its idle animations reference
@@ -30,10 +21,9 @@ condition-state selection are not ported by this checkpoint.
 The local model contains a 172-vertex / 155-triangle skinned body and a
 12-vertex / 6-triangle rigid muzzle-effect mesh, with 16 skeleton pivots. The
 collision `PICKBOX` is inventoried and omitted from drawing. Original Ranger
-materials and textures are supported as described below. The muzzle mesh is hidden
-in standalone inspection and shown during the combat shot indicator; this timing
-is diagnostic, not original draw-module/recoil timing. The retained base-pose mode has
-outstretched arms; the explicit idle mode uses the original animation data below.
+materials and textures are supported as described below. The muzzle mesh shows
+during the shot indicator; this timing is diagnostic, not original draw-module/recoil
+timing. The idle clip uses the original animation data below.
 
 ## CLI and original-routine verification
 
@@ -196,9 +186,6 @@ selects and loops one clip; original weighted/random idle choice, ONCE completio
 and reselection are not claimed. It is not an original attack or death pose.
 
 ```bash
-python3 tools/demo.py model
-python3 tools/demo.py combat --scenario scenarios/ranger-range-boundary.json --paused
-python3 tools/demo.py model --base-pose
 # Sample selected poses headlessly (repeat --frame to batch samples):
 ./target/release/rsage --json assets animation --profile artifacts/stock.json \
   --frame 0 --frame 30 --frame 83.5 art/w3d/airngr_sta.w3d
@@ -269,9 +256,7 @@ unchanged. No agent GPU/window checks ran.
 
 ## Per-actor rifle-fire preview
 
-`python3 tools/demo.py combat --paused` enables `--rifle-fire` alongside the idle
-clip. `--idle-only` retains shared single-clip inspection; `--base-pose` retains
-static inspection. The model demo remains an explicit single-clip preview.
+Every viewer scenario binds per-unit clips from object conditions (D29).
 
 The installed Ranger's first W3DModelDraw selects `AIRngr_SKL.AIRngr_ATA` with
 `AnimationMode = LOOP` for plain `USING_WEAPON_A`. Its raw clip has six frames at

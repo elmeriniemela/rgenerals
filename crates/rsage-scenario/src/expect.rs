@@ -1,0 +1,134 @@
+//! Tick-anchored scenario expectations shared by the CLI report and the viewer HUD.
+//! Each one is checked once, after its tick is simulated; observation never feeds
+//! back into the world.
+use crate::World;
+use serde::{Deserialize, Serialize};
+
+/// One observable fact about one object after `tick`. Every given field must hold.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Expectation {
+    pub tick: u32,
+    pub object: u32,
+    /// What the user should see at this point in the viewer.
+    pub see: String,
+    /// AI state name, for example `AI_MOVE_TO`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    /// Horizontal position within `within` (default 20) of this point.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub near: Option<[f32; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub within: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health: Option<f32>,
+    /// Cumulative shots fired.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shots: Option<u32>,
+    /// Shots fired is at least this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_shots: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dead: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Outcome {
+    #[serde(flatten)]
+    pub expectation: Expectation,
+    /// None until the tick is reached.
+    pub passed: Option<bool>,
+    /// Observed values when checked.
+    pub observed: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct Checker {
+    pub outcomes: Vec<Outcome>,
+}
+impl Checker {
+    pub fn new(expectations: &[Expectation]) -> Self {
+        Self {
+            outcomes: expectations
+                .iter()
+                .map(|e| Outcome {
+                    expectation: e.clone(),
+                    passed: None,
+                    observed: String::new(),
+                })
+                .collect(),
+        }
+    }
+    pub fn reset(&mut self) {
+        for o in &mut self.outcomes {
+            o.passed = None;
+            o.observed.clear();
+        }
+    }
+    /// Call after every simulated tick.
+    pub fn observe(&mut self, world: &World) {
+        let tick = world.tick();
+        if !self.outcomes.iter().any(|o| o.expectation.tick == tick) {
+            return;
+        }
+        let ai = world.ai_views().unwrap_or_default();
+        for o in self
+            .outcomes
+            .iter_mut()
+            .filter(|o| o.expectation.tick == tick)
+        {
+            let e = &o.expectation;
+            let object = world.core().and_then(|c| c.object(e.object));
+            let Some(object) = object else {
+                o.passed = Some(false);
+                o.observed = "object missing".into();
+                continue;
+            };
+            let actor = &object.actor;
+            let state = ai.iter().find(|v| v.id == e.object).and_then(|v| v.state);
+            let [x, y, _] = object.position;
+            let distance = e
+                .near
+                .map(|[nx, ny]| ((x - nx).powi(2) + (y - ny).powi(2)).sqrt());
+            let dead = actor.death_tick.is_some_and(|t| t <= tick);
+            o.passed = Some(
+                e.state.as_deref().is_none_or(|s| state == Some(s))
+                    && distance.is_none_or(|d| d <= e.within.unwrap_or(20.0))
+                    && e.health.is_none_or(|h| actor.health == h)
+                    && e.shots.is_none_or(|s| actor.shots == s)
+                    && e.min_shots.is_none_or(|s| actor.shots >= s)
+                    && e.dead.is_none_or(|d| dead == d),
+            );
+            o.observed = format!(
+                "state {} at ({x:.0}, {y:.0}) health {} shots {}{}",
+                state.unwrap_or("-"),
+                actor.health,
+                actor.shots,
+                if dead { " dead" } else { "" }
+            );
+        }
+    }
+    /// Every expectation was reached and held.
+    pub fn passed(&self) -> bool {
+        self.outcomes.iter().all(|o| o.passed == Some(true))
+    }
+}
+
+/// Reject expectations that can never be checked.
+pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) -> crate::Result<()> {
+    for e in expectations {
+        if e.tick == 0 || e.tick > tick_limit {
+            return Err(crate::Error(format!(
+                "expectation tick {} outside 1..={tick_limit}",
+                e.tick
+            )));
+        }
+        if world.core().and_then(|c| c.object(e.object)).is_none() {
+            return Err(crate::Error(format!(
+                "expectation object {} is not in the initial world",
+                e.object
+            )));
+        }
+    }
+    Ok(())
+}

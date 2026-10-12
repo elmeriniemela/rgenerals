@@ -1,4 +1,14 @@
 {
+  "review": "Ranger 1 walks for 10 s, is stopped, then ordered to attack Ranger 2 out of range: it approaches, fires from about 18 s, and Ranger 2 dies.",
+  "expect": [
+    {"tick": 101, "object": 1, "see": "Ranger 1 walks", "state": "AI_MOVE_TO"},
+    {"tick": 300, "object": 1, "see": "Ranger 1 stopped by the stop order", "state": "AI_IDLE", "near": [1100.2, 809.9], "within": 2},
+    {"tick": 332, "object": 1, "see": "attack order received out of range; Ranger 1 starts approaching", "state": "AI_ATTACK_OBJECT", "near": [1100.2, 809.9], "within": 2},
+    {"tick": 548, "object": 1, "see": "Ranger 1 fires its first shots after closing in", "state": "AI_ATTACK_OBJECT", "near": [1240, 950], "within": 2, "min_shots": 1},
+    {"tick": 700, "object": 2, "see": "Ranger 2 returns fire without moving", "state": "AI_ATTACK_OBJECT", "near": [1250.5, 1050.5], "within": 1},
+    {"tick": 1200, "object": 2, "see": "Ranger 2 dies", "dead": true},
+    {"tick": 1200, "object": 1, "see": "Ranger 1 survives with 25 health", "health": 25.0, "shots": 36}
+  ],
   "schema_version": 2,
   "rules": "zero_hour_1_04_source_subset_v1",
   "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",

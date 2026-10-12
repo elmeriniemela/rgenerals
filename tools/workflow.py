@@ -7,7 +7,6 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MAP = 'maps/tournament desert/tournament desert.map'
 DEFAULT_MODEL = 'art/w3d/airngr_skn.w3d'
-DEFAULT_SCENARIO = 'scenarios/ranger-scheduled-duel.json'
 
 
 def cargo_environment():

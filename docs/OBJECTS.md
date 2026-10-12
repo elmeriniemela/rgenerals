@@ -1,7 +1,7 @@
 # Object and module foundation
 
-The schema-2 object scenarios use `rsage_sim::objects::World`, including
-`ranger-command-path.json` for selection, attack, move and stop messages.
+The schema-2 object scenarios use `rsage_sim::objects::World`;
+`ranger-gameplay-terrain.json` exercises selection, attack, move and stop messages.
 Frozen schema-1 algorithm probes remain in `probe.rs`, with their existing APIs,
 traces and checksum dialects. New gameplay belongs on the object path; adding a
 probe scope is not a way to extend gameplay.
@@ -77,20 +77,16 @@ Both hosts use the factory templates. The weapon/body probe projection supplies
 the attack subset's weapon, armor and range data. Weapon bonuses are accepted
 but inactive, because no bonus condition provider is ported.
 
-`ranger-object-world.json` selects `ActiveBody ModuleTag_03` and
-`AIUpdateInterface ModuleTag_06` (helpers are always created); this privileged
-selection does not claim a complete stock Ranger. `three-faction-objects.json`
-creates a Ranger, a Rebel and a Crusader with full stock module lists and
-allocated IDs. The Ranger kills the Rebel; the Crusader has the ported outer AI
-but its weapon is outside the attack subset. The viewer compares mixed-template worlds per tick through the diagram view only;
-its 3D views still require one shared model.
+Scenario objects may select module tags (helpers are always created); such a
+privileged selection does not claim a complete stock Ranger. The factory check
+creates every stock template with its full module list. The viewer requires one
+shared model; mixed-template worlds need per-template draw groups (not ported).
 
 Objects expose attacking/aiming/firing and a primary-weapon condition projection.
 The projection uses last-shot, attack flags and readiness, retaining USING_WEAPON_A
 through reload/between shots. Full original weapon status providers, condition matching, Drawable transitions, death states
 and random animation decisions remain open. Client tracks consume those inputs;
 no animation clock, skinning, graphics, asset I/O or timing enters the core.
-The old shot-event timeout remains only on legacy probes.
 
 Normal skinning reuses transform, channel-index, position, normal and actor upload
 buffers, skips unchanged samples, and omits hashes/expanded byte arrays. Inspection
@@ -110,14 +106,14 @@ Reusable sampling retains buffer addresses and inspection hashes. Concurrent BIG
 reads exercise retained archive handles with synchronized seek/read cursors.
 
 Installed-data integration compares CLI and headless viewer checksums and condition
-inputs at every tick in diagram, shared-idle and per-object rifle modes. Rifle pose
+inputs at every tick of every map scenario. Rifle pose
 hashes match the CLI sampler; that sampler is independently checked by extracted
 original C++ routines. Evidence is synthetic/source-derived/local integration,
 **not stock-executable verification or full original AI/module/draw parity**.
 
 ```bash
-target/release/rsage --json sim run --profile artifacts/stock.json scenarios/ranger-object-world.json --trace
-target/release/rsage --json sim bench --profile artifacts/stock.json scenarios/ranger-object-world.json --repeats 10
+target/release/rsage --json sim run --profile artifacts/stock.json scenarios/ranger-gameplay-terrain.json --trace
+target/release/rsage --json sim bench --profile artifacts/stock.json scenarios/ranger-group-move.json --repeats 3
 ```
 
 The checksum schema `rsage-object-world-state-v3` is a diagnostic binary word CRC,
@@ -183,4 +179,4 @@ target/release/rsage --json sim run --profile artifacts/stock.json \
 Tournament Desert spawns 142 of 784 entries (138 civilian, 4 neutral) before the
 scenario Ranger (ID 143); 32 structures mark 1,329 obstacle cells. The viewer simulates
 map objects but presents only scenario-placed actors (players below 1000); map object
-presentation is not ported. `--pathfind-grid` paints footprint cells magenta.
+presentation is not ported. The G overlay paints footprint cells magenta.
