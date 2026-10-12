@@ -428,6 +428,14 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         let path = args
             .scenario
             .unwrap_or_else(|| "scenarios/ranger-scheduled-duel.json".into());
+        let header: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+        if header.get("map_objects") == Some(&serde_json::Value::Bool(true)) {
+            // Every actor is drawn with the one loaded unit model; map structures and
+            // props would appear as Rangers. Their presentation is not ported.
+            return Err(
+                "map-object scenarios are CLI-only: map object presentation is not ported".into(),
+            );
+        }
         let prepared = rsage_scenario::load_with_vfs(session.mount(&args.profile)?, &path)?;
         let mut player = Playback::new(prepared, args.headless_run);
         player.paused = args.paused;

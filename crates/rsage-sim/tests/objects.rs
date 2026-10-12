@@ -112,6 +112,7 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
             player,
             unit: "unit".into(),
             position: [x, 0.0, 0.0],
+            angle: 0.0,
             module_tags: None,
             aim_inputs: AimInputs {
                 relative_angle: 0.0,
@@ -131,6 +132,7 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
             forces: vec![],
             locomotor_probes: vec![],
             movement: false,
+            map_objects: false,
             objects,
             messages: vec![
                 select(0, 1, &[91]),

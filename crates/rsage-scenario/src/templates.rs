@@ -33,6 +33,25 @@ impl Store {
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.things.templates.iter().map(|t| t.name.as_str())
     }
+    /// startNewGame's per-template spawn classification (None: no ThingTemplate).
+    pub fn spawn_class(&self, name: &str) -> Result<Option<SpawnClass>> {
+        let Some(thing) = self.things.get(name) else {
+            return Ok(None);
+        };
+        let fence = match thing.field("FenceWidth") {
+            None => 0.0,
+            Some(Value::Real(v)) => *v,
+            _ => return Err(Error("unsupported FenceWidth".into())),
+        };
+        Ok(Some(SpawnClass {
+            bridge_like: matches!(thing.field("IsBridge"), Some(Value::Bool(true)))
+                || thing.is_kind_of("WALK_ON_TOP_OF_WALL"),
+            optimized_tree: thing.is_kind_of("OPTIMIZED_TREE"),
+            prop: thing.is_kind_of("PROP"),
+            fluff: thing.is_kind_of("CLEARED_BY_BUILD") && fence == 0.0,
+            structure: thing.is_kind_of("STRUCTURE"),
+        }))
+    }
     pub fn contains(&self, name: &str) -> bool {
         self.things.get(name).is_some()
     }
@@ -430,4 +449,13 @@ mod tests {
         assert!(error.contains("unknown block 'ChildObject'"), "{error}");
         std::fs::remove_dir_all(root).unwrap();
     }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct SpawnClass {
+    pub bridge_like: bool,
+    pub optimized_tree: bool,
+    pub prop: bool,
+    pub fluff: bool,
+    pub structure: bool,
 }

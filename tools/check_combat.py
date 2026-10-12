@@ -291,6 +291,20 @@ assert invoke('run') == invoke('run', '--timings')
 assert invoke('bench', '--repeats', '3')['checksum'] == duel['checksum']
 print(f"Move/stop/attack: approach fires at tick {first['tick']}, Ranger 2 dies; checksum {duel['checksum']:08x}.")
 
+# Map objects: startNewGame's ObjectsList pass on Tournament Desert, then a scenario unit.
+scenario = ROOT / 'scenarios/tournament-desert-map.json'
+spawned = invoke('run')
+from collections import Counter
+assert len(spawned['actors']) == 143 and spawned['actors'][-1]['id'] == 143
+assert spawned['actors'][-1]['player'] == 1  # scenario units follow the map objects
+assert Counter(a['player'] for a in spawned['actors'][:-1]) == {1001: 138, 1000: 4}
+notes = Counter(b['note'] for b in spawned['boundaries'])
+assert notes['map: onBuildComplete and team activation not ported'] == 142
+assert notes['map: structure pathfinding footprints not ported'] == 32
+assert spawned == invoke('run', '--timings')
+assert invoke('bench', '--repeats', '3')['checksum'] == spawned['checksum']
+print(f"Map objects: 142 of 784 Tournament Desert entries spawned; checksum {spawned['checksum']:08x}.")
+
 # ThingFactory coverage: every stock template constructed in one world.
 factory = json.loads(check_output([str(ROOT/'target/release/rsage'), '--json', 'sim', 'factory', '--profile', str(args.profile)], cwd=ROOT))
 assert not factory['failures'] and factory['objects'] == factory['templates'] > 2000

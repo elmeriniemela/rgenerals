@@ -88,7 +88,7 @@ pub struct Sides {
     /// Bytes of the nested PlayerScriptsList chunk (scripts are not loaded).
     pub script_bytes: usize,
 }
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct World {
     pub info: Option<Dict>,
     pub objects: Vec<MapObject>,

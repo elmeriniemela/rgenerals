@@ -88,6 +88,9 @@ enum Assets {
         #[arg(long)]
         profile: PathBuf,
         path: String,
+        /// Emit the decoded objects, sides, teams, waypoint links and world info.
+        #[arg(long)]
+        world: bool,
     },
     /// Query original logical ground heights, normals, cliffs, extents and terrain LOS.
     Terrain {
@@ -504,11 +507,13 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                     let report = rsage_scenario::terrain::inspect(&terrain, points, rays)?;
                     json(&report)?;
                 }
-                Assets::Map { path, .. } => {
+                Assets::Map { path, world, .. } => {
                     let loaded = timed(cli.timings, "assets.map", || {
                         rsage_assets::map::load(vfs, &path)
                     })?;
-                    if cli.json {
+                    if world {
+                        json(&loaded.terrain.world)?;
+                    } else if cli.json {
                         json(&loaded)?;
                     } else {
                         println!(

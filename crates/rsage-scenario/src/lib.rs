@@ -2,6 +2,7 @@
 //! Asset I/O belongs here; the authoritative simulation remains in rsage-sim.
 mod definitions;
 pub mod factory;
+pub mod map_objects;
 pub mod pathfinding;
 pub mod templates;
 pub mod terrain;
@@ -53,7 +54,20 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
     let header: serde_json::Value = serde_json::from_slice(&bytes)?;
     let mut store = templates::Store::new(vfs)?;
     if header.get("schema_version").and_then(|v| v.as_u64()) == Some(2) {
-        let source: rsage_sim::objects::Scenario = serde_json::from_slice(&bytes)?;
+        let mut source: rsage_sim::objects::Scenario = serde_json::from_slice(&bytes)?;
+        let mut map_notes = vec![];
+        if source.map_objects {
+            let setup = source
+                .terrain
+                .as_ref()
+                .ok_or_else(|| Error("map objects require terrain".into()))?;
+            let logical = terrain::load(vfs, &setup.map, setup.active_boundary)?;
+            let spawn = map_objects::spawn(vfs, &setup.map, &logical, &store)?;
+            map_notes = spawn.notes;
+            let own = std::mem::take(&mut source.objects);
+            source.objects = spawn.setups;
+            source.objects.extend(own);
+        }
         let mut data: Vec<rsage_sim::objects::ThingTemplate> = vec![];
         let mut wanted: Vec<String> = source.objects.iter().map(|o| o.unit.clone()).collect();
         while let Some(name) = wanted.pop() {
@@ -85,6 +99,13 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             terrain.clone(),
         )
         .map_err(Error)?;
+        // Map objects are the first created objects, in spawn order.
+        let ids: Vec<u32> = initial.objects().map(|o| o.actor.id).collect();
+        for (id, notes) in ids.iter().zip(&map_notes) {
+            for note in notes {
+                initial.record_boundary(*id, note);
+            }
+        }
         if source.terrain.is_some() {
             let geometries = templates
                 .iter()
@@ -228,6 +249,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
     let setups = templates
         .iter()
         .map(|t| Setup {
+            angle: 0.0,
             id: None,
             player: 1,
             unit: t.name.clone(),
@@ -245,6 +267,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
         forces: vec![],
         locomotor_probes: vec![],
         movement: false,
+        map_objects: false,
         schema_version: 2,
         rules: rsage_sim::RULES.into(),
         content_fingerprint: vfs.fingerprint.clone(),

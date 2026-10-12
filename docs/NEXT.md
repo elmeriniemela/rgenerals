@@ -1,44 +1,45 @@
-# Next task: Map objects, waypoints, sides and teams (step 5)
+# Next task: Structure footprints and map players (finishing step 5)
 
 PLAN "Gameplay-first sequence" step 5 (D22). [STATUS](STATUS.md) indexes implemented
 prerequisites; [PARITY](PARITY.md) owns coverage and feature-doc links.
 
 ## Outcome
 
-Step 4 closed: single-unit move orders follow original routes and attack orders
-approach through `findAttackPath` ([MOVEMENT](MOVEMENT.md), [ATTACK](ATTACK.md)).
-Next acceptance: load a stock map's `ObjectsList`, `SidesList` (players/teams) and
-waypoints, and spawn its objects through the existing ThingFactory/object world in
-the original GameLogic::startNewGame order, so a stock skirmish map starts with its
-placed props/structures/units on the right teams. Keep simulation authoritative and
-independent of presentation, clocks and I/O.
+Map world chunks are read and a stock map's ObjectsList spawns through
+startNewGame's rules ([OBJECTS](OBJECTS.md#map-objects)). Next acceptance: spawned
+structures become Pathfinder obstacles (`classifyObjectFootprint`/
+`internal_classifyObjectFootprint`, obstacle cells, zone updates), so a Ranger ordered
+across Tournament Desert routes around buildings; map sides/teams get original player
+relationships (neutral/civilian vs scenario players) where movement and targeting
+consult them. Keep simulation authoritative and independent of presentation.
 
 ## Active contract
 
-- Port the map-file readers for ObjectsList (MapObject dicts), SidesList (players,
-  build lists, teams) and waypoint links as bounded readers like PolygonTriggers.
-- Port startNewGame's object-creation loop order (bridges first, then other map
-  objects), team assignment and object property application needed for placement;
-  register obstacles only as far as the pathfinder needs (structure footprints may
-  stay an explicit boundary if unported).
-- Keep explicit boundaries for scripts, build lists, AI players and unported modules.
-- Extend the shared object core; retain the seven frozen legacy probes and the
-  movement scenarios.
+- Port obstacle classification for immobile, non-small structures, including
+  `setTypeAsObstacle`/`removeObstacle`, isObstaclePresent/fence handling in the
+  ported predicates, and `updateZonesForModify`; extend the route oracle.
+- Map Player relationships from sides (allies/enemies strings, neutral player) for
+  the pathfinder's `Units::allies` and attack legality used by the ported subset.
+- Keep explicit boundaries for scripts, bridges, map property effects and map
+  object presentation (the viewer rejects map-object scenarios).
+- Retain the seven frozen legacy probes and the movement scenarios.
 
 ## First reads
 
 - `python3 tools/context.py`; PLAN "Gameplay-first sequence"; D22, D24 and D25.
-- [OBJECTS](OBJECTS.md), [TERRAIN](TERRAIN.md), [PATHFINDING](PATHFINDING.md);
-  `crates/rsage-assets/src/map{.rs,/polygons.rs}`, `rsage-scenario/src/{factory,lib}.rs`.
-- Original `GameLogic.cpp::startNewGame`, `Common/MapObject.cpp`, `SidesList.cpp`,
-  `WorldHeightMap.cpp` chunk parsers. Resolve exact symbols/line ranges first.
+- [OBJECTS](OBJECTS.md#map-objects), [PATHFINDING](PATHFINDING.md#route-search);
+  `sim/src/{route,objects}.rs`, `scenario/src/map_objects.rs`, `tools/reference/route.py`.
+- Original `AIPathfind.cpp`: `classifyObjectFootprint`, `internal_classifyObjectFootprint`
+  (4117–4510), `PathfindCell::setTypeAsObstacle`/`removeObstacle`,
+  `PathfindZoneManager::updateZonesForModify`; `Player.cpp`/`PlayerList.cpp`
+  relationships. Resolve exact symbols/line ranges first.
 
 ## Acceptance
 
-- Synthetic map-chunk reader tests (versions, truncation, dict types) and installed
-  stock-map inventories (object/side/team/waypoint counts and hashes).
-- A stock skirmish map spawns its map objects in the original order; CLI/viewer
-  agree every tick on positions and checksums.
+- Source-derived footprint/obstacle vectors and zone updates; synthetic tests of a
+  unit routing around a structure.
+- Tournament Desert with map objects: a Ranger's route avoids building footprints;
+  CLI runs stay deterministic.
 - `python3 tools/verify.py --component combat --profile artifacts/stock.json` during
   development, then `python3 tools/verify.py --full --profile artifacts/stock.json`.
 

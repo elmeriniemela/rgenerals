@@ -1,0 +1,258 @@
+//! GameLogic::startNewGame's map-object pass for a new (not loaded) multiplayer game:
+//! which ObjectsList entries become logic objects, their teams, positions,
+//! orientations and the ported map properties. The world creates them in file order
+//! before the scenario's own objects.
+use crate::templates::Store;
+use rsage_assets::map::objects::{Dict, MapObject, Value};
+use rsage_assets::{Error, Result, map, vfs::VirtualFileSystem};
+use rsage_sim::objects::{AimInputs, Setup};
+use rsage_sim::terrain::Terrain;
+use serde::Serialize;
+use std::collections::BTreeMap;
+
+/// Map sides become players MAP_PLAYER_BASE + side index (scenario players stay below).
+pub const MAP_PLAYER_BASE: u32 = 1000;
+const FLAG_ROAD_FLAGS: i32 = 0x2 | 0x4;
+const FLAG_BRIDGE_FLAGS: i32 = 0x10 | 0x20;
+
+#[derive(Debug, Default, Serialize)]
+pub struct Report {
+    pub map_objects: usize,
+    pub spawned: usize,
+    pub road_or_bridge_pieces: usize,
+    pub no_template: usize,
+    pub optimized_trees: usize,
+    pub client_props: usize,
+    pub client_fluff: usize,
+    /// Players by side: (player id, side playerName).
+    pub players: Vec<(u32, String)>,
+    /// Unported original effects, with the number of spawned objects affected.
+    pub boundaries: BTreeMap<&'static str, usize>,
+}
+
+pub struct Spawn {
+    pub setups: Vec<Setup>,
+    /// Per setup: notes for unported effects of that object.
+    pub notes: Vec<Vec<&'static str>>,
+    pub report: Report,
+}
+
+/// normalizeAngle (GameCommon.cpp).
+fn normalize_angle(mut angle: f32) -> f32 {
+    use std::f32::consts::PI;
+    if angle.is_nan() {
+        return 0.0;
+    }
+    while angle > PI {
+        angle -= 2.0 * PI;
+    }
+    while angle <= -PI {
+        angle += 2.0 * PI;
+    }
+    angle
+}
+
+/// handleNameChange.
+fn renamed(name: &str) -> &str {
+    match name {
+        "AmericaTankLeopard" => "AmericaTankCrusader",
+        "AmericaVehicleHumVee" => "AmericaVehicleHumvee",
+        other => other,
+    }
+}
+
+/// Teams by name -> owning side index; the neutral side owns unknown teams.
+struct Teams {
+    by_name: BTreeMap<String, usize>,
+    neutral: usize,
+}
+impl Teams {
+    fn new(world: &map::objects::World) -> Result<(Self, Vec<(u32, String)>)> {
+        let sides = world
+            .sides
+            .as_ref()
+            .ok_or_else(|| Error("map objects require a SidesList".into()))?;
+        let names: Vec<String> = sides
+            .sides
+            .iter()
+            .map(|s| {
+                s.properties
+                    .ascii("playerName")
+                    .unwrap_or_default()
+                    .to_string()
+            })
+            .collect();
+        let neutral = names
+            .iter()
+            .position(String::is_empty)
+            .ok_or_else(|| Error("map SidesList has no neutral side".into()))?;
+        let mut by_name = BTreeMap::new();
+        for team in &sides.teams {
+            let (Some(name), Some(owner)) = (team.ascii("teamName"), team.ascii("teamOwner"))
+            else {
+                return Err(Error("map team without name/owner".into()));
+            };
+            let side = names
+                .iter()
+                .position(|n| n == owner)
+                .ok_or_else(|| Error(format!("map team {name} has no owner side")))?;
+            by_name.entry(name.to_string()).or_insert(side);
+        }
+        let players = names
+            .into_iter()
+            .enumerate()
+            .map(|(i, n)| (MAP_PLAYER_BASE + i as u32, n))
+            .collect();
+        Ok((Self { by_name, neutral }, players))
+    }
+    /// PlayerList::validateTeam.
+    fn validate(&self, owner: &str) -> (usize, bool) {
+        match self.by_name.get(owner) {
+            Some(&side) => (side, true),
+            None => (self.neutral, false),
+        }
+    }
+}
+
+/// Ported Object::updateObjValuesFromMapProperties subset; other effects are notes.
+fn properties(d: &Dict, notes: &mut Vec<&'static str>) -> Result<()> {
+    if let Some(v) = d.int("objectMaxHPs")
+        && v >= 0
+    {
+        return Err(Error("map objectMaxHPs is not ported".into()));
+    }
+    if let Some(v) = d.int("objectInitialHealth")
+        && v != 100
+    {
+        // setInitialHealth(100) is a no-op on a fresh body; other values are not.
+        return Err(Error(
+            "map objectInitialHealth other than 100 is not ported".into(),
+        ));
+    }
+    if d.ascii("objectName").is_some() {
+        notes.push("map: object names (scripts) not ported");
+    }
+    if d.get("objectVeterancy").is_some() {
+        notes.push("map: objectVeterancy not ported");
+    }
+    if d.get("objectAggressiveness").is_some() {
+        notes.push("map: objectAggressiveness not ported");
+    }
+    if d.boolean("objectSelectable") == Some(false) {
+        notes.push("map: objectSelectable override not ported");
+    }
+    if d.boolean("objectEnabled") == Some(false) || d.boolean("objectPowered") == Some(false) {
+        notes.push("map: script disabled/unpowered status not ported");
+    }
+    if d.boolean("objectIndestructible") == Some(true) {
+        notes.push("map: objectIndestructible not ported");
+    }
+    if d.boolean("objectUnsellable") == Some(true) || d.boolean("objectTargetable") == Some(true) {
+        notes.push("map: script unsellable/targetable status not ported");
+    }
+    if d.get("objectVisualRange").is_some() || d.get("objectShroudClearingDistance").is_some() {
+        notes.push("map: vision/shroud overrides not ported");
+    }
+    if d.get("objectStoppingDistance").is_some() {
+        notes.push("map: objectStoppingDistance not ported");
+    }
+    if d.0.iter().any(|(k, _)| k.starts_with("objectGrantUpgrade")) {
+        notes.push("map: objectGrantUpgrade not ported");
+    }
+    Ok(())
+}
+
+/// The ObjectsList pass of startNewGame (not loading a save, multiplayer settings:
+/// trees on and removable fluff forced to client-side props).
+pub fn spawn(
+    vfs: &VirtualFileSystem,
+    path: &str,
+    terrain: &Terrain,
+    store: &Store,
+) -> Result<Spawn> {
+    let (map, _) = map::decode(&vfs.read(path)?)?;
+    let world = &map.world;
+    let (teams, players) = Teams::new(world)?;
+    let mut report = Report {
+        map_objects: world.objects.len(),
+        players,
+        ..Default::default()
+    };
+    let flagged = |o: &MapObject| o.flags & (FLAG_BRIDGE_FLAGS | FLAG_ROAD_FLAGS) != 0;
+    // Bridges and wall pieces are created first, on the neutral team.
+    for o in world.objects.iter().filter(|o| !flagged(o)) {
+        if let Some(class) = store.spawn_class(&o.name)?
+            && class.bridge_like
+        {
+            return Err(Error(format!(
+                "map bridge/wall piece {} is not ported",
+                o.name
+            )));
+        }
+    }
+    let (mut setups, mut notes) = (vec![], vec![]);
+    for o in &world.objects {
+        if flagged(o) {
+            report.road_or_bridge_pieces += 1;
+            continue;
+        }
+        let name = renamed(&o.name);
+        let Some(class) = store.spawn_class(name)? else {
+            report.no_template += 1;
+            continue;
+        };
+        if class.optimized_tree {
+            report.optimized_trees += 1; // client Drawable only
+            continue;
+        }
+        if class.prop {
+            report.client_props += 1; // TheTerrainVisual->addProp
+            continue;
+        }
+        if class.fluff {
+            report.client_fluff += 1; // forceFluffToProp
+            continue;
+        }
+        let owner = match o.properties.get("originalOwner") {
+            Some(Value::Ascii(s)) => s.as_str(),
+            _ => return Err(Error(format!("map object {name} has no original owner"))),
+        };
+        let (side, found) = teams.validate(owner);
+        let mut object_notes = vec![];
+        if !found {
+            object_notes.push("map: unknown team falls back to the neutral default team");
+        }
+        properties(&o.properties, &mut object_notes)?;
+        if class.structure {
+            object_notes.push("map: structure pathfinding footprints not ported");
+        }
+        object_notes.push("map: onBuildComplete and team activation not ported");
+        let ground = terrain
+            .sample(o.position[0], o.position[1])
+            .map_err(Error)?
+            .height;
+        setups.push(Setup {
+            id: None,
+            player: MAP_PLAYER_BASE + side as u32,
+            unit: name.to_string(),
+            position: [o.position[0], o.position[1], o.position[2] + ground],
+            angle: normalize_angle(o.angle),
+            aim_inputs: AimInputs {
+                relative_angle: 0.0,
+                aim_delta: 0.0,
+                preventing_aim: false,
+            },
+            module_tags: None,
+        });
+        for n in &object_notes {
+            *report.boundaries.entry(n).or_insert(0) += 1;
+        }
+        notes.push(object_notes);
+    }
+    report.spawned = setups.len();
+    Ok(Spawn {
+        setups,
+        notes,
+        report,
+    })
+}

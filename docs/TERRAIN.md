@@ -200,4 +200,4 @@ target/release/rsage --json assets map --profile artifacts/stock.json \
 Tournament Desert lists 784 objects (28 waypoints, 20 links), 14 sides and 14 teams.
 140 of 150 installed maps decode; the rest stop at existing terrain-texture limits.
 Synthetic tests cover every Dict type, duplicate keys, versions, the Z filter,
-build lists, truncation and trailing data. Spawning these objects is the next step.
+build lists, truncation and trailing data. Spawning: [OBJECTS](OBJECTS.md#map-objects).

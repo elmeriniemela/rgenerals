@@ -150,11 +150,17 @@ pub struct Setup {
     pub player: u32,
     pub unit: String,
     pub position: [f32; 3],
+    /// Initial orientation (Object::setOrientation), radians.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub angle: f32,
     /// Explicit setup provider until original locomotor/turret facing is ported.
     pub aim_inputs: AimInputs,
     /// None means all template modules; a subset is privileged diagnostic setup.
     /// Object helpers are always created.
     pub module_tags: Option<Vec<String>>,
+}
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
 }
 /// The ported GameMessage types (logicMessageDispatcher cases).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -201,6 +207,9 @@ pub struct Scenario {
     /// Ground movement: SET_NORMAL legs locomotors and the original Pathfinder.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub movement: bool,
+    /// Spawn the terrain map's ObjectsList before `objects` (host-prepared).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub map_objects: bool,
     pub objects: Vec<Setup>,
     pub messages: Vec<MessageRecord>,
     #[serde(default)]
@@ -225,6 +234,8 @@ pub struct Boundary {
 pub struct Object {
     pub actor: Actor,
     pub position: [f32; 3],
+    /// Setup orientation, used when the partition registers the object.
+    angle: f32,
     pub template: usize,
     pub modules: Vec<ModuleData>,
     pub conditions: Conditions,
@@ -519,6 +530,8 @@ impl World {
                 .any(|v| !v.is_finite() || v.abs() > 100_000.0)
             || !setup.aim_inputs.relative_angle.is_finite()
             || !setup.aim_inputs.aim_delta.is_finite()
+            || !setup.angle.is_finite()
+            || setup.angle.abs() > 100.0
         {
             return Err("invalid object player, position or aim setup".into());
         }
@@ -630,6 +643,7 @@ impl World {
                 death_tick: None,
             },
             position: setup.position,
+            angle: setup.angle,
             template,
             modules: specs.iter().map(|m| m.data.clone()).collect(),
             conditions: Default::default(),
@@ -772,7 +786,7 @@ impl World {
             partition.register(
                 o.actor.id,
                 o.position,
-                0.0,
+                o.angle,
                 geometries[o.template],
                 self.templates[o.template].is_kind_of("IMMOBILE"),
             )?;
@@ -1405,6 +1419,10 @@ impl World {
         self.physics.remove(&id);
         self.locomotors.remove(&id);
         Ok(())
+    }
+    /// Host setup steps record their unported original effects here.
+    pub fn record_boundary(&mut self, object: u32, note: &'static str) {
+        self.boundary(object, note);
     }
     fn boundary(&mut self, object: u32, note: &'static str) {
         self.boundaries.push(Boundary {

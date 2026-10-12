@@ -154,3 +154,26 @@ returns idle after a kill, and records an approach/chase boundary on child failu
 and excluded from checksums. CLI/viewer headless reports compare AI and selection
 state at every tick as well as checksums, conditions and pose preparation. The HUD
 shows commands, AI badges and reached boundaries; it claims no original UI parity.
+
+## Map objects
+
+Scenarios with `"map_objects": true` (terrain required) spawn the map's ObjectsList
+before their own objects, following GameLogic::startNewGame for a new multiplayer game
+(trees on, removable fluff forced client-side): road/bridge-flagged pieces and entries
+without a ThingTemplate are skipped, `handleNameChange` renames apply, bridges and
+wall pieces are rejected as unported, optimized trees, PROP and CLEARED_BY_BUILD
+fluff stay client-side, and every other entry is created in file order on
+`validateTeam(originalOwner)` at map XY with Z plus ground height and the normalized
+angle. Map sides become players 1000 + side index. The ported property subset is
+`objectInitialHealth` 100 and negative `objectMaxHPs` (no-ops); other values are
+rejected, and other property effects, onBuildComplete/team activation and structure
+pathfinding footprints are recorded per object as boundaries.
+
+```bash
+target/release/rsage --json sim run --profile artifacts/stock.json \
+  scenarios/tournament-desert-map.json
+```
+
+Tournament Desert spawns 142 of 784 entries (138 civilian, 4 neutral) before the
+scenario Ranger (ID 143). The viewer rejects map-object scenarios: it would draw every
+actor with the Ranger model, and map object presentation is not ported.
