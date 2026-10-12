@@ -85,7 +85,9 @@ impl Binding {
         }
     }
     pub fn reset(&mut self) {
+        let template = self.template;
         *self = Self::new(self.initial_ids.iter().copied(), self.config);
+        self.template = template;
     }
     /// Tracks follow presented actors; `actors` gives each condition's actor and
     /// `motion` its (MOVING, speed) inputs. DYING wins, then USING_WEAPON_A, then MOVING.
@@ -277,7 +279,9 @@ mod tests {
         binding.step_conditions(&actors[1..], std::slice::from_ref(&idle), &[(false, 0.0)]);
         assert_eq!(binding.tracks.len(), 1);
         assert_eq!((binding.tracks[0].id, binding.tracks[0].frame), (2, 11.0));
+        binding.template = 3;
         binding.reset();
+        assert_eq!(binding.template, 3);
         assert_eq!(
             binding.tracks.iter().map(|t| t.id).collect::<Vec<_>>(),
             vec![1, 2]

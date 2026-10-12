@@ -74,7 +74,8 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
         max_health: 180.0,
         initial_health: 180.0,
         damage: 5.0,
-        small_arms_coefficient: 1.0,
+        damage_type: rsage_sim::damage_types::DamageType::SmallArms,
+        armor_table: rsage_sim::armor::ArmorTable::default(),
         delay_frames: 3,
         reload_frames: 21,
         clip_size: 3,
@@ -272,7 +273,7 @@ fn damage_uses_target_armor_and_body_not_shooter_parameters() {
     other.name = "armored".into();
     let d = other.definitions.as_mut().unwrap();
     d.unit = "armored".into();
-    d.small_arms_coefficient = 0.5;
+    d.armor_table.0[rsage_sim::damage_types::DamageType::SmallArms as usize] = 0.5;
     d.max_health = 500.0;
     d.initial_health = 500.0;
     templates.push(other);
@@ -1618,4 +1619,139 @@ fn destroy_die_and_slow_death_filters_observe_original_callback_order() {
         last.random().logic,
         "SlowDeath before DestroyDie draws; after it the DESTROYED exemption rejects"
     );
+}
+
+fn armor_world(s: &Scenario, templates: Arc<[ThingTemplate]>) -> World {
+    use rsage_sim::partition::{Geometry, Shape};
+    let mut s = s.clone();
+    s.terrain = Some(TerrainSetup {
+        map: "synthetic.map".into(),
+        active_boundary: 0,
+    });
+    let terrain = Arc::new(
+        rsage_sim::terrain::Terrain::new(
+            122,
+            122,
+            1,
+            vec![0; 122 * 122],
+            vec![0; 16 * 122],
+            vec![[120, 120]],
+            0,
+        )
+        .unwrap(),
+    );
+    let geometries = vec![
+        Geometry {
+            shape: Shape::Cylinder,
+            small: true,
+            major: 7.0,
+            minor: 1.0
+        };
+        templates.len()
+    ];
+    let mut w = World::with_terrain(&s, templates, "synthetic", Some(terrain)).unwrap();
+    w.enable_partition(50.0, &geometries).unwrap();
+    w
+}
+
+#[test]
+fn typed_damage_uses_target_only_tables_and_preserves_death_cleanup_and_replay() {
+    use rsage_sim::{armor::ArmorTable, damage_types::DamageType};
+    for kind in [
+        DamageType::ArmorPiercing,
+        DamageType::ComancheVulcan,
+        DamageType::Unresistable,
+    ] {
+        let (mut s, t) = setup();
+        s.tick_limit = 200;
+        let mut templates = t.to_vec();
+        templates[0].definitions.as_mut().unwrap().damage_type = kind;
+        let mut victim = templates[0].clone();
+        victim.name = "victim".into();
+        victim.definitions = None;
+        let mut armor = ArmorTable::default();
+        armor.set("Default", 0.0).unwrap();
+        armor.set("SMALL_ARMS", 0.01).unwrap();
+        armor.set("COMANCHE_VULCAN", 2.0).unwrap();
+        victim.default_armor = Some(armor);
+        victim.modules = vec![
+            body(),
+            spec(
+                ModuleData::DestroyDie {
+                    tag: "die".into(),
+                    mux: death_data(12).mux,
+                },
+                0,
+                Phase::Normal,
+                vec![],
+            ),
+        ];
+        templates.push(victim);
+        s.objects[1].unit = "victim".into();
+        let templates: Arc<[ThingTemplate]> = templates.into();
+        let mut w = armor_world(&s, templates.clone());
+        let mut replay = armor_world(&s, templates);
+        let mut events = vec![];
+        for _ in 0..s.tick_limit {
+            w.step(|e| events.push(e));
+            replay.step(|_| {});
+            assert_eq!(w.checksum(), replay.checksum());
+        }
+        let damage = match kind {
+            DamageType::ArmorPiercing => 0.0,
+            DamageType::ComancheVulcan => 10.0,
+            _ => 5.0,
+        };
+        assert!(!events.is_empty());
+        assert!(events.iter().all(|e| e.damage == damage));
+        if damage == 10.0 {
+            assert!(
+                w.object(7).is_none(),
+                "normal die cleanup runs for typed damage"
+            );
+            assert_eq!(events.iter().filter(|e| e.died).count(), 1);
+        } else {
+            assert!(w.object(7).is_some());
+        }
+    }
+}
+
+#[test]
+fn unrepresentable_target_armor_is_an_explicit_boundary_and_in_identity() {
+    let (mut s, t) = setup();
+    let mut templates = t.to_vec();
+    let mut target = templates[0].clone();
+    target.name = "target".into();
+    target.definitions = None;
+    templates.push(target);
+    s.objects[1].unit = "target".into();
+    let mut w = armor_world(&s, templates.clone().into());
+    let before = w.checksum();
+    for _ in 0..10 {
+        w.step(|_| panic!("unsupported armor must not deal damage"));
+    }
+    assert!(w.boundaries().iter().any(|b| b.note.contains("ArmorSet")));
+    templates[1].default_armor = Some(rsage_sim::armor::ArmorTable::default());
+    let identity = armor_world(&s, templates.into()).checksum();
+    assert_ne!(
+        before, identity,
+        "target-only armor participates in configuration identity"
+    );
+}
+
+#[test]
+fn target_only_armor_numeric_domain_is_validated_before_commands() {
+    let (s, t) = setup();
+    let mut templates = t.to_vec();
+    let mut target = templates[0].clone();
+    target.name = "target".into();
+    target.definitions = None;
+    target.default_armor = Some(rsage_sim::armor::ArmorTable(vec![1.0]));
+    templates.push(target);
+    assert!(World::new(&s, templates.clone().into(), "synthetic").is_err());
+    let mut armor = rsage_sim::armor::ArmorTable::default();
+    armor.set("Default", 2.0).unwrap();
+    templates[1].default_armor = Some(armor);
+    templates[0].definitions.as_mut().unwrap().damage = f32::MAX;
+    assert!(World::new(&s, templates.into(), "synthetic").is_err());
 }

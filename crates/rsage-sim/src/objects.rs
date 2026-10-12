@@ -144,11 +144,9 @@ pub struct ThingTemplate {
     pub name: String,
     /// Weapon/body probe projection; required only for the ported attack subset.
     pub definitions: Option<Definitions>,
-    /// SMALL_ARMS (or Default) coefficient of the default ArmorSet for templates outside
-    /// the weapon/body probe projection (structures, vehicles); other damage types are
-    /// not ported.
+    /// Full default ArmorSet for targets outside the supported weapon projection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub small_arms_armor: Option<f32>,
+    pub default_armor: Option<crate::armor::ArmorTable>,
     /// Behavior array in Object::Object order: helpers first, then template modules.
     pub modules: Vec<ModuleSpec>,
     /// ThingFactory::newObject picks one of these (logic random) when present.
@@ -619,9 +617,29 @@ impl World {
         {
             return Err("unsupported object scenario version/rules/fingerprint/size".into());
         }
+        let maximum_damage = templates
+            .iter()
+            .filter_map(|t| t.definitions.as_ref())
+            .map(|d| d.damage)
+            .fold(0.0_f32, f32::max);
         for (index, template) in templates.iter().enumerate() {
             if let Some(d) = &template.definitions {
                 d.validate()?;
+            }
+            if template
+                .default_armor
+                .as_ref()
+                .is_some_and(|a| !a.validate())
+            {
+                return Err("invalid default armor table".into());
+            }
+            let armor = template
+                .definitions
+                .as_ref()
+                .map(|d| &d.armor_table)
+                .or(template.default_armor.as_ref());
+            if armor.is_some_and(|a| a.0.iter().any(|v| !(maximum_damage * v).is_finite())) {
+                return Err("unsupported cross-template damage numeric domain".into());
             }
             if templates[..index].iter().any(|t| t.name == template.name) {
                 return Err(format!("duplicate template {}", template.name));
@@ -639,6 +657,7 @@ impl World {
                 (
                     &t.name,
                     &t.definitions,
+                    &t.default_armor,
                     &t.modules,
                     &t.build_variations,
                     &t.kind_of,
@@ -2544,28 +2563,33 @@ impl World {
         let o = self.objects[index].as_ref().unwrap();
         let id = o.actor.id;
         let d = self.templates[o.template].definitions.as_ref().unwrap();
+        let damage_type = d.damage_type;
         let (raw_damage, reload, delay, clip) =
             (d.damage, d.reload_frames, d.delay_frames, d.clip_size);
         let j = self.index(target).unwrap();
-        let victim = self.objects[j].as_mut().unwrap();
+        let victim = self.objects[j].as_ref().unwrap();
+        let template = &self.templates[victim.template];
         // Victim's armor/body maximum, not the shooter's.
-        let (maximum, coefficient) = match &self.templates[victim.template].definitions {
-            Some(v) => (v.max_health, v.small_arms_coefficient),
-            None => match victim.modules.iter().find_map(|m| match m {
-                ModuleData::ActiveBody { max_health, .. } => Some(*max_health),
-                _ => None,
-            }) {
-                // Armor beyond the SMALL_ARMS coefficient is not ported.
-                Some(max) => (
-                    max,
-                    self.templates[victim.template]
-                        .small_arms_armor
-                        .unwrap_or(1.0),
-                ),
-                None => (0.0, 0.0),
-            },
+        let (maximum, armor) = match &template.definitions {
+            Some(v) => (v.max_health, Some(&v.armor_table)),
+            None => (
+                victim
+                    .modules
+                    .iter()
+                    .find_map(|m| match m {
+                        ModuleData::ActiveBody { max_health, .. } => Some(*max_health),
+                        _ => None,
+                    })
+                    .unwrap_or(0.0),
+                template.default_armor.as_ref(),
+            ),
         };
-        let damage = (raw_damage * coefficient).max(0.0);
+        let Some(armor) = armor else {
+            self.boundary(target, "damage: default ArmorSet not representable");
+            return;
+        };
+        let damage = armor.adjust_damage(damage_type, raw_damage);
+        let victim = self.objects[j].as_mut().unwrap();
         let before = victim.actor.health;
         if damage > 0.0 {
             victim.actor.health = (before + -damage).clamp(0.0, maximum);

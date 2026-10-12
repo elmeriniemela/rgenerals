@@ -1,0 +1,168 @@
+{
+  "review": "Two Rangers fire at a USA dozer and power plant. Each rifle bullet removes 1.25 health from DozerArmor and 2.5 from StructureArmor. Watch both Rangers fire, compare the target health expectations, then stop together at tick 120. This exercises default armor tables; vehicle weapons and turrets are not enabled.",
+  "expect": [
+    {
+      "tick": 120,
+      "object": 1,
+      "see": "First Ranger has fired four clips after the normal initial reload",
+      "shots": 12
+    },
+    {
+      "tick": 120,
+      "object": 2,
+      "see": "DozerArmor reduces rifle hits to one quarter",
+      "health": 235
+    },
+    {
+      "tick": 120,
+      "object": 3,
+      "see": "Second Ranger fires the same number of rounds",
+      "shots": 12
+    },
+    {
+      "tick": 120,
+      "object": 4,
+      "see": "StructureArmor reduces rifle hits to one half",
+      "health": 770
+    },
+    {
+      "tick": 150,
+      "object": 1,
+      "see": "Stop ends the attack",
+      "state": "AI_IDLE",
+      "shots": 12
+    }
+  ],
+  "schema_version": 2,
+  "rules": "zero_hour_1_04_source_subset_v1",
+  "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
+  "seed": 1,
+  "terrain": {
+    "map": "maps/tournament desert/tournament desert.map",
+    "active_boundary": 0
+  },
+  "movement": false,
+  "tick_limit": 150,
+  "objects": [
+    {
+      "player": 1,
+      "unit": "AmericaInfantryRanger",
+      "position": [
+        600,
+        500,
+        0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 2,
+      "unit": "AmericaVehicleDozer",
+      "position": [
+        650,
+        500,
+        0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 1,
+      "unit": "AmericaInfantryRanger",
+      "position": [
+        600,
+        750,
+        0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 2,
+      "unit": "AmericaPowerPlant",
+      "position": [
+        650,
+        750,
+        0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    }
+  ],
+  "messages": [
+    {
+      "tick": 0,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          1
+        ]
+      }
+    },
+    {
+      "tick": 0,
+      "player": 1,
+      "message": {
+        "type": "do_attack_object",
+        "target": 2
+      }
+    },
+    {
+      "tick": 0,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          3
+        ]
+      }
+    },
+    {
+      "tick": 0,
+      "player": 1,
+      "message": {
+        "type": "do_attack_object",
+        "target": 4
+      }
+    },
+    {
+      "tick": 120,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          1,
+          3
+        ]
+      }
+    },
+    {
+      "tick": 120,
+      "player": 1,
+      "message": {
+        "type": "do_stop"
+      }
+    }
+  ],
+  "assertions": []
+}

@@ -26,7 +26,7 @@ add no gameplay coverage or stock-executable evidence.
 | Selected float/integer conversions | Implemented subset | Source-derived x87/x86 vectors, including BaseType REAL_TO_INT_CEIL/FLOOR used by partition, pathfinder and terrain ports (D27); full math and Windows CRT remain open |
 | Profiling build and optional timings | Implemented | Optimized build; CLI output invariant tests |
 | Original executable version/runtime oracle | Unverified | Clean files supplied; no stock-executable comparison yet |
-| Weapon/body projection and scenario probe | Implemented subset | Six C++ fragment cases, synthetic command tests, local stock-data trace; full object/AI modules excluded |
+| Weapon/body projection and scenario probe | Implemented subset | Six C++ fragment cases; generated damage types, full ordered default ArmorSet tables, typed victim lookup and armor bypass. Synthetic domain/death/replay checks and stock-data rifle/armor scenario; healing/subdual/status/pilot/garrison paths, turret/weapon-set swaps and full modules excluded. [COMBAT](COMBAT.md#damage-type-integration) |
 | Exact-tick probe benchmark and optional traces | Implemented | Fresh-world repeats and tracing/timing invariance; toy workload only |
 | State transitions and attack-state fixture | Implemented subset | Seven original-method cases and five selected AI-branch cases; targeting/outer AI remain open |
 | Resident sleepy-update heap and scheduled fixture | Implemented subset | Six original-method/fragment cases; priority/phase/tie/wake/erase checks; stock-data attack/duel fixtures. Full AI sleep/module lifecycle integration remains open |

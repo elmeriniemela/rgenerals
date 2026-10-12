@@ -1,51 +1,59 @@
-# Next task: damage-type and armor integration (vehicle combat step 1)
+# Next task: turret attacks and the Humvee gun command path
 
-Process improvements from [ADVERSARIAL_REVIEW](ADVERSARIAL_REVIEW.md) are implemented;
-commands and pitfalls live in [WORKFLOW](WORKFLOW.md). Vehicle combat has not started.
-[STATUS](STATUS.md) indexes capabilities; [PARITY](PARITY.md) owns coverage;
-[UAT](UAT.md) owns pending visual review.
+Damage-type/default armor integration is complete; scope and evidence live in
+[COMBAT](COMBAT.md#damage-type-integration). [STATUS](STATUS.md) indexes capabilities,
+[PARITY](PARITY.md) owns coverage and [UAT](UAT.md) owns pending visual review.
 
 ## Outcome
 
-Replace the frozen SMALL_ARMS/default-coefficient projection with stock weapon
-DamageType and per-damage-type default ArmorSet tables in the existing fire/body
-path. Rangers retain identical behavior and vectors. Exercise the generalized
-path through a stock-data scenario with expectations; do not claim Humvee combat
-until the turret and weapon-set path is integrated.
+Enable the stock USA Humvee's default gun through the existing attack command,
+AI/weapon/body and production paths, with literal turret aiming and weapon-slot
+selection. Deliver a stock-data scenario with expectations for produced Humvees
+fighting Rangers/structures; retain Ranger behavior and replay determinism.
+Do not enable a turret by treating its chassis facing as its aim.
 
 ## Active contract
 
-- Preserve original arithmetic, update order, random draws and host-independent yaw.
-- Trace damage selection → armor lookup → ActiveBody damage → kill/cleanup before editing;
-  preserve the current Ranger command path instead of adding a second combat path.
-- Generate repetitive damage-type/table bindings from original source mechanically.
-- Explicitly defer turret aiming, conditional weapon-set swaps, projectiles, area damage,
-  veterancy/upgrades and tread locomotion. Crusader cannot load yet.
-- Bound original reads by symbols/ranges; use compact CLI probes and focused checks.
+- Trace command validation → TransportAIUpdate → weapon choice → turret idle/scan/
+  aim/fire/recenter → ActiveBody → death/removal before implementation.
+- Preserve original arithmetic, update order, yaw and random draw counts. Reuse the
+  generated damage types and full victim ArmorSet tables; no second combat path.
+- Resolve unsupported weapon sets/targets explicitly. Keep missile upgrades,
+  passengers firing, projectiles, splash, veterancy and tread locomotion deferred.
+- Humvee loading currently rejects positioned turret weapons deliberately; enable
+  it only when the turret and weapon-selection prerequisites are connected.
 
 ## First reads
 
-- `python3 tools/context.py`; PLAN milestone 5/6; D22, D31;
-  [COMBAT](COMBAT.md), [ATTACK](ATTACK.md), weapon/body rows in [SOURCE_INDEX](SOURCE_INDEX.md).
-- `ArmorTemplate::parseArmorCoefficients`/`adjustDamage`, WeaponTemplate DamageType,
-  `ActiveBody::attemptDamage`, `Object::kill`, Rust definitions and `World::fire`.
-- Size audit: original MD `Weapon.cpp` is 3531 lines, `TurretAI.cpp` 1466.
-  Read only the relevant symbols, and resolve hidden dependencies before implementation.
+- PLAN milestones 5/6 and D22; [ATTACK](ATTACK.md), [PRODUCTION](PRODUCTION.md),
+  weapon/body rows in [SOURCE_INDEX](SOURCE_INDEX.md).
+- `AIUpdateInterface::update` turret loop (`AIUpdate.cpp` around 1101),
+  `TransportAIUpdate::privateAttackObject` and `privateForceAttackObject`.
+- `TurretAI.cpp` state definitions/update and `WeaponSet.cpp` selection; resolve
+  turret-controlled slots, target changes and readiness before editing.
+- Rust `definitions::load_named`, `World::attack_inputs`, `World::fire`, `Ai` and
+  the production exit command path; stock Humvee TransportAIUpdate/WeaponSets.
 
 ## Sequence and rough size
 
-1. Damage types, full armor tables and integration into the current instant-hit path:
-   medium subsystem task; includes Ranger regression and invalid/unsupported inputs.
-2. Turret state machine and weapon-slot/set selection: large separate subsystem task;
-   trace idle/scan/aim/fire/recenter and TransportAIUpdate before promising completion.
-3. Humvee gun integration in production/skirmish: medium end-to-end task, dependent on
-   step 2; stock gun cadence/range, Ranger/structure victims, cleanup and replay.
+Original files: `TurretAI.cpp` 1466 lines, `WeaponSet.cpp` 1145,
+`TransportAIUpdate.cpp` 237, plus bounded AIUpdate/AIStates/Weapon dependencies.
+This is a large subsystem: trace and settle each connection before widening reads.
+
+1. Port turret state transitions and data, including scan draws, aiming, sleep and
+   recenter; source-derived numeric/state checks. Large internal phase.
+2. Port required weapon-slot/default-set selection and TransportAIUpdate attack
+   routing, integrating turret readiness into the current attack path. Large phase.
+3. Connect produced Humvee gun attacks, stock victims, cleanup/replay and a scenario
+   with expectations. Medium integration phase; usable outcome is the checkpoint.
 
 ## Acceptance
 
-- Stock table loading/spot values, default and damage-type coefficient selection,
-  unchanged Ranger vectors, kill/removal and replay determinism.
-- Synthetic unsupported-input checks and a stock-data scenario; headless CLI/viewer
-  agreement. Use source-derived arithmetic evidence, never claim executable parity.
-- Focused interface/lint checks first; full installed-content check once changes settle,
-  viewer sweep when presentation changes; record changed visual outcomes in UAT.
+- Turret idle/scan/aim/fire/recenter, target loss/change, range/chase, competing
+  move/stop/attack orders, invalid/unsupported targets and weapon sets.
+- Stock gun cadence/range/COMANCHE_VULCAN armor, Ranger/structure victims,
+  produced-unit exit, death/removal and replay determinism.
+- Unchanged Ranger source vectors, shared headless CLI/viewer state/presentation;
+  source-derived and stock-data evidence, never stock-executable parity claims.
+- Complete lifecycle/acceptance matrix before full installed-content acceptance;
+  record changed visual outcomes and the demo command in UAT and the commit.

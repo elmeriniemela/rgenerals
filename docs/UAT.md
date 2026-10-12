@@ -20,6 +20,20 @@ cargo run --release -p rsage-viewer -- scenarios/<name>.json --paused
 
 ## Pending reviews
 
+### Default armor targets
+
+Scenario `scenarios/ranger-armor-targets.json`. New: full default armor tables now
+feed the normal rifle/body path. Inspect two Rangers firing at a dozer and power
+plant: after four clips the dozer has 235 health and the plant 770, reflecting
+25% and 50% rifle damage. Both Rangers stop at tick 120. The HUD expectations
+show the target health; no new effects or vehicle weapons are implemented.
+Headless checks cover damage, attack/stop and CLI/viewer agreement; visual review
+is pending. This is stock-data integration, not stock-executable parity.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/ranger-armor-targets.json --paused
+```
+
 ### Barracks and war-factory production
 
 Scenarios `scenarios/barracks-production.json` and `scenarios/war-factory-production.json`.

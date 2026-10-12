@@ -20,7 +20,8 @@ pub struct Definitions {
     pub max_health: f32,
     pub initial_health: f32,
     pub damage: f32,
-    pub small_arms_coefficient: f32,
+    pub damage_type: crate::damage_types::DamageType,
+    pub armor_table: crate::armor::ArmorTable,
     pub delay_frames: u32,
     pub reload_frames: u32,
     pub clip_size: u32,
@@ -38,9 +39,13 @@ impl Definitions {
             || self.initial_health > self.max_health
             || !self.damage.is_finite()
             || self.damage <= 0.0
-            || !self.small_arms_coefficient.is_finite()
-            || self.small_arms_coefficient < 0.0
-            || !(self.damage * self.small_arms_coefficient).is_finite()
+            || !self.damage_type.supported_health_damage()
+            || !self.armor_table.validate()
+            || self
+                .armor_table
+                .0
+                .iter()
+                .any(|v| !(self.damage * v).is_finite())
             || self.clip_size > i32::MAX as u32
             || self.delay_frames > 1_000_000
             || self.reload_frames > 1_000_000
@@ -435,7 +440,10 @@ impl World {
             return;
         }
         // ArmorTemplate::adjustDamage followed by ActiveBody damage scalar 1.
-        let amount = (self.definitions.damage * self.definitions.small_arms_coefficient).max(0.0);
+        let amount = self
+            .definitions
+            .armor_table
+            .adjust_damage(self.definitions.damage_type, self.definitions.damage);
         let victim = &mut self.actors[j];
         let before = victim.health;
         if amount > 0.0 {

@@ -246,7 +246,7 @@ pub struct StaticModel {
 }
 pub struct View {
     pub static_models: Vec<StaticModel>,
-    primary_unit: Option<String>,
+    pub(crate) primary_unit: Option<String>,
     terrain_identity: Option<u32>,
     construction_sites: usize,
     terrain_revision: u32,

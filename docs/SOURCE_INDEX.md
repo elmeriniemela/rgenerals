@@ -29,6 +29,11 @@ Read the listed symbols first rather than scanning entire source trees.
 | Object/template foundation | `GameEngine/Source/Common/Thing/ThingTemplate.cpp`: `ThingTemplate::copyFrom`, `ModuleInfo::addModuleInfo`, `ThingTemplate::removeModuleInfo`; `GameEngine/Source/GameLogic/Object/Object.cpp`: `adjustModelConditionForWeaponStatus`; `GameEngine/Source/GameLogic/Object/WeaponSet.cpp`: `getModelConditionForWeaponSlot` | `sim/src/objects.rs`, `scenario/src/templates.rs`; [OBJECTS](OBJECTS.md). Factory/inheritance and full condition providers remain open |
 | Weapon/body probe | `GameEngine/Source/GameLogic/Object/{Weapon,Armor}.cpp`; `GameEngine/Include/GameLogic/Weapon.h`; `GameEngine/Source/Common/Thing/ThingTemplate.cpp`; `GameEngine/Source/GameLogic/Object/Body/ActiveBody.cpp` | Weapon cadence/reload/status and Armor/ActiveBody arithmetic fragments verified; full fire path, update modules, callbacks and death behavior remain |
 
+Damage-type/table integration: `Include/GameLogic/Damage.h` enum and
+`Source/GameLogic/System/Damage.cpp` names generate `sim/src/damage_types.rs`;
+`Armor.cpp::clear`, `parseArmorCoefficients`, `adjustDamage` feed the default
+ArmorSet projection and existing fire path ([COMBAT](COMBAT.md#damage-type-integration)).
+
 Implemented fixed-position range subset: `GameEngine/Source/GameLogic/Object/PartitionManager.cpp`:
 `distCalcProc_BoundaryAndBoundary_2D`, object/object `getDistanceSquared`;
 `Weapon.cpp`: `WeaponTemplate::getAttackRange`, `getMinimumAttackRange`, object/object

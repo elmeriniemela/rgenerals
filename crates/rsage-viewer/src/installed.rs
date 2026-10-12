@@ -359,10 +359,44 @@ fn present(
                 .iter()
                 .enumerate()
                 .filter(|(_, a)| presentation::presented(a))
+                .filter(|(_, a)| {
+                    let core = player.world.core().unwrap();
+                    let template = core.object(a.id).unwrap().template;
+                    view.primary_unit.as_deref() == Some(player.templates[template].name.as_str())
+                })
                 .map(|(i, _)| i)
                 .collect();
             assert_eq!(view.actor_poses.len(), shown.len());
             assert_eq!(view.instances(&player).len(), shown.len());
+            if name == "ranger-armor-targets.json" {
+                let core = player.world.core().unwrap();
+                assert_eq!(view.static_models.len(), 2);
+                for (model, instances) in view
+                    .static_models
+                    .iter()
+                    .zip(view.static_instances(&player))
+                {
+                    assert_eq!(instances.len(), 1, "{}", model.unit);
+                    let target = player
+                        .world
+                        .actors()
+                        .iter()
+                        .find(|a| {
+                            core.object(a.id)
+                                .is_some_and(|o| player.templates[o.template].name == model.unit)
+                        })
+                        .unwrap();
+                    let object = core.object(target.id).unwrap();
+                    assert_eq!(
+                        instances[0].position,
+                        [
+                            object.position[0],
+                            object.position[2] + foot,
+                            object.position[1]
+                        ]
+                    );
+                }
+            }
             // Instances sit at authoritative positions and facing.
             let core = player.world.core().unwrap();
             for (instance, &i) in view.instances(&player).iter().zip(&shown) {

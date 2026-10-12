@@ -40,7 +40,8 @@ fn definitions() -> Definitions {
         max_health: 180.0,
         initial_health: 180.0,
         damage: 5.0,
-        small_arms_coefficient: 1.0,
+        damage_type: rsage_sim::damage_types::DamageType::SmallArms,
+        armor_table: rsage_sim::armor::ArmorTable::default(),
         delay_frames: 3,
         reload_frames: 21,
         clip_size: 3,
@@ -59,7 +60,8 @@ fn original_cpp_fragments_match_cadence_armor_clipping_and_reload() {
         d.max_health = c["health"].as_f64().unwrap() as f32;
         d.initial_health = d.max_health;
         d.damage = c["damage"].as_f64().unwrap() as f32;
-        d.small_arms_coefficient = c["coefficient"].as_f64().unwrap() as f32;
+        d.armor_table.0[rsage_sim::damage_types::DamageType::SmallArms as usize] =
+            c["coefficient"].as_f64().unwrap() as f32;
         d.clip_size = c["clip"].as_u64().unwrap() as u32;
         d.delay_frames = c["delay"].as_u64().unwrap() as u32;
         d.reload_frames = c["reload"].as_u64().unwrap() as u32;
@@ -153,7 +155,7 @@ fn invalid_inputs_reject_before_tick_zero_and_configuration_is_in_checksum() {
     assert!(World::new(&other, definitions(), "synthetic").is_err());
     let mut d = definitions();
     d.damage = f32::MAX;
-    d.small_arms_coefficient = 2.0;
+    d.armor_table.0[rsage_sim::damage_types::DamageType::SmallArms as usize] = 2.0;
     assert!(World::new(&s, d, "synthetic").is_err());
 }
 #[test]

@@ -3,7 +3,7 @@
 //! Ranger probe subset and rejects anything the probe cannot represent.
 use rsage_assets::data::{Catalog, Entry, ThingTemplate, Value, table};
 use rsage_assets::{Error, Result};
-use rsage_sim::Definitions;
+use rsage_sim::{Definitions, armor::ArmorTable, damage_types::DamageType};
 
 fn finite(token: &str, value: Option<f32>) -> Result<f32> {
     match value {
@@ -61,6 +61,17 @@ pub fn load_named(
     positioned: bool,
 ) -> Result<Definitions> {
     let unit = template.name.as_str();
+    if positioned
+        && template.behaviors.iter().any(|m| {
+            m.module
+                .fields
+                .iter()
+                .any(|e| matches!(e.token.as_str(), "Turret" | "AltTurret"))
+        })
+    {
+        return Err(Error("turret aiming/weapon selection unsupported".into()));
+    }
+
     let bodies: Vec<_> = template
         .behaviors
         .iter()
@@ -121,18 +132,18 @@ pub fn load_named(
     let mut d = Definitions {
         unit: unit.into(),
         weapon: weapon.clone(),
-        armor,
+        armor: armor.clone(),
         max_health: max_health.ok_or_else(|| Error("missing MaxHealth".into()))?,
         initial_health: initial_health.ok_or_else(|| Error("missing InitialHealth".into()))?,
         damage: 0.0,
-        small_arms_coefficient: 1.0,
+        damage_type: DamageType::Explosion,
+        armor_table: load_armor(catalog, &armor)?,
         delay_frames: 0,
         reload_frames: 0,
         clip_size: 0,
         range: None,
         excluded_modules: declared_behaviors(catalog, unit),
     };
-    let mut damage_type = "";
     for e in &one("Weapon", &weapon)? {
         let v = &e.value;
         match e.token.as_str() {
@@ -152,7 +163,9 @@ pub fn load_named(
                 _ => return Err(Error("unsupported ClipSize".into())),
             },
             "DamageType" => {
-                damage_type = index_name("DamageTypeFlags::parseFromINI", v).unwrap_or("");
+                d.damage_type = index_name("DamageTypeFlags::parseFromINI", v)
+                    .and_then(DamageType::from_name)
+                    .ok_or_else(|| Error("invalid DamageType".into()))?;
             }
             "DeathType" => {
                 if index_name("TheDeathNames", v) != Some("NORMAL") {
@@ -218,16 +231,11 @@ pub fn load_named(
             _ => return Err(Error(format!("unsupported weapon field {}", e.token))),
         }
     }
-    if damage_type != "SMALL_ARMS" {
-        return Err(Error("probe only supports SMALL_ARMS".into()));
-    }
-    for e in &one("Armor", &d.armor)? {
-        let Value::Keyed(damage, coefficient) = &e.value else {
-            return Err(Error("unsupported armor field".into()));
-        };
-        if damage.eq_ignore_ascii_case("Default") || damage.eq_ignore_ascii_case("SMALL_ARMS") {
-            d.small_arms_coefficient = *coefficient;
-        }
+    if !d.damage_type.supported_health_damage() {
+        return Err(Error(format!(
+            "unsupported ActiveBody damage type {:?}",
+            d.damage_type
+        )));
     }
     if positioned {
         if index_name(
@@ -251,10 +259,10 @@ pub fn load_named(
     Ok(d)
 }
 
-/// SMALL_ARMS (or Default) coefficient of the one unconditional armor of a template
-/// outside the probe projection. None when the armor sets are not representable.
-pub fn small_arms_armor(catalog: &Catalog, template: &ThingTemplate) -> Option<f32> {
-    let set = default_set(&template.armor_sets, "ArmorSet").ok()?;
+/// Full default ArmorSet table, independent of whether the weapon is supported.
+/// An unrepresentable set remains an explicit unsupported boundary.
+pub fn default_armor(catalog: &Catalog, template: &ThingTemplate) -> Result<ArmorTable> {
+    let set = default_set(&template.armor_sets, "ArmorSet")?;
     let armors: Vec<_> = set.iter().filter(|e| e.token == "Armor").collect();
     let [
         Entry {
@@ -263,20 +271,79 @@ pub fn small_arms_armor(catalog: &Catalog, template: &ThingTemplate) -> Option<f
         },
     ] = armors.as_slice()
     else {
-        return None;
+        return Err(Error("expected one default armor".into()));
     };
+    load_armor(catalog, name)
+}
+fn load_armor(catalog: &Catalog, name: &str) -> Result<ArmorTable> {
     let blocks = catalog.definitions("Armor", name);
     let [block] = blocks.as_slice() else {
-        return None;
+        return Err(Error(format!("expected one Armor {name}")));
     };
-    let mut coefficient = 1.0;
+    let mut armor = ArmorTable::default();
     for e in &block.fields {
         let Value::Keyed(damage, value) = &e.value else {
-            return None;
+            return Err(Error("unsupported armor field".into()));
         };
-        if damage.eq_ignore_ascii_case("Default") || damage.eq_ignore_ascii_case("SMALL_ARMS") {
-            coefficient = *value;
-        }
+        armor.set(damage, *value).map_err(Error)?;
     }
-    Some(coefficient)
+    Ok(armor)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rsage_assets::data::Things;
+    fn catalog(kind: Option<&str>, armor: &str, extra: &str) -> (Catalog, ThingTemplate) {
+        let mut c = Catalog::empty();
+        let damage = kind
+            .map(|s| format!("DamageType = {s}\n"))
+            .unwrap_or_default();
+        let text = format!(
+            "Object Test\nBody = ActiveBody body\nMaxHealth = 100\nInitialHealth = 100\nEnd\nBehavior = AIUpdateInterface ai\n{extra}\nEnd\nWeaponSet\nConditions = None\nWeapon = PRIMARY gun\nEnd\nArmorSet\nConditions = None\nArmor = armor\nEnd\nGeometry = CYLINDER\nGeometryMajorRadius = 2\nEnd\nWeapon gun\nPrimaryDamage = 8\n{damage}AttackRange = 100\nEnd\nArmor armor\n{armor}\nEnd\n"
+        );
+        c.load_file(text.as_bytes(), "synthetic.ini").unwrap();
+        let things = Things::build(&c).unwrap();
+        let t = things.get("Test").unwrap().clone();
+        (c, t)
+    }
+    #[test]
+    fn projection_loads_all_coefficients_in_order_and_original_weapon_default() {
+        let (c, t) = catalog(
+            None,
+            "Armor = SMALL_ARMS 25%\nArmor = Default 50%\nArmor = COMANCHE_VULCAN 200%",
+            "",
+        );
+        let d = load_named(&c, &t, true).unwrap();
+        assert_eq!(d.damage_type, DamageType::Explosion);
+        assert_eq!(d.armor_table.adjust_damage(DamageType::SmallArms, 8.0), 4.0);
+        assert_eq!(
+            d.armor_table.adjust_damage(DamageType::ComancheVulcan, 8.0),
+            16.0
+        );
+        let (c, t) = catalog(Some("COMANCHE_VULCAN"), "Armor = Default 25%", "");
+        let d = load_named(&c, &t, true).unwrap();
+        assert_eq!(d.damage_type, DamageType::ComancheVulcan);
+    }
+    #[test]
+    fn special_body_damage_and_turrets_reject_instead_of_using_health_subtraction() {
+        for d in DamageType::ALL
+            .into_iter()
+            .filter(|d| !d.supported_health_damage())
+        {
+            let (c, t) = catalog(Some(DamageType::NAMES[d as usize]), "", "");
+            assert!(
+                load_named(&c, &t, true)
+                    .unwrap_err()
+                    .0
+                    .contains("ActiveBody damage type")
+            );
+        }
+        let (c, t) = catalog(
+            Some("COMANCHE_VULCAN"),
+            "",
+            "Turret\nTurretTurnRate = 180\nEnd",
+        );
+        assert!(load_named(&c, &t, true).unwrap_err().0.contains("turret"));
+    }
 }

@@ -112,7 +112,10 @@ impl Playback {
             let keep: Vec<usize> = (0..conditions.len())
                 .filter(|&i| drawn(&self.world.actors()[i]))
                 .collect();
-            let actors: Vec<_> = keep.iter().map(|&i| self.world.actors()[i].clone()).collect();
+            let actors: Vec<_> = keep
+                .iter()
+                .map(|&i| self.world.actors()[i].clone())
+                .collect();
             let conditions: Vec<_> = keep.iter().map(|&i| conditions[i].clone()).collect();
             let motion: Vec<_> = keep.iter().map(|&i| motion[i]).collect();
             rifle.step_conditions(&actors, &conditions, &motion);
@@ -156,7 +159,8 @@ mod tests {
             max_health: 180.0,
             initial_health: 180.0,
             damage: 5.0,
-            small_arms_coefficient: 1.0,
+            damage_type: rsage_sim::damage_types::DamageType::SmallArms,
+            armor_table: rsage_sim::armor::ArmorTable::default(),
             delay_frames: 3,
             reload_frames: 21,
             clip_size: 3,

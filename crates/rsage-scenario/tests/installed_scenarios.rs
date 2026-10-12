@@ -118,11 +118,13 @@ fn frozen_probes_match_source_derived_vectors_on_stock_data() {
         return;
     };
     let reference = &vectors("combat_vectors.json")["cases"][0];
-    let d = json(body.world.definitions().unwrap());
+    let mut d = json(body.world.definitions().unwrap());
+    d["coefficient"] =
+        d["armor_table"][rsage_sim::damage_types::DamageType::SmallArms as usize].clone();
     let fields = [
         "initial_health",
         "damage",
-        "small_arms_coefficient",
+        "coefficient",
         "clip_size",
         "delay_frames",
         "reload_frames",
@@ -751,4 +753,46 @@ fn group_resume_pending_handoff_uses_last_builder_and_rejects_busy_target() {
     let r = w.core().unwrap().construction_report().unwrap();
     assert_eq!(r.sites[&3].percent, -1.0);
     assert_eq!((r.players[&1].built, r.players[&1].spent), (1, 800));
+}
+
+#[test]
+fn stock_default_armor_tables_cover_all_types_without_enabling_humvee_attacks() {
+    use rsage_sim::damage_types::DamageType as D;
+    let Some(vfs) = vfs() else { return };
+    let mut store = rsage_scenario::templates::Store::new(vfs).unwrap();
+    let ranger = store
+        .probe_definitions("AmericaInfantryRanger", true)
+        .unwrap();
+    assert_eq!(ranger.damage_type, D::SmallArms);
+    assert_eq!(ranger.armor_table.0.len(), D::ALL.len());
+    assert_eq!(ranger.armor_table.0[D::SmallArms as usize], 1.0);
+    for (unit, kind, coefficient) in [
+        ("AmericaVehicleDozer", D::SmallArms, 0.25),
+        ("AmericaVehicleDozer", D::LandMine, 0.0),
+        ("AmericaVehicleDozer", D::ArmorPiercing, 1.0),
+        ("AmericaPowerPlant", D::SmallArms, 0.5),
+        ("AmericaPowerPlant", D::ParticleBeam, 2.0),
+        ("AmericaPowerPlant", D::ComancheVulcan, 0.5),
+    ] {
+        let t = store.load_unit(unit).unwrap();
+        let a = t.default_armor.as_ref().unwrap();
+        assert_eq!(a.0.len(), D::ALL.len());
+        assert_eq!(a.0[kind as usize], coefficient, "{unit} {kind:?}");
+    }
+    assert!(
+        store
+            .load_unit("AmericaVehicleHumvee")
+            .unwrap()
+            .definitions
+            .is_none(),
+        "turret and weapon-set selection remain unsupported"
+    );
+    let mut catalog = rsage_assets::data::Catalog::load(vfs).unwrap();
+    // Synthetic actor wrapper around stock HumveeGun and DozerArmor; no claim of
+    // Humvee AI/turret behavior. It exercises the normal definition projection.
+    catalog.load_file(b"Object ArmorTest\nBody = ActiveBody body\nMaxHealth = 250\nInitialHealth = 250\nEnd\nWeaponSet\nConditions = None\nWeapon = PRIMARY HumveeGun\nEnd\nArmorSet\nConditions = None\nArmor = DozerArmor\nEnd\nGeometry = CYLINDER\nGeometryMajorRadius = 7\nEnd\n", "synthetic-armor.ini").unwrap();
+    let store = rsage_scenario::templates::Store::from_catalog(catalog).unwrap();
+    let d = store.probe_definitions("ArmorTest", true).unwrap();
+    assert_eq!(d.damage_type, D::ComancheVulcan);
+    assert_eq!(d.armor_table.adjust_damage(d.damage_type, d.damage), 2.5);
 }
