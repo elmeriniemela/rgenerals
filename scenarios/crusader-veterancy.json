@@ -58,8 +58,8 @@
     {
       "tick": 1400,
       "object": 7,
-      "see": "The last Humvee is dead",
-      "dead": true
+      "see": "The last Humvee is dead and removed",
+      "removed": true
     },
     {
       "tick": 1400,

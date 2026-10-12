@@ -359,12 +359,15 @@ fn fresh_worlds_repeat_and_every_stock_template_constructs() {
         })
         .collect();
     assert_eq!(checksums[0], checksums[1]);
-    let factory = rsage_scenario::factory_report(vfs, 30).unwrap();
+    let factory = rsage_scenario::factory_report(vfs, 0).unwrap();
     assert!(
         factory.failures.is_empty()
             && factory.objects == factory.templates
             && factory.objects > 2000
     );
+    // Short-lived effect objects (LifetimeUpdate) are gone after 30 frames.
+    let later = rsage_scenario::factory_report(vfs, 30).unwrap();
+    assert!(later.failures.is_empty() && later.objects <= later.templates && later.objects > 2000);
     assert_eq!(factory.modules["ActiveBody"][1], 0);
     assert_eq!(factory.modules["ObjectSMCHelper"], [0, factory.objects]);
 }
@@ -1011,9 +1014,29 @@ fn crusader_shells_hit_their_victims_and_structures_on_contact_deterministically
 
 #[test]
 fn crusaders_trade_shells_and_both_die_deterministically() {
-    let Some(run) = play("crusader-duel.json", |_| {}) else {
+    // Debris pieces and hulks exist after the wrecks blow apart, then vanish again.
+    let mut pieces = (0, 0, 0);
+    let Some(run) = play("crusader-duel.json", |world| {
+        let core = world.core().unwrap();
+        let debris = core
+            .objects()
+            .filter(|o| o.debris_model().is_some())
+            .count();
+        let others = core.objects().filter(|o| o.actor.id > 20).count();
+        if debris > 0 && pieces.0 == 0 {
+            pieces.0 = core.tick();
+        }
+        pieces.1 = pieces.1.max(debris);
+        pieces.2 = pieces.2.max(others);
+    }) else {
         return;
     };
+    assert!(
+        pieces.0 > 929 && pieces.1 >= 4 && pieces.2 > pieces.1,
+        "{pieces:?}"
+    );
+    let core = run.world.core().unwrap();
+    assert_eq!(core.objects().filter(|o| o.actor.id > 20).count(), 0);
     assert!(run.assertions);
     assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
     // Eight 60-damage shells each, the shells' own hit per victim.

@@ -144,6 +144,14 @@ impl World {
             return 0.0;
         }
         let victim_template = &self.templates[victim.template];
+        // InactiveBody::estimateDamage: no damage but UNRESISTABLE.
+        if victim
+            .modules
+            .iter()
+            .any(|m| matches!(m, ModuleData::Stub { name, .. } if name == "InactiveBody"))
+        {
+            return 0.0;
+        }
         let armor = victim_template
             .definitions
             .as_ref()

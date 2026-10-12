@@ -50,9 +50,9 @@ follow module updates. Physics consumes no RNG draws; destruction removes its
 state and pending inputs to destroyed recipients are safely ignored.
 
 World integration supplies ordinary ground flags except in the opt-in
-[infantry-controller diagnostic](LOCOMOTOR.md), which sets braking/stick/friction options. Projectiles/aircraft, bouncing and kill-on-rest definitions are rejected in
-terrain-backed worlds. Rotations, containment, object collision response, extra
-friction, freefall/stun state, deck/layer handling, fall-damage application and
+[infantry-controller diagnostic](LOCOMOTOR.md), which sets braking/stick/friction options. Tumbling rotation (yaw/pitch/roll rates with damping), ground bounce, extra friction and
+kill-when-resting follow the original update ([OCL](OCL.md); 24 extracted-C++ cases).
+Containment, object collision response, freefall/stun state, deck/layer handling, fall-damage application and
 landing callbacks remain open. The core calculates source falling-damage amounts
 but reports the unported application boundary. No overlap is treated as a collision.
 The module remains a stub in worlds without logical terrain.

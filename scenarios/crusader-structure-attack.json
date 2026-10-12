@@ -36,8 +36,8 @@
     {
       "tick": 700,
       "object": 4,
-      "see": "Four hits destroyed the Humvee",
-      "dead": true
+      "see": "Four hits destroyed the Humvee and its wreck is gone",
+      "removed": true
     },
     {
       "tick": 700,

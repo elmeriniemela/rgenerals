@@ -114,3 +114,9 @@ Scenarios `scenarios/crusader-structure-attack.json`, `scenarios/crusader-vetera
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/crusader-veterancy.json --paused
 ```
+
+Scenario `scenarios/crusader-duel.json`. New: destroyed Crusaders (ticks 929/930) now run their slow death: about 60 frames later each wreck is removed and a hulk plus debris pieces (turret, panels) appear, sink and vanish by tick ~1250. Inspect that the wrecks disappear and pieces appear around where the tanks stood. Known limits: pieces are drawn yaw-only (no tumble), no FX, sound or pilots ([OCL](OCL.md)); the Humvee wreck in `crusader-structure-attack.json` and the other Crusader scenarios behave the same. Headless checks cover it; visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/crusader-duel.json --paused
+```

@@ -25,6 +25,17 @@ impl DieMux {
                 .all(|s| status.contains(&s.as_str()))
     }
 }
+/// One `CrateData` template named by a `CreateCrateDie`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Crate {
+    pub chance: f32,
+    /// `VeterancyLevel` index the dying object must have.
+    pub veterancy: Option<u8>,
+    /// `KilledByType`: kinds the killer must have all of (empty: no test).
+    pub killed_by: Vec<String>,
+    pub killer_science: bool,
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SlowDeath {
@@ -38,14 +49,23 @@ pub struct SlowDeath {
     pub overkill_bonus: f32,
     /// FX choice counts by INITIAL, MIDPOINT, FINAL; presentation itself is deferred.
     pub fx: [u32; 3],
+    /// ObjectCreationList names by INITIAL, MIDPOINT, FINAL.
+    #[serde(default)]
+    pub ocl: [Vec<String>; 3],
     /// Fling/OCL/weapon effects require subsystems outside the current fire path.
     pub unsupported: bool,
 }
 impl SlowDeath {
     pub fn weight(&self, actual: f32, clipped: f32, maximum: f32) -> i32 {
         let overkill = (actual - clipped) as i32;
-        let bonus = (overkill as f32 / maximum * self.overkill_bonus) as i32;
-        (self.probability + bonus).max(1)
+        // x87 truncation of NaN (an inactive body's 0/0) is the integer indefinite.
+        let ratio = overkill as f32 / maximum * self.overkill_bonus;
+        let bonus = if ratio.is_finite() && ratio.abs() < 2147483648.0 {
+            ratio as i32
+        } else {
+            i32::MIN
+        };
+        self.probability.wrapping_add(bonus).max(1)
     }
     pub fn begin(&self, now: u32, rng: &mut Random) -> State {
         // Even zero variance consumes an integer draw, as does a one-entry FX list.
@@ -63,11 +83,6 @@ impl SlowDeath {
             midpoint_done: false,
             held: false,
             wake_delay: sink.min(destruction).min(midpoint),
-        }
-    }
-    pub fn phase(&self, phase: usize, rng: &mut Random) {
-        if self.fx[phase] > 0 {
-            rng.int(0, self.fx[phase] as i32 - 1);
         }
     }
 }

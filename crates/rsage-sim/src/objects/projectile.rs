@@ -129,7 +129,7 @@ impl World {
         });
         Ok(())
     }
-    fn ground_height(&self, x: f32, y: f32) -> f32 {
+    pub(super) fn ground_height(&self, x: f32, y: f32) -> f32 {
         self.terrain
             .as_ref()
             .and_then(|t| t.sample(x, y).ok())
@@ -347,7 +347,13 @@ impl World {
             crate::damage_types::DamageType::Unresistable,
         ) && hit.died
         {
-            self.on_die(index, hit.damage, hit.before - hit.health, hit.maximum);
+            self.on_die(
+                index,
+                None,
+                hit.damage,
+                hit.before - hit.health,
+                hit.maximum,
+            );
         }
     }
     /// `DumbProjectileBehavior::detonate` (a no-op after the first call).

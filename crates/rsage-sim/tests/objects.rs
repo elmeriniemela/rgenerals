@@ -787,6 +787,11 @@ fn physics_inputs_wake_sleeping_modules_and_move_shared_positions_without_random
         aerodynamic_friction: 0.0,
         min_fall_speed: 2.0,
         fall_damage_factor: 1.0,
+        allow_bounce: false,
+        kill_when_resting: false,
+        pitch_roll_yaw_factor: 2.0,
+        center_of_mass_offset: 0.0,
+        ground_stiffness: 0.5,
     };
     assert!(
         w.enable_physics(
@@ -863,6 +868,11 @@ fn locomotor_probe_wakes_ai_before_physics_holds_and_clones_without_draws_per_ti
             aerodynamic_friction: 0.0,
             min_fall_speed: 2.0,
             fall_damage_factor: 1.0,
+            allow_bounce: false,
+            kill_when_resting: false,
+            pitch_roll_yaw_factor: 2.0,
+            center_of_mass_offset: 0.0,
+            ground_stiffness: 0.5,
         })],
         &[],
     )
@@ -1069,6 +1079,11 @@ fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> Wo
         aerodynamic_friction: 0.0,
         min_fall_speed: 2.0,
         fall_damage_factor: 1.0,
+        allow_bounce: false,
+        kill_when_resting: false,
+        pitch_roll_yaw_factor: 2.0,
+        center_of_mass_offset: 0.0,
+        ground_stiffness: 0.5,
     });
     w.enable_physics(&[physics, None][..templates_len(wall)], &[])
         .unwrap();
@@ -1472,6 +1487,7 @@ fn death_data(delay: u32) -> death::SlowDeath {
         probability: 10,
         overkill_bonus: 0.0,
         fx: [1, 0, 0],
+        ocl: Default::default(),
         unsupported: false,
     }
 }
@@ -1549,7 +1565,7 @@ fn source_derived_slow_death_draw_order_and_mux_filters() {
         1 + (rsage_compat::random::Random::new(11).next_u32() % 10) as i32
     );
     let state = d.begin(100, &mut rng);
-    d.phase(0, &mut rng);
+    rng.int(0, d.fx[0] as i32 - 1); // INITIAL FX choice
     assert_eq!(
         (state.sink, state.midpoint, state.destruction),
         (190, 100 + midpoint as u32, 340)

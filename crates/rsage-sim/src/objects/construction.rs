@@ -974,7 +974,7 @@ impl World {
             self.objects[index].as_mut().unwrap().actor.death_tick = Some(self.tick);
             // Object::kill uses UNRESISTABLE/NORMAL and m_kill, so armor, damage
             // scaling and the regular fear draw cannot alter this health transition.
-            self.on_die(index, previous, previous, maximum);
+            self.on_die(index, None, previous, previous, maximum);
             self.boundary(id, "construction: death OCL/FX/script callbacks not ported");
         }
     }

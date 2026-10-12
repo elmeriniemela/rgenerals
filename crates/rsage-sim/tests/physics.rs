@@ -7,6 +7,18 @@ struct Expected {
     landed: bool,
     motive_expires: u32,
     airborne: bool,
+    kills: u32,
+    bounce: bool,
+    rotation: Vec<u32>,
+    rates: Vec<u32>,
+}
+#[derive(Deserialize)]
+struct Extra {
+    track: u32,
+    yaw: f32,
+    roll: f32,
+    pitch: f32,
+    extra_friction: f32,
 }
 #[derive(Deserialize)]
 struct Case {
@@ -18,6 +30,7 @@ struct Case {
     force: [f32; 3],
     motive: bool,
     steps: u32,
+    extra: Extra,
     expected: Vec<Expected>,
 }
 #[derive(Deserialize)]
@@ -32,8 +45,12 @@ fn whole_original_force_friction_translation_and_sleep_match_every_float_bit() {
     .unwrap();
     for (i, c) in vectors.cases.into_iter().enumerate() {
         let mut physics = Physics::new(c.definition).unwrap();
+        physics.set_extra_friction(c.extra.extra_friction);
+        physics.set_rates(c.extra.yaw, c.extra.roll, c.extra.pitch);
         let mut position = c.position;
-        let direction = [c.angle.cos(), c.angle.sin()];
+        let mut angle = c.angle;
+        let mut direction = [angle.cos(), angle.sin()];
+        let mut kills = 0;
         for tick in 0..c.steps {
             if [0, 30, 75].contains(&tick) {
                 if c.motive {
@@ -48,6 +65,14 @@ fn whole_original_force_friction_translation_and_sleep_match_every_float_bit() {
                 c.plane[0] + x * c.plane[1] + y * c.plane[2]
             });
             position = r.position;
+            kills += u32::from(r.kill);
+            if c.extra.track == 1 {
+                // Thing::setTransformMatrix caches Get_Z_Rotation; the direction follows.
+                angle = r
+                    .orientation
+                    .unwrap_or_else(|| rsage_compat::numeric::atan2(angle.sin(), angle.cos()));
+                direction = [angle.cos(), angle.sin()];
+            }
             let s = physics.snapshot();
             let e = &c.expected[tick as usize];
             let bits: Vec<_> = position
@@ -63,6 +88,23 @@ fn whole_original_force_friction_translation_and_sleep_match_every_float_bit() {
             assert_eq!(r.landed, e.landed, "case {i} tick {tick} landing");
             assert_eq!(s.motive_expires, e.motive_expires);
             assert_eq!(s.was_airborne, e.airborne);
+            if c.extra.track == 1 {
+                assert_eq!(kills, e.kills, "case {i} tick {tick} kills");
+                assert_eq!(s.bounce, e.bounce, "case {i} tick {tick} bounce flag");
+                let rates: Vec<_> = s.rates.into_iter().map(f32::to_bits).collect();
+                assert_eq!(rates, e.rates, "case {i} tick {tick} rates");
+                let rotation: Vec<_> = match physics.rotation() {
+                    Some(m) => m.0.iter().flat_map(|row| row[..3].to_vec()).collect(),
+                    None => {
+                        let (c, s) = (angle.cos(), angle.sin());
+                        vec![c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0]
+                    }
+                }
+                .into_iter()
+                .map(f32::to_bits)
+                .collect();
+                assert_eq!(rotation, e.rotation, "case {i} tick {tick} rotation");
+            }
         }
     }
 }
@@ -77,6 +119,11 @@ fn rejected_forces_preserve_motive_state_and_reset_keeps_source_expiry() {
         aerodynamic_friction: 0.0,
         min_fall_speed: 2.0,
         fall_damage_factor: 1.0,
+        allow_bounce: false,
+        kill_when_resting: false,
+        pitch_roll_yaw_factor: 2.0,
+        center_of_mass_offset: 0.0,
+        ground_stiffness: 0.5,
     };
     let mut invalid = d.clone();
     invalid.mass = 0.0;

@@ -9,6 +9,7 @@ pub mod geometry;
 pub mod locomotor;
 pub mod matrix;
 pub mod motion;
+pub mod ocl;
 pub mod partition;
 pub mod pathfinding;
 pub mod physics;

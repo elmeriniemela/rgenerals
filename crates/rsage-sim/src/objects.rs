@@ -18,6 +18,7 @@ use std::sync::Arc;
 mod construction;
 pub mod death;
 mod group;
+mod ocl;
 mod production;
 mod projectile;
 mod supply;
@@ -102,6 +103,18 @@ pub enum ModuleData {
         tag: String,
         mux: death::DieMux,
     },
+    /// CreateCrateDie: the creation-chance draw and the killer tests.
+    CrateDie {
+        tag: String,
+        mux: death::DieMux,
+        crates: Vec<death::Crate>,
+    },
+    /// A die module whose effects are not ported (recorded when it applies).
+    UnportedDie {
+        tag: String,
+        name: String,
+        mux: death::DieMux,
+    },
     DiagnosticSleep {
         tag: String,
         frames: u32,
@@ -124,6 +137,8 @@ impl ModuleData {
             | Self::AiUpdate { tag, .. }
             | Self::SlowDeath { tag, .. }
             | Self::DestroyDie { tag, .. }
+            | Self::CrateDie { tag, .. }
+            | Self::UnportedDie { tag, .. }
             | Self::DiagnosticSleep { tag, .. }
             | Self::Projectile { tag, .. }
             | Self::Stub { tag, .. } => tag,
@@ -374,6 +389,8 @@ pub struct Object {
     level: u8,
     /// ActiveBody::m_maxHealth (veterancy scales it).
     max_health: f32,
+    /// W3DDebrisDraw model name of an OCL debris object.
+    debris_model: Option<String>,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct ModuleRef {
@@ -389,6 +406,10 @@ impl Object {
     }
     pub fn ai(&self) -> Option<&Ai> {
         self.ai.as_ref()
+    }
+    /// The model a debris object (OCL `CreateDebris`) draws.
+    pub fn debris_model(&self) -> Option<&str> {
+        self.debris_model.as_deref()
     }
 }
 #[derive(Debug, Clone)]
@@ -464,6 +485,8 @@ struct RetainedSpecs {
     move_specs: Arc<[Option<MoveSpec>]>,
     truck_specs: Arc<[Option<crate::supply::TruckSpec>]>,
     dock_specs: Arc<[Option<Arc<crate::supply::DockSpec>>]>,
+    /// ObjectCreationLists by name.
+    ocls: Arc<BTreeMap<String, crate::ocl::Ocl>>,
 }
 
 /// Host-prepared ground movement inputs for one template.
@@ -938,6 +961,7 @@ impl World {
                     )
                 })
                 .then_some(self.tick),
+            debris_model: None,
         }));
         if self.lookup.len() <= id as usize {
             self.lookup.resize(id as usize + 1, None);
@@ -1702,6 +1726,10 @@ impl World {
     }
     pub fn set_orientation(&mut self, id: u32, angle: f32) -> Result<(), String> {
         let position = self.object(id).ok_or("missing object")?.position;
+        // Thing::setOrientation stands the object straight up again.
+        if let Some((_, physics)) = self.physics.get_mut(&id) {
+            physics.clear_rotation();
+        }
         self.partition
             .as_mut()
             .ok_or("orientation requires partition")?
@@ -2357,6 +2385,13 @@ impl World {
                         .is_some_and(|(h, _)| *h == handle)
                     {
                         self.update_physics(index, &mut emit)
+                    } else if matches!(&self.objects[index].as_ref().unwrap().modules[slot],
+                        ModuleData::Stub { name, .. } if name == "LifetimeUpdate")
+                    {
+                        // LifetimeUpdate::update: kill (not destroy) when time is up.
+                        let id = reference.object;
+                        self.kill_object(id);
+                        SLEEP_FOREVER
                     } else if self.is_dock_module(reference.object, handle) {
                         self.update_dock(reference.object)
                     } else if self.is_production_module(reference.object, slot) {
@@ -2366,7 +2401,10 @@ impl World {
                         SLEEP_FOREVER
                     }
                 }
-                ModuleData::ActiveBody { .. } | ModuleData::DestroyDie { .. } => {
+                ModuleData::ActiveBody { .. }
+                | ModuleData::DestroyDie { .. }
+                | ModuleData::CrateDie { .. }
+                | ModuleData::UnportedDie { .. } => {
                     unreachable!("non-update module")
                 }
             };
@@ -2407,6 +2445,38 @@ impl World {
         }
         self.tick += 1;
     }
+    /// `Object::kill()`: UNRESISTABLE damage of the maximum health, NORMAL death.
+    /// An InactiveBody only processes its die modules, once.
+    pub(super) fn kill_object(&mut self, id: u32) {
+        let Some(index) = self.index(id) else { return };
+        let o = self.objects[index].as_mut().unwrap();
+        let inactive = o
+            .modules
+            .iter()
+            .any(|m| matches!(m, ModuleData::Stub { name, .. } if name == "InactiveBody"));
+        if inactive {
+            if o.actor.death_tick.is_none() {
+                o.actor.death_tick = Some(self.tick);
+                self.on_die(index, None, 0.0, 0.0, 0.0);
+            }
+        } else if o.actor.health > 0.0 {
+            let maximum = o.max_health;
+            if let Some(hit) = self.hit(
+                index,
+                maximum,
+                crate::damage_types::DamageType::Unresistable,
+            ) && hit.died
+            {
+                self.on_die(
+                    index,
+                    None,
+                    hit.damage,
+                    hit.before - hit.health,
+                    hit.maximum,
+                );
+            }
+        }
+    }
     fn update_physics(&mut self, index: usize, emit: &mut impl FnMut(Event)) -> u32 {
         let o = self.objects[index].as_ref().unwrap();
         let id = o.actor.id;
@@ -2434,7 +2504,13 @@ impl World {
             .is_some_and(|p| p.flights.contains_key(&id));
         self.set_position(id, result.position)
             .expect("bounded physics position");
-        if !projectile {
+        if let Some(tumble) = result.orientation.filter(|_| !projectile) {
+            self.partition
+                .as_mut()
+                .unwrap()
+                .set_transform(id, result.position, tumble)
+                .expect("physics transform yaw");
+        } else if !projectile {
             let refreshed_angle = self.locomotors.get_mut(&id).map_or_else(
                 || rsage_compat::numeric::atan2(angle.sin(), angle.cos()),
                 |(l, _)| l.orientation_after_physics(angle),
@@ -2446,9 +2522,18 @@ impl World {
             if projectile {
                 // obj->onCollide(NULL, ...) -> projectileHandleCollision(NULL).
                 self.projectile_collide(id, None, emit);
-            } else {
+            } else if !self.objects[index]
+                .as_ref()
+                .unwrap()
+                .modules
+                .iter()
+                .any(|m| matches!(m, ModuleData::Stub { name, .. } if name == "InactiveBody"))
+            {
                 self.boundary(id, "physics: ground-contact callbacks not ported");
             }
+        }
+        if result.kill {
+            self.kill_object(id);
         }
         // Projectiles carry a projectile-update interface: no falling damage.
         if result.falling_damage > 0.0 && !projectile {
@@ -2535,7 +2620,16 @@ impl World {
     }
     /// Object::onDie dispatches in behavior order. The current weapon path deals
     /// NORMAL deaths to REGULAR objects with no status inputs.
-    fn on_die(&mut self, index: usize, actual: f32, clipped: f32, maximum: f32) {
+    fn on_die(
+        &mut self,
+        index: usize,
+        killer: Option<u32>,
+        actual: f32,
+        clipped: f32,
+        maximum: f32,
+    ) {
+        let level = ["REGULAR", "VETERAN", "ELITE", "HEROIC"]
+            [usize::from(self.objects[index].as_ref().unwrap().level)];
         let modules = self.objects[index].as_ref().unwrap().modules.clone();
         let id = self.objects[index].as_ref().unwrap().actor.id;
         self.cancel_all_production(id);
@@ -2544,14 +2638,20 @@ impl World {
         for module in modules {
             let status = self.death_status(id);
             match module {
-                ModuleData::DestroyDie { mux, .. }
-                    if mux.applicable("NORMAL", "REGULAR", &status) =>
-                {
+                ModuleData::DestroyDie { mux, .. } if mux.applicable("NORMAL", level, &status) => {
                     self.queue_destroy(id);
                     handled = true;
                 }
+                ModuleData::CrateDie { mux, crates, .. }
+                    if mux.applicable("NORMAL", level, &status) =>
+                {
+                    self.crate_die(index, killer, &crates);
+                }
+                ModuleData::UnportedDie { mux, .. } if mux.applicable("NORMAL", level, &status) => {
+                    self.boundary(id, "death: die module effects not ported");
+                }
                 ModuleData::SlowDeath { data, .. }
-                    if !slow_started && data.mux.applicable("NORMAL", "REGULAR", &status) =>
+                    if !slow_started && data.mux.applicable("NORMAL", level, &status) =>
                 {
                     self.begin_slow_death(index, actual, clipped, maximum);
                     slow_started = true;
@@ -2564,17 +2664,52 @@ impl World {
             self.boundary(id, "death: no applicable ported die module");
         }
     }
+    /// `CreateCrateDie::onDie`: no crate for killing an ally; each named template
+    /// draws its creation chance first, then runs its veterancy and killer tests.
+    fn crate_die(&mut self, index: usize, killer: Option<u32>, crates: &[death::Crate]) {
+        let me = self.objects[index].as_ref().unwrap();
+        let (id, player, level) = (me.actor.id, me.actor.player, me.level);
+        let killer = killer
+            .and_then(|k| self.object(k))
+            .map(|k| (k.actor.player, k.template));
+        if killer.is_some_and(|(p, _)| p == player) {
+            return;
+        }
+        for template in crates {
+            if self.random.logic.real(0.0, 1.0) >= template.chance {
+                continue;
+            }
+            if template.veterancy.is_some_and(|v| v != level) {
+                continue;
+            }
+            if !template.killed_by.is_empty()
+                && !killer.is_some_and(|(_, t)| {
+                    template
+                        .killed_by
+                        .iter()
+                        .all(|kind| self.templates[t].is_kind_of(kind))
+                })
+            {
+                continue;
+            }
+            if template.killer_science && killer.is_none() {
+                continue;
+            }
+            self.boundary(id, "death: crate creation not ported");
+        }
+    }
     fn begin_slow_death(&mut self, index: usize, actual: f32, clipped: f32, maximum: f32) {
         let id = self.objects[index].as_ref().unwrap().actor.id;
         let o = self.objects[index].as_ref().unwrap();
         let status = self.death_status(id);
+        let level = ["REGULAR", "VETERAN", "ELITE", "HEROIC"][usize::from(o.level)];
         let candidates: Vec<_> = o
             .modules
             .iter()
             .enumerate()
             .filter_map(|(slot, m)| {
                 if let ModuleData::SlowDeath { data, .. } = m
-                    && data.mux.applicable("NORMAL", "REGULAR", &status)
+                    && data.mux.applicable("NORMAL", level, &status)
                 {
                     Some((slot, data.clone(), data.weight(actual, clipped, maximum)))
                 } else {
@@ -2600,7 +2735,7 @@ impl World {
                 continue;
             }
             if data.unsupported {
-                self.boundary(id, "death: fling/OCL/weapon phases not ported");
+                self.boundary(id, "death: fling/weapon phases not ported");
                 return;
             }
             let state = data.begin(self.tick, &mut self.random.logic);
@@ -2615,14 +2750,24 @@ impl World {
             self.scheduler
                 .set_wake_delay(handle, self.tick, state.wake_delay.max(SLEEP_NONE));
             self.objects[index].as_mut().unwrap().death = Some((slot, state));
-            data.phase(0, &mut self.random.logic);
-            if data.fx.iter().any(|&n| n != 0) {
-                self.boundary(
-                    id,
-                    "death: FX playback not ported (phase choice draws retained)",
-                );
-            }
+            self.slow_death_phase(id, &data, 0);
             return;
+        }
+    }
+    /// `SlowDeathBehavior::doPhaseStuff`: the FX choice, then the OCL choice and its
+    /// creation (FX playback itself is client side).
+    fn slow_death_phase(&mut self, id: u32, data: &death::SlowDeath, phase: usize) {
+        if data.fx[phase] > 0 {
+            self.random.logic.int(0, data.fx[phase] as i32 - 1);
+            self.boundary(
+                id,
+                "death: FX playback not ported (phase choice draws retained)",
+            );
+        }
+        let lists = &data.ocl[phase];
+        if !lists.is_empty() {
+            let pick = self.random.logic.int(0, lists.len() as i32 - 1) as usize;
+            self.create_ocl(&lists[pick], id);
         }
     }
     fn update_death(&mut self, index: usize, slot: usize) -> bool {
@@ -2633,27 +2778,35 @@ impl World {
         if *active != slot {
             return false;
         }
-        let ModuleData::SlowDeath { data, .. } = &o.modules[slot] else {
+        let ModuleData::SlowDeath { data, .. } = o.modules[slot].clone() else {
             unreachable!()
         };
+        let (sink_frame, midpoint, destruction, midpoint_done) = (
+            state.sink,
+            state.midpoint,
+            state.destruction,
+            state.midpoint_done,
+        );
         let mut position = o.position;
         let id = o.actor.id;
-        let sink = self.tick >= state.sink && data.sink_rate > 0.0;
+        let sink = self.tick >= sink_frame && data.sink_rate > 0.0;
         if sink {
-            state.held = true;
+            if let Some((_, state)) = &mut self.objects[index].as_mut().unwrap().death {
+                state.held = true;
+            }
             position[2] -= data.sink_rate;
-        }
-        if self.tick >= state.midpoint && !state.midpoint_done {
-            data.phase(1, &mut self.random.logic);
-            state.midpoint_done = true;
-        }
-        let destroy = self.tick >= state.destruction;
-        if destroy {
-            data.phase(2, &mut self.random.logic);
-        }
-        if sink {
             self.set_position(id, position)
                 .expect("bounded sinking corpse");
+        }
+        if self.tick >= midpoint && !midpoint_done {
+            self.slow_death_phase(id, &data, 1);
+            if let Some((_, state)) = &mut self.objects[index].as_mut().unwrap().death {
+                state.midpoint_done = true;
+            }
+        }
+        let destroy = self.tick >= destruction;
+        if destroy {
+            self.slow_death_phase(id, &data, 2);
         }
         destroy
     }
@@ -2770,7 +2923,7 @@ impl World {
         if died {
             // ActiveBody::attemptDamage: the killer is credited before onDie.
             self.score_the_kill(source, j);
-            self.on_die(j, damage, before - health, maximum);
+            self.on_die(j, Some(source), damage, before - health, maximum);
         }
     }
     /// Diagnostic fixture schema v4: word CRC of authoritative state, NOT retail
@@ -2843,6 +2996,11 @@ impl World {
                 opt(o.last_shot),
             ] {
                 word(v);
+            }
+            if let Some(model) = &o.debris_model {
+                for byte in model.bytes() {
+                    word(u32::from(byte));
+                }
             }
             if let Some((slot, s)) = &o.death {
                 for v in [
@@ -3021,7 +3179,9 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
                 && data.destruction_delay <= 1_000_000
                 && data.destruction_variance <= 1_000_000
         }
-        ModuleData::DestroyDie { .. } => !update,
+        ModuleData::DestroyDie { .. }
+        | ModuleData::CrateDie { .. }
+        | ModuleData::UnportedDie { .. } => !update,
         ModuleData::DiagnosticSleep { frames, .. } => update && (1..=1_000_000).contains(frames),
         ModuleData::Projectile { data, .. } => {
             update

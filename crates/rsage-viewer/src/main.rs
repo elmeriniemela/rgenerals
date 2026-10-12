@@ -417,6 +417,24 @@ fn prepare(
             plan,
         });
     }
+    let debris: Vec<String> = player
+        .world
+        .core()
+        .map(|c| c.debris_models().into_iter().collect())
+        .unwrap_or_default();
+    for name in debris {
+        let loaded =
+            rsage_assets::w3d::load(vfs, &format!("art/w3d/{}.w3d", name.to_ascii_lowercase()))
+                .ok();
+        if let Some(model) = loaded {
+            let plan = model::prepare(&model);
+            view.static_models.push(terrain::StaticModel {
+                unit: format!("GenericDebris:{name}"),
+                model,
+                plan,
+            });
+        }
+    }
     view.inspect = inspect;
     view.enable_pathfind_grid()?;
     if let Some(cells) = &obstacles {

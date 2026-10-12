@@ -73,6 +73,59 @@ impl Matrix {
             self.0[2][column] = -s * a + c * b;
         }
     }
+    /// `Matrix3D::Rotate_X`: post-multiply by a rotation about X (rotation columns only).
+    pub fn rotate_x(&mut self, theta: f32) {
+        let (s, c) = (theta.sin(), theta.cos());
+        for row in &mut self.0 {
+            let (a, b) = (row[1], row[2]);
+            row[1] = c * a + s * b;
+            row[2] = -s * a + c * b;
+        }
+    }
+    /// `Matrix3D::Rotate_Y`.
+    pub fn rotate_y(&mut self, theta: f32) {
+        let (s, c) = (theta.sin(), theta.cos());
+        for row in &mut self.0 {
+            let (a, b) = (row[0], row[2]);
+            row[0] = c * a - s * b;
+            row[2] = s * a + c * b;
+        }
+    }
+    /// `Matrix3D::Rotate_Z`.
+    pub fn rotate_z(&mut self, theta: f32) {
+        let (s, c) = (theta.sin(), theta.cos());
+        for row in &mut self.0 {
+            let (a, b) = (row[0], row[1]);
+            row[0] = c * a + s * b;
+            row[1] = -s * a + c * b;
+        }
+    }
+    /// `Matrix3D::In_Place_Pre_Rotate_X`: the rotation part only.
+    pub fn in_place_pre_rotate_x(&mut self, theta: f32) {
+        let (c, s) = (theta.cos(), theta.sin());
+        for column in 0..3 {
+            let (a, b) = (self.0[1][column], self.0[2][column]);
+            self.0[1][column] = c * a - s * b;
+            self.0[2][column] = s * a + c * b;
+        }
+    }
+    /// `Matrix3D::Rotate_Vector`: the 3x3 part applied to a vector.
+    pub fn rotate_vector(&self, v: [f32; 3]) -> [f32; 3] {
+        let r = &self.0;
+        [
+            r[0][0] * v[0] + r[0][1] * v[1] + r[0][2] * v[2],
+            r[1][0] * v[0] + r[1][1] * v[1] + r[1][2] * v[2],
+            r[2][0] * v[0] + r[2][1] * v[1] + r[2][2] * v[2],
+        ]
+    }
+    /// `Matrix3D::Get_Z_Rotation`.
+    pub fn z_rotation(&self) -> f32 {
+        rsage_compat::numeric::atan2(self.0[1][0], self.0[0][0])
+    }
+    /// `Matrix3D::Get_Z_Vector`.
+    pub fn z_vector(&self) -> [f32; 3] {
+        [self.0[0][2], self.0[1][2], self.0[2][2]]
+    }
     /// `this = a * b`.
     pub fn mul(a: &Matrix, b: &Matrix) -> Matrix {
         let mut out = [[0.0f32; 4]; 3];

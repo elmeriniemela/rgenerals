@@ -1,5 +1,7 @@
-//! PhysicsBehavior translation/force/friction path, original Zero Hour source.
-//! No rotations, bouncing, object collision response, projectiles or containment.
+//! PhysicsBehavior translation/force/friction path, original Zero Hour source, with
+//! tumbling rotation, ground bounce and kill-when-resting. No object collision
+//! response, stun or containment.
+use crate::matrix::Matrix;
 use crate::scheduler::{SLEEP_FOREVER, SLEEP_NONE};
 use rsage_compat::checksum::Crc;
 use serde::{Deserialize, Serialize};
@@ -14,6 +16,42 @@ pub struct Definition {
     pub aerodynamic_friction: f32,
     pub min_fall_speed: f32,
     pub fall_damage_factor: f32,
+    /// `AllowBouncing`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub allow_bounce: bool,
+    /// `KillWhenRestingOnGround`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub kill_when_resting: bool,
+    /// `PitchRollYawFactor` (original default 2).
+    #[serde(default = "default_factor", skip_serializing_if = "is_default_factor")]
+    pub pitch_roll_yaw_factor: f32,
+    /// `CenterOfMassOffset`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub center_of_mass_offset: f32,
+    /// GameData `GroundStiffness` (original default 0.5).
+    #[serde(
+        default = "default_stiffness",
+        skip_serializing_if = "is_default_stiffness"
+    )]
+    pub ground_stiffness: f32,
+}
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
+}
+fn default_factor() -> f32 {
+    2.0
+}
+fn is_default_factor(v: &f32) -> bool {
+    *v == 2.0
+}
+fn default_stiffness() -> f32 {
+    0.5
+}
+fn is_default_stiffness(v: &f32) -> bool {
+    *v == 0.5
 }
 impl Definition {
     pub fn validate(&self) -> bool {
@@ -27,9 +65,12 @@ impl Definition {
                 self.aerodynamic_friction,
                 self.min_fall_speed,
                 self.fall_damage_factor,
+                self.pitch_roll_yaw_factor,
+                self.ground_stiffness,
             ]
             .iter()
             .all(|v| v.is_finite() && (0.0..=100_000.0).contains(v))
+            && self.center_of_mass_offset.is_finite()
     }
 }
 /// Explicit external force inputs for diagnostic scenarios, not GameMessages or
@@ -49,12 +90,29 @@ pub struct Snapshot {
     pub motive_expires: u32,
     pub ever_run: bool,
     pub was_airborne: bool,
+    /// Yaw, pitch and roll rates (radians per frame), before `PitchRollYawFactor`.
+    #[serde(skip_serializing_if = "is_still")]
+    pub rates: [f32; 3],
+    /// Current `m_mass` (`setMass`) and `m_extraFriction` (`setExtraFriction`).
+    #[serde(skip_serializing_if = "is_default_extras")]
+    pub extras: (f32, f32),
+    /// `ALLOW_BOUNCE` as last set.
+    pub bounce: bool,
+}
+fn is_still(v: &[f32; 3]) -> bool {
+    *v == [0.0; 3]
+}
+fn is_default_extras(v: &(f32, f32)) -> bool {
+    v.1 == 0.0
 }
 #[derive(Debug, Clone)]
 pub struct Physics {
     definition: Definition,
     state: Snapshot,
     locomotor_braking: bool,
+    /// The object's rotation once tumbling or tilted (`None`: yaw only, derived from
+    /// the object's direction each step).
+    rotation: Option<Matrix>,
 }
 #[derive(Debug, Clone, Copy, Default, Deserialize)]
 pub struct Inputs {
@@ -71,6 +129,10 @@ pub struct Result {
     pub landed: bool,
     /// Original falling-damage amount; application/callback remains a boundary.
     pub falling_damage: f32,
+    /// `Get_Z_Rotation` of the new transform when this step rotated the object.
+    pub orientation: Option<f32>,
+    /// `KillWhenRestingOnGround` fired: the caller kills the object.
+    pub kill: bool,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct ObjectReport {
@@ -95,11 +157,59 @@ impl Physics {
         if !definition.validate() {
             return Err("invalid physics definition".into());
         }
+        let state = Snapshot {
+            extras: (definition.mass, 0.0),
+            bounce: definition.allow_bounce,
+            ..Default::default()
+        };
         Ok(Self {
             definition,
-            state: Snapshot::default(),
+            state,
             locomotor_braking: false,
+            rotation: None,
         })
+    }
+    /// The tumbling object's rotation (the transform's rotation part).
+    pub fn rotation(&self) -> Option<&Matrix> {
+        self.rotation.as_ref()
+    }
+    pub fn set_mass(&mut self, mass: f32) {
+        self.state.extras.0 = mass;
+    }
+    pub fn set_extra_friction(&mut self, friction: f32) {
+        self.state.extras.1 = friction;
+    }
+    pub fn set_allow_bounce(&mut self, allow: bool) {
+        self.state.bounce = allow;
+    }
+    /// `setYawRate`, `setRollRate`, `setPitchRate`.
+    pub fn set_rates(&mut self, yaw: f32, roll: f32, pitch: f32) {
+        self.state.rates = [yaw, pitch, roll];
+    }
+    /// `setAngles`: a fresh transform at `position` from yaw, pitch and roll.
+    /// Returns the transform's `Get_Z_Rotation`.
+    pub fn set_angles(&mut self, position: [f32; 3], yaw: f32, pitch: f32, roll: f32) -> f32 {
+        let mut m = crate::matrix::IDENTITY;
+        m.translate(position[0], position[1], position[2]);
+        m.in_place_pre_rotate_x(-roll);
+        m.in_place_pre_rotate_y(pitch);
+        m.in_place_pre_rotate_z(yaw);
+        let angle = m.z_rotation();
+        self.rotation = Some(m);
+        angle
+    }
+    /// The object was reoriented to a plain yaw (`Thing::setOrientation`).
+    pub fn clear_rotation(&mut self) {
+        self.rotation = None;
+    }
+    /// `applyYPRDamping`.
+    fn damp(&mut self, factor: f32) {
+        for rate in &mut self.state.rates {
+            *rate *= factor;
+        }
+    }
+    fn has_rates(&self) -> bool {
+        self.state.rates != [0.0; 3]
     }
     pub fn definition(&self) -> &Definition {
         &self.definition
@@ -165,7 +275,7 @@ impl Physics {
             modified[0] = dot * -direction[1];
             modified[1] = dot * direction[0];
         }
-        let inverse_mass = 1.0 / self.definition.mass;
+        let inverse_mass = 1.0 / self.state.extras.0;
         for (a, f) in self.state.acceleration.iter_mut().zip(modified) {
             *a += f * inverse_mass;
         }
@@ -193,10 +303,13 @@ impl Physics {
         self.state.acceleration = [0.0; 3];
         self.state.previous_acceleration = [0.0; 3];
         self.state.velocity = [0.0; 3];
+        self.state.rates = [0.0; 3];
     }
+    /// `calcSleepTime`.
     pub fn sleep_time(&self, now: u32, position: [f32; 3], ground: f32) -> u32 {
         if self.state.velocity == [0.0; 3]
             && self.state.acceleration == [0.0; 3]
+            && !self.has_rates()
             && !self.motive(now)
             && position[2] - ground <= 0.0
             && self.state.ever_run
@@ -206,6 +319,53 @@ impl Physics {
             SLEEP_NONE
         }
     }
+    /// `getForwardFriction`/`getLateralFriction` (floor 0.01) and
+    /// `getAerodynamicFriction` (floor 0), all capped at 0.99, with the extra friction.
+    fn friction(&self, base: f32, floor: f32) -> f32 {
+        (base + self.state.extras.1).clamp(floor, 0.99)
+    }
+    /// `handleBounce`: the upward force for a bounce off the ground, if any.
+    fn handle_bounce(
+        &mut self,
+        old_z: f32,
+        new_z: f32,
+        ground_z: f32,
+        object: &Matrix,
+    ) -> Option<f32> {
+        if !(self.state.bounce && new_z <= ground_z) {
+            return None;
+        }
+        let stiffness = self.definition.ground_stiffness.clamp(0.01, 0.99);
+        let vz = self.state.velocity[2];
+        let mut desired = 0.0;
+        if old_z > ground_z && vz < 0.0 {
+            desired = vz.abs() * stiffness;
+        }
+        let force = self.state.extras.0 * desired;
+        self.damp(0.7);
+        if vz < 0.0 {
+            // setAngles(yaw, 0, roll flipped when upside down): only its Z rotation
+            // survives the righting after the bounce, but the round trip through
+            // sin and cos is reproduced.
+            let roll = if object.z_vector()[2] > 0.0 {
+                0.0
+            } else {
+                std::f32::consts::PI
+            };
+            let position = object.translation();
+            let yaw = object.z_rotation();
+            self.set_angles(position, yaw, 0.0, roll);
+        }
+        if force > 0.0 {
+            Some(force)
+        } else {
+            // m_originalAllowBounce is never initialized in the original; zero here.
+            self.state.bounce = false;
+            None
+        }
+    }
+    /// `PhysicsBehavior::update`. `position` and `direction` are the object's; the
+    /// rotation part of its transform is the tumbling state or plain yaw.
     pub fn step(
         &mut self,
         now: u32,
@@ -221,24 +381,39 @@ impl Physics {
         }
         self.state.previous_acceleration = self.state.acceleration;
         let mut active_vz = 0.0;
+        let mut orientation = None;
+        let mut bounce_force = None;
         if !inputs.held {
+            let object = {
+                let mut m = self.rotation.unwrap_or(Matrix([
+                    [direction[0], -direction[1], 0.0, 0.0],
+                    [direction[1], direction[0], 0.0, 0.0],
+                    [0.0, 0.0, 1.0, 0.0],
+                ]));
+                m.0[0][3] = position[0];
+                m.0[1][3] = position[1];
+                m.0[2][3] = position[2];
+                m
+            };
+            let mut mtx = object;
             self.state.acceleration[2] += self.definition.gravity;
             let significant = position[2] - initial_ground > -9.0 * self.definition.gravity;
             if inputs.friction_when_airborne || !significant {
+                self.damp(1.0 - 0.15);
                 if self.state.velocity[0] != 0.0 || self.state.velocity[1] != 0.0 {
                     let v = self.state.velocity;
                     let lateral_dot = v[0] * -direction[1] + v[1] * direction[0];
                     let lx = lateral_dot * -direction[1];
                     let ly = lateral_dot * direction[0];
                     let lf =
-                        self.definition.mass * self.definition.lateral_friction.clamp(0.01, 0.99);
+                        self.state.extras.0 * self.friction(self.definition.lateral_friction, 0.01);
                     let mut force = [-(lf * lx), -(lf * ly), 0.0];
                     if !self.motive(now) {
                         let dot = v[0] * direction[0] + v[1] * direction[1];
                         let fx = dot * direction[0];
                         let fy = dot * direction[1];
-                        let ff = self.definition.mass
-                            * self.definition.forward_friction.clamp(0.01, 0.99);
+                        let ff = self.state.extras.0
+                            * self.friction(self.definition.forward_friction, 0.01);
                         force[0] += -(ff * fx);
                         force[1] += -(ff * fy);
                     }
@@ -247,34 +422,79 @@ impl Physics {
                         .expect("bounded physics friction");
                 }
             } else {
-                let aero = -self.definition.aerodynamic_friction.clamp(0.0, 0.99);
+                let aero = -self.friction(self.definition.aerodynamic_friction, 0.0);
                 for i in 0..3 {
                     self.state.acceleration[i] += self.state.velocity[i] * aero;
                 }
+                self.damp(1.0 + aero);
             }
-            for (i, coordinate) in position.iter_mut().enumerate() {
+            for i in 0..3 {
                 self.state.velocity[i] += self.state.acceleration[i];
                 if self.state.velocity[i].abs() < 0.001 {
                     self.state.velocity[i] = 0.0;
                 }
+            }
+            let old_z = mtx.0[2][3];
+            for (i, row) in mtx.0.iter_mut().enumerate() {
                 if i == 2 || !inputs.braking {
-                    *coordinate += self.state.velocity[i];
+                    row[3] += self.state.velocity[i];
                 }
             }
-            let ground_z = ground(position[0], position[1]);
+            if self.has_rates() {
+                let factor = self.definition.pitch_roll_yaw_factor;
+                let [yaw_rate, mut pitch_rate, roll_rate] = self.state.rates.map(|r| r * factor);
+                let offset = self.definition.center_of_mass_offset;
+                if offset != 0.0 {
+                    let (x, y, z) = (mtx.0[0][0], mtx.0[1][0], mtx.0[2][0]);
+                    let xy = (x * x + y * y).sqrt();
+                    let pitch_angle = rsage_compat::numeric::atan2(z, xy);
+                    let remaining = if offset > 0.0 {
+                        std::f32::consts::FRAC_PI_2 - pitch_angle
+                    } else {
+                        -std::f32::consts::FRAC_PI_2 + pitch_angle
+                    };
+                    pitch_rate *= remaining.sin();
+                }
+                mtx.rotate_x(roll_rate);
+                mtx.rotate_y(pitch_rate);
+                mtx.rotate_z(yaw_rate);
+            }
+            let ground_z = ground(mtx.0[0][3], mtx.0[1][3]);
+            bounce_force = self.handle_bounce(old_z, mtx.0[2][3], ground_z, &object);
             active_vz = self.state.velocity[2];
-            if position[2] <= ground_z {
-                let dz = ground_z - position[2];
+            if mtx.0[2][3] <= ground_z {
+                let dz = ground_z - mtx.0[2][3];
                 self.state.velocity[2] += dz;
                 if self.state.velocity[2] > 0.0 {
                     self.state.velocity[2] = 0.0;
                 }
-                position[2] = ground_z;
+                mtx.0[2][3] = ground_z;
             } else if inputs.stick_to_ground && !inputs.allow_to_fall {
-                position[2] = ground_z;
+                mtx.0[2][3] = ground_z;
             }
+            if bounce_force.is_some() {
+                // The object is righted after a bounce: setAngles(Get_Z_Rotation, 0, 0)
+                // at the (possibly already reset) transform, then the new translation.
+                let current = self.rotation.unwrap_or(object);
+                let yaw = current.z_rotation();
+                self.set_angles([0.0; 3], yaw, 0.0, 0.0);
+                let mut after = self.rotation.unwrap();
+                after.0[0][3] = mtx.0[0][3];
+                after.0[1][3] = mtx.0[1][3];
+                after.0[2][3] = mtx.0[2][3];
+                mtx = after;
+            }
+            if self.rotation.is_some() || self.has_rates() || bounce_force.is_some() {
+                self.rotation = Some(mtx);
+                orientation = Some(mtx.z_rotation());
+            }
+            position = mtx.translation();
         }
         self.state.acceleration = [0.0; 3];
+        if let (Some(force), true) = (bounce_force, self.state.bounce) {
+            self.apply_force([0.0, 0.0, force], direction, now)
+                .expect("bounded bounce force");
+        }
         let ground_z = ground(position[0], position[1]);
         let airborne_end = position[2] - ground_z > 0.0;
         let landed = self.state.was_airborne && !airborne_end;
@@ -285,16 +505,20 @@ impl Physics {
             && (v[0].abs() <= 0.01 || (active_vz / v[0]).abs() >= 3.0)
             && (v[1].abs() <= 0.01 || (active_vz / v[1]).abs() >= 3.0)
         {
-            net_speed * self.definition.mass * self.definition.fall_damage_factor
+            net_speed * self.state.extras.0 * self.definition.fall_damage_factor
         } else {
             0.0
         };
+        let kill =
+            self.definition.kill_when_resting && !airborne_end && v.iter().all(|c| c.abs() < 0.01);
         self.state.ever_run = true;
         self.state.was_airborne = airborne_end;
         Result {
             position,
             landed,
             falling_damage,
+            orientation,
+            kill,
             sleep: self.sleep_time(now, position, ground_z),
         }
     }
@@ -308,6 +532,17 @@ impl Physics {
             .chain(self.state.previous_acceleration)
         {
             word(v.to_bits());
+        }
+        for v in self.state.rates {
+            word(v.to_bits());
+        }
+        word(self.state.extras.0.to_bits());
+        word(self.state.extras.1.to_bits());
+        word(u32::from(self.state.bounce));
+        if let Some(m) = &self.rotation {
+            for v in m.0.iter().flatten() {
+                word(v.to_bits());
+            }
         }
         word(self.state.motive_expires);
         word(self.state.ever_run as u32);

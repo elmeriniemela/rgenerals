@@ -616,11 +616,7 @@ impl Store {
                 .find(|e| e.token == token)
                 .map(|e| &e.value)
         };
-        for token in ["AllowBouncing", "KillWhenRestingOnGround"] {
-            if matches!(field(token), Some(Value::Bool(true))) {
-                return Err(Error(format!("physics {token} not ported for {name}")));
-            }
-        }
+        let flag = |token| matches!(field(token), Some(Value::Bool(true)));
         let scalar = |token, default| -> Result<f32> {
             match field(token) {
                 None => Ok(default),
@@ -647,6 +643,11 @@ impl Store {
             aerodynamic_friction: friction("AerodynamicFriction", 0.0)?,
             min_fall_speed: (2.0 * self.globals.gravity * height).abs().sqrt(),
             fall_damage_factor: scalar("FallHeightDamageFactor", 1.0)?,
+            allow_bounce: flag("AllowBouncing"),
+            kill_when_resting: flag("KillWhenRestingOnGround"),
+            pitch_roll_yaw_factor: scalar("PitchRollYawFactor", 2.0)?,
+            center_of_mass_offset: scalar("CenterOfMassOffset", 0.0)?,
+            ground_stiffness: self.globals.ground_stiffness,
         }))
     }
     /// GeometryInfo INI setters assign fields independently (changing Geometry

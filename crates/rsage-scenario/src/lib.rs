@@ -6,6 +6,7 @@ mod definitions;
 pub mod expect;
 pub mod factory;
 pub mod map_objects;
+pub mod ocl;
 pub mod pathfinding;
 pub mod templates;
 pub mod terrain;
@@ -135,6 +136,7 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             source.objects.extend(own);
         }
         let mut data: Vec<rsage_sim::objects::ThingTemplate> = vec![];
+        let mut lists = std::collections::BTreeMap::new();
         let mut wanted: Vec<String> = source.objects.iter().map(|o| o.unit.clone()).collect();
         wanted.extend(controller_units);
         wanted.extend(source.messages.iter().filter_map(|m| match &m.message {
@@ -154,6 +156,17 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                     .filter_map(|d| d.projectile.as_ref())
                     .map(|p| p.template.clone()),
             );
+            // Death effects create objects from their lists.
+            for module in &template.modules {
+                if let rsage_sim::objects::ModuleData::SlowDeath { data, .. } = &module.data {
+                    for name in data.ocl.iter().flatten() {
+                        if let Some(list) = ocl::load(&store.catalog, name)? {
+                            wanted.extend(ocl::templates(&list));
+                            lists.insert(name.clone(), list);
+                        }
+                    }
+                }
+            }
             // BuildVariations are chosen at creation; missing ones keep the original.
             wanted.extend(
                 template
@@ -289,6 +302,9 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         initial
             .enable_veterancy(store.veterancy_rules()?)
             .map_err(Error)?;
+        if !lists.is_empty() {
+            initial.enable_effects(lists).map_err(Error)?;
+        }
         if templates.iter().any(|t| {
             t.definitions
                 .as_ref()
@@ -454,6 +470,8 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::AiUpdate { .. } => ("AIUpdateInterface", true),
                 ModuleData::SlowDeath { .. } => ("SlowDeathBehavior", true),
                 ModuleData::DestroyDie { .. } => ("DestroyDie", true),
+                ModuleData::CrateDie { .. } => ("CreateCrateDie", true),
+                ModuleData::UnportedDie { name, .. } => (name.as_str(), false),
                 ModuleData::DiagnosticSleep { .. } => ("DiagnosticSleep", true),
                 ModuleData::Projectile { .. } => ("DumbProjectileBehavior", true),
             };

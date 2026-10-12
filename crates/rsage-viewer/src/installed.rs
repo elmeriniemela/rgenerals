@@ -370,11 +370,18 @@ fn present(
             assert_eq!(view.instances(&player).len(), shown.len());
             if name == "ranger-armor-targets.json" {
                 let core = player.world.core().unwrap();
-                assert_eq!(view.static_models.len(), 2);
+                // Death-effect templates and debris models are also presented.
+                let units: Vec<_> = core
+                    .objects()
+                    .map(|o| player.templates[o.template].name.clone())
+                    .collect();
+                let drawn = |m: &&terrain::StaticModel| units.contains(&m.unit);
+                assert_eq!(view.static_models.iter().filter(drawn).count(), 2);
                 for (model, instances) in view
                     .static_models
                     .iter()
                     .zip(view.static_instances(&player))
+                    .filter(|(m, _)| drawn(m))
                 {
                     assert_eq!(instances.len(), 1, "{}", model.unit);
                     let target = player
@@ -873,8 +880,13 @@ fn present_construction(vfs: &VirtualFileSystem, path: &std::path::Path) -> Stri
     let (mut player, mut view) = prepare(vfs, path, true).unwrap();
     let mut plain = rsage_scenario::load_with_vfs(vfs, path).unwrap().initial;
     let initial_classification = view.plan.classification_sha256.clone();
-    assert_eq!(view.static_models.len(), 1);
-    assert!(!view.static_models[0].plan.vertices.is_empty());
+    // Death-effect templates and debris models follow the structure's model.
+    assert!(!view.static_models.is_empty());
+    assert!(
+        view.static_models
+            .iter()
+            .all(|m| !m.plan.vertices.is_empty())
+    );
     let mut saw_build = false;
     let mut saw_complete = false;
     while !player.finished() {
@@ -894,8 +906,13 @@ fn present_construction(vfs: &VirtualFileSystem, path: &std::path::Path) -> Stri
         let groups = view.static_instances(&player);
         let core = player.world.core().unwrap();
         let sites = &core.construction_report().unwrap().sites;
+        let plant = view
+            .static_models
+            .iter()
+            .position(|m| m.unit == "AmericaPowerPlant")
+            .unwrap();
         assert_eq!(
-            groups[0].len(),
+            groups[plant].len(),
             sites.values().filter(|s| !s.under_construction).count()
         );
         if let Some(site) = sites.get(&2) {
@@ -906,7 +923,7 @@ fn present_construction(vfs: &VirtualFileSystem, path: &std::path::Path) -> Stri
                 let o = core.object(2).unwrap();
                 let foot = terrain::FOOT;
                 assert_eq!(
-                    groups[0][0].position,
+                    groups[plant][0].position,
                     [o.position[0], foot + o.position[2], o.position[1]]
                 );
             }
@@ -915,7 +932,7 @@ fn present_construction(vfs: &VirtualFileSystem, path: &std::path::Path) -> Stri
     assert!(saw_build && saw_complete && player.passed());
     player.restart();
     view.update_actor_poses(&player).unwrap();
-    assert!(view.static_instances(&player)[0].is_empty());
+    assert!(view.static_instances(&player).iter().all(Vec::is_empty));
     assert_eq!(view.plan.classification_sha256, initial_classification);
     view.plan.classification_sha256.clone().unwrap()
 }
@@ -959,4 +976,49 @@ fn crusader_shells_present_at_their_shared_positions_in_flight_headlessly() {
     }
     // Shots at ticks ~510 and ~570 are in flight within the window.
     assert!(seen.len() >= 2, "{seen:?}");
+}
+
+/// Wrecks blow apart into a hulk and debris pieces: each is drawn at its shared
+/// position (yaw only; the tumble is not presented).
+#[test]
+fn crusader_wreck_hulks_and_debris_present_at_their_shared_positions_headlessly() {
+    let Some(vfs) = vfs() else { return };
+    let path = root().join("scenarios/crusader-duel.json");
+    let (mut player, mut view) = prepare(vfs, &path, true).unwrap();
+    let key = |unit: &str| view.static_models.iter().position(|m| m.unit == unit);
+    assert!(
+        key("DeadCrusaderHulk").is_some(),
+        "the hulk model is presented"
+    );
+    assert!(
+        view.static_models
+            .iter()
+            .any(|m| m.unit.starts_with("GenericDebris:")),
+        "debris models are presented"
+    );
+    let mut drawn = 0;
+    while !player.finished() && player.world.tick() < 1100 {
+        player.single_step();
+        view.update_actor_poses(&player).unwrap();
+        let groups = view.static_instances(&player);
+        let core = player.world.core().unwrap();
+        for o in core.objects().filter(|o| o.actor.id > 20) {
+            let name = &player.templates[o.template].name;
+            let unit = match o.debris_model() {
+                Some(m) => format!("{name}:{m}"),
+                None => name.clone(),
+            };
+            let Some(i) = view.static_models.iter().position(|m| m.unit == unit) else {
+                continue;
+            };
+            let at = [o.position[0], terrain::FOOT + o.position[2], o.position[1]];
+            assert!(
+                groups[i].iter().any(|g| g.position == at),
+                "#{} {unit} is not drawn at {at:?}",
+                o.actor.id
+            );
+            drawn += 1;
+        }
+    }
+    assert!(drawn > 20, "{drawn}");
 }

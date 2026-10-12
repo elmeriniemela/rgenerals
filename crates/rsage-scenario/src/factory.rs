@@ -21,29 +21,29 @@ fn phase(name: &str) -> Result<Phase> {
         _ => return Err(Error(format!("unknown update phase {name}"))),
     })
 }
-fn last<'a>(fields: &'a [Entry], token: &str) -> Option<&'a Value> {
+pub(crate) fn last<'a>(fields: &'a [Entry], token: &str) -> Option<&'a Value> {
     fields
         .iter()
         .rev()
         .find(|e| e.token == token)
         .map(|e| &e.value)
 }
-fn uint(fields: &[Entry], token: &str, default: u32) -> u32 {
+pub(crate) fn uint(fields: &[Entry], token: &str, default: u32) -> u32 {
     match last(fields, token) {
         Some(Value::UInt(v)) => *v,
         _ => default,
     }
 }
-fn int(fields: &[Entry], token: &str, default: i32) -> i32 {
+pub(crate) fn int(fields: &[Entry], token: &str, default: i32) -> i32 {
     match last(fields, token) {
         Some(Value::Int(v)) => *v,
         _ => default,
     }
 }
-fn real(fields: &[Entry], token: &str, default: f32) -> f32 {
+pub(crate) fn real(fields: &[Entry], token: &str, default: f32) -> f32 {
     last(fields, token).and_then(Value::real).unwrap_or(default)
 }
-fn boolean(fields: &[Entry], token: &str, default: bool) -> bool {
+pub(crate) fn boolean(fields: &[Entry], token: &str, default: bool) -> bool {
     match last(fields, token) {
         Some(Value::Bool(v)) => *v,
         _ => default,
@@ -155,7 +155,12 @@ fn dumb_projectile(fields: &[Entry]) -> Result<rsage_sim::projectile::Data> {
     })
 }
 
-fn flags(fields: &[Entry], token: &str, names: &[&str], default: &[&str]) -> Vec<String> {
+pub(crate) fn flags(
+    fields: &[Entry],
+    token: &str,
+    names: &[&str],
+    default: &[&str],
+) -> Vec<String> {
     let mut flags: Vec<String> = default.iter().map(|s| (*s).into()).collect();
     for e in fields.iter().filter(|e| e.token == token) {
         if let Value::Flags(t) | Value::Tokens(t) = &e.value {
@@ -209,6 +214,36 @@ fn die_mux(fields: &[Entry]) -> Result<rsage_sim::objects::death::DieMux> {
         required_status: flags(fields, "RequiredStatus", statuses, &[]),
     })
 }
+/// The `CrateData` templates a CreateCrateDie names (unknown names are skipped).
+fn crate_templates(catalog: &Catalog, fields: &[Entry]) -> Vec<rsage_sim::objects::death::Crate> {
+    fields
+        .iter()
+        .filter(|e| e.token == "CrateData")
+        .filter_map(|e| match &e.value {
+            Value::Tokens(t) => t.first(),
+            Value::Str(s) => Some(s),
+            _ => None,
+        })
+        .filter_map(|name| catalog.definitions("CrateData", name).pop())
+        .map(|block| {
+            let f = &block.fields;
+            rsage_sim::objects::death::Crate {
+                chance: real(f, "CreationChance", 0.0),
+                veterancy: match last(f, "VeterancyLevel") {
+                    Some(Value::Index(i)) => Some(*i as u8),
+                    _ => None,
+                },
+                killed_by: flags(
+                    f,
+                    "KilledByType",
+                    table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]),
+                    &[],
+                ),
+                killer_science: last(f, "KillerScience").is_some(),
+            }
+        })
+        .collect()
+}
 fn slow_death(fields: &[Entry]) -> Result<rsage_sim::objects::death::SlowDeath> {
     use rsage_sim::objects::death::SlowDeath;
     let mut fx = [0; 3];
@@ -223,8 +258,21 @@ fn slow_death(fields: &[Entry]) -> Result<rsage_sim::objects::death::SlowDeath> 
             fx[phase] += t.len().saturating_sub(1) as u32;
         }
     }
+    let mut ocl: [Vec<String>; 3] = Default::default();
+    for e in fields.iter().filter(|e| e.token == "OCL") {
+        if let Value::Tokens(t) = &e.value
+            && let Some(phase) = t.first().and_then(|p| {
+                ["INITIAL", "MIDPOINT", "FINAL"]
+                    .iter()
+                    .position(|n| *n == p)
+            })
+        {
+            ocl[phase].extend(t[1..].iter().cloned());
+        }
+    }
     Ok(SlowDeath {
         mux: die_mux(fields)?,
+        ocl,
         sink_rate: real(fields, "SinkRate", 0.0),
         sink_delay: uint(fields, "SinkDelay", 0),
         sink_variance: uint(fields, "SinkDelayVariance", 0),
@@ -234,9 +282,7 @@ fn slow_death(fields: &[Entry]) -> Result<rsage_sim::objects::death::SlowDeath> 
         overkill_bonus: real(fields, "ModifierBonusPerOverkillPercent", 0.0),
         fx,
         unsupported: real(fields, "FlingForce", 0.0) > 0.0
-            || fields
-                .iter()
-                .any(|e| matches!(e.token.as_str(), "OCL" | "Weapon")),
+            || fields.iter().any(|e| e.token == "Weapon"),
     })
 }
 
@@ -249,6 +295,8 @@ pub struct Globals {
     guard_outer_human: f32,
     pub partition_cell_size: f32,
     pub gravity: f32,
+    /// GameData GroundStiffness (GlobalData default 0.5).
+    pub ground_stiffness: f32,
     /// GameData ValuePerSupplyBox (GlobalData default 100).
     pub supply_box_value: u32,
     /// AIData AttackUsesLineOfSight (TAiData default true).
@@ -276,6 +324,7 @@ impl Globals {
             guard_outer_human: real(&ai, "GuardOuterModifierHuman", 0.0),
             partition_cell_size: real(&game, "PartitionCellSize", 0.0),
             gravity: real(&game, "Gravity", -1.0),
+            ground_stiffness: real(&game, "GroundStiffness", 0.5),
             supply_box_value: int(&game, "ValuePerSupplyBox", 100) as u32,
             attack_uses_line_of_sight: boolean(&ai, "AttackUsesLineOfSight", true),
             group: rsage_sim::objects::GroupConfig {
@@ -668,6 +717,24 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 tag,
                 mux: die_mux(fields)?,
             },
+            "CreateCrateDie" => ModuleData::CrateDie {
+                tag,
+                mux: die_mux(fields)?,
+                crates: crate_templates(catalog, fields),
+            },
+            "EjectPilotDie"
+            | "FXListDie"
+            | "CreateObjectDie"
+            | "KeepObjectDie"
+            | "RebuildHoleExposeDie"
+            | "SpecialPowerCompletionDie"
+            | "UpgradeDie"
+            | "DamDie"
+            | "CrushDie" => ModuleData::UnportedDie {
+                tag,
+                name: m.module.name.clone(),
+                mux: die_mux(fields)?,
+            },
             "SlowDeathBehavior" => ModuleData::SlowDeath {
                 tag,
                 data: slow_death(fields)?,
@@ -768,6 +835,7 @@ mod tests {
             guard_outer_human: 0.0,
             partition_cell_size: 0.0,
             gravity: -1.0,
+            ground_stiffness: 0.5,
             supply_box_value: 100,
             attack_uses_line_of_sight: true,
             group: Default::default(),

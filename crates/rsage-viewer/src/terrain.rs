@@ -239,6 +239,15 @@ fn prepare(map: &LoadedMap) -> Plan {
     }
 }
 
+/// The static model an object draws as: its template, or `GenericDebris:MODEL` for
+/// debris (one template, many models).
+pub fn model_key(player: &crate::playback::Playback, o: &rsage_sim::objects::Object) -> String {
+    let name = &player.templates[o.template].name;
+    match o.debris_model() {
+        Some(model) => format!("{name}:{model}"),
+        None => name.clone(),
+    }
+}
 pub struct StaticModel {
     pub unit: String,
     pub model: LoadedModel,
@@ -529,7 +538,7 @@ impl View {
             .filter_map(|(i, actor)| {
                 if let Some(core) = player.world.core() {
                     let o = core.object(actor.id)?;
-                    if unit.is_some_and(|unit| player.templates[o.template].name != unit) {
+                    if unit.is_some_and(|unit| model_key(player, o) != unit) {
                         return None;
                     }
                     if core

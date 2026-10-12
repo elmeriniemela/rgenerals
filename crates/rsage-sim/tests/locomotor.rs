@@ -78,6 +78,11 @@ fn physics() -> Physics {
         aerodynamic_friction: 0.0,
         min_fall_speed: 2.0,
         fall_damage_factor: 1.0,
+        allow_bounce: false,
+        kill_when_resting: false,
+        pitch_roll_yaw_factor: 2.0,
+        center_of_mass_offset: 0.0,
+        ground_stiffness: 0.5,
     })
     .unwrap()
 }

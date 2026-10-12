@@ -7,7 +7,7 @@
       ]
     }
   ],
-  "review": "A USA war factory produces a Crusader (id 4) that appears at tick 404; at tick 451 it is ordered to attack an enemy Crusader (id 3) 195 units away, and at tick 452 the enemy player orders its tank to attack back. Both tanks drive to range 150, stop, turn their turrets and fire a shell every 60 frames. Each shell is aimed at the other tank itself (no scatter), flies about 10 frames and detonates when it touches the target's box for 60 damage (480 health). The duel is symmetric: after eight hits each (shots 8) both eighth shells are in flight together, so our tank dies at tick 929 and the enemy tank one tick later at 930. Shells are drawn as the static shell model (yaw only) and the turrets do not animate; use the HUD health, shot and state expectations. Death effects (wrecks, ejected pilots, crates), veterancy and moving-target physics pushes are not ported.",
+  "review": "A USA war factory produces a Crusader (id 4) that appears at tick 404; at tick 451 it is ordered to attack an enemy Crusader (id 3) 195 units away, and at tick 452 the enemy player orders its tank to attack back. Both tanks drive to range 150, stop, turn their turrets and fire a shell every 60 frames. Each shell is aimed at the other tank itself (no scatter), flies about 10 frames and detonates when it touches the target's box for 60 damage (480 health). The duel is symmetric: after eight hits each (shots 8) both eighth shells are in flight together, so our tank dies at tick 929 and the enemy tank one tick later at 930. Shells are drawn as the static shell model (yaw only) and the turrets do not animate; use the HUD health, shot and state expectations. Each destroyed Crusader then runs one of its two slow deaths: about 60 frames later it is removed and its death effects create a hulk and tumbling debris pieces (the turret flies off in one variant); a regular tank ejects no pilot. Debris flight physics, FX, sounds, crates and moving-target physics pushes are not ported.",
   "expect": [
     {
       "tick": 404,
@@ -49,25 +49,37 @@
       "health": 60
     },
     {
-      "tick": 1000,
+      "tick": 940,
       "object": 4,
-      "see": "Our Crusader is destroyed",
+      "see": "Our Crusader is destroyed and burns on as a wreck",
+      "dead": true,
+      "state": "AI_DEAD"
+    },
+    {
+      "tick": 940,
+      "object": 3,
+      "see": "The enemy Crusader falls one tick later",
       "dead": true,
       "state": "AI_DEAD"
     },
     {
       "tick": 1000,
+      "object": 4,
+      "see": "The wreck blew apart into hulk and debris pieces and is gone",
+      "removed": true
+    },
+    {
+      "tick": 1000,
       "object": 3,
-      "see": "The enemy Crusader falls one tick later",
-      "dead": true,
-      "state": "AI_DEAD"
+      "see": "The enemy wreck is gone too",
+      "removed": true
     }
   ],
   "schema_version": 2,
   "rules": "zero_hour_1_04_source_subset_v1",
   "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
   "seed": 1,
-  "tick_limit": 1200,
+  "tick_limit": 1300,
   "terrain": {
     "map": "maps/tournament desert/tournament desert.map",
     "active_boundary": 0
