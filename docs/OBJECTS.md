@@ -84,8 +84,10 @@ shared model; mixed-template worlds need per-template draw groups (not ported).
 
 Objects expose attacking/aiming/firing and a primary-weapon condition projection.
 The projection uses last-shot, attack flags and readiness, retaining USING_WEAPON_A
-through reload/between shots. Full original weapon status providers, condition matching, Drawable transitions, death states
-and random animation decisions remain open. Client tracks consume those inputs;
+through reload/between shots. Full original weapon status providers, condition
+matching, Drawable transitions and random animation decisions remain open. The
+bounded DYING preview uses the first ONCE clip; see the lifecycle scope below.
+Client tracks consume those inputs;
 no animation clock, skinning, graphics, asset I/O or timing enters the core.
 
 Normal skinning reuses transform, channel-index, position, normal and actor upload
@@ -116,19 +118,12 @@ target/release/rsage --json sim run --profile artifacts/stock.json scenarios/ran
 target/release/rsage --json sim bench --profile artifacts/stock.json scenarios/ranger-group-move.json --repeats 3
 ```
 
-The checksum schema `rsage-object-world-state-v3` is a diagnostic binary word CRC,
-not retail snapshot compatibility. It covers configuration, module identities,
-scheduler, RNG, objects, messages, selections/group IDs and outer AI runtime
-(including death/lock and initialization flags); presentation data is excluded.
-Damage events of the Ranger and three-faction fixtures were unchanged by the v3 migration.
-Ranger conditions first differ at report tick 342: the outer attack state sees
-the dead victim, exits and enters idle, clearing primary-weapon use. This is a
-behavior change from the earlier fixture, separate from the checksum migration.
-Checks assert fixture behavior (events, states, determinism), not checksum values.
-
-Full headless acceptance passed (workspace lint/debug/release tests, all source
-references and installed suites) at that checkpoint (2026-10-11); no GPU/window
-checks ran.
+The checksum schema `rsage-object-world-state-v4` (spatial/physics/locomotor/movement
+variants v2) is a diagnostic binary word CRC, not retail snapshot compatibility.
+It covers configuration, module identities, scheduler, RNG, objects, messages,
+selections/group IDs, outer AI and slow-death runtime; presentation is excluded.
+Frozen schema-1 probes retain their original checksum dialects. Checks assert
+fixture behavior, events, states and determinism, not checksum values.
 
 ## Message and frame loop
 
@@ -179,3 +174,24 @@ Tournament Desert spawns 142 of 784 entries (138 civilian, 4 neutral) before the
 scenario Ranger (ID 143); 32 structures mark 1,329 obstacle cells. The viewer simulates
 map objects but presents only scenario-placed actors (players below 1000); map object
 presentation is not ported. The G overlay paints footprint cells magenta.
+
+## Infantry death lifecycle
+
+ActiveBody's positive-to-zero transition dispatches the applicable SlowDeath
+modules in behavior order. DieMux filters death/veterancy/status inputs; the
+current weapon path supplies NORMAL, REGULAR and no status bits. The original
+DeathTypes/VeterancyLevels parsers start each line at ALL and continue after NONE.
+Weighted selection, integer overkill, sink/destruction variance and midpoint draws,
+and phase FX choice draws follow the source, including one-entry choices.
+At normal LOD speed the chosen non-flung module wakes, sinks with HELD physics,
+runs midpoint/final choices and queues removal after partition update. AI death
+wakes the state machine, deselects the unit, clears weapon conditions and scrubs
+infantry velocity. Destruction unregisters modules, partition, occupancy and goals.
+
+Source-derived Rust timing/draw/filter vectors and synthetic lifecycle tests cover
+this subset; installed move/attack and sandbox expectations cover corpse removal.
+Headless viewer checks retain survivor tracks by ID and verify the first DYING
+ONCE clip, its held final pose, sinking positions and removal against the shared
+core. This is a preview: client random clip selection, FX/audio playback, fling,
+OCL/weapon phases, LOD acceleration, experience/score and other die/destroy modules
+remain explicit boundaries. No stock executable comparison has been made.

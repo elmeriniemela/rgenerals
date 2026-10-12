@@ -64,6 +64,85 @@ fn auto_acquire_idle(fields: &[Entry]) -> bool {
     flags.iter().any(|s| s == "YES")
 }
 
+fn flags(fields: &[Entry], token: &str, names: &[&str], default: &[&str]) -> Vec<String> {
+    let mut flags: Vec<String> = default.iter().map(|s| (*s).into()).collect();
+    for e in fields.iter().filter(|e| e.token == token) {
+        if let Value::Flags(t) | Value::Tokens(t) = &e.value {
+            flags = rsage_assets::data::objects::apply_flags(&flags, t, names);
+        }
+    }
+    flags
+}
+// INI::parseDeathTypeFlags / parseVeterancyLevelFlags differ from BitFlags:
+// every line starts with ALL; NONE does not terminate the following edits.
+fn death_flags(fields: &[Entry], token: &str, names: &[&str]) -> Result<Vec<String>> {
+    let mut bits = vec![true; names.len()];
+    for e in fields.iter().filter(|e| e.token == token) {
+        bits.fill(true);
+        if let Value::Tokens(tokens) | Value::Flags(tokens) = &e.value {
+            for t in tokens {
+                if t.eq_ignore_ascii_case("ALL") {
+                    bits.fill(true);
+                } else if t.eq_ignore_ascii_case("NONE") {
+                    bits.fill(false);
+                } else if let Some(name) = t.strip_prefix('+').or_else(|| t.strip_prefix('-')) {
+                    let i = names
+                        .iter()
+                        .position(|n| n.eq_ignore_ascii_case(name))
+                        .ok_or_else(|| Error(format!("unknown {token}: {t}")))?;
+                    bits[i] = t.starts_with('+');
+                } else {
+                    return Err(Error(format!("unknown {token}: {t}")));
+                }
+            }
+        }
+    }
+    Ok(names
+        .iter()
+        .zip(bits)
+        .filter(|(_, b)| *b)
+        .map(|(n, _)| (*n).into())
+        .collect())
+}
+fn slow_death(fields: &[Entry]) -> Result<rsage_sim::objects::death::SlowDeath> {
+    use rsage_sim::objects::death::{DieMux, SlowDeath};
+    let deaths = table::names("TheDeathNames").unwrap();
+    let vets = table::names("TheVeterancyNames").unwrap();
+    let mut fx = [0; 3];
+    for e in fields.iter().filter(|e| e.token == "FX") {
+        if let Value::Tokens(t) = &e.value
+            && let Some(phase) = t.first().and_then(|p| {
+                ["INITIAL", "MIDPOINT", "FINAL"]
+                    .iter()
+                    .position(|n| *n == p)
+            })
+        {
+            fx[phase] += t.len().saturating_sub(1) as u32;
+        }
+    }
+    let statuses = table::bit_names("ObjectStatusMaskType::parseFromINI").unwrap_or(&[]);
+    Ok(SlowDeath {
+        mux: DieMux {
+            death_types: death_flags(fields, "DeathTypes", deaths)?,
+            veterancy_levels: death_flags(fields, "VeterancyLevels", vets)?,
+            exempt_status: flags(fields, "ExemptStatus", statuses, &[]),
+            required_status: flags(fields, "RequiredStatus", statuses, &[]),
+        },
+        sink_rate: real(fields, "SinkRate", 0.0),
+        sink_delay: uint(fields, "SinkDelay", 0),
+        sink_variance: uint(fields, "SinkDelayVariance", 0),
+        destruction_delay: uint(fields, "DestructionDelay", 0),
+        destruction_variance: uint(fields, "DestructionDelayVariance", 0),
+        probability: int(fields, "ProbabilityModifier", 10),
+        overkill_bonus: real(fields, "ModifierBonusPerOverkillPercent", 0.0),
+        fx,
+        unsupported: real(fields, "FlingForce", 0.0) > 0.0
+            || fields
+                .iter()
+                .any(|e| matches!(e.token.as_str(), "OCL" | "Weapon")),
+    })
+}
+
 /// Global data the constructors read (GameData / AIData, last definition wins).
 pub struct Globals {
     base_regen_health_percent_per_second: f32,
@@ -394,6 +473,10 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
         let tag = m.module.tag.clone();
         let mut created = vec![];
         let data = match m.module.name.as_str() {
+            "SlowDeathBehavior" => ModuleData::SlowDeath {
+                tag,
+                data: slow_death(fields)?,
+            },
             "ActiveBody" => ModuleData::ActiveBody {
                 tag,
                 max_health: real(fields, "MaxHealth", 0.0),
@@ -499,5 +582,46 @@ mod tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod death_tests {
+    use super::*;
+    #[test]
+    fn source_derived_death_flags_continue_after_none_and_reset_each_line() {
+        let entry = |tokens: &[&str]| Entry {
+            token: "DeathTypes".into(),
+            line: 1,
+            value: Value::Tokens(tokens.iter().map(|s| (*s).into()).collect()),
+        };
+        let names = table::names("TheDeathNames").unwrap();
+        assert_eq!(
+            death_flags(
+                &[entry(&["NONE", "+CRUSHED", "+SPLATTED"])],
+                "DeathTypes",
+                names
+            )
+            .unwrap(),
+            vec!["CRUSHED", "SPLATTED"]
+        );
+        let normal = death_flags(
+            &[entry(&["ALL", "-CRUSHED", "-SPLATTED"])],
+            "DeathTypes",
+            names,
+        )
+        .unwrap();
+        assert!(normal.contains(&"NORMAL".into()) && !normal.contains(&"CRUSHED".into()));
+        assert_eq!(
+            death_flags(
+                &[entry(&["NONE"]), entry(&["-NORMAL"])],
+                "DeathTypes",
+                names
+            )
+            .unwrap()
+            .len(),
+            names.len() - 1
+        );
+        assert!(death_flags(&[entry(&["NORMAL"])], "DeathTypes", names).is_err());
     }
 }

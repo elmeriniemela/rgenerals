@@ -329,6 +329,7 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
     let mut animation = None;
     let mut mode = None;
     let mut moving = None;
+    let mut dying = None;
     let mut moving_count = 0;
     for e in &module.module.fields {
         let Value::Block { args, fields } = &e.value else {
@@ -343,6 +344,14 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
             {
                 model = Some(m.to_owned());
             }
+        } else if e.token == "ConditionState" && args.len() == 1 && args[0] == "DYING" {
+            // First clip is an explicit preview boundary (Drawable's client random
+            // animation selection is not part of this simulation checkpoint).
+            dying = state
+                .iter()
+                .filter(|f| f.token == "Animation")
+                .find_map(|f| token(&f.value))
+                .map(str::to_owned);
         } else if e.token == "ConditionState" && args.len() == 1 && args[0] == "MOVING" {
             // Animation = name [DistanceCovered] (INI::scanReal, default 0).
             for f in state.iter().filter(|f| f.token == "Animation") {
@@ -383,6 +392,7 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
         primary_animation: animation,
         primary_mode: mode,
         moving_animation: moving.filter(|_| moving_count == 1),
+        dying_animation: dying,
     }))
 }
 

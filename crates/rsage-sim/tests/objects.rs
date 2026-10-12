@@ -318,6 +318,7 @@ fn draw_data_does_not_change_simulation_identity() {
         primary_animation: None,
         primary_mode: None,
         moving_animation: None,
+        dying_animation: None,
     });
     let a = World::new(&s, t, "synthetic").unwrap();
     let b = World::new(&s, changed.into(), "synthetic").unwrap();
@@ -571,11 +572,14 @@ fn slow_death_marks_and_locks_ai_after_update_and_deselects_the_victim() {
     let (mut s, t) = setup();
     let mut templates = t.to_vec();
     templates[0].modules.push(spec(
-        ModuleData::Stub {
+        ModuleData::SlowDeath {
             tag: "death".into(),
-            name: "SlowDeathBehavior".into(),
+            data: death::SlowDeath {
+                sink_delay: 1000,
+                ..death_data(1000)
+            },
         },
-        0,
+        MODULEINTERFACE_UPDATE,
         Phase::Normal,
         vec![],
     ));
@@ -685,7 +689,7 @@ fn authoritative_position_lifecycle_changes_range_immediately_and_coverage_after
     };
     w.enable_partition(50.0, &[g]).unwrap();
     assert_ne!(w.checksum(), no_partition);
-    assert_eq!(w.checksum_schema(), "rsage-object-world-spatial-v1");
+    assert_eq!(w.checksum_schema(), "rsage-object-world-spatial-v2");
     assert_eq!(
         w.partition().unwrap().entry(7).unwrap().center_cell,
         Some([2, 0])
@@ -955,7 +959,7 @@ fn locomotor_probe_wakes_ai_before_physics_holds_and_clones_without_draws_per_ti
             .objects
             .is_empty()
     );
-    assert_eq!(w.checksum_schema(), "rsage-object-world-locomotor-v1");
+    assert_eq!(w.checksum_schema(), "rsage-object-world-locomotor-v2");
 }
 
 /// A flat 1200x1200 synthetic map with a full-height cliff wall at x = 600,
@@ -1123,7 +1127,7 @@ fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> Wo
 fn move_order_routes_through_the_cliff_gap_arrives_and_settles() {
     use rsage_sim::ai::{AI_IDLE, AI_MOVE_TO};
     let mut w = movement_world(true);
-    assert_eq!(w.checksum_schema(), "rsage-object-world-movement-v1");
+    assert_eq!(w.checksum_schema(), "rsage-object-world-movement-v2");
     // Initial position occupancy: radius-1 non-centered footprints (2x2 cells).
     let finder = w.pathfinder().unwrap();
     assert_eq!(finder.unit_cells(91).current, [30, 30]);
@@ -1448,4 +1452,119 @@ fn group_gather_uses_distinct_closest_goals_and_returns_to_idle() {
     goals.dedup();
     assert_eq!(goals.len(), 3);
     assert!(w.boundaries().is_empty(), "{:?}", w.boundaries());
+}
+
+fn death_data(delay: u32) -> death::SlowDeath {
+    death::SlowDeath {
+        mux: death::DieMux {
+            death_types: vec!["NORMAL".into()],
+            veterancy_levels: vec!["REGULAR".into()],
+            exempt_status: vec![],
+            required_status: vec![],
+        },
+        sink_rate: 0.5,
+        sink_delay: 3,
+        sink_variance: 0,
+        destruction_delay: delay,
+        destruction_variance: 0,
+        probability: 10,
+        overkill_bonus: 0.0,
+        fx: [1, 0, 0],
+        unsupported: false,
+    }
+}
+#[test]
+fn normal_death_sinks_then_removes_all_modules_and_selection_at_original_frame() {
+    let (mut s, t) = setup();
+    let mut t = t.to_vec();
+    t[0].modules.push(spec(
+        ModuleData::SlowDeath {
+            tag: "death".into(),
+            data: death_data(12),
+        },
+        MODULEINTERFACE_UPDATE,
+        Phase::Normal,
+        vec![ConstructStep::Wake {
+            phase: Phase::Normal,
+            delay: SLEEP_FOREVER,
+        }],
+    ));
+    s.messages.push(select(0, 2, &[7]));
+    let mut w = World::new(&s, t.into(), "synthetic").unwrap();
+    while w.object(7).unwrap().actor.death_tick.is_none() {
+        w.step(|_| {});
+    }
+    let death = w.object(7).unwrap().actor.death_tick.unwrap();
+    assert!(w.selection(2).is_empty());
+    let mut reference = w.clone();
+    while w.tick() <= death + 12 {
+        let now = w.tick();
+        w.step(|_| {});
+        reference.step(|_| {});
+        assert_eq!(w.checksum(), reference.checksum());
+        if now < death + 12 {
+            let o = w.object(7).unwrap();
+            assert!(o.conditions.dying);
+            assert_eq!(
+                o.position[2],
+                if now < death + 3 {
+                    0.0
+                } else {
+                    -0.5 * (now - death - 2) as f32
+                }
+            );
+        } else {
+            assert!(w.object(7).is_none());
+        }
+    }
+    for (handle, r) in w
+        .module_refs()
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.object == 7)
+    {
+        let _ = r;
+        assert!(w.scheduler().modules()[handle].index().is_none());
+    }
+    for _ in 0..30 {
+        w.step(|_| {});
+    }
+    assert!(w.object(91).unwrap().actor.target.is_none());
+}
+#[test]
+fn source_derived_slow_death_draw_order_and_mux_filters() {
+    let mut d = death_data(240);
+    d.sink_delay = 90;
+    let mut rng = rsage_compat::random::Random::new(11);
+    let mut expected = rng.clone();
+    expected.int(1, 10); // onDie chooses the sole applicable behavior
+    expected.int(0, 0); // sink variance still draws
+    expected.int(0, 0); // destruction variance still draws
+    let midpoint = expected.int(84, 156); // 35%..65%, truncated
+    expected.int(0, 0); // INITIAL FX choice
+    assert_eq!(
+        rng.int(1, d.weight(5.0, 5.0, 180.0)),
+        1 + (rsage_compat::random::Random::new(11).next_u32() % 10) as i32
+    );
+    let state = d.begin(100, &mut rng);
+    d.phase(0, &mut rng);
+    assert_eq!(
+        (state.sink, state.midpoint, state.destruction),
+        (190, 100 + midpoint as u32, 340)
+    );
+    assert_eq!(state.wake_delay, 90.min(midpoint as u32));
+    assert_eq!(rng, expected);
+    assert!(d.mux.applicable("NORMAL", "REGULAR", &[]));
+    assert!(!d.mux.applicable("EXPLODED", "REGULAR", &[]));
+    assert!(!d.mux.applicable("NORMAL", "HEROIC", &[]));
+    d.mux.exempt_status.push("HELD".into());
+    d.mux.required_status.extend(["A".into(), "B".into()]);
+    assert!(!d.mux.applicable("NORMAL", "REGULAR", &["A"]));
+    assert!(d.mux.applicable("NORMAL", "REGULAR", &["A", "B"]));
+    assert!(!d.mux.applicable("NORMAL", "REGULAR", &["A", "B", "HELD"]));
+    d.probability = -10;
+    d.overkill_bonus = 20.0;
+    assert_eq!(d.weight(40.9, 20.0, 100.0), 1); // integer overkill, final max(1)
+    d.probability = 10;
+    assert_eq!(d.weight(40.9, 20.0, 100.0), 14);
 }

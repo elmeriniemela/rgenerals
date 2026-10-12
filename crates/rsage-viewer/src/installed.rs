@@ -77,6 +77,7 @@ fn present(
     let idle = poses(vfs, &loaded, crate::IDLE_CLIP);
     let fire = poses(vfs, &loaded, "art/w3d/airngr_ata.w3d");
     let run = poses(vfs, &loaded, "art/w3d/airngr_rna.w3d");
+    let dying = poses(vfs, &loaded, "art/w3d/airngr_dta.w3d");
     // Original contiguous texture runs; the plan feeds the GPU buffers unchanged.
     let mut expected = vec![];
     let mut offset = 0;
@@ -147,15 +148,7 @@ fn present(
         assert!(plan["pathfind_grid"]["water_polygons"].as_u64().unwrap() > 0);
         let classification = plan["classification_sha256"].as_str().unwrap().to_owned();
 
-        let shown: Vec<usize> = player
-            .world
-            .actors()
-            .iter()
-            .enumerate()
-            .filter(|(_, a)| presentation::presented(a))
-            .map(|(i, _)| i)
-            .collect();
-        let mut tracks = vec![(false, false, 0.0f32, 1.0f32); shown.len()];
+        let mut tracks = std::collections::BTreeMap::<u32, (bool, bool, bool, f32, f32)>::new();
         let mut any_fire = false;
         view.update_actor_poses(&player).unwrap();
         let _ = scene::draw(&player, &name);
@@ -171,6 +164,16 @@ fn present(
             view.update_actor_poses(&player).unwrap();
             let _ = scene::draw(&player, &name);
             let _ = view.camera.uniform();
+            let shown: Vec<usize> = player
+                .world
+                .actors()
+                .iter()
+                .enumerate()
+                .filter(|(_, a)| presentation::presented(a))
+                .map(|(i, _)| i)
+                .collect();
+            assert_eq!(view.actor_poses.len(), shown.len());
+            assert_eq!(view.instances(&player).len(), shown.len());
             // Instances sit at authoritative positions and facing.
             let core = player.world.core().unwrap();
             for (instance, &i) in view.instances(&player).iter().zip(&shown) {
@@ -197,40 +200,50 @@ fn present(
             let physics = player.world.physics_report();
             for (index, (&i, pose)) in shown.iter().zip(&view.actor_poses).enumerate() {
                 let actor = &player.world.actors()[i];
-                let firing = conditions[i].using_primary;
-                let moving = !firing && ai.iter().any(|o| o.id == actor.id && o.moving);
+                let is_dying = conditions[i].dying;
+                let firing = !is_dying && conditions[i].using_primary;
+                let moving =
+                    !is_dying && !firing && ai.iter().any(|o| o.id == actor.id && o.moving);
                 let v = physics
                     .as_ref()
                     .and_then(|r| r.objects.iter().find(|o| o.id == actor.id))
                     .map_or([0.0; 3], |o| o.state.velocity);
                 let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-                let track = &mut tracks[index];
-                if (firing, moving) != (track.0, track.1) {
-                    (track.2, track.3) = (0.0, 1.0);
+                let track = tracks
+                    .entry(actor.id)
+                    .or_insert((false, false, false, 0.0, 1.0));
+                if (is_dying, firing, moving) != (track.0, track.1, track.2) {
+                    (track.3, track.4) = (0.0, 1.0);
+                } else if is_dying {
+                    track.3 = (track.3 + 1.0).min(dying.len().saturating_sub(1) as f32);
                 } else if moving {
                     if speed > 0.0 {
                         let desired = 30.0 / speed * (1000.0 / 30.0);
                         if desired > 0.0 {
-                            track.3 = 56.0 * 1000.0 / 30.0 / desired;
+                            track.4 = 56.0 * 1000.0 / 30.0 / desired;
                         }
                     }
-                    track.2 = advance(track.2, track.3, 56);
+                    track.3 = advance(track.3, track.4, 56);
                 } else {
-                    track.2 = advance(track.2, 1.0, if firing { 6 } else { 168 });
+                    track.3 = advance(track.3, 1.0, if firing { 6 } else { 168 });
                 }
-                (track.0, track.1) = (firing, moving);
-                let frames = if moving {
+                (track.0, track.1, track.2) = (is_dying, firing, moving);
+                let frames = if is_dying {
+                    dying.len()
+                } else if moving {
                     56
                 } else if firing {
                     6
                 } else {
                     168
                 };
-                let mut sampled = track.2.round_ties_even() as usize;
+                let mut sampled = track.3.round_ties_even() as usize;
                 if sampled >= frames {
                     sampled = 0;
                 }
-                let (clip, hashes) = if firing {
+                let (clip, hashes) = if is_dying {
+                    ("art/w3d/airngr_dta.w3d", &dying)
+                } else if firing {
                     ("art/w3d/airngr_ata.w3d", &fire)
                 } else if moving {
                     ("art/w3d/airngr_rna.w3d", &run)
@@ -242,7 +255,7 @@ fn present(
                     "{name} tick {tick}"
                 );
                 assert!(
-                    pose.requested_frame == track.2 && pose.sampled_frame as usize == sampled,
+                    pose.requested_frame == track.3 && pose.sampled_frame as usize == sampled,
                     "{name} tick {tick}"
                 );
                 assert_eq!(pose.vertex_offset as usize, index * vertices);
@@ -448,13 +461,18 @@ fn scripted_sandbox_clicks_select_move_attack_and_replay() {
         .iter()
         .map(|b| b.note)
         .collect();
-    assert_eq!(notes, ["death: die modules not ported"; 3]);
+    assert_eq!(
+        notes,
+        ["death: FX playback not ported (phase choice draws retained)"; 3]
+    );
+    assert!((1..=3).all(|id| replay.core().unwrap().object(id).is_none()));
+    assert_eq!(replay.actors()[0].id, 4);
     let ends: Vec<(f32, u32)> = replay
         .actors()
         .iter()
         .map(|a| (a.health, a.shots))
         .collect();
-    assert_eq!(ends, [(0.0, 19), (0.0, 51), (0.0, 27), (10.0, 45)]);
+    assert_eq!(ends, [(10.0, 45)]);
 }
 
 #[test]

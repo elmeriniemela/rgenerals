@@ -247,6 +247,7 @@ pub struct View {
     pub animation: Option<rsage_assets::w3d::animation::LoadedClip>,
     pub rifle_clip: Option<rsage_assets::w3d::animation::LoadedClip>,
     /// ConditionState MOVING clip for object worlds.
+    pub dying_clip: Option<rsage_assets::w3d::animation::LoadedClip>,
     pub run_clip: Option<rsage_assets::w3d::animation::LoadedClip>,
     pub actor_poses: Vec<crate::rifle::PoseReport>,
     pub actor_vertices: Vec<crate::model::Vertex>,
@@ -255,7 +256,7 @@ pub struct View {
         rsage_assets::w3d::animation::Workspace,
         rsage_assets::w3d::animation::Pose,
     )>,
-    actor_keys: Vec<(bool, bool, u32)>,
+    actor_keys: Vec<(bool, bool, bool, u32)>,
 }
 impl View {
     pub fn new(map: LoadedMap, model: Option<LoadedModel>) -> Self {
@@ -271,6 +272,7 @@ impl View {
             animation: None,
             rifle_clip: None,
             run_clip: None,
+            dying_clip: None,
             actor_poses: vec![],
             actor_vertices: vec![],
             inspect: false,
@@ -344,7 +346,7 @@ impl View {
                 .flat_map(|_| plan.vertices.iter().copied())
                 .collect();
             self.actor_samples.resize_with(count, Default::default);
-            self.actor_keys.resize(count, (false, false, u32::MAX));
+            self.actor_keys = vec![(false, false, false, u32::MAX); count];
             self.actor_poses
                 .resize_with(count, || crate::rifle::PoseReport {
                     id: 0,
@@ -357,11 +359,18 @@ impl View {
                 });
         }
         for (index, track) in binding.tracks.iter().enumerate() {
-            let key = (track.firing, track.moving, track.frame.to_bits());
+            let key = (
+                track.dying,
+                track.firing,
+                track.moving,
+                track.frame.to_bits(),
+            );
             if self.actor_keys[index] == key {
                 continue;
             }
-            let clip = if track.firing {
+            let clip = if track.dying {
+                self.dying_clip.as_ref().unwrap()
+            } else if track.firing {
                 self.rifle_clip.as_ref().unwrap()
             } else if track.moving {
                 self.run_clip.as_ref().unwrap()

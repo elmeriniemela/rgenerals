@@ -87,6 +87,7 @@ fn every_scenario_meets_its_assertions_and_expectations() {
         .filter(|n| n.ends_with(".json"))
         .collect();
     names.sort();
+    let mut failures = vec![];
     for name in names {
         let Some(run) = play(&name, |_| {}) else {
             return;
@@ -103,8 +104,11 @@ fn every_scenario_meets_its_assertions_and_expectations() {
                 )
             })
             .collect();
-        assert!(run.assertions && failed.is_empty(), "{name}: {failed:#?}");
+        if !run.assertions || !failed.is_empty() {
+            failures.push(format!("{name}: {failed:#?}"));
+        }
     }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 #[test]
@@ -239,7 +243,8 @@ fn terrain_worlds_own_stock_geometry_partition_and_physics() {
     };
     let terrain = json(run.world.terrain_report().unwrap());
     assert_eq!(terrain["terrain"]["active_boundary"], 0);
-    assert_eq!(terrain["points"].as_array().unwrap().len(), 3);
+    assert_eq!(terrain["points"].as_array().unwrap().len(), 2);
+    assert!(run.world.core().unwrap().object(1).is_none());
     assert!(
         !first_terrain.unwrap()["rays"]
             .as_array()
@@ -248,7 +253,7 @@ fn terrain_worlds_own_stock_geometry_partition_and_physics() {
     );
     let partition = json(run.world.partition_report().unwrap());
     assert_eq!(partition["config"]["cell_size"], 40.0);
-    assert_eq!(partition["objects"].as_array().unwrap().len(), 3);
+    assert_eq!(partition["objects"].as_array().unwrap().len(), 2);
     for entry in partition["objects"].as_array().unwrap() {
         assert_eq!(
             entry["geometry"],
@@ -265,7 +270,10 @@ fn terrain_worlds_own_stock_geometry_partition_and_physics() {
     }
     let processed = &second_partition.unwrap()["last_update"]["processed"];
     assert!(truthy(processed));
-    assert_eq!(run.world.positions().unwrap()[0], [950.0, 1350.0, 11.25]);
+    assert_eq!(
+        run.world.positions().unwrap()[0],
+        [1061.5, 1350.0, 11.781249]
+    );
 
     // Source TWO_LEGS controller definition read from stock INI.
     let mut turned = false;
@@ -363,4 +371,71 @@ fn fresh_worlds_repeat_and_every_stock_template_constructs() {
     );
     assert_eq!(factory.modules["ActiveBody"][1], 0);
     assert_eq!(factory.modules["ObjectSMCHelper"], [0, factory.objects]);
+}
+
+#[test]
+fn stock_ranger_death_uses_template_timing_and_cleans_up_shared_world() {
+    let mut death_tick = None;
+    let mut death_z = None;
+    let mut removed = false;
+    let Some(run) = play("ranger-move-attack.json", |w| {
+        let core = w.core().unwrap();
+        if let Some(o) = core.object(2) {
+            if let Some(d) = o.actor.death_tick {
+                death_tick = Some(d);
+                let z = *death_z.get_or_insert(o.position[2]);
+                let frame = w.tick() - 1;
+                assert!(frame < d + 240);
+                if frame >= d + 2 {
+                    assert!(o.conditions.dying && !o.conditions.using_primary);
+                    assert_eq!(o.ai().unwrap().state(), Some(rsage_sim::ai::AI_DEAD));
+                }
+                if frame < d + 90 {
+                    assert_eq!(o.position[2], z);
+                } else {
+                    let want = z - (frame - d - 89) as f32 * (0.5 / 30.0);
+                    assert!((o.position[2] - want).abs() < 0.001);
+                }
+                assert!(!core.selection(2).contains(&2));
+            }
+        } else {
+            let d = death_tick.expect("death notification before destruction");
+            if !removed {
+                assert_eq!(w.tick() - 1, d + 240);
+            }
+            removed = true;
+            assert!(core.partition().unwrap().entry(2).is_none());
+            assert!(
+                core.physics_report()
+                    .unwrap()
+                    .objects
+                    .iter()
+                    .all(|o| o.id != 2)
+            );
+            let cells = core.pathfinder().unwrap().unit_cells(2);
+            assert_eq!((cells.current, cells.goal), ([-1; 2], [-1; 2]));
+            for (h, r) in core
+                .module_refs()
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| r.object == 2)
+            {
+                let _ = r;
+                assert!(core.scheduler().modules()[h].index().is_none());
+            }
+        }
+    }) else {
+        return;
+    };
+    assert!(removed && run.checker.passed());
+    assert!(
+        run.world
+            .core()
+            .unwrap()
+            .object(1)
+            .unwrap()
+            .actor
+            .target
+            .is_none()
+    );
 }

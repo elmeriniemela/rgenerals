@@ -10,6 +10,7 @@ pub struct Config {
     pub fire_frames: u32,
     /// ConditionState MOVING clip: frame rate, frame count, DistanceCovered.
     pub run: Option<(u32, u32, f32)>,
+    pub dying: Option<(u32, u32)>,
 }
 /// MSEC_PER_LOGICFRAME_REAL.
 const MSEC_PER_LOGICFRAME: f32 = 1000.0 / 30.0;
@@ -17,6 +18,7 @@ const MSEC_PER_LOGICFRAME: f32 = 1000.0 / 30.0;
 pub struct Track {
     pub id: u32,
     pub firing: bool,
+    pub dying: bool,
     /// Playing the MOVING clip (not firing, MODELCONDITION_MOVING set).
     pub moving: bool,
     pub frame: f32,
@@ -56,32 +58,33 @@ pub fn motion_inputs(world: &rsage_scenario::World) -> Vec<(bool, f32)> {
 pub struct Binding {
     pub tracks: Vec<Track>,
     config: Config,
+    initial_ids: Vec<u32>,
 }
 impl Binding {
     pub fn new(ids: impl Iterator<Item = u32>, config: Config) -> Self {
+        let initial_ids: Vec<_> = ids.collect();
         Self {
-            tracks: ids
+            tracks: initial_ids
+                .iter()
+                .copied()
                 .map(|id| Track {
                     id,
                     firing: false,
+                    dying: false,
                     moving: false,
                     frame: 0.0,
                     multiplier: 1.0,
                 })
                 .collect(),
             config,
+            initial_ids,
         }
     }
     pub fn reset(&mut self) {
-        for track in &mut self.tracks {
-            track.firing = false;
-            track.moving = false;
-            track.frame = 0.0;
-            track.multiplier = 1.0;
-        }
+        *self = Self::new(self.initial_ids.iter().copied(), self.config);
     }
     /// Tracks follow presented actors; `actors` gives each condition's actor and
-    /// `motion` its (MOVING, speed) inputs. USING_WEAPON_A wins over MOVING.
+    /// `motion` its (MOVING, speed) inputs. DYING wins, then USING_WEAPON_A, then MOVING.
     pub fn step_conditions(
         &mut self,
         actors: &[rsage_sim::Actor],
@@ -90,17 +93,29 @@ impl Binding {
     ) {
         assert_eq!(actors.len(), conditions.len());
         assert_eq!(actors.len(), motion.len());
-        let tracked = actors
+        // Destruction shrinks/reorders the presented actor list. Retain tracks by ID
+        // so a survivor never inherits another actor's pose or animation time.
+        self.tracks.retain(|t| actors.iter().any(|a| a.id == t.id));
+        for (actor, (condition, &(moving, speed))) in actors
             .iter()
             .zip(conditions.iter().zip(motion))
-            .filter(|(a, _)| crate::presentation::presented(a));
-        for (track, (actor, (condition, &(moving, speed)))) in self.tracks.iter_mut().zip(tracked) {
-            assert_eq!(track.id, actor.id);
-            let firing = condition.using_primary;
-            let moving = !firing && moving && self.config.run.is_some();
-            if firing != track.firing || moving != track.moving {
+            .filter(|(a, _)| crate::presentation::presented(a))
+        {
+            let track = self
+                .tracks
+                .iter_mut()
+                .find(|t| t.id == actor.id)
+                .expect("initial actor track");
+            let dying = condition.dying && self.config.dying.is_some();
+            let firing = !dying && condition.using_primary;
+            let moving = !dying && !firing && moving && self.config.run.is_some();
+            if dying != track.dying || firing != track.firing || moving != track.moving {
                 track.frame = 0.0;
                 track.multiplier = 1.0;
+            } else if dying {
+                let (fps, frames) = self.config.dying.unwrap();
+                track.frame =
+                    (track.frame + fps as f32 / 30.0).min(frames.saturating_sub(1) as f32);
             } else if let (true, Some((fps, frames, distance))) = (moving, self.config.run) {
                 // W3DModelDraw::adjustAnimSpeedToMovementSpeed.
                 if distance > 0.0 && speed > 0.0 {
@@ -120,6 +135,7 @@ impl Binding {
                 };
                 track.frame = advance_loop(track.frame, fps as f32 / 30.0, frames);
             }
+            track.dying = dying;
             track.firing = firing;
             track.moving = moving;
         }
@@ -177,6 +193,7 @@ mod tests {
         let mut binding = Binding::new(
             [7].into_iter(),
             Config {
+                dying: None,
                 run: Some((30, 56, 30.0)),
                 idle_fps: 30,
                 idle_frames: 168,
@@ -205,12 +222,62 @@ mod tests {
         assert_eq!(binding.tracks[0].frame, 0.0);
     }
     #[test]
+    fn death_holds_the_final_pose_removal_preserves_survivor_time_and_reset_restores_ids() {
+        let actor = |id| rsage_sim::Actor {
+            id,
+            player: 1,
+            health: 0.0,
+            ammo: 0,
+            ready_at: 0,
+            target: None,
+            shots: 0,
+            death_tick: Some(0),
+        };
+        let actors = [actor(1), actor(2)];
+        let dying = rsage_sim::objects::Conditions {
+            dying: true,
+            using_primary: true,
+            ..Default::default()
+        };
+        let idle = rsage_sim::objects::Conditions::default();
+        let config = Config {
+            idle_fps: 30,
+            idle_frames: 168,
+            fire_fps: 30,
+            fire_frames: 6,
+            run: Some((30, 56, 30.0)),
+            dying: Some((30, 4)),
+        };
+        let mut binding = Binding::new([1, 2].into_iter(), config);
+        for _ in 0..10 {
+            binding.step_conditions(
+                &actors,
+                &[dying.clone(), idle.clone()],
+                &[(true, 1.0), (false, 0.0)],
+            );
+        }
+        assert!(binding.tracks[0].dying && !binding.tracks[0].firing && !binding.tracks[0].moving);
+        assert_eq!(binding.tracks[0].frame, 3.0);
+        assert_eq!(binding.tracks[1].frame, 10.0);
+        binding.step_conditions(&actors[1..], std::slice::from_ref(&idle), &[(false, 0.0)]);
+        assert_eq!(binding.tracks.len(), 1);
+        assert_eq!((binding.tracks[0].id, binding.tracks[0].frame), (2, 11.0));
+        binding.reset();
+        assert_eq!(
+            binding.tracks.iter().map(|t| t.id).collect::<Vec<_>>(),
+            vec![1, 2]
+        );
+        binding.step_conditions(&actors, &[idle.clone(), idle], &[(false, 0.0); 2]);
+        assert!(binding.tracks.iter().all(|t| !t.dying && t.frame == 1.0));
+    }
+    #[test]
     fn shared_draw_data_resolves_and_rejects_other_modes_and_models() {
         let mut draw = rsage_sim::objects::DrawData {
             model: "AIRngr_SKN".into(),
             primary_animation: Some("AIRngr_SKL.AIRngr_ATA".into()),
             primary_mode: Some("LOOP".into()),
             moving_animation: None,
+            dying_animation: None,
         };
         assert_eq!(
             resolve(&draw, "AIRNGR_SKN").unwrap(),

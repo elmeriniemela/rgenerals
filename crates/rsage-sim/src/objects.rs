@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+pub mod death;
 mod group;
 pub use group::GroupConfig;
 
@@ -43,6 +44,10 @@ pub enum ModuleData {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mood: Option<ai::Mood>,
     },
+    SlowDeath {
+        tag: String,
+        data: death::SlowDeath,
+    },
     DiagnosticSleep {
         tag: String,
         frames: u32,
@@ -58,6 +63,7 @@ impl ModuleData {
         match self {
             Self::ActiveBody { tag, .. }
             | Self::AiUpdate { tag, .. }
+            | Self::SlowDeath { tag, .. }
             | Self::DiagnosticSleep { tag, .. }
             | Self::Stub { tag, .. } => tag,
         }
@@ -117,6 +123,9 @@ pub struct DrawData {
     /// ConditionState MOVING: clip and its DistanceCovered (W3DAnimationInfo).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moving_animation: Option<(String, f32)>,
+    /// Bounded DYING ONCE clip preview; full Drawable random matching is deferred.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dying_animation: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -232,6 +241,8 @@ pub struct Conditions {
     pub aiming: bool,
     pub firing: bool,
     pub using_primary: bool,
+    #[serde(default)]
+    pub dying: bool,
 }
 /// A place where the original would continue into a subsystem not ported yet.
 /// Diagnostic only: not part of authoritative state or checksums.
@@ -257,6 +268,7 @@ pub struct Object {
     ai: Option<Ai>,
     reloading: bool,
     last_shot: Option<u32>,
+    death: Option<(usize, death::State)>,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct ModuleRef {
@@ -765,6 +777,7 @@ impl World {
             ai: None,
             reloading: false,
             last_shot: None,
+            death: None,
         }));
         if self.lookup.len() <= id as usize {
             self.lookup.resize(id as usize + 1, None);
@@ -1450,15 +1463,15 @@ impl World {
     }
     pub fn checksum_schema(&self) -> &'static str {
         if self.movement_enabled {
-            "rsage-object-world-movement-v1"
+            "rsage-object-world-movement-v2"
         } else if !self.locomotor_probes.is_empty() {
-            "rsage-object-world-locomotor-v1"
+            "rsage-object-world-locomotor-v2"
         } else if self.physics_enabled {
-            "rsage-object-world-physics-v1"
+            "rsage-object-world-physics-v2"
         } else if self.partition.is_some() {
-            "rsage-object-world-spatial-v1"
+            "rsage-object-world-spatial-v2"
         } else {
-            "rsage-object-world-state-v3"
+            "rsage-object-world-state-v4"
         }
     }
     /// Authoritative position setter for the future PhysicsBehavior path.
@@ -1619,6 +1632,9 @@ impl World {
             if self.scheduler.modules()[handle].index().is_some() {
                 self.scheduler.remove(handle);
             }
+        }
+        for selection in self.selections.values_mut() {
+            selection.retain(|&object| object != id);
         }
         self.objects[index] = None;
         self.lookup[id as usize] = None;
@@ -1918,6 +1934,7 @@ impl World {
             }
             self.next_locomotor_probe += 1;
         }
+        let mut destroy_list = Vec::new();
         while let Some(handle) = self.scheduler.begin_due(self.tick) {
             let reference = &self.module_refs[handle];
             let index = self
@@ -1929,6 +1946,23 @@ impl World {
                 ModuleData::AiUpdate {
                     locomotor_sleep, ..
                 } => self.update_ai(index, locomotor_sleep, &mut emit),
+                ModuleData::SlowDeath { .. } => {
+                    if !self.objects[index]
+                        .as_ref()
+                        .unwrap()
+                        .death
+                        .as_ref()
+                        .is_some_and(|(active, _)| *active == slot)
+                    {
+                        self.scheduler
+                            .finish_update(self.tick, SLEEP_FOREVER as i32);
+                        continue;
+                    }
+                    if self.update_death(index, slot) {
+                        destroy_list.push(self.objects[index].as_ref().unwrap().actor.id);
+                    }
+                    SLEEP_NONE
+                }
                 // Unported module: do nothing and sleep until something wakes it.
                 ModuleData::Stub { .. } => {
                     if self
@@ -1950,12 +1984,19 @@ impl World {
         if let Some(p) = &mut self.partition {
             p.update();
         }
+        for id in destroy_list {
+            self.destroy(id).expect("deferred destruction");
+        }
         // Source condition input projection after updates; Drawable matching stays client-side.
         for o in self.objects.iter_mut().flatten() {
             let a = o.attack_snapshot();
-            o.conditions.attacking = o.ai.as_ref().is_some_and(Ai::attacking);
-            o.conditions.aiming = a.aiming;
-            o.conditions.firing = a.firing;
+            o.conditions.dying =
+                o.ai.as_ref()
+                    .is_some_and(|a| a.state() == Some(ai::AI_DEAD));
+            o.conditions.attacking =
+                !o.conditions.dying && o.ai.as_ref().is_some_and(Ai::attacking);
+            o.conditions.aiming = !o.conditions.dying && a.aiming;
+            o.conditions.firing = !o.conditions.dying && a.firing;
             o.conditions.using_primary = o.actor.health > 0.0
                 && (o.last_shot == Some(self.tick)
                     || (o.conditions.attacking
@@ -1968,7 +2009,10 @@ impl World {
         let id = o.actor.id;
         let angle = self.partition.as_ref().unwrap().entry(id).unwrap().angle;
         let terrain = self.terrain.as_ref().unwrap();
-        let mut inputs = crate::physics::Inputs::default();
+        let mut inputs = crate::physics::Inputs {
+            held: o.death.as_ref().is_some_and(|(_, s)| s.held),
+            ..Default::default()
+        };
         if let Some((l, _)) = self.locomotors.get(&id) {
             inputs.stick_to_ground = l.definition().stick_to_ground;
             inputs.friction_when_airborne = l.definition().airborne_friction;
@@ -1998,6 +2042,19 @@ impl World {
         emit: &mut impl FnMut(Event),
     ) -> u32 {
         let id = self.objects[index].as_ref().unwrap().actor.id;
+        if self.objects[index]
+            .as_ref()
+            .unwrap()
+            .ai
+            .as_ref()
+            .is_some_and(|a| a.state() == Some(ai::AI_DEAD))
+            && self.templates[self.objects[index].as_ref().unwrap().template].is_kind_of("INFANTRY")
+            && let Some((_, physics)) = self.physics.get_mut(&id)
+        {
+            let v = physics.snapshot().velocity;
+            let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+            physics.scrub_velocity_2d(speed * 0.8);
+        }
         let mut module = self.objects[index].as_mut().unwrap().ai.take().unwrap();
         let mut rng = self.random.logic.clone();
         let mut effects = ai::Effects::default();
@@ -2028,6 +2085,105 @@ impl World {
             return sleep;
         }
         sleep.min(self.update_locomotor_probe(id))
+    }
+    /// Object::onDie dispatches in behavior order. The current weapon path deals
+    /// NORMAL deaths to REGULAR objects with no status inputs.
+    fn on_die(&mut self, index: usize, actual: f32, clipped: f32, maximum: f32) {
+        let o = self.objects[index].as_ref().unwrap();
+        let id = o.actor.id;
+        let candidates: Vec<_> = o
+            .modules
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, m)| {
+                if let ModuleData::SlowDeath { data, .. } = m
+                    && data.mux.applicable("NORMAL", "REGULAR", &[])
+                {
+                    Some((slot, data.clone(), data.weight(actual, clipped, maximum)))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if candidates.is_empty() {
+            // Preserve explicit inert modules for unported death implementations.
+            self.boundary(id, "death: no applicable ported die module");
+            return;
+        }
+        let o = self.objects[index].as_mut().unwrap();
+        if let Some(ai) = &mut o.ai {
+            ai.mark_as_dead();
+        }
+        if let Some(handle) = self.ai_handle(index) {
+            self.scheduler.wake_ai(handle, self.tick);
+        }
+        for selection in self.selections.values_mut() {
+            selection.retain(|&o| o != id);
+        }
+        let total = candidates.iter().map(|(_, _, weight)| weight).sum();
+        let mut roll = self.random.logic.int(1, total);
+        for (slot, data, weight) in candidates {
+            roll -= weight;
+            if roll > 0 {
+                continue;
+            }
+            if data.unsupported {
+                self.boundary(id, "death: fling/OCL/weapon phases not ported");
+                return;
+            }
+            let state = data.begin(self.tick, &mut self.random.logic);
+            let handle = self.objects[index]
+                .as_ref()
+                .unwrap()
+                .handles
+                .iter()
+                .copied()
+                .find(|&h| self.module_refs[h].slot == slot)
+                .unwrap();
+            self.scheduler
+                .set_wake_delay(handle, self.tick, state.wake_delay.max(SLEEP_NONE));
+            self.objects[index].as_mut().unwrap().death = Some((slot, state));
+            data.phase(0, &mut self.random.logic);
+            if data.fx.iter().any(|&n| n != 0) {
+                self.boundary(
+                    id,
+                    "death: FX playback not ported (phase choice draws retained)",
+                );
+            }
+            return;
+        }
+    }
+    fn update_death(&mut self, index: usize, slot: usize) -> bool {
+        let o = self.objects[index].as_mut().unwrap();
+        let Some((active, state)) = &mut o.death else {
+            return false;
+        };
+        if *active != slot {
+            return false;
+        }
+        let ModuleData::SlowDeath { data, .. } = &o.modules[slot] else {
+            unreachable!()
+        };
+        let mut position = o.position;
+        let id = o.actor.id;
+        let sink = self.tick >= state.sink && data.sink_rate > 0.0;
+        if sink {
+            state.held = true;
+            position[2] -= data.sink_rate;
+        }
+        if self.tick >= state.midpoint && !state.midpoint_done {
+            data.phase(1, &mut self.random.logic);
+            state.midpoint_done = true;
+        }
+        let destroy = self.tick >= state.destruction;
+        if destroy {
+            data.phase(2, &mut self.random.logic);
+        }
+        if sink {
+            self.set_position(id, position)
+                .expect("bounded sinking corpse");
+        }
+        destroy
     }
     /// The ported weapon/body arithmetic for one shot.
     fn fire(&mut self, index: usize, target: u32, emit: &mut impl FnMut(Event)) {
@@ -2061,18 +2217,6 @@ impl World {
         if died {
             victim.actor.death_tick = Some(tick);
         }
-        let mut death_boundary = None;
-        if died {
-            // Die modules are stubs. SlowDeathBehavior::onDie marks the AI dead and
-            // deselects the object for every player; apply those two effects.
-            let slow_death = victim.modules.iter().any(
-                |m| matches!(m, ModuleData::Stub { name, .. } if name.ends_with("SlowDeathBehavior")),
-            );
-            if slow_death && let Some(ai) = victim.ai.as_mut() {
-                ai.mark_as_dead();
-            }
-            death_boundary = Some(victim.actor.id);
-        }
         let source = self.objects[index].as_mut().unwrap();
         source.actor.shots += 1;
         source.actor.ammo -= 1;
@@ -2094,18 +2238,20 @@ impl World {
             health,
             died,
         });
-        if let Some(dead) = death_boundary {
-            for selection in self.selections.values_mut() {
-                selection.retain(|&o| o != dead);
-            }
-            self.boundary(dead, "death: die modules not ported");
+        // ActiveBody::attemptDamage's fear check precedes onDie; audio itself is
+        // outside the core. Exact threshold hits intentionally consume no draw.
+        if before / maximum > 0.25 && health / maximum < 0.25 && health > 0.0 {
+            self.random.logic.int(0, 99);
+        }
+        if died {
+            self.on_die(j, damage, before - health, maximum);
         }
     }
-    /// Diagnostic fixture schema v3: word CRC of authoritative state, NOT retail
+    /// Diagnostic fixture schema v4: word CRC of authoritative state, NOT retail
     /// snapshot/XferCRC compatibility.
     pub fn checksum(&self) -> u32 {
         let mut crc = Crc::default();
-        crc.update(b"rsage-object-world-state-v3");
+        crc.update(b"rsage-object-world-state-v4");
         let mut word = |v: u32| crc.update(&v.to_le_bytes());
         let opt = |v: Option<u32>| v.unwrap_or(u32::MAX);
         word(self.config_crc);
@@ -2163,6 +2309,7 @@ impl World {
                 u32::from(o.conditions.aiming),
                 u32::from(o.conditions.firing),
                 u32::from(o.conditions.using_primary),
+                u32::from(o.conditions.dying),
                 o.aim.relative_angle.to_bits(),
                 o.aim.aim_delta.to_bits(),
                 u32::from(o.aim.preventing_aim),
@@ -2170,6 +2317,22 @@ impl World {
                 opt(o.last_shot),
             ] {
                 word(v);
+            }
+            if let Some((slot, s)) = &o.death {
+                for v in [
+                    1,
+                    *slot as u32,
+                    s.sink,
+                    s.midpoint,
+                    s.destruction,
+                    u32::from(s.midpoint_done),
+                    u32::from(s.held),
+                    s.wake_delay,
+                ] {
+                    word(v);
+                }
+            } else {
+                word(0);
             }
             match &o.ai {
                 None => word(0),
@@ -2282,6 +2445,16 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         ModuleData::AiUpdate {
             locomotor_sleep, ..
         } => update && (*locomotor_sleep == SLEEP_NONE || *locomotor_sleep == SLEEP_FOREVER),
+        ModuleData::SlowDeath { data, .. } => {
+            update
+                && data.sink_rate.is_finite()
+                && data.sink_rate >= 0.0
+                && data.overkill_bonus.is_finite()
+                && data.sink_delay <= 1_000_000
+                && data.sink_variance <= 1_000_000
+                && data.destruction_delay <= 1_000_000
+                && data.destruction_variance <= 1_000_000
+        }
         ModuleData::DiagnosticSleep { frames, .. } => update && (1..=1_000_000).contains(frames),
         ModuleData::Stub { name, .. } => !name.is_empty(),
     };

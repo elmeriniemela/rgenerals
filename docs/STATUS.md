@@ -9,6 +9,7 @@ still incomplete. No stock executable has been run as an oracle.
 | Verified VFS/BIG/INI, RNG/numeric/CRC primitives | [FOUNDATION](FOUNDATION.md) |
 | Weapon/body, attack-state and scheduled attack/duel probes | [COMBAT](COMBAT.md), [ATTACK](ATTACK.md), [SCHEDULER](SCHEDULER.md) |
 | All stock INI definitions via generated original tables | [DEFINITIONS](DEFINITIONS.md) |
+| Ranger normal-death timing, sinking and corpse removal | [OBJECTS](OBJECTS.md#infantry-death-lifecycle) |
 | Object factory for every stock template; module world with condition inputs | [OBJECTS](OBJECTS.md) |
 | GameMessages, selections and idle/move/attack/dead AI subset | [OBJECTS](OBJECTS.md), [ATTACK](ATTACK.md) |
 | Authoritative positions, partition coverage and original 2D Ranger range queries | [PARTITION](PARTITION.md), [GEOMETRY](GEOMETRY.md) |
@@ -23,13 +24,13 @@ still incomplete. No stock executable has been run as an oracle.
 
 Remaining gameplay dependencies: vehicle formations, collision response, grid water,
 full targeting/outer AI, module lifecycle/sleep calculation and
-original death/experience callbacks. Full draw-state selection, broader materials,
-death animation and full map semantics remain open. See [PARITY](PARITY.md) for coverage.
+broader death/experience callbacks. Full draw-state selection, broader materials,
+full death animation selection and map semantics remain open. See [PARITY](PARITY.md) for coverage.
 
 Priority (D22): gameplay breadth before presentation. Terrain/model polish is
 parked; definitions, object creation and the command path are available.
 Step 5 closed: stock map objects spawn and their structures block routes. Milestone
-4's sandbox has click commands with replayable sessions; idle infantry acquire enemies and return fire; infantry group moves are ported. Next: infantry death.
+4's sandbox has click commands with replayable sessions; idle infantry acquire enemies and return fire; infantry group moves are ported. Ranger normal-death removal is ported. Next: USA dozer move orders.
 
 Next: [bounded task and user visual-review state](NEXT.md).
 Start with `python3 tools/context.py`; [PARITY](PARITY.md) owns coverage and

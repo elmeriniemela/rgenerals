@@ -321,6 +321,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::Stub { name, .. } => (name.as_str(), false),
                 ModuleData::ActiveBody { .. } => ("ActiveBody", true),
                 ModuleData::AiUpdate { .. } => ("AIUpdateInterface", true),
+                ModuleData::SlowDeath { .. } => ("SlowDeathBehavior", true),
                 ModuleData::DiagnosticSleep { .. } => ("DiagnosticSleep", true),
             };
             modules.entry(name.into()).or_default()[usize::from(!ported)] += 1;

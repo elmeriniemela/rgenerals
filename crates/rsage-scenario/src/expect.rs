@@ -30,6 +30,9 @@ pub struct Expectation {
     pub min_shots: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dead: Option<bool>,
+    /// Object is no longer in the authoritative world.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -80,7 +83,7 @@ impl Checker {
             let e = &o.expectation;
             let object = world.core().and_then(|c| c.object(e.object));
             let Some(object) = object else {
-                o.passed = Some(false);
+                o.passed = Some(e.removed == Some(true));
                 o.observed = "object missing".into();
                 continue;
             };
@@ -92,7 +95,8 @@ impl Checker {
                 .map(|[nx, ny]| ((x - nx).powi(2) + (y - ny).powi(2)).sqrt());
             let dead = actor.death_tick.is_some_and(|t| t <= tick);
             o.passed = Some(
-                e.state.as_deref().is_none_or(|s| state == Some(s))
+                e.removed != Some(true)
+                    && e.state.as_deref().is_none_or(|s| state == Some(s))
                     && distance.is_none_or(|d| d <= e.within.unwrap_or(20.0))
                     && e.health.is_none_or(|h| actor.health == h)
                     && e.shots.is_none_or(|s| actor.shots == s)
@@ -117,6 +121,18 @@ impl Checker {
 /// Reject expectations that can never be checked.
 pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) -> crate::Result<()> {
     for e in expectations {
+        if e.removed == Some(true)
+            && (e.state.is_some()
+                || e.near.is_some()
+                || e.health.is_some()
+                || e.shots.is_some()
+                || e.min_shots.is_some()
+                || e.dead.is_some())
+        {
+            return Err(crate::Error(
+                "removed expectation cannot assert live object fields".into(),
+            ));
+        }
         if e.tick == 0 || e.tick > tick_limit {
             return Err(crate::Error(format!(
                 "expectation tick {} outside 1..={tick_limit}",

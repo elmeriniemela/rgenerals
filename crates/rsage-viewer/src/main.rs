@@ -348,6 +348,11 @@ fn prepare(
         Some((name, distance)) => Some((load(&rifle::clip_path(name)?, &view)?, *distance)),
         None => None,
     };
+    let dying = draw
+        .dying_animation
+        .as_ref()
+        .map(|name| load(&rifle::clip_path(name)?, &view))
+        .transpose()?;
     let idle = &view.animation.as_ref().unwrap().clip;
     player.rifle = Some(rifle::Binding::new(
         presented.iter().map(|&(id, _)| id),
@@ -356,11 +361,15 @@ fn prepare(
             idle_frames: idle.frame_count,
             fire_fps: fire.clip.frame_rate,
             fire_frames: fire.clip.frame_count,
+            dying: dying
+                .as_ref()
+                .map(|d| (d.clip.frame_rate, d.clip.frame_count)),
             run: run
                 .as_ref()
                 .map(|(r, d)| (r.clip.frame_rate, r.clip.frame_count, *d)),
         },
     ));
+    view.dying_clip = dying;
     view.rifle_clip = Some(fire);
     view.run_clip = run.map(|(r, _)| r);
     view.update_actor_poses(&player)?;
