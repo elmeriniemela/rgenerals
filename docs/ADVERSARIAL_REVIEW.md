@@ -1,56 +1,124 @@
-# Adversarial review: viewer, demos and visual review
+# Token and process review: milestone 5 session (2026-10-12)
 
-Review date 2026-10-12, against the working tree after the workflow-review fixes.
-The previous review's findings are implemented, except the trace-size finding,
-which is carried over below (row 6). No graphical launch was made; evidence comes
-from code, scenarios, docs, check scripts and saved reports. Savings figures are estimates.
+Written at the end of a long agent session so the next agent can continue without
+re-deriving context. Findings are about **agent cost per shipped feature**, not
+simulation correctness. Estimates are from memory of the session, not measured.
 
-## Target
+## Where the session stood
 
-There should be one way to look at progress. You pick a scenario, and the viewer
-always shows that scenario's map with its rendered units. The scenario file says
-what the headless checks assert and what to watch. Agents run the scenario from the
-command line and read text reports. You run the same file in the viewer and judge
-it visually.
+Work was done in `/home/elmeri/Projects/rsage` (not this directory). Four commits, each
+with a UAT entry and demo command:
 
-## Findings
+| Commit | Outcome | Demo scenario |
+|---|---|---|
+| `7676096` | `ProductionUpdate` queue/cost/refund/exit; supply center builds Chinooks that gather on their own; `AI_FOLLOW_EXITPRODUCTION_PATH`; `Scheduler::register` allowed inside an update | `scenarios/supply-production.json` |
+| `b1be177` | Barracks and war factory via `DefaultProductionExitUpdate`, door timing, `MSG_SET_RALLY_POINT`, `TransportAIUpdate` (Humvee) loaded as base AI | `barracks-production.json`, `war-factory-production.json` |
+| `32a143d` | Dozer builds any box structure; supply-center `SupplyBuildBorder` rule; dock/queue attached to built producers | `base-expansion.json` |
+| `68d1789` | Host-level scripted opponent (`controllers`, `docs/CONTROLLER.md`); Rangers fight structures (geometry radius, `SMALL_ARMS` armor) | `scripted-rush.json` |
 
-| Impact | Kind | Target | Cost today | Evidence | Action |
-|---|---|---|---|---|---|
-| High | Delete | Diagram view | It shows panels and text instead of the game, and is still the default whenever `--world-view` is missing. You reported it as useless. | `scene::draw` and its panel helpers (`crates/rsage-viewer/src/scene.rs:30-404`); `demo.py scenario`; the "diagram" mode in `check_viewer.py`; diagram draws in `playback.rs` tests. | Delete the diagram. The viewer always renders the world. |
-| High | Simplify | Launch modes and flags | 4 demo modes, 12 launcher flags and 15 viewer flags. Presentation choices are made at launch, not by the scenario, so the same scenario looks different depending on flags. | `tools/demo.py:13-24` (`combat`/`scenario`/`model`/`terrain`, `--idle-only`, `--base-pose`, `--animation`, `--map`, `--model`); viewer `Args` (`--world-view`, `--scene-map`, `--scene-model`, `--animation`, `--rifle-fire`, `--map`, `--model`, `--inspect-scene`). | The only input is the scenario path, plus `--paused`. Animation comes from object conditions. Overlays (pathfinding grid) become in-viewer key toggles. |
-| High | Process | Scenario ↔ check link | You can't see what the agent verified. 11 of 12 schema-2 scenarios have `"assertions": []`; expectations live in 147 Python asserts and in NEXT prose. | `tools/check_combat.py` (333 lines, per-scenario blocks); `scenarios/*.json` assertions; the earlier NEXT visual-review narration. The `Assertion` enum has only `Health`/`DeathTick`/`Shots` (`crates/rsage-sim/src/probe.rs:94`). | Each scenario carries a short `review` text and tick-anchored expectations: AI state, position near, health, death, shots. `rsage sim run` evaluates them and writes a text report. The viewer HUD shows the same list with pass/fail as ticks pass. Python per-scenario asserts move into the files. |
-| High | Simplify | Map and models come from flags, not the scenario | Map-less scenarios get made-up grid placement; mixed-template scenarios can't be viewed at all. | Hardcoded `--scene-map`/`--scene-model` defaults (`main.rs` `Args`); "display-only grid samples"; "viewer requires one shared model" error; three-faction only works in diagram mode. | The viewer loads the scenario's own map and each template's draw model. Scenarios without a map are headless-only. |
-| Medium | Delete | Separate map/model inspection path | A second entry path with its own camera/reset rules and docs, duplicating what any map scenario shows. | The `args.map` branch in `main.rs::execute`; `terrain::View.inspect`/`combat` flags; `demo.py terrain/model`; `--inspect-scene` in `check_viewer.py`; README "Stock map preview"/"Stock Ranger preview". | Terrain blends, the classification overlay and idle animation are reviewed via a map scenario (`tournament-desert-map.json` already exists). Delete the inspection path. |
-| Medium | Merge | Per-tick traces collected twice | Two copies of the same trace loop, then a large JSON comparison between them (installed-viewer 86 s). A 9000-tick sandbox trace is about 96 MB, 54 MB of it scheduler heaps. | `crates/rsage-cli/src/simulation.rs:112-203` and `crates/rsage-viewer/src/main.rs:622-760`; run `20261012T080358Z-146b6c29`. | Build one trace/report in `rsage-scenario` that both hosts call, and emit the scheduler heap only when it changes. The viewer check then compares per-tick checksums and presentation preparation (poses, instances). |
-| Medium | Delete | Legacy presentation variants | Code paths that exist only for map-less schema-1 probes. | Shot-event rifle preview and "display-only" placement (`rifle.rs`, `animation_binding` strings in `main.rs`); `widen_for_force_demo`; explicit-clip mode (`--animation`, `animation.rs`). | Once schema-1 probes are headless-only (D19 keeps them as algorithm regressions), delete these variants. |
-| Medium | Process | Visual-review list | Review items are demo flag combinations, not scenarios, so they don't map to any agent check. | NEXT "Visual review" (`--pathfind-grid`, `--map`, `terrain`); VIEWER "Earlier demos", "Explicit idle animation preview", "Per-actor firing demo". | Make the review list a list of scenario files, each with its `review` text. The scenario file is the review record. |
-| Low | Simplify | World-view HUD | The world view carries the diagram's diagnostic panels (command feed, "not ported" notes, probe labels). | `scene::draw_combat` (`scene.rs:405-627`): "LIVE RANGER COMBAT PROBE", "COMMANDS / FORCE+LOCO = PROBES". | A small HUD: tick and state, expectation pass/fail, selected unit, boundaries reached. |
+Full `RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh` and the viewer sweep
+(`cargo test --profile checked -p rsage-viewer -- --include-ignored`) passed on the last
+commit. Working tree was clean. `docs/NEXT.md` currently names **vehicle combat**
+(Humvee gun, damage types, armor tables).
 
-## Delete list
+**Read this before starting vehicle combat.** It is much larger than NEXT implies:
+the Humvee has a `Turret` block (`TurretAI.cpp`, 1466 lines: idle/scan/aim/fire/
+recenter state machine, turn rate 180 deg/s), three weapon slots with `WeaponSet`
+conditions (`PLAYER_UPGRADE` swaps sets), `DamageType = COMANCHE_VULCAN` needing a
+per-damage-type armor table, and `Weapon.cpp` is 3531 lines. Today combat is a frozen
+Ranger-only projection (`Definitions`, `small_arms_coefficient`; see
+`crates/rsage-scenario/src/definitions.rs`, `World::fire` in `crates/rsage-sim/src/objects.rs`).
+Split it before starting, for example: (1) per-damage-type armor tables and weapon
+`DamageType`, with Ranger vectors unchanged; (2) turret state machine; (3) Humvee gun
+scenario. Smaller, more visible alternatives: victory/defeat conditions; sell command.
+Crusader cannot load at all (`unsupported ground locomotor CrusaderLocomotor`, no
+tread locomotor).
 
-- **Viewer code:** `scene::draw`, the diagram panel helpers and the diagram branches in `main.rs` (live, `--headless-run`). The `playback.rs` tests that draw the diagram switch to the world HUD.
-- **Viewer flags:** `--world-view`, `--map`, `--model`, `--animation`, `--rifle-fire`, `--scene-map`, `--scene-model`, `--inspect-scene`. `check_viewer.py` and `test_workflow.py` stop using them.
-- **Map/model inspection:** the `execute` branch, plus `terrain::View.inspect`/`combat` once there is one camera mode.
-- **Schema-1-only presentation:** the shot-event preview in `rifle.rs`, display-only placement and `widen_for_force_demo`.
-- **Launcher:** `tools/demo.py` modes `scenario`/`model`/`terrain` and all presentation flags. The launcher becomes `demo.py <scenario> [--paused] [--build]`, or is deleted if the viewer defaults the profile.
-- **Docs:** VIEWER "Earlier demos", "Explicit idle animation preview" and "Per-actor firing demo"; README "Stock map preview" and "Stock Ranger preview"; demo command blocks in TERRAIN/MODELS.
-- **Scenarios that go headless-only:** the 7 schema-1 probes and the map-less `ranger-object-world`, `ranger-command-path` and `three-faction-objects`. Delete any whose coverage a map scenario already exercises; check `rg -l <name> tools crates` first.
+## What cost the most tokens (ranked)
 
-## Biggest cost sink
+1. **Probe runs that printed every expectation.** `rsage sim run` prints one `PASS`/`FAIL`
+   line (~150 chars) per expectation. I generated 50-100 expectation probes about ten times
+   (build timelines, rally positions, door timing, siege). Most lines were unchanged state
+   or `object missing`.
+2. **Reading original C++ in 150-400 line chunks** when 20-40 lines mattered
+   (`ProductionUpdate.cpp`, `SpawnBehavior.cpp` outline, `AIFollowPathState`,
+   `getClosestObject`, `TurretAI.cpp`).
+3. **Re-reading Rust I had just written** (`new_object`, `step`, `checksum`,
+   `enable_*`, the scenario `lib.rs` loader).
+4. **Debugging by `eprintln!` plus rebuild.** The "Rangers never shoot a barracks" bug took
+   ~6 cycles. Root cause was not code: placed buildings were at `z = 0` but the plateau is
+   at `z = 40`, so the terrain line-of-sight check blocked the shot.
+5. **Whole-pipeline reruns.** `check.sh` + viewer sweep ran 4-5 times; two reruns were
+   caused by a missed struct literal or a clippy lint found late.
+6. **Compile-error ping-pong** when adding a field: `Scenario`, `Rules`, `ThingTemplate`
+   literals in `tests/` and `playback.rs` are initialized without `..Default`.
+7. **Rebuilding the same Python scenario generator** (~4 times) to make scenario JSON.
 
-The viewer grew one demo per subsystem: diagram, terrain explorer, model preview,
-idle clip, shot-event rifle, force/locomotor widening. Each has its own flags,
-docs, checks and review items. Meanwhile, what the agents verify lives in Python
-asserts that neither the scenario nor the viewer shows. You're reviewing flag
-combinations, not behaviour, and agents keep presentation variants alive just
-to keep their checks passing.
+## Recommended changes
 
-## Highest-leverage change
+### Tooling (small, high payoff)
 
-Make the scenario file the single contract. It names a map, objects, commands,
-tick-anchored expectations and a short review text. `rsage sim run` checks the
-expectations and writes a text report; `rsage-viewer <scenario>` renders the same
-world and shows the same expectations passing live. Then delete the diagram,
-inspection modes and presentation flags, and share one trace builder between the
-CLI and the viewer.
+| # | Change | Why / how |
+|---|---|---|
+| T1 | `rsage sim run --observe 1,3,5@100,200,400` (objects @ ticks) printing one compact row per object per tick (state, pos, health, money, queue/progress) and no PASS boilerplate; plus `--only-fail` | Replaces hand-written probe JSON. Reuse the `Observed` strings built in `crates/rsage-scenario/src/expect.rs::Checker::observe`. |
+| T2 | `rsage sim run --notes` printing boundary notes with tick and object | Refusal reasons (e.g. `construction: too close to supplies`, `objects in the way`, `prerequisite missing`) are only visible through `--json` or a Rust test today. `World::boundaries()` already has them. |
+| T3 | `python3 tools/context.py --symbol PATH TEXT --lines N` printing a function body, and `--range PATH A B` | `docs/SOURCE_INDEX.md` already lists symbols with line ranges; this stops whole-file reads. |
+| T4 | `rsage terrain height --profile P MAP X Y [--grid]` | I wrote and deleted a throwaway test only to learn heights. Tournament Desert is 40 for x >= 500, 53-60 for x <= 400. |
+| T5 | `rsage scenario new --from scenarios/base-expansion.json --out ...` or a documented minimal template | Avoids rebuilding generators; keep it a Rust subcommand (repo rule: no new scripts). |
+| T6 | Quiet `check.sh` default: print only failing test names and the first 20 error lines; keep full log in `target/` | Cuts accidental large outputs. |
+
+### Code structure that removes repeated edits
+
+| # | Change | Where |
+|---|---|---|
+| C1 | Derive `Default` (or add builders) for `Scenario`, `construction::Rules`, `ThingTemplate`; use `..Default::default()` in tests and `factory_report` | `crates/rsage-sim/src/objects.rs`, `crates/rsage-sim/src/construction.rs`, tests `crates/rsage-sim/tests/{objects,construction}.rs`, `crates/rsage-viewer/src/playback.rs` |
+| C2 | Move `load_variant`, `run`, `money`, `queue` helpers into `crates/rsage-scenario/tests/common/mod.rs` | currently copied in `installed_supply.rs`, `installed_production.rs`, `installed_base.rs`, `installed_skirmish.rs` |
+| C3 | Let a scenario declare which produced templates/ids the viewer sweep should check (for example a `presented` list in the scenario header) so `crates/rsage-viewer/src/installed.rs` needs no per-scenario name table | the `produced` match inside `present` and `present_production` |
+| C4 | Single place for "spec retained for objects created during play" (geometries, physics defs, move specs, truck specs, dock specs) | now spread over `enable_partition/physics/movement/supply` plus `register_spawned`, `attach_dock`, `attach_truck`, `attach_mover` |
+
+### Docs and workflow to add (put in `AGENTS.md` or `docs/WORKFLOW.md`)
+
+- **Pitfalls list:**
+  - Placed objects are not snapped to ground; give buildings `z` = terrain height (40 on the plateau). A building below terrain breaks LOS and attack.
+  - Adding a field to `Scenario`/`Rules`/`ThingTemplate` breaks test literals: grep `Name {` across `crates/` first.
+  - `Scenario` uses `deny_unknown_fields`; host-only keys (`review`, `expect`, `controllers`) are stripped in `crates/rsage-scenario/src/lib.rs` before parsing.
+  - Expectation ids for objects created during play are valid only with construction enabled (see `expect::validate`).
+  - Do not step a probe world past `tick_limit`; clone lockstep tests must step both worlds the same count.
+  - Boundary notes are `&'static str`.
+- **Cadence rule:** iterate with `-p <crate>` or a single test binary; run full `check.sh` plus the viewer sweep once per task, immediately before the commit. Fix `cargo fmt` and clippy (`is_multiple_of`) with `cargo clippy --profile checked -p <crate>` early.
+- **Task scoping rule:** before choosing a NEXT task, `wc -l` the original files and grep module dependencies; list sub-steps in NEXT with a rough size. Reject tasks whose first read already shows a 1000+ line dependency unless split.
+- **Reading rule:** use `rg -n` plus `sed -n A,Bp` on the exact lines from SOURCE_INDEX; never print an original `.cpp` whole.
+- **UAT hygiene:** each task adds one UAT entry with the demo command; remove nothing the user has not reviewed.
+
+## Architecture facts the next agent would otherwise rediscover
+
+- **Controllers** live in the host: `crates/rsage-scenario/src/controller.rs`, run from
+  `scenario::World::step` before `core.step`, and queue messages with `queue_message`
+  (tick must equal the current tick). `core.messages()` is the full recording, so a
+  scenario replays without the controller.
+- **Production** state is in `crates/rsage-sim/src/production.rs` and
+  `crates/rsage-sim/src/objects/production.rs`. Queue creation: at `enable_production` for
+  placed producers and in `new_object` for producers built later. A stub `ProductionUpdate`
+  module is dispatched to `update_production` only when a queue exists.
+- **Scheduler:** `Scheduler::register` now works inside an update (matches
+  `GameLogic::registerObject`); `finish_update` still rebalances index 0, as the original.
+- **Spawned objects** use `register_spawned` (partition, physics, mover, truck) with specs
+  retained on `World` after `enable_*`.
+- **Viewer:** produced or created templates draw as static models via the generic template
+  loop in `crates/rsage-viewer/src/main.rs` (models that fail to load are noted as boundary
+  object 0 and skipped). Ranger animation tracks are created on demand
+  (`crates/rsage-viewer/src/rifle.rs`).
+- **Combat** is still Ranger-only apart from: structure victims use geometry radius
+  (`World::bounding_circle_radius`) and `ThingTemplate.small_arms_armor`.
+- **Not ported (explicit):** `SpawnBehavior` (the free Chinook), tread locomotors,
+  `Queue`/`SpawnPoint` exits, parking places, upgrades, rally path rules beyond
+  `BasicHumanLocomotor` surfaces, fog of war, victory conditions, stock AI. See
+  `docs/PRODUCTION.md`, `docs/CONTROLLER.md`, `docs/CONSTRUCTION.md`.
+
+## Suggested order for the next agent
+
+1. T1 + T2 (about one task; cuts later cost the most), with a test and a short WORKFLOW note.
+2. C1 + C2 (mechanical refactor, no behavior change; run `check.sh` once).
+3. Add the pitfalls and scoping rules above to `AGENTS.md`/`WORKFLOW.md`.
+4. Re-scope vehicle combat into the three steps above, update `docs/NEXT.md`, then start with
+   per-damage-type armor tables. Keep all Ranger vectors bit-identical.
