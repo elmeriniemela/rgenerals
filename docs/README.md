@@ -1,114 +1,69 @@
 # rsage
 
-A Rust reimplementation targeting stock Zero Hour 1.04, Linux first. The current
-release reads game data, runs deterministic scenarios (combat, movement, group
-orders and click commands on stock maps) and renders them in a live Linux viewer;
-full matches are not implemented. See [PLAN.md](PLAN.md), [STATUS.md](STATUS.md), and the
-[parity checklist](PARITY.md).
+rsage is a Rust reimplementation of Command & Conquer: Generals – Zero Hour,
+targeting the original 1.04 gameplay on Linux. It currently runs scenarios for
+combat, movement, construction, supply gathering and unit production, with a
+viewer for stock maps and units. Full matches are still in development.
+
+You need your own installations of **Generals** and **Zero Hour**. Game data is
+not included. See [STATUS](STATUS.md) for current capabilities.
 
 ## Build and try it
 
-For a local release archive, extract it and run `./rsage compat verify` from the
-extracted directory. Replace `./target/release/rsage` below with `./rsage`.
-
-On Arch Linux, install the build tools and, for the viewer, Vulkan/window libraries
-(`vulkan-intel` is for Intel graphics; use your GPU's Vulkan driver):
+Run all commands from the root of your fresh clone. You need Rust via `rustup`,
+a C/C++ build toolchain, and a Linux desktop with a Vulkan driver for your GPU.
+On Arch Linux, install the dependencies below (`vulkan-intel` is for Intel GPUs;
+substitute your GPU's driver):
 
 ```bash
-sudo pacman -Syu --needed base-devel git git-lfs rustup python wine
-sudo pacman -Syu --needed vulkan-intel vulkan-icd-loader vulkan-tools wayland libxkbcommon libx11 libxcursor libxi libxrandr
+sudo pacman -Syu --needed base-devel rustup vulkan-intel vulkan-icd-loader wayland libxkbcommon libx11 libxcursor libxi libxrandr
 ```
 
-The project pins Rust 1.99.0. To add the named toolchain manually if it is not
-already installed:
+Build with the project's pinned Rust toolchain:
 
 ```bash
 rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
 cargo build --release --locked
-./target/release/rsage compat verify
 ```
 
-If your already installed `stable` toolchain reports exactly Rust 1.99.0, you can
-instead build with `RUSTUP_TOOLCHAIN=stable cargo build --release --locked`.
-
-Capture your installations into an explicit, hashed profile:
+Create a local content profile that tells rsage where to find your game data.
+Replace both paths with your actual installation directories:
 
 ```bash
+mkdir -p artifacts
 ./target/release/rsage assets audit \
-  --generals assets/Generals --zero-hour assets/ZeroHour \
-  --output artifacts/stock.json \
-  --provenance 'Clean installation supplied by the owner; executable version unverified'
+  --generals assets/Generals \
+  --zero-hour assets/ZeroHour \
+  --output artifacts/stock.json
 ```
 
-The output file must be new and outside both installations. If you already have a
-profile, omit `--output` to audit again without replacing it. Capture a new filename
-when intentionally updating content. Captures include installation files, so game
-logs or other captured files changing also require an intentional recapture.
+The profile records local paths and file hashes; your game files stay unchanged.
+The output must be a new file. If you later change the game files, capture a new
+profile and use its path with `--profile`.
 
-Try a real virtual file lookup and inspect the original INI processing:
+Launch the supply-production scenario:
 
 ```bash
-./target/release/rsage assets list --profile artifacts/stock.json data/ini/gamedata.ini
-./target/release/rsage assets read --profile artifacts/stock.json Data/INI/GameData.ini
-./target/release/rsage assets ini --profile artifacts/stock.json Data/INI/GameData.ini
-./target/release/rsage --json compat verify
+cargo run --release -p rsage-viewer -- scenarios/supply-production.json --paused
 ```
 
-`assets read` writes original bytes to stdout; use `--output` for a new local file.
-JSON reads encode bytes as hex. `assets list --json` includes both winning and
-shadowed sources. Every profile mount checks sizes and SHA-256 hashes; unlisted
-files are never mounted. The explicit Generals root replaces the embedded
-`ZeroHour/ZH_Generals` copy during capture. Only Zero Hour loose files override
-archives, matching the original working-directory lookup.
+Press **Space** to play or pause, **Right arrow** to advance one tick, and **R**
+to restart. Use **WASD** to pan and the mouse wheel to zoom. See [VIEWER](VIEWER.md)
+for all controls. Try other map scenarios from `scenarios/` with the same command.
 
-Audit reports can be saved with shell redirection for local bug reports. For
-example, capture `rsage --version`, `rsage --json compat verify`, and
-`rsage --json assets audit --generals ... --zero-hour ...` into a local report
-directory outside the installations. Reports contain hashes and local paths but
-do not embed game content. No reports are uploaded automatically.
-
-Exit codes: `0` success, `1` audit findings or failed reference comparisons, `2`
-invalid arguments or an operation error. Authenticity remains explicitly
-unverified even when all captured hashes match.
-
-## Try the scenarios
-
-Every file in `scenarios/` runs headlessly and prints its review text and
-expectations with PASS/FAIL:
+If startup reports `No such file or directory (os error 2)`, check that you are
+in the repository root and have created `artifacts/stock.json`. To use a profile
+stored elsewhere:
 
 ```bash
-./target/release/rsage sim run --profile artifacts/stock.json scenarios/ranger-group-move.json
+cargo run --release -p rsage-viewer -- scenarios/supply-production.json --paused \
+  --profile /path/to/stock.json
 ```
 
-Scenarios with a map also open in the viewer, which renders that map and its units
-over the same simulation (profile defaults to `artifacts/stock.json`):
+To run the same scenario without a desktop or GPU:
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/ranger-group-move.json --paused
+./target/release/rsage sim run --profile artifacts/stock.json scenarios/supply-production.json
 ```
 
-Controls and what the viewer shows: [VIEWER](VIEWER.md).
-
-## Development and profiling
-
-From the repository root:
-
-```bash
-bash tools/check.sh                                     # fmt, clippy, every test
-RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh  # + installed-content tests
-```
-
-Verification is `cargo test`; installed-content tests also need the original-source
-submodule and its built reference routines. All agent verification is headless;
-the user runs the viewer separately. [WORKFLOW.md](WORKFLOW.md) owns commands,
-timings and session handoffs.
-
-Use `--timings` for coarse JSON phase measurements on stderr; stdout and
-compatibility results remain unchanged. See [profiling](PROFILING.md) for
-optimized sampling builds. To produce a local Linux release archive:
-
-```bash
-bash tools/package-linux.sh
-```
-
-See [NOTICE.md](NOTICE.md) and [LICENSE.md](LICENSE.md) for source origin and terms.
+Source and licensing: [NOTICE](NOTICE.md), [LICENSE](LICENSE.md).
