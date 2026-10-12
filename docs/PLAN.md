@@ -15,45 +15,20 @@ The first milestone delivers a headless asset and compatibility toolkit. Bring f
 - Preserve the original 30-tick simulation, random streams, object/update ordering, integer behavior, and checksum serialization. Keep simulation single-threaded initially and independent of rendering and wall-clock time.
 - Isolate compatibility-sensitive numeric operations. Verify floating-point behavior against the original precision and rounding rules rather than assuming ordinary Rust `f32` operations are sufficient.
 - Make performance observable through optional instrumentation at subsystem boundaries and optimized builds usable by external profilers. Profiling must not affect simulation state, command order, random streams, or gameplay decisions.
-
-## Implementation workflow and efficiency
-
-[Agent rules](../AGENTS.md) own working constraints; [WORKFLOW](WORKFLOW.md#work-cadence-and-context-budget)
-owns task cadence, context budgets, handoffs and verification. [Documentation ownership](WORKFLOW.md#documentation-ownership)
-identifies the canonical home for each kind of detail.
-
-Preserve original subsystem boundaries, names, data structures and update order
-where practical. Defer ECS adoption, generalized frameworks and performance rewrites
-until parity; introduce abstractions only when a working slice needs them.
+- Crate dependency direction: `rsage-cli` uses assets, compat, scenario and sim; `rsage-viewer` shares scenario and sim and alone links wgpu/winit, a window, GPU and playback clock. `rsage-sim` depends only on compat and Serde/JSON; no library below the hosts performs window, GPU, audio, clock or network work.
 
 ## Headless scenarios and AI evaluation
 
-- Provide a simulation API to initialize a world, submit commands for a specified tick, advance an exact number of ticks, and inspect state, events, and checksums. Headless execution runs as fast as possible without sleeping; both clients use the same simulation code and command processing.
-- Define versioned JSON scenario files containing the map, asset-profile fingerprint, rules profile, seed, players and controllers, optional initial-state setup, tick-indexed commands, assertions, and a maximum tick count. Support small movement/combat/economy scenarios as well as full bot matches. Validate setup before the first tick; reject unsupported features rather than silently approximating them.
-- Keep scenario setup separate from normal gameplay commands. Record setup and commands so failures can be reproduced without rerunning the bot. Capture complete initial random states and every accepted gameplay command, including decisions made by the stock AI; use an engine-native test trace until original replay support is available.
-- Define a controller interface with deterministic tick-based callbacks, observations, and command submission. Preserve stock AI behavior and its original information access. Give new bots player-visible observations by default; privileged observations require an explicit scenario option. Experimental bots use separately seeded random streams and submit commands through the same validation as player input.
-- Select controllers and rules independently. Stock rules and stock AI remain the compatibility baseline; experimental controller selection is explicit and recorded. Build the extension points now, and defer changes to stock AI behavior until after parity.
-- Emit JSON results with configuration, engine/content/controller versions, seeds, termination reason, assertion failures, final checksum, and gameplay metrics such as winner, resources, production, losses, and decision ticks. Optionally emit tick checksums, events, and command traces for diagnosing the first divergence. Keep simulation outcomes and assertions independent of wall-clock performance measurements.
-- Provide `rsage sim run <scenario.json> --output <dir>` and `rsage sim batch <suite.json> --output <dir>` when simulation becomes available. Batch suites specify scenarios, seeds, controller configurations, and player-seat swaps; report individual runs and aggregate win/draw rates and metrics. Parallelize independent runs with isolated state, preserving single-threaded ordering within each simulation.
-- Use deterministic tick limits to terminate stalled matches and report tick-limit outcomes separately from victories. Treat external watchdog termination as an infrastructure failure. Support repeatable regression suites and paired comparisons of bot versions using the same scenarios, seeds, and seats.
+- Versioned JSON scenarios (map, content fingerprint, seed, players/controllers, tick-indexed commands, assertions, tick limit) run headlessly and in the viewer through the same `World::step`; unsupported features are rejected, not approximated.
+- Record setup and every accepted command so failures replay without rerunning bots. Later: a deterministic controller interface (player-visible observations by default), batch suites with seeds/seat swaps and aggregate results. Stock AI stays the compatibility baseline.
 
 ## Performance profiling and benchmarks
 
-- Provide an optimized Cargo profiling profile that inherits release optimization and compatibility-sensitive arithmetic settings while retaining debug symbols. Document a Linux sampling-profiler workflow and an optional frame-pointer build for readable call stacks; preserve the equivalent build hooks for later Windows/macOS tooling.
-- Add optional named timing spans and counters around asset loading, simulation ticks, command handling, AI/controller decisions, pathfinding, scripts, combat, and later rendering. Start with coarse subsystem spans; enable detailed tracing only for selected investigations. Keep collection outside authoritative state and avoid per-object formatting or file writes in hot loops; buffer exports and report dropped trace events.
-- Add `rsage sim bench <scenario.json> --warmup <ticks> --ticks <ticks> --repeats <count> --output <dir>` when the scenario runner exists. Each repetition initializes the same scenario and seed, advances the specified warmup ticks, then measures the specified tick window. Separate initialization/loading, simulation, and report-writing costs; keep batch throughput benchmarks separate from isolated single-run latency measurements.
-- Emit machine-readable benchmark reports with tick-time p50/p95/p99/max, simulated ticks per second, subsystem timings, workload counters, and available peak-memory statistics. Record the scenario/content fingerprints, seed, engine revision, toolchain, build settings, hardware, and instrumentation mode. Add optional allocation profiling only when investigating memory costs, and measure instrumentation overhead against an uninstrumented run.
-- Reuse deterministic scenarios as performance workloads, adding representative small matches and larger unit/AI/pathfinding stress cases as features arrive. Compare revisions using identical inputs and controlled conditions; establish numeric budgets from measured baselines. Treat shared-runner timings as advisory and enforce timing regressions only on controlled runners with explicit tolerances.
-- Once rendering exists, measure CPU frame preparation and GPU execution separately from simulation. Keep GPU timing optional and asynchronous where supported so profiling does not introduce a forced synchronization point into normal frames.
+- Optional coarse timing spans and `sim bench` repeats stay outside authoritative state; see [PROFILING](PROFILING.md). Add detailed tracing, percentile reports and GPU timing only when an investigation needs them.
 
 ## User-facing progress and demo releases
 
-- Require a runnable Linux build at each milestone: CLI tools for the foundation/headless slices and an early live scenario viewer alongside them. Each graphical milestone retains the capabilities of earlier demos and adds a concrete step toward the original game.
-- Produce a distributable Linux build with straightforward installation and launch instructions, required system packages linked from `ARCH.md`, and explicit paths to the user's game installation. Include ready-made scenario configurations and documented stock maps so users can try each release without authoring scenarios. Read game content from their installation; do not bundle proprietary game assets.
-- Ship a short release checklist identifying supported, partial, and unavailable features. Update the source-linked parity checklist with the behavior added, validation evidence, and known mismatches; a runnable demo does not by itself establish compatibility.
-- Provide a local bug-report bundle containing engine/build version, content fingerprints, scenario configuration and seed, relevant logs, and recorded commands when available. Keep captured initial state and command traces usable by the headless regression runner as simulation support grows.
-- The immediate viewer loads the same profile and JSON scenario as `rsage sim run`, advances the same `World::step`, and exposes pause, single-step, restart and playback speed. Keep wall-clock pacing, camera, symbols and event effects outside authoritative state. Validate every tick against CLI checksums; require this agreement for future scenarios. Early combat probes use an explicitly labeled diagram until authoritative positions and terrain exist. The viewer is a live host, not a separate combat implementation or a trace-only animation.
-- Use the production asset loaders and shared simulation for demos. Early presentation may be incomplete, but every implemented capability must contribute to the final engine and gain regression coverage.
+- Each milestone ships a runnable Linux build that reads the user's installation (never bundled content), ready-made scenarios and a supported/partial/unavailable list in [PARITY](PARITY.md). Demos use production loaders and the shared simulation; the viewer is a live host checked per tick against the CLI, not a separate implementation.
 
 ## Milestone 1: compatibility foundation
 
@@ -136,11 +111,3 @@ subsystem task, not a single field:
 After that, milestone 4's sandbox. It pulls in the parked presentation work
 (terrain diagonals/edges/cliffs/water, draw-condition animation) only as far
 as the sandbox needs.
-
-## Current checkpoint
-
-[STATUS](STATUS.md) indexes available capabilities; [PARITY](PARITY.md)
-owns coverage and evidence boundaries. [NEXT](NEXT.md) owns the active bounded
-task, acceptance and visual checkpoint. [WORKFLOW](WORKFLOW.md) owns development
-commands and documentation ownership. Continue the milestones above while retaining
-both headless verification and cumulative user demos.

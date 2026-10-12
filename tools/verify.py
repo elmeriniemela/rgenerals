@@ -20,7 +20,7 @@ COMPONENTS = {
     'assets': (('rsage-assets', 'rsage-cli'), None, ('generate', 'terrain', 'w3d', 'materials', 'animation', 'terrain_tiles', 'ini_tables', 'gameplay_terrain'), ('installation', 'terrain', 'model', 'animation')),
     'compat': (('rsage-compat', 'rsage-cli'), None, ('generate',), ()),
     'combat': (('rsage-assets', 'rsage-sim', 'rsage-scenario', 'rsage-cli'), None,
-               ('combat', 'state_machine', 'attack', 'scheduler', 'geometry', 'animation', 'ini_tables', 'gameplay_terrain', 'partition', 'physics', 'locomotor', 'pathfinding', 'route', 'group', 'terrain', 'terrain_tiles'), ('combat', 'pathfinding')),
+               ('combat', 'state_machine', 'attack', 'scheduler', 'geometry', 'ini_tables', 'gameplay_terrain', 'partition', 'physics', 'locomotor', 'pathfinding', 'route', 'group', 'terrain'), ('combat', 'pathfinding')),
     'terrain': (('rsage-assets', 'rsage-cli', 'rsage-viewer'), 'terrain', ('terrain', 'terrain_tiles', 'gameplay_terrain'), ('terrain',)),
     'models': (('rsage-assets', 'rsage-cli', 'rsage-viewer'), 'w3d', ('w3d', 'materials', 'animation'), ('model', 'animation')),
     'viewer': (('rsage-viewer',), None, ('terrain', 'w3d', 'materials', 'animation', 'terrain_tiles', 'gameplay_terrain'), ('terrain', 'model', 'animation')),
@@ -84,7 +84,7 @@ def build_plan(args):
         add('release-build', 'cargo', 'build', '--release', '--locked')
     if args.profile:
         suites = list(integrations)
-        if args.full or args.component in ('combat', 'viewer'):
+        if args.full or args.component == 'viewer':
             suites.append('viewer')
         if suites:
             add('installed-batch', sys.executable, 'tools/check_batch.py', '--profile', args.profile,

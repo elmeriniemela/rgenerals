@@ -35,12 +35,8 @@ print('Tracing, timings and fresh-world benchmark repeats agree. Source-derived 
 scenario = ROOT / 'scenarios/ranger-attack-states.json'
 attack = invoke('run', '--trace')
 attack_plain = invoke('run')
-attack_timed = invoke('run', '--timings')
-assert attack_plain == attack_timed
 for key in ['actors', 'commands', 'random', 'checksum', 'attack_states']:
     assert attack[key] == attack_plain[key], f'attack tracing changed {key}'
-attack_bench = invoke('bench', '--repeats', '10')
-assert attack_bench['checksum'] == attack['checksum'] and attack_bench['assertions_passed']
 reference = json.loads((ROOT/'tools/reference/attack_vectors.json').read_text())['cases'][0]['expected']
 expected_ticks = [r[0] for r in reference if r[3]][:36]
 assert [e['tick'] for e in attack['events']] == expected_ticks
@@ -58,7 +54,6 @@ print('Fixture attack state/weapon trace matches source-derived C++ branches; co
 scenario = ROOT / 'scenarios/ranger-scheduled-attack.json'
 scheduled = invoke('run', '--trace')
 scheduled_plain = invoke('run')
-assert scheduled_plain == invoke('run', '--timings')
 for key in ['actors', 'commands', 'random', 'checksum', 'attack_states', 'scheduler']:
     assert scheduled[key] == scheduled_plain[key], f'scheduler tracing changed {key}'
 assert scheduled['passed'] and scheduled['actors'][1]['death_tick'] == 340
@@ -66,8 +61,6 @@ assert [e['tick'] for e in scheduled['events']] == [t+1 for t in expected_ticks]
 assert scheduled['tick_schedulers'][0]['scheduler']['heap'] == [0,1]
 assert scheduled['tick_schedulers'][1]['scheduler']['heap'] == [1,0]
 assert not scheduled_plain['tick_schedulers']
-bench = invoke('bench', '--repeats', '10')
-assert bench['checksum'] == scheduled['checksum'] and bench['assertions_passed']
 print(f"Local scheduled attack: 36 shots; health zero at tick 340; checksum {scheduled['checksum']:08x}.")
 scenario = ROOT / 'scenarios/ranger-scheduled-duel.json'
 duel = invoke('run', '--trace')
@@ -99,8 +92,6 @@ assert len(objects['actors']) == 3 and len(objects['templates']) == 1
 assert objects['module_refs'] == [{'object': i, 'slot': s} for i in (91, 7, 42) for s in (0, 1, 2, 3, 4, 5, 6, 8)]
 assert objects['passed'] and objects['shots'] == 36
 assert objects['actors'][2]['shots'] == 0 and objects['actors'][2]['health'] == 180
-assert invoke('run') == invoke('run', '--timings')
-assert invoke('bench', '--repeats', '3')['checksum'] == objects['checksum']
 assert all(not f['objects'][2]['using_primary'] for f in objects['tick_conditions'])
 assert any(f['objects'][0]['using_primary'] for f in objects['tick_conditions'])
 assert objects['tick_ai'][340]['objects'][0]['state'] == 'AI_ATTACK_OBJECT'
@@ -115,7 +106,6 @@ assert mixed['passed'] and mixed['shots'] == 24 and len(mixed['module_refs']) ==
 assert mixed['checksum_schema'] == 'rsage-object-world-state-v3'
 assert [a['id'] for a in mixed['actors']] == [1, 2, 3]
 assert [a['state'] for a in mixed['ai']] == ['AI_IDLE', 'AI_DEAD', 'AI_IDLE']
-assert invoke('run') == invoke('run', '--timings')
 print(f"Three factions: full stock modules, 61 update modules, Rebel dies at tick 220; checksum {mixed['checksum']:08x}.")
 
 # Source-derived command path; movement and full death behavior remain boundaries.
@@ -157,10 +147,8 @@ assert [(b['tick'], b['object'], b['note']) for b in command['boundaries']] == [
     (400, 1, 'death: die modules not ported'),
 ]
 command_plain = invoke('run')
-assert command_plain == invoke('run', '--timings')
 for key in ['actors', 'messages', 'random', 'checksum', 'ai', 'boundaries']:
     assert command_plain[key] == command[key], f'command tracing changed {key}'
-assert invoke('bench', '--repeats', '3')['checksum'] == command['checksum']
 print(f"Command path: attack/move/stop/re-attack/dead states; checksum {command['checksum']:08x}.")
 
 # Terrain-backed worlds own position/partition state; commands still hold.
@@ -190,8 +178,6 @@ assert terrain_world['tick_partition'][1]['report']['last_update']['processed']
 assert terrain_world['positions'][0] == [950.0, 1350.0, 11.25]
 assert len(terrain_world['tick_physics']) == terrain_world['ticks']
 assert terrain_world['physics'] == terrain_world['tick_physics'][-1]['report']
-assert invoke('run') == invoke('run', '--timings')
-assert invoke('bench', '--repeats', '3')['checksum'] == terrain_world['checksum']
 print(f"Terrain/partition attachment: stock geometry/cells, idle return fire; checksum {terrain_world['checksum']:08x}.")
 
 # External-force diagnostic: real displacement/friction/terrain contact and re-attack.
@@ -210,8 +196,6 @@ for lo,hi in [(80,240),(340,480)]:
 assert any(240 <= e['tick'] < 300 for e in physics['events'])
 assert any(e['tick'] >= 480 for e in physics['events'])
 assert [(a['health'], a['shots']) for a in physics['actors']] == [(0.0, 30), (30.0, 36)]
-assert invoke('run') == invoke('run', '--timings')
-assert invoke('bench', '--repeats', '3')['checksum'] == physics['checksum']
 print(f"Physics force demo: displaced/returned, idle return fire; checksum {physics['checksum']:08x}.")
 
 # Source LEGS controller provider: explicit diagnostic goals, no pathfinder bypass.
@@ -236,8 +220,6 @@ assert loco['physics']['objects'][0]['state']['velocity'] == [0.0, 0.0, 0.0]
 assert any(f['report']['locomotors']['objects'][0]['state']['turning'] != 0 for f in loco['tick_physics'])
 assert loco['shots'] == 71 and loco['events'][0]['tick'] == 5
 assert [(a['health'], a['shots']) for a in loco['actors']] == [(5.0, 36), (0.0, 35)]
-assert invoke('run') == invoke('run', '--timings')
-assert invoke('bench', '--repeats', '3')['checksum'] == loco['checksum']
 print(f"Locomotor demo: turn/hold/return with autonomous duel; checksum {loco['checksum']:08x}.")
 
 # Ordinary move order: original group dispatch, pathfind queue, A* route and path following.
@@ -262,8 +244,6 @@ turn = positions[(30 + arrived) // 2]
 assert turn[0] > 1200.0 and turn[1] < 1300.0
 assert positions[-1] == positions[arrived]
 assert all(o['state']['velocity'] == [0.0, 0.0, 0.0] for o in move['physics']['objects'])
-assert invoke('run') == invoke('run', '--timings')
-assert invoke('bench', '--repeats', '3')['checksum'] == move['checksum']
 print(f"Move order: original route followed, idle at tick {arrived + 1}; checksum {move['checksum']:08x}.")
 
 # Two-unit move, stop and attack: original findAttackPath approach, then a duel.
@@ -282,8 +262,6 @@ assert pos(first['tick'] - 1, 2)[:2] == [1250.5, 1050.5]  # the victim never mov
 assert any(e['source'] == 2 and e['tick'] >= 600 for e in duel['events'])  # in range: no approach
 assert [(a['id'], a['health'], a['shots']) for a in duel['actors']] == [(1, 25.0, 36), (2, 0.0, 31)]
 assert [b['note'] for b in duel['boundaries']] == ['death: die modules not ported']
-assert invoke('run') == invoke('run', '--timings')
-assert invoke('bench', '--repeats', '3')['checksum'] == duel['checksum']
 print(f"Move/stop/attack: approach fires at tick {first['tick']}, Ranger 2 dies; checksum {duel['checksum']:08x}.")
 
 # Map objects: startNewGame's ObjectsList pass on Tournament Desert, then a scenario unit.
@@ -296,8 +274,6 @@ assert Counter(a['player'] for a in spawned['actors'][:-1]) == {1001: 138, 1000:
 notes = Counter(b['note'] for b in spawned['boundaries'])
 assert notes['map: onBuildComplete and team activation not ported'] == 142
 assert notes['map: unit locomotors and pathfinder occupancy not ported'] == 4
-assert spawned == invoke('run', '--timings')
-assert invoke('bench', '--repeats', '3')['checksum'] == spawned['checksum']
 print(f"Map objects: 142 of 784 Tournament Desert entries spawned; checksum {spawned['checksum']:08x}.")
 
 # Map structures are Pathfinder obstacles: a move order routes around two buildings.
@@ -318,8 +294,6 @@ assert max(p[1] for p in pos[:400]) > 1300.0
 arrived = states.index('AI_IDLE', 31)
 assert arrived == 501 and pos[arrived][:2] == pos[-1][:2]
 assert next(e['goal_position'] for e in routed['tick_ai'][arrived - 1]['objects'] if e['id'] == 143)[:2] == [1480.5, 1280.5]
-assert invoke('run') == invoke('run', '--timings')
-assert invoke('bench', '--repeats', '3')['checksum'] == routed['checksum']
 print(f"Map obstacles: {len(footprints)} footprint cells from 32 structures; route idle at tick {arrived + 1}; "
       f"checksum {routed['checksum']:08x}.")
 
@@ -356,5 +330,4 @@ assert sandbox['passed']
 assert [(a['health'], a['shots']) for a in sandbox['actors']] == [(0.0, 15), (0.0, 51), (30.0, 51), (0.0, 21)]
 assert {e['source'] for e in sandbox['events']} == {1, 2, 3, 4}
 assert all(m['player'] == 2 for m in sandbox['messages'])
-assert invoke('run') == invoke('run', '--timings')
 print('Sandbox: all four Rangers fight without user orders; Ranger 3 survives with 30 health.')

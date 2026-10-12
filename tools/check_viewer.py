@@ -14,11 +14,7 @@ parser.add_argument('--profile', required=True)
 parser.add_argument('--scenario', action='append', help='Defaults to all shipped probes')
 parser.add_argument('--headless-only', action='store_true', help='Compare scene assets without opening a window')
 args = parser.parse_args()
-scenarios = args.scenario or [f'scenarios/{name}.json' for name in [
-    'ranger-weapon-body', 'ranger-attack-states', 'ranger-scheduled-attack', 'ranger-scheduled-duel',
-    'ranger-range-inside', 'ranger-range-boundary', 'ranger-range-outside', 'ranger-object-world',
-    'three-faction-objects', 'ranger-command-path', 'ranger-gameplay-terrain', 'ranger-physics-forces', 'ranger-locomotor-goals',
-    'ranger-move-route', 'ranger-move-attack', 'ranger-move-map', 'ranger-sandbox', 'ranger-group-move']]
+scenarios = args.scenario or sorted(str(p.relative_to(ROOT)) for p in (ROOT/'scenarios').glob('*.json'))
 cli = [str(ROOT/'target/release/rsage'), '--json']
 viewer = [str(ROOT/'target/release/rsage-viewer'), '--profile', args.profile]
 headless_env = os.environ.copy()
@@ -152,13 +148,16 @@ if not args.headless_only:
         # Map ObjectsList objects (players 1000+) are simulated but not presented.
         presented = [i for i, a in enumerate(headless['actors']) if a['player'] < 1000]
         shown_actors = [headless['actors'][i] for i in presented]
-        modes = [('diagram', []), ('combat', ['--world-view','--animation',clip_path]),
-                 ('rifle', ['--world-view','--animation',clip_path,'--rifle-fire'])]
+        # Presentation modes share one core run; the rifle world view checks every
+        # world-view assertion, so only the first scenario also covers the others.
+        modes = [('rifle', ['--world-view','--animation',clip_path,'--rifle-fire'])]
+        if scenario == scenarios[0]:
+            modes = [('diagram', []), ('combat', ['--world-view','--animation',clip_path])] + modes
         # Mixed templates have no per-template draw groups yet (presentation parked,
         # D22): compare their per-tick core agreement through the diagram view.
         source = json.loads((ROOT/scenario).read_text())
         if len({o['unit'] for o in source.get('objects', [])}) > 1:
-            modes = modes[:1]
+            modes = [('diagram', [])]
         for mode, flags in modes:
             viewed = run(viewer + [scenario, '--headless-run'] + flags)
             assert headless['passed'] and viewed['passed'], (scenario, mode)
@@ -206,7 +205,7 @@ if not args.headless_only:
                                     assert instance['yaw'] == -angle
                                 expected = [p[0], p[2] + offset, p[1]]
                                 assert all(abs(a-b)<0.0001 for a,b in zip(instance['position'], expected, strict=True))
-            if mode == 'combat' and scenario.endswith(('ranger-locomotor-goals.json', 'ranger-move-map.json')):
+            if mode == 'rifle' and scenario.endswith(('ranger-locomotor-goals.json', 'ranger-move-map.json')):
                 overlay = run(viewer + [scenario, '--headless-run', '--pathfind-grid'] + flags)
                 overlay_plan = overlay.pop('terrain_draw_plan')
                 baseline = {k:v for k,v in viewed.items() if k != 'terrain_draw_plan'}

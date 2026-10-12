@@ -11,8 +11,16 @@ Stock terrain and textured, animated Ranger combat previews are available; full 
 For a local release archive, extract it and run `./rsage compat verify` from the
 extracted directory. Replace `./target/release/rsage` below with `./rsage`.
 
-Arch prerequisites are in [ARCH.md](ARCH.md). The project pins Rust 1.99.0. To add
-the named toolchain manually if it is not already installed:
+On Arch Linux, install the build tools and, for the viewer, Vulkan/window libraries
+(`vulkan-intel` is for Intel graphics; use your GPU's Vulkan driver):
+
+```bash
+sudo pacman -Syu --needed base-devel git git-lfs rustup python wine
+sudo pacman -Syu --needed vulkan-intel vulkan-icd-loader vulkan-tools wayland libxkbcommon libx11 libxcursor libxi libxrandr
+```
+
+The project pins Rust 1.99.0. To add the named toolchain manually if it is not
+already installed:
 
 ```bash
 rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
@@ -63,58 +71,12 @@ Exit codes: `0` success, `1` audit findings or failed reference comparisons, `2`
 invalid arguments or an operation error. Authenticity remains explicitly
 unverified even when all captured hashes match.
 
-## Try the combat probes
+## Try the scenarios
 
-```bash
-./target/release/rsage sim run --profile artifacts/stock.json \
-  scenarios/ranger-weapon-body.json
-./target/release/rsage --json sim bench --profile artifacts/stock.json \
-  scenarios/ranger-weapon-body.json --repeats 100
-```
-
-The supplied stock-data probe fires 36 shots and reaches zero target health at tick
-303. Add `--json --trace` to `sim run` for events and per-tick checksums. It isolates
-weapon/body behavior; full unit modules and targeting AI are excluded explicitly.
-See [weapon/body scope and evidence](COMBAT.md). The next layer is runnable as:
-
-```bash
-./target/release/rsage sim run --profile artifacts/stock.json \
-  scenarios/ranger-attack-states.json
-```
-
-This fixture adds the original aim/fire state sequence, producing shots at 1, 5,
-9, 31 and zero target health at tick 339. Geometry/range and scheduling are still
-fixture assumptions in that scope. See [attack-state boundary](ATTACK.md).
-
-The scheduler layer is also runnable:
-
-```bash
-./target/release/rsage sim run --profile artifacts/stock.json \
-  scenarios/ranger-scheduled-duel.json
-```
-
-This controlled duel uses the original update heap and wake rules. Actor 2 survives
-with health 5 at tick 340; `--json --trace` exposes per-tick heap/state snapshots.
-Geometry, full AI sleep calculation and death callbacks remain open. See
-[scheduler scope and verification](SCHEDULER.md).
-
-Fixed-position inside/boundary/outside Ranger range probes are also available;
-see [original range semantics and commands](GEOMETRY.md).
-
-## Watch the same scenario
-
-```bash
-./target/release/rsage-viewer --profile artifacts/stock.json \
-  scenarios/ranger-scheduled-duel.json --world-view --paused
-```
-
-The first graphical preview runs the same simulation and JSON scenario as the CLI.
-Space pauses, Right advances one tick, R restarts, and -/+ changes playback speed.
-Buttons provide the same controls. Add `--paused` to start with single stepping.
-Add `--world-view` for stock terrain and Ranger instances; omit it for the earlier
-diagram. Old-probe placement is labeled display-only; range probes use fixed authoritative
-positions. Movement and gameplay terrain remain open.
-Every scenario tick is compared headlessly. See [viewer controls and verification](VIEWER.md).
+`./target/release/rsage sim run --profile artifacts/stock.json <scenario>` runs any
+file in `scenarios/` headlessly; `rsage-viewer` plays the same scenario live. Demo
+commands are in [WORKFLOW](WORKFLOW.md#visual-checkpoints-user-only) and viewer
+controls in [VIEWER](VIEWER.md).
 
 ## Development and profiling
 

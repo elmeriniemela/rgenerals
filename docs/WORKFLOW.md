@@ -26,17 +26,16 @@ Components are `assets`, `compat`, `combat`, `terrain`, `models`, `viewer`.
 | Default | Workflow tests + unchanged `tools/check.sh` | Use a component or full for local checks |
 | assets | Asset/CLI suites; primitive, terrain and W3D references | Installation, terrain, model; asset comparisons |
 | compat | Compat/CLI suites; primitive reference | Content-independent |
-| combat | Sim/scenario/CLI suites; combat/state/scheduler/geometry references | Stock combat checks; all scenario presentation comparisons |
+| combat | Sim/scenario/CLI suites; gameplay source references | Stock combat and pathfinding checks |
 | terrain | Height reader tests, host compile/playback tests, terrain reference | Original installed heights; height metadata |
 | models | W3D reader tests, host compile/playback tests, W3D reference | Original installed pose; pose metadata |
-| viewer | Viewer tests; terrain/W3D references | Terrain/model data checks and diagram/combat presentation preparation |
+| viewer | Viewer tests; terrain/W3D references | Terrain/model data checks; per-tick viewer/CLI agreement for every scenario |
 | full | All existing fast/reference/release suites and one release build | All local checks; all scenario/terrain/pose metadatas |
 
 Focused checks do not replace full acceptance. `--profile` triggers the release
 build before integration. All verification is headless: no graphical desktop,
-GPU/window launch, screenshots or visual interaction. The former `--viewer` GPU
-switch was removed from the verifier and asset checkers. `check_viewer.py` now
-runs headless asset serialization and per-tick presentation comparisons.
+GPU/window launch, screenshots or visual interaction. `check_viewer.py` runs
+headless asset serialization and per-tick presentation comparisons.
 Existing lower-level scripts remain available: `check.sh`, `reference/*.py --check`,
 `check_installation.py`, `check_combat.py`, `check_viewer.py`, `check_terrain.py`,
 `check_model.py` (local scripts use `--profile`).
@@ -115,17 +114,18 @@ directly; Python workflow scripts are development tools, not part of that archiv
    reuse proven small helpers when duplication is evident, without new frameworks.
 3. Check affected interface/schema/vertex-layout contracts first, then run focused
    component checks while editing. Compare shared data/serialization headlessly
-   without windows or a GPU. Save full logs and expose only bounded failure details,
-   including the first differing tick/field/random state.
+   without windows or a GPU. Iterate with `--component`; save full logs and expose
+   only bounded failure details, including the first differing tick/field/random
+   state. Scratch logs go under `target/`; `artifacts/` holds reports and profiles.
 4. Run full acceptance once substantive changes settle. Repeat only checks affected
    by a new change, failure or unresolved concern; packaging-only/doc edits do not
    require rerunning unrelated oracles. Documentation-only edits use
    `python3 tools/check_docs.py`; changed packaging needs its affected checks.
    Give the user commands to inspect new behavior in the existing demo;
    agent acceptance stays headless and user visual review remains pending.
-5. Update the canonical feature document and parity row when behavior changes;
-   keep README as an entry point, PLAN as a roadmap, STATUS as compact current
-   state, NEXT as the next contract, and DECISIONS for actual settled choices.
+5. Update NEXT, the PARITY row and the one owning feature document. Touch other
+   documents only for a new durable fact. Do not restate values the checks
+   already assert (checksums, shot counts, ticks) in prose.
 
 A compact handoff needs the active outcome, changed files/relevant symbols, remaining
 boundaries, latest check results/report paths and one next action. NEXT owns the
@@ -185,11 +185,3 @@ exact file/symbol, never copied into committed task fixtures. Output files stay 
 `target/`. Rebuild packets after relevant edits; they are context, not parity proof.
 Default `rg` excludes assets/reference trees through `.rgignore`; explicitly use
 `rg --no-ignore <pattern> assets/<tree>/<path>` for targeted original-source reads.
-
-## Batching checkpoint evidence
-
-Historical local measurement (2026-10-11): `artifacts/verification/20261011T125230Z-6abbd942/summary.json`
-records a full headless pass in 20.183 seconds (installed batch: 7.481 seconds),
-versus 118.886 seconds at the preceding checkpoint. These are observations with
-varying build/filesystem cache state, not controlled benchmarks or token savings.
-The report/logs retain the exact historical scope; no stock-executable evidence was added.

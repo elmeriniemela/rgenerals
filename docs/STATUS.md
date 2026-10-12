@@ -32,16 +32,5 @@ Step 5 closed: stock map objects spawn and their structures block routes. Milest
 4's sandbox has click commands with replayable sessions; idle infantry acquire enemies and return fire; infantry group moves are ported. Next: infantry death.
 
 Next: [bounded task and user visual-review state](NEXT.md).
-Executive overview: [project progress](progress.html).
-Start with `python3 tools/context.py`; [PARITY](PARITY.md) owns coverage.
-
-From the repository root:
-
-```bash
-python3 tools/demo.py combat --scenario scenarios/ranger-range-boundary.json --paused
-python3 tools/verify.py --component viewer   # headless development checks
-python3 tools/verify.py --full --profile artifacts/stock.json
-```
-
-Release binaries are under `target/release/`; the local content profile is
-`artifacts/stock.json`. Launch/build/report details: [WORKFLOW](WORKFLOW.md).
+Start with `python3 tools/context.py`; [PARITY](PARITY.md) owns coverage and
+[WORKFLOW](WORKFLOW.md) owns build, verification and demo commands.
