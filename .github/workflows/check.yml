@@ -15,5 +15,5 @@ jobs:
         run: git submodule update --init --depth 1 -- assets/CnC_Generals_Zero_Hour
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
-      - name: Full content-independent verification
-        run: bash tools/check.sh
+      - name: All headless tests (including ignored)
+        run: bash tools/check.sh -- --include-ignored
