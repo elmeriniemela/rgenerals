@@ -478,7 +478,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 tag,
                 data: slow_death(fields)?,
             },
-            "ActiveBody" => ModuleData::ActiveBody {
+            "ActiveBody" | "StructureBody" => ModuleData::ActiveBody {
                 tag,
                 max_health: real(fields, "MaxHealth", 0.0),
                 initial_health: real(fields, "InitialHealth", 0.0),

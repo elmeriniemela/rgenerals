@@ -17,10 +17,11 @@ still incomplete. No stock executable has been run as an oracle.
 | Infantry/wheel turning, reverse, acceleration/braking controllers | [LOCOMOTOR](LOCOMOTOR.md) |
 | Static ground classification, original route search, occupancy and structure obstacles | [PATHFINDING](PATHFINDING.md) |
 | Infantry/dozer move orders and attack approach along original routes | [MOVEMENT](MOVEMENT.md), [ATTACK](ATTACK.md) |
+| USA dozer → power plant placement, construction, money and power | [CONSTRUCTION](CONSTRUCTION.md) |
 | Live shared-core scenarios; Ranger combat view; sandbox click commands | [VIEWER](VIEWER.md) |
 | Logical ground height/normal/cliff/extent and terrain LOS provider | [GAMEPLAY_TERRAIN](GAMEPLAY_TERRAIN.md) |
 | Stock map heights, base tiles, primary blends and camera | [TERRAIN](TERRAIN.md) |
-| Stock Ranger animated previews and static USA dozer with alpha textures | [MODELS](MODELS.md) |
+| Stock Ranger animated previews and static USA dozer/power plant with alpha materials | [MODELS](MODELS.md) |
 
 Remaining gameplay dependencies: vehicle formations, collision response, grid water,
 full targeting/outer AI, module lifecycle/sleep calculation and
@@ -30,7 +31,7 @@ full death animation selection and map semantics remain open. See [PARITY](PARIT
 Priority (D22): gameplay breadth before presentation. Terrain/model polish is
 parked; definitions, object creation and the command path are available.
 Step 5 closed: stock map objects spawn and their structures block routes. Milestone
-4's sandbox has click commands with replayable sessions; idle infantry acquire enemies and return fire; infantry group moves are ported. Ranger normal-death removal is ported. USA dozer move/stop is ported. Next: USA construction commands.
+4's sandbox has click commands with replayable sessions; idle infantry acquire enemies and return fire; infantry group moves are ported. Ranger normal-death removal is ported. USA dozer move/stop is ported. First USA power-plant construction is ported. Next: continuation/cancellation.
 
 Next: [bounded task and user visual-review state](NEXT.md).
 Start with `python3 tools/context.py`; [PARITY](PARITY.md) owns coverage and

@@ -116,6 +116,9 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
         ),
         Message::DoAttackObject { target } => format!("ATTACK OBJECT {target}"),
         Message::DoMoveTo { position } => format!("MOVE TO {:.0} {:.0}", position[0], position[1]),
+        Message::DozerConstruct { unit, position, .. } => {
+            format!("BUILD {unit} AT {:.0} {:.0}", position[0], position[1])
+        }
         Message::DoStop => "STOP".into(),
     };
     format!("T{} P{} {}", r.tick, r.player, body)

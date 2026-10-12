@@ -118,9 +118,82 @@ int main() {
     values = json.loads(subprocess.check_output([str(build/'oracle')],
         input='\n'.join(' '.join(map(str,c)) for c in cases), text=True))
     return {'evidence':'source-derived whole 2D distance and Weapon non-bridge/non-contact range routines; harness geometry and neutral range; not stock executable',
+        'construction':construction_vectors(flags),
         'flags':flags, 'source_sha256':{str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest()
             for p in [SOURCE/'PartitionManager.cpp', SOURCE/'Weapon.cpp', pathfind]},
         'cases':[dict(inputs=c, **v) for c,v in zip(cases, values, strict=True)]}
+
+def construction_vectors(flags):
+    """Reuse this arithmetic harness for the original construction duration method."""
+    common = SOURCE.parent.parent/'Common'
+    thing_path = common/'Thing/ThingTemplate.cpp'
+    energy_path = common/'RTS/Energy.cpp'
+    thing, energy = thing_path.read_text(), energy_path.read_text()
+    dozer_path=SOURCE/'Update/AIUpdate/DozerAIUpdate.cpp'
+    dozer=dozer_path.read_text()
+    start=dozer.index('Real percentProgressThisFrame =')
+    end=dozer.index(';',dozer.index('goalObject->setConstructionPercent(',start))+1
+    progress=dozer[start:end]
+    code = r'''
+#include <algorithm>
+#include <bit>
+#include <cstdint>
+#include <iostream>
+#include <cstdlib>
+using Real=float; using Int=int; using Bool=bool;
+using std::min; using std::max;
+#define DEBUG_ASSERTCRASH(a,b) do { if (!(a)) std::abort(); } while(0)
+#define LOGICFRAMES_PER_SECOND 30
+struct Logic { int getFrame() const {return 0;} } logic;
+Logic* TheGameLogic=&logic;
+struct Energy {int m_energyProduction,m_energyConsumption,m_powerSabotagedTillFrame=0;
+ Real getEnergySupplyRatio() const;};
+struct ThingTemplate;
+struct Handicap {enum{BUILDTIME};float getHandicap(int,const ThingTemplate*) const{return 1.0f;}};
+struct Player {Energy energy; Handicap handicap;
+ const Energy* getEnergy() const{return &energy;}
+ const Handicap* getHandicap() const{return &handicap;}
+ float getProductionTimeChangePercent(int) const{return 0.0f;}
+ void countObjectsByThingTemplate(int,const ThingTemplate**,bool,int*) const{std::abort();}
+};
+struct Global {float m_LowEnergyPenaltyModifier,m_MinLowEnergyProductionSpeed,m_MaxLowEnergyProductionSpeed,m_MultipleFactory=0;} global;
+Global* TheGlobalData=&global;
+enum {BC_APPEARS_AT_RALLY_POINT=1};
+struct ThingTemplate {float seconds; float getBuildTime() const{return seconds;}
+ int getName() const{return 0;} int getBuildCompletion() const{return 0;}
+ const ThingTemplate* getBuildFacilityTemplate(const Player*) const{std::abort();}
+ Int calcTimeToBuild(const Player*) const;};
+'''
+    code += function(energy, 'Real Energy::getEnergySupplyRatio() const')
+    code += function(thing, 'Int ThingTemplate::calcTimeToBuild( const Player* player) const')
+    code += "struct Percent {float value=0; float getConstructionPercent()const{return value;} void setConstructionPercent(float v){value=v;}};\n"
+    code += "void grow(Percent* goalObject,int framesToBuild) {"+progress+"}\n"
+    code += r'''
+int main() {
+ unsigned short c; asm volatile("fnstcw %0" : "=m"(c));
+ c &= ~(0x300|0xc00); asm volatile("fldcw %0" : : "m"(c));
+ ThingTemplate t; Player p; bool first=true; std::cout << "[";
+ while(std::cin>>t.seconds>>p.energy.m_energyProduction>>p.energy.m_energyConsumption
+       >>global.m_LowEnergyPenaltyModifier>>global.m_MinLowEnergyProductionSpeed>>global.m_MaxLowEnergyProductionSpeed) {
+  int frames=t.calcTimeToBuild(&p); Percent progress; int steps=0;
+  while(progress.value<100.0f) {grow(&progress,frames); ++steps;}
+  if(!first)std::cout<<","; first=false;
+  std::cout<<"["<<frames<<","<<steps<<","<<std::bit_cast<uint32_t>(progress.value)<<"]";
+ }
+ std::cout<<"]\n";
+}
+'''
+    build=ROOT/'target/reference/geometry'
+    (build/'construction.cpp').write_text(code)
+    subprocess.run(['c++',*flags,str(build/'construction.cpp'),'-o',str(build/'construction')],check=True)
+    cases=[[seconds,production,consumption,*rules]
+        for seconds in [0.1,1.37,10,25.3]
+        for production,consumption in [(0,0),(1,0),(0,10),(5,10),(9,10),(10,10),(20,10)]
+        for rules in [(0.5,0.2,0.8),(1,0,0.9),(2,0.3,0.7)]]
+    expected=json.loads(subprocess.check_output([str(build/'construction')],input='\n'.join(' '.join(map(str,c)) for c in cases),text=True))
+    return {'evidence':'source-derived whole ThingTemplate::calcTimeToBuild and Energy::getEnergySupplyRatio; neutral handicap/faction, structure completion, no sabotage; progress fragment; not stock executable',
+        'source_sha256':{str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in [thing_path,energy_path,dozer_path]},
+        'cases':[{'inputs':c,'expected':e} for c,e in zip(cases,expected,strict=True)]}
 
 
 if __name__ == '__main__':

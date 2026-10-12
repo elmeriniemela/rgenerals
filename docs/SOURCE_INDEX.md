@@ -186,3 +186,12 @@ Dozer material: `WW3D2/shader.h`: SrcBlendFuncType/DstBlendFuncType;
 `shader.cpp` (1018): secondary-gradient SPECULARENABLE; `ddsfile.cpp`:
 whole `DDSFileClass::Get_Pixel` (906–1030), DXT5 branch. See
 [LOCOMOTOR](LOCOMOTOR.md), [MOVEMENT](MOVEMENT.md), [MODELS](MODELS.md#static-dozer).
+
+USA construction: `System/GameLogicDispatch.cpp` (1387); Common
+`System/BuildAssistant.cpp`: `buildObjectNow`, placement/footprint/collision helpers;
+`Thing/ThingTemplate.cpp`: `calcTimeToBuild`; `RTS/{Energy,Player,Money}.cpp`.
+`DozerAIUpdate.cpp`: construct (1630), dock search (1880), newTask (1972), build states;
+`PartitionManager.cpp`: narrow geometry helpers (392–704), try/findPositionAround
+(3709–3980); `Map/TerrainLogic.cpp`: BOX flattening (2644–2780).
+`WW3D2/shader.cpp` (467): alpha-test reference; material arrays use the readers
+indexed above. Scoped implementation/evidence: [CONSTRUCTION](CONSTRUCTION.md).

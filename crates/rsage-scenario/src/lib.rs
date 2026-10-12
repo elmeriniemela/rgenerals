@@ -1,5 +1,6 @@
 //! Shared read-only scenario preparation for command-line and graphical hosts.
 //! Asset I/O belongs here; the authoritative simulation remains in rsage-sim.
+mod construction;
 mod definitions;
 pub mod expect;
 pub mod factory;
@@ -88,6 +89,10 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         }
         let mut data: Vec<rsage_sim::objects::ThingTemplate> = vec![];
         let mut wanted: Vec<String> = source.objects.iter().map(|o| o.unit.clone()).collect();
+        wanted.extend(source.messages.iter().filter_map(|m| match &m.message {
+            rsage_sim::objects::Message::DozerConstruct { unit, .. } => Some(unit.clone()),
+            _ => None,
+        }));
         while let Some(name) = wanted.pop() {
             if data.iter().any(|t| t.name == name) {
                 continue;
@@ -190,6 +195,27 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             return Err(Error(
                 "diagnostic force inputs require logical terrain".into(),
             ));
+        }
+        if let Some(setup) = &source.construction {
+            let specs = templates
+                .iter()
+                .map(|t| store.construction_spec(&t.name))
+                .collect::<Result<Vec<_>>>()?;
+            let terrain_setup = source
+                .terrain
+                .as_ref()
+                .ok_or_else(|| Error("construction requires terrain".into()))?;
+            let (restricted, width, border) = store.construction_tiles(vfs, &terrain_setup.map)?;
+            initial
+                .enable_construction(
+                    setup,
+                    specs,
+                    store.construction_rules()?,
+                    restricted,
+                    width,
+                    border,
+                )
+                .map_err(Error)?;
         }
         // Common host report/playback configuration; production core has no scope flags.
         let scenario = Scenario {
@@ -302,6 +328,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
         forces: vec![],
         locomotor_probes: vec![],
         movement: false,
+        construction: None,
         map_objects: false,
         schema_version: 2,
         rules: rsage_sim::RULES.into(),

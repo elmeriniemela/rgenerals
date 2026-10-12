@@ -1610,6 +1610,10 @@ impl Pathfinder {
         self.has_info(cell) && self.info(cell).obstacle_fence
     }
     /// setIgnoreObstacleID.
+    /// The original logical heightmap is edited in place during construction.
+    pub fn set_terrain(&mut self, terrain: Arc<Terrain>) {
+        self.terrain = terrain;
+    }
     pub fn set_ignore_obstacle(&mut self, id: u32) {
         self.ignore_obstacle = id;
     }

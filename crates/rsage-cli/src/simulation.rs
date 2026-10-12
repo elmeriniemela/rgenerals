@@ -51,6 +51,8 @@ struct RunReport<'a> {
     tick_partition: Vec<rsage_sim::partition::Frame>,
     #[serde(skip_serializing_if = "Option::is_none")]
     physics: Option<rsage_sim::physics::Report>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    construction: Option<&'a rsage_sim::construction::Report>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tick_physics: Vec<rsage_sim::physics::Frame>,
     /// Pathfinder cells changed by object footprints: (cell, obstacle ID, type | pinched << 4).
@@ -224,6 +226,7 @@ pub fn run(
                     partition: world.partition_report(),
                     tick_partition: partition_trace,
                     physics: world.physics_report(),
+                    construction: world.core().and_then(|c| c.construction_report()),
                     tick_physics: physics_trace,
                     obstacles: world
                         .core()

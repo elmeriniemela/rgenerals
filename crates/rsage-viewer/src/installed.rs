@@ -173,6 +173,9 @@ fn present(
     // Scenarios are independent: check them in parallel, longest first.
     let check = |path: PathBuf| -> (String, String) {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if name == "dozer-build-power.json" {
+            return (name, present_construction(vfs, &path));
+        }
         if name == "dozer-move-map.json" {
             return (name, present_dozer(vfs, &path));
         }
@@ -584,4 +587,51 @@ fn dozer_static_model_presents_the_shared_move_and_stop_commands_headlessly() {
         return;
     };
     present_dozer(vfs, &root().join("scenarios/dozer-move-map.json"));
+}
+
+fn present_construction(vfs: &VirtualFileSystem, path: &std::path::Path) -> String {
+    let (mut player, mut view) = prepare(vfs, path, true).unwrap();
+    let mut plain = rsage_scenario::load_with_vfs(vfs, path).unwrap().initial;
+    let initial_classification = view.plan.classification_sha256.clone();
+    assert_eq!(view.static_models.len(), 1);
+    assert!(!view.static_models[0].plan.vertices.is_empty());
+    let mut saw_build = false;
+    let mut saw_complete = false;
+    while !player.finished() {
+        player.single_step();
+        plain.step(|_| {});
+        assert_eq!(player.world.checksum(), plain.checksum());
+        view.update_actor_poses(&player).unwrap();
+        let _ = scene::draw(&player, "dozer-build-power.json");
+        assert_eq!(view.instances(&player).len(), 1);
+        let groups = view.static_instances(&player);
+        let core = player.world.core().unwrap();
+        if let Some(site) = core.construction_report().unwrap().sites.get(&2) {
+            assert_eq!(groups[0].len(), usize::from(!site.under_construction));
+            if site.under_construction {
+                saw_build = true;
+            } else {
+                saw_complete = true;
+                let o = core.object(2).unwrap();
+                let foot = -view.static_models[0].model.bounds_min[2] + 0.5;
+                assert_eq!(
+                    groups[0][0].position,
+                    [o.position[0], foot + o.position[2], o.position[1]]
+                );
+            }
+        }
+    }
+    assert!(saw_build && saw_complete && player.passed());
+    player.restart();
+    view.update_actor_poses(&player).unwrap();
+    assert!(view.static_instances(&player)[0].is_empty());
+    assert_eq!(view.plan.classification_sha256, initial_classification);
+    view.plan.classification_sha256.clone().unwrap()
+}
+#[test]
+fn construction_presents_completed_stock_structure_and_shared_economy_headlessly() {
+    let Some(vfs) = vfs() else {
+        return;
+    };
+    present_construction(vfs, &root().join("scenarios/dozer-build-power.json"));
 }

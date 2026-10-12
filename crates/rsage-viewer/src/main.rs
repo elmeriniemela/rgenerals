@@ -249,11 +249,11 @@ impl ApplicationHandler for App {
                 self.terrain.draw_pathfind_legend(&mut canvas);
                 if let Some(renderer) = &mut self.renderer {
                     let instances = self.terrain.instances(&self.player);
+                    let extra = self.terrain.static_instances(&self.player);
                     if let Err(error) = renderer.draw(
                         &canvas,
                         Some(&self.terrain.camera),
-                        &instances,
-                        self.terrain.animated_vertices(),
+                        self.terrain.frame(&instances, &extra),
                     ) {
                         self.fail(event_loop, error);
                     }
@@ -331,6 +331,32 @@ fn prepare(
         &format!("art/w3d/{}.w3d", draw.model.to_ascii_lowercase()),
     )?;
     let mut view = terrain::View::new(rsage_assets::map::load(vfs, &map)?, Some(model));
+    view.set_primary_unit(player.templates[presented[0].1].name.clone());
+    let mut focus = presentation::positions(&player).unwrap_or_default();
+    for record in player.world.core().unwrap().messages() {
+        if let rsage_sim::objects::Message::DozerConstruct { unit, position, .. } = &record.message
+        {
+            focus.push(*position);
+            if !view.static_models.iter().any(|m| m.unit == *unit) {
+                let template = player
+                    .templates
+                    .iter()
+                    .find(|t| t.name == *unit)
+                    .ok_or("construction draw template missing")?;
+                let draw = template.draw.as_ref().ok_or("construction draw missing")?;
+                let model = rsage_assets::w3d::load(
+                    vfs,
+                    &format!("art/w3d/{}.w3d", draw.model.to_ascii_lowercase()),
+                )?;
+                let plan = model::prepare(&model);
+                view.static_models.push(terrain::StaticModel {
+                    unit: unit.clone(),
+                    model,
+                    plan,
+                });
+            }
+        }
+    }
     view.inspect = inspect;
     view.enable_pathfind_grid()?;
     if let Some(cells) = &obstacles {
@@ -343,7 +369,7 @@ fn prepare(
         && draw.moving_animation.is_none()
         && draw.dying_animation.is_none()
     {
-        view.focus_positions(&presentation::positions(&player).unwrap_or_default());
+        view.focus_positions(&focus);
         return Ok((player, view));
     }
     view.animation = Some(load(IDLE_CLIP, &view)?);
@@ -380,7 +406,7 @@ fn prepare(
     view.rifle_clip = Some(fire);
     view.run_clip = run.map(|(r, _)| r);
     view.update_actor_poses(&player)?;
-    view.focus_positions(&presentation::positions(&player).unwrap_or_default());
+    view.focus_positions(&focus);
     Ok((player, view))
 }
 

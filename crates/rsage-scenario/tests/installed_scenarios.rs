@@ -485,3 +485,137 @@ fn stock_dozer_routes_stops_and_reverses_with_its_wheeled_controller() {
         0
     );
 }
+
+/// Synthetic orders and setup on stock definitions/map; no executable oracle.
+#[test]
+fn dozer_build_rejects_money_terrain_overlap_and_stop_freezes_progress() {
+    use rsage_sim::objects::{Message, MessageRecord};
+    let Some(vfs) = vfs() else {
+        return;
+    };
+    let source = root().join("scenarios/dozer-build-power.json");
+    let header: Value = serde_json::from_slice(&std::fs::read(&source).unwrap()).unwrap();
+    let load_variant = |name: &str, mut value: Value| {
+        value["expect"] = json!([]);
+        let dir = root().join("target/construction-tests");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("{name}.json"));
+        std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+        rsage_scenario::load_with_vfs(vfs, &path).unwrap().initial
+    };
+    let mut poor = header.clone();
+    poor["construction"]["players"][0]["money"] = json!(799);
+    let mut poor = load_variant("poor", poor);
+    for _ in 0..32 {
+        poor.step(|_| {});
+    }
+    let c = poor.core().unwrap();
+    assert!(c.object(2).is_none());
+    assert_eq!(c.construction_report().unwrap().players[&1].money, 799);
+    assert!(
+        c.boundaries()
+            .iter()
+            .any(|b| b.note == "construction: insufficient money")
+    );
+    let mut edge = header.clone();
+    edge["messages"][1]["message"]["position"] = json!([-1, 500, 0]);
+    let mut edge = load_variant("edge", edge);
+    for _ in 0..32 {
+        edge.step(|_| {});
+    }
+    let c = edge.core().unwrap();
+    assert!(c.object(2).is_none());
+    assert_eq!(c.construction_report().unwrap().players[&1].money, 10000);
+    assert!(
+        c.boundaries()
+            .iter()
+            .any(|b| b.note == "construction: restricted terrain")
+    );
+
+    let mut world = rsage_scenario::load_with_vfs(vfs, &source).unwrap().initial;
+    let mut clone = world.clone();
+    let mut first_contribution = None;
+    for _ in 0..400 {
+        world.step(|_| {});
+        clone.step(|_| {});
+        assert_eq!(world.checksum(), clone.checksum());
+        if world
+            .core()
+            .unwrap()
+            .construction_report()
+            .unwrap()
+            .sites
+            .get(&2)
+            .is_some_and(|s| s.percent > 0.0)
+        {
+            first_contribution.get_or_insert(world.tick());
+        }
+    }
+    let before = world.core().unwrap().construction_report().unwrap().sites[&2].percent;
+    assert!(before > 0.0 && before < 100.0);
+    world
+        .core_mut()
+        .unwrap()
+        .queue_message(MessageRecord {
+            tick: 400,
+            player: 1,
+            message: Message::DoStop,
+        })
+        .unwrap();
+    for _ in 0..100 {
+        world.step(|_| {});
+    }
+    let c = world.core().unwrap();
+    let r = c.construction_report().unwrap();
+    assert_eq!(r.sites[&2].percent, before);
+    assert!(r.tasks.is_empty());
+    assert!(!c.object(1).unwrap().conditions.constructing);
+    assert!(
+        r.sites[&2].active,
+        "original leaves site construction animation flag set on cancellation"
+    );
+    assert_eq!(r.players[&1].production, 0);
+    assert_eq!(r.players[&1].money, 9200);
+
+    for _ in 400..900 {
+        clone.step(|_| {});
+    }
+    let c = clone.core().unwrap();
+    let r = c.construction_report().unwrap();
+    assert_eq!(r.sites[&2].percent, -1.0);
+    assert_eq!(c.object(2).unwrap().actor.health, 800.0);
+    assert_eq!(
+        r.sites[&2].complete_frame.unwrap() + 2 - first_contribution.unwrap(),
+        601
+    );
+    assert_eq!(
+        (
+            r.players[&1].production,
+            r.players[&1].built,
+            r.players[&1].spent
+        ),
+        (5, 1, 800)
+    );
+    clone
+        .core_mut()
+        .unwrap()
+        .queue_message(MessageRecord {
+            tick: 900,
+            player: 1,
+            message: Message::DozerConstruct {
+                unit: "AmericaPowerPlant".into(),
+                position: [600.0, 500.0, 0.0],
+                angle: 0.0,
+            },
+        })
+        .unwrap();
+    clone.step(|_| {});
+    let c = clone.core().unwrap();
+    assert!(c.object(3).is_none());
+    assert_eq!(c.construction_report().unwrap().players[&1].money, 9200);
+    assert!(
+        c.boundaries()
+            .iter()
+            .any(|b| b.note == "construction: objects in the way")
+    );
+}

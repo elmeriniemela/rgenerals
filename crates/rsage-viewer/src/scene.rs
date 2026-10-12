@@ -76,6 +76,20 @@ pub fn draw(player: &Playback, name: &str) -> Canvas {
             .collect();
         c.text(24.0, 72.0 + 16.0 * row as f32, 1.3, &line, color);
     }
+    if let Some(report) = player.world.core().and_then(|c| c.construction_report())
+        && let Some((&id, p)) = report.players.iter().next()
+    {
+        c.text(
+            24.0,
+            554.0,
+            1.3,
+            &format!(
+                "PLAYER {id} / ${} / POWER {} - {}",
+                p.money, p.production, p.consumption
+            ),
+            GOLD,
+        );
+    }
     c.rect(0.0, 600.0, 1200.0, 200.0, PANEL);
     let views = crate::presentation::actors(player);
     let span = 1120.0 / views.len().clamp(1, 4) as f32;
@@ -109,6 +123,24 @@ pub fn draw(player: &Playback, name: &str) -> Canvas {
             5.0,
             GREEN,
         );
+        if let Some(site) = player
+            .world
+            .core()
+            .and_then(|c| c.construction_report())
+            .and_then(|r| r.sites.get(&actor.id))
+        {
+            c.text(
+                x,
+                656.0,
+                1.3,
+                &if site.under_construction {
+                    format!("CONSTRUCTION {:.1}%", site.percent)
+                } else {
+                    "CONSTRUCTION COMPLETE".into()
+                },
+                GOLD,
+            );
+        }
         if let Some((label, _)) = crate::presentation::ai_label(player, actor.id) {
             let selected = if crate::presentation::selected(player, actor.id) {
                 " / SELECTED"

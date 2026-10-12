@@ -478,6 +478,11 @@ impl Ai {
             }
         }
     }
+    pub fn ignore_obstacle(&mut self, id: u32) {
+        if let Some(m) = &mut self.motion {
+            m.mover.ignored_obstacle = id;
+        }
+    }
     pub fn motion(&self) -> Option<&Motion> {
         self.motion.as_ref()
     }

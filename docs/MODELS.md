@@ -112,14 +112,15 @@ DDS preference resolves those to 64×64 DXT1 files with seven stored mips. All
 three texture dependencies stay in the original installation, accessed through
 VFS. Decoded pixels exist only in memory, and reports contain hashes/metadata.
 
-The supported W3D path has one pass, vertex material, shader and UV stage per
-mesh. Material/shader IDs may be a single zero or an all-zero per-vertex/per-face
-array. Texture IDs may be single or per-triangle, preserving face indexing and
+The supported W3D path has one pass and UV stage per mesh, with bounded vertex
+material/shader arrays. Material/shader IDs may be single or per-vertex/per-face;
+triangles with mixed vertex materials reject. Untextured meshes use white texels. Texture IDs may be single or per-triangle, preserving face indexing and
 contiguous binding runs. UVs use original `U, 1.0f - V` arithmetic. The body uses
 white ambient/diffuse, zero emissive, opacity one, ONE/ZERO blending and depth
 writes. The muzzle uses zero diffuse, white emissive, opacity zero, ONE/ONE blending
 and no depth writes. Both use LEQUAL. Opacity zero does not hide additive RGB.
-Other shader/mapping/color-array/detail/alpha-test/prelit branches reject, as do
+Alpha test retains the original 0x60 GREATEREQUAL reference. Other
+shader/mapping/color-array/detail/prelit branches reject, as do
 texture animation/clamp info and per-face UV remapping. Geometry-only synthetic
 models retain the diagnostic white fallback.
 
@@ -337,3 +338,7 @@ compares every dozer texture pixel through that source routine in memory. Headle
 viewer checks cover static buffers, alpha/depth bindings, per-tick world agreement
 and restart. This is source-derived/stock-data evidence, without GPU or stock
 executable verification. Manual review is tracked in [NEXT](NEXT.md).
+
+Completed stock power-plant draw groups and their required material/shader arrays
+are covered in [CONSTRUCTION](CONSTRUCTION.md#presentation-and-demo). Construction
+meshes, cranes and normal plant animation remain unported.

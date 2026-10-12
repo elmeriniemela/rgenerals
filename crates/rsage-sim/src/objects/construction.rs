@@ -1,0 +1,716 @@
+use super::*;
+use crate::construction::{self as build, Stage};
+use crate::partition::{Geometry, Shape};
+use rsage_compat::numeric::{real_to_int_ceil, real_to_int_floor};
+impl World {
+    pub fn construction_report(&self) -> Option<&build::Report> {
+        self.construction.as_ref().map(|c| &c.report)
+    }
+    pub fn enable_construction(
+        &mut self,
+        setup: &build::Setup,
+        specs: Vec<build::Spec>,
+        rules: build::Rules,
+        restricted: Vec<bool>,
+        width: usize,
+        border: i32,
+    ) -> Result<(), String> {
+        if self.tick != 0
+            || !self.movement_enabled
+            || self.construction.is_some()
+            || !setup.shroud_disabled
+            || specs.len() != self.templates.len()
+            || setup.players.is_empty()
+            || width == 0
+            || restricted.is_empty()
+            || !restricted.len().is_multiple_of(width)
+        {
+            return Err("construction requires fresh movement world, player setup and explicitly disabled shroud".into());
+        }
+        let mut players = BTreeMap::new();
+        for p in &setup.players {
+            if p.player == 0
+                || players
+                    .insert(
+                        p.player,
+                        build::Player {
+                            money: p.money,
+                            production: 0,
+                            consumption: 0,
+                            built: 0,
+                            spent: 0,
+                        },
+                    )
+                    .is_some()
+            {
+                return Err("invalid construction player setup".into());
+            }
+        }
+        for o in self.objects() {
+            if let Some(p) = players.get_mut(&o.actor.player) {
+                let e = specs[o.template].energy;
+                if e > 0 {
+                    p.production += e;
+                } else {
+                    p.consumption -= e;
+                }
+            }
+        }
+        let mut crc = Crc::default();
+        crc.update(&self.config_crc.to_le_bytes());
+        crc.update(b"construction-v1");
+        crc.update(
+            &serde_json::to_vec(&(setup, &specs, &rules, &restricted, width, border))
+                .map_err(|e| e.to_string())?,
+        );
+        self.config_crc = crc.value();
+        self.construction = Some(build::System {
+            specs: specs.into(),
+            rules,
+            report: build::Report {
+                players,
+                sites: Default::default(),
+                tasks: Default::default(),
+            },
+            restricted: restricted.into(),
+            map_width: width,
+            map_border: border,
+        });
+        Ok(())
+    }
+    fn build_move(&mut self, id: u32, position: [f32; 3]) {
+        self.command(id, |ai, view, rng, effects, _, ctx| {
+            ai.move_to_position(
+                view,
+                id,
+                rng,
+                effects,
+                ctx,
+                position,
+                true,
+                false,
+                CommandSource::Ai,
+            )
+        });
+    }
+    fn build_idle(&mut self, id: u32) {
+        self.command(id, |ai, view, rng, effects, _, ctx| {
+            ai.idle(view, id, rng, effects, ctx, false, false, CommandSource::Ai)
+        });
+    }
+    fn build_collision(&self, p: [f32; 3], g: Geometry, h: f32, a: f32, other: &Object) -> bool {
+        let e = self
+            .partition
+            .as_ref()
+            .unwrap()
+            .entry(other.actor.id)
+            .unwrap();
+        let height = self.construction.as_ref().unwrap().specs[other.template].height;
+        build::collides(p, g, h, a, other.position, e.geometry, height, e.angle)
+    }
+    fn legal_build(
+        &self,
+        builder: u32,
+        template: usize,
+        p: [f32; 3],
+        a: f32,
+    ) -> Result<(), &'static str> {
+        let c = self.construction.as_ref().unwrap();
+        let spec = &c.specs[template];
+        let o = self.object(builder).unwrap();
+        let terrain = self.terrain.as_ref().unwrap();
+        let info = terrain.info();
+        let extent = info.maximum_pathfind_extent;
+        if p[0] < extent.lo[0] || p[1] < extent.lo[1] || p[0] > extent.hi[0] || p[1] > extent.hi[1]
+        {
+            return Err("construction: restricted terrain");
+        }
+        for other in self.objects() {
+            if self.build_collision(p, spec.geometry, spec.height, a, other) {
+                let t = &self.templates[other.template];
+                if t.is_kind_of("MINE") || t.is_kind_of("INERT") {
+                    continue;
+                }
+                if t.is_kind_of("CLEARED_BY_BUILD")
+                    || t.is_kind_of("SHRUBBERY")
+                    || other.actor.health <= 0.0
+                {
+                    return Err("construction: clearing removable objects not ported");
+                }
+                if t.is_kind_of("IMMOBILE") || other.actor.player != o.actor.player {
+                    return Err("construction: objects in the way");
+                }
+                return Err("construction: moving friendly objects out of footprint not ported");
+            }
+        }
+        // BuildAssistant's additional structure bib / factory-exit overlap checks.
+        let mut bounds = spec.geometry;
+        bounds.major += spec.bib_width;
+        if bounds.shape != Shape::Box {
+            bounds.shape = Shape::Box;
+            bounds.minor = bounds.major;
+        } else {
+            bounds.minor += spec.bib_width;
+        }
+        let mut exit = spec.geometry;
+        exit.major = spec.exit_width / 2.0;
+        if exit.shape != Shape::Box {
+            exit.minor = spec.geometry.major;
+        }
+        let offset = spec.geometry.major + spec.exit_width / 2.0;
+        let ep = [p[0] + a.cos() * offset, p[1] + a.sin() * offset, p[2]];
+        let range = 2.0 * (spec.geometry.major + spec.geometry.minor);
+        for other in self.objects().filter(|o| {
+            self.templates[o.template].is_kind_of("STRUCTURE")
+                && !self.templates[o.template].is_kind_of("CLEARED_BY_BUILD")
+        }) {
+            let e = self
+                .partition
+                .as_ref()
+                .unwrap()
+                .entry(other.actor.id)
+                .unwrap();
+            let os = &c.specs[other.template];
+            let dx = p[0] - other.position[0];
+            let dy = p[1] - other.position[1];
+            let radius = if e.geometry.shape == Shape::Box {
+                (e.geometry.major * e.geometry.major + e.geometry.minor * e.geometry.minor).sqrt()
+            } else {
+                e.geometry.major
+            };
+            if (dx * dx + dy * dy).sqrt() - radius > range {
+                continue;
+            }
+            let mut his = e.geometry;
+            his.major += os.bib_width;
+            if his.shape != Shape::Box {
+                his.shape = Shape::Box;
+                his.minor = his.major;
+            } else {
+                his.minor += spec.bib_width;
+            }
+            let collide =
+                |p, g, q, h| build::collides(p, g, spec.height, a, q, h, os.height, e.angle);
+            if collide(p, bounds, other.position, his) {
+                return Err("construction: structure bib overlap");
+            }
+            if self.templates[other.template].is_kind_of("IMMOBILE") {
+                let offset = e.geometry.major + os.exit_width / 2.0;
+                let hep = [
+                    other.position[0] + e.angle.cos() * offset,
+                    other.position[1] + e.angle.sin() * offset,
+                    other.position[2],
+                ];
+                let mut hexit = e.geometry;
+                hexit.major = os.exit_width / 2.0;
+                if hexit.shape != Shape::Box {
+                    hexit.minor = e.geometry.major;
+                }
+                if (spec.exit_width > 0.0 && collide(ep, exit, other.position, his))
+                    || (os.exit_width > 0.0 && collide(p, bounds, hep, hexit))
+                    || (spec.exit_width > 0.0
+                        && os.exit_width > 0.0
+                        && collide(ep, exit, hep, hexit))
+                {
+                    return Err("construction: factory exit overlap");
+                }
+            }
+        }
+        let mover = self
+            .mover(self.index(builder).unwrap())
+            .ok_or("construction: no ground mover")?;
+        let finder = self.pathfinder.as_ref().unwrap();
+        if !finder.quick_does_path_exist(mover.surfaces, o.position, p) {
+            return Err("construction: no clear path");
+        }
+        let mut high = info.extent.lo[2];
+        let mut low = info.extent.hi[2];
+        for resolution in [30.0, 10.0] {
+            for sample in build::footprint(p, a, spec.geometry, resolution) {
+                let point = terrain
+                    .sample(sample[0], sample[1])
+                    .map_err(|_| "construction: restricted terrain")?;
+                let x = real_to_int_floor(sample[0] / 10.0);
+                let y = real_to_int_floor(sample[1] / 10.0);
+                let rx = (x + c.map_border).clamp(0, c.map_width as i32 - 1) as usize;
+                let ry = (y + c.map_border).clamp(0, (c.restricted.len() / c.map_width) as i32 - 1)
+                    as usize;
+                let restrict_index = ry * c.map_width + rx;
+                if finder.cell_kind(x, y).is_none_or(|(k, _)| {
+                    matches!(
+                        k,
+                        crate::pathfinding::CELL_WATER
+                            | crate::pathfinding::CELL_CLIFF
+                            | crate::pathfinding::CELL_IMPASSABLE
+                    )
+                }) || c.restricted.get(restrict_index).copied().unwrap_or(true)
+                {
+                    return Err("construction: restricted terrain");
+                }
+                high = high.max(point.height);
+                low = low.min(point.height);
+                let edge = c.rules.edge_distance;
+                if edge > 0.0
+                    && (sample[0] < info.extent.lo[0] + edge
+                        || sample[1] < info.extent.lo[1] + edge
+                        || sample[0] > info.extent.hi[0] - edge
+                        || sample[1] > info.extent.hi[1] - edge)
+                {
+                    return Err("construction: too close to map edge");
+                }
+            }
+            if high - low > c.rules.height_variation {
+                return Err("construction: not flat enough");
+            }
+        }
+        Ok(())
+    }
+    pub(super) fn construct(&mut self, id: u32, unit: &str, p: [f32; 3], angle: f32) {
+        let Some(c) = &self.construction else {
+            self.boundary(id, "construction: player/placement setup unavailable");
+            return;
+        };
+        let Some(o) = self.object(id) else {
+            return;
+        };
+        let builder = o.template;
+        let player = o.actor.player;
+        if o.actor.health <= 0.0
+            || o.dozer_idle_since.is_none()
+            || !c.report.players.contains_key(&player)
+        {
+            return;
+        }
+        let Some(template) = self.templates.iter().position(|t| t.name == unit) else {
+            self.boundary(id, "construction: template unavailable");
+            return;
+        };
+        let spec = &c.specs[template];
+        if !c.specs[builder].allowed.iter().any(|n| n == unit) || !spec.buildable {
+            self.boundary(id, "construction: cannot make template");
+            return;
+        }
+        if !self.templates[template].is_kind_of("STRUCTURE")
+            || spec.geometry.shape != Shape::Box
+            || !spec.seconds.is_finite()
+            || spec.seconds <= 0.0
+            || !self.templates[template]
+                .modules
+                .iter()
+                .any(|m| matches!(m.data, ModuleData::ActiveBody { .. }))
+            || spec.cost < 0
+            || spec.geometry.major <= 0.0
+            || spec.geometry.minor <= 0.0
+            || self.templates[template].is_kind_of("CANNOT_BUILD_NEAR_SUPPLIES")
+        {
+            self.boundary(id, "construction: unsupported construction template");
+            return;
+        }
+        for group in &spec.prerequisites {
+            if !self.objects().any(|o| {
+                o.actor.player == player
+                    && o.actor.health > 0.0
+                    && group.contains(&self.templates[o.template].name)
+                    && c.report
+                        .sites
+                        .get(&o.actor.id)
+                        .is_none_or(|s| !s.under_construction)
+            }) {
+                self.boundary(id, "construction: prerequisite missing");
+                return;
+            }
+        }
+        if spec.maximum > 0
+            && self
+                .objects()
+                .filter(|o| o.actor.player == player && o.template == template)
+                .count()
+                >= spec.maximum as usize
+        {
+            self.boundary(id, "construction: maximum simultaneous count");
+            return;
+        }
+        // BuildAssistant idles the dozer before construct's money/location checks.
+        self.build_idle(id);
+        let c = self.construction.as_ref().unwrap();
+        let cost = c.specs[template].cost as u32;
+        if cost > c.report.players[&player].money {
+            self.boundary(id, "construction: insufficient money");
+            return;
+        }
+        if p.iter().any(|v| !v.is_finite() || v.abs() > 100000.0)
+            || !angle.is_finite()
+            || angle.abs() > 100.0
+        {
+            self.boundary(id, "construction: invalid transform");
+            return;
+        }
+        if let Err(note) = self.legal_build(id, template, p, angle) {
+            self.boundary(id, note);
+            return;
+        }
+        let spec = self.construction.as_ref().unwrap().specs[template].clone();
+        // Constructor order/RNG/wake frames come from the same ThingFactory path.
+        let setup = Setup {
+            id: None,
+            player,
+            unit: unit.into(),
+            position: p,
+            angle,
+            aim_inputs: AimInputs {
+                relative_angle: 0.0,
+                aim_delta: 0.0,
+                preventing_aim: false,
+            },
+            module_tags: None,
+        };
+        let site = self
+            .new_object(&setup)
+            .expect("validated construction template");
+        self.construction
+            .as_mut()
+            .unwrap()
+            .report
+            .players
+            .get_mut(&player)
+            .unwrap()
+            .money -= cost;
+        let terrain = Arc::make_mut(self.terrain.as_mut().unwrap());
+        terrain
+            .flatten_box(p, angle, spec.geometry)
+            .expect("validated box flattening");
+        let position = [p[0], p[1], terrain.sample(p[0], p[1]).unwrap().height];
+        self.pathfinder
+            .as_mut()
+            .unwrap()
+            .set_terrain(self.terrain.as_ref().unwrap().clone());
+        let index = self.index(site).unwrap();
+        self.objects[index].as_mut().unwrap().position = position;
+        self.partition
+            .as_mut()
+            .unwrap()
+            .register(site, position, angle, spec.geometry, true)
+            .unwrap();
+        let index = self.index(site).unwrap();
+        let fp = self.footprint(index).unwrap();
+        if let Err(note) = self
+            .pathfinder
+            .as_mut()
+            .unwrap()
+            .classify_object_footprint(&fp, true, self.tick)
+        {
+            self.boundary(site, note);
+        }
+        self.objects[index].as_mut().unwrap().actor.health = 1.0;
+        let record = build::Site {
+            producer: id,
+            builder: id,
+            percent: 0.0,
+            under_construction: true,
+            awaiting: true,
+            active: false,
+            partial: false,
+            complete_frame: None,
+        };
+        self.construction
+            .as_mut()
+            .unwrap()
+            .report
+            .sites
+            .insert(site, record);
+        self.cancel_build_task(id);
+        let dock = self.find_build_dock(id, site);
+        let dx = dock[0] - position[0];
+        let dy = dock[1] - position[1];
+        let length = (dx * dx + dy * dy).sqrt();
+        let mut end = dock;
+        if length != 0.0 {
+            end[0] += dx / length * 50.0;
+            end[1] += dy / length * 50.0;
+        }
+        self.construction.as_mut().unwrap().report.tasks.insert(
+            id,
+            build::Task {
+                target: site,
+                order_frame: self.tick,
+                stage: Stage::Idle,
+                dock,
+                end,
+                subtask: 0,
+                enter_frame: 0,
+            },
+        );
+        self.boundary(
+            site,
+            "construction: create-complete upgrade/script/audio callbacks not ported",
+        );
+    }
+    fn find_build_dock(&mut self, id: u32, site: u32) -> [f32; 3] {
+        let me = self.object(id).unwrap().position;
+        let goal = self.object(site).unwrap();
+        let mut center = goal.position;
+        let major = self.construction.as_ref().unwrap().specs[goal.template]
+            .geometry
+            .major;
+        let delta = [me[0] - center[0], me[1] - center[1], me[2] - center[2]];
+        // Original Vector3::Normalize uses WWMath::Inv_Sqrt.
+        let len = delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2];
+        if len != 0.0 {
+            let inv = crate::terrain::inv_sqrt(len);
+            for i in 0..3 {
+                center[i] += delta[i] * inv * (major / 2.0);
+            }
+        }
+        let extent = self
+            .terrain
+            .as_ref()
+            .unwrap()
+            .info()
+            .maximum_pathfind_extent;
+        if center[0] < extent.lo[0]
+            || center[1] < extent.lo[1]
+            || center[0] > extent.hi[0]
+            || center[1] > extent.hi[1]
+        {
+            return center;
+        }
+        let start = self.random.logic.real(0.0, 2.0 * std::f32::consts::PI);
+        let mut dist = 0.0;
+        while dist <= 100.0 {
+            let spacing = if dist == 0.0 {
+                2.0 * std::f32::consts::PI
+            } else {
+                (5.0 / (dist + 1.0)) * (2.0 * std::f32::consts::PI / 6.0)
+            };
+            let samples = real_to_int_ceil((2.0 * std::f32::consts::PI / spacing) / 2.0);
+            for i in 0..samples {
+                for side in [1.0, -1.0] {
+                    if i == 0 && side < 0.0 {
+                        continue;
+                    }
+                    let a = if side > 0.0 {
+                        start + spacing * i as f32
+                    } else {
+                        start - spacing * i as f32
+                    };
+                    let x = dist * a.cos() + center[0];
+                    let y = dist * a.sin() + center[1];
+                    let Ok(s) = self.terrain.as_ref().unwrap().sample(x, y) else {
+                        continue;
+                    };
+                    if (s.height - center[2]).abs() > 10.0 || s.cliff {
+                        continue;
+                    }
+                    let finder = self.pathfinder.as_ref().unwrap();
+                    let cell =
+                        finder.cell_kind((x / 10.0).floor() as i32, (y / 10.0).floor() as i32);
+                    if cell.is_none_or(|(k, _)| {
+                        matches!(
+                            k,
+                            crate::pathfinding::CELL_IMPASSABLE | crate::pathfinding::CELL_WATER
+                        )
+                    }) {
+                        continue;
+                    }
+                    let pos = [x, y, s.height];
+                    let g = Geometry {
+                        shape: Shape::Sphere,
+                        small: true,
+                        major: 5.0,
+                        minor: 5.0,
+                    };
+                    if self
+                        .objects()
+                        .any(|o| o.actor.id != id && self.build_collision(pos, g, 5.0, a, o))
+                    {
+                        continue;
+                    }
+                    let mover = self.mover(self.index(id).unwrap()).unwrap();
+                    if !finder.quick_does_path_exist(mover.surfaces, me, pos) {
+                        continue;
+                    }
+                    return pos;
+                }
+            }
+            dist += 5.0;
+        }
+        center
+    }
+    pub(super) fn cancel_build_task(&mut self, id: u32) {
+        if let Some(c) = &mut self.construction {
+            c.report.tasks.remove(&id);
+        }
+        if let Some(i) = self.index(id) {
+            self.objects[i].as_mut().unwrap().conditions.constructing = false;
+        }
+    }
+    pub(super) fn update_construction(&mut self, index: usize) {
+        let id = self.objects[index].as_ref().unwrap().actor.id;
+        let Some(task) = self
+            .construction
+            .as_ref()
+            .and_then(|c| c.report.tasks.get(&id))
+            .cloned()
+        else {
+            return;
+        };
+        let Some(goal) = self.object(task.target) else {
+            self.cancel_build_task(id);
+            return;
+        };
+        if self.objects[index].as_ref().unwrap().actor.health <= 0.0 {
+            return;
+        }
+        if goal.actor.player != self.objects[index].as_ref().unwrap().actor.player {
+            self.cancel_build_task(id);
+            return;
+        }
+        let mut task = task;
+        match task.stage {
+            Stage::Idle => {
+                if task.order_frame > 0 {
+                    task.stage = Stage::Pick;
+                }
+            }
+            Stage::Pick => {
+                self.objects[index]
+                    .as_mut()
+                    .unwrap()
+                    .ai
+                    .as_mut()
+                    .unwrap()
+                    .ignore_obstacle(task.target);
+                self.build_move(id, task.dock);
+                task.stage = Stage::Move;
+            }
+            Stage::Move => {
+                let o = self.objects[index].as_ref().unwrap();
+                let g = self.partition.as_ref().unwrap().entry(id).unwrap().geometry;
+                let height = self.construction.as_ref().unwrap().specs[o.template].height;
+                let radius = match g.shape {
+                    Shape::Box => {
+                        (g.major * g.major + g.minor * g.minor + (height * 0.5).powi(2)).sqrt()
+                    }
+                    Shape::Cylinder => (height * 0.5).max(g.major),
+                    Shape::Sphere => g.major,
+                };
+                if self.construction.as_ref().unwrap().report.sites[&task.target].builder != id {
+                    self.cancel_build_task(id);
+                    return;
+                }
+                let dx = o.position[0] - task.dock[0];
+                let dy = o.position[1] - task.dock[1];
+                let distance = ((dx * dx + dy * dy).sqrt() - radius).max(0.0);
+                if distance * distance <= (radius + 15.0).max(70.0).powi(2) {
+                    let site = self
+                        .construction
+                        .as_mut()
+                        .unwrap()
+                        .report
+                        .sites
+                        .get_mut(&task.target)
+                        .unwrap();
+                    site.awaiting = false;
+                    site.partial = true;
+                    site.active = true;
+                    task.stage = Stage::Action;
+                    task.subtask = 0;
+                    task.enter_frame = self.tick;
+                } else if o.ai.as_ref().unwrap().state() == Some(ai::AI_IDLE) {
+                    task.stage = Stage::Pick;
+                }
+            }
+            Stage::Action => {
+                if task.subtask == 0 {
+                    self.build_move(id, task.dock);
+                    task.subtask = 1;
+                }
+                if task.subtask == 1
+                    && self.objects[index]
+                        .as_ref()
+                        .unwrap()
+                        .ai
+                        .as_ref()
+                        .unwrap()
+                        .state()
+                        == Some(ai::AI_IDLE)
+                {
+                    task.subtask = 2;
+                }
+                if task.subtask == 2 {
+                    let target_index = self.index(task.target).unwrap();
+                    let template = self.objects[target_index].as_ref().unwrap().template;
+                    let player = self.objects[index].as_ref().unwrap().actor.player;
+                    let c = self.construction.as_mut().unwrap();
+                    let spec = &c.specs[template];
+                    let frames = build::frames(spec.seconds, &c.report.players[&player], &c.rules);
+                    assert!(frames > 0, "positive original construction duration");
+                    let site = c.report.sites.get_mut(&task.target).unwrap();
+                    site.percent += 100.0 / frames as f32;
+                    site.producer = id;
+                    site.builder = id;
+                    let body = self.objects[target_index]
+                        .as_ref()
+                        .unwrap()
+                        .modules
+                        .iter()
+                        .find_map(|m| {
+                            if let ModuleData::ActiveBody { max_health, .. } = m {
+                                Some(*max_health)
+                            } else {
+                                None
+                            }
+                        })
+                        .unwrap();
+                    let health = &mut self.objects[target_index].as_mut().unwrap().actor.health;
+                    *health = (*health + body / frames as f32).min(body);
+                    self.objects[index]
+                        .as_mut()
+                        .unwrap()
+                        .conditions
+                        .constructing = true;
+                    if site.percent >= 100.0 {
+                        site.percent = -1.0;
+                        site.under_construction = false;
+                        site.awaiting = false;
+                        site.partial = false;
+                        site.active = false;
+                        site.complete_frame = Some(self.tick);
+                        let p = c.report.players.get_mut(&player).unwrap();
+                        p.built += 1;
+                        p.spent += spec.cost as u32;
+                        if spec.energy > 0 {
+                            p.production += spec.energy;
+                        } else {
+                            p.consumption -= spec.energy;
+                        }
+                        let fp = self.footprint(target_index).unwrap();
+                        let finder = self.pathfinder.as_mut().unwrap();
+                        let _ = finder.classify_object_footprint(&fp, false, self.tick);
+                        let _ = finder.classify_object_footprint(&fp, true, self.tick);
+                        let mover = self.mover(index).unwrap();
+                        let mut end = task.end;
+                        let mut finder = self.pathfinder.take().unwrap();
+                        finder.adjust_to_possible_destination(
+                            &mover,
+                            &UnitsView(self),
+                            self.objects[index].as_ref().unwrap().position,
+                            &mut end,
+                        );
+                        self.pathfinder = Some(finder);
+                        self.build_move(id, end);
+                        self.cancel_build_task(id);
+                        self.objects[index].as_mut().unwrap().dozer_idle_since = Some(self.tick);
+                        return;
+                    }
+                }
+            }
+        }
+        self.construction
+            .as_mut()
+            .unwrap()
+            .report
+            .tasks
+            .insert(id, task);
+    }
+}

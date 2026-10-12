@@ -236,7 +236,17 @@ fn prepare(map: &LoadedMap) -> Plan {
     }
 }
 
+pub struct StaticModel {
+    pub unit: String,
+    pub model: LoadedModel,
+    pub plan: crate::model::Plan,
+}
 pub struct View {
+    pub static_models: Vec<StaticModel>,
+    primary_unit: Option<String>,
+    terrain_identity: Option<u32>,
+    construction_sites: usize,
+    terrain_revision: u32,
     pub plan: Plan,
     pub map: LoadedMap,
     pub model: Option<LoadedModel>,
@@ -263,6 +273,11 @@ impl View {
         let camera = Camera::new(&map.terrain);
         let plan = prepare(&map);
         let mut view = Self {
+            static_models: vec![],
+            primary_unit: None,
+            terrain_identity: None,
+            construction_sites: 0,
+            terrain_revision: 0,
             plan,
             model_plan: model.as_ref().map(crate::model::prepare),
             map,
@@ -334,6 +349,29 @@ impl View {
         &mut self,
         player: &crate::playback::Playback,
     ) -> rsage_assets::Result<()> {
+        if let Some(core) = player.world.core()
+            && core.construction_report().is_some()
+        {
+            let terrain = core.terrain().unwrap();
+            let sites = core.construction_report().unwrap().sites.len();
+            if self.terrain_identity != Some(terrain.identity()) || self.construction_sites != sites
+            {
+                for v in &mut self.plan.vertices {
+                    let sample = terrain
+                        .sample(v.position[0], v.position[2])
+                        .map_err(rsage_assets::Error)?;
+                    v.position[1] = sample.height;
+                    v.normal = [sample.normal[0], sample.normal[2], sample.normal[1]];
+                }
+                self.enable_pathfind_grid()?;
+                if let Some(f) = core.pathfinder() {
+                    self.show_obstacles(&f.obstacles());
+                }
+                self.terrain_identity = Some(terrain.identity());
+                self.construction_sites = sites;
+                self.terrain_revision = self.terrain_revision.wrapping_add(1);
+            }
+        }
         let Some(binding) = &player.rifle else {
             return Ok(());
         };
@@ -427,6 +465,33 @@ impl View {
             self.camera.distance = (spread + 50.0).max(100.0) * 1.4;
         }
     }
+    pub fn set_primary_unit(&mut self, unit: String) {
+        self.primary_unit = Some(unit);
+    }
+    pub fn static_instances(&self, player: &crate::playback::Playback) -> Vec<Vec<Instance>> {
+        self.static_models
+            .iter()
+            .map(|m| self.instances_for(player, &m.model, Some(&m.unit)))
+            .collect()
+    }
+    pub fn frame<'a>(
+        &'a self,
+        instances: &'a [Instance],
+        extra: &'a [Vec<Instance>],
+    ) -> ModelFrame<'a> {
+        ModelFrame {
+            instances,
+            vertices: self.animated_vertices(),
+            extra,
+            terrain: self.terrain_identity.map(|_| {
+                (
+                    self.terrain_revision,
+                    self.plan.vertices.as_slice(),
+                    self.show_grid,
+                )
+            }),
+        }
+    }
     pub fn animated_vertices(&self) -> Option<&[crate::model::Vertex]> {
         (!self.actor_vertices.is_empty()).then_some(self.actor_vertices.as_slice())
     }
@@ -434,12 +499,33 @@ impl View {
         let Some(model) = &self.model else {
             return vec![];
         };
+        self.instances_for(player, model, self.primary_unit.as_deref())
+    }
+    fn instances_for(
+        &self,
+        player: &crate::playback::Playback,
+        model: &LoadedModel,
+        unit: Option<&str>,
+    ) -> Vec<Instance> {
         // Authoritative XY/Z; only the model-foot offset is presentation.
         let foot = -model.bounds_min[2] + 0.5;
         crate::presentation::actors(player)
             .iter()
             .enumerate()
             .filter_map(|(i, actor)| {
+                if let Some(core) = player.world.core() {
+                    let o = core.object(actor.id)?;
+                    if unit.is_some_and(|unit| player.templates[o.template].name != unit) {
+                        return None;
+                    }
+                    if core
+                        .construction_report()
+                        .and_then(|r| r.sites.get(&actor.id))
+                        .is_some_and(|s| s.under_construction)
+                    {
+                        return None;
+                    }
+                }
                 let p = actor.position?;
                 Some(Instance {
                     position: [p[0], foot + p[2], p[1]],
@@ -456,7 +542,13 @@ impl View {
                     } else {
                         crate::presentation::tint(player, actor)
                     },
-                    effect_visible: if actor.shot_flash { 1.0 } else { 0.0 },
+                    effect_visible: if actor.shot_flash
+                        || unit.is_some_and(|u| self.static_models.iter().any(|m| m.unit == u))
+                    {
+                        1.0
+                    } else {
+                        0.0
+                    },
                 })
             })
             .collect()
@@ -464,10 +556,14 @@ impl View {
 }
 
 pub struct ModelFrame<'a> {
+    pub extra: &'a [Vec<Instance>],
+    terrain: Option<(u32, &'a [Vertex], bool)>,
     pub instances: &'a [Instance],
     pub vertices: Option<&'a [crate::model::Vertex]>,
 }
 pub struct Gpu {
+    static_models: Vec<crate::model::Gpu>,
+    terrain_identity: Option<(u32, bool)>,
     model: Option<crate::model::Gpu>,
     pipeline: wgpu::RenderPipeline,
     vertices: wgpu::Buffer,
@@ -509,7 +605,7 @@ impl Gpu {
         let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("stock height vertices"),
             contents: bytemuck::cast_slice(vertices),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         });
         let index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("terrain preview triangles"),
@@ -678,6 +774,16 @@ impl Gpu {
             crate::model::Gpu::new(device, queue, format, &layout, &shader, m, plan)
         });
         Self {
+            static_models: view
+                .static_models
+                .iter()
+                .map(|m| {
+                    crate::model::Gpu::new(
+                        device, queue, format, &layout, &shader, &m.model, &m.plan,
+                    )
+                })
+                .collect(),
+            terrain_identity: None,
             model,
             texture_bind,
             empty_bind,
@@ -723,8 +829,27 @@ impl Gpu {
         let (device, queue) = context;
         let ModelFrame {
             instances,
+            extra,
+            terrain,
             vertices: animation_vertices,
         } = model_frame;
+        if let Some((id, vertices, grid)) = terrain
+            && self.terrain_identity != Some((id, grid))
+        {
+            let vertices: Vec<_> = vertices
+                .iter()
+                .map(|v| Vertex {
+                    classification: if grid { v.classification } else { -1.0 },
+                    ..*v
+                })
+                .collect();
+            queue.write_buffer(&self.vertices, 0, bytemuck::cast_slice(&vertices));
+            self.terrain_identity = Some((id, grid));
+        }
+        for (m, instances) in self.static_models.iter().zip(extra) {
+            assert!(instances.len() <= 4096, "scenario instance limit");
+            queue.write_buffer(&m.instances, 0, bytemuck::cast_slice(instances));
+        }
         queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&camera.uniform()));
         if let Some(model) = &mut self.model {
             assert!(instances.len() <= 4096, "scenario instance limit");
@@ -763,6 +888,9 @@ impl Gpu {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         pass.draw_indexed(0..self.count, 0, 0..1);
+        for (m, instances) in self.static_models.iter().zip(extra) {
+            m.draw(&mut pass, instances.len() as u32, false);
+        }
         if let Some(m) = &self.model {
             m.draw(
                 &mut pass,

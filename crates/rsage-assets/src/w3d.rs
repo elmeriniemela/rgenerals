@@ -186,9 +186,30 @@ impl Chunk<'_> {
         Ok(v)
     }
 }
-/// The installed Ranger subset: one material/shader/pass/stage, per-face texture IDs.
+#[derive(Debug, Clone, Serialize)]
+pub struct MaterialStyle {
+    pub name: String,
+    pub ambient: [u8; 3],
+    pub diffuse: [u8; 3],
+    pub specular: [u8; 3],
+    pub emissive: [u8; 3],
+    pub shininess: f32,
+    pub opacity: f32,
+    pub translucency: f32,
+}
+/// Single pass/stage, per-vertex materials and per-face shader/texture IDs.
 #[derive(Debug, Clone, Serialize)]
 pub struct Material {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub styles: Vec<MaterialStyle>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub vertex_material_ids: Vec<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub triangle_material_ids: Vec<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shaders: Vec<[u8; 16]>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub triangle_shader_ids: Vec<usize>,
     pub name: String,
     pub ambient: [u8; 3],
     pub diffuse: [u8; 3],
@@ -226,40 +247,7 @@ fn only(chunk: &Chunk<'_>, allowed: &[u32]) -> Result<()> {
     }
     Ok(())
 }
-fn material(chunk: &Chunk<'_>, nv: usize, nt: usize) -> Result<Option<Material>> {
-    if chunk.children.iter().any(|c| matches!(c.id, 0x23..=0x26)) {
-        return Err(Error("unsupported W3D prelit materials".into()));
-    }
-    let present = chunk.children.iter().any(|c| matches!(c.id, 0x28..=0x38));
-    if !present {
-        return Ok(None);
-    } // geometry-only synthetic/inspection data
-    let mut info = Reader::new(chunk.one(0x28)?.data);
-    let counts = [info.u32()?, info.u32()?, info.u32()?, info.u32()?];
-    info.done()?;
-    if counts[..3] != [1, 1, 1] || counts[3] == 0 || counts[3] > 64 {
-        return Err(Error("unsupported W3D material/pass counts".into()));
-    }
-    let shaders = chunk.one(0x29)?;
-    let shader: [u8; 16] = shaders
-        .data
-        .try_into()
-        .map_err(|_| Error("W3D shader size mismatch".into()))?;
-    if shader[0] != 3
-        || shader[1] > 1
-        || !matches!((shader[7], shader[3]), (1, 0 | 1) | (2, 5))
-        || shader[5] != 1
-        || shader[6] != 0
-        || shader[8] != 1
-        || [9, 10, 12, 13, 14].iter().any(|i| shader[*i] != 0)
-    {
-        return Err(Error(format!(
-            "unsupported W3D shader {shader:?}: require LEQUAL, modulate, ONE/(ZERO or ONE) or SRC_ALPHA/ONE_MINUS_SRC_ALPHA, no alpha test/detail"
-        )));
-    }
-    let mats = chunk.one(0x2a)?;
-    only(mats, &[0x2b])?;
-    let mat = mats.one(0x2b)?;
+fn read_material_style(mat: &Chunk<'_>) -> Result<MaterialStyle> {
     only(mat, &[0x2c, 0x2d])?;
     let n = mat.one(0x2c)?.data;
     let name = Reader::new(n).name(n.len())?;
@@ -277,38 +265,25 @@ fn material(chunk: &Chunk<'_>, nv: usize, nt: usize) -> Result<Option<Material>>
     let opacity = r.float()?;
     let translucency = r.float()?;
     r.done()?;
-    // Shader secondary gradient is disabled above (original SPECULARENABLE=false).
-    // Nonzero stored specular colors therefore contribute no fragment color.
     if !(0.0..=1.0).contains(&opacity) || translucency != 0.0 {
-        return Err(Error(format!(
-            "unsupported W3D specular/translucency/opacity: {specular:?}/{translucency}/{opacity}"
-        )));
+        return Err(Error(
+            "unsupported W3D vertex material opacity/translucency".into(),
+        ));
     }
-    let textures = chunk.one(0x30)?;
-    only(textures, &[0x31])?;
-    let mut texture_names = vec![];
-    for t in &textures.children {
-        // Ranger has no texture-info/animation/clamp overrides.
-        only(t, &[0x32])?;
-        let bytes = t.one(0x32)?.data;
-        texture_names.push(Reader::new(bytes).name(bytes.len())?);
-    }
-    if texture_names.len() != counts[3] as usize {
-        return Err(Error("W3D texture count mismatch".into()));
-    }
-    let pass = chunk.one(0x38)?;
-    only(pass, &[0x39, 0x3a, 0x48])?;
-    for (id, count) in [(0x39, nv), (0x3a, nt)] {
-        let bytes = pass.one(id)?.data;
-        if ![4, count * 4].contains(&bytes.len()) || bytes.iter().any(|b| *b != 0) {
-            return Err(Error("unsupported W3D material/shader IDs".into()));
-        }
-    }
-    let stage = pass.one(0x48)?;
-    only(stage, &[0x49, 0x4a])?;
-    let bytes = stage.one(0x49)?.data;
-    if ![4, nt * 4].contains(&bytes.len()) {
-        return Err(Error("W3D texture ID count mismatch".into()));
+    Ok(MaterialStyle {
+        name,
+        ambient,
+        diffuse,
+        specular,
+        emissive,
+        shininess,
+        opacity,
+        translucency,
+    })
+}
+fn material_ids(bytes: &[u8], count: usize, limit: usize) -> Result<Vec<usize>> {
+    if ![4, count * 4].contains(&bytes.len()) {
+        return Err(Error("W3D material/shader ID count mismatch".into()));
     }
     let ids: Vec<usize> = bytes
         .as_chunks::<4>()
@@ -316,30 +291,167 @@ fn material(chunk: &Chunk<'_>, nv: usize, nt: usize) -> Result<Option<Material>>
         .iter()
         .map(|b| u32::from_le_bytes(*b) as usize)
         .collect();
-    if ids.iter().any(|i| *i >= texture_names.len()) {
-        return Err(Error(
-            "W3D texture ID out of range/untextured sentinel unsupported".into(),
-        ));
+    if ids.iter().any(|&i| i >= limit) {
+        return Err(Error("W3D material/shader ID out of range".into()));
     }
-    let triangle_texture_ids = if ids.len() == 1 {
-        vec![ids[0]; nt]
+    Ok(if ids.len() == 1 {
+        vec![ids[0]; count]
     } else {
         ids
-    };
-    let uv = stage.one(0x4a)?.data;
-    if uv.len() != nv * 8 {
-        return Err(Error("W3D UV count mismatch".into()));
+    })
+}
+fn material(
+    chunk: &Chunk<'_>,
+    nv: usize,
+    nt: usize,
+    triangles: &[[u32; 3]],
+) -> Result<Option<Material>> {
+    if chunk.children.iter().any(|c| matches!(c.id, 0x23..=0x26)) {
+        return Err(Error("unsupported W3D prelit materials".into()));
     }
-    let mut r = Reader::new(uv);
-    let uvs: Vec<[f32; 2]> = (0..nv)
-        .map(|_| Ok(texture_coordinate(r.float()?, r.float()?)))
-        .collect::<Result<_>>()?;
+    let present = chunk.children.iter().any(|c| matches!(c.id, 0x28..=0x38));
+    if !present {
+        return Ok(None);
+    } // geometry-only synthetic/inspection data
+    let mut info = Reader::new(chunk.one(0x28)?.data);
+    let counts = [info.u32()?, info.u32()?, info.u32()?, info.u32()?];
+    info.done()?;
+    if counts[0] != 1 || counts[1..3].iter().any(|&n| n == 0 || n > 64) || counts[3] > 64 {
+        return Err(Error(format!(
+            "unsupported W3D material/pass counts {counts:?}"
+        )));
+    }
+    let shaders = chunk.one(0x29)?;
+    if shaders.data.len() != counts[2] as usize * 16 {
+        return Err(Error("W3D shader size mismatch".into()));
+    }
+    let shaders: Vec<[u8; 16]> = shaders.data.as_chunks::<16>().0.to_vec();
+    for shader in &shaders {
+        if shader[0] != 3
+            || shader[1] > 1
+            || !matches!((shader[7], shader[3]), (1, 0 | 1) | (2, 5))
+            || shader[5] != 1
+            || shader[6] != 0
+            || shader[8] > 1
+            || shader[12] > 1
+            || [9, 10, 13, 14].iter().any(|i| shader[*i] != 0)
+        {
+            return Err(Error(format!("unsupported W3D shader {shader:?}")));
+        }
+    }
+    let mats = chunk.one(0x2a)?;
+    only(mats, &[0x2b])?;
+    if mats.children.len() != counts[1] as usize {
+        return Err(Error("W3D vertex material count mismatch".into()));
+    }
+    let styles = mats
+        .children
+        .iter()
+        .map(read_material_style)
+        .collect::<Result<Vec<_>>>()?;
+    let MaterialStyle {
+        name,
+        ambient,
+        diffuse,
+        specular,
+        emissive,
+        shininess,
+        opacity,
+        translucency,
+    } = styles[0].clone();
+    let shader = shaders[0];
+    let mut texture_names = vec![];
+    if let Some(textures) = chunk.children.iter().find(|c| c.id == 0x30) {
+        only(textures, &[0x31])?;
+        for t in &textures.children {
+            // Ranger has no texture-info/animation/clamp overrides.
+            only(t, &[0x32])?;
+            let bytes = t.one(0x32)?.data;
+            texture_names.push(Reader::new(bytes).name(bytes.len())?);
+        }
+    }
+    if texture_names.len() != counts[3] as usize {
+        return Err(Error("W3D texture count mismatch".into()));
+    }
+    let pass = chunk.one(0x38)?;
+    only(pass, &[0x39, 0x3a, 0x48])?;
+    let vertex_material_ids = material_ids(pass.one(0x39)?.data, nv, styles.len())?;
+    let triangle_shader_ids = material_ids(pass.one(0x3a)?.data, nt, shaders.len())?;
+    let triangle_material_ids = triangles
+        .iter()
+        .map(|t| {
+            let ids = t.map(|v| vertex_material_ids[v as usize]);
+            if ids[0] != ids[1] || ids[0] != ids[2] {
+                return Err(Error("W3D interpolated vertex materials not ported".into()));
+            }
+            Ok(ids[0])
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let (triangle_texture_ids, uvs) = if counts[3] == 0 {
+        if shaders.iter().any(|s| s[8] != 0) {
+            return Err(Error("W3D textured shader without textures".into()));
+        }
+        if pass.children.iter().any(|c| c.id == 0x48) {
+            return Err(Error("W3D untextured stage not ported".into()));
+        }
+        (vec![usize::MAX; nt], vec![[0.0; 2]; nv])
+    } else {
+        let stage = pass.one(0x48)?;
+        only(stage, &[0x49, 0x4a])?;
+        let bytes = stage.one(0x49)?.data;
+        if ![4, nt * 4].contains(&bytes.len()) {
+            return Err(Error("W3D texture ID count mismatch".into()));
+        }
+        let ids: Vec<usize> = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| u32::from_le_bytes(*b) as usize)
+            .collect();
+        if ids.iter().any(|i| *i >= texture_names.len()) {
+            return Err(Error(
+                "W3D texture ID out of range/untextured sentinel unsupported".into(),
+            ));
+        }
+        let triangle_texture_ids = if ids.len() == 1 {
+            vec![ids[0]; nt]
+        } else {
+            ids
+        };
+        let uv = stage.one(0x4a)?.data;
+        if uv.len() != nv * 8 {
+            return Err(Error("W3D UV count mismatch".into()));
+        }
+        let mut r = Reader::new(uv);
+        let uvs: Vec<[f32; 2]> = (0..nv)
+            .map(|_| Ok(texture_coordinate(r.float()?, r.float()?)))
+            .collect::<Result<_>>()?;
+        (triangle_texture_ids, uvs)
+    };
     let uv_bytes: Vec<u8> = uvs.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
     let wire: Vec<u8> = [0x28, 0x29, 0x2a, 0x30, 0x38]
         .iter()
-        .flat_map(|id| chunk.one(*id).unwrap().data.iter().copied())
+        .filter_map(|id| chunk.children.iter().find(|c| c.id == *id))
+        .flat_map(|chunk| chunk.data.iter().copied())
         .collect();
     Ok(Some(Material {
+        vertex_material_ids: if styles.len() > 1 {
+            vertex_material_ids
+        } else {
+            vec![]
+        },
+        triangle_material_ids: if styles.len() > 1 {
+            triangle_material_ids
+        } else {
+            vec![]
+        },
+        styles: if styles.len() > 1 { styles } else { vec![] },
+        triangle_shader_ids: if shaders.len() > 1 {
+            triangle_shader_ids
+        } else {
+            vec![]
+        },
+        shaders: if shaders.len() > 1 { shaders } else { vec![] },
         name,
         ambient,
         diffuse,
@@ -517,7 +629,7 @@ fn mesh(chunk: &Chunk<'_>) -> Result<Mesh> {
         }
     }
     Ok(Mesh {
-        material: material(chunk, nv, nt)?,
+        material: material(chunk, nv, nt, &triangles)?,
         name: format!("{container}.{name}"),
         version,
         attributes,

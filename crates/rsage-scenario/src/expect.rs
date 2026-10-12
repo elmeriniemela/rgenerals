@@ -33,6 +33,12 @@ pub struct Expectation {
     /// Object is no longer in the authoritative world.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub removed: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub construction: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub money: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power: Option<i32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -94,8 +100,16 @@ impl Checker {
                 .near
                 .map(|[nx, ny]| ((x - nx).powi(2) + (y - ny).powi(2)).sqrt());
             let dead = actor.death_tick.is_some_and(|t| t <= tick);
+            let construction = world.core().and_then(|c| c.construction_report());
+            let site = construction.and_then(|c| c.sites.get(&e.object));
+            let player = construction.and_then(|c| c.players.get(&actor.player));
             o.passed = Some(
-                e.removed != Some(true)
+                e.construction
+                    .is_none_or(|p| site.is_some_and(|s| s.percent == p))
+                    && e.money.is_none_or(|m| player.is_some_and(|p| p.money == m))
+                    && e.power
+                        .is_none_or(|m| player.is_some_and(|p| p.production == m))
+                    && e.removed != Some(true)
                     && e.state.as_deref().is_none_or(|s| state == Some(s))
                     && distance.is_none_or(|d| d <= e.within.unwrap_or(20.0))
                     && e.health.is_none_or(|h| actor.health == h)
@@ -110,6 +124,13 @@ impl Checker {
                 actor.shots,
                 if dead { " dead" } else { "" }
             );
+            if let Some(s) = site {
+                o.observed.push_str(&format!(" construction {}", s.percent));
+            }
+            if let Some(p) = player {
+                o.observed
+                    .push_str(&format!(" money {} power {}", p.money, p.production));
+            }
         }
     }
     /// Every expectation was reached and held.
@@ -127,7 +148,10 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.health.is_some()
                 || e.shots.is_some()
                 || e.min_shots.is_some()
-                || e.dead.is_some())
+                || e.dead.is_some()
+                || e.construction.is_some()
+                || e.money.is_some()
+                || e.power.is_some())
         {
             return Err(crate::Error(
                 "removed expectation cannot assert live object fields".into(),
@@ -139,7 +163,9 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 e.tick
             )));
         }
-        if world.core().and_then(|c| c.object(e.object)).is_none() {
+        if world.core().and_then(|c| c.object(e.object)).is_none()
+            && world.core().and_then(|c| c.construction_report()).is_none()
+        {
             return Err(crate::Error(format!(
                 "expectation object {} is not in the initial world",
                 e.object

@@ -1,38 +1,37 @@
-# Next task: USA construction commands (milestone 5)
+# Next task: construction continuation and cancellation (milestone 5)
 
-The USA dozer moves/stops through the shared command path with its stock model
-([MOVEMENT](MOVEMENT.md#usa-dozer-orders)). [STATUS](STATUS.md) indexes capabilities;
-[PARITY](PARITY.md) owns coverage.
+The first USA dozer → power plant path is implemented, with stock-data scenario
+expectations and a completed-structure preview ([CONSTRUCTION](CONSTRUCTION.md)).
+[STATUS](STATUS.md) indexes capabilities; [PARITY](PARITY.md) owns coverage.
 
 ## Outcome
 
-Order the dozer to construct a stock USA power plant in a map scenario, travel to
-the site, complete construction and expose the resulting structure in the shared
-world. This is the first usable construction path toward milestone 5's base sandbox.
+Interrupt a build, resume the unfinished structure with a valid USA dozer, or cancel
+it through the original command path and recover the original refund. Keep the
+shared world, occupancy, ownership and power lifecycle consistent after removal.
 
 ## Active contract
 
-- Trace and port original build GameMessage, placement, DozerAIUpdate task states,
-  construction lifecycle and required player money/ownership accounting together.
-- Preserve timing, arithmetic, random draws and unsupported boundaries. Avoid
-  replacing source placement/economy rules with scripted object spawns.
-- Reuse shared routing/physics and expose the complete outcome through a scenario
-  with review/expect entries; add presentation only as required to show it.
-- Retain frozen probes and assert behavior (D28).
+- Port MSG_RESUME_CONSTRUCTION and MSG_DOZER_CANCEL_CONSTRUCT together with their
+  action predicates, sole-builder/task ownership, refund and destruction callbacks.
+- Preserve original update order, arithmetic and random draws; keep unsupported
+  death/module effects explicit. Retain the completed power-plant scenario.
+- Expose continuation/cancellation in a scenario with expectations through the
+  existing CLI/viewer; no new viewer modes or diagnostic prerequisites.
 
 ## First reads
 
 - `python3 tools/context.py`; PLAN milestone 5; D22, D24, D25, D28.
-- [MOVEMENT](MOVEMENT.md#usa-dozer-orders), [OBJECTS](OBJECTS.md),
-  [SOURCE_INDEX](SOURCE_INDEX.md); resolve build/placement/construction symbols
-  before reading original ranges and stock AmericaPowerPlant/Dozer definitions.
+- [CONSTRUCTION](CONSTRUCTION.md), [OBJECTS](OBJECTS.md), [SOURCE_INDEX](SOURCE_INDEX.md):
+  dispatch, ActionManager::canResumeConstructionOf, DozerAIUpdate task cancellation,
+  Money refund and Object/GameLogic death/destruction paths.
 
 ## Acceptance
 
-- Source-derived arithmetic where necessary; synthetic build/placement/money tests,
-  stock build scenario with expectations and headless CLI/viewer agreement.
-- Full installed-content check and headless viewer sweep before committing
-  ([WORKFLOW](WORKFLOW.md)); user visual verification remains pending until reported.
+- Synthetic command/lifecycle tests and stock-data interrupted/resumed/cancelled
+  builds, accounting/occupancy cleanup and headless CLI/viewer agreement.
+- Full installed-content acceptance and headless viewer sweep before committing
+  ([WORKFLOW](WORKFLOW.md)); manual visual verification remains pending.
 
 ## Visual review
 
@@ -48,5 +47,6 @@ overlay. Pending user review:
 - `scenarios/ranger-move-map.json`: route around map structures.
 - `scenarios/ranger-group-move.json`: three Rangers march in columns.
 - `scenarios/ranger-sandbox.json`: click commands, return fire and corpse removal.
+- `scenarios/dozer-build-power.json`: docking, progress/cash/power, completed plant and departure.
 - `scenarios/dozer-move-map.json`: reverse, obstacle detour, stop/resume and static stock model.
 - The unified viewer itself (D29): one world view per scenario, review/expectation HUD.

@@ -292,7 +292,7 @@ fn validate(values: &[f32]) -> Result<(), String> {
     }
 }
 /// Literal Win32/x86 WWMath::Inv_Sqrt assembly arithmetic under 24-bit x87.
-fn inv_sqrt(value: f32) -> f32 {
+pub(crate) fn inv_sqrt(value: f32) -> f32 {
     let bits = value.to_bits();
     let mut r = f32::from_bits(0xbe6eb508_u32.wrapping_sub(bits) >> 1);
     let half = f32::from_bits(bits.wrapping_sub(0x800000));
@@ -304,4 +304,102 @@ fn inv_sqrt(value: f32) -> f32 {
     y = (y * c) * c;
     r *= c;
     r * (1.5 - y)
+}
+
+impl Terrain {
+    /// TerrainLogic::flattenTerrain's BOX branch and W3DTerrainVisual::setRawMapHeight.
+    /// Preserve the j=0 scan, average rounding, center cap and lower-only 3x3 writes.
+    pub fn flatten_box(
+        &mut self,
+        p: [f32; 3],
+        angle: f32,
+        g: crate::partition::Geometry,
+    ) -> Result<(), String> {
+        if g.small {
+            return Ok(());
+        }
+        if g.shape != crate::partition::Shape::Box || g.major <= 0.0 || g.minor <= 0.0 {
+            return Err("construction: non-box terrain flattening not ported".into());
+        }
+        let q = crate::construction::corners(p, angle, g);
+        let minx = q.iter().map(|p| p[0]).fold(f32::INFINITY, f32::min);
+        let maxx = q.iter().map(|p| p[0]).fold(f32::NEG_INFINITY, f32::max);
+        let maxy = q.iter().map(|p| p[1]).fold(f32::NEG_INFINITY, f32::max);
+        let triangle = |a: [f32; 2], b: [f32; 2], c: [f32; 2], p: [f32; 2]| {
+            let perp = |a: [f32; 2], b: [f32; 2]| a[0] * b[1] - a[1] * b[0];
+            let sub = |a: [f32; 2], b: [f32; 2]| [a[0] - b[0], a[1] - b[1]];
+            let side = perp(sub(b, a), sub(c, a));
+            if side == 0.0 {
+                return false;
+            }
+            let factor = if side > 0.0 { 1.0 } else { -1.0 };
+            [(a, b), (b, c), (c, a)]
+                .into_iter()
+                .all(|(a, b)| perp(sub(b, a), sub(p, a)) * factor >= 0.0)
+        };
+        let mut points = vec![];
+        let mut total = 0.0;
+        for i in rsage_compat::numeric::real_to_int_floor(minx / XY_SCALE)
+            ..=rsage_compat::numeric::real_to_int_floor(maxx / XY_SCALE)
+        {
+            for j in 0..=rsage_compat::numeric::real_to_int_floor(maxy / XY_SCALE) {
+                let pt = [i as f32 * XY_SCALE, j as f32 * XY_SCALE];
+                if triangle(q[0], q[1], q[2], pt) || triangle(q[1], q[3], q[2], pt) {
+                    total += self.sample(pt[0], pt[1])?.height;
+                    points.push([i, j]);
+                }
+            }
+        }
+        if points.is_empty() {
+            return Ok(());
+        }
+        let average = total / points.len() as f32;
+        let height = (rsage_compat::numeric::real_to_int_floor(0.5 + average / HEIGHT_SCALE)).min(
+            rsage_compat::numeric::real_to_int_floor(
+                self.sample(p[0], p[1])?.height / HEIGHT_SCALE,
+            ),
+        ) as u8;
+        let samples = Arc::make_mut(&mut self.samples);
+        for [i, j] in points {
+            for [dx, dy] in [
+                [0, 0],
+                [-1, 0],
+                [1, 0],
+                [0, -1],
+                [0, 1],
+                [-1, -1],
+                [1, 1],
+                [1, -1],
+                [-1, 1],
+            ] {
+                let x = i + dx + self.border;
+                let y = j + dy + self.border;
+                if x >= 0 && y >= 0 && x < self.width && y < self.height {
+                    let h = &mut samples[(y * self.width + x) as usize];
+                    if *h > height {
+                        *h = height;
+                    }
+                }
+            }
+        }
+        let mut crc = Crc::default();
+        for v in [
+            self.width,
+            self.height,
+            self.border,
+            self.active_boundary as i32,
+            self.boundaries.len() as i32,
+        ] {
+            crc.update(&v.to_le_bytes());
+        }
+        for b in self.boundaries.iter() {
+            for v in b {
+                crc.update(&v.to_le_bytes());
+            }
+        }
+        crc.update(&self.samples);
+        crc.update(&self.cliff);
+        self.identity = crc.value();
+        Ok(())
+    }
 }

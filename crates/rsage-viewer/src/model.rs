@@ -22,6 +22,8 @@ pub struct Batch {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub alpha_blended: bool,
     pub depth_write: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub alpha_test: bool,
 }
 #[derive(serde::Serialize)]
 pub struct Plan {
@@ -62,13 +64,25 @@ pub fn prepare(model: &LoadedModel) -> Plan {
         while first < mesh.triangles.len() {
             let material = &mesh.material;
             let texture = |i| {
-                material
-                    .as_ref()
-                    .map(|m| mesh.texture_indices[m.triangle_texture_ids[i]])
+                material.as_ref().and_then(|m| {
+                    m.triangle_texture_ids
+                        .get(i)
+                        .and_then(|&id| mesh.texture_indices.get(id))
+                        .copied()
+                })
+            };
+            let key = |i| {
+                material.as_ref().map(|m| {
+                    (
+                        m.triangle_material_ids.get(i).copied().unwrap_or(0),
+                        m.triangle_shader_ids.get(i).copied().unwrap_or(0),
+                    )
+                })
             };
             let tex = texture(first);
+            let run_key = key(first);
             let mut end = first + 1;
-            while end < mesh.triangles.len() && texture(end) == tex {
+            while end < mesh.triangles.len() && texture(end) == tex && key(end) == run_key {
                 end += 1;
             }
             let start = out.indices.len() as u32;
@@ -77,21 +91,26 @@ pub fn prepare(model: &LoadedModel) -> Plan {
             }
             let mut diffuse = [1.0; 4];
             let mut emissive = [0.0; 4];
+            let mut shader = None;
             if let Some(m) = material {
+                let (mi, si) = run_key.unwrap();
+                shader = Some(m.shaders.get(si).unwrap_or(&m.shader));
+                let style = m.styles.get(mi);
                 for i in 0..3 {
-                    diffuse[i] = f32::from(m.diffuse[i]) / 255.0;
-                    emissive[i] = f32::from(m.emissive[i]) / 255.0;
+                    diffuse[i] = f32::from(style.map_or(m.diffuse[i], |s| s.diffuse[i])) / 255.0;
+                    emissive[i] = f32::from(style.map_or(m.emissive[i], |s| s.emissive[i])) / 255.0;
                 }
-                diffuse[3] = m.opacity;
+                diffuse[3] = style.map_or(m.opacity, |s| s.opacity);
             }
             out.batches.push(Batch {
                 indices: start..out.indices.len() as u32,
                 texture: tex,
                 diffuse,
                 emissive,
-                additive: material.as_ref().is_some_and(|m| m.additive()),
-                alpha_blended: material.as_ref().is_some_and(|m| m.alpha_blended()),
-                depth_write: material.as_ref().is_none_or(|m| m.depth_write()),
+                additive: shader.is_some_and(|s| s[3] == 1),
+                alpha_blended: shader.is_some_and(|s| s[7] == 2 && s[3] == 5),
+                depth_write: shader.is_none_or(|s| s[1] != 0),
+                alpha_test: shader.is_some_and(|s| s[12] != 0),
             });
             first = end;
         }
@@ -303,7 +322,12 @@ impl Gpu {
                 let data = [
                     batch.diffuse,
                     batch.emissive,
-                    [if batch.additive { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0],
+                    [
+                        if batch.additive { 1.0 } else { 0.0 },
+                        if batch.alpha_test { 96.0 / 255.0 } else { 0.0 },
+                        0.0,
+                        0.0,
+                    ],
                 ];
                 let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("stock diffuse/emissive/opacity"),

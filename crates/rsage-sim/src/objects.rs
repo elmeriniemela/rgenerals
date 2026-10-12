@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+mod construction;
 pub mod death;
 mod group;
 pub use group::GroupConfig;
@@ -189,6 +190,12 @@ fn is_zero(v: &f32) -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Message {
+    /// MSG_DOZER_CONSTRUCT, template ID resolved to its catalog name by the host.
+    DozerConstruct {
+        unit: String,
+        position: [f32; 3],
+        angle: f32,
+    },
     /// MSG_CREATE_SELECTED_GROUP: argument 0 is "create new group", then object IDs.
     CreateSelectedGroup { new_group: bool, objects: Vec<u32> },
     /// MSG_DO_ATTACK_OBJECT.
@@ -230,6 +237,8 @@ pub struct Scenario {
     /// Ground movement: SET_NORMAL legs locomotors and the original Pathfinder.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub movement: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub construction: Option<crate::construction::Setup>,
     /// Spawn the terrain map's ObjectsList before `objects` (host-prepared).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub map_objects: bool,
@@ -246,6 +255,7 @@ pub struct Conditions {
     pub using_primary: bool,
     #[serde(default)]
     pub dying: bool,
+    pub constructing: bool,
 }
 /// A place where the original would continue into a subsystem not ported yet.
 /// Diagnostic only: not part of authoritative state or checksums.
@@ -329,6 +339,7 @@ pub struct World {
     movers: Arc<[bool]>,
     move_priorities: Arc<[i32]>,
     group_config: GroupConfig,
+    construction: Option<crate::construction::System>,
     stub_updates: u64,
     boundaries: Vec<Boundary>,
 }
@@ -601,6 +612,7 @@ impl World {
             movers: Arc::new([]),
             move_priorities: Arc::new([]),
             group_config: GroupConfig::default(),
+            construction: None,
             next_force: 0,
             stub_updates: 0,
             boundaries: vec![],
@@ -1667,6 +1679,12 @@ impl World {
         if let Some(p) = &mut self.partition {
             p.unregister(id);
         }
+        if let Some(c) = &mut self.construction {
+            c.report.sites.remove(&id);
+            c.report
+                .tasks
+                .retain(|&builder, task| builder != id && task.target != id);
+        }
         self.physics.remove(&id);
         self.locomotors.remove(&id);
         Ok(())
@@ -1754,6 +1772,17 @@ impl World {
             )
         });
         self.random.logic = rng;
+        let player_command =
+            notified && module.snapshot().last_source == Some(CommandSource::Player);
+        if player_command
+            && self
+                .construction
+                .as_ref()
+                .and_then(|c| c.report.tasks.get(&id))
+                .is_some_and(|t| t.stage != crate::construction::Stage::Idle)
+        {
+            self.cancel_build_task(id);
+        }
         let o = self.objects[index].as_mut().unwrap();
         o.actor.target = module.victim();
         o.ai = Some(module);
@@ -1775,6 +1804,17 @@ impl World {
         let player = record.player;
         let group = self.selected_group(player);
         match record.message {
+            Message::DozerConstruct {
+                unit,
+                position,
+                angle,
+            } => {
+                if let Some(group) = group
+                    && group.len() == 1
+                {
+                    self.construct(group[0], &unit, position, angle);
+                }
+            }
             Message::CreateSelectedGroup { new_group, objects } => {
                 let mut first = true;
                 for id in objects {
@@ -1979,6 +2019,7 @@ impl World {
                 } => {
                     let sleep = self.update_ai(index, locomotor_sleep, &mut emit);
                     if let Some(bored) = dozer_bored_frames {
+                        self.update_construction(index);
                         self.update_dozer_idle(index, bored);
                         SLEEP_NONE
                     } else {
@@ -2143,7 +2184,12 @@ impl World {
         {
             *since = self.tick;
         }
-        if (self.tick - *since) as f32 > bored {
+        if (self.tick - *since) as f32 > bored
+            && self
+                .construction
+                .as_ref()
+                .is_none_or(|c| !c.report.tasks.contains_key(&o.actor.id))
+        {
             *since = self.tick;
             let id = o.actor.id;
             self.boundary(id, "dozer: bored repair/mine search not ported");
@@ -2479,6 +2525,13 @@ impl World {
                     }
                 }
             }
+        }
+        if let Some(c) = &self.construction {
+            for o in self.objects() {
+                crc.update(&[u8::from(o.conditions.constructing)]);
+            }
+            c.hash_state(&mut crc);
+            crc.update(&self.terrain.as_ref().unwrap().identity().to_le_bytes());
         }
         crc.value()
     }

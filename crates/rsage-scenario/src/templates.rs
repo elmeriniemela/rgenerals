@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 /// Stock definitions loaded once through the original INI tables, plus the
 /// simulation templates built from them on demand by the object factory.
 pub struct Store {
-    catalog: Catalog,
+    pub(crate) catalog: Catalog,
     things: Things,
     globals: factory::Globals,
     templates: BTreeMap<String, ThingTemplate>,
@@ -312,7 +312,7 @@ impl Store {
             minor: real("GeometryMinorRadius"),
         })
     }
-    fn thing(&self, name: &str) -> Result<&rsage_assets::data::ThingTemplate> {
+    pub(crate) fn thing(&self, name: &str) -> Result<&rsage_assets::data::ThingTemplate> {
         self.things
             .get(name)
             .ok_or_else(|| Error(format!("missing object definition {name}")))
@@ -355,7 +355,9 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
             continue;
         };
         let state: &[Entry] = fields;
-        if e.token == "DefaultConditionState" {
+        if e.token == "DefaultConditionState"
+            || (e.token == "ConditionState" && args.as_slice() == ["NONE"])
+        {
             if let Some(m) = state
                 .iter()
                 .filter(|f| f.token == "Model")

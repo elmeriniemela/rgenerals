@@ -336,10 +336,13 @@ fn materials(texture_ids: &[u32], uv: &[f32], shader: [u8; 16]) -> Vec<u8> {
     out
 }
 fn textured_model(ids: &[u32], uv: &[f32], shader: [u8; 16]) -> Vec<u8> {
+    material_model(materials(ids, uv, shader))
+}
+fn material_model(material_data: Vec<u8>) -> Vec<u8> {
     let original = model(1, 2);
     let mesh_size = (u32::from_le_bytes(original[4..8].try_into().unwrap()) & 0x7fffffff) as usize;
     let mut mesh = original[8..8 + mesh_size].to_vec();
-    mesh.extend(materials(ids, uv, shader));
+    mesh.extend(material_data);
     let mut out = chunk(0, &mesh, true);
     out.extend(&original[8 + mesh_size..]);
     out
@@ -583,4 +586,88 @@ fn raw_animation_rejects_malformed_channels_and_retains_exporter_excess() {
     let mut bad = good.clone();
     bad[..4].copy_from_slice(&0x280u32.to_le_bytes());
     assert!(animation::decode(&bad).is_err());
+}
+
+#[test]
+fn single_pass_material_shader_arrays_alpha_test_and_untextured_meshes() {
+    let make = |vertex_ids: &[u32], shader_id: u32, textured: bool| {
+        let mut out = chunk(
+            0x28,
+            &words(&[1, 2, 2, if textured { 1 } else { 0 }]),
+            false,
+        );
+        let mut shaders = [
+            3,
+            1,
+            0,
+            0,
+            2,
+            1,
+            0,
+            1,
+            u8::from(textured),
+            0,
+            0,
+            2,
+            0,
+            0,
+            0,
+            2,
+        ]
+        .to_vec();
+        let mut second = shaders.clone();
+        second[12] = 1;
+        shaders.extend(second);
+        out.extend(chunk(0x29, &shaders, false));
+        let mut mats = vec![];
+        for (name, color) in [
+            (b"white\0".as_slice(), [255, 255, 255]),
+            (b"green\0".as_slice(), [0, 128, 0]),
+        ] {
+            let mut mat = chunk(0x2c, name, false);
+            let mut info = words(&[0]);
+            info.extend([255, 255, 255, 0]);
+            info.extend(color);
+            info.push(0);
+            info.extend([0; 8]);
+            info.extend(floats(&[0.0, 1.0, 0.0]));
+            mat.extend(chunk(0x2d, &info, false));
+            mats.extend(chunk(0x2b, &mat, true));
+        }
+        out.extend(chunk(0x2a, &mats, true));
+        if textured {
+            out.extend(chunk(
+                0x30,
+                &chunk(0x31, &chunk(0x32, b"a.tga\0", false), true),
+                true,
+            ));
+        }
+        let mut pass = chunk(0x39, &words(vertex_ids), false);
+        pass.extend(chunk(0x3a, &words(&[shader_id]), false));
+        if textured {
+            let mut stage = chunk(0x49, &words(&[0]), false);
+            stage.extend(chunk(0x4a, &floats(&[0.0; 6]), false));
+            pass.extend(chunk(0x48, &stage, true));
+        }
+        out.extend(chunk(0x38, &pass, true));
+        material_model(out)
+    };
+    for textured in [true, false] {
+        let decoded = w3d::decode(&make(&[1], 1, textured)).unwrap();
+        let m = decoded.meshes[0].material.as_ref().unwrap();
+        assert_eq!(m.styles.len(), 2);
+        assert_eq!(m.styles[1].diffuse, [0, 128, 0]);
+        assert_eq!(m.vertex_material_ids, [1, 1, 1]);
+        assert_eq!(m.triangle_material_ids, [1]);
+        assert_eq!(m.triangle_shader_ids, [1]);
+        assert_eq!(m.shaders[1][12], 1);
+        if !textured {
+            assert!(m.texture_names.is_empty());
+            assert_eq!(m.triangle_texture_ids, [usize::MAX]);
+            assert_eq!(m.uvs, [[0.0; 2]; 3]);
+        }
+    }
+    for (ids, shader) in [(&[2][..], 0), (&[0, 1, 0][..], 0), (&[0][..], 2)] {
+        assert!(w3d::decode(&make(ids, shader, true)).is_err());
+    }
 }
