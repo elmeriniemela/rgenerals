@@ -168,10 +168,11 @@ impl World {
             .as_ref()
             .and_then(|d| d.projectile.clone())
             .expect("projectile weapon");
-        let (damage, damage_type) = {
+        let (damage, damage_type, bonus_set) = {
             let d = self.templates[template].definitions.as_ref().unwrap();
-            (d.damage, d.damage_type)
+            (d.damage, d.damage_type, d.bonus.clone())
         };
+        let bonus_flags = self.weapon_bonus_flags(index);
         let victim = self.object(target).expect("fired at an existing victim");
         let victim_template = &self.templates[victim.template];
         let infantry = victim_template.is_kind_of("INFANTRY");
@@ -270,6 +271,8 @@ impl World {
                 flight.damage = damage;
                 flight.damage_type = damage_type;
                 flight.launcher_player = player;
+                flight.bonus_flags = bonus_flags;
+                flight.bonus_set = bonus_set;
                 self.projectiles
                     .as_mut()
                     .unwrap()
@@ -376,8 +379,18 @@ impl World {
         emit: &mut impl FnMut(Event),
     ) {
         let weapon = &flight.weapon;
-        let radius = weapon.primary_radius.max(weapon.secondary_radius);
-        let primary_squared = weapon.primary_radius * weapon.primary_radius;
+        // WeaponStore::handleProjectileDetonation -> computeBonus(shell, extraBonusFlags).
+        let bonus = match &self.veterancy {
+            Some(rules) => rules.compute(flight.bonus_flags, flight.bonus_set.as_ref()),
+            None => crate::veterancy::Bonus::default(),
+        };
+        let radius_bonus = bonus.field(crate::veterancy::RADIUS);
+        let primary_radius = weapon.primary_radius * radius_bonus;
+        let secondary_radius = weapon.secondary_radius * radius_bonus;
+        let primary_damage = flight.damage * bonus.field(crate::veterancy::DAMAGE);
+        let secondary_damage = weapon.secondary_damage * bonus.field(crate::veterancy::DAMAGE);
+        let radius = primary_radius.max(secondary_radius);
+        let primary_squared = primary_radius * primary_radius;
         let bounds = self.projectiles.as_ref().unwrap().bounds.clone();
         // FROM_BOUNDINGSPHERE_3D from a point (no geometry on the origin side).
         let distance = |id: u32| {
@@ -415,9 +428,9 @@ impl World {
                 continue;
             }
             let amount = if distance_squared <= primary_squared {
-                flight.damage
+                primary_damage
             } else {
-                weapon.secondary_damage
+                secondary_damage
             };
             // ActiveBody::attemptDamage ignores objects without a body and dead ones.
             if !victim.has_body || Self::effectively_dead(victim) {

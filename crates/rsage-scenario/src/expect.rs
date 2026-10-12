@@ -54,6 +54,12 @@ pub struct Expectation {
     /// Percent complete of the producer's head queue entry, within one point.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<f32>,
+    /// Experience points of a trainable object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub experience: Option<i32>,
+    /// VeterancyLevel: 0 regular, 1 veteran, 2 elite, 3 heroic.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<u8>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -155,7 +161,14 @@ impl Checker {
                     && e.health.is_none_or(|h| actor.health == h)
                     && e.shots.is_none_or(|s| actor.shots == s)
                     && e.min_shots.is_none_or(|s| actor.shots >= s)
-                    && e.dead.is_none_or(|d| dead == d),
+                    && e.dead.is_none_or(|d| dead == d)
+                    && {
+                        let veterancy = world.core().and_then(|c| c.veterancy_of(e.object));
+                        e.experience
+                            .is_none_or(|x| veterancy.is_some_and(|(xp, _)| xp == x))
+                            && e.level
+                                .is_none_or(|l| veterancy.is_some_and(|(_, level)| level == l))
+                    },
             );
             o.observed = describe(world, e.object);
         }
@@ -183,7 +196,9 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.boxes.is_some()
                 || e.stored.is_some()
                 || e.queued.is_some()
-                || e.progress.is_some())
+                || e.progress.is_some()
+                || e.experience.is_some()
+                || e.level.is_some())
         {
             return Err(crate::Error(
                 "removed expectation cannot assert live object fields".into(),
@@ -238,6 +253,13 @@ pub fn describe(world: &World, id: u32) -> String {
     );
     if let Some(h) = altitude_above_ground.filter(|h| *h > 0.0) {
         observed.push_str(&format!(" altitude {h:.1}"));
+    }
+    if let Some((xp, level)) = world
+        .core()
+        .and_then(|c| c.veterancy_of(id))
+        .filter(|(xp, _)| *xp > 0)
+    {
+        observed.push_str(&format!(" experience {xp} level {level}"));
     }
     if let Some(b) = world.core().and_then(|c| c.truck_boxes(id)) {
         observed.push_str(&format!(" carrying {b}"));

@@ -47,6 +47,7 @@ fn definitions() -> Definitions {
         clip_size: 3,
         weapon_slots: None,
         projectile: None,
+        bonus: None,
         excluded_modules: vec![],
         range: None,
     }

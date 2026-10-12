@@ -29,6 +29,10 @@ impl Store {
             templates: Default::default(),
         })
     }
+    /// GameData veterancy tables (`WeaponBonus`, `HealthBonus_*`).
+    pub fn veterancy_rules(&self) -> Result<rsage_sim::veterancy::Rules> {
+        factory::veterancy_rules(&self.catalog)
+    }
     /// Every thing template name, in ThingFactory creation order.
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.things.templates.iter().map(|t| t.name.as_str())

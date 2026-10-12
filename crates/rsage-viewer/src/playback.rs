@@ -168,6 +168,7 @@ mod tests {
             range: None,
             weapon_slots: None,
             projectile: None,
+            bonus: None,
         };
         let initial = World::new(&scenario, definitions, "synthetic").unwrap();
         Playback::new(

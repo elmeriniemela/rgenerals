@@ -697,7 +697,8 @@ fn scripted_sandbox_clicks_select_move_attack_and_replay() {
         .iter()
         .map(|a| (a.health, a.shots))
         .collect();
-    assert_eq!(ends, [(20.0, 52)]);
+    // The surviving Ranger was promoted by its kills: 20 health became 20 x 1.2.
+    assert_eq!(ends, [(24.000002, 52)]);
 }
 
 #[test]
@@ -851,6 +852,7 @@ fn produced_rangers_humvee_and_crusader_present_at_their_shared_positions_headle
         &root().join("scenarios/crusader-structure-attack.json"),
     );
     present_production(vfs, &root().join("scenarios/crusader-duel.json"));
+    present_production(vfs, &root().join("scenarios/crusader-veterancy.json"));
 }
 
 #[test]

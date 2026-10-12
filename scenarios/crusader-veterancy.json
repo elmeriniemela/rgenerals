@@ -1,0 +1,280 @@
+{
+  "presented": [
+    {
+      "unit": "AmericaTankCrusader",
+      "ids": [
+        8
+      ]
+    }
+  ],
+  "review": "A USA war factory produces a Crusader (id 8). Five enemy Humvees (ids 3-7, 240 health, 50 experience each) stand in a cluster. The Crusader is ordered at tick 451, 698, 940 and 1181 to attack Humvees 3, 4, 6 and 7 in turn: the first dies at tick 693, the next two together at 935 (a shell's 5-unit burst catches both) and the fourth at 1176. Each kill adds the victim's ExperienceValue; at 200 experience (ExperienceRequired) the tank becomes a veteran at tick 1176: its 480 maximum health becomes 576 with the same fraction, its shells hit for 66 (110%) and it fires every 50 frames instead of 60 (the delay is divided by the 120% rate of fire and floored). Humvee 7 therefore dies four 66-damage shells later at tick 1384 and the Crusader ends with 250 experience. Shells are simulated but not drawn; use the HUD experience, level, health and shot expectations. Level-up effects, sounds and the promotion icon are client side and not shown.",
+  "expect": [
+    {
+      "tick": 404,
+      "object": 8,
+      "see": "The factory door releases the Crusader",
+      "state": "AI_FOLLOW_EXITPRODUCTION_PATH",
+      "near": [
+        440.0,
+        470.0
+      ],
+      "within": 15
+    },
+    {
+      "tick": 700,
+      "object": 8,
+      "see": "The first Humvee is dead: 50 experience, still a regular tank",
+      "experience": 50,
+      "level": 0,
+      "health": 480.0
+    },
+    {
+      "tick": 940,
+      "object": 8,
+      "see": "Two more Humvees died together: 150 experience",
+      "experience": 150,
+      "level": 0
+    },
+    {
+      "tick": 1200,
+      "object": 8,
+      "see": "The fourth kill makes the Crusader a veteran: 480 health became 576",
+      "experience": 200,
+      "level": 1,
+      "health": 576.0
+    },
+    {
+      "tick": 1240,
+      "object": 7,
+      "see": "A veteran shell hits for 66: 240 became 174",
+      "health": 174.0
+    },
+    {
+      "tick": 1290,
+      "object": 7,
+      "see": "Veteran shells follow every 50 frames: 108 left",
+      "health": 108.0
+    },
+    {
+      "tick": 1400,
+      "object": 7,
+      "see": "The last Humvee is dead",
+      "dead": true
+    },
+    {
+      "tick": 1400,
+      "object": 8,
+      "see": "The veteran Crusader has 250 experience",
+      "experience": 250,
+      "level": 1
+    }
+  ],
+  "schema_version": 2,
+  "rules": "zero_hour_1_04_source_subset_v1",
+  "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
+  "seed": 1,
+  "tick_limit": 1500,
+  "terrain": {
+    "map": "maps/tournament desert/tournament desert.map",
+    "active_boundary": 0
+  },
+  "movement": true,
+  "objects": [
+    {
+      "player": 1,
+      "unit": "AmericaWarFactory",
+      "position": [
+        450.0,
+        500.0,
+        43.75
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 1,
+      "unit": "AmericaPowerPlant",
+      "position": [
+        450.0,
+        750.0,
+        41.25
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 2,
+      "unit": "AmericaVehicleHumvee",
+      "position": [
+        700,
+        560,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 2,
+      "unit": "AmericaVehicleHumvee",
+      "position": [
+        720,
+        600,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 2,
+      "unit": "AmericaVehicleHumvee",
+      "position": [
+        690,
+        600,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 2,
+      "unit": "AmericaVehicleHumvee",
+      "position": [
+        740,
+        560,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 2,
+      "unit": "AmericaVehicleHumvee",
+      "position": [
+        730,
+        620,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    }
+  ],
+  "messages": [
+    {
+      "tick": 0,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          1
+        ]
+      }
+    },
+    {
+      "tick": 5,
+      "player": 1,
+      "message": {
+        "type": "queue_unit_create",
+        "unit": "AmericaTankCrusader",
+        "production_id": 1
+      }
+    },
+    {
+      "tick": 8,
+      "player": 1,
+      "message": {
+        "type": "set_rally_point",
+        "object": 1,
+        "position": [
+          650.0,
+          400.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "tick": 450,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          8
+        ]
+      }
+    },
+    {
+      "tick": 451,
+      "player": 1,
+      "message": {
+        "type": "do_attack_object",
+        "target": 3
+      }
+    },
+    {
+      "tick": 698,
+      "player": 1,
+      "message": {
+        "type": "do_attack_object",
+        "target": 4
+      }
+    },
+    {
+      "tick": 940,
+      "player": 1,
+      "message": {
+        "type": "do_attack_object",
+        "target": 6
+      }
+    },
+    {
+      "tick": 1181,
+      "player": 1,
+      "message": {
+        "type": "do_attack_object",
+        "target": 7
+      }
+    }
+  ],
+  "assertions": [],
+  "map_objects": false,
+  "supply": false,
+  "construction": {
+    "players": [
+      {
+        "player": 1,
+        "money": 2000
+      }
+    ],
+    "shroud_disabled": true
+  },
+  "production": true
+}

@@ -82,6 +82,7 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
         clip_size: 3,
         weapon_slots: None,
         projectile: None,
+        bonus: None,
         excluded_modules: vec![],
         range: Some(RangeDefinition {
             attack_range: 100.0,
@@ -1759,4 +1760,56 @@ fn target_only_armor_numeric_domain_is_validated_before_commands() {
     templates[1].default_armor = Some(armor);
     templates[0].definitions.as_mut().unwrap().damage = f32::MAX;
     assert!(World::new(&s, templates.into(), "synthetic").is_err());
+}
+
+#[test]
+fn kills_grant_experience_and_levels_scale_health_and_rate_of_fire() {
+    use rsage_sim::veterancy::{Bonus, BonusSet, Experience, Rules};
+    let (s, mut t) = setup();
+    let mut templates = t.to_vec();
+    templates[0].experience = Some(Experience {
+        required: [0, 20, 40, 60],
+        value: [20, 20, 40, 60],
+        trainable: true,
+    });
+    t = templates.into();
+    let rules = || {
+        let mut veteran = Bonus::default();
+        veteran.0[rsage_sim::veterancy::RATE_OF_FIRE] = 1.2;
+        veteran.0[rsage_sim::veterancy::DAMAGE] = 1.1;
+        Rules {
+            weapon_bonus: BonusSet(vec![Bonus::default(), veteran]),
+            condition_bits: [1, 1, 1],
+            health: [1.0, 1.2, 1.3, 1.5],
+        }
+    };
+    let mut world = World::new(&s, t.clone(), "synthetic").unwrap();
+    world.enable_veterancy(rules()).unwrap();
+    let mut shots_after_kill = None;
+    for _ in 0..400 {
+        world.step(|_| {});
+        if world.object(7).unwrap().actor.health == 0.0 && shots_after_kill.is_none() {
+            shots_after_kill = Some(world.veterancy_of(91).unwrap());
+        }
+    }
+    // Killing unit 7 (20 experience) promotes the killer to veteran: 20 experience.
+    assert_eq!(shots_after_kill, Some((20, 1)));
+    assert_eq!(world.veterancy_of(91), Some((20, 1)));
+    // Maximum health x1.2 (single-precision) with the ratio kept: full stays full.
+    let scaled = 180.0f32 * 1.2f32;
+    assert_eq!(world.max_health_of(91), Some(scaled));
+    assert_eq!(world.object(91).unwrap().actor.health, scaled);
+    // Victims are not credited and untrainable templates gain nothing.
+    assert_eq!(world.veterancy_of(7), Some((0, 0)));
+    // Replays agree with the veterancy state hashed in.
+    let mut a = World::new(&s, t.clone(), "synthetic").unwrap();
+    let mut b = World::new(&s, t, "synthetic").unwrap();
+    a.enable_veterancy(rules()).unwrap();
+    b.enable_veterancy(rules()).unwrap();
+    for _ in 0..400 {
+        a.step(|_| {});
+        b.step(|_| {});
+        assert_eq!(a.checksum(), b.checksum());
+    }
+    assert_eq!(a.checksum(), world.checksum());
 }

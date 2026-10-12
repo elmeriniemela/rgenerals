@@ -64,6 +64,7 @@ fn setup(distance: f32) -> (Scenario, Definitions) {
         clip_size: 3,
         weapon_slots: None,
         projectile: None,
+        bonus: None,
         excluded_modules: vec![],
         range: Some(geometry::RangeDefinition {
             attack_range: 100.0,

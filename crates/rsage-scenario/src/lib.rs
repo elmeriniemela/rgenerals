@@ -286,6 +286,9 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 .enable_supply(&docks, &trucks, store.supply_box_value())
                 .map_err(Error)?;
         }
+        initial
+            .enable_veterancy(store.veterancy_rules()?)
+            .map_err(Error)?;
         if templates.iter().any(|t| {
             t.definitions
                 .as_ref()

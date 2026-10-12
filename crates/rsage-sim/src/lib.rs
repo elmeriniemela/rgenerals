@@ -20,6 +20,7 @@ pub mod state_machine;
 pub mod supply;
 pub mod terrain;
 pub mod turret;
+pub mod veterancy;
 pub mod weapon_set;
 
 pub mod objects;

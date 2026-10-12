@@ -1,0 +1,151 @@
+//! World integration of veterancy: `Object::scoreTheKill` experience credit,
+//! `ExperienceTracker::addExperiencePoints`, `Object::onVeterancyLevelChanged`
+//! (health scaling, weapon bonus conditions, `Weapon::onWeaponBonusChange`).
+//! See docs/VETERANCY.md.
+use super::*;
+use crate::veterancy::{self as vet, Bonus, Rules};
+use rsage_compat::numeric::real_to_int_floor;
+
+impl World {
+    /// Prepare the global veterancy data once, before simulation.
+    pub fn enable_veterancy(&mut self, rules: Rules) -> Result<(), String> {
+        if self.veterancy.is_some()
+            || self.tick != 0
+            || rules.condition_bits.iter().any(|&b| b >= 32)
+            || rules
+                .weapon_bonus
+                .0
+                .iter()
+                .any(|b| b.0.iter().any(|v| !v.is_finite() || *v <= 0.0))
+            || rules.health.iter().any(|v| !v.is_finite() || *v <= 0.0)
+        {
+            return Err("veterancy must be prepared once with finite positive data".into());
+        }
+        let mut identity = Crc::default();
+        identity.update(&self.config_crc.to_le_bytes());
+        identity.update(b"veterancy-v1");
+        identity.update(&serde_json::to_vec(&rules).map_err(|e| e.to_string())?);
+        self.config_crc = identity.value();
+        self.veterancy = Some(rules);
+        Ok(())
+    }
+    pub fn veterancy_rules(&self) -> Option<&Rules> {
+        self.veterancy.as_ref()
+    }
+    /// (experience, level) of an object.
+    pub fn veterancy_of(&self, id: u32) -> Option<(i32, u8)> {
+        self.object(id).map(|o| (o.experience, o.level))
+    }
+    pub fn max_health_of(&self, id: u32) -> Option<f32> {
+        self.object(id).map(|o| o.max_health)
+    }
+    /// `Object::getWeaponBonusCondition` as the veterancy level sets it.
+    pub(super) fn weapon_bonus_flags(&self, index: usize) -> u32 {
+        let o = self.objects[index].as_ref().unwrap();
+        self.veterancy
+            .as_ref()
+            .map_or(0, |rules| rules.flags(o.level))
+    }
+    /// `Weapon::computeBonus` for the weapon held by `template`.
+    pub(super) fn weapon_bonus(&self, template: usize, flags: u32) -> Bonus {
+        match &self.veterancy {
+            Some(rules) => rules.compute(
+                flags,
+                self.templates[template]
+                    .definitions
+                    .as_ref()
+                    .and_then(|d| d.bonus.as_ref()),
+            ),
+            None => Bonus::default(),
+        }
+    }
+    /// `Object::scoreTheKill`: experience credit (the scoring, bounty and skill-point
+    /// parts concern player data that is not ported).
+    pub(super) fn score_the_kill(&mut self, killer: u32, victim: usize) {
+        let Some(k) = self.index(killer) else { return };
+        let v = self.objects[victim].as_ref().unwrap();
+        // A victim controller that is not a playable side counts nothing.
+        if v.actor.player >= MAP_PLAYER_BASE
+            || self.templates[v.template].is_kind_of("IGNORED_IN_GUI")
+        {
+            return;
+        }
+        let killer_player = self.objects[k].as_ref().unwrap().actor.player;
+        if !relationship_enemies(killer_player, v.actor.player) {
+            return;
+        }
+        // None for victims under construction; the value is the victim's, at its level.
+        if v.conditions.constructing {
+            return;
+        }
+        let value = self.templates[v.template]
+            .experience
+            .map_or(0, |e| e.value[usize::from(v.level)]);
+        self.add_experience_points(k, value);
+    }
+    /// `ExperienceTracker::addExperiencePoints` (scalar 1.0, no sink).
+    fn add_experience_points(&mut self, index: usize, gain: i32) {
+        let o = self.objects[index].as_ref().unwrap();
+        let Some(experience) = self.templates[o.template]
+            .experience
+            .filter(|e| e.trainable)
+        else {
+            return; // not trainable
+        };
+        let old = o.level;
+        let total = o.experience + gain;
+        let new = vet::level_for(&experience.required, total);
+        let o = self.objects[index].as_mut().unwrap();
+        o.experience = total;
+        o.level = new;
+        if old != new {
+            self.on_veterancy_level_changed(index, old, new);
+        }
+    }
+    /// `Object::onVeterancyLevelChanged`.
+    fn on_veterancy_level_changed(&mut self, index: usize, old: u8, new: u8) {
+        let id = self.objects[index].as_ref().unwrap().actor.id;
+        let template = self.objects[index].as_ref().unwrap().template;
+        if self.templates[template]
+            .veterancy_note
+            .as_ref()
+            .is_some_and(|(first, _)| new >= *first && new > old)
+        {
+            self.boundary(
+                id,
+                "veterancy: level-conditional weapon/armor sets or upgrade modules not ported",
+            );
+        }
+        let Some(rules) = self.veterancy.clone() else {
+            return;
+        };
+        // ActiveBody::onVeterancyLevelChanged: scale the maximum, preserving the ratio.
+        let multiplier = rules.health[usize::from(new)] / rules.health[usize::from(old)];
+        let o = self.objects[index].as_mut().unwrap();
+        let previous_maximum = o.max_health;
+        o.max_health *= multiplier;
+        let maximum = o.max_health;
+        let ratio = o.actor.health / previous_maximum;
+        let delta = maximum * ratio - o.actor.health;
+        o.actor.health = (o.actor.health + delta).clamp(0.0, maximum);
+        // Weapon::onWeaponBonusChange: a running delay restarts under the new rate.
+        let (old_flags, new_flags) = (rules.flags(old), rules.flags(new));
+        if old_flags != new_flags {
+            let bonus = self.weapon_bonus(template, new_flags);
+            let now = self.tick;
+            let definition = self.templates[template].definitions.as_ref();
+            let o = self.objects[index].as_ref().unwrap();
+            if let Some(d) = definition
+                && now < o.actor.ready_at
+            {
+                let base = if o.reloading {
+                    d.reload_frames
+                } else {
+                    d.delay_frames
+                };
+                let delay = real_to_int_floor(base as f32 / bonus.field(vet::RATE_OF_FIRE));
+                self.objects[index].as_mut().unwrap().actor.ready_at = now + delay as u32;
+            }
+        }
+    }
+}

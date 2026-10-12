@@ -93,3 +93,18 @@ is pending.
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/crusader-duel.json --paused
 ```
+
+### Veterancy
+
+Scenario `scenarios/crusader-veterancy.json`. New: a Crusader kills five Humvees and
+is promoted at 200 experience (tick 1176): 576 health, 66-damage shells every 50 frames
+instead of 60-damage every 60. Inspect the HUD experience, level, health and shot
+expectations. Known limits: no promotion icon or sound; other bonus conditions are not
+ported ([VETERANCY](VETERANCY.md)). Earlier scenarios changed because their kills now
+promote units (`ranger-sandbox.json`: last Ranger 36 health, `scripted-rush.json`:
+barracks 527.5 health, the scripted sandbox click session: survivor 24 health);
+headless checks cover all of it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/crusader-veterancy.json --paused
+```

@@ -550,6 +550,88 @@ fn locomotor_sleep(thing: &Thing, catalog: &Catalog) -> u32 {
     }
 }
 
+/// ExperienceValue / ExperienceRequired / IsTrainable (ThingTemplate::parseIntList).
+fn experience(thing: &Thing) -> Result<Option<rsage_sim::veterancy::Experience>> {
+    let list = |token: &str| -> Result<Option<[i32; 4]>> {
+        match thing.field(token) {
+            None => Ok(None),
+            // Exactly four tokens are read; any extras on the line are ignored.
+            Some(Value::Tokens(t)) if t.len() >= 4 => {
+                let mut out = [0; 4];
+                for (slot, token) in out.iter_mut().zip(t) {
+                    *slot = rsage_assets::ini::scan_int(token)?;
+                }
+                Ok(Some(out))
+            }
+            Some(_) => Err(Error(format!("unsupported {token} for {}", thing.name))),
+        }
+    };
+    let (value, required) = (list("ExperienceValue")?, list("ExperienceRequired")?);
+    let trainable = matches!(thing.field("IsTrainable"), Some(Value::Bool(true)));
+    if value.is_none() && required.is_none() && !trainable {
+        return Ok(None);
+    }
+    Ok(Some(rsage_sim::veterancy::Experience {
+        required: required.unwrap_or([0; 4]),
+        value: value.unwrap_or([0; 4]),
+        trainable,
+    }))
+}
+
+/// Level-dependent behavior outside the ported veterancy effects (health and weapon
+/// bonuses): weapon/armor sets conditioned on a level and modules triggered by the
+/// `Upgrade_Veterancy_*` upgrades, with the first level they start at.
+fn veterancy_note(thing: &Thing) -> Option<(u8, String)> {
+    let level = |name: &str| match name {
+        "VETERAN" => Some(1),
+        "ELITE" => Some(2),
+        "HERO" => Some(3),
+        _ => None,
+    };
+    let sets = thing
+        .weapon_sets
+        .iter()
+        .chain(&thing.armor_sets)
+        .flat_map(|set| set.iter())
+        .filter(|e| e.token == "Conditions")
+        .filter_map(|e| match &e.value {
+            Value::Flags(f) => f.iter().filter_map(|c| level(c)).min(),
+            _ => None,
+        })
+        .min();
+    fn upgrades(entries: &[Entry]) -> Option<u8> {
+        entries
+            .iter()
+            .filter_map(|e| match &e.value {
+                Value::Strings(s) | Value::Tokens(s) => s
+                    .iter()
+                    .filter_map(|t| match t.strip_prefix("Upgrade_Veterancy_") {
+                        Some("VETERAN") => Some(1),
+                        Some("ELITE") => Some(2),
+                        Some("HEROIC") => Some(3),
+                        _ => None,
+                    })
+                    .min(),
+                Value::Module(m) => upgrades(&m.fields),
+                Value::Block { fields, .. } => upgrades(fields),
+                _ => None,
+            })
+            .min()
+    }
+    let modules = thing
+        .behaviors
+        .iter()
+        .filter_map(|m| upgrades(&m.module.fields))
+        .min();
+    match (sets, modules) {
+        (None, None) => None,
+        (a, b) => Some((
+            a.into_iter().chain(b).min().unwrap(),
+            "level-conditioned weapon or armor sets or upgrade modules".into(),
+        )),
+    }
+}
+
 pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<ThingTemplate> {
     let definitions = definitions::load_named(catalog, thing, true).ok();
     let default_armor = if definitions.is_none() {
@@ -658,6 +740,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             Some(Value::Real(v)) => *v,
             _ => return Err(Error("unsupported FenceWidth".into())),
         },
+        experience: experience(thing)?,
+        veterancy_note: veterancy_note(thing),
         build_variations: match thing.field("BuildVariations") {
             Some(Value::Strings(v)) => v.clone(),
             _ => vec![],
@@ -748,4 +832,47 @@ mod death_tests {
         );
         assert!(death_flags(&[entry(&["NORMAL"])], "DeathTypes", names).is_err());
     }
+}
+
+/// Global veterancy data: GameData `WeaponBonus` lines and `HealthBonus_*`.
+pub fn veterancy_rules(catalog: &Catalog) -> Result<rsage_sim::veterancy::Rules> {
+    let conditions = table::names("TheWeaponBonusNames")
+        .ok_or_else(|| Error("missing weapon bonus condition names".into()))?;
+    let fields = table::names("TheWeaponBonusFieldNames")
+        .ok_or_else(|| Error("missing weapon bonus field names".into()))?;
+    let mut set = vec![rsage_sim::veterancy::Bonus::default(); conditions.len()];
+    let game: Vec<Entry> = catalog
+        .of_kind("GameData")
+        .flat_map(|b| b.fields.iter().cloned())
+        .collect();
+    for e in game.iter().filter(|e| e.token == "WeaponBonus") {
+        let Value::Tokens(t) = &e.value else {
+            return Err(Error("unsupported GameData WeaponBonus".into()));
+        };
+        let (Some(condition), Some(field), 3) = (
+            conditions.iter().position(|c| *c == t[0]),
+            fields.iter().position(|f| *f == t[1]),
+            t.len(),
+        ) else {
+            return Err(Error(format!("unsupported GameData WeaponBonus {t:?}")));
+        };
+        set[condition].0[field] = rsage_assets::ini::scan_percent(&t[2])?;
+    }
+    let bit = |name: &str| {
+        conditions
+            .iter()
+            .position(|c| *c == name)
+            .map(|i| i as u32)
+            .ok_or_else(|| Error(format!("missing weapon bonus condition {name}")))
+    };
+    Ok(rsage_sim::veterancy::Rules {
+        weapon_bonus: rsage_sim::veterancy::BonusSet(set),
+        condition_bits: [bit("VETERAN")?, bit("ELITE")?, bit("HERO")?],
+        health: [
+            1.0,
+            real(&game, "HealthBonus_Veteran", 1.0),
+            real(&game, "HealthBonus_Elite", 1.0),
+            real(&game, "HealthBonus_Heroic", 1.0),
+        ],
+    })
 }

@@ -201,6 +201,7 @@ pub fn load_named(
         clip_size: 0,
         weapon_slots: None,
         projectile: None,
+        bonus: None,
         range: None,
         excluded_modules: declared_behaviors(catalog, unit),
     };
@@ -335,14 +336,19 @@ pub fn load_named(
             "WeaponBonus" => {
                 let Value::Tokens(t) = v else { unreachable!() };
                 let conditions = table::names("TheWeaponBonusNames").unwrap_or_default();
-                if t.len() != 3
-                    || !conditions.contains(&t[0].as_str())
-                    || !["RATE_OF_FIRE", "RANGE", "DAMAGE"].contains(&t[1].as_str())
-                {
+                let fields = table::names("TheWeaponBonusFieldNames").unwrap_or_default();
+                let (Some(condition), Some(field), 3) = (
+                    conditions.iter().position(|c| *c == t[0]),
+                    fields.iter().position(|f| *f == t[1]),
+                    t.len(),
+                ) else {
                     return Err(Error(format!("unsupported bonus: {t:?}")));
-                }
-                // Inactive: no weapon bonus condition provider is ported yet.
-                rsage_assets::ini::scan_percent(&t[2])?;
+                };
+                // WeaponBonusSet::parseWeaponBonusSet: each line sets one field.
+                let table = d.bonus.get_or_insert_with(|| {
+                    rsage_sim::veterancy::BonusSet(vec![Default::default(); conditions.len()])
+                });
+                table.0[condition].0[field] = rsage_assets::ini::scan_percent(&t[2])?;
             }
             "FireFX" | "VeterancyFireFX" | "FireSound" => {}
             _ => return Err(Error(format!("unsupported weapon field {}", e.token))),

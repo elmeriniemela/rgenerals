@@ -1032,3 +1032,34 @@ fn crusaders_trade_shells_and_both_die_deterministically() {
         assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
     }
 }
+
+#[test]
+fn kills_promote_a_crusader_whose_shells_then_hit_harder_and_faster() {
+    let Some(run) = play("crusader-veterancy.json", |_| {}) else {
+        return;
+    };
+    assert!(run.assertions);
+    assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
+    let on_last: Vec<_> = run.events.iter().filter(|e| e.target == 7).collect();
+    // 66 = 60 x 110% (a veteran's DAMAGE bonus); floor(60 / 1.2) = 50-frame cadence.
+    assert!(on_last.iter().all(|e| e.damage == 66.0));
+    let ticks: Vec<u32> = on_last.iter().map(|e| e.tick).collect();
+    assert_eq!(ticks, [1234, 1284, 1334, 1384]);
+    // Before the promotion every shell does 60 on a 60-frame cadence.
+    let early: Vec<_> = run.events.iter().filter(|e| e.tick < 1176).collect();
+    assert!(!early.is_empty() && early.iter().all(|e| e.damage == 60.0));
+    let world = run.world.core().unwrap();
+    assert_eq!(world.veterancy_of(8), Some((250, 1)));
+    assert_eq!(world.max_health_of(8), Some(480.0 * 1.2));
+    let vfs = vfs().unwrap();
+    let prepared =
+        rsage_scenario::load_with_vfs(vfs, &root().join("scenarios/crusader-veterancy.json"))
+            .unwrap();
+    let mut first = prepared.initial;
+    let mut replay = first.clone();
+    for tick in 0..prepared.scenario.tick_limit {
+        first.step(|_| {});
+        replay.step(|_| {});
+        assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
+    }
+}

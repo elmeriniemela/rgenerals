@@ -8,6 +8,7 @@ use crate::ai::{self, Ai, CommandSource};
 use crate::motion::{self, LocoCommand, Motion};
 use crate::route::{Footprint, Mover, Pathfinder, Units};
 use crate::{Actor, Assertion, Definitions, Event, RULES, attack, geometry, scheduler};
+use rsage_compat::numeric::real_to_int_floor;
 use rsage_compat::{checksum::Crc, random::RandomStreams};
 use scheduler::{Handle, Phase, SLEEP_FOREVER, SLEEP_NONE};
 use serde::{Deserialize, Serialize};
@@ -20,6 +21,7 @@ mod group;
 mod production;
 mod projectile;
 mod supply;
+mod veterancy;
 pub use group::GroupConfig;
 pub use projectile::{ProjectileSpec, System as ProjectileSystem};
 
@@ -202,6 +204,14 @@ pub struct ThingTemplate {
     /// KindOf names the ported logic tests.
     #[serde(default)]
     pub kind_of: Vec<String>,
+    /// ExperienceValue / ExperienceRequired of a trainable template.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub experience: Option<crate::veterancy::Experience>,
+    /// Veterancy effects of this template that are not ported (conditional weapon
+    /// or armor sets, level-triggered upgrade modules) and the first level (1 veteran,
+    /// 2 elite, 3 heroic) they start at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub veterancy_note: Option<(u8, String)>,
     /// A StealthUpdate with InnateStealth sets OBJECT_STATUS_CAN_STEALTH.
     #[serde(default)]
     pub can_stealth: bool,
@@ -358,6 +368,11 @@ pub struct Object {
     last_shot: Option<u32>,
     death: Option<(usize, death::State)>,
     dozer_idle_since: Option<u32>,
+    /// ExperienceTracker: current experience and VeterancyLevel.
+    experience: i32,
+    level: u8,
+    /// ActiveBody::m_maxHealth (veterancy scales it).
+    max_health: f32,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct ModuleRef {
@@ -422,6 +437,7 @@ pub struct World {
     hub: std::cell::RefCell<crate::supply::Hub>,
     supply_enabled: bool,
     projectiles: Option<projectile::System>,
+    veterancy: Option<crate::veterancy::Rules>,
     pending_destroy: Vec<u32>,
     stub_updates: u64,
     boundaries: Vec<Boundary>,
@@ -775,6 +791,7 @@ impl World {
             hub: Default::default(),
             supply_enabled: false,
             projectiles: None,
+            veterancy: None,
             pending_destroy: vec![],
             next_force: 0,
             stub_updates: 0,
@@ -962,6 +979,14 @@ impl World {
             reloading: false,
             last_shot: None,
             death: None,
+            experience: 0,
+            level: 0,
+            // The weapon/body projection's maximum when the template has one.
+            max_health: match (&data.definitions, body.map(|m| &m.data)) {
+                (Some(d), _) => d.max_health,
+                (None, Some(ModuleData::ActiveBody { max_health, .. })) => *max_health,
+                _ => 0.0,
+            },
             dozer_idle_since: specs
                 .iter()
                 .any(|s| {
@@ -2700,9 +2725,17 @@ impl World {
         let id = o.actor.id;
         let d = self.templates[o.template].definitions.as_ref().unwrap();
         let damage_type = d.damage_type;
-        let (raw_damage, reload, delay, clip) =
+        let template = o.template;
+        let (damage, reload_base, delay_base, clip) =
             (d.damage, d.reload_frames, d.delay_frames, d.clip_size);
         let projectile = d.projectile.is_some();
+        // Weapon::computeBonus: the veterancy rate of fire shortens delays (floor of
+        // the quotient) and the damage bonus scales the dealt damage.
+        let bonus = self.weapon_bonus(template, self.weapon_bonus_flags(index));
+        let rate = bonus.field(crate::veterancy::RATE_OF_FIRE);
+        let raw_damage = damage * bonus.field(crate::veterancy::DAMAGE);
+        let reload = real_to_int_floor(reload_base as f32 / rate) as u32;
+        let delay = real_to_int_floor(delay_base as f32 / rate) as u32;
         let j = self.index(target).unwrap();
         // A projectile weapon deals no damage until its shell detonates.
         let hit = if projectile {
@@ -2743,20 +2776,11 @@ impl World {
         let victim = self.objects[j].as_ref().unwrap();
         let target = victim.actor.id;
         let template = &self.templates[victim.template];
-        // Victim's armor/body maximum, not the shooter's.
-        let (maximum, armor) = match &template.definitions {
-            Some(v) => (v.max_health, Some(&v.armor_table)),
-            None => (
-                victim
-                    .modules
-                    .iter()
-                    .find_map(|m| match m {
-                        ModuleData::ActiveBody { max_health, .. } => Some(*max_health),
-                        _ => None,
-                    })
-                    .unwrap_or(0.0),
-                template.default_armor.as_ref(),
-            ),
+        // Victim's armor and (veterancy-scaled) maximum, not the shooter's.
+        let maximum = victim.max_health;
+        let armor = match &template.definitions {
+            Some(v) => Some(&v.armor_table),
+            None => template.default_armor.as_ref(),
         };
         let Some(armor) = armor else {
             self.boundary(target, "damage: default ArmorSet not representable");
@@ -2805,6 +2829,8 @@ impl World {
             self.random.logic.int(0, 99);
         }
         if died {
+            // ActiveBody::attemptDamage: the killer is credited before onDie.
+            self.score_the_kill(source, j);
             self.on_die(j, damage, before - health, maximum);
         }
     }
@@ -2992,6 +3018,14 @@ impl World {
         }
         if let Some(p) = &self.projectiles {
             p.hash_state(&mut crc);
+        }
+        if self.veterancy.is_some() {
+            crc.update(b"veterancy-v1");
+            for o in self.objects() {
+                crc.update(&o.experience.to_le_bytes());
+                crc.update(&[o.level]);
+                crc.update(&o.max_health.to_bits().to_le_bytes());
+            }
         }
         if let Some(c) = &self.construction {
             for o in self.objects() {

@@ -217,6 +217,10 @@ pub struct Flight {
     pub weapon: Weapon,
     pub damage: f32,
     pub damage_type: crate::damage_types::DamageType,
+    /// The launcher's weapon bonus conditions at launch (`m_extraBonusFlags`) and the
+    /// weapon's own bonus lines.
+    pub bonus_flags: u32,
+    pub bonus_set: Option<crate::veterancy::BonusSet>,
     pub lifespan_frame: u32,
     pub path: Vec<P3>,
     pub segments: i32,
@@ -291,6 +295,8 @@ impl Flight {
             weapon: weapon.clone(),
             damage: 0.0,
             damage_type: crate::damage_types::DamageType::Explosion,
+            bonus_flags: 0,
+            bonus_set: None,
             lifespan_frame,
             path: vec![],
             segments: 0,
