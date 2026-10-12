@@ -1,28 +1,28 @@
-# Next task: structure death effects (CreateObjectDie, rubble and debris)
+# Next task: selling structures
 
-Vehicles blow apart into hulks and debris ([OCL](OCL.md)), but a destroyed building just
-vanishes: `CreateObjectDie` and `FXListDie` are boundary notes. [STATUS](STATUS.md) indexes
-capabilities, [PARITY](PARITY.md) owns coverage and [UAT](UAT.md) owns pending visual review.
+Buildings can be built, fought over and destroyed, but a player cannot sell one for a
+refund. [STATUS](STATUS.md) indexes capabilities, [PARITY](PARITY.md) owns coverage and
+[UAT](UAT.md) owns pending visual review.
 
 ## Outcome
 
-Port `CreateObjectDie` (the creation-list branch of a die module, including its
-`ExemptStatus` variant) on the object-creation engine, and the structure death path of the
-stock USA buildings: `DestroyDie` ordering, the rubble/debris lists of the power plant and
-barracks, and the footprint they leave. Deliver a scenario where a destroyed power plant
-leaves its stock rubble objects and debris pieces, with expectations.
+Port `MSG_SELL` for a selected structure: the sold status, the construction-style
+countdown, the refund deposit (`SellPercentage`), the removal of the building and its
+footprint, and the `CreateObjectDie`-free exit. Deliver a scenario where a built power
+plant is sold, money and power change on the original schedule and the footprint can be
+rebuilt on, with expectations.
 
 ## Active contract
 
-- Port the original die-module order and the logic draws of the lists; unsupported nugget
-  options are explicit boundaries, never silent skips.
+- Port the original message dispatch, status flags and timing; unsupported branches
+  (script sells, captured buildings, garrisons) are explicit boundaries, never silent skips.
 - Evidence: stock-data scenario with replay determinism; unchanged earlier scenarios.
 
 ## First reads
 
-- `CreateObjectDie.cpp`, `DestroyDie.cpp`, `FXListDie.cpp`, `Object::onDie` ordering;
-  `AmericaPowerPlant` die modules and the `OCL_*PowerPlant*` lists in `ObjectCreationList.ini`.
-- [OCL](OCL.md), `objects.rs::on_die`, [VICTORY](VICTORY.md).
+- `GameLogicDispatch.cpp`: `MSG_SELL`; `Object.cpp`: sold-status handling; `Player.cpp`:
+  sell refund; `BuildAssistant.cpp`: `sellObject`; `SellPercentage` in GameData.
+- [CONSTRUCTION](CONSTRUCTION.md), [VICTORY](VICTORY.md), [OCL](OCL.md).
 
 ## Acceptance
 

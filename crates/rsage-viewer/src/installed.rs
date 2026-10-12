@@ -190,7 +190,13 @@ fn present_chinook(vfs: &VirtualFileSystem, path: &std::path::Path) -> String {
 fn present_supply(vfs: &VirtualFileSystem, path: &std::path::Path) -> String {
     let (mut player, view) = prepare(vfs, path, true).unwrap();
     let mut plain = rsage_scenario::load_with_vfs(vfs, path).unwrap().initial;
-    assert!(player.rifle.is_none() && view.static_models.is_empty());
+    assert!(player.rifle.is_none());
+    // The supply center itself is not drawn; death-effect templates and debris may be.
+    assert!(
+        view.static_models
+            .iter()
+            .all(|m| m.unit != "AmericaSupplyCenter")
+    );
     assert!(
         view.model
             .as_ref()

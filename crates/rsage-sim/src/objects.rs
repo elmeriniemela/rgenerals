@@ -110,6 +110,13 @@ pub enum ModuleData {
         mux: death::DieMux,
         crates: Vec<death::Crate>,
     },
+    /// CreateObjectDie: run an ObjectCreationList when the object dies.
+    CreateObjectDie {
+        tag: String,
+        mux: death::DieMux,
+        ocl: String,
+        transfer_health: bool,
+    },
     /// A die module whose effects are not ported (recorded when it applies).
     UnportedDie {
         tag: String,
@@ -139,6 +146,7 @@ impl ModuleData {
             | Self::SlowDeath { tag, .. }
             | Self::DestroyDie { tag, .. }
             | Self::CrateDie { tag, .. }
+            | Self::CreateObjectDie { tag, .. }
             | Self::UnportedDie { tag, .. }
             | Self::DiagnosticSleep { tag, .. }
             | Self::Projectile { tag, .. }
@@ -2536,6 +2544,7 @@ impl World {
                 ModuleData::ActiveBody { .. }
                 | ModuleData::DestroyDie { .. }
                 | ModuleData::CrateDie { .. }
+                | ModuleData::CreateObjectDie { .. }
                 | ModuleData::UnportedDie { .. } => {
                     unreachable!("non-update module")
                 }
@@ -2780,6 +2789,17 @@ impl World {
                     if mux.applicable("NORMAL", level, &status) =>
                 {
                     self.crate_die(index, killer, &crates);
+                }
+                ModuleData::CreateObjectDie {
+                    mux,
+                    ocl,
+                    transfer_health,
+                    ..
+                } if mux.applicable("NORMAL", level, &status) => {
+                    self.create_ocl(&ocl, id);
+                    if transfer_health {
+                        self.boundary(id, "death: TransferPreviousHealth not ported");
+                    }
                 }
                 ModuleData::UnportedDie { mux, .. } if mux.applicable("NORMAL", level, &status) => {
                     self.boundary(id, "death: die module effects not ported");
@@ -3356,6 +3376,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         }
         ModuleData::DestroyDie { .. }
         | ModuleData::CrateDie { .. }
+        | ModuleData::CreateObjectDie { .. }
         | ModuleData::UnportedDie { .. } => !update,
         ModuleData::DiagnosticSleep { frames, .. } => update && (1..=1_000_000).contains(frames),
         ModuleData::Projectile { data, .. } => {

@@ -730,9 +730,17 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 mux: die_mux(fields)?,
                 crates: crate_templates(catalog, fields),
             },
+            "CreateObjectDie" => ModuleData::CreateObjectDie {
+                tag,
+                mux: die_mux(fields)?,
+                ocl: match last(fields, "CreationList") {
+                    Some(Value::Str(s)) => s.clone(),
+                    _ => String::new(),
+                },
+                transfer_health: boolean(fields, "TransferPreviousHealth", false),
+            },
             "EjectPilotDie"
             | "FXListDie"
-            | "CreateObjectDie"
             | "KeepObjectDie"
             | "RebuildHoleExposeDie"
             | "SpecialPowerCompletionDie"

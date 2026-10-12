@@ -158,12 +158,17 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             );
             // Death effects create objects from their lists.
             for module in &template.modules {
-                if let rsage_sim::objects::ModuleData::SlowDeath { data, .. } = &module.data {
-                    for name in data.ocl.iter().flatten() {
-                        if let Some(list) = ocl::load(&store.catalog, name)? {
-                            wanted.extend(ocl::templates(&list));
-                            lists.insert(name.clone(), list);
-                        }
+                let names: Vec<&String> = match &module.data {
+                    rsage_sim::objects::ModuleData::SlowDeath { data, .. } => {
+                        data.ocl.iter().flatten().collect()
+                    }
+                    rsage_sim::objects::ModuleData::CreateObjectDie { ocl, .. } => vec![ocl],
+                    _ => vec![],
+                };
+                for name in names {
+                    if let Some(list) = ocl::load(&store.catalog, name)? {
+                        wanted.extend(ocl::templates(&list));
+                        lists.insert(name.clone(), list);
                     }
                 }
             }
@@ -471,6 +476,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::SlowDeath { .. } => ("SlowDeathBehavior", true),
                 ModuleData::DestroyDie { .. } => ("DestroyDie", true),
                 ModuleData::CrateDie { .. } => ("CreateCrateDie", true),
+                ModuleData::CreateObjectDie { .. } => ("CreateObjectDie", true),
                 ModuleData::UnportedDie { name, .. } => (name.as_str(), false),
                 ModuleData::DiagnosticSleep { .. } => ("DiagnosticSleep", true),
                 ModuleData::Projectile { .. } => ("DumbProjectileBehavior", true),

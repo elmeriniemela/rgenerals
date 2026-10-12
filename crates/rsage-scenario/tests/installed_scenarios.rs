@@ -670,7 +670,7 @@ fn construction_resume_cancel_refund_and_replacement_lifecycle() {
         core.construction_report().unwrap().players[&1].production,
         5
     );
-    core.destroy(4).unwrap();
+    core.destroy(43).unwrap();
     let p = &core.construction_report().unwrap().players[&1];
     assert_eq!((p.production, p.built, p.spent), (0, 2, 1600));
 }
@@ -1184,9 +1184,29 @@ fn a_guarding_crusader_kills_the_intruder_in_its_circle_and_returns_deterministi
 
 #[test]
 fn losing_the_last_victory_building_defeats_a_player_and_kills_the_rest_deterministically() {
-    let Some(run) = play("crusader-victory.json", |_| {}) else {
+    // The plant's death spreads debris pieces and two Ranger survivors for the dying
+    // player, and the victory check kills those survivors in the same frame.
+    let mut aftermath = None;
+    let Some(run) = play("crusader-victory.json", |world| {
+        let core = world.core().unwrap();
+        if core.tick() == 1372 {
+            let debris = core
+                .objects()
+                .filter(|o| o.debris_model().is_some())
+                .count();
+            let rangers: Vec<_> = core
+                .objects()
+                .filter(|o| core.templates()[o.template].name == "AmericaInfantryRanger")
+                .map(|o| (o.actor.player, o.actor.health))
+                .collect();
+            aftermath = Some((debris, rangers));
+        }
+    }) else {
         return;
     };
+    let (debris, rangers) = aftermath.unwrap();
+    assert!(debris >= 40, "{debris}");
+    assert_eq!(rangers, [(2, 0.0), (2, 0.0)]);
     assert!(run.assertions);
     assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
     let report = run.world.core().unwrap().victory_report().unwrap();

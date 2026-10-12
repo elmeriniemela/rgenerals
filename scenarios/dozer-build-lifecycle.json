@@ -1,5 +1,5 @@
 {
-  "review": "The dozer starts a plant, stops at 13 s and resumes at 20 s. After completion it starts a second plant, cancels it for the full $800 refund, then builds a replacement on the same footprint. Watch HUD progress, money and power: final cash $8400, power 10. Construction meshes and death effects remain unported; completed stock plant models appear on completion.",
+  "review": "The dozer starts a plant, stops at 13 s and resumes at 20 s. After completion it starts a second plant, cancels it for the full $800 refund, then builds a replacement on the same footprint. Watch HUD progress, money and power: final cash $8400, power 10. The cancelled site blows apart into 39 debris pieces (ids 4-42), so the replacement is object 43; its footprint is cleared of them. Construction meshes remain unported; completed stock plant models appear on completion.",
   "expect": [
     {
       "tick": 31,
@@ -51,7 +51,7 @@
     },
     {
       "tick": 1561,
-      "object": 4,
+      "object": 43,
       "see": "Replacement uses cleared footprint",
       "health": 1,
       "construction": 0,
@@ -60,7 +60,7 @@
     },
     {
       "tick": 2400,
-      "object": 4,
+      "object": 43,
       "see": "Replacement completed",
       "health": 800,
       "construction": -1,

@@ -25,6 +25,7 @@ over the next few seconds.
 | Death flow | `Object::onDie` die modules, `SlowDeathBehavior::onDie/beginSlowDeath/update/doPhaseStuff` | `World::on_die`, `begin_slow_death`, `update_death`, `slow_death_phase` |
 | Lists | `GenericObjectCreationNugget::parseObject/parseDebris/reallyCreate/doStuffToObj`, `calcRandomForce` | `ocl.rs`, `objects/ocl.rs`, scenario `ocl.rs` |
 | Tumbling physics | `PhysicsBehavior::update/handleBounce/setAngles/applyYPRDamping`, `KillWhenRestingOnGround` | `physics.rs` |
+| Structure death | `CreateObjectDie::onDie` (`CreationList`, die-mux exemptions); `BuildAssistant::clearRemovableForConstruction` | die-module arm of `on_die`; `construct` clears dead things |
 | Kill | `Object::kill`, `LifetimeUpdate::update`, `InactiveBody::attemptDamage` | `World::kill_object`, `LifetimeUpdate` stub arm |
 | Crates | `CreateCrateDie::onDie` (ally test, creation-chance draw, veterancy/killer tests) | `World::crate_die` |
 
@@ -33,7 +34,7 @@ Quirks kept: `parseDebrisObjectNames` keeps only every other name; an inactive b
 the never-initialized `m_originalAllowBounce` is taken as false; `Object::kill` of a
 live ActiveBody is the UNRESISTABLE health path.
 
-Not ported (recorded as boundaries when reached): FX playback, sounds, particle
+Structures run their `CreateObjectDie` lists the same way (a destroyed power plant spreads debris and, unless it was under construction, two Ranger survivors for a living player). Not ported (recorded as boundaries when reached): FX playback, sounds, particle
 systems, `EjectPilotDie` pilots (veteran vehicles only), crate creation, fling/weapon
 slow-death phases, `FireWeapon`/`DeliverPayload`/`Attack`/`ApplyRandomForce` nuggets,
 formation/container/health/invulnerability/veterancy nugget options, object collision

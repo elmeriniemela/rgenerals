@@ -144,3 +144,9 @@ Scenario `scenarios/crusader-victory.json`. New: when the Crusader destroys the 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/crusader-victory.json --paused
 ```
+
+Scenarios `scenarios/crusader-victory.json`, `scenarios/dozer-build-lifecycle.json`. New: a destroyed or cancelled power plant now spreads debris pieces (39 for a cancelled site; about 40 plus two Ranger survivors for a destroyed one, which the victory check kills when the owner is defeated); dead debris in a footprint is cleared when a building is placed, so the cancel-and-replace scenario's replacement plant is object 43. Known limits: debris drawn yaw-only, no FX or sounds ([OCL](OCL.md)); headless checks cover it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/crusader-victory.json --paused
+```

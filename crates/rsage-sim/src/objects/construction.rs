@@ -139,11 +139,12 @@ impl World {
                 if t.is_kind_of("MINE") || t.is_kind_of("INERT") {
                     continue;
                 }
-                if t.is_kind_of("CLEARED_BY_BUILD")
-                    || t.is_kind_of("SHRUBBERY")
-                    || other.actor.health <= 0.0
-                {
+                if t.is_kind_of("CLEARED_BY_BUILD") || t.is_kind_of("SHRUBBERY") {
                     return Err("construction: clearing removable objects not ported");
+                }
+                // Rubble, scrap and dead units are removable for construction.
+                if Self::effectively_dead(other) {
+                    continue;
                 }
                 if t.is_kind_of("IMMOBILE") || other.actor.player != o.actor.player {
                     return Err("construction: objects in the way");
@@ -410,6 +411,19 @@ impl World {
             return;
         }
         let spec = self.construction.as_ref().unwrap().specs[template].clone();
+        // BuildAssistant::clearRemovableForConstruction: dead things in the footprint go.
+        let removable: Vec<u32> = self
+            .objects()
+            .filter(|other| {
+                Self::effectively_dead(other)
+                    && !self.templates[other.template].is_kind_of("ALWAYS_SELECTABLE")
+                    && self.build_collision(p, spec.geometry, spec.height, angle, other)
+            })
+            .map(|other| other.actor.id)
+            .collect();
+        for dead in removable {
+            self.queue_destroy(dead);
+        }
         // Constructor order/RNG/wake frames come from the same ThingFactory path.
         let setup = Setup {
             id: None,
