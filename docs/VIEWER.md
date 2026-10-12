@@ -64,7 +64,7 @@ misplaced actor.
 
 Object worlds accept commands. A left click (press and release within 4 logical
 pixels; drags still orbit/pan) on one of the local player's units selects it, Shift
-adds it; a right click on an enemy attacks it and on the ground moves there, Ctrl plus right click on the ground attack-moves there, Alt plus right click guards the point; X stops;
+adds it; a right click on an enemy attacks it and on the ground moves there, Ctrl plus right click on the ground attack-moves there, Alt plus right click guards the point; X stops, Delete sells the selected structures;
 P writes the session scenario (default `artifacts/sessions/session.json`, `--export`
 overrides). The local player owns the first presented unit. Picking casts the camera
 ray against presented units (8-unit radius cylinders) and then the logical terrain.

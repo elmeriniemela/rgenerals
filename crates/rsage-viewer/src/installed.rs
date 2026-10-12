@@ -300,7 +300,7 @@ fn present(
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         if matches!(
             name.as_str(),
-            "dozer-build-power.json" | "dozer-build-lifecycle.json"
+            "dozer-build-power.json" | "dozer-build-lifecycle.json" | "dozer-sell.json"
         ) {
             return (name, present_construction(vfs, &path));
         }

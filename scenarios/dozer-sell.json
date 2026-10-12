@@ -1,0 +1,173 @@
+{
+  "review": "The USA dozer builds a power plant (done by tick ~900: $800, five power). At tick 1201 the plant is selected and sold (MSG_SELL): it is deselected and unselectable, its construction percent is set to 99.9, and after 1.5 s of scaffold it counts down by 100/90 per frame; once it passes -50 (tick 1381) the owner is refunded SellPercentage (50%) of the build cost, $400, the plant is removed without a death explosion and the five power are lost. At tick 1501 the dozer builds a new plant on the same footprint (object 3) for another $800. Contained units, parking places, mines and the scaffold model are not ported; use the HUD construction percent, money and power expectations.",
+  "expect": [
+    {
+      "tick": 900,
+      "object": 2,
+      "see": "Plant complete: five power",
+      "health": 800,
+      "construction": -1,
+      "money": 9200,
+      "power": 5
+    },
+    {
+      "tick": 1202,
+      "object": 2,
+      "see": "Sold: the countdown starts just below complete",
+      "construction": 99.9,
+      "money": 9200,
+      "power": 5
+    },
+    {
+      "tick": 1300,
+      "object": 2,
+      "see": "The scaffold has been sinking for 54 frames",
+      "construction": 39.899902
+    },
+    {
+      "tick": 1380,
+      "object": 2,
+      "see": "Almost at the end of the sale",
+      "construction": -48.98896,
+      "money": 9200
+    },
+    {
+      "tick": 1381,
+      "object": 2,
+      "see": "Sold: removed without debris",
+      "removed": true
+    },
+    {
+      "tick": 1381,
+      "object": 1,
+      "see": "Half the cost is refunded and the power is gone",
+      "money": 9600,
+      "power": 0
+    },
+    {
+      "tick": 1520,
+      "object": 3,
+      "see": "A new plant on the same footprint is paid for",
+      "construction": 0,
+      "money": 8800,
+      "power": 0
+    },
+    {
+      "tick": 2400,
+      "object": 3,
+      "see": "The rebuilt plant is complete",
+      "health": 800,
+      "construction": -1,
+      "money": 8800,
+      "power": 5
+    }
+  ],
+  "schema_version": 2,
+  "rules": "zero_hour_1_04_source_subset_v1",
+  "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
+  "seed": 1,
+  "tick_limit": 2600,
+  "terrain": {
+    "map": "maps/tournament desert/tournament desert.map",
+    "active_boundary": 0
+  },
+  "movement": true,
+  "objects": [
+    {
+      "player": 1,
+      "unit": "AmericaVehicleDozer",
+      "position": [
+        350,
+        500,
+        60.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    }
+  ],
+  "messages": [
+    {
+      "tick": 0,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          1
+        ]
+      }
+    },
+    {
+      "tick": 30,
+      "player": 1,
+      "message": {
+        "type": "dozer_construct",
+        "unit": "AmericaPowerPlant",
+        "position": [
+          600,
+          500,
+          0
+        ],
+        "angle": 0
+      }
+    },
+    {
+      "tick": 1200,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          2
+        ]
+      }
+    },
+    {
+      "tick": 1201,
+      "player": 1,
+      "message": {
+        "type": "sell"
+      }
+    },
+    {
+      "tick": 1500,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          1
+        ]
+      }
+    },
+    {
+      "tick": 1501,
+      "player": 1,
+      "message": {
+        "type": "dozer_construct",
+        "unit": "AmericaPowerPlant",
+        "position": [
+          600,
+          500,
+          0
+        ],
+        "angle": 0
+      }
+    }
+  ],
+  "assertions": [],
+  "map_objects": false,
+  "construction": {
+    "players": [
+      {
+        "player": 1,
+        "money": 10000
+      }
+    ],
+    "shroud_disabled": true
+  }
+}

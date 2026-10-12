@@ -102,6 +102,8 @@ impl Store {
             low_energy_penalty: real("LowEnergyPenaltyModifier")?,
             min_low_energy_speed: real("MinLowEnergyProductionSpeed")?,
             max_low_energy_speed: real("MaxLowEnergyProductionSpeed")?,
+            // GlobalData default 100%.
+            sell_percentage: real("SellPercentage").unwrap_or(1.0),
         })
     }
     pub fn construction_tiles(

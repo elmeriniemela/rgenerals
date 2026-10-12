@@ -222,6 +222,10 @@ impl ApplicationHandler for App {
                         self.input(input::Button::Stop);
                         None
                     }
+                    PhysicalKey::Code(KeyCode::Delete) => {
+                        self.input(input::Button::Sell);
+                        None
+                    }
                     PhysicalKey::Code(KeyCode::KeyP) => {
                         match input::export(&self.scenario, &self.player, &self.export) {
                             Ok(path) => eprintln!("Session saved: {}", path.display()),

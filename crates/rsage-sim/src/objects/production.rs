@@ -222,6 +222,7 @@ impl World {
         let o = self.objects[index].as_ref().unwrap();
         let (producer, player, ptemplate) = (o.actor.id, o.actor.player, o.template);
         let now = self.tick;
+        let sold = self.objects[index].as_ref().unwrap().sold;
         let Some(system) = &mut self.production else {
             return SLEEP_FOREVER;
         };
@@ -246,6 +247,10 @@ impl World {
         let Some(head) = q.entries.first_mut() else {
             return SLEEP_NONE;
         };
+        // A sold producer's queue is frozen (everything was refunded at sell time).
+        if sold {
+            return SLEEP_NONE;
+        }
         head.frames += 1;
         let c = self.construction.as_ref().unwrap();
         let Some(money) = c.report.players.get(&player) else {

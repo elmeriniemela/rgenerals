@@ -1232,3 +1232,36 @@ fn losing_the_last_victory_building_defeats_a_player_and_kills_the_rest_determin
         assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
     }
 }
+
+#[test]
+fn selling_a_plant_counts_down_refunds_half_and_frees_the_footprint_deterministically() {
+    let mut sold_ticks = vec![];
+    let Some(run) = play("dozer-sell.json", |w| {
+        let core = w.core().unwrap();
+        if !core.selling().is_empty() {
+            sold_ticks.push(w.tick());
+        }
+        // A sold structure is unselectable.
+        if (1202..1381).contains(&w.tick()) {
+            assert!(!core.selection(1).contains(&2));
+        }
+    }) else {
+        return;
+    };
+    assert!(run.assertions);
+    assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
+    // Sold at 1201, destroyed at 1380: no death explosion, so no debris objects exist.
+    assert_eq!((sold_ticks[0], *sold_ticks.last().unwrap()), (1202, 1380));
+    let core = run.world.core().unwrap();
+    assert!(core.objects().all(|o| o.debris_model().is_none()));
+    let vfs = vfs().unwrap();
+    let prepared =
+        rsage_scenario::load_with_vfs(vfs, &root().join("scenarios/dozer-sell.json")).unwrap();
+    let mut first = prepared.initial;
+    let mut replay = first.clone();
+    for tick in 0..prepared.scenario.tick_limit {
+        first.step(|_| {});
+        replay.step(|_| {});
+        assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
+    }
+}

@@ -150,3 +150,9 @@ Scenarios `scenarios/crusader-victory.json`, `scenarios/dozer-build-lifecycle.js
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/crusader-victory.json --paused
 ```
+
+Scenario `scenarios/dozer-sell.json`. New: a finished power plant sold at tick 1201 counts its construction percent down from 99.9 (after a 1.5 s pause), is removed at tick 1381 with $400 refunded and its five power gone, and the dozer rebuilds on the footprint. In the sandbox, Delete sells the selected structure. Known limits: no scaffold model, contain/parking/mines ([SELL](SELL.md)); headless checks cover it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/dozer-sell.json --paused
+```

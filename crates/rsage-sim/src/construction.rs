@@ -40,6 +40,9 @@ pub struct Rules {
     pub low_energy_penalty: f32,
     pub min_low_energy_speed: f32,
     pub max_low_energy_speed: f32,
+    /// GlobalData SellPercentage (`parsePercentToReal`).
+    #[serde(default)]
+    pub sell_percentage: f32,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct Player {

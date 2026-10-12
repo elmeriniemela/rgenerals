@@ -23,6 +23,8 @@ pub enum Button {
     AttackMove,
     /// Alt-right click: guard the ground point.
     Guard,
+    /// Delete key: sell the selected structures.
+    Sell,
     /// Stop key.
     Stop,
 }
@@ -142,6 +144,7 @@ pub fn press(
         (Button::Guard, Some(Pick::Ground(position))) if selected => {
             Message::DoGuardPosition { position, mode: 0 }
         }
+        (Button::Sell, _) if selected => Message::Sell,
         (Button::Stop, _) if selected => Message::DoStop,
         _ => return Ok(None),
     };

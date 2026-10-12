@@ -1,28 +1,29 @@
-# Next task: selling structures
+# Next task: low power and the construction speed penalty
 
-Buildings can be built, fought over and destroyed, but a player cannot sell one for a
-refund. [STATUS](STATUS.md) indexes capabilities, [PARITY](PARITY.md) owns coverage and
-[UAT](UAT.md) owns pending visual review.
+Players can build, sell and lose buildings, but losing a power plant has no consequence
+beyond a number. [STATUS](STATUS.md) indexes capabilities, [PARITY](PARITY.md) owns
+coverage and [UAT](UAT.md) owns pending visual review.
 
 ## Outcome
 
-Port `MSG_SELL` for a selected structure: the sold status, the construction-style
-countdown, the refund deposit (`SellPercentage`), the removal of the building and its
-footprint, and the `CreateObjectDie`-free exit. Deliver a scenario where a built power
-plant is sold, money and power change on the original schedule and the footprint can be
-rebuilt on, with expectations.
+Port `Energy` and the low-power effects: `Player::hasLowPower`, the production-speed
+penalty on construction and unit production (`LowEnergyPenaltyModifier`,
+`MinLowEnergyProductionSpeed`, `MaxLowEnergyProductionSpeed`), the power bar bookkeeping
+for sold/destroyed/under-construction producers and consumers, and the
+disabled-for-low-power modules (e.g. radar, defences). Deliver a scenario where destroying
+the only power plant slows production until a replacement is built, with expectations.
 
 ## Active contract
 
-- Port the original message dispatch, status flags and timing; unsupported branches
-  (script sells, captured buildings, garrisons) are explicit boundaries, never silent skips.
+- Port the original energy arithmetic and update order; unsupported branches (upgrades,
+  science powers, overcharge) are explicit boundaries, never silent skips.
 - Evidence: stock-data scenario with replay determinism; unchanged earlier scenarios.
 
 ## First reads
 
-- `GameLogicDispatch.cpp`: `MSG_SELL`; `Object.cpp`: sold-status handling; `Player.cpp`:
-  sell refund; `BuildAssistant.cpp`: `sellObject`; `SellPercentage` in GameData.
-- [CONSTRUCTION](CONSTRUCTION.md), [VICTORY](VICTORY.md), [OCL](OCL.md).
+- `Energy.cpp`, `Player.cpp` energy hooks, `ProductionUpdate.cpp` low-power speed,
+  `BuildAssistant.cpp`/`DozerAIUpdate.cpp` construction speed.
+- [CONSTRUCTION](CONSTRUCTION.md), [PRODUCTION](PRODUCTION.md), [SELL](SELL.md).
 
 ## Acceptance
 

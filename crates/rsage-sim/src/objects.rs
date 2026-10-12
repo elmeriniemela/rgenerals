@@ -21,6 +21,7 @@ mod group;
 mod ocl;
 mod production;
 mod projectile;
+mod sell;
 mod supply;
 mod targeting;
 mod veterancy;
@@ -303,6 +304,8 @@ pub enum Message {
     /// MSG_DO_GUARD_POSITION: argument 1 is the `GuardMode` (0 normal, 1 without
     /// pursuit, 2 flying units only).
     DoGuardPosition { position: [f32; 3], mode: u8 },
+    /// MSG_SELL: the selected structures.
+    Sell,
     /// MSG_DO_STOP.
     DoStop,
     /// MSG_DOCK: the selected group docks with a supply warehouse or center.
@@ -414,6 +417,8 @@ pub struct Object {
     last_damage_source: Option<u32>,
     last_damage_frame: u32,
     last_damage_cleared: std::cell::Cell<bool>,
+    /// OBJECT_STATUS_SOLD.
+    sold: bool,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct ModuleRef {
@@ -484,6 +489,8 @@ pub struct World {
     projectiles: Option<projectile::System>,
     veterancy: Option<crate::veterancy::Rules>,
     pending_destroy: Vec<u32>,
+    /// `BuildAssistant::m_sellList`, newest first.
+    sell_list: Vec<sell::SellInfo>,
     /// The victory conditions once enabled, and `Player::m_isPlayerDead` flags.
     victory: Option<victory::Victory>,
     dead_players: std::collections::BTreeSet<u32>,
@@ -796,6 +803,7 @@ impl World {
             projectiles: None,
             veterancy: None,
             pending_destroy: vec![],
+            sell_list: vec![],
             victory: None,
             dead_players: Default::default(),
             next_force: 0,
@@ -1020,6 +1028,7 @@ impl World {
             last_damage_source: None,
             last_damage_frame: u32::MAX,
             last_damage_cleared: std::cell::Cell::new(false),
+            sold: false,
         }));
         if self.lookup.len() <= id as usize {
             self.lookup.resize(id as usize + 1, None);
@@ -2383,6 +2392,12 @@ impl World {
                     );
                 }
             }
+            Message::Sell => {
+                // groupSell
+                for id in group.unwrap_or_default() {
+                    self.sell_object(id);
+                }
+            }
             Message::DoStop => {
                 let Some(members) = group else { return };
                 for id in members {
@@ -2552,6 +2567,8 @@ impl World {
             self.scheduler.finish_update(self.tick, sleep as i32);
         }
         self.process_pathfind_queue();
+        // TheBuildAssistant->UPDATE(), after the AI update and before the partition.
+        self.update_sell();
         let contacts = self
             .partition
             .as_mut()
@@ -3125,6 +3142,10 @@ impl World {
         word(self.next_message as u32);
         word(self.next_object_id);
         word(self.next_group_id);
+        for s in self.selling() {
+            word(s.0);
+            word(s.1.to_bits());
+        }
         if let Some(v) = self.victory_report() {
             word(v.defeated.len() as u32);
             for (player, tick) in v.defeated {
