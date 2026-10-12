@@ -216,7 +216,8 @@
   checks are Rust tests that skip unless `RSAGE_PROFILE` is set; they call the
   libraries in-process and run extracted original routines from
   `target/reference/`. Python remains only for generating source-derived vectors
-  and building those routines. `tools/check.sh` adds fmt/clippy and appends
+  and building those routines. Tests run in the `checked` profile (release speed,
+  debug assertions and overflow checks on). `tools/check.sh` adds fmt/clippy and appends
   per-step and per-test-binary durations to `artifacts/timings.tsv` for process
   reviews. Checks that only viewer changes can break (the full viewer sweep) are
   `#[ignore]`d and run with `--include-ignored` after such changes. This supersedes

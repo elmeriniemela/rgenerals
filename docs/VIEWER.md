@@ -78,7 +78,7 @@ Visual verification belongs to the user; [NEXT](NEXT.md) owns its current state.
 
 ```bash
 target/release/rsage sim run --profile artifacts/stock.json scenarios/ranger-group-move.json
-RSAGE_PROFILE=artifacts/stock.json cargo test --release -p rsage-viewer -- --include-ignored
+RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-viewer -- --include-ignored
 ```
 
 `sim run` prints the review text and every expectation with PASS/FAIL and the observed

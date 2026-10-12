@@ -7,16 +7,19 @@ game files. The toolchain is pinned in `rust-toolchain.toml`; if the installed
 ## Verification
 
 `cargo test` is the only verification harness; `tools/check.sh` adds format and
-lint and records timings. All verification is headless: no window, GPU,
+lint and records timings. Tests use the `checked` profile: release optimization with
+debug assertions and integer-overflow panics on, so arithmetic misuse fails loudly.
+Without `RSAGE_PROFILE`, `check.sh` ends with a warning that installed-content tests
+were skipped; a passing run without it is not pre-commit acceptance. All verification is headless: no window, GPU,
 screenshots or visual interaction.
 
 ```bash
 bash tools/check.sh -p rsage-sim                        # iterate: one crate's tests
 bash tools/check.sh                                     # fmt, clippy, every test
 RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh  # + installed content, before commit
-cargo test --release -p rsage-scenario --test installed_scenarios  # any single test binary
+cargo test --profile checked -p rsage-scenario --test installed_scenarios  # any single test binary
 # After changing viewer or presentation code, also run the full viewer sweep:
-RSAGE_PROFILE=artifacts/stock.json cargo test --release -p rsage-viewer -- --include-ignored
+RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-viewer -- --include-ignored
 ```
 
 Tests that need installed game content skip unless `RSAGE_PROFILE` names a local
@@ -91,7 +94,7 @@ until the user reports the visual result. Controls: [VIEWER](VIEWER.md).
    changes settle and before committing. Repeat only checks affected
    by a new change, failure or unresolved concern; packaging-only/doc edits do not
    require rerunning unrelated tests. Documentation-only edits use
-   `cargo test --release -p rsage-cli --test docs`.
+   `cargo test --profile checked -p rsage-cli --test docs`.
    Give the user the scenario to open in the viewer; agent acceptance stays
    headless and user visual review remains pending.
 5. Update NEXT, the PARITY row and the one owning feature document. Touch other

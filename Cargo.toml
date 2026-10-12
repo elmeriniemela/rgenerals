@@ -18,3 +18,9 @@ clap = { version = "4.6", features = ["derive"] }
 inherits = "release"
 debug = 2
 strip = false
+
+# Tests: release speed with debug assertions and integer-overflow panics kept on.
+[profile.checked]
+inherits = "release"
+debug-assertions = true
+overflow-checks = true

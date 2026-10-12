@@ -289,7 +289,7 @@ fn a_moving_and_firing_scenario_presents_the_shared_world_tick_by_tick() {
 }
 
 /// Full sweep; run when changing viewer or presentation code:
-/// `RSAGE_PROFILE=artifacts/stock.json cargo test --release -p rsage-viewer -- --include-ignored`
+/// `RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-viewer -- --include-ignored`
 #[test]
 #[ignore = "viewer change sweep: every map scenario, including the 9000-tick sandbox"]
 fn every_map_scenario_presents_the_shared_world_tick_by_tick() {
