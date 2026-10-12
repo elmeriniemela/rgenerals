@@ -35,6 +35,7 @@ BASETYPE
 #define DEFAULT_TRIG
 int absInt(int x) { return abs(x); }
 struct Coord3D { Real x,y,z; };
+struct ICoord2D { Int x,y; };
 struct Region3D { Coord3D lo,hi; };
 enum GeometryType { GEOMETRY_SPHERE,GEOMETRY_CYLINDER,GEOMETRY_BOX };
 struct PartitionCell { int x,y; };
@@ -57,6 +58,9 @@ struct PartitionManager {
   for(int y=0;y<m_cellCountY;y++) for(int x=0;x<m_cellCountX;x++) m_cells[y*m_cellCountX+x]={x,y};
  }
  float getCellSize() {return m_cellSize;}
+ int getCellCountX() {return m_cellCountX;} int getCellCountY() {return m_cellCountY;}
+ typedef std::vector<ICoord2D> OffsetVec; std::vector<OffsetVec> m_radiusVec; Int m_maxGcoRadius=0;
+ Int calcMinRadius(const ICoord2D&); void calcRadiusVec();
  void worldToCell(Real,Real,Int*,Int*);
  Int worldToCellDist(Real);
  PartitionCell* getCellAt(Int,Int);
@@ -89,12 +93,33 @@ struct PartitionData {
                       'void PartitionData::doSmallFill(',
                       'Int PartitionData::calcMaxCoiForShape(']:
         code += function(partition, signature)
+    for signature in ['Int PartitionManager::calcMinRadius(', 'void PartitionManager::calcRadiusVec(']:
+        code += function(partition, signature)
     code += function(obj, 'inline Bool isPosDifferent(')
     code += function(obj, 'inline Bool isAngleDifferent(')
     code += r'''
-int main() {
+int main(int argc, char**) {
  unsigned short control; asm volatile("fnstcw %0":"=m"(control));
  control &= ~(0x300|0xc00); asm volatile("fldcw %0"::"m"(control));
+ if(argc>1) {
+  // FASTER_GCO radius tables: per configuration, every radius bucket in order.
+  float lx,ly,hx,hy,size; bool firstConfig=true; std::cout<<"[";
+  while(std::cin>>lx>>ly>>hx>>hy>>size) {
+   PartitionManager mgr(lx,ly,hx,hy,size); ThePartitionManager=&mgr; mgr.calcRadiusVec();
+   if(!firstConfig)std::cout<<",";firstConfig=false;
+   std::cout<<"{\"counts\":["<<mgr.m_cellCountX<<","<<mgr.m_cellCountY<<"],\"max_radius\":"<<mgr.m_maxGcoRadius<<",\"buckets\":[";
+   for(size_t r=0;r<mgr.m_radiusVec.size();r++) {
+    if(r)std::cout<<",";std::cout<<"[";
+    for(size_t i=0;i<mgr.m_radiusVec[r].size();i++){if(i)std::cout<<",";std::cout<<mgr.m_radiusVec[r][i].x<<","<<mgr.m_radiusVec[r][i].y;}
+    std::cout<<"]";
+   }
+   std::cout<<"],\"cell_dist\":[";
+   const float dists[]={0.0f,1.0f,size,size*2.0f,size*2.5f,100.0f,150.0f,200.0f,320.0f,1000000.0f};
+   for(int i=0;i<10;i++){if(i)std::cout<<",";std::cout<<mgr.worldToCellDist(dists[i]);}
+   std::cout<<"]}";
+  }
+  std::cout<<"]\n"; return 0;
+ }
  float lx,ly,hx,hy,size,x,y,z,angle,major,minor; int shape,small; bool first=true;
  std::cout << "[";
  while(std::cin>>lx>>ly>>hx>>hy>>size>>x>>y>>z>>angle>>shape>>small>>major>>minor) {
@@ -145,9 +170,13 @@ int main() {
                      ['Sphere','Cylinder','Box'].index(g['shape']),int(g['small']),g['major'],g['minor']])
     values = json.loads(subprocess.check_output([str(build/'oracle')],
         input='\n'.join(' '.join(map(str,row)) for row in rows),text=True))
-    return dict(evidence='source-derived whole original cell fills, COI allocation, coordinate and transform predicates; synthetic initialization harness; not stock executable',
+    configs = [[0,0,320,240,10], [-50.25,12.5,320,240,37], [0,0,32,24,0], [10,10,10,9,10], [0,0,2040,2700,40]]
+    radius = json.loads(subprocess.check_output([str(build/'oracle'), 'radius'],
+        input='\n'.join(' '.join(map(str,c)) for c in configs),text=True))
+    return dict(evidence='source-derived whole original cell fills, COI allocation, coordinate and transform predicates and FASTER_GCO radius tables; synthetic initialization harness; not stock executable',
                 flags=flags,source_sha256={str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths},
-                cases=[dict(**c,**v) for c,v in zip(cases,values,strict=True)])
+                cases=[dict(**c,**v) for c,v in zip(cases,values,strict=True)],
+                radius=[dict(lo=c[:2],hi=c[2:4],cell_size=c[4],**r) for c,r in zip(configs,radius,strict=True)])
 
 
 if __name__ == '__main__':

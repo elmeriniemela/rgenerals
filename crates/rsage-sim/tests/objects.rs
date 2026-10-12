@@ -29,6 +29,7 @@ fn ai() -> ModuleSpec {
             forbid_player_commands: false,
             locomotor_sleep: SLEEP_FOREVER,
             force_idle_frames: 1,
+            mood: None,
         },
         MODULEINTERFACE_UPDATE,
         Phase::Initial,
@@ -1286,4 +1287,76 @@ fn attack_order_approaches_through_the_gap_then_fires() {
     assert!(first_shot > 300, "{first_shot}");
     let p = w.object(91).unwrap().position;
     assert!(p[0] > 600.0, "crossed the wall through the gap: {p:?}");
+}
+
+#[test]
+fn idle_enemies_acquire_and_return_fire_without_messages() {
+    use rsage_sim::{
+        ai::Mood,
+        partition::{Geometry, Shape},
+    };
+    let (mut s, templates) = setup();
+    s.messages.clear();
+    s.terrain = Some(TerrainSetup {
+        map: "synthetic.map".into(),
+        active_boundary: 0,
+    });
+    s.objects[0].position = [50.5, 50.5, 0.0];
+    s.objects[1].position = [100.5, 50.5, 0.0];
+    s.objects[2].position = [900.5, 50.5, 0.0];
+    let mut template = templates[0].clone();
+    template.kind_of.push("INFANTRY".into());
+    for spec in &mut template.modules {
+        if let ModuleData::AiUpdate { mood, .. } = &mut spec.data {
+            *mood = Some(Mood {
+                idle: true,
+                check_rate: 60,
+                vision_range: 150.0,
+            });
+        }
+    }
+    let terrain = Arc::new(
+        rsage_sim::terrain::Terrain::new(
+            122,
+            122,
+            1,
+            vec![0; 122 * 122],
+            vec![0; 16 * 122],
+            vec![[120, 120]],
+            0,
+        )
+        .unwrap(),
+    );
+    let mut world =
+        World::with_terrain(&s, vec![template].into(), "synthetic", Some(terrain)).unwrap();
+    world
+        .enable_partition(
+            50.0,
+            &[Geometry {
+                shape: Shape::Cylinder,
+                small: true,
+                major: 7.0,
+                minor: 1.0,
+            }],
+        )
+        .unwrap();
+    let mut events = vec![];
+    for _ in 0..100 {
+        world.step(|e| events.push(e));
+    }
+    assert!(events.iter().any(|e| e.source == 91 && e.target == 7));
+    assert!(events.iter().any(|e| e.source == 7 && e.target == 91));
+    assert!(!events.iter().any(|e| e.source == 42 || e.target == 42));
+    for id in [91, 7] {
+        assert_eq!(
+            world
+                .object(id)
+                .unwrap()
+                .ai()
+                .unwrap()
+                .snapshot()
+                .last_source,
+            Some(rsage_sim::ai::CommandSource::Ai)
+        );
+    }
 }

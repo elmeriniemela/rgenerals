@@ -859,9 +859,8 @@ impl Approach {
             return SUCCESS;
         }
         if from_ai {
-            // isAllowedToChase gates AI-sourced chases of human units (not ported).
-            ctx.boundaries
-                .push("attack: AI-sourced chase permission not ported");
+            // Human, non-contact weapon, !isAllowedToChase, not GUARD_RETALIATE:
+            // original AIAttackApproachTargetState fails instead of pursuing.
             return FAILURE;
         }
         let mut repath = ApproachRepath {

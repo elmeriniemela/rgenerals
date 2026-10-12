@@ -97,9 +97,10 @@ for name, expected_shots in [('inside',36),('boundary',36),('outside',0)]:
 # The additive object-world path combines the algorithms; old probes remain oracles.
 scenario = ROOT / 'scenarios/ranger-object-world.json'
 objects = invoke('run', '--trace')
-# Schema v3 includes messages, selections and the outer AI machine.
+# Object fixture CRCs now include stock mood configuration/timers/random offset;
+# frozen schema-1 probe CRCs above remain unchanged (ATTACK idle acquisition).
 assert objects['checksum_schema'] == 'rsage-object-world-state-v3'
-assert objects['checksum'] == 0x787eeaed
+assert objects['checksum'] == 0x4ceecd7d
 assert len(objects['actors']) == 3 and len(objects['templates']) == 1
 # Object::Object helpers (slots 0-6) precede the selected body (7) and AI update (8).
 assert objects['module_refs'] == [{'object': i, 'slot': s} for i in (91, 7, 42) for s in (0, 1, 2, 3, 4, 5, 6, 8)]
@@ -119,7 +120,7 @@ scenario = ROOT / 'scenarios/three-faction-objects.json'
 mixed = invoke('run', '--trace')
 assert mixed['passed'] and mixed['shots'] == 24 and len(mixed['module_refs']) == 61
 assert mixed['checksum_schema'] == 'rsage-object-world-state-v3'
-assert mixed['checksum'] == 0x2c745ce7
+assert mixed['checksum'] == 0x86d2f647
 assert [a['id'] for a in mixed['actors']] == [1, 2, 3]
 assert [a['state'] for a in mixed['ai']] == ['AI_IDLE', 'AI_DEAD', 'AI_IDLE']
 assert invoke('run') == invoke('run', '--timings')
@@ -128,7 +129,7 @@ print(f"Three factions: full stock modules, 61 update modules, Rebel dies at tic
 # Source-derived command path; movement and full death behavior remain boundaries.
 scenario = ROOT / 'scenarios/ranger-command-path.json'
 command = invoke('run', '--trace')
-assert command['passed'] and command['checksum'] == 0x3e92a2ed
+assert command['passed'] and command['checksum'] == 0xa6dc5e3b
 assert command['checksum_schema'] == 'rsage-object-world-state-v3'
 assert command['shots'] == 63 and len(command['module_refs']) == 72
 assert [a['shots'] for a in command['actors']] == [27, 36, 0]
@@ -151,7 +152,6 @@ assert transitions == [
     (271, ['AI_ATTACK_OBJECT', 'AI_ATTACK_OBJECT']),
     (272, ['AI_IDLE', 'AI_ATTACK_OBJECT']),
     (301, ['AI_ATTACK_OBJECT', 'AI_ATTACK_OBJECT']),
-    (401, ['AI_DEAD', 'AI_ATTACK_OBJECT']),
     (402, ['AI_DEAD', 'AI_IDLE']),
 ]
 assert command['tick_ai'][150]['objects'][0]['goal_position'] == [900, 1300, 0]
@@ -175,8 +175,10 @@ print(f"Command path: attack/move/stop/re-attack/dead states; checksum {command[
 scenario = ROOT / 'scenarios/ranger-gameplay-terrain.json'
 terrain_world = invoke('run', '--trace')
 assert terrain_world['passed'] and terrain_world['checksum'] != command['checksum']
-for key in ['events', 'actors', 'random', 'messages', 'ai', 'tick_ai', 'tick_conditions']:
-    assert terrain_world[key] == command[key], f'terrain attachment changed {key}'
+assert terrain_world['messages'] == command['messages']
+# A partition enables idle return fire before the explicit tick-60 order.
+assert terrain_world['events'][1]['source'] == 2 and terrain_world['events'][1]['tick'] == 5
+assert [(a['health'], a['shots']) for a in terrain_world['actors']] == [(0.0, 27), (45.0, 36), (180.0, 0)]
 assert len(terrain_world['tick_terrain']) == terrain_world['ticks']
 assert terrain_world['terrain'] == terrain_world['tick_terrain'][-1]['report']
 assert terrain_world['terrain']['terrain']['active_boundary'] == 0
@@ -198,7 +200,7 @@ assert len(terrain_world['tick_physics']) == terrain_world['ticks']
 assert terrain_world['physics'] == terrain_world['tick_physics'][-1]['report']
 assert invoke('run') == invoke('run', '--timings')
 assert invoke('bench', '--repeats', '3')['checksum'] == terrain_world['checksum']
-print(f"Terrain/partition attachment: stock geometry/cells, command trace unchanged; checksum {terrain_world['checksum']:08x}.")
+print(f"Terrain/partition attachment: stock geometry/cells, idle return fire; checksum {terrain_world['checksum']:08x}.")
 
 # External-force diagnostic: real displacement/friction/terrain contact and re-attack.
 scenario = ROOT / 'scenarios/ranger-physics-forces.json'
@@ -212,13 +214,13 @@ assert by_tick[119][2][0] > 1130.0 and by_tick[239][2][0] < 1050.0
 assert by_tick[359][1][0] < 850.0 and by_tick[359][1][1] > 1400.0
 assert by_tick[479][1][0] > 950.0 and by_tick[479][1][1] < 1350.0
 for lo,hi in [(80,240),(340,480)]:
-    assert not any(lo <= e['tick'] < hi for e in physics['events'])
+    assert not any(lo <= e['tick'] < hi and e['source'] == 1 for e in physics['events'])
 assert any(240 <= e['tick'] < 300 for e in physics['events'])
 assert any(e['tick'] >= 480 for e in physics['events'])
-assert physics['actors'][1]['health'] == 0 and physics['actors'][0]['shots'] == 36
+assert [(a['health'], a['shots']) for a in physics['actors']] == [(0.0, 30), (30.0, 36)]
 assert invoke('run') == invoke('run', '--timings')
 assert invoke('bench', '--repeats', '3')['checksum'] == physics['checksum']
-print(f"Physics force demo: displaced/returned, 36 shots; checksum {physics['checksum']:08x}.")
+print(f"Physics force demo: displaced/returned, idle return fire; checksum {physics['checksum']:08x}.")
 
 # Source LEGS controller provider: explicit diagnostic goals, no pathfinder bypass.
 scenario = ROOT / 'scenarios/ranger-locomotor-goals.json'
@@ -240,16 +242,17 @@ assert abs(d['turn_rate'] - 500.0*3.141592653589793/180.0/30.0) < 0.000001
 assert d['stick_to_ground'] and controller['goal'] is None
 assert loco['physics']['objects'][0]['state']['velocity'] == [0.0, 0.0, 0.0]
 assert any(f['report']['locomotors']['objects'][0]['state']['turning'] != 0 for f in loco['tick_physics'])
-assert loco['shots'] == 18 and all(e['tick'] >= 600 for e in loco['events'])
+assert loco['shots'] == 71 and loco['events'][0]['tick'] == 5
+assert [(a['health'], a['shots']) for a in loco['actors']] == [(5.0, 36), (0.0, 35)]
 assert invoke('run') == invoke('run', '--timings')
 assert invoke('bench', '--repeats', '3')['checksum'] == loco['checksum']
-print(f"Locomotor demo: turn/hold/return and 18 shots; checksum {loco['checksum']:08x}.")
+print(f"Locomotor demo: turn/hold/return with autonomous duel; checksum {loco['checksum']:08x}.")
 
 # Ordinary move order: original group dispatch, pathfind queue, A* route and path following.
 scenario = ROOT / 'scenarios/ranger-move-route.json'
 move = invoke('run', '--trace')
 assert move['passed'] and move['checksum_schema'] == 'rsage-object-world-movement-v1'
-assert move['boundaries'] == []
+assert [b['note'] for b in move['boundaries']] == ['death: die modules not ported']
 positions = [next(e['position'] for e in f['report']['objects'] if e['id'] == 1) for f in move['tick_partition']]
 states = [next(e['state'] for e in f['objects'] if e['id'] == 1) for f in move['tick_ai']]
 bystander = [next(e['position'] for e in f['report']['objects'] if e['id'] == 2) for f in move['tick_partition']]
@@ -285,7 +288,7 @@ assert state(331, 1) == 'AI_ATTACK_OBJECT' and pos(400, 1) != stopped  # approac
 assert first['source'] == 1 and first['tick'] > 400
 assert pos(first['tick'] - 1, 2)[:2] == [1250.5, 1050.5]  # the victim never moves
 assert any(e['source'] == 2 and e['tick'] >= 600 for e in duel['events'])  # in range: no approach
-assert [(a['id'], a['health'], a['shots']) for a in duel['actors']] == [(1, 30.0, 36), (2, 0.0, 30)]
+assert [(a['id'], a['health'], a['shots']) for a in duel['actors']] == [(1, 25.0, 36), (2, 0.0, 31)]
 assert [b['note'] for b in duel['boundaries']] == ['death: die modules not ported']
 assert invoke('run') == invoke('run', '--timings')
 assert invoke('bench', '--repeats', '3')['checksum'] == duel['checksum']
@@ -334,3 +337,15 @@ assert not factory['failures'] and factory['objects'] == factory['templates'] > 
 assert factory['modules']['ActiveBody'][1] == 0 and factory['modules']['ObjectSMCHelper'] == [0, factory['objects']]
 print(f"Factory: {factory['objects']} stock objects, {factory['update_modules']} update modules, "
       f"{sum(1 for c in factory['modules'].values() if c[0])} ported / {len(factory['modules'])} module types.")
+
+
+# No user input: the scripted attack brings enemies into idle auto-acquire range.
+scenario = ROOT / 'scenarios/ranger-sandbox.json'
+sandbox = invoke('run', '--trace')
+assert sandbox['passed']
+assert sandbox['checksum'] == 0x3488f511
+assert [(a['health'], a['shots']) for a in sandbox['actors']] == [(0.0, 15), (0.0, 51), (30.0, 51), (0.0, 21)]
+assert {e['source'] for e in sandbox['events']} == {1, 2, 3, 4}
+assert all(m['player'] == 2 for m in sandbox['messages'])
+assert invoke('run') == invoke('run', '--timings')
+print('Sandbox: all four Rangers fight without user orders; Ranger 3 survives with 30 health.')

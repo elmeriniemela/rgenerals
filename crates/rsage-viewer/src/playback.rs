@@ -204,6 +204,7 @@ mod tests {
                         forbid_player_commands: false,
                         locomotor_sleep: rsage_sim::scheduler::SLEEP_FOREVER,
                         force_idle_frames: 1,
+                        mood: None,
                     },
                     objects::MODULEINTERFACE_UPDATE,
                 ),

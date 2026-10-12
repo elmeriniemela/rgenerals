@@ -45,12 +45,12 @@
     {
       "kind": "health",
       "actor": 1,
-      "value": 180.0
+      "value": 0.0
     },
     {
       "kind": "health",
       "actor": 2,
-      "value": 0.0
+      "value": 30.0
     }
   ],
   "objects": [

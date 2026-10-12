@@ -139,8 +139,41 @@ locomotor angle goals are unported. When `findAttackPath` fails (for example a f
 victim beyond its 2,500-cell limit), `doPathfind` falls back literally to
 `adjustToPossibleDestination` near the victim (oracle-checked), ignores the victim as
 an obstacle and, being a non-final goal, takes `computeQuickPath`'s straight
-two-node path when the line is passable. AI-sourced human chases
-(`isAllowedToChase`) and `findClosestPath` remain recorded boundaries.
+two-node path when the line is passable. Auto-acquired human Rangers fail the
+original non-contact chase gate when targets leave range; guard/deploy/contact
+exceptions and `findClosestPath` remain unsupported.
 
 `scenarios/ranger-move-attack.json` exercises it on stock data; `check_combat.py`
 asserts the move/stop, approach, first shot, return fire and outcome.
+
+## Idle acquisition and return fire
+
+`AIIdleState::update` now calls the human-controlled infantry subset of
+`getNextMoodTarget(true, true)`: ForceIdleMSEC, MoodAttackCheckRate, one signed
+half-rate RNG offset per idle entry, and preservation of the initial sleep offset
+when mood sleep is shorter. Stock AutoAcquireEnemiesWhenIdle flags and vision
+range times GuardOuterModifierHuman come from the catalog. Targets must be live,
+enemy, visible infantry in the ported weapon subset and already within weapon
+range; movement worlds also check terrain and structure LOS. Default priorities
+use FASTER_GCO radius/COI order, strict boundary distance, first-encounter ties,
+and the original first-successful-radius exit. Acquisition issues CMD_FROM_AI
+before locomotor processing; it does not interrupt player move/attack commands.
+
+Rangers return fire through this idle scan, without an immediate damage-triggered
+attack order. ActiveBody::attemptDamage notifies DamageModuleInterface modules;
+AIUpdateInterface has no such callback. Passive computer mood reads last damage,
+and guard retaliation uses AIGuardRetaliate; both remain unsupported, along with
+stealth/disguises, containers, repulsors/crates, fog, nondefault priorities,
+structures as targets and broader targeting/AI moods. Scenario players remain
+human and the scenario's enemy/neutral relationship provider remains explicit.
+Acquisition needs an attached partition; LOS geometry is supplied by movement.
+
+Evidence: source-derived partition radius tables for five configurations and
+synthetic timing/RNG, strict-range/tie/radius and no-command return-fire tests.
+Legacy probes remain frozen; object-world identity/state includes mood config and
+its random-offset flag. This is source-derived/local integration, not stock
+executable verification. Sandbox/replay acceptance uses the existing headless
+CLI/viewer checks; visual review is recorded only in [NEXT](NEXT.md).
+
+Full headless stock-profile acceptance passed:
+`artifacts/verify-acquire-accepted/summary.json` (including session replay).

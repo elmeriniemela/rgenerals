@@ -16,7 +16,7 @@ scenarios = args.scenario or [f'scenarios/{name}.json' for name in [
     'ranger-weapon-body', 'ranger-attack-states', 'ranger-scheduled-attack', 'ranger-scheduled-duel',
     'ranger-range-inside', 'ranger-range-boundary', 'ranger-range-outside', 'ranger-object-world',
     'three-faction-objects', 'ranger-command-path', 'ranger-gameplay-terrain', 'ranger-physics-forces', 'ranger-locomotor-goals',
-    'ranger-move-route', 'ranger-move-attack', 'ranger-move-map']]
+    'ranger-move-route', 'ranger-move-attack', 'ranger-move-map', 'ranger-sandbox']]
 cli = [str(ROOT/'target/release/rsage'), '--json']
 viewer = [str(ROOT/'target/release/rsage-viewer'), '--profile', args.profile]
 headless_env = os.environ.copy()
@@ -213,7 +213,9 @@ if not args.headless_only:
     picked = [m['message'].get('objects', m['message'].get('target')) for m in played['messages'][:7]]
     assert picked == [[1], None, [2], 3, [1], None, 4], picked
     assert played['messages'][1]['message']['position'][:2] == [1100.0, 760.0]
-    assert [b['note'] for b in replay['boundaries']] == ['death: die modules not ported'] * 2
+    assert [b['note'] for b in replay['boundaries']] == ['death: die modules not ported'] * 3
+    assert [(a['health'], a['shots']) for a in replay['actors']] == [(0.0, 19), (0.0, 51), (0.0, 27), (10.0, 45)]
+    assert replay['checksum'] == 0xcd77b600
     results.append({'scenario': 'scenarios/ranger-sandbox.json', 'mode': 'scripted-input',
                     'ticks': played['ticks'], 'checksum': f"{played['checksum']:08x}",
                     'rendered_frames': played['rendered_frames'], 'adapter': played['adapter'], 'passed': True})

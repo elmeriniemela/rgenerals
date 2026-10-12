@@ -4,8 +4,9 @@
 //! see docs/LICENSE.md and docs/NOTICE.md.
 //!
 //! Explicit boundaries (recorded as diagnostics, never approximated):
-//! idle target acquisition (`getNextMoodTarget`, repulsors, crates) needs the
-//! partition manager; AI_MOVE_TO follows original ground paths when the world
+//! idle acquisition covers human-controlled visible infantry with default
+//! priorities; repulsors/crates, stealth, containers and guard retaliation remain
+//! boundaries. AI_MOVE_TO follows original ground paths when the world
 //! lends movement services (see `motion`), otherwise the unit holds position;
 //! attacks need the ported weapon subset.
 use crate::attack::{self, Attack};
@@ -13,7 +14,7 @@ use crate::motion::{self, Motion};
 use crate::scheduler::{SLEEP_FOREVER, SLEEP_NONE};
 use crate::state_machine::{self as sm, Bindings, Definition, Machine};
 use rsage_compat::random::Random;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub const AI_IDLE: u32 = 0;
 pub const AI_MOVE_TO: u32 = 1;
@@ -21,6 +22,15 @@ pub const AI_ATTACK_OBJECT: u32 = 10;
 pub const AI_DEAD: u32 = 13;
 /// AIStates.cpp IDLE_COUNTDOWN_DELAY = LOGICFRAMES_PER_SECOND * 2.
 pub const IDLE_COUNTDOWN_DELAY: u32 = 60;
+/// Human-controlled, uncontained infantry with default attack priorities.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mood {
+    pub idle: bool,
+    pub check_rate: u32,
+    pub vision_range: f32,
+}
+
 pub const NO_MAX_SHOTS_LIMIT: i32 = 0x7fff_ffff;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -33,6 +43,9 @@ pub enum CommandSource {
 /// What the AI needs to know about the world for one callback.
 pub trait World {
     fn now(&self) -> u32;
+    fn closest_enemy(&self, _id: u32, _range: f32, _ctx: Option<&motion::Ctx>) -> Option<u32> {
+        None
+    }
     fn effectively_dead(&self, id: u32) -> bool;
     fn exists(&self, id: u32) -> bool;
     /// Child attack-machine inputs for `id` attacking `victim`.
@@ -56,6 +69,7 @@ pub struct Snapshot {
     pub current_victim: Option<u32>,
     pub next_mood_check: u32,
     pub idle_sleep_offset: u16,
+    pub randomly_offset_mood: bool,
     pub attacking: bool,
     pub last_source: Option<CommandSource>,
     pub attack: attack::Snapshot,
@@ -80,6 +94,7 @@ pub struct Ai {
 #[derive(Debug, Default)]
 pub struct Effects {
     pub fired: Option<u32>,
+    mood_target: Option<u32>,
     /// doLocomotor's command and sleep for a ground mover.
     pub loco: Option<(motion::LocoCommand, u32)>,
     /// Diagnostic boundary notes (not authoritative state).
@@ -107,9 +122,10 @@ struct AiState {
     // AIIdleState
     idle_inited: bool,
     idle_sleep_offset: u16,
-    // AIUpdateInterface mood timing (reset only; acquisition is a boundary)
+    // AIUpdateInterface mood timing
     next_mood_check: u32,
     randomly_offset_mood: bool,
+    mood: Option<Mood>,
     // AIAttackState status/condition
     attacking: bool,
     /// AIData ForceIdleMSEC (frames).
@@ -236,8 +252,32 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 let mut time_to_sleep = IDLE_COUNTDOWN_DELAY + u32::from(self.ai.idle_sleep_offset);
                 let old_offset = self.ai.idle_sleep_offset;
                 self.ai.idle_sleep_offset = 0;
-                // Repulsors, crates and getNextMoodTarget scan the partition manager:
-                // boundary, no target is acquired.
+                // getNextMoodTarget(true, true): gates precede the timer/random draw.
+                if let Some(mood) = self.ai.mood
+                    && mood.idle
+                    && !self.world.effectively_dead(self.id)
+                    && now >= self.ai.next_mood_check
+                {
+                    self.ai.next_mood_check = now.wrapping_add(mood.check_rate);
+                    if self.ai.randomly_offset_mood {
+                        let half = (mood.check_rate as i32) >> 1;
+                        self.ai.next_mood_check = self
+                            .ai
+                            .next_mood_check
+                            .wrapping_add(self.rng.int(-half, half) as u32);
+                        self.ai.randomly_offset_mood = false;
+                    }
+                    if mood.vision_range > 0.0 {
+                        self.effects.mood_target = self.world.closest_enemy(
+                            self.id,
+                            mood.vision_range,
+                            self.ctx.as_deref(),
+                        );
+                        if self.effects.mood_target.is_some() {
+                            return sm::CONTINUE;
+                        }
+                    }
+                }
                 if self.ai.next_mood_check > now {
                     let mood_sleep = self.ai.next_mood_check - now;
                     if mood_sleep < time_to_sleep {
@@ -353,6 +393,7 @@ impl Ai {
                 idle_sleep_offset: 0,
                 next_mood_check: 0,
                 randomly_offset_mood: false,
+                mood: None,
                 attacking: false,
                 force_idle_frames,
                 move_to: motion::MoveState::default(),
@@ -362,6 +403,15 @@ impl Ai {
             dead: false,
             locked: false,
             motion: None,
+        }
+    }
+    pub fn set_mood(&mut self, mood: Option<Mood>) {
+        self.s.mood = mood;
+    }
+    pub fn hash_mood(&self, crc: &mut rsage_compat::checksum::Crc) {
+        if self.s.mood.is_some() {
+            crc.update(b"mood-v1");
+            crc.update(&u32::from(self.s.randomly_offset_mood).to_le_bytes());
         }
     }
     /// Give this AI a ground locomotor set (chooseLocomotorSet(SET_NORMAL)).
@@ -400,6 +450,7 @@ impl Ai {
             current_victim: self.s.current_victim,
             next_mood_check: self.s.next_mood_check,
             idle_sleep_offset: self.s.idle_sleep_offset,
+            randomly_offset_mood: self.s.randomly_offset_mood,
             attacking: self.s.attacking,
             last_source: self.last_source,
             attack: self.attack.snapshot(),
@@ -475,6 +526,18 @@ impl Ai {
         let status = self.with(world, id, rng, effects, ctx.as_deref_mut(), |m, b| {
             m.update(world.now(), b)
         });
+        if let Some(victim) = effects.mood_target.take() {
+            self.attack_object(
+                world,
+                id,
+                rng,
+                effects,
+                ctx.as_deref_mut(),
+                victim,
+                false,
+                CommandSource::Ai,
+            );
+        }
         let mut sleep = if status > 0 {
             (status as u32).min(SLEEP_FOREVER)
         } else {
@@ -534,6 +597,7 @@ impl Ai {
             b.ai.goal_object = None;
             b.ai.goal_position = [0.0; 3];
             setup(b.ai);
+            b.last_source = Some(source);
             m.set(state, world.now(), b).unwrap();
         });
         self.last_source = Some(source);

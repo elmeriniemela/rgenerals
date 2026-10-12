@@ -17,7 +17,7 @@ On Tournament Desert, Ranger 1 starts at (1010, 649) and is ordered to (1899, 15
 at 1 second. It settles onto its pathfind cell at start, walks north-east, turns at
 the cliff band near (1216, 1134), then heads to the adjusted goal (1890.5, 1580.5)
 and returns to idle at tick 1662 (about 55 seconds). Ranger 2 stands near the
-destination and never moves. With `--pathfind-grid` the route can be compared with
+destination and never moves; both acquire each other and fight after arrival. With `--pathfind-grid` the route can be compared with
 the cliff/water classification. Walking animation is not ported; the Ranger slides
 in its idle pose while turning to face its controller heading.
 
@@ -70,8 +70,8 @@ python3 tools/demo.py combat --build --scenario scenarios/ranger-move-attack.jso
 
 Ranger 1 walks north-east (1 s), stops at 10 s, is ordered at 11 s to attack Ranger 2
 out of range, walks to a firing spot near (1240, 950) and fires from about 18 s.
-Ranger 2 fires back from 20 s without moving and dies at about 29.5 s; Ranger 1 ends
-with 30 health.
+Ranger 2 automatically returns fire without moving and dies at about 29.5 s;
+Ranger 1 ends with 25 health.
 
 ## Boundaries
 

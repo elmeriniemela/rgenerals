@@ -90,6 +90,8 @@ pub struct Partition {
     // Sparse storage preserves row-major cell identity and per-cell list order.
     cells: BTreeMap<[i32; 2], Vec<u32>>,
     last_update: Update,
+    /// FASTER_GCO m_radiusVec: cell offsets by minimum possible distance in cells.
+    radius_vec: std::sync::Arc<Vec<Vec<[i32; 2]>>>,
 }
 impl Partition {
     pub fn new(lo: [f32; 2], mut hi: [f32; 2], cell_size: f32) -> Result<Self, String> {
@@ -115,6 +117,7 @@ impl Partition {
             return Err("partition grid exceeds host limit".into());
         }
         Ok(Self {
+            radius_vec: std::sync::Arc::new(radius_vec(cell_size, counts)),
             config: Config {
                 lo,
                 hi,
@@ -129,6 +132,9 @@ impl Partition {
             last_update: Update::default(),
         })
     }
+    pub fn radius_buckets(&self) -> &[Vec<[i32; 2]>] {
+        &self.radius_vec
+    }
     /// worldToCellDist (REAL_TO_INT_CEIL).
     pub fn world_to_cell_dist(&self, w: f32) -> i32 {
         real_to_int_ceil(w * self.inv)
@@ -141,6 +147,45 @@ impl Partition {
     }
     pub fn cell_objects(&self, c: [i32; 2]) -> &[u32] {
         self.cells.get(&c).map_or(&[], Vec::as_slice)
+    }
+    /// FASTER_GCO getClosestObjects, single-result FROM_BOUNDINGSPHERE_2D.
+    /// Narrow distance/filter services read live objects; COIs can still be dirty.
+    /// Stop after the first successful radius, retain first encounter on ties.
+    pub fn closest(
+        &self,
+        id: u32,
+        position: [f32; 3],
+        range: f32,
+        mut distance: impl FnMut(u32) -> Option<f32>,
+        mut allow: impl FnMut(u32) -> bool,
+    ) -> Option<u32> {
+        let center = self.world_to_cell([position[0], position[1]]);
+        let max = self
+            .world_to_cell_dist(range)
+            .min(self.radius_vec.len() as i32 - 1);
+        let mut seen = BTreeSet::new();
+        let mut closest = None;
+        let mut best = range * range;
+        for radius in 0..=max {
+            for offset in &self.radius_vec[radius as usize] {
+                for &other in self.cell_objects([center[0] + offset[0], center[1] + offset[1]]) {
+                    if other == id || !seen.insert(other) {
+                        continue;
+                    }
+                    let Some(d) = distance(other) else {
+                        continue;
+                    };
+                    if d < best && allow(other) {
+                        closest = Some(other);
+                        best = d;
+                    }
+                }
+            }
+            if closest.is_some() {
+                break;
+            }
+        }
+        closest
     }
     pub fn entry(&self, id: u32) -> Option<&Entry> {
         self.entries.get(&id)
@@ -424,6 +469,46 @@ fn valid_transform(p: [f32; 3], angle: f32) -> bool {
     p.into_iter()
         .chain([angle])
         .all(|v| v.is_finite() && v.abs() <= 100_000.0)
+}
+/// PartitionManager::calcMinRadius: the smallest distance, in whole cells, between
+/// any points of cell (0, 0) and cell `cur`. Double arithmetic runs at PC_24.
+fn calc_min_radius(cell_size: f32, cur: [i32; 2]) -> i32 {
+    let half = cell_size * 0.5;
+    let center = [[-half, -half], [half, -half], [-half, half], [half, half]];
+    let (x, y) = (cur[0] as f32 * cell_size, cur[1] as f32 * cell_size);
+    let other = [
+        [x - half, y - half],
+        [x + half, y - half],
+        [x - half, y + half],
+        [x + half, y + half],
+    ];
+    let mut min = 1e12_f32;
+    for c in center {
+        for o in other {
+            let (dx, dy) = (c[0] - o[0], c[1] - o[1]);
+            let d = dx * dx + dy * dy;
+            if min > d {
+                min = d;
+            }
+        }
+    }
+    real_to_int_ceil(min.sqrt() / cell_size)
+}
+/// PartitionManager::calcRadiusVec (FASTER_GCO), offsets in row-major order.
+fn radius_vec(cell_size: f32, counts: [i32; 2]) -> Vec<Vec<[i32; 2]>> {
+    let [cx, cy] = counts;
+    let (dx, dy) = (cx as f32 * cell_size, cy as f32 * cell_size);
+    let max = real_to_int_ceil((dx * dx + dy * dy).sqrt() / cell_size);
+    let mut buckets = vec![vec![]; (max + 1).max(0) as usize];
+    for y in -cy + 1..cy {
+        for x in -cx + 1..cx {
+            let r = calc_min_radius(cell_size, [x, y]);
+            if r <= max {
+                buckets[r as usize].push([x, y]);
+            }
+        }
+    }
+    buckets
 }
 pub fn transform_changed(a: [f32; 3], aa: f32, b: [f32; 3], ba: f32) -> bool {
     (0..3).any(|i| (a[i] - b[i]).abs() > 0.01) || (aa - ba).abs() > 0.01

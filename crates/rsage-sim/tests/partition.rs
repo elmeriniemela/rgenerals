@@ -18,6 +18,17 @@ struct Case {
 #[derive(Deserialize)]
 struct Vectors {
     cases: Vec<Case>,
+    radius: Vec<Radius>,
+}
+#[derive(Deserialize)]
+struct Radius {
+    lo: [f32; 2],
+    hi: [f32; 2],
+    cell_size: f32,
+    counts: [i32; 2],
+    max_radius: i32,
+    buckets: Vec<Vec<i32>>,
+    cell_dist: Vec<i32>,
 }
 #[test]
 fn original_fills_capacity_coordinates_and_transform_thresholds_match() {
@@ -43,6 +54,43 @@ fn original_fills_capacity_coordinates_and_transform_thresholds_match() {
             c.changed,
             "case {i} transform"
         );
+    }
+}
+#[test]
+fn original_radius_tables_and_cell_distances_match() {
+    let vectors: Vectors = serde_json::from_str(include_str!(
+        "../../../tools/reference/partition_vectors.json"
+    ))
+    .unwrap();
+    for (i, r) in vectors.radius.into_iter().enumerate() {
+        let p = Partition::new(r.lo, r.hi, r.cell_size).unwrap();
+        assert_eq!(p.report().config.counts, r.counts, "config {i} counts");
+        let buckets: Vec<Vec<i32>> = p
+            .radius_buckets()
+            .iter()
+            .map(|b| b.iter().flatten().copied().collect())
+            .collect();
+        assert_eq!(
+            buckets.len() as i32,
+            r.max_radius + 1,
+            "config {i} max radius"
+        );
+        assert_eq!(buckets, r.buckets, "config {i} buckets");
+        let size = r.cell_size;
+        let dists = [
+            0.0,
+            1.0,
+            size,
+            size * 2.0,
+            size * 2.5,
+            100.0,
+            150.0,
+            200.0,
+            320.0,
+            1e6,
+        ];
+        let cells: Vec<i32> = dists.iter().map(|&d| p.world_to_cell_dist(d)).collect();
+        assert_eq!(cells, r.cell_dist, "config {i} worldToCellDist");
     }
 }
 fn geometry() -> Geometry {
@@ -142,4 +190,46 @@ fn host_limits_reject_invalid_data_before_mutating_lifecycle_state() {
     assert!(p.set_transform(1, [f32::NAN; 3], 0.0).is_err());
     assert!(p.make_dirty(2, true).is_err());
     assert_eq!(p.report(), before);
+}
+
+#[test]
+fn closest_search_preserves_coi_ties_strict_range_and_first_successful_radius() {
+    let mut p = Partition::new([0.0, 0.0], [200.0, 200.0], 10.0).unwrap();
+    for (id, pos) in [
+        (1, [20.5, 20.5, 0.0]),
+        (2, [21.0, 20.5, 0.0]),
+        (3, [22.0, 20.5, 0.0]),
+        (4, [60.0, 20.5, 0.0]),
+    ] {
+        p.register(id, pos, 0.0, geometry(), false).unwrap();
+    }
+    p.update();
+    let position = [20.5, 20.5, 0.0];
+    let first = p
+        .cell_objects([2, 2])
+        .iter()
+        .copied()
+        .find(|&id| id != 1)
+        .unwrap();
+    assert_eq!(
+        p.closest(1, position, 20.0, |_| Some(25.0), |_| true),
+        Some(first)
+    );
+    assert_eq!(p.closest(1, position, 5.0, |_| Some(25.0), |_| true), None);
+    // FASTER_GCO stops at the first radius with any result, even when a later
+    // radius contains a huge object whose boundary would be nearer.
+    assert_ne!(
+        p.closest(
+            1,
+            position,
+            100.0,
+            |id| Some(if id == 4 { 0.0 } else { 25.0 }),
+            |_| true
+        ),
+        Some(4)
+    );
+    assert_eq!(
+        p.closest(1, position, 100.0, |_| Some(25.0), |id| id == 4),
+        Some(4)
+    );
 }

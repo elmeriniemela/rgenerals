@@ -29,7 +29,7 @@ death animation and full map semantics remain open. See [PARITY](PARITY.md) for 
 Priority (D22): gameplay breadth before presentation. Terrain/model polish is
 parked; definitions, object creation and the command path are available.
 Step 5 closed: stock map objects spawn and their structures block routes. Milestone
-4's sandbox has click commands with replayable sessions; next is auto-acquire.
+4's sandbox has click commands with replayable sessions; idle infantry now acquire enemies and return fire; group movement is next.
 
 Next: [bounded task and user visual-review state](NEXT.md).
 Executive overview: [project progress](progress.html).

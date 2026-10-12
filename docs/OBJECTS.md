@@ -49,7 +49,8 @@ data and condition inputs. The scenario's creation order determines module
 registration order. Scheduler handles resolve to `{object, slot}` independently
 of heap position. Each update returns its own sleep. The outer AI combines
 state-machine sleep with the stationary locomotor sleep; full locomotor,
-path/turret and mood providers remain open. Synthetic diagnostic sleep modules
+path/turret and broader mood providers remain open. Idle acquisition is scoped
+in [ATTACK](ATTACK.md#idle-acquisition-and-return-fire). Synthetic diagnostic sleep modules
 test multiple updates per object and heap reordering.
 
 Range, weapon/body arithmetic, attack state and scheduling run together. Damage
@@ -147,7 +148,7 @@ to a ForbidPlayerCommands AI are refused. Stop is rejected at scenario load when
 innate stealth would require the unported groupIdle stealth branch.
 
 AI_IDLE enters with the original 0..60 offset draw and mood reset; target
-acquisition remains unported. AI_MOVE_TO keeps its goal but holds position at the
+acquisition now follows the subset in [ATTACK](ATTACK.md#idle-acquisition-and-return-fire). AI_MOVE_TO keeps its goal but holds position at the
 locomotor/pathfinder boundary. AI_ATTACK_OBJECT wraps the child aim/fire machine,
 returns idle after a kill, and records an approach/chase boundary on child failure.
 [ATTACK](ATTACK.md) describes the original state path. Boundary notes are diagnostic

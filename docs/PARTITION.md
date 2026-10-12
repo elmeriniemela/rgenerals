@@ -57,6 +57,11 @@ command behavior; its identity intentionally changes when partition is attached.
 The viewer continues to render authoritative fixed positions. This step adds no
 visible demo behavior and requires no new visual approval.
 
+The single-result FASTER_GCO closest-object search now serves idle acquisition:
+source radius buckets, COI deduplication, strict boundary distance and first
+successful radius/tie ordering. Radius arithmetic is checked against five
+extracted original configurations; iterator/priority sorting remains open.
+
 ## Verification
 
 ```bash

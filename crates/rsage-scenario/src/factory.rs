@@ -50,12 +50,27 @@ fn boolean(fields: &[Entry], token: &str, default: bool) -> bool {
     }
 }
 
+fn auto_acquire_idle(fields: &[Entry]) -> bool {
+    let names = table::names("TheAutoAcquireEnemiesNames").expect("generated auto-acquire names");
+    let mut flags = vec![];
+    for e in fields
+        .iter()
+        .filter(|e| e.token == "AutoAcquireEnemiesWhenIdle")
+    {
+        if let Value::Flags(tokens) = &e.value {
+            flags = rsage_assets::data::objects::apply_flags(&flags, tokens, names);
+        }
+    }
+    flags.iter().any(|s| s == "YES")
+}
+
 /// Global data the constructors read (GameData / AIData, last definition wins).
 pub struct Globals {
     base_regen_health_percent_per_second: f32,
     enable_repulsors: bool,
     /// AIData ForceIdleMSEC in frames (TAiData default 1).
     force_idle_frames: u32,
+    guard_outer_human: f32,
     pub partition_cell_size: f32,
     pub gravity: f32,
     /// AIData AttackUsesLineOfSight (TAiData default true).
@@ -79,6 +94,7 @@ impl Globals {
             ),
             enable_repulsors: boolean(&ai, "EnableRepulsors", false),
             force_idle_frames: uint(&ai, "ForceIdleMSEC", 1),
+            guard_outer_human: real(&ai, "GuardOuterModifierHuman", 0.0),
             partition_cell_size: real(&game, "PartitionCellSize", 0.0),
             gravity: real(&game, "Gravity", -1.0),
             attack_uses_line_of_sight: boolean(&ai, "AttackUsesLineOfSight", true),
@@ -381,6 +397,15 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 forbid_player_commands: boolean(fields, "ForbidPlayerCommands", false),
                 locomotor_sleep: locomotor_sleep(thing, catalog),
                 force_idle_frames: globals.force_idle_frames,
+                mood: Some(rsage_sim::ai::Mood {
+                    idle: auto_acquire_idle(fields),
+                    check_rate: uint(fields, "MoodAttackCheckRate", 60),
+                    vision_range: thing
+                        .field("VisionRange")
+                        .and_then(Value::real)
+                        .unwrap_or(0.0)
+                        * globals.guard_outer_human,
+                }),
             },
             name => {
                 // Unported AI subclasses still build an AIStateMachine in
@@ -438,6 +463,7 @@ mod tests {
             base_regen_health_percent_per_second: 0.0,
             enable_repulsors: false,
             force_idle_frames: 1,
+            guard_outer_human: 0.0,
             partition_cell_size: 0.0,
             gravity: -1.0,
             attack_uses_line_of_sight: true,

@@ -76,7 +76,9 @@ Thirty-six synthetic cases compare 4,320 complete frames bit for bit, including
 RNG state, position/orientation/velocity/acceleration, wander, braking, blocked and
 turn flags. Synthetic world tests cover input validation without mutation, wake
 ordering, hold, cloning, destruction and constructor draw count. Local stock checks
-cover goal/hold/return, 18 shots, loaded limits and per-tick CLI/viewer agreement.
+cover goal/hold/return, loaded limits and per-tick CLI/viewer agreement. The
+current demo also runs an autonomous duel through
+[ATTACK](ATTACK.md#idle-acquisition-and-return-fire).
 
 Opt-in worlds use `rsage-object-world-locomotor-v1`: configuration includes the
 controller definitions and probe records; state includes cursor, goals, wander,
