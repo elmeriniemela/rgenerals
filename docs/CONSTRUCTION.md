@@ -44,16 +44,17 @@ clears construction flags, adds power/build/spend accounting, refreshes the path
 footprint and orders the dozer to leave. Player move/stop interrupts an active task;
 the original site's active-construction flag remains set on interruption.
 
-Resume checks dozer ownership/alliance scope, live builder state and the site's
-UNDER_CONSTRUCTION status. The previous builder blocks takeover only when its
-build task is current, so later group members can replace a pending order; the
-move-state sole-builder check retires the losing task. Missing targets fail through
-the original build states rather than deleting the dozer task immediately.
-Cancellation requires one selected owned unfinished structure, deposits its full
-current cost with unsigned wrapping and kills it with UNRESISTABLE/NORMAL damage.
-DestroyDie filters run in behavior order and queue destruction until the end of
-the tick. Partition, path footprint, scheduler handles and site ownership are
-removed there; completed structures also remove their energy contribution.
+The following source-derived ordering governs resume/cancel within the current
+same-owner scope; alliances remain unported. Entry points are in
+[SOURCE_INDEX](SOURCE_INDEX.md).
+
+| Trigger | Ordered behavior | Original source |
+|---|---|---|
+| Resume | Check dozer/site predicates; a previous builder blocks takeover only with a current build task, allowing later group members to replace a pending order. | `ActionManager::canResumeConstructionOf`, `AIGroup::groupResumeConstruction`, `DozerAIUpdate::aiDoCommand` |
+| Builder takeover | The move-state sole-builder check retires the losing task; missing targets fail through build states before task cancellation. | `DozerAIUpdate.cpp`: move/pick states, internal task completion/cancellation |
+| Cancel | Require one selected owned unfinished structure; deposit full current cost with unsigned wrapping, then kill with UNRESISTABLE/NORMAL damage. | `GameLogicDispatch.cpp`: MSG_DOZER_CANCEL_CONSTRUCT; `Money::deposit`, `Object::kill` |
+| Death and removal | Run die filters in behavior order; DestroyDie queues end-of-tick destruction. Remove partition/footprint, scheduler handles and site ownership there; completed structures also remove energy. | `Object::onDie`, `DestroyDie::onDie`, `GameLogic::destroyObject`/`processDestroyList`, `Player::becomingTeamMember` |
+
 Death OCL/FX/script callbacks remain explicitly unsupported.
 
 ## Presentation and demo

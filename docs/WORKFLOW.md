@@ -80,7 +80,12 @@ until the user reports the visual result. Controls: [VIEWER](VIEWER.md).
    Prefer a usable gameplay command/outcome; include its necessary prerequisites.
    An isolated provider or diagnostic view is not the default stopping point. If a
    dependency prevents integration, record the exact boundary and next connection.
-   Define required behavior, source symbols, prerequisites, acceptance and exclusions.
+   Before editing, trace the complete command lifecycle: validation, state transitions,
+   callbacks, accounting and cleanup. Identify required dependencies and unresolved
+   source questions; audit prerequisites early and include them in the usable outcome.
+   NEXT records the outcome, dependencies/unsupported boundaries, acceptance cases and
+   first unresolved source question. When ordering matters, keep a short lifecycle
+   table with source references in the owning feature document, not a task journal.
    Expose the outcome through a scenario with expectations, not a new viewer mode
    or flag; defer new overlays and presentation work unless necessary. Preserve original semantics without shortcuts.
    Reuse extracted oracle harnesses and generate repetitive bindings mechanically;
@@ -91,7 +96,9 @@ until the user reports the visual result. Controls: [VIEWER](VIEWER.md).
    Rust test or a scenario expectation, never a separate script. Scratch logs go
    under `target/`; `artifacts/` holds profiles, sessions and `timings.tsv`.
 4. Run `RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh` once substantive
-   changes settle and before committing. Repeat only checks affected
+   changes settle and before committing. Before this run, finish the acceptance
+   matrix and focused checks: success, invalid commands/targets, interruption,
+   competing orders, removal and accounting where applicable. Repeat only checks affected
    by a new change, failure or unresolved concern; packaging-only/doc edits do not
    require rerunning unrelated tests. Documentation-only edits use
    `cargo test --profile checked -p rsage-cli --test docs`.
@@ -101,8 +108,11 @@ until the user reports the visual result. Controls: [VIEWER](VIEWER.md).
    documents only for a new durable fact. Do not restate values the checks
    already assert (checksums, shot counts, ticks) in prose.
 
-A compact handoff needs the active outcome, changed files/relevant symbols, remaining
-boundaries, latest check results and one next action. NEXT owns the
+A compact recovery handoff needs the active outcome, changed files/relevant symbols,
+remaining boundaries, completed checks (command, result and log path), exact live
+process/session handles and the next unresolved question/action. Verify a handle is
+still live before waiting; an observation timeout alone is not a reason to restart.
+Keep the recovery handoff in session context; NEXT owns the
 active contract; refresh it at task completion. Keep detailed evidence in feature
 docs/artifacts and include acceptance commands only where needed to resume.
 Do not copy investigation transcripts, temporary commands or all historical
@@ -114,6 +124,10 @@ percentage is assumed. Compare useful capability delivered and verification time
 per checkpoint using `artifacts/timings.tsv` before tuning workflow further. Distinguish
 token costs (context reads, carried summaries, handwritten scaffolding) from elapsed
 verification time; neither justifies weakening compatibility checks.
+
+Trial these gates on the next complete subsystem. At task completion, briefly review
+source rereads, test-authoring mistakes and repeated full checks alongside the existing
+timing log. Add tooling only if the trial exposes a recurring gap.
 
 ## Repository documents
 

@@ -11,12 +11,19 @@ and Chinook collect finite supplies and deposit income through original commands
 
 ## Active contract
 
-- Trace SupplyCenter/SupplyWarehouse/SupplyTruckAIUpdate and USA Chinook behavior;
-  port a complete bounded gather/return/deposit path with necessary prerequisites.
+- Trace the complete SupplyCenter/SupplyWarehouse/SupplyTruckAIUpdate and USA Chinook
+  lifecycle before editing: command predicates, gather/return/deposit transitions,
+  callbacks, accounting and cleanup. Include required flight/docking prerequisites.
 - Preserve original update order, arithmetic and random draws. State unsupported
   flight, docking or economy callbacks explicitly; use stock USA behavior.
 - Expose income and depleted supply outcomes in recorded scenarios with expectations
   through the existing CLI/viewer, without new viewer modes.
+
+## First unresolved source question
+
+Which Chinook flight, docking and supply-state behaviors are required for a complete
+gather → return → deposit cycle? Resolve this dependency audit before supply
+implementation; keep the usable collection outcome as the task boundary.
 
 ## First reads
 
@@ -26,8 +33,11 @@ and Chinook collect finite supplies and deposit income through original commands
 
 ## Acceptance
 
-- Synthetic state/accounting tests, stock-data supply income/depletion scenario,
-  deterministic replay and headless CLI/viewer agreement.
+- Finish focused acceptance cases before full checks: gather/return/deposit, finite
+  supply depletion and income accounting, invalid targets, interruption/reissue,
+  competing collectors and removal of collector/source/center where applicable.
+- Use synthetic state/accounting tests and a stock-data income/depletion scenario;
+  verify deterministic replay and headless CLI/viewer agreement.
 - Full installed-content acceptance and headless viewer sweep before committing
   ([WORKFLOW](WORKFLOW.md)); manual visual verification remains pending.
 

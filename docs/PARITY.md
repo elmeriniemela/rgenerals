@@ -7,8 +7,9 @@ published routines; **local integration** = supplied game data; **stock-executab
 CI initializes the pinned original-source submodule to reproduce source-derived
 vectors; this does not add stock-executable evidence.
 
-[Workflow efficiency rules](WORKFLOW.md#work-cadence-and-context-budget) and the
-selector-only context helper add no gameplay coverage or stock-executable evidence.
+[Workflow gates](WORKFLOW.md#work-cadence-and-context-budget) for lifecycle tracing,
+acceptance matrices and recovery handoffs, and the selector-only context helper,
+add no gameplay coverage or stock-executable evidence.
 
 | Capability | Status | Evidence / limitation |
 |---|---|---|
