@@ -72,8 +72,8 @@ impl World {
         self.config_crc = identity.value();
         self.hub = std::cell::RefCell::new(hub);
         self.supply_enabled = true;
-        self.truck_specs = trucks.into();
-        self.dock_specs = docks.to_vec().into();
+        self.retained.truck_specs = trucks.into();
+        self.retained.dock_specs = docks.to_vec().into();
         Ok(())
     }
     /// The dock state of a DockUpdate-bearing object (position and yaw as placed).
@@ -103,7 +103,7 @@ impl World {
     /// player's supply managers only when construction completes (`onBuildComplete`).
     pub(super) fn attach_dock(&mut self, index: usize) -> Result<(), String> {
         let template = self.objects[index].as_ref().unwrap().template;
-        let Some(spec) = self.dock_specs.get(template).cloned().flatten() else {
+        let Some(spec) = self.retained.dock_specs.get(template).cloned().flatten() else {
             return Ok(());
         };
         let (id, dock) = self.make_dock(index, &spec)?;

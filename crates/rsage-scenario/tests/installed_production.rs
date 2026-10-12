@@ -5,44 +5,14 @@ use common::*;
 use rsage_scenario::World;
 use serde_json::{Value, json};
 
-fn load_variant(name: &str, edit: impl FnOnce(&mut Value)) -> Option<World> {
-    load_from("supply-production", name, edit)
-}
-fn load_from(scenario: &str, name: &str, edit: impl FnOnce(&mut Value)) -> Option<World> {
-    let vfs = vfs()?;
-    let source = root().join(format!("scenarios/{scenario}.json"));
-    let mut value: Value = serde_json::from_slice(&std::fs::read(source).unwrap()).unwrap();
-    value["expect"] = json!([]);
-    edit(&mut value);
-    let dir = root().join("target/production-tests");
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join(format!("{name}.json"));
-    std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
-    Some(rsage_scenario::load_with_vfs(vfs, &path).unwrap().initial)
-}
-fn money(world: &World) -> u32 {
-    world.core().unwrap().construction_report().unwrap().players[&1].money
-}
-fn queue(world: &World, producer: u32) -> Vec<(u32, f32)> {
-    world.core().unwrap().production_report().unwrap().queues[&producer]
-        .entries
-        .iter()
-        .map(|e| (e.id, e.percent))
-        .collect()
-}
 fn queue_message(tick: u32, unit: &str, id: u32) -> Value {
     json!({"tick": tick, "player": 1,
         "message": {"type": "queue_unit_create", "unit": unit, "production_id": id}})
 }
-fn run(world: &mut World, ticks: u32) {
-    for _ in 0..ticks {
-        world.step(|_| {});
-    }
-}
 
 #[test]
 fn queueing_withdraws_the_cost_and_the_chinook_exits_after_the_calculated_duration() {
-    let Some(mut world) = load_variant("basic", |_| {}) else {
+    let Some(mut world) = load_variant("supply-production", "basic", |_| {}) else {
         return;
     };
     let mut clone = world.clone();
@@ -96,7 +66,7 @@ fn queueing_withdraws_the_cost_and_the_chinook_exits_after_the_calculated_durati
 
 #[test]
 fn cancelling_refunds_the_whole_cost_and_nothing_is_produced() {
-    let Some(mut world) = load_variant("cancel", |v| {
+    let Some(mut world) = load_variant("supply-production", "cancel", |v| {
         v["messages"].as_array_mut().unwrap().push(json!({
             "tick": 100, "player": 1,
             "message": {"type": "cancel_unit_create", "production_id": 1}
@@ -117,7 +87,7 @@ fn cancelling_refunds_the_whole_cost_and_nothing_is_produced() {
 
 #[test]
 fn queues_run_in_order_and_cancelling_the_middle_entry_refunds_only_it() {
-    let Some(mut world) = load_variant("order", |v| {
+    let Some(mut world) = load_variant("supply-production", "order", |v| {
         v["construction"]["players"][0]["money"] = json!(5000);
         let messages = v["messages"].as_array_mut().unwrap();
         messages.push(queue_message(11, "AmericaVehicleChinook", 2));
@@ -146,7 +116,7 @@ fn queues_run_in_order_and_cancelling_the_middle_entry_refunds_only_it() {
 
 #[test]
 fn invalid_orders_change_nothing() {
-    let Some(mut world) = load_variant("invalid", |v| {
+    let Some(mut world) = load_variant("supply-production", "invalid", |v| {
         v["construction"]["players"][0]["money"] = json!(1000);
         let messages = v["messages"].as_array_mut().unwrap();
         messages.clear();
@@ -173,7 +143,7 @@ fn invalid_orders_change_nothing() {
 
 #[test]
 fn a_full_queue_rejects_further_entries() {
-    let Some(mut world) = load_variant("full", |v| {
+    let Some(mut world) = load_variant("supply-production", "full", |v| {
         v["construction"]["players"][0]["money"] = json!(20000);
         let messages = v["messages"].as_array_mut().unwrap();
         for id in 2..=11 {
@@ -191,7 +161,7 @@ fn a_full_queue_rejects_further_entries() {
 #[test]
 fn two_centers_produce_simultaneously_and_replay_identically() {
     let build = |name: &str| {
-        load_variant(name, |v| {
+        load_variant("supply-production", name, |v| {
             v["construction"]["players"][0]["money"] = json!(3000);
             v["objects"].as_array_mut().unwrap().push(json!({
                 "player": 1, "unit": "AmericaSupplyCenter", "position": [450.0, 900.0, 0.0],
@@ -228,7 +198,7 @@ fn position(world: &World, id: u32) -> Option<[f32; 3]> {
 
 #[test]
 fn barracks_rangers_walk_to_the_rally_point_and_take_orders() {
-    let Some(mut world) = load_from("barracks-production", "barracks", |_| {}) else {
+    let Some(mut world) = load_variant("barracks-production", "barracks", |_| {}) else {
         return;
     };
     let mut clone = world.clone();
@@ -265,7 +235,7 @@ fn barracks_rangers_walk_to_the_rally_point_and_take_orders() {
 
 #[test]
 fn an_unreachable_rally_point_is_ignored() {
-    let Some(mut world) = load_from("barracks-production", "rally-bad", |v| {
+    let Some(mut world) = load_variant("barracks-production", "rally-bad", |v| {
         for m in v["messages"].as_array_mut().unwrap() {
             if m["message"]["type"] == "set_rally_point" {
                 m["message"]["position"] = json!([50000.0, 50000.0, 0.0]);
@@ -290,7 +260,7 @@ fn an_unreachable_rally_point_is_ignored() {
 
 #[test]
 fn the_war_factory_door_gates_creation_until_it_is_open() {
-    let Some(mut world) = load_from("war-factory-production", "factory", |_| {}) else {
+    let Some(mut world) = load_variant("war-factory-production", "factory", |_| {}) else {
         return;
     };
     let mut clone = world.clone();

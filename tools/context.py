@@ -27,10 +27,10 @@ def section(lines, heading):
     return range(start, end)
 
 
-def packet(sections=(), symbols=(), max_lines=260, max_chars=24000):
+def packet(sections=(), symbols=(), max_lines=260, max_chars=24000, ranges=(), symbol_lines=16):
     chunks = []
     # Targeted follow-ups must not spend their budget repeating the initial brief.
-    for path in (() if sections or symbols else ('docs/STATUS.md', 'docs/NEXT.md')):
+    for path in (() if sections or symbols or ranges else ('docs/STATUS.md', 'docs/NEXT.md')):
         lines, digest = read(path)
         chunks.append((path, digest, lines, range(len(lines))))
     for path, heading in sections:
@@ -43,8 +43,14 @@ def packet(sections=(), symbols=(), max_lines=260, max_chars=24000):
             raise ValueError(f'Missing symbol: {path}: {symbol}')
         # Show at most three bounded anchors, never an entire large source file.
         selected = sorted({i for match in matches[:3]
-                           for i in range(max(0, match-3), min(len(lines), match+16))})
+                           for i in range(max(0, match-3), min(len(lines), match+symbol_lines))})
         chunks.append((path, digest, lines, selected))
+    for path, first, last in ranges:
+        lines, digest = read(path)
+        first, last = int(first), int(last)
+        if not 1 <= first <= last <= len(lines):
+            raise ValueError(f'Invalid range: {path}: {first}..{last}')
+        chunks.append((path, digest, lines, range(first-1, last)))
     output = ['Task context; hashes identify the exact input bytes. Omitted text is not evidence.']
     for path, digest, lines, selected in chunks:
         header = f'\n{path} SHA256 {digest}'
@@ -66,13 +72,21 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--section', nargs=2, action='append', default=[], metavar=('PATH', 'HEADING'))
     parser.add_argument('--symbol', nargs=2, action='append', default=[], metavar=('PATH', 'TEXT'))
+    parser.add_argument('--range', nargs=3, action='append', default=[], metavar=('PATH', 'A', 'B'))
+    parser.add_argument('--lines', type=int, default=16, help='Lines from each symbol anchor')
     parser.add_argument('--max-lines', type=int, default=260)
     parser.add_argument('--max-chars', type=int, default=24000)
     parser.add_argument('--output', type=Path, help='Optional generated packet under target/')
     args = parser.parse_args(argv)
     if args.max_lines < 20 or args.max_chars < 1000:
         parser.error('Budget must allow at least 20 lines and 1000 characters')
-    result = packet(args.section, args.symbol, args.max_lines, args.max_chars)
+    if args.lines < 1:
+        parser.error('--lines must be positive')
+    try:
+        result = packet(args.section, args.symbol, args.max_lines, args.max_chars,
+                        args.range, args.lines)
+    except (ValueError, OSError) as error:
+        parser.error(str(error))
     if args.output:
         output = args.output.resolve()
         if not output.is_relative_to((ROOT/'target').resolve()):

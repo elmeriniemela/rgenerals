@@ -1,4 +1,5 @@
 {
+  "presented": [{"unit": "AmericaInfantryRanger", "ids": [4, 5]}],
   "review": "USA barracks with a power plant and an enemy Ranger 310 units away. At tick 5 and 6 the player queues two Rangers ($225 each, 150 frames each, one after the other) and at tick 8 sets the barracks' rally point east of it. Each Ranger appears at the barracks, walks the exit path (natural rally point plus two cells, then the player's rally point) and idles there; the second stops beside the first. At tick 700 both are selected and ordered to attack the enemy Ranger, which dies before tick 1100. Door animation, queue UI and the other producers are not ported; the barracks model may not be drawn (see PRODUCTION).",
   "expect": [
     {

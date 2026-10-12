@@ -4,25 +4,9 @@
 mod common;
 use common::*;
 use rsage_scenario::World;
-use serde_json::{Value, json};
+use serde_json::json;
 
 const BOX_VALUE: u32 = 75;
-
-fn load_variant(name: &str, edit: impl FnOnce(&mut Value)) -> Option<World> {
-    let vfs = vfs()?;
-    let source = root().join("scenarios/supply-gather.json");
-    let mut value: Value = serde_json::from_slice(&std::fs::read(source).unwrap()).unwrap();
-    value["expect"] = json!([]);
-    edit(&mut value);
-    let dir = root().join("target/supply-tests");
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join(format!("{name}.json"));
-    std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
-    Some(rsage_scenario::load_with_vfs(vfs, &path).unwrap().initial)
-}
-fn money(world: &World) -> u32 {
-    world.core().unwrap().construction_report().unwrap().players[&1].money
-}
 
 #[test]
 fn stock_dock_models_have_the_bones_the_specs_assume() {
@@ -54,7 +38,7 @@ fn stock_dock_models_have_the_bones_the_specs_assume() {
 
 #[test]
 fn every_deposit_pays_the_box_value_for_what_was_carried_and_the_pile_empties() {
-    let Some(mut world) = load_variant("full", |_| {}) else {
+    let Some(mut world) = load_variant("supply-gather", "full", |_| {}) else {
         return;
     };
     let mut clone = world.clone();
@@ -83,7 +67,7 @@ fn every_deposit_pays_the_box_value_for_what_was_carried_and_the_pile_empties() 
 
 #[test]
 fn two_chinooks_share_a_boneless_dock_and_finish_the_pile() {
-    let Some(mut world) = load_variant("pair", |v| {
+    let Some(mut world) = load_variant("supply-gather", "pair", |v| {
         v["objects"].as_array_mut().unwrap().push(json!({
             "player": 1, "unit": "AmericaVehicleChinook", "position": [520.0, 380.0, 0.0],
             "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false},
@@ -110,7 +94,7 @@ fn two_chinooks_share_a_boneless_dock_and_finish_the_pile() {
 
 #[test]
 fn a_player_stop_frees_the_dock_and_ends_autopilot() {
-    let Some(mut world) = load_variant("stop", |v| {
+    let Some(mut world) = load_variant("supply-gather", "stop", |v| {
         v["messages"].as_array_mut().unwrap().push(json!({
             "tick": 150, "player": 1, "message": {"type": "do_stop"}
         }));
@@ -146,15 +130,10 @@ fn a_player_stop_frees_the_dock_and_ends_autopilot() {
 fn state_of(world: &World, id: u32) -> Option<u32> {
     world.core()?.object(id)?.ai()?.state()
 }
-fn run(world: &mut World, ticks: u32) {
-    for _ in 0..ticks {
-        world.step(|_| {});
-    }
-}
 
 #[test]
 fn invalid_dock_targets_do_nothing() {
-    let Some(mut world) = load_variant("invalid", |v| {
+    let Some(mut world) = load_variant("supply-gather", "invalid", |v| {
         v["messages"][1]["message"]["target"] = json!(3); // a Chinook has no dock
         v["messages"].as_array_mut().unwrap().push(json!({
             "tick": 60, "player": 1, "message": {"type": "dock", "target": 999}
@@ -171,7 +150,7 @@ fn invalid_dock_targets_do_nothing() {
 
 #[test]
 fn a_destroyed_pile_ends_the_trip_and_the_truck_regroups_at_the_center() {
-    let Some(mut world) = load_variant("source-gone", |_| {}) else {
+    let Some(mut world) = load_variant("supply-gather", "source-gone", |_| {}) else {
         return;
     };
     run(&mut world, 100);
@@ -192,7 +171,7 @@ fn a_destroyed_pile_ends_the_trip_and_the_truck_regroups_at_the_center() {
 
 #[test]
 fn a_destroyed_collector_releases_the_dock_for_the_next_one() {
-    let Some(mut world) = load_variant("collector-gone", |v| {
+    let Some(mut world) = load_variant("supply-gather", "collector-gone", |v| {
         v["objects"].as_array_mut().unwrap().push(json!({
             "player": 1, "unit": "AmericaVehicleChinook", "position": [520.0, 380.0, 0.0],
             "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false},
@@ -222,14 +201,14 @@ fn a_destroyed_collector_releases_the_dock_for_the_next_one() {
 
 #[test]
 fn reissuing_a_dock_order_restarts_the_approach() {
-    let Some(mut world) = load_variant("reissue", |v| {
+    let Some(mut world) = load_variant("supply-gather", "reissue", |v| {
         v["messages"].as_array_mut().unwrap().push(json!({
             "tick": 90, "player": 1, "message": {"type": "dock", "target": 2}
         }));
     }) else {
         return;
     };
-    let mut plain = load_variant("reissue-plain", |_| {}).unwrap();
+    let mut plain = load_variant("supply-gather", "reissue-plain", |_| {}).unwrap();
     run(&mut world, 1000);
     run(&mut plain, 1000);
     // The same deliveries happen, a little later than without the reissue.

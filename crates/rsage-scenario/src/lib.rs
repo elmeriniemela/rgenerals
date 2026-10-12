@@ -38,6 +38,14 @@ impl Session {
     }
 }
 
+/// Objects created during play that headless presentation acceptance must see.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Presented {
+    pub unit: String,
+    pub ids: Vec<u32>,
+}
+
 pub struct Prepared {
     pub scenario: Scenario,
     pub initial: World,
@@ -48,6 +56,7 @@ pub struct Prepared {
     /// What the user should watch for in the viewer.
     pub review: String,
     pub expect: Vec<expect::Expectation>,
+    pub presented: Vec<Presented>,
 }
 
 /// The product template of a recorded MSG_QUEUE_UNIT_CREATE.
@@ -83,6 +92,22 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             Some(v) => serde_json::from_value(v)?,
             None => vec![],
         };
+    let presented: Vec<Presented> = match header.as_object_mut().and_then(|o| o.remove("presented"))
+    {
+        Some(v) => serde_json::from_value(v)?,
+        None => vec![],
+    };
+    let mut ids = std::collections::BTreeSet::new();
+    for group in &presented {
+        if group.unit.is_empty()
+            || group.ids.is_empty()
+            || group.ids.iter().any(|&id| id == 0 || !ids.insert(id))
+        {
+            return Err(Error(
+                "presented requires a unit and unique positive object IDs".into(),
+            ));
+        }
+    }
     let mut store = templates::Store::new(vfs)?;
     if header.get("schema_version").and_then(|v| v.as_u64()) == Some(2) {
         let mut source: rsage_sim::objects::Scenario = serde_json::from_value(header)?;
@@ -311,11 +336,12 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             map: source.terrain.map(|t| t.map),
             review,
             expect: expectations,
+            presented,
         });
     }
-    if !expectations.is_empty() || !controller_configs.is_empty() {
+    if !expectations.is_empty() || !controller_configs.is_empty() || !presented.is_empty() {
         return Err(Error(
-            "expectations and controllers require a schema-2 object world".into(),
+            "expectations, presented and controllers require a schema-2 object world".into(),
         ));
     }
     let scenario: Scenario = serde_json::from_value(header)?;
@@ -334,6 +360,7 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         map: None,
         review,
         expect: vec![],
+        presented: vec![],
     })
 }
 
@@ -379,22 +406,13 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
         })
         .collect();
     let scenario = Objects {
-        terrain: None,
-        forces: vec![],
-        locomotor_probes: vec![],
-        movement: false,
-        construction: None,
-        supply: false,
-        production: false,
-        map_objects: false,
         schema_version: 2,
         rules: rsage_sim::RULES.into(),
         content_fingerprint: vfs.fingerprint.clone(),
         seed: 1,
         tick_limit: frames.max(1),
         objects: setups,
-        messages: vec![],
-        assertions: vec![],
+        ..Default::default()
     };
     let count = templates.len();
     let mut world = Core::new(&scenario, templates.into(), &vfs.fingerprint).map_err(Error)?;

@@ -162,6 +162,7 @@ mod tests {
                 map: None,
                 review: String::new(),
                 expect: vec![],
+                presented: vec![],
             },
             true,
         )
@@ -193,14 +194,9 @@ mod tests {
             helper: false,
         };
         let templates: std::sync::Arc<[_]> = vec![objects::ThingTemplate {
-            small_arms_armor: None,
-            build_variations: vec![],
             kind_of: vec!["SELECTABLE".into()],
-            can_stealth: false,
-            fence_width: 0.0,
             name: "AmericaInfantryRanger".into(),
             definitions: Some(definitions),
-            draw: None,
             modules: vec![
                 module(
                     objects::ModuleData::ActiveBody {
@@ -222,6 +218,7 @@ mod tests {
                     objects::MODULEINTERFACE_UPDATE,
                 ),
             ],
+            ..Default::default()
         }]
         .into();
         let core = objects::World::new(&source, templates.clone(), "synthetic").unwrap();
@@ -234,6 +231,7 @@ mod tests {
                 map: None,
                 review: String::new(),
                 expect: vec![],
+                presented: vec![],
             },
             true,
         );
@@ -325,6 +323,7 @@ mod tests {
                 map: None,
                 review: String::new(),
                 expect: vec![],
+                presented: vec![],
             },
             true,
         );
@@ -395,6 +394,7 @@ mod tests {
                 map: None,
                 review: String::new(),
                 expect: vec![],
+                presented: vec![],
             },
             true,
         );

@@ -101,7 +101,7 @@ impl World {
         let c = self.construction.as_ref().unwrap();
         if constructing
             || self.templates[template].is_kind_of("STRUCTURE")
-            || self.move_specs[template].is_none()
+            || self.retained.move_specs[template].is_none()
             || !c.report.players.contains_key(&player)
             || c.report
                 .sites
@@ -403,7 +403,7 @@ impl World {
                 }
             }
         }
-        let mobile = self.move_specs[template].is_some();
+        let mobile = self.retained.move_specs[template].is_some();
         self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
             ai.follow_exit_path(view, id, rng, effects, ctx, path, producer, mobile)
         });
@@ -433,7 +433,7 @@ impl World {
             id,
             position,
             angle,
-            self.geometries[template],
+            self.retained.geometries[template],
             immobile,
         )?;
         let o = self.objects[index].as_ref().unwrap();
@@ -442,7 +442,7 @@ impl World {
                 ModuleData::Stub { name, .. } if name == "PhysicsBehavior")
         });
         if let Some(handle) = physics {
-            let d = self.physics_defs[template]
+            let d = self.retained.physics_defs[template]
                 .clone()
                 .ok_or("missing physics definition")?;
             self.physics
@@ -454,7 +454,7 @@ impl World {
         {
             self.boundary(id, note);
         }
-        let move_specs = self.move_specs.clone();
+        let move_specs = self.retained.move_specs.clone();
         let o = self.objects[index].as_ref().unwrap();
         let attached = match &move_specs[template] {
             Some(spec) if o.ai.is_some() && self.physics.contains_key(&id) => {
@@ -464,7 +464,7 @@ impl World {
         };
         self.pathfinder = Some(finder);
         attached?;
-        if let Some(spec) = self.truck_specs.get(template).copied().flatten() {
+        if let Some(spec) = self.retained.truck_specs.get(template).copied().flatten() {
             self.attach_truck(index, spec)?;
         }
         Ok(())

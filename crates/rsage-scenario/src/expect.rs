@@ -157,36 +157,7 @@ impl Checker {
                     && e.min_shots.is_none_or(|s| actor.shots >= s)
                     && e.dead.is_none_or(|d| dead == d),
             );
-            o.observed = format!(
-                "state {} at ({x:.0}, {y:.0}) health {} shots {}{}",
-                state.unwrap_or("-"),
-                actor.health,
-                actor.shots,
-                if dead { " dead" } else { "" }
-            );
-            if let Some(h) = altitude_above_ground.filter(|h| *h > 0.0) {
-                o.observed.push_str(&format!(" altitude {h:.1}"));
-            }
-            if let Some(b) = world.core().and_then(|c| c.truck_boxes(e.object)) {
-                o.observed.push_str(&format!(" carrying {b}"));
-            }
-            if let Some(b) = world.core().and_then(|c| c.warehouse_boxes(e.object)) {
-                o.observed.push_str(&format!(" stored {b}"));
-            }
-            if let Some(s) = site {
-                o.observed.push_str(&format!(" construction {}", s.percent));
-            }
-            if let Some(p) = player {
-                o.observed
-                    .push_str(&format!(" money {} power {}", p.money, p.production));
-            }
-            if let Some(q) = queue {
-                o.observed.push_str(&format!(
-                    " queued {} progress {:.1}",
-                    q.entries.len(),
-                    q.entries.first().map_or(0.0, |h| h.percent)
-                ));
-            }
+            o.observed = describe(world, e.object);
         }
     }
     /// Every expectation was reached and held.
@@ -234,4 +205,58 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
         }
     }
     Ok(())
+}
+
+/// Read-only compact observation shared by probes and expectation reports.
+pub fn describe(world: &World, id: u32) -> String {
+    let Some(object) = world.core().and_then(|c| c.object(id)) else {
+        return "object missing".into();
+    };
+    let actor = &object.actor;
+    let ai = world.ai_views().unwrap_or_default();
+    let state = ai.iter().find(|v| v.id == id).and_then(|v| v.state);
+    let [x, y, z] = object.position;
+    let altitude_above_ground = world
+        .core()
+        .and_then(|c| c.terrain())
+        .and_then(|t| t.sample(x, y).ok())
+        .map(|g| z - g.height);
+    let dead = actor.death_tick.is_some_and(|t| t <= world.tick());
+    let construction = world.core().and_then(|c| c.construction_report());
+    let site = construction.and_then(|c| c.sites.get(&id));
+    let player = construction.and_then(|c| c.players.get(&actor.player));
+    let queue = world
+        .core()
+        .and_then(|c| c.production_report())
+        .and_then(|p| p.queues.get(&id));
+    let mut observed = format!(
+        "state {} at ({x:.0}, {y:.0}) health {} shots {}{}",
+        state.unwrap_or("-"),
+        actor.health,
+        actor.shots,
+        if dead { " dead" } else { "" }
+    );
+    if let Some(h) = altitude_above_ground.filter(|h| *h > 0.0) {
+        observed.push_str(&format!(" altitude {h:.1}"));
+    }
+    if let Some(b) = world.core().and_then(|c| c.truck_boxes(id)) {
+        observed.push_str(&format!(" carrying {b}"));
+    }
+    if let Some(b) = world.core().and_then(|c| c.warehouse_boxes(id)) {
+        observed.push_str(&format!(" stored {b}"));
+    }
+    if let Some(s) = site {
+        observed.push_str(&format!(" construction {}", s.percent));
+    }
+    if let Some(p) = player {
+        observed.push_str(&format!(" money {} power {}", p.money, p.production));
+    }
+    if let Some(q) = queue {
+        observed.push_str(&format!(
+            " queued {} progress {:.1}",
+            q.entries.len(),
+            q.entries.first().map_or(0.0, |h| h.percent)
+        ));
+    }
+    observed
 }

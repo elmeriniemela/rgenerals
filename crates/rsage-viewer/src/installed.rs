@@ -307,23 +307,9 @@ fn present(
         if name == "supply-gather.json" {
             return (name, present_supply(vfs, &path));
         }
-        let produced: Option<&[(&str, &[u32])]> = match name.as_str() {
-            "supply-production.json" => Some(&[("AmericaVehicleChinook", &[4])]),
-            "barracks-production.json" => Some(&[("AmericaInfantryRanger", &[4, 5])]),
-            "war-factory-production.json" => Some(&[("AmericaVehicleHumvee", &[3])]),
-            "scripted-rush.json" => Some(&[(
-                "AmericaInfantryRanger",
-                &[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
-            )]),
-            "base-expansion.json" => Some(&[
-                ("AmericaInfantryRanger", &[6]),
-                ("AmericaVehicleChinook", &[8]),
-                ("AmericaVehicleHumvee", &[9]),
-            ]),
-            _ => None,
-        };
-        if let Some(produced) = produced {
-            return (name, present_production(vfs, &path, produced));
+        let header: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        if header.get("presented").is_some() {
+            return (name, present_production(vfs, &path));
         }
         let (mut player, mut view) = prepare(vfs, &path, true).unwrap();
         let mut plain = rsage_scenario::load_with_vfs(vfs, &path).unwrap().initial;
@@ -732,18 +718,16 @@ fn supply_gathering_presents_the_shared_economy_headlessly() {
 /// Production: units created by recorded commands are presented at their shared
 /// positions (`unit` is the produced template, `ids` its object IDs in order). A unit
 /// that is not the scenario's primary model draws as a static model.
-fn present_production(
-    vfs: &VirtualFileSystem,
-    path: &std::path::Path,
-    produced: &[(&str, &[u32])],
-) -> String {
+fn present_production(vfs: &VirtualFileSystem, path: &std::path::Path) -> String {
     let (mut player, mut view) = prepare(vfs, path, true).unwrap();
-    let mut plain = rsage_scenario::load_with_vfs(vfs, path).unwrap().initial;
+    let prepared = rsage_scenario::load_with_vfs(vfs, path).unwrap();
+    let produced = prepared.presented;
+    let mut plain = prepared.initial;
     let classification = serde_json::to_value(&view.plan).unwrap()["classification_sha256"]
         .as_str()
         .unwrap()
         .to_owned();
-    let mut drawn = 0;
+    let mut drawn = std::collections::BTreeSet::new();
     while !player.finished() {
         player.single_step();
         plain.step(|_| {});
@@ -751,15 +735,18 @@ fn present_production(
         view.update_actor_poses(&player).unwrap();
         let _ = scene::draw(&player, "production");
         let groups = view.static_instances(&player);
-        for &(unit, ids) in produced {
-            let instances = match view.static_models.iter().position(|m| m.unit == unit) {
+        for group in &produced {
+            let unit = &group.unit;
+            let ids = &group.ids;
+            let instances = match view.static_models.iter().position(|m| m.unit == *unit) {
                 Some(m) => groups[m].clone(),
                 None => view.instances(&player),
             };
             let core = player.world.core().unwrap();
             for &id in ids {
                 let Some(o) = core.object(id) else { continue };
-                drawn += 1;
+                assert_eq!(&core.templates()[o.template].name, unit);
+                drawn.insert(id);
                 let at = [o.position[0], terrain::FOOT + o.position[2], o.position[1]];
                 assert!(
                     instances.iter().any(|i| i.position == at),
@@ -769,7 +756,11 @@ fn present_production(
             }
         }
     }
-    assert!(drawn > 300 && player.passed());
+    assert!(player.passed());
+    assert_eq!(
+        drawn.len(),
+        produced.iter().map(|g| g.ids.len()).sum::<usize>()
+    );
     player.restart();
     view.update_actor_poses(&player).unwrap();
     classification
@@ -778,38 +769,19 @@ fn present_production(
 #[test]
 fn produced_chinook_presents_as_a_static_model_at_its_shared_position_headlessly() {
     let Some(vfs) = vfs() else { return };
-    present_production(
-        vfs,
-        &root().join("scenarios/supply-production.json"),
-        &[("AmericaVehicleChinook", &[4])],
-    );
+    present_production(vfs, &root().join("scenarios/supply-production.json"));
 }
 
 #[test]
 fn the_scripted_skirmish_presents_both_players_units_headlessly() {
     let Some(vfs) = vfs() else { return };
-    present_production(
-        vfs,
-        &root().join("scenarios/scripted-rush.json"),
-        &[(
-            "AmericaInfantryRanger",
-            &[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
-        )],
-    );
+    present_production(vfs, &root().join("scenarios/scripted-rush.json"));
 }
 
 #[test]
 fn the_built_base_presents_its_produced_units_headlessly() {
     let Some(vfs) = vfs() else { return };
-    present_production(
-        vfs,
-        &root().join("scenarios/base-expansion.json"),
-        &[
-            ("AmericaInfantryRanger", &[6]),
-            ("AmericaVehicleChinook", &[8]),
-            ("AmericaVehicleHumvee", &[9]),
-        ],
-    );
+    present_production(vfs, &root().join("scenarios/base-expansion.json"));
 }
 
 #[test]
@@ -819,8 +791,8 @@ fn produced_rangers_and_humvee_present_at_their_shared_positions_headlessly() {
         root().join("scenarios/barracks-production.json"),
         root().join("scenarios/war-factory-production.json"),
     );
-    present_production(vfs, &barracks, &[("AmericaInfantryRanger", &[4, 5])]);
-    present_production(vfs, &factory, &[("AmericaVehicleHumvee", &[3])]);
+    present_production(vfs, &barracks);
+    present_production(vfs, &factory);
 }
 
 #[test]

@@ -1,4 +1,5 @@
 {
+  "presented": [{"unit": "AmericaVehicleChinook", "ids": [4]}],
   "review": "The USA player has a supply center, a power plant and a small supply pile 400 units away. At tick 10 the player queues an AmericaVehicleChinook: $1200 leaves the account at once and the center's queue fills at 100/300 percent per second. After 300 frames a Chinook appears at the center, lifts to the center's rally point (AI_FOLLOW_EXITPRODUCTION_PATH) and then, without any order, flies to the pile, loads eight boxes and delivers them for $600. Queue UI, door animation, rally-point orders and other producers are not ported; the supply center model is not drawn (see SUPPLY).",
   "expect": [
     {

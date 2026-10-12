@@ -42,7 +42,7 @@ fn synthetic_probe_cli_traces_timings_bench_and_failure_codes() {
     let generals = base.join("generals");
     fs::create_dir_all(zh.join("Data/INI/Object")).unwrap();
     fs::create_dir_all(&generals).unwrap();
-    fs::write(zh.join("Data/INI/Object/AmericaInfantry.ini"), "Object AmericaInfantryRanger\n Draw = W3DModelDraw Test\n DefaultConditionState\n Model = Test\n End\n End\n Prerequisites\n Object = Test\n End\n Body = ActiveBody Test\n MaxHealth = 10\n InitialHealth = 10\n End\n WeaponSet\n Conditions = None\n Weapon = PRIMARY TestGun\n End\n ArmorSet\n Conditions = None\n Armor = TestArmor\n End\n Behavior = AIUpdateInterface Test\n End\nEnd\n").unwrap();
+    fs::write(zh.join("Data/INI/Object/AmericaInfantry.ini"), "Object AmericaInfantryRanger\n KindOf = SELECTABLE CAN_ATTACK INFANTRY\n Draw = W3DModelDraw Test\n DefaultConditionState\n Model = Test\n End\n End\n Prerequisites\n Object = Test\n End\n Body = ActiveBody Test\n MaxHealth = 10\n InitialHealth = 10\n End\n WeaponSet\n Conditions = None\n Weapon = PRIMARY TestGun\n End\n ArmorSet\n Conditions = None\n Armor = TestArmor\n End\n Behavior = AIUpdateInterface Test\n End\nEnd\n").unwrap();
     fs::write(zh.join("Data/INI/Weapon.ini"), "Weapon TestGun\n PrimaryDamage = 4\n DamageType = SMALL_ARMS\n DelayBetweenShots = 1\n ClipSize = 2\n ClipReloadTime = 100\nEnd\n").unwrap();
     fs::write(
         zh.join("Data/INI/Armor.ini"),
@@ -173,6 +173,82 @@ fn synthetic_probe_cli_traces_timings_bench_and_failure_codes() {
     scenario["content_fingerprint"] = "mismatch".into();
     fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
     assert_eq!(invoke(&[], "run").status.code(), Some(2));
+    // Compact diagnostics share the checker formatter and never alter simulation.
+    let saved = scenario.clone();
+    scenario = serde_json::json!({
+        "schema_version": 2, "rules": rsage_sim::RULES,
+        "content_fingerprint": audit.fingerprint, "seed": 7, "tick_limit": 10,
+        "objects": [{"id": 1, "player": 1, "unit": "AmericaInfantryRanger",
+            "position": [0,0,0], "aim_inputs": {"relative_angle": 0, "aim_delta": 0,
+            "preventing_aim": false}, "module_tags": null}],
+        "messages": [
+            {"tick": 0, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
+            {"tick": 0, "player": 1, "message": {"type": "do_move_to", "position": [100,0,0]}}
+        ],
+        "expect": [{"tick": 1, "object": 1, "see": "healthy", "health": 10}]
+    });
+    fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
+    let baseline = invoke(&[], "run");
+    assert!(
+        baseline.status.success(),
+        "{}",
+        String::from_utf8_lossy(&baseline.stderr)
+    );
+    let observed = invoke(
+        &["--observe", "1,999@1,10", "--notes", "--only-fail"],
+        "run",
+    );
+    assert!(observed.status.success());
+    let baseline: serde_json::Value = serde_json::from_slice(&baseline.stdout).unwrap();
+    let observed: serde_json::Value = serde_json::from_slice(&observed.stdout).unwrap();
+    for key in ["checksum", "actors", "random", "messages", "expectations"] {
+        assert_eq!(baseline[key], observed[key]);
+    }
+    assert_eq!(observed["observations"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        observed["observations"][0]["observed"],
+        baseline["expectations"][0]["observed"]
+    );
+    assert_eq!(observed["observations"][1]["observed"], "object missing");
+    assert_eq!(invoke(&["--observe", "1@11"], "run").status.code(), Some(2));
+    // Exercise text filtering and boundary notes as well as the JSON contract.
+    let text = |flags: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_rsage"))
+            .args(["sim", "run", "--profile"])
+            .arg(&profile_path)
+            .arg(&scenario_path)
+            .args(flags)
+            .output()
+            .unwrap()
+    };
+    let quiet = text(&["--only-fail"]);
+    assert!(quiet.status.success());
+    assert!(!String::from_utf8_lossy(&quiet.stdout).contains("PASS tick"));
+    let notes = text(&["--notes", "--observe", "1,999@1"]);
+    assert!(notes.status.success());
+    let notes = String::from_utf8_lossy(&notes.stdout);
+    assert!(notes.contains("tick 1 object 999: object missing"));
+    assert!(notes.contains("NOTE tick 0 object 1:"));
+    scenario["expect"][0]["health"] = 9.into();
+    fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
+    let failed = text(&["--only-fail"]);
+    assert_eq!(failed.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&failed.stdout).contains("FAIL tick 1 object 1"));
+    scenario["expect"] = serde_json::json!([]);
+    scenario["presented"] = serde_json::json!([{"unit": "AmericaInfantryRanger", "ids": [1]}]);
+    fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
+    assert!(invoke(&[], "run").status.success());
+    for ids in [
+        serde_json::json!([]),
+        serde_json::json!([0]),
+        serde_json::json!([1, 1]),
+    ] {
+        scenario["presented"][0]["ids"] = ids;
+        fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
+        assert_eq!(invoke(&[], "run").status.code(), Some(2));
+    }
+    scenario = saved;
+    fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
     // Unsupported gameplay fields must be rejected after a valid recapture too.
     let weapon_path = zh.join("Data/INI/Weapon.ini");
     let weapon = fs::read_to_string(&weapon_path)

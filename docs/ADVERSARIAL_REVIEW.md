@@ -122,3 +122,20 @@ tread locomotor).
 3. Add the pitfalls and scoping rules above to `AGENTS.md`/`WORKFLOW.md`.
 4. Re-scope vehicle combat into the three steps above, update `docs/NEXT.md`, then start with
    per-damage-type armor tables. Keep all Ranger vectors bit-identical.
+
+## Implementation disposition (2026-10-12)
+
+T1/T2: compact observations, failure filtering and boundary notes are CLI options.
+T3: context ranges and configurable symbol length retain hashes and budgets.
+T4: existing `assets terrain --point` already provides height and cell maximum;
+its command is documented instead of adding a duplicate interface.
+T5: a minimal template and stock-scenario copy procedure are documented.
+T6: quiet stage summaries retain full logs and passing-run timings; package
+selection narrows lint as well as tests. Synthetic Rust tests cover these contracts.
+C1/C2: scaffold defaults and shared installed-test helpers remove repeated setup.
+C3: host-only scenario `presented` contracts replace the produced-unit name table,
+and the sweep now requires every declared ID to appear with the correct template.
+C4: retained spawn catalogs are grouped on World without changing enable/callback order.
+Pitfalls, early lint, source-size scoping and bounded reading are in WORKFLOW;
+NEXT splits vehicle combat into three dependent subsystem outcomes. No gameplay
+or visual behavior was intentionally changed by this process work.

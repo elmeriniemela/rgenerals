@@ -138,7 +138,7 @@ pub struct DrawData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dying_animation: Option<String>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct ThingTemplate {
     pub name: String,
@@ -244,7 +244,7 @@ pub struct TerrainSetup {
     #[serde(default)]
     pub active_boundary: usize,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Scenario {
     pub schema_version: u32,
@@ -370,13 +370,7 @@ pub struct World {
     move_priorities: Arc<[i32]>,
     group_config: GroupConfig,
     construction: Option<crate::construction::System>,
-    /// Per-template host specs retained so objects created during play (production)
-    /// are registered like setup objects.
-    geometries: Arc<[crate::partition::Geometry]>,
-    physics_defs: Arc<[Option<crate::physics::Definition>]>,
-    move_specs: Arc<[Option<MoveSpec>]>,
-    truck_specs: Arc<[Option<crate::supply::TruckSpec>]>,
-    dock_specs: Arc<[Option<Arc<crate::supply::DockSpec>>]>,
+    retained: RetainedSpecs,
     production: Option<crate::production::System>,
     /// Supply docks and manager lists; interior mutability lets AI callbacks that
     /// only see a read-only world view reserve and release docking slots.
@@ -385,6 +379,18 @@ pub struct World {
     pending_destroy: Vec<u32>,
     stub_updates: u64,
     boundaries: Vec<Boundary>,
+}
+
+/// Immutable template catalogs used by setup and runtime-created objects.
+#[derive(Debug, Clone, Default)]
+struct RetainedSpecs {
+    /// Per-template host specs retained so objects created during play (production)
+    /// are registered like setup objects.
+    geometries: Arc<[crate::partition::Geometry]>,
+    physics_defs: Arc<[Option<crate::physics::Definition>]>,
+    move_specs: Arc<[Option<MoveSpec>]>,
+    truck_specs: Arc<[Option<crate::supply::TruckSpec>]>,
+    dock_specs: Arc<[Option<Arc<crate::supply::DockSpec>>]>,
 }
 
 /// Host-prepared ground movement inputs for one template.
@@ -681,11 +687,7 @@ impl World {
             move_priorities: Arc::new([]),
             group_config: GroupConfig::default(),
             construction: None,
-            geometries: Arc::new([]),
-            physics_defs: Arc::new([]),
-            move_specs: Arc::new([]),
-            truck_specs: Arc::new([]),
-            dock_specs: Arc::new([]),
+            retained: RetainedSpecs::default(),
             production: None,
             hub: Default::default(),
             supply_enabled: false,
@@ -1040,7 +1042,7 @@ impl World {
             cell_size,
         )?;
         self.partition_cell_size = cell_size;
-        self.geometries = geometries.into();
+        self.retained.geometries = geometries.into();
         for o in self.objects() {
             partition.register(
                 o.actor.id,
@@ -1114,7 +1116,7 @@ impl World {
         identity.update(&serde_json::to_vec(&(definitions, forces)).map_err(|e| e.to_string())?);
         self.config_crc = identity.value();
         self.physics_enabled = true;
-        self.physics_defs = definitions.into();
+        self.retained.physics_defs = definitions.into();
         self.physics = modules;
         self.forces = forces.to_vec();
         Ok(())
@@ -1281,7 +1283,7 @@ impl World {
         self.config_crc = identity.value();
         self.pathfinder = Some(finder);
         self.movement_enabled = true;
-        self.move_specs = specs.into();
+        self.retained.move_specs = specs.into();
         Ok(())
     }
     /// A mover's locomotor, motion state and initial pathfinder occupancy.
@@ -1666,7 +1668,7 @@ impl World {
         {
             return Some(r.bounding_circle_radius);
         }
-        let g = self.geometries.get(template)?;
+        let g = self.retained.geometries.get(template)?;
         Some(match g.shape {
             crate::partition::Shape::Box => (g.major * g.major + g.minor * g.minor).sqrt(),
             _ => g.major,

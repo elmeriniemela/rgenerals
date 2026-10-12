@@ -87,11 +87,8 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
     };
     let update = MODULEINTERFACE_UPDATE;
     let template = ThingTemplate {
-        small_arms_armor: None,
-        build_variations: vec![],
         name: "unit".into(),
         definitions: Some(definitions),
-        draw: None,
         modules: vec![
             body(),
             spec(
@@ -106,8 +103,7 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
             ai(),
         ],
         kind_of: vec!["SELECTABLE".into()],
-        can_stealth: false,
-        fence_width: 0.0,
+        ..Default::default()
     };
     let objects = [(91, 1, 0.0), (7, 2, 100.0), (42, 2, 1000.0)]
         .into_iter()
@@ -132,20 +128,12 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
             content_fingerprint: "synthetic".into(),
             seed: 7,
             tick_limit: 400,
-            terrain: None,
-            forces: vec![],
-            locomotor_probes: vec![],
-            movement: false,
-            construction: None,
-            supply: false,
-            production: false,
-            map_objects: false,
             objects,
             messages: vec![
                 select(0, 1, &[91]),
                 order(0, 1, Message::DoAttackObject { target: 7 }),
             ],
-            assertions: vec![],
+            ..Default::default()
         },
         vec![template].into(),
     )
@@ -366,14 +354,7 @@ fn constructors_draw_randoms_and_pack_their_own_phase() {
         }
     };
     templates.push(ThingTemplate {
-        small_arms_armor: None,
-        kind_of: vec![],
-        can_stealth: false,
-        fence_width: 0.0,
-        build_variations: vec![],
         name: "rock".into(),
-        definitions: None,
-        draw: None,
         modules: vec![
             // FiringTracker: the derived FOREVER wake is a no-op, so NORMAL stays packed.
             helper(
@@ -426,6 +407,7 @@ fn constructors_draw_randoms_and_pack_their_own_phase() {
                 vec![],
             ),
         ],
+        ..Default::default()
     });
     // Two allocated identities after the explicit 91/7/42.
     for _ in 0..2 {
@@ -1026,9 +1008,9 @@ fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> Wo
     if wall.is_none() {
         templates.push(ThingTemplate {
             name: "hut".into(),
+            kind_of: vec!["STRUCTURE".into(), "IMMOBILE".into()],
             definitions: None,
             modules: vec![],
-            kind_of: vec!["STRUCTURE".into(), "IMMOBILE".into()],
             ..templates[0].clone()
         });
         let mut hut = s.objects[1].clone();

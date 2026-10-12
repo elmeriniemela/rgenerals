@@ -1,4 +1,5 @@
 {
+  "presented": [{"unit": "AmericaInfantryRanger", "ids": [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]}],
   "review": "Two USA players, a barracks and a power plant each, 500 units apart. Player 1 (recorded commands) trains three Rangers and gathers them at its rally point. Player 2 is a scripted opponent (not the stock AI): every 60 frames it tops its barracks queue up to three Rangers, and once five stand idle at its rally point it sends them all against the closest enemy structure. Watch the first wave leave around tick 1400, the defenders open fire as it nears, the wave die, and the player 1 barracks end damaged but standing. The opponent's decisions are ordinary recorded messages (see the HUD message list); the supply center, construction meshes and the barracks models may not be drawn.",
   "expect": [
     {

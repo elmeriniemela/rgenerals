@@ -5,24 +5,8 @@ use common::*;
 use rsage_scenario::World;
 use serde_json::{Value, json};
 
-fn load_value(name: &str, value: &Value) -> Option<World> {
-    let vfs = vfs()?;
-    let dir = root().join("target/skirmish-tests");
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join(format!("{name}.json"));
-    std::fs::write(&path, serde_json::to_vec(value).unwrap()).unwrap();
-    Some(rsage_scenario::load_with_vfs(vfs, &path).unwrap().initial)
-}
 fn rush() -> Value {
-    let source = root().join("scenarios/scripted-rush.json");
-    let mut value: Value = serde_json::from_slice(&std::fs::read(source).unwrap()).unwrap();
-    value["expect"] = json!([]);
-    value
-}
-fn run(world: &mut World, ticks: u32) {
-    for _ in 0..ticks {
-        world.step(|_| {});
-    }
+    scenario_value("scripted-rush")
 }
 
 #[test]

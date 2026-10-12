@@ -23,12 +23,10 @@ fn original_duration_and_binary32_progress_match_extracted_source() {
             earned: 0,
         };
         let r = Rules {
-            height_variation: 0.0,
-            edge_distance: 0.0,
-            supply_border: 0.0,
             low_energy_penalty: real(3),
             min_low_energy_speed: real(4),
             max_low_energy_speed: real(5),
+            ..Default::default()
         };
         let frames = construction::frames(real(0), &p, &r);
         assert_eq!(frames as i64, case["expected"][0].as_i64().unwrap(), "{i}");

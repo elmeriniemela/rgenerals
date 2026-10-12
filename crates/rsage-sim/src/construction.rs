@@ -31,7 +31,7 @@ pub struct Spec {
     pub exit_width: f32,
     pub bib_width: f32,
 }
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Default)]
 pub struct Rules {
     pub height_variation: f32,
     pub edge_distance: f32,

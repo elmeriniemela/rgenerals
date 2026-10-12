@@ -43,6 +43,70 @@ done
 tests compare against on every run. Rerun one (with `--check`) only when changing
 its harness or the original routine it extracts.
 
+## Compact diagnostics and scenario setup
+
+`check.sh` prints stage summaries or the first 20 diagnostic lines; full logs are
+`target/fmt.log`, `target/clippy.log`, `target/test.log`. Set `RSAGE_VERBOSE=1`
+for successful-stage output. `-p <crate>` narrows both lint and tests. Failed runs
+retain logs and do not append timings.
+
+```bash
+cargo run --profile checked -p rsage-cli -- sim run --profile artifacts/stock.json scenarios/base-expansion.json --observe 1,5,6@601,1000 --notes
+cargo run --profile checked -p rsage-cli -- sim run --profile artifacts/stock.json scenarios/base-expansion.json --only-fail
+cargo run --profile checked -p rsage-cli -- assets terrain --profile artifacts/stock.json 'maps/tournament desert/tournament desert.map' --point 600 500
+```
+
+Observations are read-only rows at completed ticks `1..=tick_limit`; IDs absent at
+that tick report `object missing`. IDs/ticks are sorted/deduplicated, with at most
+10,000 rows. Observing hides successful expectation rows; failures and exit codes
+remain. JSON retains all expectations and adds `observations` when requested.
+`--notes` prints recorded boundary notes with their original tick/object; JSON
+already includes these. `assets terrain --point X Y` supplies logical height,
+normal and maximum cell height, so no separate height command or throwaway test
+is needed; repeat `--point` for several coordinates.
+
+For a new stock-data scenario, copy `scenarios/base-expansion.json` to a new
+`scenarios/<name>.json`, retain its schema/rules/fingerprint and terrain header,
+and replace objects, messages, controllers, review and expectations together.
+Keep only the enabled systems needed by the outcome. Probe it with `--observe`
+before writing tick-anchored expectations. Use `target/` for temporary variants.
+A minimal headless object-world template (replace the fingerprint and unit):
+
+```json
+{
+  "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
+  "content_fingerprint": "REPLACE_WITH_PROFILE_FINGERPRINT",
+  "seed": 7, "tick_limit": 30,
+  "objects": [{"id": 1, "player": 1, "unit": "AmericaInfantryRanger",
+    "position": [0, 0, 0], "aim_inputs": {"relative_angle": 0,
+    "aim_delta": 0, "preventing_aim": false}, "module_tags": null}],
+  "messages": [], "review": "Describe the visible outcome", "expect": []
+}
+```
+
+Optional host-only `presented` entries, for example
+`[{"unit":"AmericaVehicleChinook","ids":[4]}]`, declare runtime-created objects
+for the headless viewer sweep. It checks template identity, instance position,
+every-tick shared-core checksums, and that every declared ID was seen. Empty
+ID groups, zero/duplicate IDs and unknown fields are rejected. This metadata
+never enters simulation state. Tests reuse `tests/common/mod.rs` fixture helpers;
+retained geometry/physics/movement/supply catalogs live in `World::retained`.
+
+## Known setup pitfalls
+
+- Placed objects are not snapped to ground. Query terrain first and set building
+  Z to its height (40 on the Tournament Desert plateau); underground buildings block LOS.
+- Before adding a struct field, search `Name {` across `crates/`. Object-world
+  `Scenario`, construction `Rules` and `ThingTemplate` implement `Default` for
+  Rust scaffolding; use struct updates in tests. Defaults do not relax JSON schemas.
+- Object scenarios deny unknown fields. Host-only `review`, `expect`, `controllers`
+  and `presented` are stripped in the scenario loader before core deserialization.
+- Expectation IDs created during play require construction enabled (`expect::validate`).
+- Keep probes within `tick_limit`; step clone lockstep worlds the same number of times.
+- Boundary notes use static strings (`&'static str`).
+- Add one UAT entry per changed visual outcome after headless checks; remove none
+  without user review. Tooling/refactors with unchanged visuals need no new review.
+
 ## Timings
 
 Each passing `tools/check.sh` run appends to `artifacts/timings.tsv`: UTC time,
@@ -59,7 +123,7 @@ viewable scenario names a map, its units and commands, a `review` text and
 tick-anchored `expect` entries (`tick`, `object`, `see`, plus any of `state`,
 `near`/`within`, `health`, `shots`, `min_shots`, `dead`). Agents run
 `target/release/rsage sim run --profile artifacts/stock.json <scenario>`, which
-prints every expectation with PASS/FAIL and the observed state, and the installed
+prints expectations with PASS/FAIL and the observed state (`--only-fail` hides passes), and the installed
 scenario tests require all of them. The user opens the same file:
 
 ```bash
@@ -81,7 +145,9 @@ keep entries pending until the user reports review or removes them. Controls: [V
    Prefer a usable gameplay command/outcome; include its necessary prerequisites.
    An isolated provider or diagnostic view is not the default stopping point. If a
    dependency prevents integration, record the exact boundary and next connection.
-   Before editing, trace the complete command lifecycle: validation, state transitions,
+   Before choosing NEXT, count the relevant original files and search module dependencies.
+   Record rough sub-step sizes; split a task whose first read exposes a 1000+ line
+   dependency before promising the whole outcome. Before editing, trace the complete command lifecycle: validation, state transitions,
    callbacks, accounting and cleanup. Identify required dependencies and unresolved
    source questions; audit prerequisites early and include them in the usable outcome.
    NEXT records the outcome, dependencies/unsupported boundaries, acceptance cases and
@@ -92,7 +158,9 @@ keep entries pending until the user reports review or removes them. Controls: [V
    Reuse extracted oracle harnesses and generate repetitive bindings mechanically;
    reuse proven small helpers when duplication is evident, without new frameworks.
 3. Check affected interface/schema/vertex-layout contracts first, then iterate with
-   `bash tools/check.sh -p <crate>` (or a single `cargo test` binary). Failing
+   `bash tools/check.sh -p <crate>` (or a single `cargo test` binary). Run
+   `cargo fmt --all` and `cargo clippy --profile checked -p <crate> --all-targets -- -D warnings`
+   early, before broad acceptance. Failing
    tests report the first differing tick/field/random state. New behaviour gets a
    Rust test or a scenario expectation, never a separate script. Scratch logs go
    under `target/`; `artifacts/` holds profiles, sessions and `timings.tsv`.
@@ -162,14 +230,18 @@ not attempt to infer semantic duplication from prose.
 python3 tools/context.py
 python3 tools/context.py --section docs/WORKFLOW.md 'Documentation ownership'
 python3 tools/context.py --symbol crates/rsage-scenario/src/lib.rs load_with_vfs
+python3 tools/context.py --symbol crates/rsage-scenario/src/lib.rs load_with_vfs --lines 35
+python3 tools/context.py --range crates/rsage-scenario/src/lib.rs 41 60
 python3 tools/context.py --output target/context/current.md
 ```
 
 Without selectors, the packet contains STATUS/NEXT; UAT stays outside the packet.
-Read UAT only when adding or handling reviews. With `--section` or `--symbol`,
+Read UAT only when adding or handling reviews. With `--section`, `--symbol` or `--range`,
 only the requested excerpts are included; the initial brief is not repeated.
 Packets include current file SHA-256 and numbered lines. Requested sections end at
-the next sibling heading; symbol searches show at most three short anchors. Missing
+the next sibling heading; symbol searches show at most three anchors with three
+preceding lines and `--lines N` lines starting at each match (default 16).
+`--range PATH A B` selects inclusive numbered lines and rejects invalid bounds. Missing
 anchors fail instead of silently using stale line numbers. Default budgets are 260
 lines/24,000 characters; truncation is explicit. Original source is opt-in via an
 exact file/symbol, never copied into committed task fixtures. Output files stay in

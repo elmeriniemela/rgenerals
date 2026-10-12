@@ -1,4 +1,5 @@
 {
+  "presented": [{"unit": "AmericaVehicleHumvee", "ids": [3]}],
   "review": "USA war factory with a power plant. At tick 5 the player queues a Humvee ($700, 300 frames) and at tick 8 sets the rally point to the north-east. The entry reaches 100% at tick 310 but the factory door must open first (98 frames), so the Humvee only appears at tick 404 at the factory's create point (progress keeps counting past 100% meanwhile), drives the exit path and parks at the rally point. Door model animation, other vehicle types and the queue UI are not ported (tank locomotors are unported); the factory model may not be drawn.",
   "expect": [
     {

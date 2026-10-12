@@ -6,26 +6,6 @@ use common::*;
 use rsage_scenario::World;
 use serde_json::{Value, json};
 
-fn load_variant(name: &str, edit: impl FnOnce(&mut Value)) -> Option<World> {
-    let vfs = vfs()?;
-    let source = root().join("scenarios/base-expansion.json");
-    let mut value: Value = serde_json::from_slice(&std::fs::read(source).unwrap()).unwrap();
-    value["expect"] = json!([]);
-    edit(&mut value);
-    let dir = root().join("target/base-tests");
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join(format!("{name}.json"));
-    std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
-    Some(rsage_scenario::load_with_vfs(vfs, &path).unwrap().initial)
-}
-fn money(world: &World) -> u32 {
-    world.core().unwrap().construction_report().unwrap().players[&1].money
-}
-fn run(world: &mut World, ticks: u32) {
-    for _ in 0..ticks {
-        world.step(|_| {});
-    }
-}
 fn noted(world: &World, note: &str) -> bool {
     world
         .core()
@@ -40,7 +20,7 @@ fn message(tick: u32, body: Value) -> Value {
 
 #[test]
 fn a_supply_center_beside_a_supply_source_is_refused_without_charge() {
-    let Some(mut world) = load_variant("near", |v| {
+    let Some(mut world) = load_variant("base-expansion", "near", |v| {
         // Only the barracks and the refused supply center.
         v["messages"].as_array_mut().unwrap().truncate(3);
         v["tick_limit"] = json!(800);
@@ -55,7 +35,7 @@ fn a_supply_center_beside_a_supply_source_is_refused_without_charge() {
 
 #[test]
 fn a_cancelled_center_blocks_the_war_factory_and_refunds_in_full() {
-    let Some(mut world) = load_variant("cancel", |v| {
+    let Some(mut world) = load_variant("base-expansion", "cancel", |v| {
         let messages = v["messages"].as_array_mut().unwrap();
         messages.retain(|m| m["tick"].as_u64().unwrap() < 700);
         messages.push(message(
@@ -87,8 +67,8 @@ fn a_cancelled_center_blocks_the_war_factory_and_refunds_in_full() {
 #[test]
 fn the_full_base_replays_identically_and_every_building_pays_off() {
     let (Some(mut a), Some(mut b)) = (
-        load_variant("full-a", |_| {}),
-        load_variant("full-b", |_| {}),
+        load_variant("base-expansion", "full-a", |_| {}),
+        load_variant("base-expansion", "full-b", |_| {}),
     ) else {
         return;
     };

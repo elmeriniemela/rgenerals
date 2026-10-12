@@ -1,40 +1,51 @@
-# Next task: vehicle combat (milestone 5 → 6 bridge)
+# Next task: damage-type and armor integration (vehicle combat step 1)
 
-Construction, supply, production and a scripted opponent ([CONTROLLER](CONTROLLER.md)) exist, but
-combat is still the Ranger rifle projection: only `SMALL_ARMS` damage against a default armor
-coefficient, no projectiles, and a produced Humvee or tank cannot shoot. [STATUS](STATUS.md)
-indexes capabilities; [PARITY](PARITY.md) owns coverage; [UAT](UAT.md) owns user review.
+Process improvements from [ADVERSARIAL_REVIEW](ADVERSARIAL_REVIEW.md) are implemented;
+commands and pitfalls live in [WORKFLOW](WORKFLOW.md). Vehicle combat has not started.
+[STATUS](STATUS.md) indexes capabilities; [PARITY](PARITY.md) owns coverage;
+[UAT](UAT.md) owns pending visual review.
 
 ## Outcome
 
-A produced USA Humvee fights Rangers and structures with its stock machine gun: weapon sets,
-damage types, full armor tables (including the Humvee's own armor) and the instant-hit fire path
-replace the Ranger-only projection for these units, with the existing Ranger results unchanged. The
-skirmish scenario gains a war factory whose Humvees join the defense, and a Ranger group is shown
-beating or losing to them by the stock numbers.
+Replace the frozen SMALL_ARMS/default-coefficient projection with stock weapon
+DamageType and per-damage-type default ArmorSet tables in the existing fire/body
+path. Rangers retain identical behavior and vectors. Exercise the generalized
+path through a stock-data scenario with expectations; do not claim Humvee combat
+until the turret and weapon-set path is integrated.
 
 ## Active contract
 
-- Retain [host-independent yaw rounding](LOCOMOTOR.md) and exact source-vector checks.
-- Trace `Weapon::fireWeapon`/`privateFireWeapon`, `WeaponTemplate` damage/range/bonus fields,
-  `Armor::adjustDamage`, `ActiveBody::attemptDamage` and `Object::kill`, plus the Humvee's
-  `TransportAIUpdate`/turret path, before editing: predicates, transitions, callbacks, accounting.
-  Generalize [COMBAT](COMBAT.md) and [ATTACK](ATTACK.md) instead of adding a second path.
-- Preserve update order, arithmetic and random draws; Ranger vectors must stay bit-identical.
-  State unsupported projectiles, area damage, veterancy and upgrades explicitly.
-- Expose results in scenarios with expectations through the CLI/viewer, without new viewer modes.
+- Preserve original arithmetic, update order, random draws and host-independent yaw.
+- Trace damage selection → armor lookup → ActiveBody damage → kill/cleanup before editing;
+  preserve the current Ranger command path instead of adding a second combat path.
+- Generate repetitive damage-type/table bindings from original source mechanically.
+- Explicitly defer turret aiming, conditional weapon-set swaps, projectiles, area damage,
+  veterancy/upgrades and tread locomotion. Crusader cannot load yet.
+- Bound original reads by symbols/ranges; use compact CLI probes and focused checks.
 
 ## First reads
 
-- `python3 tools/context.py`; PLAN milestone 5/6; D22, D31; [COMBAT](COMBAT.md), [ATTACK](ATTACK.md).
-- [SOURCE_INDEX](SOURCE_INDEX.md) attack and weapon/body rows; stock Humvee, Ranger and armor data.
+- `python3 tools/context.py`; PLAN milestone 5/6; D22, D31;
+  [COMBAT](COMBAT.md), [ATTACK](ATTACK.md), weapon/body rows in [SOURCE_INDEX](SOURCE_INDEX.md).
+- `ArmorTemplate::parseArmorCoefficients`/`adjustDamage`, WeaponTemplate DamageType,
+  `ActiveBody::attemptDamage`, `Object::kill`, Rust definitions and `World::fire`.
+- Size audit: original MD `Weapon.cpp` is 3531 lines, `TurretAI.cpp` 1466.
+  Read only the relevant symbols, and resolve hidden dependencies before implementation.
+
+## Sequence and rough size
+
+1. Damage types, full armor tables and integration into the current instant-hit path:
+   medium subsystem task; includes Ranger regression and invalid/unsupported inputs.
+2. Turret state machine and weapon-slot/set selection: large separate subsystem task;
+   trace idle/scan/aim/fire/recenter and TransportAIUpdate before promising completion.
+3. Humvee gun integration in production/skirmish: medium end-to-end task, dependent on
+   step 2; stock gun cadence/range, Ranger/structure victims, cleanup and replay.
 
 ## Acceptance
 
-- Focused cases first: damage-type and armor-coefficient tables against source values, range and
-  rate of fire of the Humvee gun, Humvee vs Ranger and vs structure, kill and cleanup, unchanged
-  Ranger-only regression, and replay determinism.
-- Use source-derived vectors for new arithmetic and a stock-data scenario; verify headless CLI/viewer
-  agreement.
-- Full installed-content acceptance and headless viewer sweep before committing
-  ([WORKFLOW](WORKFLOW.md)); add new visual checks to [UAT](UAT.md).
+- Stock table loading/spot values, default and damage-type coefficient selection,
+  unchanged Ranger vectors, kill/removal and replay determinism.
+- Synthetic unsupported-input checks and a stock-data scenario; headless CLI/viewer
+  agreement. Use source-derived arithmetic evidence, never claim executable parity.
+- Focused interface/lint checks first; full installed-content check once changes settle,
+  viewer sweep when presentation changes; record changed visual outcomes in UAT.

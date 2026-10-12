@@ -62,6 +62,8 @@ struct RunReport<'a> {
     range_queries: Option<Vec<rsage_sim::geometry::Query>>,
     review: &'a str,
     expectations: &'a [rsage_scenario::expect::Outcome],
+    #[serde(skip_serializing_if = "<[ObservationRow]>::is_empty")]
+    observations: &'a [ObservationRow],
 }
 
 pub fn run(
@@ -116,7 +118,20 @@ pub fn run(
         rsage_scenario::load_with_vfs(session.mount(profile_path)?, scenario_path)
     })?;
     match command {
-        Sim::Run { trace, .. } => {
+        Sim::Run {
+            trace,
+            observe,
+            only_fail,
+            notes,
+            ..
+        } => {
+            if let Some(o) = &observe
+                && (initial.core().is_none() || o.ticks.iter().any(|&t| t > scenario.tick_limit))
+            {
+                return Err(Error(
+                    "--observe requires a schema-2 world and ticks within tick_limit".into(),
+                ));
+            }
             let mut world = initial;
             let mut events = vec![];
             let mut checksums = vec![];
@@ -127,6 +142,7 @@ pub fn run(
             let mut terrain_trace = vec![];
             let mut partition_trace = vec![];
             let mut physics_trace = vec![];
+            let mut observations = vec![];
             let mut shots = 0_u32;
             let mut checker = rsage_scenario::expect::Checker::new(&expect);
             timed(timings, "sim.ticks", || {
@@ -138,6 +154,17 @@ pub fn run(
                         }
                     });
                     checker.observe(&world);
+                    if let Some(o) = &observe
+                        && o.ticks.contains(&world.tick())
+                    {
+                        for &object in &o.objects {
+                            observations.push(ObservationRow {
+                                tick: world.tick(),
+                                object,
+                                observed: rsage_scenario::expect::describe(&world, object),
+                            });
+                        }
+                    }
                     if trace {
                         if let Some(report) = world.physics_report() {
                             physics_trace.push(rsage_sim::physics::Frame {
@@ -236,6 +263,7 @@ pub fn run(
                     range_queries: world.range_queries(),
                     review: &review,
                     expectations: &checker.outcomes,
+                    observations: &observations,
                 })?;
             } else {
                 println!(
@@ -253,7 +281,18 @@ pub fn run(
                         a.id, a.health, a.shots, a.death_tick
                     );
                 }
+                for row in &observations {
+                    println!("tick {} object {}: {}", row.tick, row.object, row.observed);
+                }
+                if notes && let Some(core) = world.core() {
+                    for b in core.boundaries() {
+                        println!("NOTE tick {} object {}: {}", b.tick, b.object, b.note);
+                    }
+                }
                 for o in &checker.outcomes {
+                    if (only_fail || observe.is_some()) && o.passed == Some(true) {
+                        continue;
+                    }
                     let e = &o.expectation;
                     println!(
                         "{} tick {} object {}: {} [{}]",
@@ -341,4 +380,39 @@ pub fn run(
         }
         Sim::Factory { .. } => unreachable!(),
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct Observation {
+    objects: Vec<u32>,
+    ticks: Vec<u32>,
+}
+#[derive(serde::Serialize)]
+struct ObservationRow {
+    tick: u32,
+    object: u32,
+    observed: String,
+}
+pub fn parse_observe(input: &str) -> std::result::Result<Observation, String> {
+    let (objects, ticks) = input.split_once('@').ok_or("expected OBJECTS@TICKS")?;
+    let list = |s: &str| -> std::result::Result<Vec<u32>, String> {
+        let mut values = s
+            .split(',')
+            .map(|v| {
+                v.parse::<u32>()
+                    .ok()
+                    .filter(|&v| v > 0)
+                    .ok_or_else(|| "IDs and ticks must be positive integers".to_string())
+            })
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        values.sort_unstable();
+        values.dedup();
+        Ok(values)
+    };
+    let objects = list(objects)?;
+    let ticks = list(ticks)?;
+    if objects.len().saturating_mul(ticks.len()) > 10000 {
+        return Err("at most 10000 observation rows allowed".into());
+    }
+    Ok(Observation { objects, ticks })
 }

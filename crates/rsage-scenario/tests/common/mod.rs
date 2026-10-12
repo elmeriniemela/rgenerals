@@ -198,3 +198,45 @@ pub fn values(value: &serde_json::Value) -> Vec<u64> {
         .map(|v| v.as_u64().unwrap())
         .collect()
 }
+
+/// Edit a shipped scenario without duplicating fixture writers; generated JSON stays in target/.
+pub fn load_variant(
+    scenario: &str,
+    name: &str,
+    edit: impl FnOnce(&mut serde_json::Value),
+) -> Option<rsage_scenario::World> {
+    let mut value = scenario_value(scenario);
+    edit(&mut value);
+    load_value(&format!("{scenario}-{name}"), &value)
+}
+pub fn scenario_value(scenario: &str) -> serde_json::Value {
+    let mut value: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(root().join(format!("scenarios/{scenario}.json"))).unwrap(),
+    )
+    .unwrap();
+    value["expect"] = serde_json::json!([]);
+    value
+}
+pub fn load_value(name: &str, value: &serde_json::Value) -> Option<rsage_scenario::World> {
+    let vfs = vfs()?;
+    let dir = root().join("target/scenario-tests");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(format!("{name}.json"));
+    std::fs::write(&path, serde_json::to_vec(value).unwrap()).unwrap();
+    Some(rsage_scenario::load_with_vfs(vfs, &path).unwrap().initial)
+}
+pub fn money(world: &rsage_scenario::World) -> u32 {
+    world.core().unwrap().construction_report().unwrap().players[&1].money
+}
+pub fn queue(world: &rsage_scenario::World, producer: u32) -> Vec<(u32, f32)> {
+    world.core().unwrap().production_report().unwrap().queues[&producer]
+        .entries
+        .iter()
+        .map(|e| (e.id, e.percent))
+        .collect()
+}
+pub fn run(world: &mut rsage_scenario::World, ticks: u32) {
+    for _ in 0..ticks {
+        world.step(|_| {});
+    }
+}
