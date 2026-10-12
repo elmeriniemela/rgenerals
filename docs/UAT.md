@@ -126,3 +126,9 @@ Scenarios `ranger-locomotor-goals.json`, `ranger-physics-forces.json`, `ranger-s
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/ranger-sandbox.json --paused
 ```
+
+Scenario `scenarios/crusader-attack-move.json`. New: a Crusader ordered to attack-move to (900, 700) stops to kill two enemy Humvees on the way (it stays in AI ATTACK MOVE TO on the HUD), keeps marching, idles at the destination and does not shoot the power plant it passes. In the sandbox, Ctrl plus right click attack-moves the selection. Known limits: no crates, formations or waypoint paths ([ATTACK_MOVE](ATTACK_MOVE.md)); headless checks cover it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/crusader-attack-move.json --paused
+```

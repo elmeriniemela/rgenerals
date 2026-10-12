@@ -19,6 +19,8 @@ pub enum Button {
     AddSelect,
     /// Right click: move to ground or attack an enemy unit.
     Command,
+    /// Ctrl-right click: attack-move to the ground point.
+    AttackMove,
     /// Stop key.
     Stop,
 }
@@ -131,6 +133,9 @@ pub fn press(
         }
         (Button::Command, Some(Pick::Ground(position))) if selected => {
             Message::DoMoveTo { position }
+        }
+        (Button::AttackMove, Some(Pick::Ground(position))) if selected => {
+            Message::DoAttackMoveTo { position }
         }
         (Button::Stop, _) if selected => Message::DoStop,
         _ => return Ok(None),

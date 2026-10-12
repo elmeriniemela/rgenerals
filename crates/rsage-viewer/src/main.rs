@@ -60,6 +60,7 @@ struct App {
     /// Cursor at the last button press (left, right): a release nearby is a click.
     pressed: [[f32; 2]; 2],
     shift: bool,
+    ctrl: bool,
     scenario: PathBuf,
     export: PathBuf,
     error: Option<String>,
@@ -170,6 +171,8 @@ impl ApplicationHandler for App {
                 } else if self.dragging[index] && moved < 4.0 {
                     self.input(if index == 0 && self.shift {
                         input::Button::AddSelect
+                    } else if index == 1 && self.ctrl {
+                        input::Button::AttackMove
                     } else {
                         [input::Button::Select, input::Button::Command][index]
                     });
@@ -185,6 +188,7 @@ impl ApplicationHandler for App {
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.shift = modifiers.state().shift_key();
+                self.ctrl = modifiers.state().control_key();
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let down = event.state == ElementState::Pressed;
@@ -512,6 +516,7 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         cursor: [0.0; 2],
         pressed: [[0.0; 2]; 2],
         shift: false,
+        ctrl: false,
         scenario: path,
         export: args.export,
         error: None,

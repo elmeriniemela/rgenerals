@@ -1100,3 +1100,41 @@ fn kills_promote_a_crusader_whose_shells_then_hit_harder_and_faster() {
         assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
     }
 }
+
+#[test]
+fn attack_move_engages_targets_on_the_way_then_resumes_deterministically() {
+    let mut states = std::collections::BTreeSet::new();
+    let Some(run) = play("crusader-attack-move.json", |world| {
+        let core = world.core().unwrap();
+        if let Some(state) = core.object(6).and_then(|o| o.ai()).and_then(|a| a.state()) {
+            states.insert(state);
+        }
+    }) else {
+        return;
+    };
+    assert!(run.assertions);
+    assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
+    // The nested attack machine fights inside AI_ATTACK_MOVE_TO: the tank itself never
+    // enters AI_ATTACK_OBJECT, and it ends idle at its destination.
+    assert!(states.contains(&rsage_sim::ai::AI_ATTACK_MOVE_TO));
+    assert!(!states.contains(&rsage_sim::ai::AI_ATTACK_OBJECT));
+    let hits = |target| {
+        run.events
+            .iter()
+            .filter(|e| e.source == 6 && e.target == target)
+            .count()
+    };
+    // Four 60-damage shells kill each 240-health Humvee; the plant is never shot.
+    assert_eq!((hits(4), hits(5), hits(3)), (4, 4, 0));
+    let vfs = vfs().unwrap();
+    let prepared =
+        rsage_scenario::load_with_vfs(vfs, &root().join("scenarios/crusader-attack-move.json"))
+            .unwrap();
+    let mut first = prepared.initial;
+    let mut replay = first.clone();
+    for tick in 0..prepared.scenario.tick_limit {
+        first.step(|_| {});
+        replay.step(|_| {});
+        assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
+    }
+}

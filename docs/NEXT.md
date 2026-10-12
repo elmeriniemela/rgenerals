@@ -1,29 +1,29 @@
-# Next task: attack-move orders and the attack-move state machine
+# Next task: guard orders and the guard state machine
 
-Idle acquisition and targeting are ported ([TARGETING](TARGETING.md)) and wrecks now clean
-up after themselves ([OCL](OCL.md)). Units still cannot be told to advance while engaging
-whatever they meet. [STATUS](STATUS.md) indexes capabilities, [PARITY](PARITY.md) owns
-coverage and [UAT](UAT.md) owns pending visual review.
+Attack-move marches and fights ([ATTACK_MOVE](ATTACK_MOVE.md)); units still cannot hold and defend
+a position. [STATUS](STATUS.md) indexes capabilities, [PARITY](PARITY.md) owns coverage and
+[UAT](UAT.md) owns pending visual review.
 
 ## Outcome
 
-Port `MSG_DO_ATTACKMOVETO` through `AIGroup::groupAttackMoveToPosition` to each member's
-`aiAttackMoveToPosition`, `AIAttackMoveToState` with its nested attack-move state machine
-(idle without scanning, pick-up-crate, attack) and the mood-driven acquisition it relies
-on. Deliver a scenario where a Crusader group attack-moves past enemy units and a
-structure, engaging targets on the way, with expectations.
+Port `MSG_DO_GUARD_POSITION` through `AIGroup::groupGuardPosition` to each member's
+`aiGuardPosition`, `AIGuardState` with its guard machine (inner/outer scan, attack, return to
+the guard point) and `AIGuardInnerState`/`AIGuardOuterState`/`AIGuardReturnState` data from the
+AI settings. Deliver a scenario where a Crusader guarding a point attacks an intruder inside
+its guard range, returns afterwards, and ignores a target outside it, with expectations; add a
+sandbox key for the order.
 
 ## Active contract
 
-- Port the original draw order and update order; unsupported branches (crates, guard,
-  formations) are explicit boundaries, never silent skips.
+- Port the original draw order and update order; unsupported branches (tunnels, flying,
+  retaliation, stealth) are explicit boundaries, never silent skips.
 - Evidence: stock-data scenario with replay determinism; unchanged earlier scenarios.
 
 ## First reads
 
-- `AIGroup.cpp`: `groupAttackMoveToPosition`; `AIUpdate.cpp`: `aiAttackMoveToPosition`;
-  `AIStates.cpp`: `AIAttackMoveToState`, `AIAttackMoveStateMachine`.
-- `GameLogicDispatch.cpp`: `MSG_DO_ATTACKMOVETO`; [ATTACK](ATTACK.md), [MOVEMENT](MOVEMENT.md).
+- `AIGroup.cpp`: `groupGuardPosition`; `AIUpdate.cpp`: `aiGuardPosition`, `privateGuardPosition`;
+  `AIStates.cpp`: `AIGuardState`, `AIGuardMachine` states, `AIGuardInnerState`.
+- `AIData.ini` guard ranges (`GuardInner*`, `GuardOuter*`); [TARGETING](TARGETING.md), [ATTACK_MOVE](ATTACK_MOVE.md).
 
 ## Acceptance
 

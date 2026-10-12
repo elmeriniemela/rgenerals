@@ -289,6 +289,8 @@ pub enum Message {
     DoAttackObject { target: u32 },
     /// MSG_DO_MOVETO.
     DoMoveTo { position: [f32; 3] },
+    /// MSG_DO_ATTACKMOVETO.
+    DoAttackMoveTo { position: [f32; 3] },
     /// MSG_DO_STOP.
     DoStop,
     /// MSG_DOCK: the selected group docks with a supply warehouse or center.
@@ -2241,6 +2243,54 @@ impl World {
                 }
                 if let Some(&first) = self.selection(player).first() {
                     self.boundary(first, "move: group formation/pathfinding not ported");
+                }
+            }
+            Message::DoAttackMoveTo { position } => {
+                // groupAttackMoveToPosition: every member gets the clicked destination;
+                // those unable to attack plainly move.
+                let Some(members) = group else { return };
+                for id in members {
+                    let o = self.object(id).unwrap();
+                    let mobile = !self.templates[o.template].is_kind_of("IMMOBILE");
+                    let attacker = self.is_able_to_attack(o);
+                    self.command(
+                        id,
+                        CommandSource::Player,
+                        |ai, view, rng, effects, data, ctx| {
+                            let ModuleData::AiUpdate {
+                                forbid_player_commands,
+                                ..
+                            } = *data
+                            else {
+                                unreachable!()
+                            };
+                            if attacker {
+                                ai.attack_move_to_position(
+                                    view,
+                                    id,
+                                    rng,
+                                    effects,
+                                    ctx,
+                                    position,
+                                    mobile,
+                                    forbid_player_commands,
+                                    CommandSource::Player,
+                                )
+                            } else {
+                                ai.move_to_position(
+                                    view,
+                                    id,
+                                    rng,
+                                    effects,
+                                    ctx,
+                                    position,
+                                    mobile,
+                                    forbid_player_commands,
+                                    CommandSource::Player,
+                                )
+                            }
+                        },
+                    );
                 }
             }
             Message::DoStop => {

@@ -116,6 +116,9 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
         ),
         Message::DoAttackObject { target } => format!("ATTACK OBJECT {target}"),
         Message::DoMoveTo { position } => format!("MOVE TO {:.0} {:.0}", position[0], position[1]),
+        Message::DoAttackMoveTo { position } => {
+            format!("ATTACK MOVE TO {:.0} {:.0}", position[0], position[1])
+        }
         Message::ResumeConstruction { target } => format!("RESUME #{target}"),
         Message::DozerCancelConstruct => "CANCEL CONSTRUCTION".into(),
         Message::DozerConstruct { unit, position, .. } => {
@@ -145,6 +148,7 @@ pub fn ai_label(player: &Playback, id: u32) -> Option<(String, Option<&'static s
         ),
         Some(
             "AI_MOVE_TO"
+            | "AI_ATTACK_MOVE_TO"
             | "AI_FOLLOW_PATH"
             | "AI_FOLLOW_EXITPRODUCTION_PATH"
             | "AI_MOVE_AND_TIGHTEN",
@@ -157,6 +161,7 @@ pub fn ai_label(player: &Playback, id: u32) -> Option<(String, Option<&'static s
                         Some("AI_FOLLOW_PATH") => "AI FOLLOW PATH",
                         Some("AI_FOLLOW_EXITPRODUCTION_PATH") => "AI EXIT FACTORY",
                         Some("AI_MOVE_AND_TIGHTEN") => "AI GATHER",
+                        Some("AI_ATTACK_MOVE_TO") => "AI ATTACK MOVE TO",
                         _ => "AI MOVE TO",
                     },
                     p[0],

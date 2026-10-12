@@ -210,6 +210,11 @@ impl Motion {
         self.blocked_frames = 0;
         self.blocked_and_stuck = false;
     }
+    /// `setLocomotorGoalNone` and the cleared MOVING model condition.
+    pub fn set_goal_none(&mut self) {
+        self.goal_type = GoalType::None;
+        self.model_moving = false;
+    }
     /// friend_endingMove from an AIInternalMoveToState subclass outside this module.
     pub fn ending_move_from_state(&mut self) {
         self.ending_move();
@@ -712,6 +717,15 @@ pub struct MoveState {
     adjusts_destination: bool,
 }
 impl MoveState {
+    /// `AIInternalMoveToState::forceRepath`.
+    pub fn force_repath(&mut self) {
+        self.path_goal = [-100.0; 3];
+        self.path_timestamp = 0u32.wrapping_sub(MIN_REPATH_TIME);
+    }
+    /// `m_pathGoalPosition`.
+    pub fn path_goal(&self) -> [f32; 3] {
+        self.path_goal
+    }
     pub fn hash_state(&self, crc: &mut Crc) {
         let mut word = |v: u32| crc.update(&v.to_le_bytes());
         for p in [self.goal, self.path_goal] {

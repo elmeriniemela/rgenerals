@@ -28,6 +28,10 @@ pub const AI_MOVE_AND_TIGHTEN: u32 = 24;
 pub const AI_ATTACK_OBJECT: u32 = 10;
 pub const AI_DEAD: u32 = 13;
 pub const AI_DOCK: u32 = 14;
+pub const AI_ATTACK_MOVE_TO: u32 = 30;
+/// AIStates.h ATTACK_RETRY_COUNT / ATTACK_CLOSE_ENOUGH_CELLS.
+const ATTACK_RETRY_COUNT: i32 = 5;
+const ATTACK_CLOSE_ENOUGH_CELLS: f32 = 8.0;
 /// AIStates.cpp IDLE_COUNTDOWN_DELAY = LOGICFRAMES_PER_SECOND * 2.
 pub const IDLE_COUNTDOWN_DELAY: u32 = 60;
 /// Nested AIAttackMoveStateMachines the AIStateMachine constructor initializes.
@@ -183,6 +187,8 @@ struct Bound<'a, 'c, W: World> {
     motion: Option<&'a mut Motion>,
     ctx: Option<&'a mut motion::Ctx<'c>>,
     last_source: Option<CommandSource>,
+    /// Running the AIAttackMoveStateMachine (idle does not scan; goal is its own).
+    nested: bool,
 }
 /// The AI fields other than the machines (split from them for borrowing).
 #[derive(Debug, Clone)]
@@ -214,6 +220,21 @@ struct AiState {
     dock: Option<dock::Run>,
     /// SupplyTruckAIUpdate's carried state.
     truck: Option<Truck>,
+    /// The AI_ATTACK_MOVE_TO state instance and its nested machine.
+    attack_move: AttackMove,
+}
+/// AIAttackMoveToState: its own move state, retry counters and the nested
+/// AIAttackMoveStateMachine (AI_IDLE without scanning, AI_ATTACK_OBJECT).
+#[derive(Debug, Clone)]
+struct AttackMove {
+    machine: Option<Machine>,
+    /// The nested machine's goal object.
+    goal: Option<u32>,
+    st: motion::MoveState,
+    frame_to_sleep: u32,
+    retry: i32,
+    command_src: Option<CommandSource>,
+    used: bool,
 }
 
 struct VictimContext<'a, W: World> {
@@ -250,6 +271,122 @@ fn mobile<'x, 'c, W: World>(
 }
 
 impl<'c, W: World> Bound<'_, 'c, W> {
+    /// Run `f` on the nested AIAttackMoveStateMachine with its own goal object.
+    fn nested_run<R>(&mut self, f: impl FnOnce(&mut Machine, &mut Self) -> R) -> R {
+        let mut machine = self.ai.attack_move.machine.take().expect("nested machine");
+        std::mem::swap(&mut self.ai.goal_object, &mut self.ai.attack_move.goal);
+        self.nested = true;
+        let result = f(&mut machine, self);
+        self.nested = false;
+        std::mem::swap(&mut self.ai.goal_object, &mut self.ai.attack_move.goal);
+        self.ai.attack_move.machine = Some(machine);
+        result
+    }
+    fn nested_idle(&self) -> bool {
+        self.ai
+            .attack_move
+            .machine
+            .as_ref()
+            .and_then(|m| m.snapshot().current)
+            == Some(AI_IDLE)
+    }
+    /// `AIUpdateInterface::getNextMoodTarget` (human-controlled player, no team
+    /// target, passive mood, stealth or container).
+    fn next_mood_target(&mut self, called_by_ai: bool, during_idle: bool) -> Option<u32> {
+        let now = self.world.now();
+        let mood = self.ai.mood?;
+        if self.world.effectively_dead(self.id) || (during_idle && !mood.idle) {
+            return None;
+        }
+        if called_by_ai {
+            if now < self.ai.next_mood_check {
+                return None;
+            }
+            self.ai.next_mood_check = now.wrapping_add(mood.check_rate);
+            if self.ai.randomly_offset_mood {
+                let half = (mood.check_rate as i32) >> 1;
+                self.ai.next_mood_check = self
+                    .ai
+                    .next_mood_check
+                    .wrapping_add(self.rng.int(-half, half) as u32);
+                self.ai.randomly_offset_mood = false;
+            }
+        }
+        if mood.vision_range <= 0.0 {
+            return None;
+        }
+        self.world.closest_enemy(
+            self.id,
+            mood.vision_range,
+            mood.attack_buildings,
+            self.ctx.as_deref(),
+        )
+    }
+    /// `AIAttackMoveToState::update`.
+    fn update_attack_move(&mut self) -> i32 {
+        let now = self.world.now();
+        let mut force_retarget = false;
+        let mut repath = false;
+        if !self.nested_idle() {
+            if let Some((m, _)) = self.moving() {
+                m.set_goal_none();
+            }
+            self.nested_run(|m, b| m.update(now, b));
+            if self.nested_idle() {
+                force_retarget = true;
+                repath = true;
+                self.last_source = self.ai.attack_move.command_src;
+            } else {
+                return sm::CONTINUE;
+            }
+        }
+        if self.nested_idle()
+            && let Some(target) = self.next_mood_target(!force_retarget, false)
+        {
+            if let Some((m, _)) = self.moving() {
+                m.ending_move_from_state();
+            }
+            self.ai.attack_move.goal = Some(target);
+            self.nested_run(|m, b| m.set(AI_ATTACK_OBJECT, now, b).unwrap());
+            // The attack was picked up from the AI; no update until next frame.
+            self.last_source = Some(CommandSource::Ai);
+            return sm::CONTINUE;
+        }
+        if self.ai.attack_move.frame_to_sleep > now {
+            return sm::CONTINUE;
+        } else if self.ai.attack_move.frame_to_sleep == now {
+            repath = true;
+        }
+        let goal = self.ai.goal_position;
+        let (mut st, position) = (
+            std::mem::take(&mut self.ai.attack_move.st),
+            self.ctx.as_deref().map(|c| c.position),
+        );
+        let mut ret = sm::CONTINUE;
+        if let (Some(m), Some(c)) = (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
+            if repath {
+                m.enter_move_to(&mut st, c, goal);
+                st.force_repath();
+            }
+            ret = m.update_move_to(&mut st, c);
+        }
+        if ret != sm::CONTINUE
+            && self.ai.attack_move.retry >= 1
+            && let Some(position) = position
+        {
+            let path_goal = st.path_goal();
+            let (dx, dy) = (position[0] - path_goal[0], position[1] - path_goal[1]);
+            let close = ATTACK_CLOSE_ENOUGH_CELLS * crate::pathfinding::CELL_SIZE;
+            if dx * dx + dy * dy >= close * close {
+                ret = sm::CONTINUE;
+                self.ai.attack_move.retry -= 1;
+                // Sleep 3 seconds: attacks continue, movement does not.
+                self.ai.attack_move.frame_to_sleep = now + 3 * 30;
+            }
+        }
+        self.ai.attack_move.st = st;
+        ret
+    }
     fn moving(&mut self) -> Option<(&mut Motion, &mut motion::Ctx<'c>)> {
         match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
             (Some(m), Some(c)) => Some((m, c)),
@@ -280,6 +417,29 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                     .boundaries
                     .push("move: locomotor/pathfinder not ported");
                 sm::CONTINUE
+            }
+            AI_ATTACK_MOVE_TO => {
+                self.nested_run(|m, b| {
+                    m.clear(b);
+                    m.set(AI_IDLE, now, b).unwrap();
+                });
+                self.ai.attack_move.command_src = self.last_source;
+                self.ai.attack_move.retry = ATTACK_RETRY_COUNT;
+                self.ai.attack_move.frame_to_sleep = 0;
+                self.ai.attack_move.used = true;
+                let goal = self.ai.goal_position;
+                let mut st = std::mem::take(&mut self.ai.attack_move.st);
+                let result = match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
+                    (Some(m), Some(c)) => m.enter_move_to(&mut st, c, goal),
+                    _ => {
+                        self.effects
+                            .boundaries
+                            .push("move: locomotor/pathfinder not ported");
+                        sm::CONTINUE
+                    }
+                };
+                self.ai.attack_move.st = st;
+                result
             }
             AI_FOLLOW_PATH | AI_FOLLOW_EXITPRODUCTION_PATH => {
                 let exit = state == AI_FOLLOW_EXITPRODUCTION_PATH;
@@ -359,32 +519,14 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 let mut time_to_sleep = IDLE_COUNTDOWN_DELAY + u32::from(self.ai.idle_sleep_offset);
                 let old_offset = self.ai.idle_sleep_offset;
                 self.ai.idle_sleep_offset = 0;
+                // AIIdleState::DO_NOT_LOOK_FOR_TARGETS (the attack-move machine's idle).
+                if self.nested {
+                    return time_to_sleep as i32;
+                }
                 // getNextMoodTarget(true, true): gates precede the timer/random draw.
-                if let Some(mood) = self.ai.mood
-                    && mood.idle
-                    && !self.world.effectively_dead(self.id)
-                    && now >= self.ai.next_mood_check
-                {
-                    self.ai.next_mood_check = now.wrapping_add(mood.check_rate);
-                    if self.ai.randomly_offset_mood {
-                        let half = (mood.check_rate as i32) >> 1;
-                        self.ai.next_mood_check = self
-                            .ai
-                            .next_mood_check
-                            .wrapping_add(self.rng.int(-half, half) as u32);
-                        self.ai.randomly_offset_mood = false;
-                    }
-                    if mood.vision_range > 0.0 {
-                        self.effects.mood_target = self.world.closest_enemy(
-                            self.id,
-                            mood.vision_range,
-                            mood.attack_buildings,
-                            self.ctx.as_deref(),
-                        );
-                        if self.effects.mood_target.is_some() {
-                            return sm::CONTINUE;
-                        }
-                    }
+                if let Some(target) = self.next_mood_target(true, true) {
+                    self.effects.mood_target = Some(target);
+                    return sm::CONTINUE;
                 }
                 if self.ai.next_mood_check > now {
                     let mood_sleep = self.ai.next_mood_check - now;
@@ -413,6 +555,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 (Some(m), Some(c)) => m.update_move_to(&mut self.ai.move_to, c),
                 _ => sm::CONTINUE,
             },
+            AI_ATTACK_MOVE_TO => self.update_attack_move(),
             // AIDeadState::update: no locomotor goal, stays effectively dead.
             AI_DEAD => sm::CONTINUE,
             AI_DOCK => dock::update(self),
@@ -466,6 +609,15 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
         }
     }
     fn exit(&mut self, state: u32) {
+        if state == AI_ATTACK_MOVE_TO {
+            let now = self.world.now();
+            self.nested_run(|m, b| m.set(AI_IDLE, now, b).unwrap());
+            let mut st = std::mem::take(&mut self.ai.attack_move.st);
+            if let Some(m) = self.motion.as_deref_mut() {
+                st.on_exit(m);
+            }
+            self.ai.attack_move.st = st;
+        }
         if state == AI_DOCK {
             dock::exit(self);
         }
@@ -530,6 +682,7 @@ impl Ai {
                 state(AI_FOLLOW_PATH),
                 state(AI_FOLLOW_EXITPRODUCTION_PATH),
                 state(AI_MOVE_AND_TIGHTEN),
+                state(AI_ATTACK_MOVE_TO),
                 state(AI_ATTACK_OBJECT),
                 state(AI_DEAD),
                 state(AI_DOCK),
@@ -554,6 +707,17 @@ impl Ai {
                 group_used: false,
                 dock: None,
                 truck: None,
+                attack_move: AttackMove {
+                    machine: Some(
+                        Machine::new(vec![state(AI_IDLE), state(AI_ATTACK_OBJECT)]).unwrap(),
+                    ),
+                    goal: None,
+                    st: motion::MoveState::default(),
+                    frame_to_sleep: 0,
+                    retry: 0,
+                    command_src: None,
+                    used: false,
+                },
             },
             attack: Attack::default(),
             last_source: None,
@@ -628,6 +792,20 @@ impl Ai {
         if let Some(m) = &self.motion {
             m.hash_state(crc);
             self.s.move_to.hash_state(crc);
+            if self.s.attack_move.used {
+                crc.update(b"attack-move-v1");
+                self.s.attack_move.st.hash_state(crc);
+                let nested = self.s.attack_move.machine.as_ref().map(Machine::snapshot);
+                for v in [
+                    nested.and_then(|n| n.current).unwrap_or(u32::MAX),
+                    nested.map_or(0, |n| n.sleep_till),
+                    self.s.attack_move.goal.unwrap_or(u32::MAX),
+                    self.s.attack_move.frame_to_sleep,
+                    self.s.attack_move.retry as u32,
+                ] {
+                    crc.update(&v.to_le_bytes());
+                }
+            }
             self.attack.hash_state(crc);
             if self.s.group_used {
                 crc.update(b"group-v1");
@@ -715,8 +893,13 @@ impl Ai {
             motion: self.motion.as_mut(),
             ctx,
             last_source: self.last_source,
+            nested: false,
         };
-        f(&mut self.machine, &mut b)
+        let result = f(&mut self.machine, &mut b);
+        // friend_setLastCommandSource calls made by state callbacks persist.
+        let last_source = b.last_source;
+        self.last_source = last_source;
+        result
     }
     /// AIUpdateInterface::markAsDead (called by SlowDeathBehavior::onDie).
     pub fn mark_as_dead(&mut self) {
@@ -730,10 +913,14 @@ impl Ai {
         // AIStateMachine's constructor builds the AI_ATTACK_MOVE_TO and the two
         // AI_ATTACKFOLLOW_WAYPOINT_PATH states; each owns an AIAttackMoveStateMachine
         // whose initDefaultState enters its idle state (one draw apiece).
-        for _ in 0..NESTED_IDLE_MACHINES {
+        let mut effects = Effects::default();
+        self.with(world, id, rng, &mut effects, None, |_, b| {
+            let now = b.world.now();
+            b.nested_run(|m, b| m.initialize(now, b));
+        });
+        for _ in 1..NESTED_IDLE_MACHINES {
             rng.int(0, IDLE_COUNTDOWN_DELAY as i32);
         }
-        let mut effects = Effects::default();
         self.with(world, id, rng, &mut effects, None, |m, b| {
             m.initialize(world.now(), b)
         });
@@ -915,6 +1102,35 @@ impl Ai {
         self.command(world, id, rng, effects, ctx, source, AI_MOVE_TO, |s| {
             s.goal_position = position
         });
+        true
+    }
+    /// privateAttackMoveToPosition (player/script branch; no shot limit).
+    #[allow(clippy::too_many_arguments)]
+    pub fn attack_move_to_position<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        position: [f32; 3],
+        mobile: bool,
+        forbid_player: bool,
+        source: CommandSource,
+    ) -> bool {
+        if !self.allowed(world.effectively_dead(id), forbid_player, source) || !mobile {
+            return false;
+        }
+        self.command(
+            world,
+            id,
+            rng,
+            effects,
+            ctx,
+            source,
+            AI_ATTACK_MOVE_TO,
+            |s| s.goal_position = position,
+        );
         true
     }
     /// privateFollowPath / privateTightenToPosition for supported player infantry.

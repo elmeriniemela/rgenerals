@@ -1,0 +1,239 @@
+{
+  "presented": [
+    {
+      "unit": "AmericaTankCrusader",
+      "ids": [
+        6
+      ]
+    }
+  ],
+  "review": "A USA war factory produces a Crusader (id 6). At tick 451 it is ordered to attack-move to (900, 700), a point 450 units away past two enemy Humvees (ids 4, 5) and an enemy power plant (id 3). Unlike a plain move it keeps its AI_ATTACK_MOVE_TO state while it fights: as soon as the first Humvee is within weapon range (150) at about tick 530 the tank stops, fires a shell every 60 frames until the Humvee is dead (the Humvee's machine gun hits back), then resumes the march, stops again for the second Humvee, and finally arrives, idles at the destination and does not shoot at the structure it passes (a tank's idle mood never acquires buildings). Each kill is worth 50 experience (100 in total). The nested attack-move machine, mood-timed target scans and the retry rules for blocked paths follow AIAttackMoveToState; crates, formations and guard are not ported. Shells are drawn as the static shell model (yaw only); use the HUD state, health, shot and experience expectations.",
+  "expect": [
+    {
+      "tick": 404,
+      "object": 6,
+      "see": "The factory door releases the Crusader",
+      "state": "AI_FOLLOW_EXITPRODUCTION_PATH",
+      "near": [
+        440.0,
+        470.0
+      ],
+      "within": 15
+    },
+    {
+      "tick": 520,
+      "object": 6,
+      "see": "The Crusader is attack-moving toward the first enemy Humvee",
+      "state": "AI_ATTACK_MOVE_TO",
+      "shots": 0
+    },
+    {
+      "tick": 600,
+      "object": 4,
+      "see": "It stopped to engage the Humvee: two shells have hit it",
+      "state": "AI_ATTACK_OBJECT",
+      "health": 120
+    },
+    {
+      "tick": 760,
+      "object": 4,
+      "see": "The first Humvee is dead and gone",
+      "removed": true
+    },
+    {
+      "tick": 760,
+      "object": 6,
+      "see": "The Crusader is attack-moving again with 50 experience",
+      "state": "AI_ATTACK_MOVE_TO",
+      "experience": 50
+    },
+    {
+      "tick": 1100,
+      "object": 5,
+      "see": "The second Humvee is dead too",
+      "removed": true
+    },
+    {
+      "tick": 1100,
+      "object": 6,
+      "see": "Two kills: 100 experience",
+      "experience": 100,
+      "level": 0
+    },
+    {
+      "tick": 1300,
+      "object": 6,
+      "see": "The Crusader reached the destination and idles",
+      "state": "AI_IDLE",
+      "near": [
+        905.0,
+        705.0
+      ],
+      "within": 15
+    },
+    {
+      "tick": 1300,
+      "object": 3,
+      "see": "The power plant it passed was never attacked",
+      "health": 800
+    }
+  ],
+  "schema_version": 2,
+  "rules": "zero_hour_1_04_source_subset_v1",
+  "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
+  "seed": 1,
+  "tick_limit": 1500,
+  "terrain": {
+    "map": "maps/tournament desert/tournament desert.map",
+    "active_boundary": 0
+  },
+  "movement": true,
+  "objects": [
+    {
+      "player": 1,
+      "unit": "AmericaWarFactory",
+      "position": [
+        450.0,
+        500.0,
+        43.75
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 1,
+      "unit": "AmericaPowerPlant",
+      "position": [
+        450.0,
+        750.0,
+        41.25
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 2,
+      "unit": "AmericaPowerPlant",
+      "position": [
+        820.0,
+        720.0,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 2,
+      "unit": "AmericaVehicleHumvee",
+      "position": [
+        700,
+        560,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 2,
+      "unit": "AmericaVehicleHumvee",
+      "position": [
+        780.0,
+        540.0,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    }
+  ],
+  "messages": [
+    {
+      "tick": 0,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          1
+        ]
+      }
+    },
+    {
+      "tick": 5,
+      "player": 1,
+      "message": {
+        "type": "queue_unit_create",
+        "unit": "AmericaTankCrusader",
+        "production_id": 1
+      }
+    },
+    {
+      "tick": 8,
+      "player": 1,
+      "message": {
+        "type": "set_rally_point",
+        "object": 1,
+        "position": [
+          650.0,
+          400.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "tick": 450,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          6
+        ]
+      }
+    },
+    {
+      "tick": 451,
+      "player": 1,
+      "message": {
+        "type": "do_attack_move_to",
+        "position": [
+          900.0,
+          700.0,
+          0.0
+        ]
+      }
+    }
+  ],
+  "assertions": [],
+  "map_objects": false,
+  "supply": false,
+  "construction": {
+    "players": [
+      {
+        "player": 1,
+        "money": 2000
+      }
+    ],
+    "shroud_disabled": true
+  },
+  "production": true
+}
