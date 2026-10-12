@@ -58,6 +58,131 @@ impl Store {
     pub fn partition_cell_size(&self) -> f32 {
         self.globals.partition_cell_size
     }
+    pub fn supply_box_value(&self) -> u32 {
+        self.globals.supply_box_value
+    }
+    /// SupplyCenterDockUpdate / SupplyWarehouseDockUpdate module data with the
+    /// drawable's pristine dock bones (DockStart/DockAction/DockEnd/DockWaiting01..).
+    pub fn dock_spec(
+        &self,
+        vfs: &rsage_assets::vfs::VirtualFileSystem,
+        template: &rsage_sim::objects::ThingTemplate,
+    ) -> Result<Option<std::sync::Arc<rsage_sim::supply::DockSpec>>> {
+        use rsage_sim::supply::{DockKind, DockSpec};
+        let thing = self.thing(&template.name)?;
+        let Some((module, kind)) =
+            thing
+                .behaviors
+                .iter()
+                .find_map(|m| match m.module.name.as_str() {
+                    "SupplyCenterDockUpdate" => Some((m, DockKind::Center)),
+                    "SupplyWarehouseDockUpdate" => Some((m, DockKind::Warehouse)),
+                    _ => None,
+                })
+        else {
+            return Ok(None);
+        };
+        let fields = &module.module.fields;
+        let last = |token: &str| {
+            fields
+                .iter()
+                .rev()
+                .find(|e| e.token == token)
+                .map(|e| &e.value)
+        };
+        let int = |token, default| match last(token) {
+            Some(Value::Int(v)) => *v,
+            _ => default,
+        };
+        let boolean = |token, default| match last(token) {
+            Some(Value::Bool(v)) => *v,
+            _ => default,
+        };
+        if matches!(last("GrantTemporaryStealth"), Some(Value::UInt(v)) if *v > 0) {
+            return Err(Error(format!(
+                "{}: temporary stealth grants are unported",
+                template.name
+            )));
+        }
+        let approach_positions = int("NumberApproachPositions", 0);
+        let ignore_docking_bones = thing.is_kind_of("IGNORE_DOCKING_BONES");
+        // Piles draw with W3DSupplyDraw only; their models (ZBSmalPile, ...) carry
+        // no dock bones, which the installed supply test checks.
+        let bones = match &template.draw {
+            Some(draw) => rsage_assets::w3d::pristine_bones(
+                vfs,
+                &format!("art/w3d/{}.w3d", draw.model.to_ascii_lowercase()),
+            )?,
+            None => vec![],
+        };
+        let bone = |name: &str| bones.iter().find(|(n, _)| n == name).map(|(_, p)| *p);
+        let mut waiting = vec![];
+        if approach_positions != -1 {
+            // getPristineBonePositions("DockWaiting", 1, ...): consecutive numbered bones.
+            for i in 1..=99 {
+                match bone(&format!("dockwaiting{i:02}")) {
+                    Some(p) if (waiting.len() as i32) < approach_positions.min(64) => {
+                        waiting.push(p)
+                    }
+                    _ => break,
+                }
+            }
+        }
+        let g = self.geometry(&template.name)?;
+        Ok(Some(std::sync::Arc::new(DockSpec {
+            kind,
+            approach_positions,
+            passthrough: boolean("AllowsPassthrough", true),
+            starting_boxes: int("StartingBoxes", 1),
+            delete_when_empty: boolean("DeleteWhenEmpty", false),
+            ignore_docking_bones,
+            enter: bone("dockstart").unwrap_or([0.0; 3]),
+            dock: bone("dockaction").unwrap_or([0.0; 3]),
+            exit: bone("dockend").unwrap_or([0.0; 3]),
+            waiting,
+            major_radius: g.major,
+            bounding_radius: if g.shape == rsage_sim::partition::Shape::Box {
+                (g.major * g.major + g.minor * g.minor).sqrt()
+            } else {
+                g.major
+            },
+        })))
+    }
+    /// SupplyTruckAIUpdateModuleData of a SupplyTruckAIUpdate or ChinookAIUpdate.
+    pub fn truck_spec(&self, name: &str) -> Result<Option<rsage_sim::supply::TruckSpec>> {
+        let thing = self.thing(name)?;
+        let Some(m) = thing.behaviors.iter().find(|m| {
+            matches!(
+                m.module.name.as_str(),
+                "SupplyTruckAIUpdate" | "ChinookAIUpdate"
+            )
+        }) else {
+            return Ok(None);
+        };
+        let last = |token: &str| {
+            m.module
+                .fields
+                .iter()
+                .rev()
+                .find(|e| e.token == token)
+                .map(|e| &e.value)
+        };
+        let frames = |token| match last(token) {
+            Some(Value::UInt(v)) => *v,
+            _ => 0,
+        };
+        Ok(Some(rsage_sim::supply::TruckSpec {
+            max_boxes: match last("MaxBoxes") {
+                Some(Value::Int(v)) => *v,
+                _ => 0,
+            },
+            center_delay: frames("SupplyCenterActionDelay"),
+            warehouse_delay: frames("SupplyWarehouseActionDelay"),
+            scan_distance: last("SupplyWarehouseScanDistance")
+                .and_then(Value::real)
+                .unwrap_or(100.0),
+        }))
+    }
     pub fn group_config(&self) -> rsage_sim::objects::GroupConfig {
         self.globals.group
     }

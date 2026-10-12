@@ -17,6 +17,7 @@ use std::sync::Arc;
 mod construction;
 pub mod death;
 mod group;
+mod supply;
 pub use group::GroupConfig;
 
 pub const MODULEINTERFACE_UPDATE: u32 = 0x1;
@@ -213,6 +214,8 @@ pub enum Message {
     DoMoveTo { position: [f32; 3] },
     /// MSG_DO_STOP.
     DoStop,
+    /// MSG_DOCK: the selected group docks with a supply warehouse or center.
+    Dock { target: u32 },
 }
 /// One recorded command-list entry, executed on `tick` for player index `player`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -248,6 +251,9 @@ pub struct Scenario {
     pub movement: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub construction: Option<crate::construction::Setup>,
+    /// Supply economy (docks, Chinook gathering); needs movement and construction.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub supply: bool,
     /// Spawn the terrain map's ObjectsList before `objects` (host-prepared).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub map_objects: bool,
@@ -349,6 +355,10 @@ pub struct World {
     move_priorities: Arc<[i32]>,
     group_config: GroupConfig,
     construction: Option<crate::construction::System>,
+    /// Supply docks and manager lists; interior mutability lets AI callbacks that
+    /// only see a read-only world view reserve and release docking slots.
+    hub: std::cell::RefCell<crate::supply::Hub>,
+    supply_enabled: bool,
     pending_destroy: Vec<u32>,
     stub_updates: u64,
     boundaries: Vec<Boundary>,
@@ -517,6 +527,31 @@ impl ai::World for View<'_> {
                 .is_some_and(|d| d.range.is_some())
         })
     }
+    fn hub(&self) -> Option<std::cell::RefMut<'_, crate::supply::Hub>> {
+        self.0.supply_enabled.then(|| self.0.hub.borrow_mut())
+    }
+    fn facts(&self, id: u32) -> Option<ai::Facts> {
+        self.0.object_facts(id)
+    }
+    fn enemies(&self, a: u32, b: u32) -> bool {
+        match (self.0.object(a), self.0.object(b)) {
+            (Some(a), Some(b)) => relationship_enemies(a.actor.player, b.actor.player),
+            _ => false,
+        }
+    }
+    fn closest_of_kind(&self, id: u32, kind: &str) -> Option<u32> {
+        self.0.closest_of_kind(id, kind)
+    }
+    fn find_position_around(
+        &self,
+        center: [f32; 3],
+        options: &crate::supply::FindOptions,
+        rng: &mut rsage_compat::random::Random,
+        ctx: &motion::Ctx,
+    ) -> Option<[f32; 3]> {
+        self.0
+            .find_position_around(center, options, rng, ctx.finder)
+    }
     fn attack_target(&self, id: u32, victim: u32) -> Option<motion::AttackTarget> {
         self.0.attack_target(id, victim)
     }
@@ -623,6 +658,8 @@ impl World {
             move_priorities: Arc::new([]),
             group_config: GroupConfig::default(),
             construction: None,
+            hub: Default::default(),
+            supply_enabled: false,
             pending_destroy: vec![],
             next_force: 0,
             stub_updates: 0,
@@ -1732,6 +1769,10 @@ impl World {
         }
         self.physics.remove(&id);
         self.locomotors.remove(&id);
+        // AIDockState's destructor halts the dock machine: say goodbye to every dock.
+        let hub = self.hub.get_mut();
+        hub.docks.remove(&id);
+        hub.docks.values_mut().for_each(|dock| dock.cancel(id));
         Ok(())
     }
     /// Host setup steps record their unported original effects here.
@@ -1839,6 +1880,7 @@ impl World {
         if notified && let Some(idle) = &mut o.dozer_idle_since {
             *idle = self.tick;
         }
+        self.apply_supply_effects(&mut effects);
         for note in effects.boundaries {
             self.boundary(id, note);
         }
@@ -1946,6 +1988,11 @@ impl World {
                             )
                         },
                     );
+                }
+            }
+            Message::Dock { target } => {
+                if let Some(members) = group {
+                    self.group_dock(&members, target);
                 }
             }
             Message::DoMoveTo { position } => {
@@ -2129,6 +2176,8 @@ impl World {
                         .is_some_and(|(h, _)| *h == handle)
                     {
                         self.update_physics(index)
+                    } else if self.is_dock_module(reference.object, handle) {
+                        self.update_dock(reference.object)
                     } else {
                         self.stub_updates += 1;
                         SLEEP_FOREVER
@@ -2245,6 +2294,7 @@ impl World {
         let o = self.objects[index].as_mut().unwrap();
         o.actor.target = module.victim();
         o.ai = Some(module);
+        self.apply_supply_effects(&mut effects);
         for note in effects.boundaries {
             self.boundary(id, note);
         }
@@ -2636,6 +2686,14 @@ impl World {
                     for v in goal {
                         crc.update(&v.to_bits().to_le_bytes());
                     }
+                }
+            }
+        }
+        if self.supply_enabled {
+            self.hub.borrow().hash_state(&mut crc);
+            for o in self.objects() {
+                if let Some(ai) = &o.ai {
+                    ai.hash_supply(&mut crc);
                 }
             }
         }

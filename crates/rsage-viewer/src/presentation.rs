@@ -122,6 +122,7 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
             format!("BUILD {unit} AT {:.0} {:.0}", position[0], position[1])
         }
         Message::DoStop => "STOP".into(),
+        Message::Dock { target } => format!("DOCK {target}"),
     };
     format!("T{} P{} {}", r.tick, r.player, body)
 }

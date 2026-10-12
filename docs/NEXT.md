@@ -1,44 +1,41 @@
-# Next task: USA supply collection (milestone 5)
+# Next task: USA unit production (milestone 5)
 
-Construction ([CONSTRUCTION](CONSTRUCTION.md)) and the Chinook's airborne flight
-([LOCOMOTOR](LOCOMOTOR.md#airborne-hover-chinook)) are implemented; the supply
-economy itself is next. [STATUS](STATUS.md) indexes capabilities;
+Construction ([CONSTRUCTION](CONSTRUCTION.md)), Chinook flight
+([LOCOMOTOR](LOCOMOTOR.md#airborne-hover-chinook)) and supply gathering
+([SUPPLY](SUPPLY.md)) are implemented. [STATUS](STATUS.md) indexes capabilities;
 [PARITY](PARITY.md) owns coverage.
 
 ## Outcome
 
-Connect stock USA supply gathering to the shared player economy: a supply center
-and Chinook collect finite supplies and deposit income through original commands.
+A selected completed USA structure produces a stock unit through original commands:
+cost is withdrawn, the queue advances at the original rate, and the unit exits and
+joins the shared world, ready for the existing move/attack/gather commands. The
+first slice is the supply center producing a Chinook (it also needs the center's
+`SpawnBehavior` and `SupplyCenterProductionExitUpdate`, which start gathering).
 
 ## Active contract
 
-- Trace the complete SupplyCenter/SupplyWarehouse/SupplyTruckAIUpdate and USA Chinook
-  lifecycle before editing: command predicates, gather/return/deposit transitions,
-  callbacks, accounting and cleanup. Include required flight/docking prerequisites.
+- Trace `ProductionUpdate` (queue, cost, time, refund on cancel, maximum counts,
+  prerequisites), the exit modules, rally points and `MSG_QUEUE_*` commands before
+  editing: command predicates, transitions, callbacks, accounting and cleanup.
 - Preserve original update order, arithmetic and random draws. State unsupported
-  flight, docking or economy callbacks explicitly; use stock USA behavior.
-- Expose income and depleted supply outcomes in recorded scenarios with expectations
-  through the existing CLI/viewer, without new viewer modes.
-
-## First unresolved source question
-
-Which Chinook flight, docking and supply-state behaviors are required for a complete
-gather → return → deposit cycle? Resolve this dependency audit before supply
-implementation; keep the usable collection outcome as the task boundary.
+  upgrades, veterancy, hordes and production-queue UI explicitly; use stock USA data.
+- Expose queue progress, spawned units and money in recorded scenarios with
+  expectations through the existing CLI/viewer, without new viewer modes.
 
 ## First reads
 
-- `python3 tools/context.py`; PLAN milestone 5; D22 and construction decisions.
-- [SOURCE_INDEX](SOURCE_INDEX.md), stock supply definitions and original supply
-  AI/update modules; [CONSTRUCTION](CONSTRUCTION.md) for shared player accounting.
+- `python3 tools/context.py`; PLAN milestone 5; D22, D31 and construction decisions.
+- [SOURCE_INDEX](SOURCE_INDEX.md), stock structure definitions and the original
+  production modules; [CONSTRUCTION](CONSTRUCTION.md) for shared player accounting.
 
 ## Acceptance
 
-- Finish focused acceptance cases before full checks: gather/return/deposit, finite
-  supply depletion and income accounting, invalid targets, interruption/reissue,
-  competing collectors and removal of collector/source/center where applicable.
-- Use synthetic state/accounting tests and a stock-data income/depletion scenario;
-  verify deterministic replay and headless CLI/viewer agreement.
+- Finish focused cases before full checks: queue/cancel/refund accounting, blocked
+  exits, simultaneous queues, invalid commands, and a Chinook that leaves the center
+  and gathers on its own.
+- Use synthetic state/accounting tests and a stock-data scenario; verify
+  deterministic replay and headless CLI/viewer agreement.
 - Full installed-content acceptance and headless viewer sweep before committing
   ([WORKFLOW](WORKFLOW.md)); manual visual verification remains pending.
 
@@ -60,4 +57,5 @@ overlay. Pending user review:
 - `scenarios/dozer-build-power.json`: docking, progress/cash/power, completed plant and departure.
 - `scenarios/dozer-move-map.json`: reverse, obstacle detour, stop/resume and static stock model.
 - `scenarios/chinook-flight.json`: Chinook lifts to 100 units, flies two legs and overshoots diagonally (original speed quirk); static model.
+- `scenarios/supply-gather.json`: Chinook loads 8 boxes at a pile, delivers $600 per trip to the center and finishes the 50-box pile ($4750); the center is not drawn.
 - The unified viewer itself (D29): one world view per scenario, review/expectation HUD.

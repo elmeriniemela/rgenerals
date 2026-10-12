@@ -287,51 +287,92 @@ fn prepare(
     path: &std::path::Path,
     inspect: bool,
 ) -> Result<(Playback, terrain::View), Box<dyn Error>> {
-    let prepared = rsage_scenario::load_with_vfs(vfs, path)?;
+    let mut prepared = rsage_scenario::load_with_vfs(vfs, path)?;
     let map = prepared.map.clone().ok_or_else(|| {
         format!(
             "{} has no map and is headless-only; run it with `rsage sim run`",
             path.display()
         )
     })?;
-    let mut player = Playback::new(prepared, inspect);
-    let core = player
-        .world
-        .core()
-        .ok_or("the viewer needs a schema-2 object world")?;
-    let presented: Vec<_> = player
-        .world
-        .actors()
-        .iter()
-        .filter(|a| presentation::presented(a))
-        .map(|a| (a.id, core.object(a.id).unwrap().template))
-        .collect();
-    let draws: Vec<_> = presented
-        .iter()
-        .map(|&(_, t)| player.templates[t].draw.clone())
-        .collect();
-    let draw = draws
-        .first()
-        .cloned()
-        .flatten()
-        .ok_or("the scenario presents no unit with a W3D draw")?;
-    let model_name =
-        |d: &Option<rsage_sim::objects::DrawData>| d.as_ref().map(|d| d.model.to_ascii_lowercase());
-    if draws
-        .iter()
-        .any(|d| model_name(d) != Some(draw.model.to_ascii_lowercase()))
+    // The first presented template whose W3D model loads is the shared model; other
+    // loadable templates draw as static bind poses, and the rest are noted, not drawn.
+    let mut order: Vec<usize> = vec![];
     {
-        return Err(
-            "the viewer draws one shared model; heterogeneous templates need draw groups".into(),
-        );
+        let core = prepared
+            .initial
+            .core()
+            .ok_or("the viewer needs a schema-2 object world")?;
+        for a in prepared
+            .initial
+            .actors()
+            .iter()
+            .filter(|a| presentation::presented(a))
+        {
+            let t = core.object(a.id).unwrap().template;
+            if !order.contains(&t) {
+                order.push(t);
+            }
+        }
     }
+    let mut drawable = vec![];
+    let mut undrawn = vec![];
+    let mut first_error = None;
+    for &t in &order {
+        let Some(draw) = &prepared.templates[t].draw else {
+            undrawn.push(t);
+            continue;
+        };
+        match rsage_assets::w3d::load(
+            vfs,
+            &format!("art/w3d/{}.w3d", draw.model.to_ascii_lowercase()),
+        ) {
+            Ok(model) => drawable.push((t, model)),
+            Err(error) => {
+                first_error.get_or_insert(error);
+                undrawn.push(t);
+            }
+        }
+    }
+    if drawable.is_empty() {
+        return Err(match first_error {
+            Some(error) => error.into(),
+            None => "the scenario presents no unit with a W3D draw".into(),
+        });
+    }
+    let ids: Vec<(u32, usize)> = {
+        let core = prepared.initial.core().unwrap();
+        prepared
+            .initial
+            .actors()
+            .iter()
+            .filter(|a| presentation::presented(a))
+            .map(|a| (a.id, core.object(a.id).unwrap().template))
+            .collect()
+    };
+    for &(id, t) in &ids {
+        if undrawn.contains(&t) {
+            prepared.initial.core_mut().unwrap().record_boundary(
+                id,
+                "viewer: this template's W3D model is not drawn (unsupported materials or draw type)",
+            );
+        }
+    }
+    let (primary_template, model) = drawable.remove(0);
+    let draw = prepared.templates[primary_template].draw.clone().unwrap();
+    let mut player = Playback::new(prepared, inspect);
+    let presented: Vec<(u32, usize)> = ids;
+    let core = player.world.core().unwrap();
     let obstacles = core.pathfinder().map(|f| f.obstacles());
-    let model = rsage_assets::w3d::load(
-        vfs,
-        &format!("art/w3d/{}.w3d", draw.model.to_ascii_lowercase()),
-    )?;
     let mut view = terrain::View::new(rsage_assets::map::load(vfs, &map)?, Some(model));
-    view.set_primary_unit(player.templates[presented[0].1].name.clone());
+    for (t, model) in drawable {
+        let plan = model::prepare(&model);
+        view.static_models.push(terrain::StaticModel {
+            unit: player.templates[t].name.clone(),
+            model,
+            plan,
+        });
+    }
+    view.set_primary_unit(player.templates[primary_template].name.clone());
     let mut focus = presentation::positions(&player).unwrap_or_default();
     for record in player.world.core().unwrap().messages() {
         if let rsage_sim::objects::Message::DozerConstruct { unit, position, .. } = &record.message

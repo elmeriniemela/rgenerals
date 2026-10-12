@@ -39,6 +39,7 @@ impl World {
                             consumption: 0,
                             built: 0,
                             spent: 0,
+                            earned: 0,
                         },
                     )
                     .is_some()
@@ -98,7 +99,14 @@ impl World {
             ai.idle(view, id, rng, effects, ctx, false, false, CommandSource::Ai)
         });
     }
-    fn build_collision(&self, p: [f32; 3], g: Geometry, h: f32, a: f32, other: &Object) -> bool {
+    pub(super) fn build_collision(
+        &self,
+        p: [f32; 3],
+        g: Geometry,
+        h: f32,
+        a: f32,
+        other: &Object,
+    ) -> bool {
         let e = self
             .partition
             .as_ref()

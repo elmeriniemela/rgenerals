@@ -42,6 +42,12 @@ pub struct Expectation {
     pub money: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub power: Option<i32>,
+    /// Supply boxes the object carries (a supply truck).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boxes: Option<i32>,
+    /// Supply boxes a warehouse still stores.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stored: Option<i32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -117,6 +123,12 @@ impl Checker {
                     && e.money.is_none_or(|m| player.is_some_and(|p| p.money == m))
                     && e.power
                         .is_none_or(|m| player.is_some_and(|p| p.production == m))
+                    && e.boxes.is_none_or(|b| {
+                        world.core().and_then(|c| c.truck_boxes(e.object)) == Some(b)
+                    })
+                    && e.stored.is_none_or(|b| {
+                        world.core().and_then(|c| c.warehouse_boxes(e.object)) == Some(b)
+                    })
                     && e.removed != Some(true)
                     && e.state.as_deref().is_none_or(|s| state == Some(s))
                     && distance.is_none_or(|d| d <= e.within.unwrap_or(20.0))
@@ -137,6 +149,12 @@ impl Checker {
             );
             if let Some(h) = altitude_above_ground.filter(|h| *h > 0.0) {
                 o.observed.push_str(&format!(" altitude {h:.1}"));
+            }
+            if let Some(b) = world.core().and_then(|c| c.truck_boxes(e.object)) {
+                o.observed.push_str(&format!(" carrying {b}"));
+            }
+            if let Some(b) = world.core().and_then(|c| c.warehouse_boxes(e.object)) {
+                o.observed.push_str(&format!(" stored {b}"));
             }
             if let Some(s) = site {
                 o.observed.push_str(&format!(" construction {}", s.percent));
@@ -166,7 +184,9 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.dead.is_some()
                 || e.construction.is_some()
                 || e.money.is_some()
-                || e.power.is_some())
+                || e.power.is_some()
+                || e.boxes.is_some()
+                || e.stored.is_some())
         {
             return Err(crate::Error(
                 "removed expectation cannot assert live object fields".into(),

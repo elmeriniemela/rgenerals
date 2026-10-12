@@ -160,6 +160,57 @@ fn present_chinook(vfs: &VirtualFileSystem, path: &std::path::Path) -> String {
     classification
 }
 
+/// Supply gathering: the Chinook is the shared static model; the supply center's
+/// W3D materials are unsupported, so it is simulated, noted and not drawn.
+fn present_supply(vfs: &VirtualFileSystem, path: &std::path::Path) -> String {
+    let (mut player, view) = prepare(vfs, path, true).unwrap();
+    let mut plain = rsage_scenario::load_with_vfs(vfs, path).unwrap().initial;
+    assert!(player.rifle.is_none() && view.static_models.is_empty());
+    assert!(
+        view.model
+            .as_ref()
+            .unwrap()
+            .name
+            .eq_ignore_ascii_case("AVCHINOOK")
+    );
+    assert!(
+        player
+            .world
+            .core()
+            .unwrap()
+            .boundaries()
+            .iter()
+            .any(|b| b.object == 1 && b.note.starts_with("viewer: this template's W3D model"))
+    );
+    let classification = serde_json::to_value(&view.plan).unwrap()["classification_sha256"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    while !player.finished() {
+        player.single_step();
+        plain.step(|_| {});
+        assert_eq!(player.world.checksum(), plain.checksum());
+        let core = player.world.core().unwrap();
+        let chinook = core.object(3).unwrap();
+        let instances = view.instances(&player);
+        assert_eq!(instances.len(), 1);
+        let foot = -view.model.as_ref().unwrap().bounds_min[2] + 0.5;
+        assert_eq!(
+            instances[0].position,
+            [
+                chinook.position[0],
+                foot + chinook.position[2],
+                chinook.position[1]
+            ]
+        );
+        let _ = scene::draw(&player, "supply-gather.json");
+    }
+    assert!(player.passed());
+    player.restart();
+    assert_eq!(player.world.tick(), 0);
+    classification
+}
+
 /// Step `paths` through the real playback/presentation path, in parallel, and
 /// return each scenario's classification-overlay hash.
 fn present(
@@ -227,6 +278,9 @@ fn present(
         }
         if name == "chinook-flight.json" {
             return (name, present_chinook(vfs, &path));
+        }
+        if name == "supply-gather.json" {
+            return (name, present_supply(vfs, &path));
         }
         let (mut player, mut view) = prepare(vfs, &path, true).unwrap();
         let mut plain = rsage_scenario::load_with_vfs(vfs, &path).unwrap().initial;
@@ -628,6 +682,12 @@ fn shift_click_group_selection_moves_two_rangers() {
             .all(|e| (e[0] - 1150.0).abs() < 40.0 && (e[1] - 860.0).abs() < 40.0),
         "{ends:?}"
     );
+}
+
+#[test]
+fn supply_gathering_presents_the_shared_economy_headlessly() {
+    let Some(vfs) = vfs() else { return };
+    present_supply(vfs, &root().join("scenarios/supply-gather.json"));
 }
 
 #[test]

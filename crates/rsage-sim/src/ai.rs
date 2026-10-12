@@ -9,10 +9,13 @@
 //! boundaries. AI_MOVE_TO follows original ground paths when the world
 //! lends movement services (see `motion`), otherwise the unit holds position;
 //! attacks need the ported weapon subset.
+mod dock;
+mod truck;
 use crate::attack::{self, Attack};
 use crate::motion::{self, Motion};
 use crate::scheduler::{SLEEP_FOREVER, SLEEP_NONE};
 use crate::state_machine::{self as sm, Bindings, Definition, Machine};
+use crate::supply::{FindOptions, Hub, Truck};
 use rsage_compat::random::Random;
 use serde::{Deserialize, Serialize};
 
@@ -22,6 +25,7 @@ pub const AI_FOLLOW_PATH: u32 = 6;
 pub const AI_MOVE_AND_TIGHTEN: u32 = 24;
 pub const AI_ATTACK_OBJECT: u32 = 10;
 pub const AI_DEAD: u32 = 13;
+pub const AI_DOCK: u32 = 14;
 /// AIStates.cpp IDLE_COUNTDOWN_DELAY = LOGICFRAMES_PER_SECOND * 2.
 pub const IDLE_COUNTDOWN_DELAY: u32 = 60;
 /// Human-controlled, uncontained infantry with default attack priorities.
@@ -56,6 +60,42 @@ pub trait World {
     fn can_attack(&self, id: u32) -> bool;
     /// Weapon/victim inputs of attack movement for a ground mover.
     fn attack_target(&self, id: u32, victim: u32) -> Option<motion::AttackTarget>;
+    /// The supply hub (dock modules and manager lists), when supply is enabled.
+    fn hub(&self) -> Option<std::cell::RefMut<'_, Hub>> {
+        None
+    }
+    fn facts(&self, _id: u32) -> Option<Facts> {
+        None
+    }
+    fn enemies(&self, _a: u32, _b: u32) -> bool {
+        false
+    }
+    /// Player::findClosestByKindOf over the querying object's player (2D center distance).
+    fn closest_of_kind(&self, _id: u32, _kind: &str) -> Option<u32> {
+        None
+    }
+    /// PartitionManager::findPositionAround, including its start-angle draw.
+    fn find_position_around(
+        &self,
+        _center: [f32; 3],
+        _options: &FindOptions,
+        _rng: &mut Random,
+        _ctx: &motion::Ctx,
+    ) -> Option<[f32; 3]> {
+        None
+    }
+}
+
+/// What the supply code reads about an object.
+#[derive(Debug, Clone, Copy)]
+pub struct Facts {
+    pub position: [f32; 3],
+    pub player: u32,
+    /// isEffectivelyDead.
+    pub dead: bool,
+    /// OBJECT_STATUS_UNDER_CONSTRUCTION.
+    pub constructing: bool,
+    pub bounding_radius: f32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -90,6 +130,8 @@ pub struct Ai {
     locked: bool,
     /// Ground movement state (AIUpdateInterface path/locomotor goal fields).
     motion: Option<Motion>,
+    /// SupplyTruckStateMachine (SupplyTruckAIUpdate only).
+    supply: Option<Machine>,
 }
 
 /// Outputs of one callback chain that the caller applies to the world.
@@ -101,6 +143,10 @@ pub struct Effects {
     pub loco: Option<(motion::LocoCommand, u32)>,
     /// Diagnostic boundary notes (not authoritative state).
     pub boundaries: Vec<&'static str>,
+    /// Player money deposits: (player, amount).
+    pub deposits: Vec<(u32, u32)>,
+    /// Objects the update destroys (an emptied supply pile).
+    pub destroy: Vec<u32>,
 }
 
 struct Bound<'a, 'c, W: World> {
@@ -138,6 +184,10 @@ struct AiState {
     follow: motion::Follow,
     tighten: motion::Tighten,
     group_used: bool,
+    /// The AI_DOCK state's AIDockMachine.
+    dock: Option<dock::Run>,
+    /// SupplyTruckAIUpdate's carried state.
+    truck: Option<Truck>,
 }
 
 struct VictimContext<'a, W: World> {
@@ -213,6 +263,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 (Some(m), Some(c)) => self.ai.tighten.enter(m, c, self.ai.goal_position),
                 _ => sm::FAILURE,
             },
+            AI_DOCK => dock::enter(self),
             AI_ATTACK_OBJECT => {
                 // AIAttackState::onEnter (mood matrix, construction and ammo checks
                 // pass for the ported subset).
@@ -319,6 +370,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             },
             // AIDeadState::update: no locomotor goal, stays effectively dead.
             AI_DEAD => sm::CONTINUE,
+            AI_DOCK => dock::update(self),
             AI_ATTACK_OBJECT => {
                 let Some(victim) = self.ai.goal_object else {
                     return sm::SUCCESS;
@@ -360,6 +412,9 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
         }
     }
     fn exit(&mut self, state: u32) {
+        if state == AI_DOCK {
+            dock::exit(self);
+        }
         if state == AI_MOVE_TO
             && let Some(m) = self.motion.as_deref_mut()
         {
@@ -419,6 +474,7 @@ impl Ai {
                 state(AI_MOVE_AND_TIGHTEN),
                 state(AI_ATTACK_OBJECT),
                 state(AI_DEAD),
+                state(AI_DOCK),
             ])
             .unwrap(),
             s: AiState {
@@ -437,12 +493,15 @@ impl Ai {
                 follow: motion::Follow::default(),
                 tighten: motion::Tighten::default(),
                 group_used: false,
+                dock: None,
+                truck: None,
             },
             attack: Attack::default(),
             last_source: None,
             dead: false,
             locked: false,
             motion: None,
+            supply: None,
         }
     }
     pub fn set_mood(&mut self, mood: Option<Mood>) {
@@ -458,6 +517,23 @@ impl Ai {
     pub fn set_motion(&mut self, motion: Motion) {
         self.motion = Some(motion);
         self.attack = Attack::mobile();
+    }
+    /// Supply state words for the world checksum (trucks only).
+    pub fn hash_supply(&self, crc: &mut rsage_compat::checksum::Crc) {
+        let Some(truck) = &self.s.truck else { return };
+        crc.update(b"supply-truck-v1");
+        truck.hash_state(crc);
+        let s = self.supply.as_ref().map(Machine::snapshot);
+        for v in [
+            s.and_then(|s| s.current).unwrap_or(u32::MAX),
+            s.map_or(0, |s| s.sleep_till),
+            u32::from(self.s.dock.is_some()),
+        ] {
+            crc.update(&v.to_le_bytes());
+        }
+        if let Some(run) = &self.s.dock {
+            run.hash_state(crc);
+        }
     }
     /// Movement state words for the world checksum.
     pub fn hash_motion(&self, crc: &mut rsage_compat::checksum::Crc) {
@@ -569,6 +645,23 @@ impl Ai {
     /// AIUpdateInterface::update for the ported parts; returns the update sleep.
     /// `loco_sleep` is doLocomotor's result for a unit holding position.
     pub fn update<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        loco_sleep: u32,
+        effects: &mut Effects,
+        mut ctx: Option<&mut motion::Ctx>,
+    ) -> u32 {
+        // SupplyTruckAIUpdate::update runs its own machine, then extends the base update.
+        let supply = self
+            .supply
+            .is_some()
+            .then(|| self.update_truck(world, id, rng, effects, ctx.as_deref_mut()));
+        let base = self.update_base(world, id, rng, loco_sleep, effects, ctx);
+        supply.map_or(base, |mine| mine.min(base))
+    }
+    fn update_base<W: World>(
         &mut self,
         world: &W,
         id: u32,
@@ -768,6 +861,12 @@ impl Ai {
     ) -> bool {
         if !self.allowed(world.effectively_dead(id), forbid_player, source) || projectile {
             return false;
+        }
+        // SupplyTruckAIUpdate::privateIdle: a player's stop turns autopilot off.
+        if source == CommandSource::Player
+            && let Some(truck) = self.s.truck.as_mut()
+        {
+            truck.force_busy = true;
         }
         self.command(world, id, rng, effects, ctx, source, AI_IDLE, |_| {});
         true

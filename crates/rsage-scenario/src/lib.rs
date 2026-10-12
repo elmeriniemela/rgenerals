@@ -217,6 +217,19 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 )
                 .map_err(Error)?;
         }
+        if source.supply {
+            let docks = templates
+                .iter()
+                .map(|t| store.dock_spec(vfs, t))
+                .collect::<Result<Vec<_>>>()?;
+            let trucks = templates
+                .iter()
+                .map(|t| store.truck_spec(&t.name))
+                .collect::<Result<Vec<_>>>()?;
+            initial
+                .enable_supply(&docks, &trucks, store.supply_box_value())
+                .map_err(Error)?;
+        }
         // Common host report/playback configuration; production core has no scope flags.
         let scenario = Scenario {
             schema_version: 2,
@@ -329,6 +342,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
         locomotor_probes: vec![],
         movement: false,
         construction: None,
+        supply: false,
         map_objects: false,
         schema_version: 2,
         rules: rsage_sim::RULES.into(),

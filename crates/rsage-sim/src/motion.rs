@@ -589,7 +589,18 @@ impl Motion {
     // ---- AIMoveToState -------------------------------------------------------
     /// AIMoveToState::onEnter (no goal object) on the AI_MOVE_TO state instance.
     pub fn enter_move_to(&mut self, st: &mut MoveState, ctx: &mut Ctx, goal: [f32; 3]) -> i32 {
-        st.adjusts_destination = true;
+        self.enter_move_with(st, ctx, goal, true)
+    }
+    /// AIInternalMoveToState::onEnter for a subclass state with its own goal and
+    /// setAdjustsDestination choice (dock approach/entry/exit states).
+    pub fn enter_move_with(
+        &mut self,
+        st: &mut MoveState,
+        ctx: &mut Ctx,
+        goal: [f32; 3],
+        adjusts: bool,
+    ) -> i32 {
+        st.adjusts_destination = adjusts;
         st.goal = goal;
         st.on_enter(self, ctx, &mut PlainRepath)
     }

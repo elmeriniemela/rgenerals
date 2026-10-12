@@ -158,6 +158,8 @@ pub struct Globals {
     guard_outer_human: f32,
     pub partition_cell_size: f32,
     pub gravity: f32,
+    /// GameData ValuePerSupplyBox (GlobalData default 100).
+    pub supply_box_value: u32,
     /// AIData AttackUsesLineOfSight (TAiData default true).
     pub attack_uses_line_of_sight: bool,
     pub group: rsage_sim::objects::GroupConfig,
@@ -183,6 +185,7 @@ impl Globals {
             guard_outer_human: real(&ai, "GuardOuterModifierHuman", 0.0),
             partition_cell_size: real(&game, "PartitionCellSize", 0.0),
             gravity: real(&game, "Gravity", -1.0),
+            supply_box_value: int(&game, "ValuePerSupplyBox", 100) as u32,
             attack_uses_line_of_sight: boolean(&ai, "AttackUsesLineOfSight", true),
             group: rsage_sim::objects::GroupConfig {
                 min_infantry: int(&ai, "MinInfantryForGroup", 3),
@@ -488,7 +491,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 tag,
                 data: slow_death(fields)?,
             },
-            "ActiveBody" | "StructureBody" => ModuleData::ActiveBody {
+            "ActiveBody" | "StructureBody" | "ImmortalBody" => ModuleData::ActiveBody {
                 tag,
                 max_health: real(fields, "MaxHealth", 0.0),
                 initial_health: real(fields, "InitialHealth", 0.0),
@@ -569,6 +572,7 @@ mod tests {
             guard_outer_human: 0.0,
             partition_cell_size: 0.0,
             gravity: -1.0,
+            supply_box_value: 100,
             attack_uses_line_of_sight: true,
             group: Default::default(),
         };

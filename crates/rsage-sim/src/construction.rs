@@ -46,6 +46,8 @@ pub struct Player {
     pub consumption: i32,
     pub built: u32,
     pub spent: u32,
+    /// ScoreKeeper::addMoneyEarned.
+    pub earned: u32,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct Site {
@@ -249,6 +251,9 @@ impl System {
                 p.spent,
             ] {
                 word(v);
+            }
+            if p.earned != 0 {
+                word(p.earned);
             }
         }
         word(self.report.sites.len() as u32);

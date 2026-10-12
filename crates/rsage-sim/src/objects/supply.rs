@@ -1,0 +1,309 @@
+//! World integration of the supply economy: dock modules, manager registration,
+//! the MSG_DOCK command, PartitionManager::findPositionAround and money deposits.
+//! See docs/SUPPLY.md.
+use super::*;
+use crate::partition::{Geometry, Shape};
+use crate::supply::{Dock, DockSpec, FindOptions, TruckSpec};
+
+impl World {
+    /// Prepare the supply economy once after movement, partition and construction
+    /// (the player's money). `docks`/`trucks` are indexed by template.
+    pub fn enable_supply(
+        &mut self,
+        docks: &[Option<Arc<DockSpec>>],
+        trucks: &[Option<TruckSpec>],
+        box_value: u32,
+    ) -> Result<(), String> {
+        if self.supply_enabled
+            || self.tick != 0
+            || !self.movement_enabled
+            || self.construction.is_none()
+            || docks.len() != self.templates.len()
+            || trucks.len() != self.templates.len()
+        {
+            return Err("supply requires a fresh world with movement and construction".into());
+        }
+        let mut hub = crate::supply::Hub {
+            box_value,
+            ..Default::default()
+        };
+        let mut identity = Crc::default();
+        identity.update(&self.config_crc.to_le_bytes());
+        identity.update(b"supply-v1");
+        identity.update(&box_value.to_le_bytes());
+        for index in 0..self.objects.len() {
+            let Some(o) = &self.objects[index] else {
+                continue;
+            };
+            let id = o.actor.id;
+            if let Some(spec) = &docks[o.template] {
+                let name = match spec.kind {
+                    crate::supply::DockKind::Center => "SupplyCenterDockUpdate",
+                    crate::supply::DockKind::Warehouse => "SupplyWarehouseDockUpdate",
+                };
+                let handle = o
+                    .handles
+                    .iter()
+                    .copied()
+                    .find(|&h| {
+                        matches!(&o.modules[self.module_refs[h].slot],
+                            ModuleData::Stub { name: n, .. } if n == name)
+                    })
+                    .ok_or("dock template without its dock update module")?;
+                let angle = self.partition.as_ref().unwrap().entry(id).unwrap().angle;
+                hub.docks.insert(
+                    id,
+                    Dock::new(spec.clone(), o.position, angle, o.actor.player, handle),
+                );
+                match spec.kind {
+                    // SupplyWarehouseCreate::onCreate: warehouses are never built.
+                    crate::supply::DockKind::Warehouse => hub.warehouses.push(id),
+                    // SupplyCenterCreate::onBuildComplete, called for placed objects.
+                    crate::supply::DockKind::Center if !o.conditions.constructing => {
+                        hub.centers.push(id)
+                    }
+                    crate::supply::DockKind::Center => {}
+                }
+            }
+        }
+        // Players are walked from the highest index down in the original; all
+        // managers receive identical lists, so the object order is the order.
+        for index in 0..self.objects.len() {
+            let Some(o) = &self.objects[index] else {
+                continue;
+            };
+            let id = o.actor.id;
+            let Some(spec) = trucks[o.template] else {
+                continue;
+            };
+            if o.ai.is_none() {
+                return Err("supply truck template without an AI module".into());
+            }
+            let mut module = self.objects[index].as_mut().unwrap().ai.take().unwrap();
+            module.set_truck(crate::supply::Truck::new(spec));
+            let mut rng = self.random.logic.clone();
+            module.init_truck(&View(self), id, &mut rng);
+            self.random.logic = rng;
+            self.objects[index].as_mut().unwrap().ai = Some(module);
+        }
+        identity.update(
+            &serde_json::to_vec(&(
+                docks.iter().map(|d| d.as_deref()).collect::<Vec<_>>(),
+                trucks,
+            ))
+            .map_err(|e| e.to_string())?,
+        );
+        self.config_crc = identity.value();
+        self.hub = std::cell::RefCell::new(hub);
+        self.supply_enabled = true;
+        Ok(())
+    }
+    pub fn supply_enabled(&self) -> bool {
+        self.supply_enabled
+    }
+    /// Boxes stored in a warehouse, for scenario expectations.
+    pub fn warehouse_boxes(&self, id: u32) -> Option<i32> {
+        self.hub.borrow().docks.get(&id).map(|d| d.boxes)
+    }
+    /// Boxes a supply truck carries.
+    pub fn truck_boxes(&self, id: u32) -> Option<i32> {
+        self.object(id)?.ai.as_ref()?.truck().map(|t| t.boxes)
+    }
+    /// DockUpdate::update, run every frame by the dock's update module.
+    pub(super) fn update_dock(&mut self, id: u32) -> u32 {
+        if let Some(dock) = self.hub.get_mut().docks.get_mut(&id) {
+            dock.update();
+        }
+        SLEEP_NONE
+    }
+    pub(super) fn is_dock_module(&self, object: u32, handle: Handle) -> bool {
+        self.supply_enabled
+            && self
+                .hub
+                .borrow()
+                .docks
+                .get(&object)
+                .is_some_and(|d| d.handle == handle)
+    }
+    /// Money and destruction requested by supply code during an AI callback.
+    pub(super) fn apply_supply_effects(&mut self, effects: &mut ai::Effects) {
+        for (player, amount) in effects.deposits.drain(..) {
+            if let Some(p) = self
+                .construction
+                .as_mut()
+                .and_then(|c| c.report.players.get_mut(&player))
+            {
+                // Money::deposit, then ScoreKeeper::addMoneyEarned.
+                p.money = p.money.wrapping_add(amount);
+                p.earned = p.earned.wrapping_add(amount);
+            }
+        }
+        for id in effects.destroy.drain(..) {
+            self.queue_destroy(id);
+        }
+    }
+    /// MSG_DOCK: the selected group docks with `target` (AIGroup::groupDock).
+    pub(super) fn group_dock(&mut self, members: &[u32], target: u32) {
+        if self.object(target).is_none() {
+            return;
+        }
+        for &id in members {
+            self.command(
+                id,
+                CommandSource::Player,
+                |ai, view, rng, effects, data, ctx| {
+                    let ModuleData::AiUpdate {
+                        forbid_player_commands,
+                        ..
+                    } = *data
+                    else {
+                        unreachable!()
+                    };
+                    if ai.truck().is_none() {
+                        return false;
+                    }
+                    let allowed = !forbid_player_commands;
+                    allowed
+                        && ai.dock_command(
+                            view,
+                            id,
+                            rng,
+                            effects,
+                            ctx,
+                            target,
+                            CommandSource::Player,
+                        )
+                },
+            );
+        }
+    }
+    pub(super) fn object_facts(&self, id: u32) -> Option<ai::Facts> {
+        let o = self.object(id)?;
+        let radius = self.partition.as_ref()?.entry(id).map_or(0.0, |e| {
+            let g = e.geometry;
+            if g.shape == crate::partition::Shape::Box {
+                (g.major * g.major + g.minor * g.minor).sqrt()
+            } else {
+                g.major
+            }
+        });
+        Some(ai::Facts {
+            position: o.position,
+            player: o.actor.player,
+            dead: World::effectively_dead(o),
+            constructing: o.conditions.constructing,
+            bounding_radius: radius,
+        })
+    }
+    /// Player::findClosestByKindOf over the querying object's player.
+    pub(super) fn closest_of_kind(&self, id: u32, kind: &str) -> Option<u32> {
+        let me = self.object(id)?;
+        let mut best = None;
+        let mut best_distance = f32::MAX;
+        for o in self.objects() {
+            if o.actor.player != me.actor.player || !self.templates[o.template].is_kind_of(kind) {
+                continue;
+            }
+            let (dx, dy) = (
+                o.position[0] - me.position[0],
+                o.position[1] - me.position[1],
+            );
+            let distance = dx * dx + dy * dy;
+            if distance < best_distance {
+                best = Some(o.actor.id);
+                best_distance = distance;
+            }
+        }
+        best
+    }
+    /// PartitionManager::findPositionAround / tryPosition for a small ground probe.
+    pub(super) fn find_position_around(
+        &self,
+        center: [f32; 3],
+        options: &FindOptions,
+        rng: &mut rsage_compat::random::Random,
+        finder: &Pathfinder,
+    ) -> Option<[f32; 3]> {
+        let terrain = self.terrain.as_ref()?;
+        let extent = terrain.info().maximum_pathfind_extent;
+        // A goal off the map is a scripted setup: use the center.
+        if center[0] < extent.lo[0]
+            || center[1] < extent.lo[1]
+            || center[0] > extent.hi[0]
+            || center[1] > extent.hi[1]
+        {
+            return Some(center);
+        }
+        use std::f32::consts::PI;
+        let two_pi = 2.0 * PI;
+        let start = rng.real(0.0, two_pi);
+        let source = self
+            .object(options.source_to_path)
+            .and_then(|_| self.index(options.source_to_path))
+            .and_then(|i| self.mover(i));
+        let source_position = self.object(options.source_to_path).map(|o| o.position);
+        let mut dist = options.min_radius;
+        while dist <= options.max_radius {
+            let spacing = if dist == options.min_radius {
+                two_pi
+            } else {
+                (5.0 / (dist + 1.0)) * (two_pi / 6.0)
+            };
+            let samples = ((two_pi / spacing) / 2.0).ceil() as i32;
+            for i in 0..samples {
+                for side in [1.0_f32, -1.0] {
+                    if i == 0 && side < 0.0 {
+                        continue;
+                    }
+                    let angle = if side > 0.0 {
+                        start + spacing * i as f32
+                    } else {
+                        start - spacing * i as f32
+                    };
+                    let (x, y) = (
+                        dist * angle.cos() + center[0],
+                        dist * angle.sin() + center[1],
+                    );
+                    let Ok(s) = terrain.sample(x, y) else {
+                        continue;
+                    };
+                    let pos = [x, y, s.height];
+                    if (pos[2] - center[2]).abs() > options.max_z_delta || s.cliff {
+                        continue;
+                    }
+                    let cell =
+                        finder.cell_kind((x / 10.0).floor() as i32, (y / 10.0).floor() as i32);
+                    if cell.is_none_or(|(k, _)| {
+                        matches!(
+                            k,
+                            crate::pathfinding::CELL_IMPASSABLE | crate::pathfinding::CELL_WATER
+                        )
+                    }) {
+                        continue;
+                    }
+                    let probe = Geometry {
+                        shape: Shape::Sphere,
+                        small: true,
+                        major: 5.0,
+                        minor: 5.0,
+                    };
+                    if self.objects().any(|o| {
+                        o.actor.id != options.ignore
+                            && o.actor.id != options.source_to_path
+                            && self.build_collision(pos, probe, 5.0, angle, o)
+                    }) {
+                        continue;
+                    }
+                    if let (Some(m), Some(from)) = (source, source_position)
+                        && !finder.quick_does_path_exist(m.surfaces, from, pos)
+                    {
+                        continue;
+                    }
+                    return Some(pos);
+                }
+            }
+            dist += 5.0;
+        }
+        None
+    }
+}

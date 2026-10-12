@@ -733,6 +733,10 @@ fn hlod(chunk: &Chunk<'_>) -> Result<Hlod> {
     })
 }
 pub fn decode(data: &[u8]) -> Result<Document> {
+    decode_chunks(data, true)
+}
+/// With `meshes` false, mesh chunks are skipped unread (hierarchy-only queries).
+fn decode_chunks(data: &[u8], meshes_wanted: bool) -> Result<Document> {
     if data.is_empty() || data.len() > MAX_BYTES {
         return Err(Error("W3D file size limit".into()));
     }
@@ -743,7 +747,7 @@ pub fn decode(data: &[u8]) -> Result<Document> {
     let mut box_names = vec![];
     for c in &list {
         match c.id {
-            0 => meshes.push(mesh(c)?),
+            0 if meshes_wanted => meshes.push(mesh(c)?),
             0x100 => hierarchies.push(hierarchy(c)?),
             0x700 => hlods.push(hlod(c)?),
             0x740 => {
@@ -789,6 +793,9 @@ pub struct FileInfo {
     pub document: Document,
 }
 fn read(vfs: &VirtualFileSystem, path: &str) -> Result<FileInfo> {
+    read_chunks(vfs, path, true)
+}
+fn read_chunks(vfs: &VirtualFileSystem, path: &str, meshes: bool) -> Result<FileInfo> {
     let path = normalize_path(path)?;
     let source = vfs.source(&path)?.clone();
     if source.size > MAX_BYTES as u64 {
@@ -800,7 +807,7 @@ fn read(vfs: &VirtualFileSystem, path: &str) -> Result<FileInfo> {
         source,
         bytes: data.len(),
         sha256: hash(&data),
-        document: decode(&data)?,
+        document: decode_chunks(&data, meshes)?,
     })
 }
 #[derive(Debug, Serialize)]
@@ -831,10 +838,13 @@ pub struct LoadedModel {
     pub bounds_max: [f32; 3],
     pub posed_geometry_sha256: String,
 }
-/// Resolve the HLOD's referenced hierarchy through the same verified VFS.
-/// Render only supported mesh subobjects; collision boxes are inventory only.
-pub fn load(vfs: &VirtualFileSystem, path: &str) -> Result<LoadedModel> {
-    let mut files = vec![read(vfs, path)?];
+/// The HLOD's referenced hierarchy name and its base-pose transforms; an external
+/// skeleton file is appended to `files`.
+fn resolve_hierarchy(
+    vfs: &VirtualFileSystem,
+    files: &mut Vec<FileInfo>,
+    meshes: bool,
+) -> Result<(String, Vec<Matrix>)> {
     if files[0].document.hlods.len() != 1 {
         return Err(Error("model requires exactly one HLOD".into()));
     }
@@ -852,7 +862,7 @@ pub fn load(vfs: &VirtualFileSystem, path: &str) -> Result<LoadedModel> {
         {
             return Err(Error("unsupported hierarchy asset name".into()));
         }
-        files.push(read(vfs, &format!("art/w3d/{hname}.w3d"))?);
+        files.push(read_chunks(vfs, &format!("art/w3d/{hname}.w3d"), meshes)?);
     }
     let hierarchy = files
         .iter()
@@ -865,6 +875,32 @@ pub fn load(vfs: &VirtualFileSystem, path: &str) -> Result<LoadedModel> {
             .ok_or_else(|| Error("missing referenced W3D hierarchy".into()))?
             .base_transforms()?
     };
+    Ok((hname, transforms))
+}
+/// Pristine (unanimated) bone translations by lowercase name, in pivot order:
+/// what `W3DModelDraw::getPristineBonePositions` reads. Meshes are not validated.
+pub fn pristine_bones(vfs: &VirtualFileSystem, path: &str) -> Result<Vec<(String, [f32; 3])>> {
+    let mut files = vec![read_chunks(vfs, path, false)?];
+    let (hname, transforms) = resolve_hierarchy(vfs, &mut files, false)?;
+    let Some(hierarchy) = files
+        .iter()
+        .flat_map(|f| &f.document.hierarchies)
+        .find(|h| h.name.eq_ignore_ascii_case(&hname))
+    else {
+        return Ok(vec![]);
+    };
+    Ok(hierarchy
+        .pivots
+        .iter()
+        .zip(&transforms)
+        .map(|(p, t)| (p.name.to_ascii_lowercase(), [t[0][3], t[1][3], t[2][3]]))
+        .collect())
+}
+/// Resolve the HLOD's referenced hierarchy through the same verified VFS.
+/// Render only supported mesh subobjects; collision boxes are inventory only.
+pub fn load(vfs: &VirtualFileSystem, path: &str) -> Result<LoadedModel> {
+    let mut files = vec![read(vfs, path)?];
+    let (hname, transforms) = resolve_hierarchy(vfs, &mut files, true)?;
     let hlod = &files[0].document.hlods[0];
     let lod_index = hlod.lods.len() - 1;
     let mut meshes = vec![];

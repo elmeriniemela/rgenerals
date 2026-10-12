@@ -147,7 +147,12 @@ pub fn draw(player: &Playback, name: &str) -> Canvas {
             } else {
                 ""
             };
-            c.text(x, 656.0, 1.3, &format!("{label}{selected}"), GOLD);
+            let carrying = player
+                .world
+                .core()
+                .and_then(|core| core.truck_boxes(actor.id))
+                .map_or(String::new(), |b| format!(" / BOXES {b}"));
+            c.text(x, 656.0, 1.3, &format!("{label}{selected}{carrying}"), GOLD);
         }
     }
     controls(&mut c, player);

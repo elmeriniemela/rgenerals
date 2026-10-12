@@ -104,6 +104,10 @@ impl Machine {
             bindings.exit(old);
         }
     }
+    /// StateMachine::halt: drop the current state without running its onExit.
+    pub fn halt(&mut self) {
+        self.state.current = None;
+    }
     pub fn update(&mut self, now: u32, bindings: &mut impl Bindings) -> i32 {
         let Some(id) = self.state.current else {
             return FAILURE;

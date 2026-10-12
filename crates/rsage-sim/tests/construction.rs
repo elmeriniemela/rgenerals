@@ -20,6 +20,7 @@ fn original_duration_and_binary32_progress_match_extracted_source() {
             consumption: real(2) as i32,
             built: 0,
             spent: 0,
+            earned: 0,
         };
         let r = Rules {
             height_variation: 0.0,

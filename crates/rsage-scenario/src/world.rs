@@ -101,6 +101,7 @@ impl World {
                         rsage_sim::ai::AI_MOVE_AND_TIGHTEN => "AI_MOVE_AND_TIGHTEN",
                         rsage_sim::ai::AI_ATTACK_OBJECT => "AI_ATTACK_OBJECT",
                         rsage_sim::ai::AI_DEAD => "AI_DEAD",
+                        rsage_sim::ai::AI_DOCK => "AI_DOCK",
                         _ => "AI_OTHER",
                     });
                     AiView {

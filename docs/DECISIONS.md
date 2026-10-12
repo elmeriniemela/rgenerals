@@ -211,6 +211,14 @@
   stays explicit). Scenarios without a map are headless-only; `tools/demo.py` is gone.
   [VIEWER](VIEWER.md) owns the controls and checks.
 
+- **D31 — Dock state lives in a `RefCell` hub on the world.** AI callbacks see a
+  read-only world view, but docks reserve slots, grant entry and release them
+  synchronously inside those callbacks (a later state in the same update reads the
+  earlier state's write). The supply hub therefore uses interior mutability, borrowed
+  briefly and never across another AI callback; money and destruction requests leave
+  through `Effects` and apply after the update, as the original defers
+  `destroyObject`. [SUPPLY](SUPPLY.md)
+
 - **D30 — `cargo test` is the only verification harness.** At the user's request,
   the Python runner, check scripts and host batch modes are gone. Installed-content
   checks are Rust tests that skip unless `RSAGE_PROFILE` is set; they call the

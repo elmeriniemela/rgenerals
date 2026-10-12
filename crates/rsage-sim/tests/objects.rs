@@ -136,6 +136,7 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
             locomotor_probes: vec![],
             movement: false,
             construction: None,
+            supply: false,
             map_objects: false,
             objects,
             messages: vec![
