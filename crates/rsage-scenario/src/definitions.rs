@@ -80,9 +80,15 @@ pub(crate) fn single_gun_turret(template: &ThingTemplate) -> bool {
                 "TurretTurnRate" | "RecenterTime" | "ControlledWeaponSlots"
             )
         })
-        && matches!(template.weapon_sets.as_slice(), [set]
-            if set.iter().filter(|e| e.token == "Weapon").count() == 1
-                && set.iter().any(|e| matches!(&e.value, Value::Slot(0, _))))
+        // Conditioned sets (upgrades) are never selected: nothing ported sets their flags.
+        && default_set(&template.weapon_sets, "WeaponSet").is_ok_and(|set| {
+            // Empty slots (`Weapon = SECONDARY None`) hold nothing.
+            set.iter()
+                .filter(|e| e.token == "Weapon" && !matches!(&e.value, Value::Slot(_, n) if n == "None"))
+                .count()
+                == 1
+                && set.iter().any(|e| matches!(&e.value, Value::Slot(0, _)))
+        })
 }
 
 pub fn load_named(
@@ -131,7 +137,10 @@ pub fn load_named(
     {
         return Err(Error("unsupported unconditional WeaponSet field".into()));
     }
-    let weapons: Vec<_> = weapon_set.iter().filter(|e| e.token == "Weapon").collect();
+    let weapons: Vec<_> = weapon_set
+        .iter()
+        .filter(|e| e.token == "Weapon" && !matches!(&e.value, Value::Slot(_, n) if n == "None"))
+        .collect();
     let weapon = match weapons.as_slice() {
         [
             Entry {
@@ -303,6 +312,12 @@ pub fn load_named(
                 };
                 if !zero {
                     return Err(Error(format!("unsupported nonzero {}", e.token)));
+                }
+            }
+            // The default of one shot per barrel keeps the first barrel (see PROJECTILE.md).
+            "ShotsPerBarrel" => {
+                if !matches!(v, Value::Int(1)) {
+                    return Err(Error(format!("unsupported {}", e.token)));
                 }
             }
             // Client-side recoil / FX only.

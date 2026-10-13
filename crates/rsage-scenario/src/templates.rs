@@ -593,7 +593,7 @@ impl Store {
             .find(|m| {
                 matches!(
                     m.module.name.as_str(),
-                    "W3DModelDraw" | "W3DTruckDraw" | "W3DTankDraw"
+                    "W3DModelDraw" | "W3DTruckDraw" | "W3DTankDraw" | "W3DOverlordTankDraw"
                 )
             })
             .ok_or_else(|| Error(format!("{} has no model draw", template.name)))?;
@@ -603,6 +603,11 @@ impl Store {
             .iter()
             .find_map(|e| match (&e.token[..], &e.value) {
                 ("DefaultConditionState", Value::Block { fields, .. }) => Some(fields),
+                ("ConditionState", Value::Block { args, fields })
+                    if args.as_slice() == ["NONE"] =>
+                {
+                    Some(fields)
+                }
                 _ => None,
             })
             .ok_or_else(|| Error(format!("{} has no default condition state", template.name)))?;
@@ -768,7 +773,7 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
     let Some(module) = thing.draws.iter().find(|m| {
         matches!(
             m.module.name.as_str(),
-            "W3DModelDraw" | "W3DTruckDraw" | "W3DTankDraw"
+            "W3DModelDraw" | "W3DTruckDraw" | "W3DTankDraw" | "W3DOverlordTankDraw"
         )
     }) else {
         return Ok(None);

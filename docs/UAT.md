@@ -170,3 +170,9 @@ cargo run --release -p rsage-viewer -- scenarios/upgrade-composite-armor.json --
 ```
 
 Scenario `scenarios/scripted-rush.json`. Changed: producers without an exit module (such as a Strategy Center) now keep their ProductionUpdate awake every frame like the original, which shifts update order; the player 1 barracks ends the wave at 530 health instead of 525. Headless checks cover it.
+
+Scenario `scenarios/overlord-scorpion-battle.json`. New: a Chinese Overlord and a GLA Scorpion (left) fight two Crusaders (right); the Overlord outranges them and survives with 920 of 1100 health, the Scorpion falls first. Known limits: no Overlord portable structure, Scorpion rocket or upgraded weapon sets; shells drawn as the static shell model ([PROJECTILE](PROJECTILE.md)); headless checks cover it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/overlord-scorpion-battle.json --paused
+```

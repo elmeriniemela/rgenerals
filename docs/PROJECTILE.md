@@ -33,7 +33,7 @@ cargo run --release -p rsage-viewer -- scenarios/crusader-structure-attack.json 
 | Object contact | `PartitionManager::update` → `processContactList`, `PartitionData::collidesWith` (z-test, `collideTest_*` sphere pairs), `Object::onCollide`, `shouldProjectileCollideWith` | `Partition::update` contact list → `World::process_contacts`, `projectile::{collides,should_collide}` |
 | Damage | `WeaponStore::handleProjectileDetonation`, `dealDamageInternal` radius loop, `distCalcProc_BoundaryAndBoundary_3D`, `getClosestObjects` iterator order | `radius_damage`, `Partition::in_range` (last encountered first) |
 | Pitch limit | `Weapon::isWithinTargetPitch`, `GeometryInfo::calcPitches` | `projectile::within_target_pitch`, used by weapon choice |
-| Turret/gun | one-gun `Turret` block, `AIUpdateInterface` turret loop | the Humvee turret AI, reused for any `single_gun_turret` template |
+| Turret/gun | one-gun `Turret` block, `AIUpdateInterface` turret loop | the Humvee turret AI, reused for any `single_gun_turret` template (one lone PRIMARY gun in the unconditional set, empty `None` slots ignored; conditioned sets are never selected); stock Overlord (`W3DOverlordTankDraw`) and Scorpion qualify. `ShotsPerBarrel` must be 1; `DetonateCallsKill` shells die DETONATED instead of being destroyed |
 
 The shell is a real object: it takes the next object ID, its `DumbProjectileBehavior`
 and `PhysicsBehavior` run in the sleepy-update heap, gravity acts on it each frame and
@@ -72,8 +72,8 @@ reaches the second object's `onCollide`.
 Physics pushes of objects that have physics but no AI (a shell passing debris;
 recorded as a boundary note: AI objects ignore shells exactly like the original's
 `processCollision`), veterancy, weapon bonuses, `Locomotor` pitch/roll,
-tumbling and garrison-kill shells, `DetonateCallsKill`, countermeasures, projectile
+tumbling and garrison-kill shells, countermeasures, projectile
 streams, lasers, the damaged `AVLeopard_D` model's bones, other tanks' conditional
-weapon sets, draw-side recoil and the turret pitch bone, airfield parking
+weapon sets and their upgrade switches, draw-side recoil and the turret pitch bone, airfield parking
 reservations and sneaky-target offsets in `shouldProjectileCollideWith`. Shell and
 turret animation and shell pitch are not presented.

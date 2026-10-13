@@ -136,16 +136,13 @@ fn dumb_projectile(fields: &[Entry]) -> Result<rsage_sim::projectile::Data> {
             e.token
         )));
     }
-    if boolean(fields, "DetonateCallsKill", false) {
-        return Err(Error("DetonateCallsKill is unported".into()));
-    }
     Ok(rsage_sim::projectile::Data {
         max_lifespan: uint(
             fields,
             "MaxLifespan",
             rsage_sim::projectile::DEFAULT_MAX_LIFESPAN,
         ),
-        detonate_calls_kill: false,
+        detonate_calls_kill: boolean(fields, "DetonateCallsKill", false),
         orient_to_flight_path: boolean(fields, "OrientToFlightPath", true),
         first_height: real(fields, "FirstHeight", 0.0),
         second_height: real(fields, "SecondHeight", 0.0),

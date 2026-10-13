@@ -367,7 +367,18 @@ impl World {
         let flight = flight.clone();
         let position = self.object(id).expect("detonating shell").position;
         self.radius_damage(id, &flight, position, emit);
-        self.queue_destroy(id);
+        let calls_kill = self.object(id).is_some_and(|o| {
+            o.modules.iter().any(
+                |m| matches!(m, ModuleData::Projectile { data, .. } if data.detonate_calls_kill),
+            )
+        });
+        if calls_kill {
+            // DetonateCallsKill: the shell dies (DETONATED) instead of being destroyed.
+            let index = self.index(id).expect("detonating shell");
+            self.detonate_without_weapon(index);
+        } else {
+            self.queue_destroy(id);
+        }
         self.projectiles
             .as_mut()
             .unwrap()
