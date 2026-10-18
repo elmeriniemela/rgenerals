@@ -467,6 +467,8 @@ pub struct Object {
     healer_until: u32,
     /// `Weapon::m_whenPreAttackFinished` of the current weapon.
     pre_attack_until: u32,
+    /// DISABLED_UNDERPOWERED (a POWERED object of a player without enough power).
+    underpowered: bool,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct ModuleRef {
@@ -695,8 +697,8 @@ impl ai::World for View<'_> {
                 .is_some_and(|d| d.range.is_some())
         })
     }
-    fn choose_weapon(&self, id: u32, victim: u32) -> Option<usize> {
-        self.0.choose_weapon(id, victim)
+    fn choose_weapon(&self, id: u32, victim: u32, from: ai::CommandSource) -> Option<usize> {
+        self.0.choose_weapon(id, victim, from)
     }
     fn hub(&self) -> Option<std::cell::RefMut<'_, crate::supply::Hub>> {
         self.0.supply_enabled.then(|| self.0.hub.borrow_mut())
@@ -1087,6 +1089,7 @@ impl World {
             healer: None,
             healer_until: 0,
             pre_attack_until: 0,
+            underpowered: false,
             upgraded: vec![],
             experience_scalar: 1.0,
         }));
@@ -1902,7 +1905,7 @@ impl World {
             within_range: geometry::within_range(distance_squared, r.attack_range, r.minimum_range),
         })
     }
-    fn choose_weapon(&self, source: u32, target: u32) -> Option<usize> {
+    fn choose_weapon(&self, source: u32, target: u32, from: ai::CommandSource) -> Option<usize> {
         let owner = self.object(source)?;
         let victim = self.object(target)?;
         let definition = self.templates[owner.template].definitions.as_ref()?;
@@ -1927,11 +1930,17 @@ impl World {
         } else {
             crate::weapon_set::Target::Ground
         };
+        let from = match from {
+            ai::CommandSource::Player => crate::weapon_set::FROM_PLAYER,
+            ai::CommandSource::Ai => crate::weapon_set::FROM_AI,
+        };
         crate::weapon_set::choose(
             slots,
             kind,
             armor,
             [self.tick >= owner.actor.ready_at, true, true],
+            from,
+            &victim_template.kind_of,
         )
     }
     /// computeAttackPath/approach/condition inputs for a ground mover's attack.
@@ -2019,6 +2028,27 @@ impl World {
         let dx = target.position[0] - source.position[0];
         let dy = target.position[1] - source.position[1];
         let angle = relative_angle_2d(dx, dy, yaw);
+        // getVectorTo(FROM_CENTER_3D), from half the owner's height.
+        let half_height = self
+            .attack_geometry
+            .get(source.template)
+            .map_or(0.0, |g| g.0)
+            / 2.0;
+        let pitch_vector = [
+            dx,
+            dy,
+            target.position[2] - source.position[2] - half_height,
+        ];
+        let index = self.index(victim)?;
+        let ground_target = self.templates[target.template].is_kind_of("IMMOBILE")
+            || (target.ai.is_some() && self.mover(index).is_some_and(|m| !m.airborne));
+        let range = self.templates[source.template]
+            .definitions
+            .as_ref()
+            .and_then(|d| d.range.as_ref())
+            .map_or(0.0, |r| r.attack_range);
+        let source_index = self.index(id)?;
+        let bonus = self.weapon_bonus(source.template, self.weapon_bonus_flags(source_index));
         Some(crate::turret::Inputs {
             relative_angle: angle,
             victim_alive: target.actor.health > 0.0,
@@ -2026,6 +2056,9 @@ impl World {
             preventing_aim: target.aim.preventing_aim,
             weapon_ready: self.tick >= source.actor.ready_at,
             pre_attack: self.tick < source.pre_attack_until,
+            pitch_vector,
+            ground_target,
+            attack_range: range * bonus.field(crate::veterancy::RANGE),
         })
     }
     fn death_status(&self, id: u32) -> Vec<&'static str> {
@@ -2586,6 +2619,21 @@ impl World {
                 .index(reference.object)
                 .expect("destroy unregisters modules");
             let slot = reference.slot;
+            // GameLogic::update: a disabled object's module runs only if it processes
+            // one of the object's disabled types (else it is retried next frame).
+            // DISABLED_UNDERPOWERED is the only ported type; PhysicsBehavior and
+            // SlowDeathBehavior process every type.
+            let o = self.objects[index].as_ref().unwrap();
+            if o.underpowered {
+                let physics = self
+                    .physics
+                    .get(&reference.object)
+                    .is_some_and(|(h, _)| *h == handle);
+                if !physics && !matches!(o.modules[slot], ModuleData::SlowDeath { .. }) {
+                    self.scheduler.finish_update(self.tick, SLEEP_NONE as i32);
+                    continue;
+                }
+            }
             let sleep = match self.objects[index].as_ref().unwrap().modules[slot] {
                 ModuleData::DiagnosticSleep { frames, .. } => frames,
                 ModuleData::AiUpdate {
@@ -3137,6 +3185,38 @@ impl World {
         }
         destroy
     }
+    /// `Weapon::processRequestAssistance`: equal objects of the player within the
+    /// 2D range that have an AssistedTargetingUpdate and are free to assist.
+    fn request_assistance(&mut self, id: u32, range: f32) {
+        let me = self.object(id).unwrap();
+        let (player, template, position) = (me.actor.player, me.template, me.position);
+        let tick = self.tick;
+        let helpers: Vec<u32> = self
+            .objects()
+            .filter(|o| o.actor.id != id && o.actor.player == player && o.template == template)
+            .filter(|o| {
+                let (dx, dy) = (o.position[0] - position[0], o.position[1] - position[1]);
+                dx * dx + dy * dy <= range * range
+            })
+            .filter(|o| {
+                o.modules.iter().any(
+                    |m| matches!(m, ModuleData::Stub { name, .. } if name == "AssistedTargetingUpdate"),
+                )
+            })
+            // isFreeToAssist: able to attack and the current weapon READY_TO_FIRE.
+            .filter(|o| {
+                o.actor.health > 0.0
+                    && !o.sold
+                    && !o.conditions.constructing
+                    && tick >= o.actor.ready_at
+                    && tick >= o.pre_attack_until
+            })
+            .map(|o| o.actor.id)
+            .collect();
+        for helper in helpers {
+            self.boundary(helper, "assisted targeting: assistAttack not ported");
+        }
+    }
     /// `Weapon::preFireWeapon` and the FIRE state's pre-attack reset.
     fn weapon_call(&mut self, index: usize, call: crate::turret::Fire) {
         let tick = self.tick;
@@ -3177,6 +3257,7 @@ impl World {
             (d.damage, d.reload_frames, d.delay_frames, d.clip_size);
         let projectile = d.projectile.is_some();
         let death_type = d.death_type.clone();
+        let request_assist_range = d.request_assist_range;
         // Weapon::computeBonus: the veterancy rate of fire shortens delays (floor of
         // the quotient) and the damage bonus scales the dealt damage.
         let bonus = self.weapon_bonus(template, self.weapon_bonus_flags(index));
@@ -3209,6 +3290,9 @@ impl World {
         match hit {
             Some(hit) => self.finish_hit(id, j, hit, &death_type, emit),
             None => self.launch_projectile(index, target),
+        }
+        if request_assist_range > 0.0 {
+            self.request_assistance(id, request_assist_range);
         }
     }
     /// ActiveBody::attemptDamage's health change for one victim: armor adjustment
@@ -3406,6 +3490,7 @@ impl World {
                 u32::from(o.reloading),
                 opt(o.last_shot),
                 o.pre_attack_until,
+                u32::from(o.underpowered),
             ] {
                 word(v);
             }

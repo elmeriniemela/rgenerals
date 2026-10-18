@@ -182,3 +182,9 @@ Scenario `scenarios/tomahawk-structure-attack.json`. New: a produced Tomahawk la
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/tomahawk-structure-attack.json --paused
 ```
+
+Scenario `scenarios/patriot-base-defense.json`. New: a powered Patriot battery acquires an attack-moving enemy Crusader, turns and pitches toward it and fires clips of four missiles (sixteen hits kill it at tick 444); after its power plant is sold (removed ~tick 785) the Patriot stops responding and the second Crusader destroys it near tick 1950. Known limits: static missile/turret models, no effects, no assist volleys ([BASE_DEFENSE](BASE_DEFENSE.md)); headless checks cover it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/patriot-base-defense.json --paused
+```

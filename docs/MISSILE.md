@@ -40,7 +40,7 @@ OCL creation, destroy). The Tomahawk's own blast skips the missile (NOT_SIMILAR)
 
 Countermeasure diversion, jamming scatter, garrison hit kills (noted when reached),
 the temporary AI_MOVE_TO a position shot enters on lock, bridge layers, water surface
-heights, `MissileCallsOnDie`, target-relative turret pitch (`FirePitch` 0), PER_ATTACK
+heights, `MissileCallsOnDie`, PER_ATTACK
 pre-attack, ignition/exhaust/detonation FX, missile pitch and turret drawing. The
 thrust and missile arithmetic follows the source but is not yet bit-checked against an
 extracted oracle; the moving-target lead uses the target's yaw (ground units).

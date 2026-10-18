@@ -83,6 +83,7 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
         clip_size: 3,
         pre_attack_delay: 0,
         pre_attack_per_clip: false,
+        request_assist_range: 0.0,
         death_type: "NORMAL".into(),
         weapon_slots: None,
         projectile: None,

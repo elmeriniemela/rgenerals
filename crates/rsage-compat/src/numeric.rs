@@ -16,6 +16,11 @@ pub fn acos(x: f32) -> f32 {
     libm::acos(f64::from(x)) as f32
 }
 
+/// `ASin` (`asinf`), evaluated like `acos` above.
+pub fn asin(x: f32) -> f32 {
+    libm::asin(f64::from(x)) as f32
+}
+
 /// x87 FISTP under the original round-to-nearest, ties-to-even mode. Out-of-range
 /// values and NaNs return the x86 integer-indefinite result, unlike Rust casts.
 pub fn float_to_long_nearest(value: f32) -> i32 {

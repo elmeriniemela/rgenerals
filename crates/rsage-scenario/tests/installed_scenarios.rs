@@ -799,6 +799,8 @@ fn stock_default_armor_and_humvee_weapon_slots_project_from_the_catalog() {
             rsage_sim::weapon_set::Target::Ground,
             ranger_armor,
             [true, true, true],
+            rsage_sim::weapon_set::FROM_AI,
+            &[],
         ),
         Some(0)
     );
@@ -808,6 +810,8 @@ fn stock_default_armor_and_humvee_weapon_slots_project_from_the_catalog() {
             rsage_sim::weapon_set::Target::Air,
             ranger_armor,
             [true, true, true],
+            rsage_sim::weapon_set::FROM_AI,
+            &[],
         ),
         Some(1)
     );
@@ -1096,6 +1100,50 @@ fn a_tomahawk_missile_whose_target_vanishes_kills_itself_without_damage() {
     }
     assert!(world.core().unwrap().object(6).is_none());
     assert!(events.is_empty());
+}
+
+#[test]
+fn a_powered_patriot_kills_a_crusader_and_goes_dark_without_power_deterministically() {
+    use rsage_sim::missile::State;
+    let mut states = std::collections::BTreeMap::<u32, Vec<State>>::new();
+    let Some(run) = play("patriot-base-defense.json", |world| {
+        let core = world.core().unwrap();
+        for (&id, m) in core.projectile_system().unwrap().missiles() {
+            let seen = states.entry(id).or_default();
+            if seen.last() != Some(&m.state) {
+                seen.push(m.state);
+            }
+        }
+    }) else {
+        return;
+    };
+    assert!(run.assertions);
+    assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
+    // Sixteen missiles, all hits; none after the power plant is gone.
+    let patriot: Vec<_> = run.events.iter().filter(|e| e.source == 2).collect();
+    assert_eq!(patriot.len(), 16);
+    assert!(
+        patriot
+            .iter()
+            .all(|e| e.target == 3 && e.damage == 30.0 && e.tick < 600)
+    );
+    assert_eq!(states.len(), 16);
+    // Tracking missiles lock 100 units out and fly the braking cheat into the tank.
+    assert!(
+        states.values().all(|s| s.contains(&State::Kill)),
+        "{states:?}"
+    );
+    let vfs = vfs().unwrap();
+    let prepared =
+        rsage_scenario::load_with_vfs(vfs, &root().join("scenarios/patriot-base-defense.json"))
+            .unwrap();
+    let mut first = prepared.initial;
+    let mut replay = first.clone();
+    for tick in 0..prepared.scenario.tick_limit {
+        first.step(|_| {});
+        replay.step(|_| {});
+        assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
+    }
 }
 
 #[test]

@@ -31,6 +31,9 @@ pub struct Definitions {
     pub pre_attack_delay: u32,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pre_attack_per_clip: bool,
+    /// `RequestAssistRange`: on firing, equal objects this close are asked to assist.
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    pub request_assist_range: f32,
     /// `DeathType` dealt by this weapon (TheDeathNames).
     #[serde(default = "normal_death", skip_serializing_if = "is_normal_death")]
     pub death_type: String,
@@ -48,6 +51,9 @@ pub struct Definitions {
     pub excluded_modules: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range: Option<geometry::RangeDefinition>,
+}
+fn is_zero_f32(v: &f32) -> bool {
+    *v == 0.0
 }
 fn is_zero_u32(v: &u32) -> bool {
     *v == 0
@@ -82,7 +88,7 @@ impl Definitions {
             || self.delay_frames > 1_000_000
             || self.reload_frames > 1_000_000
             || self.weapon_slots.as_ref().is_some_and(|slots| {
-                slots[0].is_none_or(|primary| {
+                slots[0].as_ref().is_none_or(|primary| {
                     primary.damage != self.damage || primary.damage_type != self.damage_type
                 }) || slots
                     .iter()

@@ -15,14 +15,31 @@ pub const ANTI_AIRBORNE_INFANTRY: u32 = 0x20;
 pub const ANTI_BALLISTIC_MISSILE: u32 = 0x40;
 pub const ANTI_PARACHUTE: u32 = 0x80;
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Candidate {
     pub damage: f32,
     pub damage_type: DamageType,
     pub anti_ground: bool,
     pub anti_air: bool,
+    /// `AutoChooseSources` bits by CommandSourceType (default: every source).
+    #[serde(default = "every_source", skip_serializing_if = "is_every_source")]
+    pub auto_choose: u32,
+    /// `PreferredAgainst` kinds: such victims always prefer this slot.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub preferred: Vec<String>,
 }
+fn every_source() -> u32 {
+    u32::MAX
+}
+fn is_every_source(v: &u32) -> bool {
+    *v == u32::MAX
+}
+/// CommandSourceType values.
+pub const FROM_PLAYER: u32 = 0;
+pub const FROM_AI: u32 = 2;
+/// `CMD_DEFAULT_SWITCH_WEAPON` (4) is tested as a mask, which is the FROM_AI bit.
+const DEFAULT_SWITCH_AS_MASK: u32 = 4;
 
 #[derive(Debug, Clone, Copy)]
 pub enum Target {
@@ -32,29 +49,45 @@ pub enum Target {
 
 /// Backwards slot iteration and `>=` ties prefer PRIMARY. A ready weapon
 /// outranks every unready candidate; a valid backup is selected if none is ready.
+/// Slots whose AutoChooseSources exclude `source` are skipped (unless the
+/// DEFAULT_SWITCH_WEAPON test, really the FROM_AI bit, passes); PreferredAgainst
+/// victims magnify the damage and count the weapon ready.
 pub fn choose(
     slots: &[Option<Candidate>; 3],
     target: Target,
     armor: &ArmorTable,
     ready: [bool; 3],
+    source: u32,
+    victim_kinds: &[String],
 ) -> Option<usize> {
     let mut best_ready = None;
     let mut best_backup = None;
     let mut ready_damage = 0.0;
     let mut backup_damage = 0.0;
     for slot in (0..3).rev() {
-        let Some(weapon) = slots[slot] else { continue };
+        let Some(weapon) = &slots[slot] else { continue };
+        if weapon.auto_choose & (1 << source) == 0
+            && weapon.auto_choose & DEFAULT_SWITCH_AS_MASK == 0
+        {
+            continue;
+        }
         if !match target {
             Target::Ground => weapon.anti_ground,
             Target::Air => weapon.anti_air,
         } {
             continue;
         }
-        let damage = armor.adjust_damage(weapon.damage_type, weapon.damage);
+        let mut damage = armor.adjust_damage(weapon.damage_type, weapon.damage);
         if damage <= 0.0 && weapon.damage_type != DamageType::Unresistable {
             continue;
         }
-        if ready[slot] {
+        let mut is_ready = ready[slot];
+        if weapon.preferred.iter().any(|k| victim_kinds.contains(k)) {
+            // HUGE_DAMAGE; auto-reloading weapons are never OUT_OF_AMMO here.
+            damage = 1e10;
+            is_ready = true;
+        }
+        if is_ready {
             if damage >= ready_damage {
                 ready_damage = damage;
                 best_ready = Some(slot);
@@ -77,19 +110,75 @@ mod tests {
             damage_type: DamageType::ComancheVulcan,
             anti_ground: true,
             anti_air: false,
+            auto_choose: u32::MAX,
+            preferred: vec![],
         };
-        let slots = [Some(gun), Some(gun), None];
+        let slots = [Some(gun.clone()), Some(gun.clone()), None];
         let armor = ArmorTable(vec![1.0; DamageType::ALL.len()]);
         assert_eq!(
-            choose(&slots, Target::Ground, &armor, [false, true, false]),
+            choose(
+                &slots,
+                Target::Ground,
+                &armor,
+                [false, true, false],
+                FROM_AI,
+                &[]
+            ),
             Some(1)
         );
         assert_eq!(
-            choose(&slots, Target::Ground, &armor, [true, true, false]),
+            choose(
+                &slots,
+                Target::Ground,
+                &armor,
+                [true, true, false],
+                FROM_AI,
+                &[]
+            ),
             Some(0)
         );
         assert_eq!(
-            choose(&slots, Target::Ground, &armor, [false, false, false]),
+            choose(
+                &slots,
+                Target::Ground,
+                &armor,
+                [false, false, false],
+                FROM_AI,
+                &[]
+            ),
+            Some(0)
+        );
+        // AutoChooseSources NONE keeps a slot out; PreferredAgainst wins outright.
+        let assist = Candidate {
+            auto_choose: 0,
+            ..gun.clone()
+        };
+        let preferred = Candidate {
+            preferred: vec!["VEHICLE".into()],
+            ..gun.clone()
+        };
+        let slots = [Some(gun), Some(assist), Some(preferred)];
+        let kinds = ["VEHICLE".to_string()];
+        assert_eq!(
+            choose(
+                &slots,
+                Target::Ground,
+                &armor,
+                [true, true, false],
+                FROM_PLAYER,
+                &kinds
+            ),
+            Some(2)
+        );
+        assert_eq!(
+            choose(
+                &slots,
+                Target::Ground,
+                &armor,
+                [true, true, true],
+                FROM_PLAYER,
+                &[]
+            ),
             Some(0)
         );
     }

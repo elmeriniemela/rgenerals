@@ -108,7 +108,7 @@ pub trait World {
     fn attack_inputs(&self, id: u32, victim: u32) -> attack::Inputs;
     /// Whether the ported weapon/attack subset can drive this object's attacks.
     fn can_attack(&self, id: u32) -> bool;
-    fn choose_weapon(&self, id: u32, _victim: u32) -> Option<usize> {
+    fn choose_weapon(&self, id: u32, _victim: u32, _from: CommandSource) -> Option<usize> {
         self.can_attack(id).then_some(0)
     }
     /// Weapon/victim inputs of attack movement for a ground mover.
@@ -474,7 +474,12 @@ impl<'c, W: World> Bound<'_, 'c, W> {
                 .push("attack: weapon not in ported subset");
             return sm::FAILURE; // chooseWeapon would succeed in the original
         }
-        if self.world.choose_weapon(self.id, victim) != Some(0) {
+        if self.world.choose_weapon(
+            self.id,
+            victim,
+            self.last_source.unwrap_or(CommandSource::Ai),
+        ) != Some(0)
+        {
             self.effects
                 .boundaries
                 .push("attack: selected weapon slot unsupported");
@@ -517,7 +522,12 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             return sm::SUCCESS; // "my, that was easy"
         }
         self.ai.current_victim = Some(victim);
-        if self.world.choose_weapon(self.id, victim) != Some(0) {
+        if self.world.choose_weapon(
+            self.id,
+            victim,
+            self.last_source.unwrap_or(CommandSource::Ai),
+        ) != Some(0)
+        {
             self.effects
                 .boundaries
                 .push("attack: selected weapon slot unsupported");

@@ -1,28 +1,28 @@
-# Next task: Patriot battery base defense
+# Next task: Missile Defender infantry
 
-Tomahawk missiles fly ([MISSILE](MISSILE.md)), but no USA base defense guards a base yet.
+Tomahawks and Patriots fire guided missiles ([MISSILE](MISSILE.md),
+[BASE_DEFENSE](BASE_DEFENSE.md)), but no USA infantry carries them yet.
 [STATUS](STATUS.md) indexes capabilities, [PARITY](PARITY.md) owns coverage and
 [UAT](UAT.md) owns pending visual review.
 
 ## Outcome
 
-A dozer builds an `AmericaPatriotBattery`; once powered and complete it acquires enemy
-vehicles (and aircraft) in range on its own and destroys them with its missiles, while
-unpowered it stays idle. Deliver a stock-data scenario with expectations.
+The barracks trains `AmericaInfantryMissileDefender`s that attack enemy vehicles with
+their missile weapon (infantry projectile launch bones, scatter vs infantry, the
+non-tracking position missile and its temporary AI_MOVE_TO). Deliver a stock-data
+scenario where a squad destroys an enemy vehicle, with expectations.
 
 ## Active contract
 
-- Port the structure's turret/weapon set selection (ground and air weapons), the
-  `POWERED` disable path, `AssistedTargetingUpdate` and base-defense idle acquisition;
-  reuse `MissileAIUpdate`. Unsupported parts (stealth detection, laser guidance FX,
-  assisted targeting requests from other units) are explicit boundaries.
+- Port the infantry missile weapon path and whatever infantry modules it needs
+  (AutoHeal, StealthUpdate, SpecialAbility laser lock) as literal behaviour or explicit
+  boundaries; never silent skips.
 - Evidence: stock-data scenario with replay determinism; unchanged earlier scenarios.
 
 ## First reads
 
-- Stock `AmericaPatriotBattery` object, its weapons and missile objects;
-  `AssistedTargetingUpdate.cpp`; `Object::isDisabled` power paths; [MISSILE](MISSILE.md),
-  [TARGETING](TARGETING.md), [CONSTRUCTION](CONSTRUCTION.md).
+- Stock `AmericaInfantryMissileDefender`, its weapon and missile objects;
+  `AIStateMachine::setTemporaryState`; [MISSILE](MISSILE.md), [ATTACK](ATTACK.md).
 
 ## Acceptance
 

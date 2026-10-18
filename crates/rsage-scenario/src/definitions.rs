@@ -57,20 +57,8 @@ pub(crate) fn declared_behaviors(catalog: &Catalog, unit: &str) -> Vec<String> {
 
 /// A turreted vehicle the ported turret AI can drive: one Turret block with only
 /// the supported fields and exactly one weapon set holding a lone PRIMARY gun.
-/// The ported TurretAIData fields: yaw, and pitch only toward a positive FirePitch.
+/// The ported TurretAIData fields: yaw, pitch and idle scans.
 pub(crate) fn supported_turret_fields(fields: &[Entry]) -> bool {
-    let last_real = |token: &str| {
-        fields
-            .iter()
-            .rev()
-            .find(|e| e.token == token)
-            .and_then(|e| e.value.real())
-    };
-    let pitches = fields
-        .iter()
-        .rev()
-        .find(|e| e.token == "AllowsPitch")
-        .is_some_and(|e| matches!(e.value, Value::Bool(true)));
     fields.iter().all(|e| {
         matches!(
             e.token.as_str(),
@@ -81,8 +69,14 @@ pub(crate) fn supported_turret_fields(fields: &[Entry]) -> bool {
                 | "AllowsPitch"
                 | "FirePitch"
                 | "NaturalTurretPitch"
+                | "MinPhysicalPitch"
+                | "GroundUnitPitch"
+                | "MinIdleScanInterval"
+                | "MaxIdleScanInterval"
+                | "MinIdleScanAngle"
+                | "MaxIdleScanAngle"
         )
-    }) && (!pitches || last_real("FirePitch").is_some_and(|p| p > 0.0))
+    })
 }
 
 pub(crate) fn single_gun_turret(template: &ThingTemplate) -> bool {
@@ -104,14 +98,9 @@ pub(crate) fn single_gun_turret(template: &ThingTemplate) -> bool {
             .all(|t| fields.iter().any(|e| e.token == *t))
         && supported_turret_fields(fields)
         // Conditioned sets (upgrades) are never selected: nothing ported sets their flags.
-        && default_set(&template.weapon_sets, "WeaponSet").is_ok_and(|set| {
-            // Empty slots (`Weapon = SECONDARY None`) hold nothing.
-            set.iter()
-                .filter(|e| e.token == "Weapon" && !matches!(&e.value, Value::Slot(_, n) if n == "None"))
-                .count()
-                == 1
-                && set.iter().any(|e| matches!(&e.value, Value::Slot(0, _)))
-        })
+        // Only the PRIMARY weapon fires; other slots join weapon choice.
+        && default_set(&template.weapon_sets, "WeaponSet")
+            .is_ok_and(|set| set.iter().any(|e| matches!(&e.value, Value::Slot(0, _))))
 }
 
 pub fn load_named(
@@ -139,7 +128,13 @@ pub fn load_named(
         .iter()
         .filter(|m| m.interfaces & table::MODULEINTERFACE_BODY != 0)
         .collect();
-    if bodies.len() != 1 || bodies[0].module.name != "ActiveBody" {
+    // StructureBody is an ActiveBody that also remembers its builder.
+    if bodies.len() != 1
+        || !matches!(
+            bodies[0].module.name.as_str(),
+            "ActiveBody" | "StructureBody"
+        )
+    {
         return Err(Error("probe requires one ActiveBody".into()));
     }
     let mut max_health = None;
@@ -154,48 +149,40 @@ pub fn load_named(
         }
     }
     let weapon_set = default_set(&template.weapon_sets, "WeaponSet")?;
-    if weapon_set
-        .iter()
-        .any(|e| !matches!(e.token.as_str(), "Conditions" | "Weapon"))
-    {
+    // ShareWeaponReloadTime only links slots that fire; only PRIMARY fires here.
+    if weapon_set.iter().any(|e| {
+        !matches!(
+            e.token.as_str(),
+            "Conditions"
+                | "Weapon"
+                | "AutoChooseSources"
+                | "PreferredAgainst"
+                | "ShareWeaponReloadTime"
+        )
+    }) {
         return Err(Error("unsupported unconditional WeaponSet field".into()));
     }
     let weapons: Vec<_> = weapon_set
         .iter()
         .filter(|e| e.token == "Weapon" && !matches!(&e.value, Value::Slot(_, n) if n == "None"))
         .collect();
-    let weapon = match weapons.as_slice() {
-        [
-            Entry {
-                value: Value::Slot(0, name),
-                ..
-            },
-        ] => name.clone(),
-        [
-            Entry {
-                value: Value::Slot(0, name),
-                ..
-            },
-            Entry {
-                value: Value::Slot(1, dummy),
-                ..
-            },
-        ] if default_humvee && dummy == "HumveeMissileWeaponAirDummy" => {
-            let fields = catalog.definitions("Weapon", dummy);
-            let [block] = fields.as_slice() else {
-                return Err(Error("missing Humvee air-only dummy weapon".into()));
-            };
-            if !block
-                .fields
-                .iter()
-                .any(|e| e.token == "AntiGround" && matches!(e.value, Value::Bool(false)))
-            {
-                return Err(Error("Humvee secondary is not air-only".into()));
+    // The PRIMARY weapon is fired; other slots only take part in weapon choice.
+    let weapon = weapons
+        .iter()
+        .find_map(|e| match &e.value {
+            Value::Slot(0, name) => Some(name.clone()),
+            _ => None,
+        })
+        .ok_or_else(|| Error("probe needs a primary weapon".into()))?;
+    let others: Vec<(usize, String)> = weapons
+        .iter()
+        .filter_map(|e| match &e.value {
+            Value::Slot(slot, name) if (1..3).contains(slot) => {
+                Some((*slot as usize, name.clone()))
             }
-            name.clone()
-        }
-        _ => return Err(Error("probe supports one primary weapon".into())),
-    };
+            _ => None,
+        })
+        .collect();
     let armor_set = default_set(&template.armor_sets, "ArmorSet")?;
     if armor_set
         .iter()
@@ -233,6 +220,7 @@ pub fn load_named(
         clip_size: 0,
         pre_attack_delay: 0,
         pre_attack_per_clip: false,
+        request_assist_range: 0.0,
         death_type: "NORMAL".into(),
         weapon_slots: None,
         projectile: None,
@@ -445,6 +433,7 @@ pub fn load_named(
                 table.0[condition].0[field] = rsage_assets::ini::scan_percent(&t[2])?;
             }
             "FireFX" | "VeterancyFireFX" | "FireSound" => {}
+            "RequestAssistRange" => d.request_assist_range = finite(&e.token, v.real())?,
             _ => return Err(Error(format!("unsupported weapon field {}", e.token))),
         }
     }
@@ -490,55 +479,88 @@ pub fn load_named(
             }
         }
     }
-    if default_humvee {
-        use rsage_sim::weapon_set::Candidate;
-        let Value::Slot(1, dummy) = &weapons[1].value else {
-            unreachable!("validated Humvee secondary slot")
+    if !others.is_empty() {
+        use rsage_sim::weapon_set::{ANTI_AIRBORNE_INFANTRY, ANTI_AIRBORNE_VEHICLE, Candidate};
+        // WeaponTemplateSet per-slot AutoChooseSources and PreferredAgainst.
+        let slot_tokens = |token: &str, slot: usize| -> Option<Vec<String>> {
+            let names = table::names("TheWeaponSlotTypeNames")?;
+            weapon_set.iter().rev().find_map(|e| match &e.value {
+                Value::Tokens(t)
+                    if e.token == token
+                        && t.first().map(String::as_str) == names.get(slot).copied() =>
+                {
+                    Some(t[1..].to_vec())
+                }
+                _ => None,
+            })
         };
-        let fields = one("Weapon", dummy)?;
-        let get_bool = |name: &str| {
-            fields
+        let auto_choose = |slot: usize| -> Result<u32> {
+            let Some(tokens) = slot_tokens("AutoChooseSources", slot) else {
+                return Ok(u32::MAX);
+            };
+            let names = table::names("TheCommandSourceMaskNames").unwrap_or_default();
+            let mut mask = 0;
+            for t in &tokens {
+                if t == "NONE" {
+                    mask = 0;
+                    continue;
+                }
+                let bit = names
+                    .iter()
+                    .position(|n| n == t)
+                    .ok_or_else(|| Error(format!("unsupported AutoChooseSources {t}")))?;
+                mask |= 1 << bit;
+            }
+            Ok(mask)
+        };
+        let candidate = |name: &str, slot: usize| -> Result<Candidate> {
+            let fields = one("Weapon", name)?;
+            let get_bool = |token: &str| {
+                fields
+                    .iter()
+                    .rev()
+                    .find(|e| e.token == token)
+                    .and_then(|e| match e.value {
+                        Value::Bool(value) => Some(value),
+                        _ => None,
+                    })
+            };
+            let damage = fields
                 .iter()
-                .find(|e| e.token == name)
-                .and_then(|e| match e.value {
-                    Value::Bool(value) => Some(value),
-                    _ => None,
-                })
-        };
-        if get_bool("AntiGround") != Some(false)
-            || get_bool("AntiAirborneVehicle") != Some(true)
-            || get_bool("AntiAirborneInfantry") != Some(true)
-        {
-            return Err(Error(
-                "unsupported Humvee default secondary target mask".into(),
-            ));
-        }
-        let damage = fields
-            .iter()
-            .find(|e| e.token == "PrimaryDamage")
-            .and_then(|e| e.value.real())
-            .ok_or_else(|| Error("missing Humvee dummy damage".into()))?;
-        let damage_type = fields
-            .iter()
-            .find(|e| e.token == "DamageType")
-            .and_then(|e| index_name("DamageTypeFlags::parseFromINI", &e.value))
-            .and_then(DamageType::from_name)
-            .ok_or_else(|| Error("missing Humvee dummy damage type".into()))?;
-        d.weapon_slots = Some([
-            Some(Candidate {
-                damage: d.damage,
-                damage_type: d.damage_type,
-                anti_ground: true,
-                anti_air: false,
-            }),
-            Some(Candidate {
+                .rev()
+                .find(|e| e.token == "PrimaryDamage")
+                .and_then(|e| e.value.real())
+                .unwrap_or(0.0);
+            let damage_type = fields
+                .iter()
+                .rev()
+                .find(|e| e.token == "DamageType")
+                .and_then(|e| index_name("DamageTypeFlags::parseFromINI", &e.value))
+                .and_then(DamageType::from_name)
+                .ok_or_else(|| Error(format!("{name}: unsupported damage type")))?;
+            Ok(Candidate {
                 damage,
                 damage_type,
-                anti_ground: false,
-                anti_air: true,
-            }),
-            None,
-        ]);
+                anti_ground: get_bool("AntiGround").unwrap_or(true),
+                anti_air: get_bool("AntiAirborneVehicle").unwrap_or(false)
+                    || get_bool("AntiAirborneInfantry").unwrap_or(false),
+                auto_choose: auto_choose(slot)?,
+                preferred: slot_tokens("PreferredAgainst", slot).unwrap_or_default(),
+            })
+        };
+        let mut slots: [Option<Candidate>; 3] = Default::default();
+        slots[0] = Some(Candidate {
+            damage: d.damage,
+            damage_type: d.damage_type,
+            anti_ground: d.anti & rsage_sim::weapon_set::ANTI_GROUND != 0,
+            anti_air: d.anti & (ANTI_AIRBORNE_VEHICLE | ANTI_AIRBORNE_INFANTRY) != 0,
+            auto_choose: auto_choose(0)?,
+            preferred: slot_tokens("PreferredAgainst", 0).unwrap_or_default(),
+        });
+        for (slot, name) in &others {
+            slots[*slot] = Some(candidate(name, *slot)?);
+        }
+        d.weapon_slots = Some(slots);
     }
     if !d.damage_type.supported_health_damage() {
         return Err(Error(format!(

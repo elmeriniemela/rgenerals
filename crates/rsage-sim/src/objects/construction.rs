@@ -57,6 +57,10 @@ impl World {
                 }
             }
         }
+        let power: Vec<(u32, bool)> = players
+            .iter()
+            .map(|(&player, p)| (player, p.production >= p.consumption))
+            .collect();
         let mut crc = Crc::default();
         crc.update(&self.config_crc.to_le_bytes());
         crc.update(b"construction-v1");
@@ -77,6 +81,9 @@ impl World {
             map_width: width,
             map_border: border,
         });
+        for (player, sufficient) in power {
+            self.power_brown_out(player, !sufficient);
+        }
         Ok(())
     }
     fn build_move(&mut self, id: u32, position: [f32; 3]) {
@@ -874,6 +881,10 @@ impl World {
                         } else {
                             p.consumption -= spec.energy;
                         }
+                        let brown_out = p.production < p.consumption;
+                        if spec.energy != 0 {
+                            self.power_brown_out(player, brown_out);
+                        }
                         self.supply_build_complete(task.target);
                         // The completed structure runs its upgrade modules now.
                         self.update_upgrade_modules(target_index);
@@ -1207,6 +1218,20 @@ impl World {
             player.production -= energy;
         } else if energy < 0 {
             player.consumption += energy;
+        }
+        if energy != 0 {
+            let (owner, brown_out) = (o.actor.player, player.production < player.consumption);
+            self.power_brown_out(owner, brown_out);
+        }
+    }
+    /// `Player::onPowerBrownOutChange` (every energy change): POWERED objects of the
+    /// player are set or cleared DISABLED_UNDERPOWERED. Radar is not ported.
+    pub(super) fn power_brown_out(&mut self, player: u32, brown_out: bool) {
+        let templates = self.templates.clone();
+        for o in self.objects.iter_mut().flatten() {
+            if o.actor.player == player && templates[o.template].is_kind_of("POWERED") {
+                o.underpowered = brown_out;
+            }
         }
     }
 }

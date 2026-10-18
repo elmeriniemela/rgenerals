@@ -37,8 +37,13 @@ pub struct Data {
 pub struct Pitch {
     pub pitch_rate: f32,
     pub natural_pitch: f32,
-    /// A positive `FirePitch` (the target-relative branch is not ported).
+    /// `FirePitch`; zero aims at the target (bounded by `MinPhysicalPitch`, raised
+    /// by `GroundUnitPitch` for ground targets).
     pub fire_pitch: f32,
+    #[serde(default)]
+    pub min_pitch: f32,
+    #[serde(default)]
+    pub ground_unit_pitch: f32,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -51,6 +56,13 @@ pub struct Inputs {
     pub weapon_ready: bool,
     /// `Weapon::getStatus() == PRE_ATTACK`.
     pub pre_attack: bool,
+    /// `getVectorTo(FROM_CENTER_3D)` toward the target, lowered by half the
+    /// owner's height, for target-relative pitch.
+    pub pitch_vector: [f32; 3],
+    /// The target counts as a ground unit (immobile, or doing ground movement).
+    pub ground_target: bool,
+    /// The current weapon's `getAttackRange`.
+    pub attack_range: f32,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -107,6 +119,37 @@ fn normalize(mut angle: f32) -> f32 {
         angle += 2.0 * PI;
     }
     angle
+}
+
+/// TurretAIAimTurretState's desired pitch.
+fn desired_pitch(p: &Pitch, input: &Inputs) -> f32 {
+    if p.fire_pitch > 0.0 {
+        return p.fire_pitch;
+    }
+    let v = input.pitch_vector;
+    let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    let actual = if length > 0.0 {
+        rsage_compat::numeric::asin(v[2] / length)
+    } else {
+        0.0
+    };
+    let mut desired = actual;
+    if desired < p.min_pitch {
+        desired = p.min_pitch;
+    }
+    if p.ground_unit_pitch > 0.0 && input.ground_target {
+        let range = if input.attack_range < 1.0 {
+            1.0
+        } else {
+            input.attack_range
+        };
+        // As the unit gets closer, reduce the pitch so we don't shoot over him.
+        desired = actual + p.ground_unit_pitch * (length / range);
+        if desired < p.min_pitch {
+            desired = p.min_pitch;
+        }
+    }
+    desired
 }
 
 impl Bound<'_> {
@@ -219,7 +262,10 @@ impl Bindings for Bound<'_> {
                 };
                 let aligned = self.turn(input.relative_angle, 1.0, REL_THRESH);
                 let pitched = match self.data.pitch {
-                    Some(p) => self.turn_pitch(p.fire_pitch, 1.0),
+                    Some(p) => {
+                        let desired = desired_pitch(&p, &input);
+                        self.turn_pitch(desired, 1.0)
+                    }
                     None => true,
                 };
                 if aligned && pitched && input.in_range && !input.preventing_aim {
@@ -454,6 +500,9 @@ mod tests {
             preventing_aim: false,
             weapon_ready: true,
             pre_attack: false,
+            pitch_vector: [1.0, 0.0, 0.0],
+            ground_target: true,
+            attack_range: 100.0,
         }
     }
 
@@ -523,6 +572,8 @@ mod tests {
             pitch_rate: 0.1,
             natural_pitch: 0.0,
             fire_pitch: 1.0,
+            min_pitch: 0.0,
+            ground_unit_pitch: 0.0,
         });
         let mut turret = Turret::new(d, 0, &mut rng);
         turret.set_target(Some(2), 1, 60, &mut rng);
@@ -547,6 +598,26 @@ mod tests {
         turret.update(tick + 152, &mut rng, None, 9999);
         turret.update(tick + 153, &mut rng, None, 9999);
         assert_eq!(turret.snapshot().pitch, 0.95);
+    }
+
+    #[test]
+    fn target_relative_pitch_adds_ground_pitch_by_distance_and_clamps() {
+        let p = Pitch {
+            pitch_rate: 0.1,
+            natural_pitch: 0.0,
+            fire_pitch: 0.0,
+            min_pitch: -0.3,
+            ground_unit_pitch: 0.7,
+        };
+        let mut input = ready(0.0);
+        input.pitch_vector = [100.0, 0.0, 0.0];
+        input.attack_range = 200.0;
+        // Level target at half range: half the ground pitch.
+        assert_eq!(desired_pitch(&p, &input), 0.35);
+        input.ground_target = false;
+        assert_eq!(desired_pitch(&p, &input), 0.0);
+        input.pitch_vector = [0.0, 0.0, -10.0];
+        assert_eq!(desired_pitch(&p, &input), -0.3, "MinPhysicalPitch");
     }
 
     #[test]

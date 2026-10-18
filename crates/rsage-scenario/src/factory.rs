@@ -101,10 +101,11 @@ fn humvee_turret(fields: &[Entry]) -> Result<rsage_sim::turret::Data> {
     Ok(rsage_sim::turret::Data {
         turn_rate,
         natural_angle: 0.0,
-        min_idle_scan_angle: 0.0,
-        max_idle_scan_angle: 0.0,
-        min_idle_scan_interval: 9_999_999,
-        max_idle_scan_interval: 9_999_999,
+        // TurretAIData defaults: no scan angle, an effectively endless interval.
+        min_idle_scan_angle: real(data, "MinIdleScanAngle", 0.0),
+        max_idle_scan_angle: real(data, "MaxIdleScanAngle", 0.0),
+        min_idle_scan_interval: uint(data, "MinIdleScanInterval", 9_999_999),
+        max_idle_scan_interval: uint(data, "MaxIdleScanInterval", 9_999_999),
         recenter_frames,
         controlled_slots,
         // TurretAIData: DEFAULT_PITCH_RATE is 0.01 radians per frame; pitch angles
@@ -113,6 +114,8 @@ fn humvee_turret(fields: &[Entry]) -> Result<rsage_sim::turret::Data> {
             pitch_rate: real(data, "TurretPitchRate", 0.01),
             natural_pitch: real(data, "NaturalTurretPitch", 0.0),
             fire_pitch: real(data, "FirePitch", 0.0),
+            min_pitch: real(data, "MinPhysicalPitch", 0.0),
+            ground_unit_pitch: real(data, "GroundUnitPitch", 0.0),
         }),
     })
 }
