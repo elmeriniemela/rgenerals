@@ -95,7 +95,8 @@ fn humvee_turret(fields: &[Entry]) -> Result<rsage_sim::turret::Data> {
         };
         controlled_slots |= 1 << bit;
     }
-    if !turn_rate.is_finite() || turn_rate <= 0.0 || controlled_slots & 1 == 0 {
+    // A zero rate is a fake turret (the Comanche's) whose owner turns to aim.
+    if !turn_rate.is_finite() || turn_rate < 0.0 || controlled_slots & 1 == 0 {
         return Err(Error("invalid Humvee turret rate/slots".into()));
     }
     Ok(rsage_sim::turret::Data {
@@ -668,6 +669,53 @@ fn helpers(thing: &Thing, catalog: &Catalog, globals: &Globals) -> Vec<ModuleSpe
 /// doLocomotor's result for a unit holding position (no locomotor goal, not blocked):
 /// FOREVER when immobile or when the current locomotor needs no constant calling.
 /// handleBehaviorZ (which can force constant calling) needs physics: not ported.
+/// AIUpdateInterface and its ported subclasses (`jet`: a helipad JetAIUpdate).
+fn ai_update(
+    m: &rsage_assets::data::objects::ModuleInfo,
+    fields: &[Entry],
+    thing: &Thing,
+    catalog: &Catalog,
+    globals: &Globals,
+    jet: bool,
+) -> Result<ModuleData> {
+    Ok(ModuleData::AiUpdate {
+        tag: m.module.tag.clone(),
+        dozer_bored_frames: (m.module.name == "DozerAIUpdate")
+            .then(|| real(fields, "BoredTime", 0.0)),
+        dozer: (m.module.name == "DozerAIUpdate").then(|| rsage_sim::objects::DozerData {
+            repair_health_percent_per_second: real(fields, "RepairHealthPercentPerSecond", 0.0),
+            bored_range: real(fields, "BoredRange", 0.0),
+        }),
+        forbid_player_commands: boolean(fields, "ForbidPlayerCommands", false),
+        locomotor_sleep: locomotor_sleep(thing, catalog),
+        force_idle_frames: globals.force_idle_frames,
+        mood: Some(rsage_sim::ai::Mood {
+            idle: auto_acquire_idle(fields).0,
+            attack_buildings: auto_acquire_idle(fields).1,
+            check_rate: uint(fields, "MoodAttackCheckRate", 60),
+            vision_range: thing
+                .field("VisionRange")
+                .and_then(Value::real)
+                .unwrap_or(0.0)
+                * globals.guard_outer_human,
+            guard: rsage_sim::ai::GuardData {
+                inner_range: thing
+                    .field("VisionRange")
+                    .and_then(Value::real)
+                    .unwrap_or(0.0)
+                    * globals.guard_inner_human,
+                scan_rate: globals.guard_scan_rate,
+                return_scan_rate: globals.guard_return_scan_rate,
+                chase_frames: globals.guard_chase_frames,
+            },
+        }),
+        jet,
+        turret: (thing.name == "AmericaVehicleHumvee" || definitions::single_gun_turret(thing))
+            .then(|| humvee_turret(fields))
+            .transpose()?,
+    })
+}
+
 fn locomotor_sleep(thing: &Thing, catalog: &Catalog) -> u32 {
     if thing.is_kind_of("IMMOBILE") {
         return SLEEP_FOREVER;
@@ -959,48 +1007,14 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 initial_health: real(fields, "InitialHealth", 0.0),
             },
             "AIUpdateInterface" | "DozerAIUpdate" | "ChinookAIUpdate" | "TransportAIUpdate" => {
-                ModuleData::AiUpdate {
-                    tag,
-                    dozer_bored_frames: (m.module.name == "DozerAIUpdate")
-                        .then(|| real(fields, "BoredTime", 0.0)),
-                    dozer: (m.module.name == "DozerAIUpdate").then(|| {
-                        rsage_sim::objects::DozerData {
-                            repair_health_percent_per_second: real(
-                                fields,
-                                "RepairHealthPercentPerSecond",
-                                0.0,
-                            ),
-                            bored_range: real(fields, "BoredRange", 0.0),
-                        }
-                    }),
-                    forbid_player_commands: boolean(fields, "ForbidPlayerCommands", false),
-                    locomotor_sleep: locomotor_sleep(thing, catalog),
-                    force_idle_frames: globals.force_idle_frames,
-                    mood: Some(rsage_sim::ai::Mood {
-                        idle: auto_acquire_idle(fields).0,
-                        attack_buildings: auto_acquire_idle(fields).1,
-                        check_rate: uint(fields, "MoodAttackCheckRate", 60),
-                        vision_range: thing
-                            .field("VisionRange")
-                            .and_then(Value::real)
-                            .unwrap_or(0.0)
-                            * globals.guard_outer_human,
-                        guard: rsage_sim::ai::GuardData {
-                            inner_range: thing
-                                .field("VisionRange")
-                                .and_then(Value::real)
-                                .unwrap_or(0.0)
-                                * globals.guard_inner_human,
-                            scan_rate: globals.guard_scan_rate,
-                            return_scan_rate: globals.guard_return_scan_rate,
-                            chase_frames: globals.guard_chase_frames,
-                        },
-                    }),
-                    turret: (thing.name == "AmericaVehicleHumvee"
-                        || definitions::single_gun_turret(thing))
-                    .then(|| humvee_turret(fields))
-                    .transpose()?,
-                }
+                ai_update(m, fields, thing, catalog, globals, false)?
+            }
+            // A helipad helicopter's JetAIUpdate (runway jets stay stubs).
+            "JetAIUpdate"
+                if !boolean(fields, "NeedsRunway", true)
+                    && thing.kind_of().iter().any(|k| k == "PRODUCED_AT_HELIPAD") =>
+            {
+                ai_update(m, fields, thing, catalog, globals, true)?
             }
             // Shells outside the bounded subset stay inert stubs (no weapon can use them).
             "DumbProjectileBehavior" if dumb_shell.is_some() => ModuleData::Projectile {

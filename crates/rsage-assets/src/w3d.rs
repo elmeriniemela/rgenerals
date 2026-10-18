@@ -256,10 +256,12 @@ fn read_material_style(mat: &Chunk<'_>) -> Result<MaterialStyle> {
     // the unscrolled UVs, so its `UPerSec` arguments are not applied.
     let scrolling = mat.children.iter().any(|c| c.id == 0x2e);
     let attributes = r.u32()?;
-    if attributes != 0 && !(scrolling && attributes == 0x0004_0000) {
-        return Err(Error(
-            "unsupported W3D vertex material mapping/flags".into(),
-        ));
+    // Stage-0 ENVIRONMENT mapping (W3DVERTMAT_STAGE0_MAPPING_ENVIRONMENT, the
+    // Comanche's canopy) is drawn with its stored UVs: no camera-dependent reflection.
+    if attributes != 0 && attributes != 0x0001_0000 && !(scrolling && attributes == 0x0004_0000) {
+        return Err(Error(format!(
+            "unsupported W3D vertex material mapping/flags {attributes:#x}"
+        )));
     }
     let ambient = r.take(4)?[..3].try_into().unwrap();
     let diffuse = r.take(4)?[..3].try_into().unwrap();
@@ -320,7 +322,10 @@ fn material(
     let mut info = Reader::new(chunk.one(0x28)?.data);
     let counts = [info.u32()?, info.u32()?, info.u32()?, info.u32()?];
     info.done()?;
-    if counts[0] != 1 || counts[1..3].iter().any(|&n| n == 0 || n > 64) || counts[3] > 64 {
+    if !(1..=4).contains(&counts[0])
+        || counts[1..3].iter().any(|&n| n == 0 || n > 64)
+        || counts[3] > 64
+    {
         return Err(Error(format!(
             "unsupported W3D material/pass counts {counts:?}"
         )));
@@ -330,7 +335,17 @@ fn material(
         return Err(Error("W3D shader size mismatch".into()));
     }
     let shaders: Vec<[u8; 16]> = shaders.data.as_chunks::<16>().0.to_vec();
-    for shader in &shaders {
+    // Only the first material pass is drawn; later passes (overlays such as
+    // environment maps) are skipped, and only the first pass's shaders are checked.
+    let pass = chunk
+        .children
+        .iter()
+        .find(|c| c.id == 0x38)
+        .ok_or_else(|| Error("W3D material pass missing".into()))?;
+    only(pass, &[0x39, 0x3a, 0x48])?;
+    let triangle_shader_ids = material_ids(pass.one(0x3a)?.data, nt, shaders.len())?;
+    for &id in &triangle_shader_ids {
+        let shader = &shaders[id];
         if shader[0] != 3
             || shader[1] > 1
             || !matches!((shader[7], shader[3]), (1, 0 | 1) | (2, 5))
@@ -348,11 +363,23 @@ fn material(
     if mats.children.len() != counts[1] as usize {
         return Err(Error("W3D vertex material count mismatch".into()));
     }
-    let styles = mats
-        .children
-        .iter()
-        .map(read_material_style)
-        .collect::<Result<Vec<_>>>()?;
+    // Vertex materials only later passes use may have unsupported mappings; the first
+    // pass's must parse.
+    let parsed: Vec<Result<MaterialStyle>> =
+        mats.children.iter().map(read_material_style).collect();
+    let vertex_material_ids = material_ids(pass.one(0x39)?.data, nv, parsed.len())?;
+    let fallback = vertex_material_ids[0];
+    if let Err(e) = &parsed[fallback] {
+        return Err(Error(e.0.clone()));
+    }
+    let mut styles = vec![];
+    for (i, style) in parsed.iter().enumerate() {
+        match style {
+            Ok(style) => styles.push(style.clone()),
+            Err(e) if vertex_material_ids.contains(&i) => return Err(Error(e.0.clone())),
+            Err(_) => styles.push(parsed[fallback].as_ref().unwrap().clone()),
+        }
+    }
     let MaterialStyle {
         name,
         ambient,
@@ -362,8 +389,8 @@ fn material(
         shininess,
         opacity,
         translucency,
-    } = styles[0].clone();
-    let shader = shaders[0];
+    } = styles[fallback].clone();
+    let shader = shaders[triangle_shader_ids[0]];
     let mut texture_names = vec![];
     if let Some(textures) = chunk.children.iter().find(|c| c.id == 0x30) {
         only(textures, &[0x31])?;
@@ -377,10 +404,6 @@ fn material(
     if texture_names.len() != counts[3] as usize {
         return Err(Error("W3D texture count mismatch".into()));
     }
-    let pass = chunk.one(0x38)?;
-    only(pass, &[0x39, 0x3a, 0x48])?;
-    let vertex_material_ids = material_ids(pass.one(0x39)?.data, nv, styles.len())?;
-    let triangle_shader_ids = material_ids(pass.one(0x3a)?.data, nt, shaders.len())?;
     let triangle_material_ids = triangles
         .iter()
         .map(|t| {

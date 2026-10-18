@@ -112,6 +112,10 @@ pub enum ModuleData {
         mood: Option<ai::Mood>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turret: Option<crate::turret::Data>,
+        /// JetAIUpdate of a helipad helicopter (`NeedsRunway = No`): its update never
+        /// sleeps; runway, parking, landing and reload states are not ported.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        jet: bool,
     },
     SlowDeath {
         tag: String,
@@ -2789,9 +2793,12 @@ impl World {
                     locomotor_sleep,
                     dozer_bored_frames,
                     dozer,
+                    jet,
                     ..
                 } => {
                     let sleep = self.update_ai(index, locomotor_sleep, &mut emit);
+                    // JetAIUpdate::update: "for now, must not sleep".
+                    let sleep = if jet { SLEEP_NONE } else { sleep };
                     if let Some(bored) = dozer_bored_frames {
                         self.update_construction(index);
                         self.update_dozer_idle(index, bored, dozer.map_or(0.0, |d| d.bored_range));
@@ -2837,8 +2844,10 @@ impl World {
                         self.kill_object(id);
                         SLEEP_FOREVER
                     } else if matches!(&self.objects[index].as_ref().unwrap().modules[slot],
-                        ModuleData::Stub { name, .. } if name == "AutoFindHealingUpdate")
+                        ModuleData::Stub { name, .. } if name == "AutoFindHealingUpdate" || name == "ParkingPlaceBehavior")
                     {
+                        // ParkingPlaceBehavior::update runs every frame; its healing list
+                        // stays empty because no ported aircraft lands.
                         // AutoFindHealingUpdate::update returns at once for human
                         // players (every scenario player), staying awake.
                         SLEEP_NONE

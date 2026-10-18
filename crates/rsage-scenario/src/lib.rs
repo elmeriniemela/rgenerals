@@ -354,7 +354,7 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         if source.production {
             let specs = templates
                 .iter()
-                .map(|t| store.production_spec(&t.name))
+                .map(|t| store.production_spec(vfs, &t.name))
                 .collect::<Result<Vec<_>>>()?;
             initial
                 .enable_production(specs, store.rally_surfaces()?)

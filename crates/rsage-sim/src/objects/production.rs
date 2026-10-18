@@ -115,6 +115,13 @@ impl World {
             self.boundary(producer, "production: unsupported producer or product");
             return;
         }
+        // A runway aircraft needs ParkingPlaceBehavior's parking spaces and doors.
+        if matches!(spec.exit, prod::Exit::Helipad(..))
+            && !self.templates[template].is_kind_of("PRODUCED_AT_HELIPAD")
+        {
+            self.boundary(producer, "production: runway aircraft parking not ported");
+            return;
+        }
         // canMakeUnit: player cap, command set + canBuild, queue room, money.
         let u = &c.specs[template];
         if !self.can_build_more_of_type(player, template)
@@ -354,6 +361,9 @@ impl World {
     /// newObject + the exit module's exitObjectViaDoor (SupplyCenter or Default) + the
     /// producer-side callbacks of ProductionUpdate::update.
     fn exit_unit(&mut self, producer: u32, template: usize, spec: &prod::Spec) {
+        if let prod::Exit::Helipad(bone, rotation) = spec.exit {
+            return self.exit_helipad(producer, template, bone, rotation);
+        }
         let o = self.object(producer).unwrap();
         let (position, player) = (o.position, o.actor.player);
         let angle = self
@@ -410,7 +420,7 @@ impl World {
         let mover = self.mover(index);
         if let Some(mut rally) = self.queue_mut(producer).rally {
             match spec.exit {
-                prod::Exit::None => {}
+                prod::Exit::None | prod::Exit::Helipad(..) => {}
                 prod::Exit::SupplyCenter => path.push(rally),
                 prod::Exit::Default => {
                     if let Some(mover) = mover.filter(|m| !m.airborne) {
@@ -446,6 +456,59 @@ impl World {
         {
             truck.force_wanting = true;
         }
+        self.boundary(
+            id,
+            "production: upgrade/script/stat/audio/create-module callbacks not ported",
+        );
+    }
+    /// `ParkingPlaceBehavior::exitObjectViaDoor` for a PRODUCED_AT_HELIPAD unit
+    /// (DOOR_NONE_NEEDED): created at the HeliPark01 bone, then told to move to the
+    /// rally point, else to the bone itself (its JetAIUpdate allows air locomotion at
+    /// once since it holds no parking space, so it lifts off).
+    fn exit_helipad(&mut self, producer: u32, template: usize, bone: [f32; 3], rotation: f32) {
+        let o = self.object(producer).unwrap();
+        let (position, player) = (o.position, o.actor.player);
+        let angle = self
+            .partition
+            .as_ref()
+            .unwrap()
+            .entry(producer)
+            .unwrap()
+            .angle;
+        let at = crate::supply::to_world(position, angle, bone);
+        let setup = Setup {
+            id: None,
+            player,
+            unit: self.templates[template].name.clone(),
+            position: at,
+            angle: crate::locomotor::normalize(angle + rotation),
+            aim_inputs: AimInputs {
+                relative_angle: 0.0,
+                aim_delta: 0.0,
+                preventing_aim: false,
+            },
+            module_tags: None,
+        };
+        let id = self
+            .new_object(&setup)
+            .expect("validated production template");
+        self.register_spawned(id)
+            .expect("validated production registration");
+        let goal = self.queue_mut(producer).rally.unwrap_or(at);
+        let mobile = !self.templates[template].is_kind_of("IMMOBILE");
+        self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
+            ai.move_to_position(
+                view,
+                id,
+                rng,
+                effects,
+                ctx,
+                goal,
+                mobile,
+                false,
+                CommandSource::Ai,
+            )
+        });
         self.boundary(
             id,
             "production: upgrade/script/stat/audio/create-module callbacks not ported",

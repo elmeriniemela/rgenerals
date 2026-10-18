@@ -246,6 +246,7 @@ mod tests {
                         force_idle_frames: 1,
                         mood: None,
                         turret: None,
+                        jet: false,
                     },
                     objects::MODULEINTERFACE_UPDATE,
                 ),

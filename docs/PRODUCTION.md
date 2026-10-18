@@ -31,6 +31,8 @@ any other; the running update's finish still rebalances the root).
 Objects created during play share per-template host specs (geometry, physics, movement,
 truck) that the world keeps after `enable_*`, and use the same registration code as setup.
 
+Airfields produce helipad aircraft through `ParkingPlaceBehavior` ([AIRCRAFT](AIRCRAFT.md)).
+
 `TransportAIUpdate` (the Humvee) loads as the base AI: its only overrides forward attack
 orders to passengers and answer exit checks, and nothing can be contained yet.
 
@@ -56,7 +58,7 @@ lockstep replay; the barracks scenario's Rangers reach the rally point and kill 
 on a player order, an unreachable rally point is ignored, and the factory door delays the
 Humvee until the calculated frame; the headless viewer matches the CLI every tick.
 
-Not ported: the `Queue`/`SpawnPoint` exit modules, parking places, several doors, door
+Not ported: the `Queue`/`SpawnPoint` exit modules, runway parking places, several doors, door
 model conditions and `UseSpawnRallyPoint`, a produced Crusader drives (tread locomotor) and fires
 its shell gun ([PROJECTILE](PROJECTILE.md)), upgrades in the queue, `SpawnBehavior`'s free Chinook, sold/disabled/special-power producers,
 `MaxSimultaneousLinkKey`, handicap and faction cost/time modifiers, `onUnitCreated`

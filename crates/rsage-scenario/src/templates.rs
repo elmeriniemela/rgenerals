@@ -192,7 +192,11 @@ impl Store {
     }
     /// ProductionUpdate + exit module data. Producers with more than one door animation
     /// or an exit module other than the supply-center/default exits have no spec.
-    pub fn production_spec(&self, name: &str) -> Result<Option<rsage_sim::production::Spec>> {
+    pub fn production_spec(
+        &self,
+        vfs: &VirtualFileSystem,
+        name: &str,
+    ) -> Result<Option<rsage_sim::production::Spec>> {
         use rsage_sim::production::{Doors, Exit};
         let thing = self.thing(name)?;
         let module = |class: &str| thing.behaviors.iter().find(|m| m.module.name == class);
@@ -205,6 +209,13 @@ impl Store {
         ) {
             (Some(m), None) => (Exit::SupplyCenter, m),
             (None, Some(m)) => (Exit::Default, m),
+            // ParkingPlaceBehavior as the exit: only its helipad is ported.
+            (None, None) if module("ParkingPlaceBehavior").is_some() => {
+                let Some(park) = self.heli_park(vfs, name)? else {
+                    return Ok(None);
+                };
+                (Exit::Helipad(park.0, park.1), update)
+            }
             // Only upgrades can be researched here.
             (None, None) => (Exit::None, update),
             _ => return Ok(None),
@@ -227,6 +238,9 @@ impl Store {
         };
         let doors = match last(update, "NumDoorAnimations") {
             Some(Value::Int(0)) | None => None,
+            // Helipad aircraft need no door (DOOR_NONE_NEEDED); the airfield's per-space
+            // doors serve only runway jets.
+            _ if matches!(exit_kind, Exit::Helipad(..)) => None,
             Some(Value::Int(1)) => Some(Doors {
                 opening: frames("DoorOpeningTime"),
                 wait_open: frames("DoorWaitOpenTime"),
@@ -589,17 +603,10 @@ impl Store {
             _ => [height, height * 0.5],
         })
     }
-    /// `OpenContain::exitObjectViaDoor`'s pristine ExitStart/ExitEnd bone positions
-    /// (numbered 01.. when there are several paths), from the default model.
-    /// Also returns the FIREPOINT01.. positions (`getMultiLogicalBonePosition`).
-    pub fn exit_bones(
-        &self,
-        vfs: &VirtualFileSystem,
-        name: &str,
-        paths: i32,
-    ) -> Result<ContainBones> {
+    /// The model of the default (or NONE) condition state, if any.
+    fn default_model(&self, name: &str) -> Result<Option<String>> {
         let thing = self.thing(name)?;
-        let Some(model) = thing.draws.iter().find_map(|m| {
+        Ok(thing.draws.iter().find_map(|m| {
             let model = |fields: &[rsage_assets::data::Entry]| {
                 fields.iter().find_map(|f| match (&f.token[..], &f.value) {
                     ("Model", Value::Tokens(t)) if t.len() == 1 => Some(t[0].clone()),
@@ -618,7 +625,38 @@ impl Store {
                     }
                     _ => None,
                 })
-        }) else {
+        }))
+    }
+    /// `ParkingPlaceBehavior`'s HeliPark01 bone (pristine position and Z rotation of
+    /// the default model), where helipad aircraft are created.
+    pub fn heli_park(
+        &self,
+        vfs: &VirtualFileSystem,
+        name: &str,
+    ) -> Result<Option<([f32; 3], f32)>> {
+        let Some(model) = self.default_model(name)? else {
+            return Ok(None);
+        };
+        let bones = rsage_assets::w3d::pristine_bone_transforms(
+            vfs,
+            &format!("art/w3d/{}.w3d", model.to_ascii_lowercase()),
+        )?;
+        // Matrix3D::Get_Z_Rotation.
+        Ok(bones
+            .iter()
+            .find(|(b, _)| b == "helipark01")
+            .map(|(_, m)| ([m[0][3], m[1][3], m[2][3]], m[1][0].atan2(m[0][0]))))
+    }
+    /// `OpenContain::exitObjectViaDoor`'s pristine ExitStart/ExitEnd bone positions
+    /// (numbered 01.. when there are several paths), from the default model.
+    /// Also returns the FIREPOINT01.. positions (`getMultiLogicalBonePosition`).
+    pub fn exit_bones(
+        &self,
+        vfs: &VirtualFileSystem,
+        name: &str,
+        paths: i32,
+    ) -> Result<ContainBones> {
+        let Some(model) = self.default_model(name)? else {
             return Ok((vec![], vec![]));
         };
         let bones = rsage_assets::w3d::pristine_bone_transforms(

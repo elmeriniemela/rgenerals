@@ -5,12 +5,15 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// The ported ExitInterface implementations.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub enum Exit {
     /// SupplyCenterProductionExitUpdate.
     SupplyCenter,
     /// DefaultProductionExitUpdate.
     Default,
+    /// ParkingPlaceBehavior's helipad: the HeliPark01 bone (model-space position and
+    /// Z rotation). Runway parking spaces are not ported.
+    Helipad([f32; 3], f32),
     /// No exit module: the producer only researches upgrades.
     None,
 }

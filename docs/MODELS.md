@@ -116,7 +116,8 @@ DDS preference resolves those to 64×64 DXT1 files with seven stored mips. All
 three texture dependencies stay in the original installation, accessed through
 VFS. Decoded pixels exist only in memory, and reports contain hashes/metadata.
 
-The supported W3D path has one pass and UV stage per mesh, with bounded vertex
+The supported W3D path draws the first pass and UV stage per mesh (later passes are
+skipped; stage-0 environment mapping uses the stored UVs), with bounded vertex
 material/shader arrays. Material/shader IDs may be single or per-vertex/per-face;
 triangles with mixed vertex materials reject. Untextured meshes use white texels. Texture IDs may be single or per-triangle, preserving face indexing and
 contiguous binding runs. UVs use original `U, 1.0f - V` arithmetic. The body uses

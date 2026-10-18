@@ -229,7 +229,7 @@ pub struct Report {
 }
 /// Locomotor.cpp BIGNUM: the unset maximum for speed, lift and similar limits.
 const BIGNUM: f32 = 99999.0;
-fn normalize(mut angle: f32) -> f32 {
+pub(crate) fn normalize(mut angle: f32) -> f32 {
     while angle > PI {
         angle -= 2.0 * PI;
     }

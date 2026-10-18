@@ -33,6 +33,7 @@ fn ai() -> ModuleSpec {
             force_idle_frames: 1,
             mood: None,
             turret: None,
+            jet: false,
         },
         MODULEINTERFACE_UPDATE,
         Phase::Initial,

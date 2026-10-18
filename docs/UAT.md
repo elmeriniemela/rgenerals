@@ -220,3 +220,9 @@ Scenario `scenarios/garrison-bunker.json`. New: three Rangers walk into a neutra
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/garrison-bunker.json --paused
 ```
+
+Scenario `scenarios/comanche-airfield.json`. New: an Airfield builds a Comanche, which appears at the helipad (tick 604), lifts off while flying to the rally point and hovers there 100 units up; at tick 801 it flies south-east. Known limits: static Comanche (no rotor animation), the airfield model is not drawn, no attacks yet ([AIRCRAFT](AIRCRAFT.md)); headless checks cover it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/comanche-airfield.json --paused
+```
