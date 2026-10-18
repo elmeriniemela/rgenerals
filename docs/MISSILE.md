@@ -15,6 +15,11 @@ A produced Tomahawk launcher destroys an enemy power plant with six missiles fro
 400 units away. Missiles are drawn as the static `AVTomahawk_M` model (yaw only); read
 the HUD altitude, health and shot expectations.
 
+Infantry launch them too: `scenarios/missile-defender-squad.json` has three Missile
+Defenders track a Humvee and scatter shots at Rangers. A scattered (non-tracking) shot
+that locks re-enters AI_MOVE_TO as `AIStateMachine::setTemporaryState` (the same state,
+20-second limit, the main state updating in the frame it ends).
+
 ## Lifecycle
 
 | Step | Source | Rust |
@@ -39,7 +44,7 @@ OCL creation, destroy). The Tomahawk's own blast skips the missile (NOT_SIMILAR)
 ## Not ported
 
 Countermeasure diversion, jamming scatter, garrison hit kills (noted when reached),
-the temporary AI_MOVE_TO a position shot enters on lock, bridge layers, water surface
+bridge layers, water surface
 heights, `MissileCallsOnDie`, PER_ATTACK
 pre-attack, ignition/exhaust/detonation FX, missile pitch and turret drawing. The
 thrust and missile arithmetic follows the source but is not yet bit-checked against an

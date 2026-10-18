@@ -150,9 +150,18 @@ impl World {
             return;
         }
         if goal.is_none() && m.ai.state != AiState::Idle {
-            // A non-idle internal move becomes a temporary state (not reached by
-            // the ported missile states, which only re-target from AI_IDLE).
-            self.boundary(id, "missile: temporary AI_MOVE_TO state not ported");
+            // privateMoveToPosition from a busy AI: the AI_MOVE_TO state (the same
+            // instance) runs as a 20-second temporary state; the machine is not cleared.
+            let now = self.tick;
+            let m = self.missile_mut(id);
+            m.ai.goal_position = position;
+            if m.ai.temporary.is_some() {
+                // The previous temporary state's onExit.
+                m.ai.movement_complete = true;
+            }
+            m.ai.temporary = Some(now + 20 * 30);
+            self.missile_enter_move(id);
+            return;
         }
         let m = self.missile_mut(id);
         // StateMachine::clear: the current state's onExit, then internalClear.
@@ -485,6 +494,18 @@ impl World {
     /// movement-complete cleanup, AI_DEAD and `doLocomotor`.
     fn missile_ai_update(&mut self, id: u32) {
         let now = self.tick;
+        // AIStateMachine::updateStateMachine: a temporary state runs alone until
+        // it finishes or times out; then the main state updates in the same frame.
+        if let Some(end) = self.missile(id).unwrap().ai.temporary {
+            let done = self.missile_update_move(id) || end < now;
+            if !done {
+                self.missile_after_machine(id);
+                return;
+            }
+            let m = self.missile_mut(id);
+            m.ai.movement_complete = true;
+            m.ai.temporary = None;
+        }
         if self.missile(id).unwrap().ai.state == AiState::MoveTo {
             let done = self.missile_update_move(id);
             if done {
@@ -496,6 +517,11 @@ impl World {
                 m.ai.idle_offset = offset;
             }
         }
+        self.missile_after_machine(id);
+    }
+    /// The rest of `AIUpdateInterface::update` after the state machine.
+    fn missile_after_machine(&mut self, id: u32) {
+        let now = self.tick;
         let m = self.missile_mut(id);
         if m.ai.movement_complete {
             m.ai.path = None;

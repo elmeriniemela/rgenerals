@@ -21,7 +21,7 @@ still incomplete. No stock executable has been run as an oracle.
 | Chinook supply gathering: docks, `AI_DOCK`, truck autopilot, deposits | [SUPPLY](SUPPLY.md) |
 | Unit production: supply center, barracks and war factory queues, exits, doors, rally points | [PRODUCTION](PRODUCTION.md) |
 | Crusader tank gun: turret, Bezier shell flight, shell/object contact, splash damage | [PROJECTILE](PROJECTILE.md) |
-| Tomahawk missiles: turret pitch, pre-attack delay, MissileAIUpdate, THRUST locomotor | [MISSILE](MISSILE.md) |
+| Tomahawk and Missile Defender missiles: turret pitch, pre-attack, MissileAIUpdate, THRUST | [MISSILE](MISSILE.md) |
 | Patriot base defense: weapon-set choice, target pitch, power brown-out disabling | [BASE_DEFENSE](BASE_DEFENSE.md) |
 | Target acquisition: `findClosestEnemy`, anti masks, structure filter | [TARGETING](TARGETING.md) |
 | Vehicle death effects: slow-death phases, object creation lists, tumbling debris physics | [OCL](OCL.md) |

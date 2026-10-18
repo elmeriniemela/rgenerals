@@ -1147,6 +1147,45 @@ fn a_powered_patriot_kills_a_crusader_and_goes_dark_without_power_deterministica
 }
 
 #[test]
+fn missile_defenders_track_vehicles_and_scatter_at_infantry_deterministically() {
+    let (mut tracking, mut temporary) = (
+        std::collections::BTreeSet::new(),
+        std::collections::BTreeSet::new(),
+    );
+    let Some(run) = play("missile-defender-squad.json", |world| {
+        let core = world.core().unwrap();
+        for (&id, m) in core.projectile_system().unwrap().missiles() {
+            if m.tracking {
+                tracking.insert(id);
+            }
+            if m.ai.temporary.is_some() {
+                temporary.insert(id);
+            }
+        }
+    }) else {
+        return;
+    };
+    assert!(run.assertions);
+    assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
+    // Vehicle shots track the Humvee; scattered infantry shots lock into a
+    // temporary move toward their original aim point.
+    assert!(run.events.iter().any(|e| e.target == 3 && e.damage == 20.0));
+    assert!(!tracking.is_empty() && !temporary.is_empty());
+    assert!(tracking.is_disjoint(&temporary));
+    let vfs = vfs().unwrap();
+    let prepared =
+        rsage_scenario::load_with_vfs(vfs, &root().join("scenarios/missile-defender-squad.json"))
+            .unwrap();
+    let mut first = prepared.initial;
+    let mut replay = first.clone();
+    for tick in 0..prepared.scenario.tick_limit {
+        first.step(|_| {});
+        replay.step(|_| {});
+        assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
+    }
+}
+
+#[test]
 fn crusaders_trade_shells_and_both_die_deterministically() {
     // Debris pieces and hulks exist after the wrecks blow apart, then vanish again.
     let mut pieces = (0, 0, 0);

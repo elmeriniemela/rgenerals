@@ -188,3 +188,9 @@ Scenario `scenarios/patriot-base-defense.json`. New: a powered Patriot battery a
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/patriot-base-defense.json --paused
 ```
+
+Scenario `scenarios/missile-defender-squad.json`. New: three barracks-trained Missile Defenders walk into range of an enemy Humvee and kill it with tracking missiles (tick 711), then engage two Rangers whose missiles scatter around them (deaths at ticks 1070 and 1555). Known limits: no laser-guided ability, static missile models, no effects ([MISSILE](MISSILE.md)); headless checks cover it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/missile-defender-squad.json --paused
+```

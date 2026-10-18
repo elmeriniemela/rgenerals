@@ -1,28 +1,27 @@
-# Next task: Missile Defender infantry
+# Next task: Ambulance and infantry healing
 
-Tomahawks and Patriots fire guided missiles ([MISSILE](MISSILE.md),
-[BASE_DEFENSE](BASE_DEFENSE.md)), but no USA infantry carries them yet.
+Infantry now fight with guns and missiles ([MISSILE](MISSILE.md)), but wounded infantry
+never heal: `AutoFindHealingUpdate` and the USA Ambulance are inert.
 [STATUS](STATUS.md) indexes capabilities, [PARITY](PARITY.md) owns coverage and
 [UAT](UAT.md) owns pending visual review.
 
 ## Outcome
 
-The barracks trains `AmericaInfantryMissileDefender`s that attack enemy vehicles with
-their missile weapon (infantry projectile launch bones, scatter vs infantry, the
-non-tracking position missile and its temporary AI_MOVE_TO). Deliver a stock-data
-scenario where a squad destroys an enemy vehicle, with expectations.
+A war-factory Ambulance heals nearby damaged friendly infantry, and wounded infantry
+with `AutoFindHealingUpdate` seek it out by themselves. Deliver a stock-data scenario
+where damaged Missile Defenders return to full health, with expectations.
 
 ## Active contract
 
-- Port the infantry missile weapon path and whatever infantry modules it needs
-  (AutoHeal, StealthUpdate, SpecialAbility laser lock) as literal behaviour or explicit
-  boundaries; never silent skips.
+- Port the Ambulance's healing modules and `AutoFindHealingUpdate` literally (scan
+  rate, thresholds, random draws); the Ambulance's contain and toxin-cleaning weapon
+  are ported or explicit boundaries.
 - Evidence: stock-data scenario with replay determinism; unchanged earlier scenarios.
 
 ## First reads
 
-- Stock `AmericaInfantryMissileDefender`, its weapon and missile objects;
-  `AIStateMachine::setTemporaryState`; [MISSILE](MISSILE.md), [ATTACK](ATTACK.md).
+- Stock `AmericaVehicleMedic` object; `AutoFindHealingUpdate.cpp`; its heal modules;
+  [REPAIR](REPAIR.md) (sole-healer rule), [PRODUCTION](PRODUCTION.md).
 
 ## Acceptance
 

@@ -115,6 +115,8 @@ pub struct Ai {
     pub dead: bool,
     /// AIIdleState's random sleep offset (the onEnter draw).
     pub idle_offset: u32,
+    /// A temporary AI_MOVE_TO state's end frame (`m_temporaryStateFramEnd`).
+    pub temporary: Option<u32>,
 }
 
 impl Missile {
@@ -157,6 +159,7 @@ impl Missile {
                 desired_speed: crate::motion::FAST_AS_POSSIBLE,
                 dead: false,
                 idle_offset: 0,
+                temporary: None,
             },
         }
     }
@@ -199,6 +202,7 @@ impl Missile {
         word(u32::from(self.ai.waiting));
         word(u32::from(self.ai.dead));
         word(self.ai.idle_offset);
+        word(self.ai.temporary.unwrap_or(u32::MAX));
     }
 }
 
