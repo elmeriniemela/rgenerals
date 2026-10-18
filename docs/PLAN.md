@@ -9,7 +9,6 @@ The first milestone delivers a headless asset and compatibility toolkit. Bring f
 ## Architecture and compatibility policy
 
 - Use the original Zero Hour source as the implementation reference and a clean stock executable under Wine as the behavioral authority. Record discrepancies explicitly.
-- Consult Reforged for platform integration and format handling; do not inherit its gameplay, balance, AI, or presentation changes.
 - Separate asset loading, deterministic simulation, and platform/presentation code. The eventual client uses [wgpu](https://wgpu.rs/) and [winit](https://docs.rs/winit/latest/winit/).
 - Expose simulation as a reusable Rust library shared by the graphical client and a headless scenario runner. Simulation must initialize and run without a window, GPU, audio device, or presentation assets. Keep gameplay data and logic dependencies explicit.
 - Preserve the original 30-tick simulation, random streams, object/update ordering, integer behavior, and checksum serialization. Keep simulation single-threaded initially and independent of rendering and wall-clock time.

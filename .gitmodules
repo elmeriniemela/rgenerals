@@ -1,6 +1,3 @@
-[submodule "assets/CnCGeneralsZH-Reforged"]
-	path = assets/CnCGeneralsZH-Reforged
-	url = https://github.com/olcayseygan/CnCGeneralsZH-Reforged.git
 [submodule "assets/CnC_Generals_Zero_Hour"]
 	path = assets/CnC_Generals_Zero_Hour
 	url = https://github.com/electronicarts/CnC_Generals_Zero_Hour.git

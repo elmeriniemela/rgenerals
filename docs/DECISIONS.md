@@ -1,11 +1,9 @@
 # Decisions
 
 - CI initializes only the pinned original-source submodule for C++ vector
-  regeneration; Reforged is not required by these checks.
+  regeneration.
 - **D1 — Rust, stock Zero Hour 1.04, Linux x86_64 first.** Original executable is
-  the runtime authority; published source guides implementation. Reforged is a
-  platform/format reference, not the gameplay baseline. No ECS or renderer dependency
-  is needed for the foundation.
+  the runtime authority; published source guides implementation.
 - **D2 — Explicit content allowlists.** Profiles pin captured files by SHA-256 and
   expose lookup provenance. User-supplied clean data is recorded as such, without
   automatically certifying version or authenticity. Content writes target separate
