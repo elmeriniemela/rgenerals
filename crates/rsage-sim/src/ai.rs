@@ -331,7 +331,8 @@ fn mobile<'x, 'c, W: World>(
     motion: Option<&'x mut Motion>,
     ctx: Option<&'x mut motion::Ctx<'c>>,
 ) -> Option<attack::Mobile<'x, 'c>> {
-    if !machine_is_mobile {
+    // A held transport rider is not mobile (`Object::isMobile`).
+    if !machine_is_mobile || world.held(id) {
         return None;
     }
     let target = world.attack_target(id, victim)?;
@@ -1352,6 +1353,34 @@ impl Ai {
             s.goal_position = position
         });
         true
+    }
+    /// scatterToNearbyPosition: `ignoreObstacle(container)` then `aiMoveToPosition`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn scatter_move<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        container: u32,
+        position: [f32; 3],
+    ) -> bool {
+        if let Some(m) = self.motion.as_mut() {
+            m.mover.ignored_obstacle = container;
+        }
+        let mobile = !world.held(id);
+        self.move_to_position(
+            world,
+            id,
+            rng,
+            effects,
+            ctx,
+            position,
+            mobile,
+            false,
+            CommandSource::Ai,
+        )
     }
     /// privateGuardPosition (player/script branch).
     #[allow(clippy::too_many_arguments)]

@@ -580,6 +580,9 @@ pub struct World {
     victory: Option<victory::Victory>,
     dead_players: std::collections::BTreeSet<u32>,
     stub_updates: u64,
+    /// Damage events raised inside death callbacks (which have no event sink),
+    /// emitted at the end of the frame in order.
+    deferred_events: Vec<Event>,
     boundaries: Vec<Boundary>,
 }
 
@@ -723,9 +726,9 @@ impl ai::World for View<'_> {
         self.0.turret_inputs(id, victim)
     }
     fn can_attack(&self, id: u32) -> bool {
-        // isAbleToAttack: transport riders may not fire from inside.
+        // isAbleToAttack: riders fire only where isPassengerAllowedToFire.
         self.0.object(id).is_some_and(|o| {
-            o.contained_by.is_none()
+            self.0.passenger_may_fire(o.actor.id)
                 && self.0.templates[o.template]
                     .definitions
                     .as_ref()
@@ -909,6 +912,7 @@ impl World {
             dead_players: Default::default(),
             next_force: 0,
             stub_updates: 0,
+            deferred_events: vec![],
             boundaries: vec![],
         };
         for setup in &s.objects {
@@ -1900,6 +1904,7 @@ impl World {
             p.set_transform(id, position, angle)?;
         }
         self.objects[index].as_mut().unwrap().position = position;
+        self.container_moved(id);
         // setTriggerAreaFlagsForChangeInPosition -> Pathfinder::updatePos.
         if let Some(mover) = self.mover(index)
             && let Some(finder) = &mut self.pathfinder
@@ -1907,6 +1912,15 @@ impl World {
             finder.update_pos(&mover, position);
         }
         Ok(())
+    }
+    /// Object::reactToTransformChange -> containReactToTransformChange.
+    fn container_moved(&mut self, id: u32) {
+        if self
+            .object(id)
+            .is_some_and(|o| o.contain.as_ref().is_some_and(|c| !c.riders.is_empty()))
+        {
+            self.redeploy_occupants(id);
+        }
     }
     pub fn set_orientation(&mut self, id: u32, angle: f32) -> Result<(), String> {
         let position = self.object(id).ok_or("missing object")?.position;
@@ -1924,7 +1938,9 @@ impl World {
             self.objects[index].as_mut().unwrap().angle = angle;
             return Ok(());
         }
-        partition.set_transform(id, position, angle)
+        partition.set_transform(id, position, angle)?;
+        self.container_moved(id);
+        Ok(())
     }
     pub fn tick(&self) -> u32 {
         self.tick
@@ -2062,8 +2078,10 @@ impl World {
     fn attack_inputs(&self, id: u32, victim: u32) -> attack::Inputs {
         let o = self.object(id).unwrap();
         // Ground movers leave range to the attack machine's conditions and approach.
-        let mobile =
-            self.movers.get(o.template).copied().unwrap_or(false) && self.physics.contains_key(&id);
+        // A held transport rider is not mobile: it needs its victim in range.
+        let mobile = self.movers.get(o.template).copied().unwrap_or(false)
+            && self.physics.contains_key(&id)
+            && !o.held;
         let victim_alive = self.object(victim).is_some_and(|t| t.actor.health > 0.0)
             && (mobile || self.query(id, victim).is_some_and(|q| q.within_range));
         attack::Inputs {
@@ -2843,6 +2861,9 @@ impl World {
             }
         }
 
+        for event in std::mem::take(&mut self.deferred_events) {
+            emit(event);
+        }
         self.update_victory();
 
         // Source condition input projection after updates; Drawable matching stays client-side.
@@ -3067,9 +3088,6 @@ impl World {
         let modules = self.objects[index].as_ref().unwrap().modules.clone();
         let id = self.objects[index].as_ref().unwrap().actor.id;
         self.cancel_all_production(id);
-        if self.transport_data(index).is_some() {
-            self.contain_on_die(index);
-        }
         let mut handled = false;
         let mut slow_started = false;
         for module in modules {
@@ -3097,6 +3115,11 @@ impl World {
                 }
                 ModuleData::UnportedDie { mux, .. } if mux.applicable(death, level, &status) => {
                     self.boundary(id, "death: die module effects not ported");
+                }
+                ModuleData::Transport { data, .. }
+                    if data.mux.applicable(death, level, &status) =>
+                {
+                    self.contain_on_die(index);
                 }
                 ModuleData::InstantDeath {
                     mux,

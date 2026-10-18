@@ -68,6 +68,8 @@ impl World {
             .as_ref()
             .is_some_and(|d| d.range.is_some())
             && !o.conditions.constructing
+            // A rider fires only where isPassengerAllowedToFire.
+            && self.passenger_may_fire(o.actor.id)
     }
     /// `WeaponSet::getAbleToAttackSpecificObject` (a new target, no container,
     /// stealth detection or special-power cases).

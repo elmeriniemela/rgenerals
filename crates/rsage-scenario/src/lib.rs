@@ -185,7 +185,8 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         for template in &mut data {
             for m in &mut template.modules {
                 if let rsage_sim::objects::ModuleData::Transport { data, .. } = &mut m.data {
-                    data.exit_bones = store.exit_bones(vfs, &template.name, data.exit_paths)?;
+                    (data.exit_bones, data.fire_points) =
+                        store.exit_bones(vfs, &template.name, data.exit_paths)?;
                 }
             }
         }

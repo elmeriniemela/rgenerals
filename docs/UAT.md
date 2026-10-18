@@ -208,3 +208,9 @@ Scenario `scenarios/ambulance-transport.json`. New: after a fight, two Missile D
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/ambulance-transport.json --paused
 ```
+
+Scenario `scenarios/humvee-passengers.json`. New: two Rangers board a Humvee (hidden inside), which drives east; the riders shoot the enemy Rangers from its fire points along with its gun (both die by tick ~387); when an enemy Crusader destroys the Humvee (tick 937) the riders die with it. Known limits: static models, no burn effects ([TRANSPORT](TRANSPORT.md)); headless checks cover it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/humvee-passengers.json --paused
+```

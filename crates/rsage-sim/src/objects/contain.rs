@@ -24,6 +24,17 @@ pub struct TransportData {
     /// (host-prepared from the model; empty when the bones are missing).
     #[serde(default)]
     pub exit_bones: Vec<([f32; 3], [f32; 3])>,
+    /// Pristine FIREPOINTnn bone positions, in order (host-prepared).
+    #[serde(default)]
+    pub fire_points: Vec<[f32; 3]>,
+    /// `PassengersAllowedToFire`.
+    #[serde(default)]
+    pub passengers_fire: bool,
+    /// `BurnedDeathToUnits` (default true).
+    #[serde(default)]
+    pub burned_death: bool,
+    /// The OpenContain DieMux deciding whether `onDie` acts.
+    pub mux: super::death::DieMux,
     /// Fields whose behavior is not ported (reported when they would act).
     #[serde(default)]
     pub unported: Vec<String>,
@@ -198,6 +209,7 @@ impl World {
         let o = self.objects[ri].as_mut().unwrap();
         o.held = true;
         o.contained_by = Some(container);
+        self.redeploy_occupants(container);
         // OBJECT_STATUS_UNSELECTABLE: the client drops it from the selection.
         for selection in self.selections.values_mut() {
             selection.retain(|&s| s != rider);
@@ -350,11 +362,176 @@ impl World {
             finder.update_goal(&m, end, crate::route::LAYER_GROUND);
         }
     }
-    /// `OpenContain::onDie` with riders aboard (damage, kills and scatter).
+    /// `TransportContain::isPassengerAllowedToFire(id)`: infantry riders of an
+    /// uncontained container that lets passengers fire.
+    pub(super) fn passenger_may_fire(&self, rider: u32) -> bool {
+        let Some(r) = self.object(rider) else {
+            return false;
+        };
+        let Some(container) = r.contained_by else {
+            return true;
+        };
+        let Some(ci) = self.index(container) else {
+            return false;
+        };
+        let Some(data) = self.transport_data(ci) else {
+            return false;
+        };
+        self.templates[r.template].is_kind_of("INFANTRY")
+            && data.passengers_fire
+            && self.objects[ci].as_ref().unwrap().contained_by.is_none()
+    }
+    /// `OpenContain::redeployOccupants`: riders, last first, take the next fire
+    /// point (cycling), or the container's position without fire points.
+    pub(super) fn redeploy_occupants(&mut self, container: u32) {
+        let Some(ci) = self.index(container) else {
+            return;
+        };
+        let riders = self.riders(container);
+        if riders.is_empty() {
+            return;
+        }
+        let points = self.transport_data(ci).map_or(vec![], |d| d.fire_points);
+        let c = self.objects[ci].as_ref().unwrap();
+        let position = c.position;
+        let angle = self
+            .partition
+            .as_ref()
+            .and_then(|p| p.entry(container))
+            .map_or(c.angle, |e| e.angle);
+        let (s, cs) = angle.sin_cos();
+        let mut next = 0;
+        for rider in riders.into_iter().rev() {
+            let at = if points.is_empty() {
+                position
+            } else {
+                let p = points[next];
+                next = (next + 1) % points.len();
+                [
+                    position[0] + p[0] * cs - p[1] * s,
+                    position[1] + p[0] * s + p[1] * cs,
+                    position[2] + p[2],
+                ]
+            };
+            if let Some(ri) = self.index(rider) {
+                self.objects[ri].as_mut().unwrap().position = at;
+            }
+        }
+    }
+    /// `OpenContain::onDie` (its DieMux already applied): the damage share for
+    /// riders, killRidersWhoAreNotFreeToExit, then removeAllContained, which
+    /// scatters the riders of a dead container.
     pub(super) fn contain_on_die(&mut self, index: usize) {
         let id = self.objects[index].as_ref().unwrap().actor.id;
-        if !self.riders(id).is_empty() {
-            self.boundary(id, "transport: riders of a dying container not ported");
+        let data = self.transport_data(index).unwrap();
+        if data.damage_percent > 0.0 {
+            // processDamageToContained: UNRESISTABLE, BURNED (or NORMAL) death.
+            let death = if data.burned_death {
+                "BURNED"
+            } else {
+                "NORMAL"
+            };
+            for rider in self.riders(id) {
+                let Some(ri) = self.index(rider) else {
+                    continue;
+                };
+                let amount = self.objects[ri].as_ref().unwrap().max_health * data.damage_percent;
+                if let Some(hit) =
+                    self.hit(ri, amount, crate::damage_types::DamageType::Unresistable)
+                {
+                    let mut events = vec![];
+                    self.finish_hit(id, ri, hit, death, &mut |e| events.push(e));
+                    self.deferred_events.extend(events);
+                }
+                let o = self.objects[ri].as_ref().unwrap();
+                if !Self::effectively_dead(o) && data.damage_percent == 1.0 {
+                    self.kill_object(rider);
+                }
+            }
+        }
+        // Every rider on firm ground is free to exit a TransportAIUpdate container.
+        for rider in self.riders(id) {
+            self.remove_from_contain(id, rider, true);
+        }
+    }
+    /// `removeFromContainViaIterator` with TransportContain::onRemoving; a dead
+    /// container scatters the rider.
+    fn remove_from_contain(&mut self, container: u32, rider: u32, scatter: bool) {
+        let (Some(ci), Some(ri)) = (self.index(container), self.index(rider)) else {
+            return;
+        };
+        let data = self.transport_data(ci).unwrap();
+        let state = self.objects[ci].as_mut().unwrap().contain.as_mut().unwrap();
+        let Some(slot) = state.riders.iter().position(|&r| r == rider) else {
+            return;
+        };
+        state.riders.remove(slot);
+        let c = self.objects[ci].as_ref().unwrap();
+        let container_position = c.position;
+        let template = self.objects[ri].as_ref().unwrap().template;
+        let immobile = self.templates[template].is_kind_of("IMMOBILE");
+        let o = self.objects[ri].as_ref().unwrap();
+        let (angle, position) = (o.angle, o.position);
+        let geometry = self.retained.geometries[template];
+        self.partition
+            .as_mut()
+            .unwrap()
+            .register(rider, position, angle, geometry, immobile)
+            .expect("re-registered rider");
+        if let Some(fp) = self.footprint(ri)
+            && let Some(finder) = self.pathfinder.as_mut()
+        {
+            let _ = finder.classify_object_footprint(&fp, true, self.tick);
+        }
+        self.set_position(rider, container_position)
+            .expect("container position");
+        let now = self.tick;
+        let slots = self.templates[template].transport_slots;
+        let state = self.objects[ci].as_mut().unwrap().contain.as_mut().unwrap();
+        state.extra_slots -= slots - 1;
+        state.exit_not_busy = now + data.exit_delay;
+        let o = self.objects[ri].as_mut().unwrap();
+        o.held = false;
+        o.contained_by = None;
+        if data.go_aggressive {
+            self.boundary(
+                rider,
+                "transport: AI attitude (GoAggressiveOnExit) not ported",
+            );
+        }
+        if scatter {
+            self.scatter_to_nearby_position(ci, ri);
+        }
+    }
+    /// `OpenContain::scatterToNearbyPosition` (two logic draws).
+    fn scatter_to_nearby_position(&mut self, ci: usize, ri: usize) {
+        let angle = self.random.logic.real(0.0, 2.0 * std::f32::consts::PI);
+        let c = self.objects[ci].as_ref().unwrap();
+        let container_position = c.position;
+        let template = c.template;
+        let min_radius = self.bounding_circle_radius(template).unwrap_or(0.0);
+        let max_radius = min_radius + min_radius / 2.0;
+        let distance = self.random.logic.real(min_radius, max_radius);
+        let mut at = [
+            distance * angle.cos() + container_position[0],
+            distance * angle.sin() + container_position[1],
+            0.0,
+        ];
+        at[2] = self.ground_height(at[0], at[1]);
+        let rider = self.objects[ri].as_ref().unwrap().actor.id;
+        self.set_orientation(rider, angle)
+            .expect("scatter orientation");
+        if self.objects[ri].as_ref().unwrap().ai.is_some() {
+            let container = self.objects[ci].as_ref().unwrap().actor.id;
+            self.command(
+                rider,
+                CommandSource::Ai,
+                |ai, view, rng, effects, _, ctx| {
+                    ai.scatter_move(view, rider, rng, effects, ctx, container, at)
+                },
+            );
+        } else {
+            self.set_position(rider, at).expect("scatter position");
         }
     }
     /// `ActiveBody::attemptHealing`.

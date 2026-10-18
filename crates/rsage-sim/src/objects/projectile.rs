@@ -249,7 +249,13 @@ impl World {
         self.register_spawned(pid)
             .expect("validated projectile registration");
         // Weapon::positionProjectileForLaunch.
-        let yaw = self.partition.as_ref().unwrap().entry(id).unwrap().angle;
+        // A firing transport passenger is out of the partition: its stored yaw.
+        let yaw = self
+            .partition
+            .as_ref()
+            .unwrap()
+            .entry(id)
+            .map_or(self.objects[index].as_ref().unwrap().angle, |e| e.angle);
         let object = Matrix::from_yaw(position, yaw);
         let launcher_ai = self.objects[index].as_ref().unwrap().ai.as_ref();
         let turret_angle = launcher_ai.and_then(Ai::turret_angle).unwrap_or(0.0);

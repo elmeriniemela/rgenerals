@@ -14,6 +14,9 @@ pub struct Store {
     globals: factory::Globals,
     templates: BTreeMap<String, ThingTemplate>,
 }
+/// Exit-path (start, end) bone pairs and fire-point positions of a container model.
+pub type ContainBones = (Vec<([f32; 3], [f32; 3])>, Vec<[f32; 3]>);
+
 impl Store {
     pub fn new(vfs: &VirtualFileSystem) -> Result<Self> {
         let catalog = Catalog::load(vfs)?;
@@ -588,12 +591,13 @@ impl Store {
     }
     /// `OpenContain::exitObjectViaDoor`'s pristine ExitStart/ExitEnd bone positions
     /// (numbered 01.. when there are several paths), from the default model.
+    /// Also returns the FIREPOINT01.. positions (`getMultiLogicalBonePosition`).
     pub fn exit_bones(
         &self,
         vfs: &VirtualFileSystem,
         name: &str,
         paths: i32,
-    ) -> Result<Vec<([f32; 3], [f32; 3])>> {
+    ) -> Result<ContainBones> {
         let thing = self.thing(name)?;
         let Some(model) = thing.draws.iter().find_map(|m| {
             let model = |fields: &[rsage_assets::data::Entry]| {
@@ -615,7 +619,7 @@ impl Store {
                     _ => None,
                 })
         }) else {
-            return Ok(vec![]);
+            return Ok((vec![], vec![]));
         };
         let bones = rsage_assets::w3d::pristine_bone_transforms(
             vfs,
@@ -627,6 +631,9 @@ impl Store {
                 .find(|(b, _)| b == n)
                 .map(|(_, m)| [m[0][3], m[1][3], m[2][3]])
         };
+        let fire_points: Vec<[f32; 3]> = (1..)
+            .map_while(|i| find(&format!("firepoint{i:02}")))
+            .collect();
         let mut out = vec![];
         for i in 1..=paths.max(0) {
             let suffix = if paths > 1 {
@@ -639,10 +646,10 @@ impl Store {
                 find(&format!("exitend{suffix}")),
             ) {
                 (Some(a), Some(b)) => out.push((a, b)),
-                _ => return Ok(vec![]),
+                _ => return Ok((vec![], fire_points)),
             }
         }
-        Ok(out)
+        Ok((out, fire_points))
     }
     /// Launch data and geometry height of one template (see `ProjectileSpec`).
     pub fn projectile_spec(

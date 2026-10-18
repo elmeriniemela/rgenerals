@@ -836,7 +836,12 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             },
             "TransportContain" => {
                 let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
-                const PORTED: [&str; 17] = [
+                const PORTED: [&str; 22] = [
+                    "PassengersAllowedToFire",
+                    "BurnedDeathToUnits",
+                    "VeterancyLevels",
+                    "ExemptStatus",
+                    "RequiredStatus",
                     "Slots",
                     "HealthRegen%PerSec",
                     "DamagePercentToUnits",
@@ -872,6 +877,10 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         go_aggressive: boolean(fields, "GoAggressiveOnExit", false),
                         reset_mood: boolean(fields, "ResetMoodCheckTimeOnExit", true),
                         exit_bones: vec![],
+                        fire_points: vec![],
+                        passengers_fire: boolean(fields, "PassengersAllowedToFire", false),
+                        burned_death: boolean(fields, "BurnedDeathToUnits", true),
+                        mux: die_mux(fields)?,
                         unported: fields
                             .iter()
                             .map(|e| e.token.clone())

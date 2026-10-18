@@ -1260,6 +1260,35 @@ fn ambulance_riders_leave_the_world_regenerate_and_exit_deterministically() {
 }
 
 #[test]
+fn humvee_riders_fire_from_inside_and_die_with_it_deterministically() {
+    let Some(run) = play("humvee-passengers.json", |_| {}) else {
+        return;
+    };
+    assert!(run.assertions);
+    assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
+    // Riders' hits on the enemy Rangers, then 100% burned damage from their container.
+    assert!(run.events.iter().any(|e| e.source == 2 && e.target == 4));
+    let burned: Vec<_> = run
+        .events
+        .iter()
+        .filter(|e| e.source == 1 && (e.target == 2 || e.target == 3))
+        .collect();
+    assert_eq!(burned.iter().map(|e| e.target).collect::<Vec<_>>(), [2, 3]);
+    assert!(burned.iter().all(|e| e.died && e.damage == 180.0));
+    let vfs = vfs().unwrap();
+    let prepared =
+        rsage_scenario::load_with_vfs(vfs, &root().join("scenarios/humvee-passengers.json"))
+            .unwrap();
+    let mut first = prepared.initial;
+    let mut replay = first.clone();
+    for tick in 0..prepared.scenario.tick_limit {
+        first.step(|_| {});
+        replay.step(|_| {});
+        assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
+    }
+}
+
+#[test]
 fn crusaders_trade_shells_and_both_die_deterministically() {
     // Debris pieces and hulks exist after the wrecks blow apart, then vanish again.
     let mut pieces = (0, 0, 0);
