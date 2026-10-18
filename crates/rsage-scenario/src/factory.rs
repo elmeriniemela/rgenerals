@@ -834,6 +834,52 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 name: m.module.name.clone(),
                 mux: die_mux(fields)?,
             },
+            "TransportContain" => {
+                let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
+                const PORTED: [&str; 17] = [
+                    "Slots",
+                    "HealthRegen%PerSec",
+                    "DamagePercentToUnits",
+                    "AllowInsideKindOf",
+                    "ForbidInsideKindOf",
+                    "AllowAlliesInside",
+                    "AllowEnemiesInside",
+                    "AllowNeutralInside",
+                    "ExitDelay",
+                    "NumberOfExitPaths",
+                    "GoAggressiveOnExit",
+                    "ResetMoodCheckTimeOnExit",
+                    "EnterSound",
+                    "ExitSound",
+                    "DoorOpenTime",
+                    "ScatterNearbyOnExit",
+                    "DeathTypes",
+                ];
+                ModuleData::Transport {
+                    tag,
+                    data: rsage_sim::objects::TransportData {
+                        slots: int(fields, "Slots", 0),
+                        health_regen: real(fields, "HealthRegen%PerSec", 0.0),
+                        damage_percent: real(fields, "DamagePercentToUnits", 0.0),
+                        // TransportContain only lets infantry in by default.
+                        allow_inside: flags(fields, "AllowInsideKindOf", kinds, &["INFANTRY"]),
+                        forbid_inside: flags(fields, "ForbidInsideKindOf", kinds, &[]),
+                        allow_allies: boolean(fields, "AllowAlliesInside", true),
+                        allow_enemies: boolean(fields, "AllowEnemiesInside", true),
+                        allow_neutral: boolean(fields, "AllowNeutralInside", true),
+                        exit_delay: uint(fields, "ExitDelay", 0),
+                        exit_paths: int(fields, "NumberOfExitPaths", 1),
+                        go_aggressive: boolean(fields, "GoAggressiveOnExit", false),
+                        reset_mood: boolean(fields, "ResetMoodCheckTimeOnExit", true),
+                        exit_bones: vec![],
+                        unported: fields
+                            .iter()
+                            .map(|e| e.token.clone())
+                            .filter(|t| !PORTED.contains(&t.as_str()))
+                            .collect(),
+                    },
+                }
+            }
             "AutoHealBehavior" => {
                 let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
                 ModuleData::AutoHeal {
@@ -1003,6 +1049,11 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
         can_stealth: thing.behaviors.iter().any(|m| {
             m.module.name == "StealthUpdate" && boolean(&m.module.fields, "InnateStealth", true)
         }),
+        transport_slots: match thing.field("TransportSlotCount") {
+            Some(Value::Int(n)) => *n,
+            Some(Value::UInt(n)) => *n as i32,
+            _ => 0,
+        },
         fence_width: match thing.field("FenceWidth") {
             None => 0.0,
             Some(Value::Real(v)) => *v,

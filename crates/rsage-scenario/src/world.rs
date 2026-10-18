@@ -116,6 +116,8 @@ impl World {
                         rsage_sim::ai::AI_GUARD => "AI_GUARD",
                         rsage_sim::ai::AI_DEAD => "AI_DEAD",
                         rsage_sim::ai::AI_DOCK => "AI_DOCK",
+                        rsage_sim::ai::AI_ENTER => "AI_ENTER",
+                        rsage_sim::ai::AI_EXIT => "AI_EXIT",
                         _ => "AI_OTHER",
                     });
                     AiView {

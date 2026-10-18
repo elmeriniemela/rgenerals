@@ -202,3 +202,9 @@ cargo run --release -p rsage-viewer -- scenarios/ambulance-healing.json --paused
 ```
 
 Scenario `scenarios/ranger-locomotor-goals.json`. Changed: `AutoFindHealingUpdate` now stays awake every frame for human players as in the original, which changes the sleepy-update order; the symmetric duel now goes to Ranger 1 (5 health left) and Ranger 2 dies. The same order change leaves the player 1 barracks in `scripted-rush.json` at 532.5 health and the sandbox session's last Ranger at 42. Headless checks cover it.
+
+Scenario `scenarios/ambulance-transport.json`. New: after a fight, two Missile Defenders (one at 10 health) are ordered into an Ambulance; they walk to it and vanish inside on contact (~ticks 386 and 405), the wounded one regenerates 25 health per second, and on evacuation (tick 451) they reappear at the Ambulance's rear and side exit bones 8 frames apart and walk clear. Known limits: static models, no door animation, riders cannot fire ([TRANSPORT](TRANSPORT.md)); headless checks cover it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/ambulance-transport.json --paused
+```

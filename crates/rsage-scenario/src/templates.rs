@@ -586,6 +586,64 @@ impl Store {
             _ => [height, height * 0.5],
         })
     }
+    /// `OpenContain::exitObjectViaDoor`'s pristine ExitStart/ExitEnd bone positions
+    /// (numbered 01.. when there are several paths), from the default model.
+    pub fn exit_bones(
+        &self,
+        vfs: &VirtualFileSystem,
+        name: &str,
+        paths: i32,
+    ) -> Result<Vec<([f32; 3], [f32; 3])>> {
+        let thing = self.thing(name)?;
+        let Some(model) = thing.draws.iter().find_map(|m| {
+            let model = |fields: &[rsage_assets::data::Entry]| {
+                fields.iter().find_map(|f| match (&f.token[..], &f.value) {
+                    ("Model", Value::Tokens(t)) if t.len() == 1 => Some(t[0].clone()),
+                    _ => None,
+                })
+            };
+            m.module
+                .fields
+                .iter()
+                .find_map(|e| match (&e.token[..], &e.value) {
+                    ("DefaultConditionState", Value::Block { fields, .. }) => model(fields),
+                    ("ConditionState", Value::Block { args, fields })
+                        if args.as_slice() == ["NONE"] =>
+                    {
+                        model(fields)
+                    }
+                    _ => None,
+                })
+        }) else {
+            return Ok(vec![]);
+        };
+        let bones = rsage_assets::w3d::pristine_bone_transforms(
+            vfs,
+            &format!("art/w3d/{}.w3d", model.to_ascii_lowercase()),
+        )?;
+        let find = |n: &str| {
+            bones
+                .iter()
+                .find(|(b, _)| b == n)
+                .map(|(_, m)| [m[0][3], m[1][3], m[2][3]])
+        };
+        let mut out = vec![];
+        for i in 1..=paths.max(0) {
+            let suffix = if paths > 1 {
+                format!("{i:02}")
+            } else {
+                String::new()
+            };
+            match (
+                find(&format!("exitstart{suffix}")),
+                find(&format!("exitend{suffix}")),
+            ) {
+                (Some(a), Some(b)) => out.push((a, b)),
+                _ => return Ok(vec![]),
+            }
+        }
+        Ok(out)
+    }
     /// Launch data and geometry height of one template (see `ProjectileSpec`).
     pub fn projectile_spec(
         &self,

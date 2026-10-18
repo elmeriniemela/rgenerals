@@ -434,7 +434,7 @@ impl World {
         }
         let mobile = self.retained.move_specs[template].is_some();
         self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
-            ai.follow_exit_path(view, id, rng, effects, ctx, path, producer, mobile)
+            ai.follow_exit_path(view, id, rng, effects, ctx, path, producer, mobile, true)
         });
         // SupplyTruckAIInterface::setForceWantingState(true).
         if let Some(truck) = self.objects[index]

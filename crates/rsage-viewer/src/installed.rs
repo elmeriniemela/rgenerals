@@ -875,8 +875,8 @@ fn present_production(vfs: &VirtualFileSystem, path: &std::path::Path) -> String
                 let Some(o) = core.object(id) else { continue };
                 assert_eq!(&core.templates()[o.template].name, unit);
                 drawn.insert(id);
-                // A detonated missile's drawable is hidden until it is removed.
-                if core.missile(id).is_some_and(|m| m.hidden) {
+                // A detonated missile's or a transport rider's drawable is hidden.
+                if core.missile(id).is_some_and(|m| m.hidden) || core.contained_by(id).is_some() {
                     assert!(instances.iter().all(|i| i.position
                         != [o.position[0], terrain::FOOT + o.position[2], o.position[1]]));
                     continue;

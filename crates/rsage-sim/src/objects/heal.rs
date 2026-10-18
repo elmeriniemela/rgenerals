@@ -160,7 +160,7 @@ impl World {
         }
     }
     /// `ActiveBody::attemptHealing` (HEALING damage through the armor).
-    fn heal(&mut self, index: usize, amount: f32, source: u32) {
+    pub(super) fn heal(&mut self, index: usize, amount: f32, source: u32) {
         let o = self.objects[index].as_ref().unwrap();
         let armor = match &self.templates[o.template].definitions {
             Some(d) => Some(&d.armor_table),

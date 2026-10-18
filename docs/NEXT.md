@@ -1,26 +1,28 @@
-# Next task: Ambulance transport and toxin cleanup
+# Next task: firing passengers and transport losses
 
-The Ambulance heals nearby friends ([HEALING](HEALING.md)), but its TransportContain
-(infantry riding inside and regenerating) and its hazard-cleaning weapon are inert.
+Infantry ride transports ([TRANSPORT](TRANSPORT.md)), but cannot fire from inside, and
+riders of a destroyed transport are not handled.
 [STATUS](STATUS.md) indexes capabilities, [PARITY](PARITY.md) owns coverage and
 [UAT](UAT.md) owns pending visual review.
 
 ## Outcome
 
-Infantry ordered into a friendly Ambulance enter it, regenerate at
-`HealthRegen%PerSec`, and leave on an evacuate order through its exit paths. Deliver a
-stock-data scenario with expectations.
+Rangers riding a USA Humvee (`PassengersAllowedToFire`) acquire and shoot enemies from
+inside it, and when the Humvee dies its riders take the container's damage share and
+scatter out (or die). Deliver a stock-data scenario with expectations.
 
 ## Active contract
 
-- Port `TransportContain`/`OpenContain` enter, regeneration, damage to passengers and
-  exit (MSG_ENTER/MSG_EVACUATE), literally or as explicit boundaries.
+- Port `isPassengerAllowedToFire`, passenger targeting/firing positions and
+  `OpenContain::onDie` (`processDamageToContained`, `killRidersWhoAreNotFreeToExit`,
+  `removeAllContained`, `scatterToNearbyPosition` draws) literally or as explicit
+  boundaries.
 - Evidence: stock-data scenario with replay determinism; unchanged earlier scenarios.
 
 ## First reads
 
-- `TransportContain.cpp`, `OpenContain.cpp`, AI enter/exit states; stock
-  `AmericaVehicleMedic`; [HEALING](HEALING.md), [PRODUCTION](PRODUCTION.md).
+- `OpenContain.cpp` (`onDie`, `processDamageToContained`, `isPassengerAllowedToFire`),
+  `TransportContain.cpp`; stock `AmericaVehicleHumvee` contain; [TRANSPORT](TRANSPORT.md).
 
 ## Acceptance
 

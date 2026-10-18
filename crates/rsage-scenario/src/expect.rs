@@ -36,6 +36,9 @@ pub struct Expectation {
     /// Object is no longer in the authoritative world.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub removed: Option<bool>,
+    /// Riding inside the given container (or, with 0, inside nothing).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inside: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub construction: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -156,6 +159,13 @@ impl Checker {
                             .is_some_and(|h| (h.percent - p).abs() <= 1.0)
                     })
                     && e.removed != Some(true)
+                    && e.inside.is_none_or(|c| {
+                        world
+                            .core()
+                            .and_then(|w| w.contained_by(e.object))
+                            .unwrap_or(0)
+                            == c
+                    })
                     && e.state.as_deref().is_none_or(|s| state == Some(s))
                     && distance.is_none_or(|d| d <= e.within.unwrap_or(20.0))
                     && e.altitude.is_none_or(|a| {
@@ -208,7 +218,8 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.progress.is_some()
                 || e.experience.is_some()
                 || e.level.is_some()
-                || e.defeated.is_some())
+                || e.defeated.is_some()
+                || e.inside.is_some())
         {
             return Err(crate::Error(
                 "removed expectation cannot assert live object fields".into(),
@@ -269,6 +280,14 @@ pub fn describe(world: &World, id: u32) -> String {
     }
     if defeated {
         observed.push_str(" owner defeated");
+    }
+    if let Some(c) = world.core().and_then(|c| c.contained_by(id)) {
+        observed.push_str(&format!(" inside {c}"));
+    }
+    if let Some(core) = world.core()
+        && !core.riders(id).is_empty()
+    {
+        observed.push_str(&format!(" riders {:?}", core.riders(id)));
     }
     if let Some((xp, level)) = world
         .core()

@@ -16,9 +16,11 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 mod construction;
+mod contain;
 pub mod death;
 mod group;
 mod heal;
+pub use contain::TransportData;
 pub use heal::AutoHealData;
 mod missile;
 mod ocl;
@@ -158,6 +160,11 @@ pub enum ModuleData {
         tag: String,
         data: crate::missile::Data,
     },
+    /// TransportContain: riders enter, regenerate and leave by exit paths.
+    Transport {
+        tag: String,
+        data: contain::TransportData,
+    },
     /// AutoHealBehavior: healing pulses (an update and upgrade module).
     AutoHeal {
         tag: String,
@@ -192,6 +199,7 @@ impl ModuleData {
             | Self::Projectile { tag, .. }
             | Self::Missile { tag, .. }
             | Self::AutoHeal { tag, .. }
+            | Self::Transport { tag, .. }
             | Self::InstantDeath { tag, .. }
             | Self::Stub { tag, .. } => tag,
         }
@@ -283,6 +291,9 @@ pub struct ThingTemplate {
     /// A StealthUpdate with InnateStealth sets OBJECT_STATUS_CAN_STEALTH.
     #[serde(default)]
     pub can_stealth: bool,
+    /// TransportSlotCount (`getRawTransportSlotCount`).
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub transport_slots: i32,
     /// FenceWidth: Pathfinder::classifyFence footprints (not ported).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fence_width: f32,
@@ -321,6 +332,9 @@ pub struct Setup {
 fn is_zero(v: &f32) -> bool {
     *v == 0.0
 }
+fn is_zero_i32(v: &i32) -> bool {
+    *v == 0
+}
 /// The ported GameMessage types (logicMessageDispatcher cases).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -352,6 +366,10 @@ pub enum Message {
     DoRepair { target: u32 },
     /// MSG_DO_STOP.
     DoStop,
+    /// MSG_ENTER: the selected group enters a transport.
+    Enter { target: u32 },
+    /// MSG_EVACUATE: selected containers order their riders out.
+    Evacuate,
     /// MSG_DOCK: the selected group docks with a supply warehouse or center.
     Dock { target: u32 },
     /// MSG_QUEUE_UNIT_CREATE: template ID resolved to its catalog name by the host.
@@ -479,6 +497,11 @@ pub struct Object {
     underpowered: bool,
     /// AutoHealBehavior `m_soonestHealFrame` by module slot.
     heal_soonest: BTreeMap<usize, u32>,
+    /// DISABLED_HELD and `m_containedBy` (a transport rider).
+    held: bool,
+    contained_by: Option<u32>,
+    /// The contain module's riders and counters.
+    contain: Option<contain::ContainState>,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct ModuleRef {
@@ -700,11 +723,13 @@ impl ai::World for View<'_> {
         self.0.turret_inputs(id, victim)
     }
     fn can_attack(&self, id: u32) -> bool {
+        // isAbleToAttack: transport riders may not fire from inside.
         self.0.object(id).is_some_and(|o| {
-            self.0.templates[o.template]
-                .definitions
-                .as_ref()
-                .is_some_and(|d| d.range.is_some())
+            o.contained_by.is_none()
+                && self.0.templates[o.template]
+                    .definitions
+                    .as_ref()
+                    .is_some_and(|d| d.range.is_some())
         })
     }
     fn choose_weapon(&self, id: u32, victim: u32, from: ai::CommandSource) -> Option<usize> {
@@ -715,6 +740,15 @@ impl ai::World for View<'_> {
     }
     fn facts(&self, id: u32) -> Option<ai::Facts> {
         self.0.object_facts(id)
+    }
+    fn can_enter(&self, id: u32, target: u32, check_capacity: bool) -> bool {
+        self.0.can_enter_object(id, target, check_capacity)
+    }
+    fn held(&self, id: u32) -> bool {
+        self.0.object(id).is_some_and(|o| o.held)
+    }
+    fn exit_door(&self, id: u32, container: u32) -> Option<ai::ExitDoor> {
+        self.0.exit_door(id, container)
     }
     fn enemies(&self, a: u32, b: u32) -> bool {
         match (self.0.object(a), self.0.object(b)) {
@@ -1101,6 +1135,9 @@ impl World {
             pre_attack_until: 0,
             underpowered: false,
             heal_soonest: BTreeMap::new(),
+            held: false,
+            contained_by: None,
+            contain: None,
             upgraded: vec![],
             experience_scalar: 1.0,
         }));
@@ -1711,11 +1748,12 @@ impl World {
         let Some((loco, _)) = self.locomotors.get_mut(&id) else {
             return;
         };
-        let (handle, physics) = self.physics.get_mut(&id).unwrap();
-        let (position, angle) = {
-            let p = self.partition.as_ref().unwrap().entry(id).unwrap();
-            (p.position, p.angle)
+        // A transport rider is out of the world: its locomotor has nothing to move.
+        let Some(p) = self.partition.as_ref().unwrap().entry(id) else {
+            return Default::default();
         };
+        let (position, angle) = (p.position, p.angle);
+        let (handle, physics) = self.physics.get_mut(&id).unwrap();
         match command {
             LocoCommand::Move {
                 goal,
@@ -1778,11 +1816,12 @@ impl World {
         let Some((loco, goal)) = self.locomotors.get_mut(&id) else {
             return SLEEP_FOREVER;
         };
-        let (handle, physics) = self.physics.get_mut(&id).unwrap();
-        let (position, angle) = {
-            let p = self.partition.as_ref().unwrap().entry(id).unwrap();
-            (p.position, p.angle)
+        // A transport rider is out of the world: its locomotor has nothing to move.
+        let Some(p) = self.partition.as_ref().unwrap().entry(id) else {
+            return Default::default();
         };
+        let (position, angle) = (p.position, p.angle);
+        let (handle, physics) = self.physics.get_mut(&id).unwrap();
         let alive = self.objects[self.lookup[id as usize].unwrap() as usize]
             .as_ref()
             .unwrap()
@@ -1854,8 +1893,10 @@ impl World {
             return Err("invalid object position".into());
         }
         let index = self.index(id).ok_or("missing object")?;
-        if let Some(p) = &mut self.partition {
-            let angle = p.entry(id).ok_or("missing partition object")?.angle;
+        if let Some(p) = &mut self.partition
+            && let Some(entry) = p.entry(id)
+        {
+            let angle = entry.angle;
             p.set_transform(id, position, angle)?;
         }
         self.objects[index].as_mut().unwrap().position = position;
@@ -1873,10 +1914,17 @@ impl World {
         if let Some((_, physics)) = self.physics.get_mut(&id) {
             physics.clear_rotation();
         }
-        self.partition
+        let partition = self
+            .partition
             .as_mut()
-            .ok_or("orientation requires partition")?
-            .set_transform(id, position, angle)
+            .ok_or("orientation requires partition")?;
+        if partition.entry(id).is_none() {
+            // A transport rider: its stored orientation is used when it registers.
+            let index = self.index(id).ok_or("missing object")?;
+            self.objects[index].as_mut().unwrap().angle = angle;
+            return Ok(());
+        }
+        partition.set_transform(id, position, angle)
     }
     pub fn tick(&self) -> u32 {
         self.tick
@@ -2246,6 +2294,7 @@ impl World {
             *idle = self.tick;
         }
         self.apply_supply_effects(&mut effects);
+        self.apply_contain_effects(id, &effects);
         for note in effects.boundaries {
             self.boundary(id, note);
         }
@@ -2524,6 +2573,55 @@ impl World {
                     self.repair_object(id, target, CommandSource::Player);
                 }
             }
+            Message::Enter { target } => {
+                // groupEnter: every member's aiEnter.
+                let Some(members) = group else { return };
+                if self.object(target).is_none() {
+                    return;
+                }
+                for id in members {
+                    let o = self.object(id).unwrap();
+                    let mobile = !self.templates[o.template].is_kind_of("IMMOBILE");
+                    self.command(
+                        id,
+                        CommandSource::Player,
+                        |ai, view, rng, effects, _, ctx| {
+                            ai.enter_object(
+                                view,
+                                id,
+                                rng,
+                                effects,
+                                ctx,
+                                target,
+                                mobile,
+                                CommandSource::Player,
+                            )
+                        },
+                    );
+                }
+            }
+            Message::Evacuate => {
+                // groupEvacuate: each container orders its riders out (aiExit).
+                for container in group.unwrap_or_default() {
+                    for rider in self.riders(container) {
+                        self.command(
+                            rider,
+                            CommandSource::Player,
+                            |ai, view, rng, effects, _, ctx| {
+                                ai.exit_object(
+                                    view,
+                                    rider,
+                                    rng,
+                                    effects,
+                                    ctx,
+                                    container,
+                                    CommandSource::Player,
+                                )
+                            },
+                        );
+                    }
+                }
+            }
             Message::Sell => {
                 // groupSell
                 for id in group.unwrap_or_default() {
@@ -2682,6 +2780,7 @@ impl World {
                 ModuleData::Projectile { .. } => self.update_projectile(index, &mut emit),
                 ModuleData::Missile { .. } => self.update_missile(index, &mut emit),
                 ModuleData::AutoHeal { .. } => self.update_auto_heal(index, slot),
+                ModuleData::Transport { .. } => self.update_transport(index),
                 // Unported module: do nothing and sleep until something wakes it.
                 ModuleData::Stub { .. } => {
                     if self
@@ -2799,7 +2898,11 @@ impl World {
     fn update_physics(&mut self, index: usize, emit: &mut impl FnMut(Event)) -> u32 {
         let o = self.objects[index].as_ref().unwrap();
         let id = o.actor.id;
-        let angle = self.partition.as_ref().unwrap().entry(id).unwrap().angle;
+        // A transport rider is held and out of the world: no physics step.
+        let Some(entry) = self.partition.as_ref().unwrap().entry(id) else {
+            return SLEEP_NONE;
+        };
+        let angle = entry.angle;
         let terrain = self.terrain.as_ref().unwrap();
         let mut inputs = crate::physics::Inputs {
             held: o.death.as_ref().is_some_and(|(_, s)| s.held),
@@ -2902,6 +3005,7 @@ impl World {
         o.actor.target = module.victim();
         o.ai = Some(module);
         self.apply_supply_effects(&mut effects);
+        self.apply_contain_effects(id, &effects);
         for note in effects.boundaries {
             self.boundary(id, note);
         }
@@ -2963,6 +3067,9 @@ impl World {
         let modules = self.objects[index].as_ref().unwrap().modules.clone();
         let id = self.objects[index].as_ref().unwrap().actor.id;
         self.cancel_all_production(id);
+        if self.transport_data(index).is_some() {
+            self.contain_on_die(index);
+        }
         let mut handled = false;
         let mut slow_started = false;
         for module in modules {
@@ -3202,6 +3309,15 @@ impl World {
             self.slow_death_phase(id, &data, 2);
         }
         destroy
+    }
+    /// AIEnterState's forced entry and AIExitState's door exit.
+    fn apply_contain_effects(&mut self, id: u32, effects: &ai::Effects) {
+        if let Some(container) = effects.force_contain {
+            self.add_to_contain(container, id);
+        }
+        if let Some(container) = effects.exit_via_door {
+            self.exit_via_door(container, id);
+        }
     }
     /// `Weapon::processRequestAssistance`: equal objects of the player within the
     /// 2D range that have an AssistedTargetingUpdate and are free to assist.
@@ -3512,8 +3628,17 @@ impl World {
                 o.pre_attack_until,
                 u32::from(o.underpowered),
                 o.heal_soonest.len() as u32,
+                u32::from(o.held),
+                opt(o.contained_by),
             ] {
                 word(v);
+            }
+            if let Some(c) = &o.contain {
+                word(c.riders.len() as u32);
+                c.riders.iter().for_each(|&r| word(r));
+                word(c.extra_slots as u32);
+                word(c.exit_not_busy);
+                word(c.which_exit as u32);
             }
             if let Some(model) = &o.debris_model {
                 for byte in model.bytes() {
@@ -3703,6 +3828,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::Upgrade { .. }
         | ModuleData::InstantDeath { .. }
         | ModuleData::UnportedDie { .. } => !update,
+        ModuleData::Transport { data, .. } => update && data.slots >= 0,
         ModuleData::AutoHeal { data, .. } => {
             update && data.healing_delay >= 1 && data.radius.is_finite() && data.radius >= 0.0
         }

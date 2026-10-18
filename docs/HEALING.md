@@ -27,6 +27,5 @@ Ambulance parked beside it.
 ## Not ported
 
 `AffectsWholePlayer` (noted when reached), computer players' heal-pad search
-(`aiGetHealed`), the Ambulance's TransportContain (entering, passenger regeneration),
-its toxin-cleaning weapon and CleanupHazardUpdate, heal icons and particle systems,
+(`aiGetHealed`), its toxin-cleaning weapon and CleanupHazardUpdate, heal icons and particle systems,
 `stopHealing`/`undoUpgrade` callers and RemovesUpgrades.

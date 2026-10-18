@@ -1221,6 +1221,45 @@ fn an_ambulance_heals_wounded_infantry_once_a_second_deterministically() {
 }
 
 #[test]
+fn ambulance_riders_leave_the_world_regenerate_and_exit_deterministically() {
+    let (mut inside_frames, mut regen) = (0, vec![]);
+    let Some(run) = play("ambulance-transport.json", |world| {
+        let core = world.core().unwrap();
+        if core.contained_by(2) == Some(1) {
+            inside_frames += 1;
+            // Out of the partition while riding.
+            assert!(core.partition().unwrap().entry(2).is_none());
+            regen.push(core.object(2).unwrap().actor.health);
+        }
+    }) else {
+        return;
+    };
+    assert!(run.assertions);
+    assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
+    assert!(inside_frames > 40);
+    // HealthRegen%PerSec 25 of 100 health: 0.8333 per frame.
+    assert!(
+        regen
+            .windows(2)
+            .all(|w| w[1] == w[0] || ((w[1] - w[0]) - 100.0 * 25.0 / 100.0 / 30.0).abs() < 1e-3)
+    );
+    let core = run.world.core().unwrap();
+    assert!(core.riders(1).is_empty());
+    assert!(core.partition().unwrap().entry(2).is_some());
+    let vfs = vfs().unwrap();
+    let prepared =
+        rsage_scenario::load_with_vfs(vfs, &root().join("scenarios/ambulance-transport.json"))
+            .unwrap();
+    let mut first = prepared.initial;
+    let mut replay = first.clone();
+    for tick in 0..prepared.scenario.tick_limit {
+        first.step(|_| {});
+        replay.step(|_| {});
+        assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
+    }
+}
+
+#[test]
 fn crusaders_trade_shells_and_both_die_deterministically() {
     // Debris pieces and hulks exist after the wrecks blow apart, then vanish again.
     let mut pieces = (0, 0, 0);

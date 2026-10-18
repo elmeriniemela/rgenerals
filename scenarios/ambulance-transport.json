@@ -1,0 +1,221 @@
+{
+  "presented": [
+    {
+      "unit": "AmericaVehicleMedic",
+      "ids": [
+        1
+      ]
+    },
+    {
+      "unit": "AmericaInfantryMissileDefender",
+      "ids": [
+        2,
+        4
+      ]
+    }
+  ],
+  "review": "Three USA Missile Defenders kill an enemy Humvee; one dies and one is left at 10 health. At tick 251 the two survivors are ordered into the Ambulance parked west of them. They walk to it (the Ambulance's healing aura already adds 4 per second on the way) and enter when they touch it: the unhurt one at ~tick 386, the wounded one at ~tick 405. Riders vanish from the map, cannot fire, and regenerate 25% of their maximum health per second inside. At tick 451 the Ambulance is evacuated: the riders leave 8 frames apart through two of its three exit paths (rear and side bones) and walk clear; the aura keeps healing the wounded one outside. The Ambulance and riders are static models; door animation and sounds are not presented.",
+  "expect": [
+    {
+      "tick": 200,
+      "object": 2,
+      "see": "The survivor is badly wounded",
+      "health": 10,
+      "state": "AI_IDLE"
+    },
+    {
+      "tick": 300,
+      "object": 2,
+      "see": "Ordered into the Ambulance, it walks over",
+      "state": "AI_ENTER"
+    },
+    {
+      "tick": 390,
+      "object": 4,
+      "see": "The unhurt Missile Defender is inside",
+      "inside": 1
+    },
+    {
+      "tick": 410,
+      "object": 2,
+      "see": "The wounded one is inside too and regenerating",
+      "inside": 1,
+      "health": 30.16667
+    },
+    {
+      "tick": 440,
+      "object": 2,
+      "see": "25% per second inside",
+      "health": 55.166637
+    },
+    {
+      "tick": 452,
+      "object": 2,
+      "see": "Evacuated riders wait for the exit",
+      "state": "AI_EXIT",
+      "inside": 1
+    },
+    {
+      "tick": 460,
+      "object": 2,
+      "see": "The first rider leaves along an exit path",
+      "state": "AI_FOLLOW_PATH",
+      "inside": 0
+    },
+    {
+      "tick": 470,
+      "object": 4,
+      "see": "The second rider leaves 8 frames later",
+      "state": "AI_FOLLOW_PATH",
+      "inside": 0
+    },
+    {
+      "tick": 600,
+      "object": 2,
+      "see": "Outside, the aura keeps healing",
+      "health": 85.166626,
+      "state": "AI_IDLE"
+    }
+  ],
+  "schema_version": 2,
+  "rules": "zero_hour_1_04_source_subset_v1",
+  "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
+  "seed": 1,
+  "tick_limit": 620,
+  "terrain": {
+    "map": "maps/tournament desert/tournament desert.map",
+    "active_boundary": 0
+  },
+  "movement": true,
+  "objects": [
+    {
+      "player": 1,
+      "unit": "AmericaVehicleMedic",
+      "position": [
+        520.0,
+        560.0,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 1,
+      "unit": "AmericaInfantryMissileDefender",
+      "position": [
+        640.0,
+        560.0,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 1,
+      "unit": "AmericaInfantryMissileDefender",
+      "position": [
+        650.0,
+        580.0,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 1,
+      "unit": "AmericaInfantryMissileDefender",
+      "position": [
+        630.0,
+        540.0,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 2,
+      "unit": "AmericaVehicleHumvee",
+      "position": [
+        780.0,
+        560.0,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    }
+  ],
+  "messages": [
+    {
+      "tick": 250,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          2,
+          3,
+          4
+        ]
+      }
+    },
+    {
+      "tick": 251,
+      "player": 1,
+      "message": {
+        "type": "enter",
+        "target": 1
+      }
+    },
+    {
+      "tick": 450,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          1
+        ]
+      }
+    },
+    {
+      "tick": 451,
+      "player": 1,
+      "message": {
+        "type": "evacuate"
+      }
+    }
+  ],
+  "assertions": [],
+  "map_objects": false,
+  "supply": false,
+  "construction": {
+    "players": [
+      {
+        "player": 1,
+        "money": 0
+      }
+    ],
+    "shroud_disabled": true
+  },
+  "production": false
+}

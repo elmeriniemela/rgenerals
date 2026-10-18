@@ -29,6 +29,8 @@ pub const AI_MOVE_AND_TIGHTEN: u32 = 24;
 pub const AI_ATTACK_OBJECT: u32 = 10;
 pub const AI_DEAD: u32 = 13;
 pub const AI_DOCK: u32 = 14;
+pub const AI_ENTER: u32 = 15;
+pub const AI_EXIT: u32 = 37;
 pub const AI_GUARD: u32 = 16;
 pub const AI_ATTACK_MOVE_TO: u32 = 30;
 /// AIStates.h ATTACK_RETRY_COUNT / ATTACK_CLOSE_ENOUGH_CELLS.
@@ -123,6 +125,19 @@ pub trait World {
     fn facts(&self, _id: u32) -> Option<Facts> {
         None
     }
+    /// `ActionManager::canEnterObject` (CHECK_CAPACITY or not).
+    fn can_enter(&self, _id: u32, _target: u32, _check_capacity: bool) -> bool {
+        false
+    }
+    /// DISABLED_HELD (riding in a transport).
+    fn held(&self, _id: u32) -> bool {
+        false
+    }
+    /// AIExitState's container checks: `None` fails (no exit interface), else
+    /// whether the exit is busy (wait) or a door can be reserved.
+    fn exit_door(&self, _id: u32, _container: u32) -> Option<ExitDoor> {
+        None
+    }
     fn enemies(&self, _a: u32, _b: u32) -> bool {
         false
     }
@@ -143,6 +158,13 @@ pub trait World {
 }
 
 /// What the supply code reads about an object.
+/// `isExitBusy` / `reserveDoorForExit` outcome for one exiting rider.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ExitDoor {
+    Busy,
+    /// Not busy: the container's position for the rider's terrain test.
+    Ready([f32; 3]),
+}
 #[derive(Debug, Clone, Copy)]
 pub struct Facts {
     pub position: [f32; 3],
@@ -208,6 +230,10 @@ pub struct Effects {
     pub deposits: Vec<(u32, u32)>,
     /// Objects the update destroys (an emptied supply pile).
     pub destroy: Vec<u32>,
+    /// AIEnterState: force this rider into the container (`addToContain`).
+    pub force_contain: Option<u32>,
+    /// AIExitState: `exitObjectViaDoor` from this container.
+    pub exit_via_door: Option<u32>,
 }
 
 struct Bound<'a, 'c, W: World> {
@@ -267,6 +293,8 @@ struct AiState {
     attack_move: AttackMove,
     /// The AI_GUARD state's carried data and machine.
     guard: guard::Guard,
+    /// The AI_ENTER state's AIInternalMoveToState instance.
+    enter: motion::MoveState,
 }
 /// AIAttackMoveToState: its own move state, retry counters and the nested
 /// AIAttackMoveStateMachine (AI_IDLE without scanning, AI_ATTACK_OBJECT).
@@ -599,6 +627,80 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         let goal = self.ai.goal_object?;
         self.world.facts(goal).map(|f| f.position)
     }
+    /// AIEnterState::onEnter.
+    fn enter_container(&mut self) -> i32 {
+        let Some(goal) = self.ai.goal_object else {
+            return sm::FAILURE;
+        };
+        if !self.world.can_enter(self.id, goal, true) {
+            return sm::FAILURE;
+        }
+        let Some(position) = self.world.facts(goal).map(|f| f.position) else {
+            return sm::FAILURE;
+        };
+        // setAllowInvalidPosition is a locomotor flag the ported legs ignore.
+        match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
+            (Some(m), Some(c)) => {
+                m.mover.ignored_obstacle = goal;
+                m.enter_move_with(&mut self.ai.enter, c, position, false)
+            }
+            _ => sm::FAILURE,
+        }
+    }
+    /// AIEnterState::update.
+    fn update_enter(&mut self) -> i32 {
+        let Some(goal) = self.ai.goal_object else {
+            return sm::FAILURE;
+        };
+        let Some(facts) = self.world.facts(goal) else {
+            return sm::FAILURE;
+        };
+        self.ai.enter.goal = facts.position;
+        if !self.world.can_enter(self.id, goal, true) {
+            // An enemy container is attacked instead (not reachable by own transports).
+            if self.world.enemies(self.id, goal) {
+                self.effects
+                    .boundaries
+                    .push("enter: attacking an enemy-held container not ported");
+            }
+            return sm::FAILURE;
+        }
+        if self.world.held(self.id) {
+            return sm::SUCCESS;
+        }
+        let code = match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
+            (Some(m), Some(c)) => m.update_move_to(&mut self.ai.enter, c),
+            _ => return sm::FAILURE,
+        };
+        if code == sm::SUCCESS {
+            // Close enough without a collision: force ourselves in.
+            self.effects.force_contain = Some(goal);
+        }
+        code
+    }
+    /// AIExitState::update.
+    fn update_exit(&mut self) -> i32 {
+        let Some(goal) = self.ai.goal_object else {
+            return sm::FAILURE;
+        };
+        match self.world.exit_door(self.id, goal) {
+            None => sm::FAILURE,
+            Some(ExitDoor::Busy) => sm::CONTINUE,
+            Some(ExitDoor::Ready(at)) => {
+                // reserveDoorForExit: validMovementTerrain for the rider's locomotor.
+                let free = match (self.motion.as_deref(), self.ctx.as_deref()) {
+                    (Some(m), Some(c)) => c.finder.valid_movement_terrain(m.mover.surfaces, at),
+                    _ => false,
+                };
+                if !free {
+                    return sm::FAILURE;
+                }
+                // exitObjectViaDoor switches the rider to AI_FOLLOW_PATH.
+                self.effects.exit_via_door = Some(goal);
+                sm::CONTINUE
+            }
+        }
+    }
     fn moving(&mut self) -> Option<(&mut Motion, &mut motion::Ctx<'c>)> {
         match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
             (Some(m), Some(c)) => Some((m, c)),
@@ -669,6 +771,15 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 _ => sm::FAILURE,
             },
             AI_DOCK => dock::enter(self),
+            AI_ENTER => self.enter_container(),
+            AI_EXIT => {
+                // AIExitState::onEnter (the enter/exit wanters list is not ported).
+                if self.ai.goal_object.is_some() {
+                    sm::CONTINUE
+                } else {
+                    sm::FAILURE
+                }
+            }
             AI_ATTACK_OBJECT => self.attack_enter(None),
             AI_GUARD => self.guard_enter(),
             guard::INNER..=guard::AGGRESSOR => self.guard_state_enter(state),
@@ -730,6 +841,8 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             // AIDeadState::update: no locomotor goal, stays effectively dead.
             AI_DEAD => sm::CONTINUE,
             AI_DOCK => dock::update(self),
+            AI_ENTER => self.update_enter(),
+            AI_EXIT => self.update_exit(),
             AI_ATTACK_OBJECT => self.attack_update(None),
             AI_GUARD => self.guard_update(),
             guard::INNER..=guard::AGGRESSOR => self.guard_state_update(state),
@@ -748,6 +861,13 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
         }
         if state == AI_DOCK {
             dock::exit(self);
+        }
+        if state == AI_ENTER
+            && let Some(m) = self.motion.as_deref_mut()
+        {
+            // AIEnterState::onExit: AIInternalMoveToState::onExit, ignoreObstacle(NULL).
+            self.ai.enter.on_exit(m);
+            m.mover.ignored_obstacle = 0;
         }
         if state == AI_MOVE_TO
             && let Some(m) = self.motion.as_deref_mut()
@@ -798,6 +918,8 @@ impl Ai {
                 state(AI_ATTACK_OBJECT),
                 state(AI_DEAD),
                 state(AI_DOCK),
+                state(AI_ENTER),
+                state(AI_EXIT),
             ])
             .unwrap(),
             s: AiState {
@@ -820,6 +942,7 @@ impl Ai {
                 dock: None,
                 truck: None,
                 guard: guard::Guard::new(),
+                enter: motion::MoveState::default(),
                 attack_move: AttackMove {
                     machine: Some(
                         Machine::new(vec![state(AI_IDLE), state(AI_ATTACK_OBJECT)]).unwrap(),
@@ -910,6 +1033,9 @@ impl Ai {
         if let Some(m) = &self.motion {
             m.hash_state(crc);
             self.s.move_to.hash_state(crc);
+            if self.state() == Some(AI_ENTER) {
+                self.s.enter.hash_state(crc);
+            }
             if self.s.guard.used {
                 self.s.guard.hash_state(crc);
             }
@@ -1325,7 +1451,8 @@ impl Ai {
         );
         true
     }
-    /// privateFollowPath(exitProduction = TRUE), as aiFollowExitProductionPath issues it.
+    /// privateFollowPath from the AI: `production` is aiFollowExitProductionPath,
+    /// else aiFollowPath (a transport's exit path).
     #[allow(clippy::too_many_arguments)]
     pub fn follow_exit_path<W: World>(
         &mut self,
@@ -1337,6 +1464,7 @@ impl Ai {
         path: Vec<[f32; 3]>,
         ignore: u32,
         mobile: bool,
+        production: bool,
     ) -> bool {
         if !self.allowed(world.effectively_dead(id), false, CommandSource::Ai) || !mobile {
             return false;
@@ -1348,7 +1476,11 @@ impl Ai {
             effects,
             ctx,
             CommandSource::Ai,
-            AI_FOLLOW_EXITPRODUCTION_PATH,
+            if production {
+                AI_FOLLOW_EXITPRODUCTION_PATH
+            } else {
+                AI_FOLLOW_PATH
+            },
             |s| {
                 if let Some(&goal) = path.last() {
                     s.goal_position = goal;
@@ -1359,6 +1491,58 @@ impl Ai {
             },
         );
         true
+    }
+    /// privateEnter (DONT_CHECK_CAPACITY at command time).
+    #[allow(clippy::too_many_arguments)]
+    pub fn enter_object<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        target: u32,
+        mobile: bool,
+        source: CommandSource,
+    ) -> bool {
+        if !self.allowed(world.effectively_dead(id), false, source)
+            || !mobile
+            || !world.can_enter(id, target, false)
+        {
+            return false;
+        }
+        self.command(world, id, rng, effects, ctx, source, AI_ENTER, |s| {
+            s.goal_object = Some(target);
+            s.goal_position = world.facts(target).map_or([0.0; 3], |f| f.position);
+        });
+        true
+    }
+    /// privateExit from `container`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn exit_object<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        container: u32,
+        source: CommandSource,
+    ) -> bool {
+        if !self.allowed(world.effectively_dead(id), false, source) {
+            return false;
+        }
+        self.command(world, id, rng, effects, ctx, source, AI_EXIT, |s| {
+            s.goal_object = Some(container);
+            s.goal_position = world.facts(container).map_or([0.0; 3], |f| f.position);
+        });
+        true
+    }
+    /// The AI_ENTER target (`getEnterTarget`).
+    pub fn enter_target(&self) -> Option<u32> {
+        (self.state() == Some(AI_ENTER))
+            .then_some(self.s.goal_object)
+            .flatten()
     }
     /// privateIdle (projectiles ignore it; no contained passengers exist yet).
     #[allow(clippy::too_many_arguments)]

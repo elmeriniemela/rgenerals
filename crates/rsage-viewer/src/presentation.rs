@@ -133,6 +133,8 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
         Message::CancelUpgrade { upgrade } => format!("CANCEL UPGRADE {upgrade}"),
         Message::DoRepair { target } => format!("REPAIR #{target}"),
         Message::Dock { target } => format!("DOCK {target}"),
+        Message::Enter { target } => format!("ENTER #{target}"),
+        Message::Evacuate => "EVACUATE".into(),
         Message::QueueUnitCreate {
             unit,
             production_id,

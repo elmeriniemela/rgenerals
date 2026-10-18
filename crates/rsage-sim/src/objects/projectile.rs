@@ -574,7 +574,24 @@ impl World {
             };
             let system = self.projectiles.as_ref().unwrap();
             let flying = |id| system.flights.contains_key(&id) || system.missiles.contains_key(&id);
-            if !flying(first) && !flying(second) {
+            let projectile_pair = flying(first) || flying(second);
+            // A unit touching the transport it is entering (OpenContain::onCollide).
+            let entering = |container: u32, index: usize, rider: u32| {
+                self.transport_data(index).is_some()
+                    && self
+                        .object(rider)
+                        .and_then(|o| o.ai.as_ref())
+                        .and_then(Ai::enter_target)
+                        == Some(container)
+            };
+            let enter = if entering(first, a, second) {
+                Some((first, second))
+            } else if entering(second, b, first) {
+                Some((second, first))
+            } else {
+                None
+            };
+            if !projectile_pair && enter.is_none() {
                 continue;
             }
             let no_collide = |world: &World, index: usize| {
@@ -597,6 +614,13 @@ impl World {
                     );
                     continue;
                 }
+            }
+            if !projectile_pair {
+                // Only the container's contain module acts; the units' physics
+                // collision responses remain a partition boundary.
+                let (container, rider) = enter.unwrap();
+                self.contain_on_collide(container, rider);
+                continue;
             }
             let ignoring = |world: &World, id: u32| {
                 let system = world.projectiles.as_ref().unwrap();

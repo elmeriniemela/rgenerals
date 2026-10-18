@@ -1944,6 +1944,19 @@ impl Pathfinder {
             })
             .collect()
     }
+    /// `validMovementTerrain` on the ground layer: obstacle and impassable cells
+    /// count as valid (the obstacle is not this test's business).
+    pub fn valid_movement_terrain(&self, surfaces_mask: u32, pos: [f32; 3]) -> bool {
+        let (x, y) = (floor_int(pos[0] / CELL_SIZE), floor_int(pos[1] / CELL_SIZE));
+        let Some(c) = self.get_cell(x, y) else {
+            return false;
+        };
+        let kind = self.cells[c].kind;
+        if kind == CELL_OBSTACLE || kind == CELL_IMPASSABLE {
+            return true;
+        }
+        surfaces(kind) & surfaces_mask != 0
+    }
     /// validMovementPosition(pos): REAL_TO_INT truncation, unlike worldToCell.
     pub fn valid_movement_position(&self, crusher: bool, surfaces: u32, pos: [f32; 3]) -> bool {
         let (x, y) = ((pos[0] / CELL_SIZE) as i32, (pos[1] / CELL_SIZE) as i32);

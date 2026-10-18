@@ -182,6 +182,13 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             );
             data.push(template);
         }
+        for template in &mut data {
+            for m in &mut template.modules {
+                if let rsage_sim::objects::ModuleData::Transport { data, .. } = &mut m.data {
+                    data.exit_bones = store.exit_bones(vfs, &template.name, data.exit_paths)?;
+                }
+            }
+        }
         data.sort_by(|a, b| a.name.cmp(&b.name));
         let templates: Arc<[_]> = data.into();
         let terrain = source
@@ -310,11 +317,18 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         if !lists.is_empty() {
             initial.enable_effects(lists).map_err(Error)?;
         }
+        // Collision bounds serve projectiles and units entering transports.
+        let transports = templates.iter().any(|t| {
+            t.modules
+                .iter()
+                .any(|m| matches!(m.data, rsage_sim::objects::ModuleData::Transport { .. }))
+        });
         if templates.iter().any(|t| {
             t.definitions
                 .as_ref()
                 .is_some_and(|d| d.projectile.is_some())
-        }) {
+        }) || (transports && source.movement)
+        {
             if !source.movement {
                 return Err(Error("projectile weapons require ground movement".into()));
             }
@@ -492,6 +506,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::Projectile { .. } => ("DumbProjectileBehavior", true),
                 ModuleData::Missile { .. } => ("MissileAIUpdate", true),
                 ModuleData::AutoHeal { .. } => ("AutoHealBehavior", true),
+                ModuleData::Transport { .. } => ("TransportContain", true),
                 ModuleData::InstantDeath { .. } => ("InstantDeathBehavior", true),
             };
             modules.entry(name.into()).or_default()[usize::from(!ported)] += 1;

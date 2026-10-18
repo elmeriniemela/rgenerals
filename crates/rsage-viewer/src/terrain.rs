@@ -552,6 +552,10 @@ impl View {
                     if core.missile(actor.id).is_some_and(|m| m.hidden) {
                         return None;
                     }
+                    // addOrRemoveObjFromWorld hides an enclosed rider's drawable.
+                    if core.contained_by(actor.id).is_some() {
+                        return None;
+                    }
                 }
                 let p = actor.position?;
                 Some(Instance {
