@@ -58,6 +58,8 @@ pub struct Prepared {
     pub review: String,
     pub expect: Vec<expect::Expectation>,
     pub presented: Vec<Presented>,
+    /// Objects spawned from the map's ObjectsList (they take the first object IDs).
+    pub map_objects: u32,
 }
 
 /// The product template of a recorded MSG_QUEUE_UNIT_CREATE.
@@ -123,6 +125,7 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             })
             .collect();
         movers.extend(controller_units.iter().cloned());
+        let mut map_count = 0;
         if source.map_objects {
             let setup = source
                 .terrain
@@ -131,6 +134,7 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             let logical = terrain::load(vfs, &setup.map, setup.active_boundary)?;
             let spawn = map_objects::spawn(vfs, &setup.map, &logical, &store)?;
             map_notes = spawn.notes;
+            map_count = spawn.setups.len() as u32;
             let own = std::mem::take(&mut source.objects);
             source.objects = spawn.setups;
             source.objects.extend(own);
@@ -185,8 +189,13 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         for template in &mut data {
             for m in &mut template.modules {
                 if let rsage_sim::objects::ModuleData::Transport { data, .. } = &mut m.data {
-                    (data.exit_bones, data.fire_points) =
-                        store.exit_bones(vfs, &template.name, data.exit_paths)?;
+                    // Garrisons burst from their center and use garrison points.
+                    if let Some(g) = &mut data.garrison {
+                        g.points = store.garrison_points(vfs, &template.name)?;
+                    } else {
+                        (data.exit_bones, data.fire_points) =
+                            store.exit_bones(vfs, &template.name, data.exit_paths)?;
+                    }
                 }
             }
         }
@@ -401,6 +410,7 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             review,
             expect: expectations,
             presented,
+            map_objects: map_count,
         });
     }
     if !expectations.is_empty() || !controller_configs.is_empty() || !presented.is_empty() {
@@ -425,6 +435,7 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         review,
         expect: vec![],
         presented: vec![],
+        map_objects: 0,
     })
 }
 

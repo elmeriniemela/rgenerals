@@ -1289,6 +1289,34 @@ fn humvee_riders_fire_from_inside_and_die_with_it_deterministically() {
 }
 
 #[test]
+fn garrisoned_rangers_hold_a_bunker_deterministically() {
+    let Some(run) = play("garrison-bunker.json", |_| {}) else {
+        return;
+    };
+    assert!(run.assertions);
+    assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
+    // Garrisoned riders kill all three attackers; the attackers shoot the bunker.
+    let killed: Vec<_> = run
+        .events
+        .iter()
+        .filter(|e| e.died && [2, 3, 4].contains(&e.source))
+        .map(|e| e.target)
+        .collect();
+    assert_eq!(killed, [5, 6, 7]);
+    assert!(run.events.iter().any(|e| e.target == 1 && e.source >= 5));
+    let vfs = vfs().unwrap();
+    let prepared =
+        rsage_scenario::load_with_vfs(vfs, &root().join("scenarios/garrison-bunker.json")).unwrap();
+    let mut first = prepared.initial;
+    let mut replay = first.clone();
+    for tick in 0..prepared.scenario.tick_limit {
+        first.step(|_| {});
+        replay.step(|_| {});
+        assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
+    }
+}
+
+#[test]
 fn crusaders_trade_shells_and_both_die_deterministically() {
     // Debris pieces and hulks exist after the wrecks blow apart, then vanish again.
     let mut pieces = (0, 0, 0);

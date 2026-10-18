@@ -1,5 +1,6 @@
-//! `TransportContain` on `OpenContain`: entering by collision, riding (held, out of the
-//! world, regenerating) and leaving through the exit paths. See docs/TRANSPORT.md.
+//! `TransportContain` and `GarrisonContain` on `OpenContain`: entering by collision,
+//! riding (held, out of the world), firing, and leaving. See docs/TRANSPORT.md and
+//! docs/GARRISON.md.
 use super::*;
 
 /// `TransportContainModuleData` with its `OpenContainModuleData` base.
@@ -38,7 +39,26 @@ pub struct TransportData {
     /// Fields whose behavior is not ported (reported when they would act).
     #[serde(default)]
     pub unported: Vec<String>,
+    /// A `GarrisonContain` (otherwise TransportContain).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub garrison: Option<GarrisonData>,
 }
+
+/// `GarrisonContainModuleData` extras and the host-read garrison points.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GarrisonData {
+    /// Pristine FIREPOINTnn positions of the GARRISONED, DAMAGED GARRISONED and
+    /// REALLYDAMAGED GARRISONED models.
+    pub points: [Vec<[f32; 3]>; 3],
+    /// `HealObjects` with `TimeForFullHeal` in frames.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heal_frames: Option<f32>,
+    /// GameData UnitDamagedThreshold / UnitReallyDamagedThreshold.
+    pub thresholds: [f32; 2],
+}
+/// MAX_GARRISON_POINTS.
+const MAX_GARRISON_POINTS: usize = 40;
 
 /// `OpenContain`/`TransportContain` runtime state.
 #[derive(Debug, Clone, Default)]
@@ -47,24 +67,33 @@ pub struct ContainState {
     pub extra_slots: i32,
     pub exit_not_busy: u32,
     pub which_exit: i32,
+    /// GarrisonContain: the rider at each garrison point (and its target) and the
+    /// structure's original owner.
+    pub points: Vec<Option<(u32, Option<u32>)>>,
+    pub original_player: Option<u32>,
 }
 
 impl World {
     pub(super) fn transport_data(&self, index: usize) -> Option<TransportData> {
-        self.objects[index]
-            .as_ref()?
-            .modules
-            .iter()
-            .find_map(|m| match m {
-                ModuleData::Transport { data, .. } => Some(data.clone()),
-                _ => None,
-            })
+        Self::transport_data_of(self.objects[index].as_ref()?).cloned()
+    }
+    fn transport_data_of(o: &Object) -> Option<&TransportData> {
+        o.modules.iter().find_map(|m| match m {
+            ModuleData::Transport { data, .. } => Some(data),
+            _ => None,
+        })
     }
     /// The riders of a container, in contain-list order.
     pub fn riders(&self, id: u32) -> Vec<u32> {
         self.object(id)
             .and_then(|o| o.contain.as_ref())
             .map_or(vec![], |c| c.riders.clone())
+    }
+    /// The object has a GarrisonContain module.
+    pub fn garrisonable(&self, id: u32) -> bool {
+        self.object(id)
+            .and_then(Self::transport_data_of)
+            .is_some_and(|d| d.garrison.is_some())
     }
     pub fn contained_by(&self, id: u32) -> Option<u32> {
         self.object(id)?.contained_by
@@ -96,7 +125,27 @@ impl World {
         } else {
             data.allow_neutral
         };
-        if !allowed || r.actor.player != c.actor.player {
+        if !allowed {
+            return false;
+        }
+        if let Some(g) = &data.garrison {
+            // GarrisonContain::isValidContainerFor.
+            if c.actor.health <= 0.0 {
+                return false;
+            }
+            let really_damaged = garrison_condition(c, g) == 2 && c.actor.health > 0.0;
+            if really_damaged
+                && !self.templates[c.template].is_kind_of("GARRISONABLE_UNTIL_DESTROYED")
+            {
+                return false;
+            }
+            if t.is_kind_of("NO_GARRISON") {
+                return false;
+            }
+            let count = c.contain.as_ref().map_or(0, |s| s.riders.len());
+            return !check_capacity || (count as i32) < data.slots;
+        }
+        if r.actor.player != c.actor.player {
             return false;
         }
         let slots = t.transport_slots;
@@ -151,7 +200,11 @@ impl World {
     pub(super) fn exit_door(&self, id: u32, container: u32) -> Option<ai::ExitDoor> {
         let c = self.object(container)?;
         let state = c.contain.as_ref()?;
-        self.transport_data(self.index(container)?)?;
+        let data = self.transport_data(self.index(container)?)?;
+        if data.garrison.is_some() {
+            // OpenContain: never busy, always DOOR_1.
+            return Some(ai::ExitDoor::Open);
+        }
         if self.tick < state.exit_not_busy {
             return Some(ai::ExitDoor::Busy);
         }
@@ -209,6 +262,19 @@ impl World {
         let o = self.objects[ri].as_mut().unwrap();
         o.held = true;
         o.contained_by = Some(container);
+        o.contained_frame = self.tick;
+        if self
+            .transport_data(ci)
+            .is_some_and(|d| d.garrison.is_some())
+        {
+            // GarrisonContain::onContaining: the rider sits at the structure's position
+            // with the GARRISONED weapon bonus; the structure takes its owner.
+            let position = self.objects[ci].as_ref().unwrap().position;
+            let o = self.objects[ri].as_mut().unwrap();
+            o.garrisoned = true;
+            o.position = position;
+            self.recalc_garrison_owner(ci);
+        }
         self.redeploy_occupants(container);
         // OBJECT_STATUS_UNSELECTABLE: the client drops it from the selection.
         for selection in self.selections.values_mut() {
@@ -220,6 +286,33 @@ impl World {
     pub(super) fn update_transport(&mut self, index: usize) -> u32 {
         let data = self.transport_data(index).unwrap();
         let id = self.objects[index].as_ref().unwrap().actor.id;
+        if let Some(g) = &data.garrison {
+            // GarrisonContain::update: dead riders leave, points follow the targets,
+            // riders heal.
+            for rider in self.riders(id) {
+                let dead = self.object(rider).is_some_and(Self::effectively_dead);
+                if dead {
+                    self.remove_from_contain(id, rider, false);
+                }
+            }
+            self.match_garrison_points(index);
+            if let Some(frames) = g.heal_frames {
+                let now = self.tick;
+                for rider in self.riders(id) {
+                    let Some(ri) = self.index(rider) else {
+                        continue;
+                    };
+                    let o = self.objects[ri].as_ref().unwrap();
+                    let amount = if (now - o.contained_frame) as f32 >= frames {
+                        o.max_health
+                    } else {
+                        o.max_health / frames
+                    };
+                    self.heal_object(ri, amount, id);
+                }
+            }
+            return SLEEP_NONE;
+        }
         if data.health_regen != 0.0 {
             for rider in self.riders(id) {
                 let Some(ri) = self.index(rider) else {
@@ -240,6 +333,10 @@ impl World {
             return;
         };
         let data = self.transport_data(ci).unwrap();
+        if data.garrison.is_some() {
+            self.garrison_exit(ci, ri);
+            return;
+        }
         // removeFromContain: back into the world at the container's position.
         let state = self.objects[ci].as_mut().unwrap().contain.as_mut().unwrap();
         let Some(slot) = state.riders.iter().position(|&r| r == rider) else {
@@ -364,6 +461,18 @@ impl World {
     }
     /// `TransportContain::isPassengerAllowedToFire(id)`: infantry riders of an
     /// uncontained container that lets passengers fire.
+    /// PartitionFilterRejectBuildings' `getContain() && isAbleToAttack()` for a
+    /// structure: OBJECT_STATUS_CAN_ATTACK (garrisoned) or a container whose
+    /// passengers may fire, with riders inside.
+    pub(super) fn garrison_can_attack(&self, o: &Object) -> bool {
+        let Some(data) = Self::transport_data_of(o) else {
+            return false;
+        };
+        let occupied = o.contain.as_ref().is_some_and(|c| !c.riders.is_empty());
+        (occupied
+            && (data.garrison.is_some() || (data.passengers_fire && o.contained_by.is_none())))
+            || self.is_able_to_attack(o)
+    }
     pub(super) fn passenger_may_fire(&self, rider: u32) -> bool {
         let Some(r) = self.object(rider) else {
             return false;
@@ -377,6 +486,10 @@ impl World {
         let Some(data) = self.transport_data(ci) else {
             return false;
         };
+        if data.garrison.is_some() {
+            // GarrisonContain::isPassengerAllowedToFire (no subdual is ported).
+            return true;
+        }
         self.templates[r.template].is_kind_of("INFANTRY")
             && data.passengers_fire
             && self.objects[ci].as_ref().unwrap().contained_by.is_none()
@@ -389,6 +502,14 @@ impl World {
         };
         let riders = self.riders(container);
         if riders.is_empty() {
+            return;
+        }
+        if self
+            .transport_data(ci)
+            .is_some_and(|d| d.garrison.is_some())
+        {
+            // GarrisonContain::redeployOccupants keeps riders on their points.
+            self.match_garrison_points(ci);
             return;
         }
         let points = self.transport_data(ci).map_or(vec![], |d| d.fire_points);
@@ -493,6 +614,9 @@ impl World {
         let o = self.objects[ri].as_mut().unwrap();
         o.held = false;
         o.contained_by = None;
+        if data.garrison.is_some() {
+            self.garrison_on_removing(ci, ri);
+        }
         if data.go_aggressive {
             self.boundary(
                 rider,
@@ -534,8 +658,273 @@ impl World {
             self.set_position(rider, at).expect("scatter position");
         }
     }
+    /// `recalcApparentControllingPlayer`: the structure belongs to its first rider's
+    /// player while occupied, else to its original owner.
+    fn recalc_garrison_owner(&mut self, ci: usize) {
+        let first = self.objects[ci]
+            .as_ref()
+            .unwrap()
+            .contain
+            .as_ref()
+            .and_then(|s| s.riders.first().copied());
+        let owner = first.and_then(|r| self.object(r)).map(|o| o.actor.player);
+        let c = self.objects[ci].as_mut().unwrap();
+        let state = c.contain.get_or_insert_with(Default::default);
+        if state.original_player.is_none() {
+            state.original_player = Some(c.actor.player);
+        }
+        match owner {
+            Some(player) => c.actor.player = player,
+            None => {
+                if let Some(original) = state.original_player {
+                    c.actor.player = original;
+                }
+            }
+        }
+    }
+    /// GarrisonContain::onRemoving.
+    fn garrison_on_removing(&mut self, ci: usize, ri: usize) {
+        let rider = self.objects[ri].as_ref().unwrap().actor.id;
+        self.remove_from_garrison_point(ci, rider);
+        let o = self.objects[ri].as_mut().unwrap();
+        o.garrisoned = false;
+        let c = self.objects[ci].as_mut().unwrap();
+        let state = c.contain.as_mut().unwrap();
+        if state.riders.is_empty()
+            && let Some(original) = state.original_player.take()
+        {
+            c.actor.player = original;
+        }
+        self.recalc_garrison_owner(ci);
+    }
+    /// `removeObjectFromGarrisonPoint`: back to the structure's position.
+    fn remove_from_garrison_point(&mut self, ci: usize, rider: u32) {
+        let c = self.objects[ci].as_mut().unwrap();
+        let position = c.position;
+        let Some(state) = c.contain.as_mut() else {
+            return;
+        };
+        let Some(i) = state
+            .points
+            .iter()
+            .position(|p| p.is_some_and(|(o, _)| o == rider))
+        else {
+            return;
+        };
+        state.points[i] = None;
+        if let Some(ri) = self.index(rider) {
+            self.objects[ri].as_mut().unwrap().position = position;
+        }
+    }
+    /// The world position of garrison point `i` for the structure's damage state.
+    fn garrison_point(&self, ci: usize, i: usize) -> Option<[f32; 3]> {
+        let c = self.objects[ci].as_ref().unwrap();
+        let g = self.transport_data(ci)?.garrison?;
+        let condition = garrison_condition(c, &g);
+        let angle = self
+            .partition
+            .as_ref()
+            .and_then(|p| p.entry(c.actor.id))
+            .map_or(c.angle, |e| e.angle);
+        let (s, cs) = angle.sin_cos();
+        // Points beyond the model's FIREPOINT count stay at the structure's position.
+        Some(g.points[condition].get(i).map_or(c.position, |p| {
+            [
+                c.position[0] + p[0] * cs - p[1] * s,
+                c.position[1] + p[0] * s + p[1] * cs,
+                c.position[2] + p[2],
+            ]
+        }))
+    }
+    /// `findClosestFreeGarrisonPointIndex`.
+    fn closest_free_point(&self, ci: usize, target: [f32; 3]) -> Option<usize> {
+        let state = self.objects[ci].as_ref().unwrap().contain.as_ref()?;
+        let mut best: Option<(usize, f32)> = None;
+        for i in 0..MAX_GARRISON_POINTS {
+            if state.points.get(i).copied().flatten().is_some() {
+                continue;
+            }
+            let p = self.garrison_point(ci, i)?;
+            let d = [target[0] - p[0], target[1] - p[1], target[2] - p[2]];
+            let distance = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+            if best.is_none_or(|(_, b)| distance < b) {
+                best = Some((i, distance));
+            }
+        }
+        best.map(|(i, _)| i)
+    }
+    /// `putObjectAtGarrisonPoint`.
+    fn put_at_garrison_point(&mut self, ci: usize, rider: u32, target: Option<u32>, i: usize) {
+        let Some(at) = self.garrison_point(ci, i) else {
+            return;
+        };
+        let state = self.objects[ci].as_mut().unwrap().contain.as_mut().unwrap();
+        if state.points.len() < MAX_GARRISON_POINTS {
+            state.points.resize(MAX_GARRISON_POINTS, None);
+        }
+        state.points[i] = Some((rider, target));
+        if let Some(ri) = self.index(rider) {
+            self.objects[ri].as_mut().unwrap().position = at;
+        }
+    }
+    /// `matchObjectsToGarrisonPoints` (enclosing): drop riders that stopped
+    /// attacking or whose goal left their range, place attackers at the free point
+    /// closest to their victim, then move them to closer free points as targets move.
+    fn match_garrison_points(&mut self, ci: usize) {
+        let container = self.objects[ci].as_ref().unwrap().actor.id;
+        let occupied: Vec<(usize, u32)> = self.objects[ci]
+            .as_ref()
+            .unwrap()
+            .contain
+            .as_ref()
+            .map_or(vec![], |s| {
+                s.points
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, p)| p.map(|(o, _)| (i, o)))
+                    .collect()
+            });
+        for (_, rider) in occupied {
+            let victim = self.object(rider).and_then(|o| o.actor.target);
+            let attacking = self
+                .object(rider)
+                .and_then(|o| o.ai.as_ref())
+                .is_some_and(Ai::attacking);
+            let in_range =
+                victim.is_none_or(|v| self.query(rider, v).is_some_and(|q| q.within_range));
+            if !attacking || !in_range {
+                self.remove_from_garrison_point(ci, rider);
+            }
+        }
+        for rider in self.riders(container) {
+            let Some(victim) = self.object(rider).and_then(|o| o.actor.target) else {
+                continue;
+            };
+            let placed = self.objects[ci]
+                .as_ref()
+                .unwrap()
+                .contain
+                .as_ref()
+                .is_some_and(|s| s.points.iter().any(|p| p.is_some_and(|(o, _)| o == rider)));
+            if placed {
+                continue;
+            }
+            let Some(at) = self.object(victim).map(|v| v.position) else {
+                continue;
+            };
+            if let Some(i) = self.closest_free_point(ci, at) {
+                self.put_at_garrison_point(ci, rider, Some(victim), i);
+            }
+        }
+        // trackTargets.
+        for rider in self.riders(container) {
+            let state = self.objects[ci].as_ref().unwrap().contain.as_ref().unwrap();
+            let Some(ours) = state
+                .points
+                .iter()
+                .position(|p| p.is_some_and(|(o, _)| o == rider))
+            else {
+                continue;
+            };
+            let Some(victim) = self.object(rider).and_then(|o| o.actor.target) else {
+                continue;
+            };
+            let Some(target) = self.object(victim).map(|v| v.position) else {
+                continue;
+            };
+            let Some(new) = self.closest_free_point(ci, target) else {
+                continue;
+            };
+            let current = self.object(rider).unwrap().position;
+            let new_point = self.garrison_point(ci, new).unwrap();
+            let d2 = |a: [f32; 3]| {
+                let d = [target[0] - a[0], target[1] - a[1], target[2] - a[2]];
+                d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
+            };
+            if d2(new_point) < d2(current) {
+                self.remove_from_garrison_point(ci, rider);
+                let _ = ours;
+                self.put_at_garrison_point(ci, rider, Some(victim), new);
+            }
+        }
+    }
+    /// GarrisonContain::exitObjectViaDoor (EVAC_BURST_FROM_CENTER).
+    fn garrison_exit(&mut self, ci: usize, ri: usize) {
+        let container = self.objects[ci].as_ref().unwrap().actor.id;
+        let rider = self.objects[ri].as_ref().unwrap().actor.id;
+        self.remove_from_contain(container, rider, false);
+        let c = self.objects[ci].as_ref().unwrap();
+        let mut start = c.position;
+        let angle = self
+            .partition
+            .as_ref()
+            .unwrap()
+            .entry(container)
+            .map_or(c.angle, |e| e.angle);
+        let major = self.retained.geometries[c.template].major;
+        let surfaces = self
+            .retained
+            .move_specs
+            .get(self.objects[ri].as_ref().unwrap().template)
+            .and_then(Option::as_ref)
+            .map(|m| m.surfaces);
+        if let (Some(surfaces), Some(finder)) = (surfaces, self.pathfinder.as_ref()) {
+            let valid = |p: [f32; 3]| finder.valid_movement_terrain(surfaces, p);
+            if !valid(start) {
+                start[0] -= major * angle.cos();
+                start[1] -= major * angle.sin();
+                if !valid(start) {
+                    start[0] += 2.0 * major * angle.cos();
+                    start[1] += 2.0 * major * angle.sin();
+                    if !valid(start) {
+                        start = c.position;
+                    }
+                }
+            }
+        }
+        start[2] = self.ground_height(start[0], start[1]);
+        self.set_position(rider, start).expect("garrison exit");
+        self.set_orientation(rider, angle)
+            .expect("garrison exit orientation");
+        let mover = self.mover(ri);
+        let mut end = start;
+        let now = self.tick;
+        let mut finder = self.pathfinder.take().unwrap();
+        if let Some(fp) = self.footprint(ri) {
+            let _ = finder.classify_object_footprint(&fp, true, now);
+        }
+        if let Some(m) = &mover {
+            finder.update_pos(m, start);
+            finder.adjust_to_possible_destination(m, &UnitsView(self), start, &mut end);
+        }
+        self.pathfinder = Some(finder);
+        let path = vec![end];
+        self.command(
+            rider,
+            CommandSource::Ai,
+            |ai, view, rng, effects, _, ctx| {
+                ai.follow_exit_path(view, rider, rng, effects, ctx, path, container, true, false)
+            },
+        );
+        if let (Some(m), Some(finder)) = (mover, self.pathfinder.as_mut()) {
+            finder.update_goal(&m, end, crate::route::LAYER_GROUND);
+        }
+        self.recalc_garrison_owner(ci);
+    }
     /// `ActiveBody::attemptHealing`.
     fn heal_object(&mut self, index: usize, amount: f32, source: u32) {
         self.heal(index, amount, source);
+    }
+}
+
+/// `findConditionIndex`: pristine, damaged, or really damaged/rubble garrison points.
+fn garrison_condition(c: &Object, g: &GarrisonData) -> usize {
+    let ratio = c.actor.health / c.max_health;
+    if ratio > g.thresholds[0] {
+        0
+    } else if ratio > g.thresholds[1] {
+        1
+    } else {
+        2
     }
 }

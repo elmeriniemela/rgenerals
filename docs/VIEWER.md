@@ -44,8 +44,9 @@ Each unit's clip follows its object conditions: rifle fire while using its prima
 weapon, the run clip while MOVING (speed-matched), otherwise the explicit raw idle
 clip `airngr_sta` (D16; original idle selection is not ported). Gray means health
 zero, gold a hit; the muzzle mesh shows on shots. All units must share one model;
-mixed templates need per-template draw groups (not ported). Map objects (players
-1000+) are simulated but not drawn; their structures appear in the G overlay.
+mixed templates need per-template draw groups (not ported). Map ObjectsList objects
+are simulated but not drawn (scenario-placed neutral objects are); their structures
+appear in the G overlay.
 
 ## Host/core boundary
 

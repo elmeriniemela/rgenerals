@@ -318,7 +318,7 @@ fn prepare(
             .initial
             .actors()
             .iter()
-            .filter(|a| presentation::presented(a))
+            .filter(|a| presentation::presented(prepared.map_objects, a))
         {
             let t = core.object(a.id).unwrap().template;
             if !order.contains(&t) {
@@ -357,7 +357,7 @@ fn prepare(
             .initial
             .actors()
             .iter()
-            .filter(|a| presentation::presented(a))
+            .filter(|a| presentation::presented(prepared.map_objects, a))
             .map(|a| (a.id, core.object(a.id).unwrap().template))
             .collect()
     };

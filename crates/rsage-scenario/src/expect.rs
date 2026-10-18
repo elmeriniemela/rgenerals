@@ -39,6 +39,9 @@ pub struct Expectation {
     /// Riding inside the given container (or, with 0, inside nothing).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inside: Option<u32>,
+    /// Controlling player (a garrisoned building takes its occupants' player).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub player: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub construction: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -166,6 +169,7 @@ impl Checker {
                             .unwrap_or(0)
                             == c
                     })
+                    && e.player.is_none_or(|p| actor.player == p)
                     && e.state.as_deref().is_none_or(|s| state == Some(s))
                     && distance.is_none_or(|d| d <= e.within.unwrap_or(20.0))
                     && e.altitude.is_none_or(|a| {
@@ -219,7 +223,8 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.experience.is_some()
                 || e.level.is_some()
                 || e.defeated.is_some()
-                || e.inside.is_some())
+                || e.inside.is_some()
+                || e.player.is_some())
         {
             return Err(crate::Error(
                 "removed expectation cannot assert live object fields".into(),
@@ -283,6 +288,9 @@ pub fn describe(world: &World, id: u32) -> String {
     }
     if let Some(c) = world.core().and_then(|c| c.contained_by(id)) {
         observed.push_str(&format!(" inside {c}"));
+    }
+    if world.core().is_some_and(|c| c.garrisonable(id)) {
+        observed.push_str(&format!(" player {}", actor.player));
     }
     if let Some(core) = world.core()
         && !core.riders(id).is_empty()

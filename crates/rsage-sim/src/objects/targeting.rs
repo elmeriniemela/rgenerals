@@ -267,6 +267,7 @@ impl World {
                 if !attack_buildings
                     && t.is_kind_of("STRUCTURE")
                     && !t.is_kind_of("FS_BASE_DEFENSE")
+                    && !self.garrison_can_attack(target)
                 {
                     return false;
                 }
@@ -276,7 +277,7 @@ impl World {
                     geometry::boundary_distance(position, target.position, my_radius, radius).0;
                 if !geometry::within_range(
                     distance,
-                    range_definition.attack_range,
+                    range_definition.attack_range * self.range_bonus(id),
                     range_definition.minimum_range,
                 ) {
                     return false;

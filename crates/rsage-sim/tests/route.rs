@@ -445,6 +445,7 @@ fn original_occupancy_adjustment_cost_and_point_on_path() {
                         line_of_sight: me["kinds"].as_u64().unwrap() & 8 != 0,
                         victim,
                         victim_pos,
+                        container: 0,
                     };
                     let blocked = finder.attack_view_blocked(&q, positions[k]);
                     let path = finder.find_attack_path(mover, &units, positions[k], &q);

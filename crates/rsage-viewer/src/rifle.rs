@@ -102,10 +102,8 @@ impl Binding {
         // Destruction shrinks/reorders the presented actor list. Retain tracks by ID
         // so a survivor never inherits another actor's pose or animation time.
         self.tracks.retain(|t| actors.iter().any(|a| a.id == t.id));
-        for (actor, (condition, &(moving, speed))) in actors
-            .iter()
-            .zip(conditions.iter().zip(motion))
-            .filter(|(a, _)| crate::presentation::presented(a))
+        for (actor, (condition, &(moving, speed))) in
+            actors.iter().zip(conditions.iter().zip(motion))
         {
             // Units created during play (production) start a fresh track.
             if !self.tracks.iter().any(|t| t.id == actor.id) {

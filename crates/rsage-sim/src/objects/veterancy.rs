@@ -39,12 +39,15 @@ impl World {
     pub fn max_health_of(&self, id: u32) -> Option<f32> {
         self.object(id).map(|o| o.max_health)
     }
-    /// `Object::getWeaponBonusCondition` as the veterancy level sets it.
+    /// `Object::getWeaponBonusCondition` as the veterancy level and a garrison set it
+    /// (WEAPONBONUSCONDITION_GARRISONED is bit 0).
     pub(super) fn weapon_bonus_flags(&self, index: usize) -> u32 {
         let o = self.objects[index].as_ref().unwrap();
-        self.veterancy
+        let level = self
+            .veterancy
             .as_ref()
-            .map_or(0, |rules| rules.flags(o.level))
+            .map_or(0, |rules| rules.flags(o.level));
+        level | u32::from(o.garrisoned)
     }
     /// `Weapon::computeBonus` for the weapon held by `template`.
     pub(super) fn weapon_bonus(&self, template: usize, flags: u32) -> Bonus {

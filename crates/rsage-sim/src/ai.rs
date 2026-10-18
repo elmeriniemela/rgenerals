@@ -141,6 +141,10 @@ pub trait World {
     fn enemies(&self, _a: u32, _b: u32) -> bool {
         false
     }
+    /// The object's controlling player (its team for AIAttackState::m_victimTeam).
+    fn player(&self, _id: u32) -> Option<u32> {
+        None
+    }
     /// Player::findClosestByKindOf over the querying object's player (2D center distance).
     fn closest_of_kind(&self, _id: u32, _kind: &str) -> Option<u32> {
         None
@@ -164,6 +168,8 @@ pub enum ExitDoor {
     Busy,
     /// Not busy: the container's position for the rider's terrain test.
     Ready([f32; 3]),
+    /// OpenContain's DOOR_1 without a rider test (garrisons).
+    Open,
 }
 #[derive(Debug, Clone, Copy)]
 pub struct Facts {
@@ -275,6 +281,8 @@ struct AiState {
     mood: Option<Mood>,
     // AIAttackState status/condition
     attacking: bool,
+    /// AIAttackState::m_victimTeam.
+    victim_player: Option<u32>,
     /// AIData ForceIdleMSEC (frames).
     force_idle_frames: u32,
     /// The AI_MOVE_TO state's AIInternalMoveToState instance.
@@ -497,6 +505,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         if !self.world.exists(victim) || self.world.effectively_dead(victim) {
             return sm::FAILURE; // notifyVictimIsDead
         }
+        self.ai.victim_player = self.world.player(victim);
         if !self.world.can_attack(self.id) {
             self.effects
                 .boundaries
@@ -551,6 +560,14 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             return sm::SUCCESS; // "my, that was easy"
         }
         self.ai.current_victim = Some(victim);
+        // The victim's team changed (a degarrisoned building): keep attacking only
+        // an enemy (the de-garrison failsafe's NEUTRAL case is subsumed by this).
+        if self.world.player(victim) != self.ai.victim_player
+            && !self.world.enemies(self.id, victim)
+        {
+            self.ai.goal_object = None;
+            return sm::FAILURE;
+        }
         if self.world.choose_weapon(
             self.id,
             victim,
@@ -687,6 +704,10 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         match self.world.exit_door(self.id, goal) {
             None => sm::FAILURE,
             Some(ExitDoor::Busy) => sm::CONTINUE,
+            Some(ExitDoor::Open) => {
+                self.effects.exit_via_door = Some(goal);
+                sm::CONTINUE
+            }
             Some(ExitDoor::Ready(at)) => {
                 // reserveDoorForExit: validMovementTerrain for the rider's locomotor.
                 let free = match (self.motion.as_deref(), self.ctx.as_deref()) {
@@ -933,6 +954,7 @@ impl Ai {
                 randomly_offset_mood: false,
                 mood: None,
                 attacking: false,
+                victim_player: None,
                 force_idle_frames,
                 move_to: motion::MoveState::default(),
                 goal_path: vec![],

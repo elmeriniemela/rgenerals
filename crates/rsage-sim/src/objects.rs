@@ -20,7 +20,7 @@ mod contain;
 pub mod death;
 mod group;
 mod heal;
-pub use contain::TransportData;
+pub use contain::{GarrisonData, TransportData};
 pub use heal::AutoHealData;
 mod missile;
 mod ocl;
@@ -497,9 +497,12 @@ pub struct Object {
     underpowered: bool,
     /// AutoHealBehavior `m_soonestHealFrame` by module slot.
     heal_soonest: BTreeMap<usize, u32>,
-    /// DISABLED_HELD and `m_containedBy` (a transport rider).
+    /// DISABLED_HELD and `m_containedBy` (a transport rider), `m_containedByFrame`,
+    /// and WEAPONBONUSCONDITION_GARRISONED.
     held: bool,
     contained_by: Option<u32>,
+    contained_frame: u32,
+    garrisoned: bool,
     /// The contain module's riders and counters.
     contain: Option<contain::ContainState>,
 }
@@ -758,6 +761,9 @@ impl ai::World for View<'_> {
             (Some(a), Some(b)) => relationship_enemies(a.actor.player, b.actor.player),
             _ => false,
         }
+    }
+    fn player(&self, id: u32) -> Option<u32> {
+        self.0.object(id).map(|o| o.actor.player)
     }
     fn closest_of_kind(&self, id: u32, kind: &str) -> Option<u32> {
         self.0.closest_of_kind(id, kind)
@@ -1141,6 +1147,8 @@ impl World {
             heal_soonest: BTreeMap::new(),
             held: false,
             contained_by: None,
+            contained_frame: 0,
+            garrisoned: false,
             contain: None,
             upgraded: vec![],
             experience_scalar: 1.0,
@@ -1977,8 +1985,21 @@ impl World {
             target,
             distance_squared,
             vector,
-            within_range: geometry::within_range(distance_squared, r.attack_range, r.minimum_range),
+            within_range: geometry::within_range(
+                distance_squared,
+                r.attack_range * self.range_bonus(source),
+                r.minimum_range,
+            ),
         })
+    }
+    /// `Weapon::getAttackRange`'s RANGE bonus (GARRISONED is the stock source).
+    pub(super) fn range_bonus(&self, id: u32) -> f32 {
+        let Some(index) = self.index(id) else {
+            return 1.0;
+        };
+        let template = self.objects[index].as_ref().unwrap().template;
+        self.weapon_bonus(template, self.weapon_bonus_flags(index))
+            .field(crate::veterancy::RANGE)
     }
     fn choose_weapon(&self, source: u32, target: u32, from: ai::CommandSource) -> Option<usize> {
         let owner = self.object(source)?;
@@ -2034,13 +2055,14 @@ impl World {
         let (shooter_height, _, line_of_sight) = self.attack_geometry[o.template];
         let mut query = crate::route::AttackQuery {
             shooter: id,
-            attack_range: geometry::effective_range(range.attack_range),
+            attack_range: geometry::effective_range(range.attack_range * self.range_bonus(id)),
             minimum_range: geometry::effective_range(range.minimum_range),
             shooter_radius: range.bounding_circle_radius,
             shooter_height,
             line_of_sight,
             victim: None,
             victim_pos: [0.0; 3],
+            container: o.contained_by.unwrap_or(0),
         };
         let Some(v) = self.object(victim) else {
             return Some(motion::AttackTarget {
@@ -3652,6 +3674,7 @@ impl World {
                 u32::from(o.underpowered),
                 o.heal_soonest.len() as u32,
                 u32::from(o.held),
+                u32::from(o.garrisoned),
                 opt(o.contained_by),
             ] {
                 word(v);

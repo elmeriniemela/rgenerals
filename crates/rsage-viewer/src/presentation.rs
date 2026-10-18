@@ -14,10 +14,10 @@ pub struct ActorView {
     pub position: Option<[f32; 3]>,
     pub within_range: Option<bool>,
 }
-/// Map ObjectsList objects are simulated but not drawn (their presentation is not
-/// ported); only scenario-placed actors are presented.
-pub fn presented(actor: &rsage_sim::Actor) -> bool {
-    actor.player < rsage_sim::objects::MAP_PLAYER_BASE
+/// Map ObjectsList objects (the first `map_objects` IDs, players 1000+) are simulated
+/// but not drawn; scenario-placed actors, even neutral ones, are presented.
+pub fn presented(map_objects: u32, actor: &rsage_sim::Actor) -> bool {
+    actor.player < rsage_sim::objects::MAP_PLAYER_BASE || actor.id > map_objects
 }
 pub fn actors(player: &Playback) -> Vec<ActorView> {
     let states = player.world.attack_states();
@@ -27,7 +27,7 @@ pub fn actors(player: &Playback) -> Vec<ActorView> {
         .actors()
         .iter()
         .enumerate()
-        .filter(|(_, a)| presented(a))
+        .filter(|(_, a)| presented(player.map_objects, a))
         .map(|(i, a)| {
             let recent = |source: bool| {
                 player.recent.iter().any(|e| {

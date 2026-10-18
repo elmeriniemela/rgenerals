@@ -214,3 +214,9 @@ Scenario `scenarios/humvee-passengers.json`. New: two Rangers board a Humvee (hi
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/humvee-passengers.json --paused
 ```
+
+Scenario `scenarios/garrison-bunker.json`. New: three Rangers walk into a neutral civilian bunker and vanish inside (~ticks 165-195); the bunker becomes theirs. Three enemy Rangers attack-move past, shoot at the bunker and are killed from inside (by tick ~842). At tick 1051 the bunker is evacuated: the Rangers burst out from its center and walk clear, and the bunker reverts to neutral. Known limits: static models, no garrison flags or indicator colors ([GARRISON](GARRISON.md)); headless checks cover it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/garrison-bunker.json --paused
+```

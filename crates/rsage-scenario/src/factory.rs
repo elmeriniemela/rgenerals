@@ -389,6 +389,8 @@ pub struct Globals {
     /// AIData AttackUsesLineOfSight (TAiData default true).
     pub attack_uses_line_of_sight: bool,
     pub group: rsage_sim::objects::GroupConfig,
+    /// GameData UnitDamagedThreshold / UnitReallyDamagedThreshold.
+    pub damage_thresholds: [f32; 2],
 }
 impl Globals {
     pub fn new(catalog: &Catalog) -> Self {
@@ -415,6 +417,10 @@ impl Globals {
             guard_chase_frames: uint(&ai, "GuardChaseUnitsDuration", 0),
             partition_cell_size: real(&game, "PartitionCellSize", 0.0),
             gravity: real(&game, "Gravity", -1.0),
+            damage_thresholds: [
+                real(&game, "UnitDamagedThreshold", 0.7),
+                real(&game, "UnitReallyDamagedThreshold", 0.35),
+            ],
             ground_stiffness: real(&game, "GroundStiffness", 0.5),
             supply_box_value: int(&game, "ValuePerSupplyBox", 100) as u32,
             attack_uses_line_of_sight: boolean(&ai, "AttackUsesLineOfSight", true),
@@ -834,9 +840,13 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 name: m.module.name.clone(),
                 mux: die_mux(fields)?,
             },
-            "TransportContain" => {
+            "TransportContain" | "GarrisonContain" => {
+                let garrison = m.module.name == "GarrisonContain";
                 let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
-                const PORTED: [&str; 22] = [
+                const PORTED: [&str; 25] = [
+                    "ContainMax",
+                    "HealObjects",
+                    "TimeForFullHeal",
                     "PassengersAllowedToFire",
                     "BurnedDeathToUnits",
                     "VeterancyLevels",
@@ -863,7 +873,11 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 ModuleData::Transport {
                     tag,
                     data: rsage_sim::objects::TransportData {
-                        slots: int(fields, "Slots", 0),
+                        slots: if garrison {
+                            int(fields, "ContainMax", 0)
+                        } else {
+                            int(fields, "Slots", 0)
+                        },
                         health_regen: real(fields, "HealthRegen%PerSec", 0.0),
                         damage_percent: real(fields, "DamagePercentToUnits", 0.0),
                         // TransportContain only lets infantry in by default.
@@ -881,6 +895,12 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         passengers_fire: boolean(fields, "PassengersAllowedToFire", false),
                         burned_death: boolean(fields, "BurnedDeathToUnits", true),
                         mux: die_mux(fields)?,
+                        garrison: garrison.then(|| rsage_sim::objects::GarrisonData {
+                            points: Default::default(),
+                            heal_frames: boolean(fields, "HealObjects", false)
+                                .then(|| real(fields, "TimeForFullHeal", 1.0)),
+                            thresholds: globals.damage_thresholds,
+                        }),
                         unported: fields
                             .iter()
                             .map(|e| e.token.clone())
@@ -1099,6 +1119,7 @@ mod tests {
             supply_box_value: 100,
             attack_uses_line_of_sight: true,
             group: Default::default(),
+            damage_thresholds: [0.7, 0.35],
         };
         // Draw/client-update modules belong to the client Drawable (not built here;
         // W3DPoliceCarDraw draws from the client stream there).

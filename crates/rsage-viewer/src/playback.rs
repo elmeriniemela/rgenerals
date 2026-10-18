@@ -14,6 +14,8 @@ pub struct Playback {
     pub templates: std::sync::Arc<[rsage_sim::objects::ThingTemplate]>,
     pub checksums: Option<Vec<u32>>,
     pub review: String,
+    /// Map-spawned objects (the first IDs), which are not drawn.
+    pub map_objects: u32,
     pub checker: rsage_scenario::expect::Checker,
     initial: World,
     credit: u128,
@@ -31,6 +33,7 @@ impl Playback {
             templates: prepared.templates,
             checksums: verify.then(Vec::new),
             review: prepared.review,
+            map_objects: prepared.map_objects,
             checker: rsage_scenario::expect::Checker::new(&prepared.expect),
             credit: 0,
             speed: 2,
@@ -105,9 +108,12 @@ impl Playback {
         {
             let motion = crate::rifle::motion_inputs(&self.world);
             let core = self.world.core();
+            let map_objects = self.map_objects;
             let drawn = |a: &rsage_sim::Actor| {
-                core.and_then(|c| c.object(a.id))
-                    .is_none_or(|o| o.template == rifle.template)
+                crate::presentation::presented(map_objects, a)
+                    && core
+                        .and_then(|c| c.object(a.id))
+                        .is_none_or(|o| o.template == rifle.template)
             };
             let keep: Vec<usize> = (0..conditions.len())
                 .filter(|&i| drawn(&self.world.actors()[i]))
@@ -186,6 +192,7 @@ mod tests {
                 review: String::new(),
                 expect: vec![],
                 presented: vec![],
+                map_objects: 0,
             },
             true,
         )
@@ -257,6 +264,7 @@ mod tests {
                 review: String::new(),
                 expect: vec![],
                 presented: vec![],
+                map_objects: 0,
             },
             true,
         );
@@ -349,6 +357,7 @@ mod tests {
                 review: String::new(),
                 expect: vec![],
                 presented: vec![],
+                map_objects: 0,
             },
             true,
         );
@@ -420,6 +429,7 @@ mod tests {
                 review: String::new(),
                 expect: vec![],
                 presented: vec![],
+                map_objects: 0,
             },
             true,
         );

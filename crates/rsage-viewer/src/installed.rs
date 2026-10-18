@@ -387,7 +387,7 @@ fn present(
                 .actors()
                 .iter()
                 .enumerate()
-                .filter(|(_, a)| presentation::presented(a))
+                .filter(|(_, a)| presentation::presented(player.map_objects, a))
                 .filter(|(_, a)| {
                     let core = player.world.core().unwrap();
                     let template = core.object(a.id).unwrap().template;
@@ -530,13 +530,15 @@ fn present(
                 .world
                 .actors()
                 .iter()
-                .any(|a| presentation::presented(a) && a.shots > 0),
+                .any(|a| presentation::presented(player.map_objects, a) && a.shots > 0),
             "{name}"
         );
-        for (shown, actual) in presentation::actors(&player)
-            .iter()
-            .zip(plain.actors().iter().filter(|a| presentation::presented(a)))
-        {
+        for (shown, actual) in presentation::actors(&player).iter().zip(
+            plain
+                .actors()
+                .iter()
+                .filter(|a| presentation::presented(player.map_objects, a)),
+        ) {
             assert_eq!(
                 (shown.id, shown.health, shown.shots, shown.ammo),
                 (actual.id, actual.health, actual.shots, actual.ammo)
@@ -855,7 +857,7 @@ fn present_production(vfs: &VirtualFileSystem, path: &std::path::Path) -> String
                 .world
                 .actors()
                 .iter()
-                .filter(|a| presentation::presented(a))
+                .filter(|a| presentation::presented(player.map_objects, a))
                 .filter(|a| core.object(a.id).unwrap().template == rifle.template)
                 .map(|a| a.id)
                 .collect();

@@ -651,6 +651,68 @@ impl Store {
         }
         Ok((out, fire_points))
     }
+    /// `GarrisonContain::loadGarrisonPoints`: FIREPOINTnn of the models drawn for
+    /// GARRISONED, DAMAGED GARRISONED and REALLYDAMAGED GARRISONED. The drawable's
+    /// condition matching is reduced to an exact flag-set match, then the set without
+    /// GARRISONED, then the default state.
+    pub fn garrison_points(
+        &self,
+        vfs: &VirtualFileSystem,
+        name: &str,
+    ) -> Result<[Vec<[f32; 3]>; 3]> {
+        let thing = self.thing(name)?;
+        let states: Vec<(Vec<String>, String)> = thing
+            .draws
+            .iter()
+            .flat_map(|m| m.module.fields.iter())
+            .filter_map(|e| match (&e.token[..], &e.value) {
+                ("ConditionState" | "DefaultConditionState", Value::Block { args, fields }) => {
+                    let model = fields.iter().find_map(|f| match (&f.token[..], &f.value) {
+                        ("Model", Value::Tokens(t)) if t.len() == 1 => Some(t[0].clone()),
+                        _ => None,
+                    })?;
+                    let mut flags: Vec<String> =
+                        args.iter().filter(|a| *a != "NONE").cloned().collect();
+                    flags.sort();
+                    Some((flags, model))
+                }
+                _ => None,
+            })
+            .collect();
+        let find = |flags: &[&str]| {
+            let mut want: Vec<String> = flags.iter().map(|f| f.to_string()).collect();
+            want.sort();
+            states
+                .iter()
+                .find(|(f, _)| *f == want)
+                .map(|(_, m)| m.clone())
+        };
+        let mut out: [Vec<[f32; 3]>; 3] = Default::default();
+        for (i, damage) in [None, Some("DAMAGED"), Some("REALLYDAMAGED")]
+            .into_iter()
+            .enumerate()
+        {
+            let with: Vec<&str> = damage.into_iter().chain(["GARRISONED"]).collect();
+            let without: Vec<&str> = damage.into_iter().collect();
+            let Some(model) = find(&with).or_else(|| find(&without)).or_else(|| find(&[])) else {
+                continue;
+            };
+            let bones = rsage_assets::w3d::pristine_bone_transforms(
+                vfs,
+                &format!("art/w3d/{}.w3d", model.to_ascii_lowercase()),
+            )?;
+            let bone = |n: &str| {
+                bones
+                    .iter()
+                    .find(|(b, _)| b == n)
+                    .map(|(_, m)| [m[0][3], m[1][3], m[2][3]])
+            };
+            out[i] = (1..)
+                .map_while(|k| bone(&format!("firepoint{k:02}")))
+                .collect();
+        }
+        Ok(out)
+    }
     /// Launch data and geometry height of one template (see `ProjectileSpec`).
     pub fn projectile_spec(
         &self,
