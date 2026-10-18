@@ -834,6 +834,26 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 name: m.module.name.clone(),
                 mux: die_mux(fields)?,
             },
+            "AutoHealBehavior" => {
+                let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
+                ModuleData::AutoHeal {
+                    tag,
+                    data: rsage_sim::objects::AutoHealData {
+                        starts_active: boolean(fields, "StartsActive", false),
+                        single_burst: boolean(fields, "SingleBurst", false),
+                        healing_amount: int(fields, "HealingAmount", 0),
+                        healing_delay: uint(fields, "HealingDelay", u32::MAX),
+                        start_healing_delay: uint(fields, "StartHealingDelay", 0),
+                        radius: real(fields, "Radius", 0.0),
+                        // m_kindOf starts with every bit set.
+                        kind_of: flags(fields, "KindOf", kinds, kinds),
+                        forbidden: flags(fields, "ForbiddenKindOf", kinds, &[]),
+                        affects_whole_player: boolean(fields, "AffectsWholePlayer", false),
+                        skip_self: boolean(fields, "SkipSelfForHealing", false),
+                        trigger: upgrade_trigger(fields),
+                    },
+                }
+            }
             // Pure upgrade modules (MODULEINTERFACE_UPGRADE only).
             name if entry.interfaces == 0x80 => ModuleData::Upgrade {
                 tag,

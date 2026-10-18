@@ -212,11 +212,26 @@ impl World {
             .iter()
             .enumerate()
             .filter_map(|(slot, m)| {
-                (matches!(m, ModuleData::Upgrade { .. }) && !o.upgraded.contains(&slot))
-                    .then_some(slot)
+                let upgrade = match m {
+                    ModuleData::Upgrade { .. } => true,
+                    // StartsActive modules gave themselves their upgrade at creation.
+                    ModuleData::AutoHeal { data, .. } => !data.starts_active,
+                    _ => false,
+                };
+                (upgrade && !o.upgraded.contains(&slot)).then_some(slot)
             })
             .collect();
         for slot in slots {
+            if let ModuleData::AutoHeal { data, .. } =
+                &self.objects[index].as_ref().unwrap().modules[slot]
+            {
+                let known = |n: &str| self.retained.upgrades.contains_key(n);
+                if data.trigger.would_upgrade(&keys, known) {
+                    self.objects[index].as_mut().unwrap().upgraded.push(slot);
+                    self.activate_auto_heal(index, slot);
+                }
+                continue;
+            }
             let ModuleData::Upgrade {
                 trigger, effect, ..
             } = self.objects[index].as_ref().unwrap().modules[slot].clone()

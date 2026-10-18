@@ -1,0 +1,211 @@
+{
+  "presented": [
+    {
+      "unit": "AmericaVehicleMedic",
+      "ids": [
+        29
+      ]
+    }
+  ],
+  "review": "Three USA Missile Defenders fight an enemy Humvee: one dies, the Humvee dies at tick 145, and one survivor is left at 10 of 100 health. Meanwhile the war factory builds an Ambulance that drives to the rally point next to the infantry. Its infantry AutoHealBehavior (radius 100, starts active) pulses every second: friendly damaged infantry in range gain 4 health per pulse, and the Ambulance is their sole healer while it pulses, so the wounded Missile Defender climbs back to full health by about tick 1170. The unhurt Missile Defender is untouched and the dead one is not revived. The Ambulance is drawn as a static model; heal icons and particles are not presented.",
+  "expect": [
+    {
+      "tick": 300,
+      "object": 3,
+      "see": "The survivor is badly wounded after the fight",
+      "health": 10,
+      "state": "AI_IDLE"
+    },
+    {
+      "tick": 440,
+      "object": 29,
+      "see": "The Ambulance leaves the war factory",
+      "state": "AI_FOLLOW_EXITPRODUCTION_PATH"
+    },
+    {
+      "tick": 600,
+      "object": 3,
+      "see": "In the Ambulance's radius it heals 4 per second",
+      "health": 26
+    },
+    {
+      "tick": 1000,
+      "object": 3,
+      "see": "Still healing",
+      "health": 82
+    },
+    {
+      "tick": 1180,
+      "object": 3,
+      "see": "Back to full health",
+      "health": 100
+    },
+    {
+      "tick": 1180,
+      "object": 29,
+      "see": "The Ambulance waits at the rally point",
+      "near": [
+        605.0,
+        565.0
+      ],
+      "within": 5,
+      "state": "AI_IDLE"
+    },
+    {
+      "tick": 1180,
+      "object": 5,
+      "see": "The unhurt Missile Defender stays at full health",
+      "health": 100
+    }
+  ],
+  "schema_version": 2,
+  "rules": "zero_hour_1_04_source_subset_v1",
+  "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
+  "seed": 1,
+  "tick_limit": 1300,
+  "terrain": {
+    "map": "maps/tournament desert/tournament desert.map",
+    "active_boundary": 0
+  },
+  "movement": true,
+  "objects": [
+    {
+      "player": 1,
+      "unit": "AmericaWarFactory",
+      "position": [
+        450.0,
+        500.0,
+        43.75
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 1,
+      "unit": "AmericaPowerPlant",
+      "position": [
+        450.0,
+        750.0,
+        41.25
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 1,
+      "unit": "AmericaInfantryMissileDefender",
+      "position": [
+        640.0,
+        560.0,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 1,
+      "unit": "AmericaInfantryMissileDefender",
+      "position": [
+        650.0,
+        580.0,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 1,
+      "unit": "AmericaInfantryMissileDefender",
+      "position": [
+        630.0,
+        540.0,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 2,
+      "unit": "AmericaVehicleHumvee",
+      "position": [
+        780.0,
+        560.0,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    }
+  ],
+  "messages": [
+    {
+      "tick": 0,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          1
+        ]
+      }
+    },
+    {
+      "tick": 5,
+      "player": 1,
+      "message": {
+        "type": "queue_unit_create",
+        "unit": "AmericaVehicleMedic",
+        "production_id": 1
+      }
+    },
+    {
+      "tick": 8,
+      "player": 1,
+      "message": {
+        "type": "set_rally_point",
+        "object": 1,
+        "position": [
+          600.0,
+          560.0,
+          0.0
+        ]
+      }
+    }
+  ],
+  "assertions": [],
+  "map_objects": false,
+  "supply": false,
+  "construction": {
+    "players": [
+      {
+        "player": 1,
+        "money": 2000
+      }
+    ],
+    "shroud_disabled": true
+  },
+  "production": true
+}

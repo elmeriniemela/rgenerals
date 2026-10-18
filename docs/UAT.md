@@ -194,3 +194,11 @@ Scenario `scenarios/missile-defender-squad.json`. New: three barracks-trained Mi
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/missile-defender-squad.json --paused
 ```
+
+Scenario `scenarios/ambulance-healing.json`. New: after three Missile Defenders kill an enemy Humvee (one dies, one is left at 10 health), a produced Ambulance parks beside them and heals the wounded one 4 health per second back to 100 by tick ~1170. Known limits: no heal icons/particles, no riding inside the Ambulance ([HEALING](HEALING.md)); headless checks cover it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/ambulance-healing.json --paused
+```
+
+Scenario `scenarios/ranger-locomotor-goals.json`. Changed: `AutoFindHealingUpdate` now stays awake every frame for human players as in the original, which changes the sleepy-update order; the symmetric duel now goes to Ranger 1 (5 health left) and Ranger 2 dies. The same order change leaves the player 1 barracks in `scripted-rush.json` at 532.5 health and the sandbox session's last Ranger at 42. Headless checks cover it.

@@ -491,6 +491,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::DiagnosticSleep { .. } => ("DiagnosticSleep", true),
                 ModuleData::Projectile { .. } => ("DumbProjectileBehavior", true),
                 ModuleData::Missile { .. } => ("MissileAIUpdate", true),
+                ModuleData::AutoHeal { .. } => ("AutoHealBehavior", true),
                 ModuleData::InstantDeath { .. } => ("InstantDeathBehavior", true),
             };
             modules.entry(name.into()).or_default()[usize::from(!ported)] += 1;

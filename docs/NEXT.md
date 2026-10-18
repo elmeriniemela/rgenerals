@@ -1,27 +1,26 @@
-# Next task: Ambulance and infantry healing
+# Next task: Ambulance transport and toxin cleanup
 
-Infantry now fight with guns and missiles ([MISSILE](MISSILE.md)), but wounded infantry
-never heal: `AutoFindHealingUpdate` and the USA Ambulance are inert.
+The Ambulance heals nearby friends ([HEALING](HEALING.md)), but its TransportContain
+(infantry riding inside and regenerating) and its hazard-cleaning weapon are inert.
 [STATUS](STATUS.md) indexes capabilities, [PARITY](PARITY.md) owns coverage and
 [UAT](UAT.md) owns pending visual review.
 
 ## Outcome
 
-A war-factory Ambulance heals nearby damaged friendly infantry, and wounded infantry
-with `AutoFindHealingUpdate` seek it out by themselves. Deliver a stock-data scenario
-where damaged Missile Defenders return to full health, with expectations.
+Infantry ordered into a friendly Ambulance enter it, regenerate at
+`HealthRegen%PerSec`, and leave on an evacuate order through its exit paths. Deliver a
+stock-data scenario with expectations.
 
 ## Active contract
 
-- Port the Ambulance's healing modules and `AutoFindHealingUpdate` literally (scan
-  rate, thresholds, random draws); the Ambulance's contain and toxin-cleaning weapon
-  are ported or explicit boundaries.
+- Port `TransportContain`/`OpenContain` enter, regeneration, damage to passengers and
+  exit (MSG_ENTER/MSG_EVACUATE), literally or as explicit boundaries.
 - Evidence: stock-data scenario with replay determinism; unchanged earlier scenarios.
 
 ## First reads
 
-- Stock `AmericaVehicleMedic` object; `AutoFindHealingUpdate.cpp`; its heal modules;
-  [REPAIR](REPAIR.md) (sole-healer rule), [PRODUCTION](PRODUCTION.md).
+- `TransportContain.cpp`, `OpenContain.cpp`, AI enter/exit states; stock
+  `AmericaVehicleMedic`; [HEALING](HEALING.md), [PRODUCTION](PRODUCTION.md).
 
 ## Acceptance
 

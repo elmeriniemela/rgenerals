@@ -927,7 +927,7 @@ impl World {
     }
     /// `Object::attemptHealingFromSoleBenefactor` with `ActiveBody::attemptHealing`
     /// (the armor's HEALING coefficient is its default 100% for structures).
-    fn heal_from_sole_benefactor(
+    pub(super) fn heal_from_sole_benefactor(
         &mut self,
         target: u32,
         source: u32,

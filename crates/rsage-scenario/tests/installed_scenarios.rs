@@ -277,7 +277,7 @@ fn terrain_worlds_own_stock_geometry_partition_and_physics() {
     play("ranger-locomotor-goals.json", |w| {
         let r = json(w.physics_report().unwrap());
         turned |= r["locomotors"]["objects"][0]["state"]["turning"] != 0;
-        // Ranger 1 dies on its way home; keep the controller of its walking phase.
+        // Keep the controller of Ranger 1's walking phase.
         if w.core().unwrap().tick() == 400 {
             controller = r["locomotors"]["objects"][0].clone();
         }
@@ -1175,6 +1175,41 @@ fn missile_defenders_track_vehicles_and_scatter_at_infantry_deterministically() 
     let vfs = vfs().unwrap();
     let prepared =
         rsage_scenario::load_with_vfs(vfs, &root().join("scenarios/missile-defender-squad.json"))
+            .unwrap();
+    let mut first = prepared.initial;
+    let mut replay = first.clone();
+    for tick in 0..prepared.scenario.tick_limit {
+        first.step(|_| {});
+        replay.step(|_| {});
+        assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
+    }
+}
+
+#[test]
+fn an_ambulance_heals_wounded_infantry_once_a_second_deterministically() {
+    let mut health = vec![];
+    let Some(run) = play("ambulance-healing.json", |world| {
+        let core = world.core().unwrap();
+        health.push(core.object(3).map_or(0.0, |o| o.actor.health));
+    }) else {
+        return;
+    };
+    assert!(run.assertions);
+    assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
+    // Every rise is one 4-point pulse (the last clamped at 100), at least 30 frames
+    // after the previous one.
+    let mut last = None;
+    for (tick, pair) in health.windows(2).enumerate() {
+        if pair[1] > pair[0] {
+            assert!(pair[1] - pair[0] == 4.0 || pair[1] == 100.0, "tick {tick}");
+            assert!(last.is_none_or(|l| tick - l >= 30), "tick {tick}");
+            last = Some(tick);
+        }
+    }
+    assert!(last.is_some());
+    let vfs = vfs().unwrap();
+    let prepared =
+        rsage_scenario::load_with_vfs(vfs, &root().join("scenarios/ambulance-healing.json"))
             .unwrap();
     let mut first = prepared.initial;
     let mut replay = first.clone();

@@ -23,6 +23,7 @@ still incomplete. No stock executable has been run as an oracle.
 | Crusader tank gun: turret, Bezier shell flight, shell/object contact, splash damage | [PROJECTILE](PROJECTILE.md) |
 | Tomahawk and Missile Defender missiles: turret pitch, pre-attack, MissileAIUpdate, THRUST | [MISSILE](MISSILE.md) |
 | Patriot base defense: weapon-set choice, target pitch, power brown-out disabling | [BASE_DEFENSE](BASE_DEFENSE.md) |
+| Ambulance healing: AutoHealBehavior pulses, sole-healer rule | [HEALING](HEALING.md) |
 | Target acquisition: `findClosestEnemy`, anti masks, structure filter | [TARGETING](TARGETING.md) |
 | Vehicle death effects: slow-death phases, object creation lists, tumbling debris physics | [OCL](OCL.md) |
 | Attack-move orders: nested attack-move machine, mood scans, Ctrl-click in the sandbox | [ATTACK_MOVE](ATTACK_MOVE.md) |
@@ -46,7 +47,7 @@ full death animation selection and map semantics remain open. See [PARITY](PARIT
 Priority (D22): gameplay breadth before presentation. Terrain/model polish is
 parked; definitions, object creation and the command path are available.
 Step 5 closed: stock map objects spawn and their structures block routes. Milestone
-4's sandbox has click commands with replayable sessions; idle infantry acquire enemies and return fire; infantry group moves are ported. Ranger normal-death removal is ported. USA dozer move/stop is ported. First USA power-plant construction is ported. Resume/cancel/refund and replacement are ported. Chinook flight (hover locomotor, air paths), supply gathering and unit production (supply center, barracks, war factory) are ported. USA base expansion by dozer (barracks, supply center, war factory) is ported. A scripted opponent skirmish is ported. Stock Humvee turret gun attacks and the Crusader's projectile gun are ported. Shell contact with victims and structures is ported. Kill experience and veteran levels are ported. Idle units acquire any attackable enemy (tanks, structures when allowed). Vehicle wrecks blow apart into hulks and debris. Attack-move, guard, skirmish victory conditions, selling, dozer repair, player upgrades, Tomahawk missiles and the Patriot battery are ported. Next: see NEXT.
+4's sandbox has click commands with replayable sessions; idle infantry acquire enemies and return fire; infantry group moves are ported. Ranger normal-death removal is ported. USA dozer move/stop is ported. First USA power-plant construction is ported. Resume/cancel/refund and replacement are ported. Chinook flight (hover locomotor, air paths), supply gathering and unit production (supply center, barracks, war factory) are ported. USA base expansion by dozer (barracks, supply center, war factory) is ported. A scripted opponent skirmish is ported. Stock Humvee turret gun attacks and the Crusader's projectile gun are ported. Shell contact with victims and structures is ported. Kill experience and veteran levels are ported. Idle units acquire any attackable enemy (tanks, structures when allowed). Vehicle wrecks blow apart into hulks and debris. Attack-move, guard, skirmish victory conditions, selling, dozer repair, player upgrades, Tomahawk missiles, the Patriot battery and Ambulance healing are ported. Next: see NEXT.
 
 Next: [bounded task](NEXT.md). User review: [UAT](UAT.md).
 Start with `python3 tools/context.py`; [PARITY](PARITY.md) owns coverage and

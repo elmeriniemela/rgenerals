@@ -18,6 +18,8 @@ use std::sync::Arc;
 mod construction;
 pub mod death;
 mod group;
+mod heal;
+pub use heal::AutoHealData;
 mod missile;
 mod ocl;
 mod production;
@@ -156,6 +158,11 @@ pub enum ModuleData {
         tag: String,
         data: crate::missile::Data,
     },
+    /// AutoHealBehavior: healing pulses (an update and upgrade module).
+    AutoHeal {
+        tag: String,
+        data: heal::AutoHealData,
+    },
     /// InstantDeathBehavior: choice counts of its FX and weapon lists, its OCLs.
     InstantDeath {
         tag: String,
@@ -184,6 +191,7 @@ impl ModuleData {
             | Self::DiagnosticSleep { tag, .. }
             | Self::Projectile { tag, .. }
             | Self::Missile { tag, .. }
+            | Self::AutoHeal { tag, .. }
             | Self::InstantDeath { tag, .. }
             | Self::Stub { tag, .. } => tag,
         }
@@ -469,6 +477,8 @@ pub struct Object {
     pre_attack_until: u32,
     /// DISABLED_UNDERPOWERED (a POWERED object of a player without enough power).
     underpowered: bool,
+    /// AutoHealBehavior `m_soonestHealFrame` by module slot.
+    heal_soonest: BTreeMap<usize, u32>,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct ModuleRef {
@@ -1090,6 +1100,7 @@ impl World {
             healer_until: 0,
             pre_attack_until: 0,
             underpowered: false,
+            heal_soonest: BTreeMap::new(),
             upgraded: vec![],
             experience_scalar: 1.0,
         }));
@@ -2670,6 +2681,7 @@ impl World {
                 }
                 ModuleData::Projectile { .. } => self.update_projectile(index, &mut emit),
                 ModuleData::Missile { .. } => self.update_missile(index, &mut emit),
+                ModuleData::AutoHeal { .. } => self.update_auto_heal(index, slot),
                 // Unported module: do nothing and sleep until something wakes it.
                 ModuleData::Stub { .. } => {
                     if self
@@ -2685,6 +2697,12 @@ impl World {
                         let id = reference.object;
                         self.kill_object(id);
                         SLEEP_FOREVER
+                    } else if matches!(&self.objects[index].as_ref().unwrap().modules[slot],
+                        ModuleData::Stub { name, .. } if name == "AutoFindHealingUpdate")
+                    {
+                        // AutoFindHealingUpdate::update returns at once for human
+                        // players (every scenario player), staying awake.
+                        SLEEP_NONE
                     } else if self.is_dock_module(reference.object, handle) {
                         self.update_dock(reference.object)
                     } else if self.is_production_module(reference.object, slot) {
@@ -3395,6 +3413,8 @@ impl World {
         if damage > 0.0 {
             self.record_damage(j, source);
         }
+        // BodyModule onDamage reaches the damage modules (AutoHealBehavior).
+        self.auto_heal_on_damage(j);
         // ActiveBody::attemptDamage's fear check precedes onDie; audio itself is
         // outside the core. Exact threshold hits intentionally consume no draw.
         if before / maximum > 0.25 && health / maximum < 0.25 && health > 0.0 {
@@ -3491,6 +3511,7 @@ impl World {
                 opt(o.last_shot),
                 o.pre_attack_until,
                 u32::from(o.underpowered),
+                o.heal_soonest.len() as u32,
             ] {
                 word(v);
             }
@@ -3682,6 +3703,9 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::Upgrade { .. }
         | ModuleData::InstantDeath { .. }
         | ModuleData::UnportedDie { .. } => !update,
+        ModuleData::AutoHeal { data, .. } => {
+            update && data.healing_delay >= 1 && data.radius.is_finite() && data.radius >= 0.0
+        }
         ModuleData::Missile { data, .. } => {
             update
                 && [

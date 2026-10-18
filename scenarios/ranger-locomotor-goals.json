@@ -1,11 +1,11 @@
 {
-  "review": "Diagnostic goals: Ranger 1 turns and walks to a goal, holds, walks to a second goal, then heads home while the two Rangers duel; Ranger 1 dies on the way and Ranger 2 survives.",
+  "review": "Diagnostic goals: Ranger 1 turns and walks to a goal, holds, walks to a second goal, then heads home while the two Rangers duel; the symmetric duel goes to whichever Ranger updates first: Ranger 1 stops to fight and wins with 5 health, Ranger 2 dies.",
   "expect": [
     {"tick": 180, "object": 1, "see": "Ranger 1 reached the first goal and holds", "near": [1010, 1400], "within": 1},
     {"tick": 420, "object": 1, "see": "Ranger 1 reached the second goal", "near": [920, 1420], "within": 1},
-    {"tick": 600, "object": 1, "see": "Ranger 1 died on its way home", "dead": true},
-    {"tick": 600, "object": 2, "see": "Ranger 2 won the duel", "health": 5.0},
-    {"tick": 780, "object": 2, "see": "Ranger 2 survives with 5 health", "health": 5.0, "shots": 36}
+    {"tick": 600, "object": 2, "see": "Ranger 2 lost the duel", "dead": true},
+    {"tick": 600, "object": 1, "see": "Ranger 1 won the duel", "health": 5.0},
+    {"tick": 780, "object": 1, "see": "Ranger 1 survives with 5 health", "health": 5.0, "shots": 36}
   ],
   "schema_version": 2,
   "rules": "zero_hour_1_04_source_subset_v1",
@@ -36,7 +36,7 @@
   "assertions": [
     {
       "kind": "health",
-      "actor": 2,
+      "actor": 1,
       "value": 5.0
     }
   ],
