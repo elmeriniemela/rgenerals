@@ -346,7 +346,7 @@ fn collider(shape_value: &Value, position: &Value, angle: &Value) -> projectile:
 }
 
 #[test]
-fn shell_collisions_match_the_extracted_narrow_phase() {
+fn collisions_match_the_extracted_narrow_phase() {
     let (mut checked, mut hits) = (0, 0);
     for case in vectors()["cases"].as_array().unwrap() {
         let (i, e) = (&case["inputs"], &case["expected"]);
@@ -355,12 +355,12 @@ fn shell_collisions_match_the_extracted_narrow_phase() {
         }
         let a = collider(&i["a_shape"], &i["a"], &i["angles"][0]);
         let b = collider(&i["b_shape"], &i["b"], &i["angles"][1]);
-        let hit = projectile::collides(&a, &b).expect("sphere pairs are ported");
+        let hit = projectile::collides(&a, &b).expect("every shape pair is ported");
         assert_eq!(hit, e["hit"].as_u64().unwrap() == 1, "case {checked}");
         hits += usize::from(hit);
         checked += 1;
     }
-    assert_eq!((checked, hits), (360, 92));
+    assert_eq!((checked, hits), (480, 150));
 }
 
 #[test]

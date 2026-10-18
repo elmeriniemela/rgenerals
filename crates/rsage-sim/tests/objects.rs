@@ -81,6 +81,9 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
         delay_frames: 3,
         reload_frames: 21,
         clip_size: 3,
+        pre_attack_delay: 0,
+        pre_attack_per_clip: false,
+        death_type: "NORMAL".into(),
         weapon_slots: None,
         projectile: None,
         bonus: None,
@@ -896,6 +899,7 @@ fn locomotor_probe_wakes_ai_before_physics_holds_and_clones_without_draws_per_ti
         stick_to_ground: true,
         airborne_friction: false,
         air: None,
+        thrust: None,
     };
     let before = w.random().clone();
     let crc = w.checksum();
@@ -1108,6 +1112,7 @@ fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> Wo
             stick_to_ground: true,
             airborne_friction: false,
             air: None,
+            thrust: None,
         },
         crusher: false,
         close_enough: 1.0,

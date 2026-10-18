@@ -57,6 +57,34 @@ pub(crate) fn declared_behaviors(catalog: &Catalog, unit: &str) -> Vec<String> {
 
 /// A turreted vehicle the ported turret AI can drive: one Turret block with only
 /// the supported fields and exactly one weapon set holding a lone PRIMARY gun.
+/// The ported TurretAIData fields: yaw, and pitch only toward a positive FirePitch.
+pub(crate) fn supported_turret_fields(fields: &[Entry]) -> bool {
+    let last_real = |token: &str| {
+        fields
+            .iter()
+            .rev()
+            .find(|e| e.token == token)
+            .and_then(|e| e.value.real())
+    };
+    let pitches = fields
+        .iter()
+        .rev()
+        .find(|e| e.token == "AllowsPitch")
+        .is_some_and(|e| matches!(e.value, Value::Bool(true)));
+    fields.iter().all(|e| {
+        matches!(
+            e.token.as_str(),
+            "TurretTurnRate"
+                | "RecenterTime"
+                | "ControlledWeaponSlots"
+                | "TurretPitchRate"
+                | "AllowsPitch"
+                | "FirePitch"
+                | "NaturalTurretPitch"
+        )
+    }) && (!pitches || last_real("FirePitch").is_some_and(|p| p > 0.0))
+}
+
 pub(crate) fn single_gun_turret(template: &ThingTemplate) -> bool {
     let turrets: Vec<_> = template
         .behaviors
@@ -74,12 +102,7 @@ pub(crate) fn single_gun_turret(template: &ThingTemplate) -> bool {
         && ["TurretTurnRate", "ControlledWeaponSlots"]
             .iter()
             .all(|t| fields.iter().any(|e| e.token == *t))
-        && fields.iter().all(|e| {
-            matches!(
-                e.token.as_str(),
-                "TurretTurnRate" | "RecenterTime" | "ControlledWeaponSlots"
-            )
-        })
+        && supported_turret_fields(fields)
         // Conditioned sets (upgrades) are never selected: nothing ported sets their flags.
         && default_set(&template.weapon_sets, "WeaponSet").is_ok_and(|set| {
             // Empty slots (`Weapon = SECONDARY None`) hold nothing.
@@ -208,6 +231,9 @@ pub fn load_named(
         delay_frames: 0,
         reload_frames: 0,
         clip_size: 0,
+        pre_attack_delay: 0,
+        pre_attack_per_clip: false,
+        death_type: "NORMAL".into(),
         weapon_slots: None,
         projectile: None,
         bonus: None,
@@ -250,9 +276,9 @@ pub fn load_named(
                     .ok_or_else(|| Error("invalid DamageType".into()))?;
             }
             "DeathType" => {
-                if index_name("TheDeathNames", v) != Some("NORMAL") {
-                    return Err(Error(format!("unsupported projectile/death: {}", e.token)));
-                }
+                d.death_type = index_name("TheDeathNames", v)
+                    .ok_or_else(|| Error("invalid DeathType".into()))?
+                    .to_owned();
             }
             "ProjectileObject" => match v.str() {
                 Some(s) if s.eq_ignore_ascii_case("NONE") => {}
@@ -300,28 +326,41 @@ pub fn load_named(
                         "ALLIES" => rsage_sim::projectile::AFFECTS_ALLIES,
                         "ENEMIES" => rsage_sim::projectile::AFFECTS_ENEMIES,
                         "NEUTRALS" => rsage_sim::projectile::AFFECTS_NEUTRALS,
+                        "SELF" => rsage_sim::projectile::AFFECTS_SELF,
+                        "NOT_SIMILAR" => rsage_sim::projectile::AFFECTS_NOT_SIMILAR,
                         other => return Err(Error(format!("unsupported damage affects {other}"))),
                     };
                 }
             }
             "PreAttackDelay" => {
-                let zero = match v {
-                    Value::Real(x) => *x == 0.0,
-                    Value::UInt(x) => *x == 0,
-                    _ => false,
+                let frames = match v {
+                    Value::UInt(x) => *x,
+                    _ => return Err(Error(format!("unsupported {}", e.token))),
                 };
-                if !zero {
+                // Only the turret FIRE state calls preFireCurrentWeapon in the port.
+                if frames != 0 && !single_gun_turret(template) {
                     return Err(Error(format!("unsupported nonzero {}", e.token)));
                 }
+                d.pre_attack_delay = frames;
             }
+            "PreAttackType" => match index_name("TheWeaponPrefireNames", v) {
+                Some("PER_SHOT") => d.pre_attack_per_clip = false,
+                Some("PER_CLIP") => d.pre_attack_per_clip = true,
+                _ => return Err(Error(format!("unsupported {}", e.token))),
+            },
             // The default of one shot per barrel keeps the first barrel (see PROJECTILE.md).
             "ShotsPerBarrel" => {
                 if !matches!(v, Value::Int(1)) {
                     return Err(Error(format!("unsupported {}", e.token)));
                 }
             }
-            // Client-side recoil / FX only.
-            "WeaponRecoil" | "ProjectileDetonationFX" => {}
+            // Client-side recoil / FX / exhaust particles only.
+            "WeaponRecoil"
+            | "ProjectileDetonationFX"
+            | "ProjectileExhaust"
+            | "VeterancyProjectileExhaust" => {}
+            // Waypoint attacks are not ported; the flag only matters to them.
+            "CapableOfFollowingWaypoints" => {}
             "AttackRange" => {
                 let value = finite(&e.token, v.real())?;
                 if value <= 0.0 {
@@ -335,6 +374,21 @@ pub fn load_named(
                             bounding_circle_radius: 0.0,
                         })
                         .attack_range = value;
+                }
+            }
+            "MinimumAttackRange" => {
+                let value = finite(&e.token, v.real())?;
+                if value < 0.0 {
+                    return Err(Error("invalid minimum attack range".into()));
+                }
+                if positioned {
+                    d.range
+                        .get_or_insert(rsage_sim::geometry::RangeDefinition {
+                            attack_range: 0.0,
+                            minimum_range: 0.0,
+                            bounding_circle_radius: 0.0,
+                        })
+                        .minimum_range = value;
                 }
             }
             "WeaponSpeed" => {
@@ -405,7 +459,8 @@ pub fn load_named(
             }
             d.projectile = Some(rsage_sim::projectile::Weapon {
                 template,
-                speed: speed.ok_or_else(|| Error("projectile weapon needs WeaponSpeed".into()))?,
+                // WeaponTemplate's "effectively instant" default.
+                speed: speed.unwrap_or(999_999.0),
                 scatter,
                 scatter_infantry,
                 primary_radius,

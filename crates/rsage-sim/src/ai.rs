@@ -197,6 +197,8 @@ pub struct Ai {
 #[derive(Debug, Default)]
 pub struct Effects {
     pub fired: Option<u32>,
+    /// The turret FIRE state's `preFireCurrentWeapon` / pre-attack reset, in order.
+    pub weapon_calls: Vec<turret::Fire>,
     mood_target: Option<u32>,
     /// doLocomotor's command and sleep for a ground mover.
     pub loco: Option<(motion::LocoCommand, u32)>,
@@ -496,7 +498,8 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         if status == sm::CONTINUE {
             self.ai.attacking = true;
             if let Some(turret) = self.turret.as_deref_mut() {
-                turret.set_target(Some(victim), now, self.ai.next_mood_check, self.rng);
+                let fire = turret.set_target(Some(victim), now, self.ai.next_mood_check, self.rng);
+                self.effects.weapon_calls.push(fire);
             }
         }
         status
@@ -537,7 +540,8 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         );
         let (status, fired) = self.attack.step(now, &context, mobile.as_mut());
         if let Some(turret) = self.turret.as_deref_mut() {
-            turret.set_target(Some(victim), now, self.ai.next_mood_check, self.rng);
+            let fire = turret.set_target(Some(victim), now, self.ai.next_mood_check, self.rng);
+            self.effects.weapon_calls.push(fire);
         }
         if fired {
             self.effects.fired = Some(victim);
@@ -573,7 +577,8 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         );
         self.attack.stop_with(now, &context, mobile.as_mut());
         if let Some(turret) = self.turret.as_deref_mut() {
-            turret.set_target(None, now, self.ai.next_mood_check, self.rng);
+            let fire = turret.set_target(None, now, self.ai.next_mood_check, self.rng);
+            self.effects.weapon_calls.push(fire);
         }
         self.ai.attacking = false;
         self.ai.current_victim = None;
@@ -851,6 +856,10 @@ impl Ai {
     pub fn turret_angle(&self) -> Option<f32> {
         self.turret.as_ref().map(|t| t.snapshot().angle)
     }
+    /// `TurretAI::getTurretPitch` of the (single) turret, when present.
+    pub fn turret_pitch(&self) -> Option<f32> {
+        self.turret.as_ref().map(|t| t.snapshot().pitch)
+    }
     pub fn hash_turret(&self, crc: &mut rsage_compat::checksum::Crc) {
         let Some(turret) = &self.turret else { return };
         let s = turret.snapshot();
@@ -860,6 +869,7 @@ impl Ai {
             s.machine.sleep_till,
             u32::from(s.machine.initialized),
             s.angle.to_bits(),
+            s.pitch.to_bits(),
             s.target.unwrap_or(u32::MAX),
             s.next_idle_scan,
             s.hold_until,
@@ -1065,7 +1075,9 @@ impl Ai {
                     .snapshot()
                     .target
                     .and_then(|target| world.turret_inputs(id, target));
-                let (sleep, shot) = turret.update(world.now(), rng, input, self.s.next_mood_check);
+                let (sleep, shot, fire) =
+                    turret.update(world.now(), rng, input, self.s.next_mood_check);
+                effects.weapon_calls.push(fire);
                 if let Some(target) = shot {
                     effects.fired = Some(target);
                 }

@@ -490,6 +490,8 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::UnportedDie { name, .. } => (name.as_str(), false),
                 ModuleData::DiagnosticSleep { .. } => ("DiagnosticSleep", true),
                 ModuleData::Projectile { .. } => ("DumbProjectileBehavior", true),
+                ModuleData::Missile { .. } => ("MissileAIUpdate", true),
+                ModuleData::InstantDeath { .. } => ("InstantDeathBehavior", true),
             };
             modules.entry(name.into()).or_default()[usize::from(!ported)] += 1;
         }

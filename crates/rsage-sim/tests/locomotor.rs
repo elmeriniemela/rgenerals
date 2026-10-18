@@ -67,6 +67,7 @@ fn definition(width: f32) -> Definition {
         stick_to_ground: false,
         airborne_friction: false,
         air: None,
+        thrust: None,
     }
 }
 fn physics() -> Physics {

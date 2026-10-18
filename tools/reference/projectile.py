@@ -532,6 +532,24 @@ def generate():
                     + ' '.join(repr(float(v)) for v in start + end)
                     + f"\n{case['speed']!r} {case['frame0']} {updates} {int(victim)} {case['z_delta']!r}\n"
                     + '\n'.join(' '.join(repr(float(v)) for v in p) for p in case['victim_positions']))
+    # Narrow-phase collisions of non-sphere pairs (a cylinder missile, boxes).
+    missile = [1, 1, 4.0, 8.0, 8.0]
+    bodies = [[2, 0, 10.0, 15.0, 10.0], [2, 0, 20.0, 27.0, 18.0], [1, 0, 12.0, 6.0, 6.0], [2, 1, 6.0, 5.0, 40.0]]
+    for i in range(120):
+        first = missile if i % 3 else bodies[(i + 1) % len(bodies)]
+        second = bodies[i % len(bodies)]
+        flip = i % 2 == 1
+        o_pos = [rng.uniform(100, 140), rng.uniform(100, 140), rng.uniform(30, 70)]
+        reach = max(second[3], second[4]) + first[3] + 4.0
+        m_pos = [o_pos[0] + rng.uniform(-reach, reach), o_pos[1] + rng.uniform(-reach, reach),
+                 o_pos[2] + rng.uniform(-first[2] - 2.0, second[2] + 2.0)]
+        angles = [rng.uniform(-3.14, 3.14), rng.uniform(-3.14, 3.14)]
+        a, b = (second, first) if flip else (first, second)
+        positions = (o_pos, m_pos) if flip else (m_pos, o_pos)
+        case = dict(kind='collide', a_shape=a, b_shape=b, a=positions[0], b=positions[1], angles=angles)
+        cases.append(case)
+        rows.append('collide\n' + fmt_shape(a) + '\n' + fmt_shape(b) + '\n'
+                    + ' '.join(repr(float(v)) for v in positions[0] + [angles[0]] + positions[1] + [angles[1]]))
     request = f"{len(rows)}\n" + '\n'.join(rows) + '\n'
     out = subprocess.check_output([str(ROOT / 'target/reference/projectile/oracle')], input=request, text=True)
     expected = json.loads(out)

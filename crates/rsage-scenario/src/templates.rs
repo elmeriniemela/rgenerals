@@ -407,11 +407,16 @@ impl Store {
         // Flying HOVER with lift (Chinook); other airborne appearances stay unsupported.
         let hover =
             air_surfaces && appearance == "HOVER" && behavior_z == "SURFACE_RELATIVE_HEIGHT";
-        if !(ground_mover || hover)
+        // Missiles: AIR-only THRUST (which may not use ZAxisBehavior or lift).
+        let thrust = air_surfaces
+            && appearance == "THRUST"
+            && behavior_z == "NO_Z_MOTIVE_FORCE"
+            && field("Lift").is_none();
+        let nonzero = |t: &str| field(t).is_some_and(|v| !matches!(v, Value::Real(v) if *v == 0.0));
+        if !(ground_mover || hover || thrust)
             || thing.is_kind_of("IMMOBILE")
-            || ["MinSpeed", "Extra2DFriction"]
-                .iter()
-                .any(|t| field(t).is_some_and(|v| !matches!(v, Value::Real(v) if *v == 0.0)))
+            || nonzero("Extra2DFriction")
+            || (nonzero("MinSpeed") && !thrust)
         {
             return Err(Error(format!("unsupported ground locomotor {loco}")));
         }
@@ -428,8 +433,10 @@ impl Store {
             let v = scalar(token, -1.0)?;
             Ok(if v < 0.0 { normal } else { v })
         };
+        // LocomotorTemplate::validate: THRUST speeds of zero are healed to 0.01.
+        let heal = |v: f32| if thrust && v <= 0.0 { 0.01 } else { v };
         Ok(rsage_sim::locomotor::Definition {
-            speed,
+            speed: heal(speed),
             wheels: if appearance == "FOUR_WHEELS" {
                 let g = self.geometry(name)?;
                 let radius = if g.shape == rsage_sim::partition::Shape::Box {
@@ -448,7 +455,7 @@ impl Store {
                 None
             },
             treads: appearance == "TREADS",
-            damaged_speed: damaged("SpeedDamaged", speed)?,
+            damaged_speed: heal(damaged("SpeedDamaged", speed)?),
             turn_rate,
             damaged_turn_rate: damaged("TurnRateDamaged", turn_rate)?,
             acceleration,
@@ -472,6 +479,18 @@ impl Store {
             } else {
                 None
             },
+            thrust: if thrust {
+                // LocomotorTemplate::validate heals a THRUST MinSpeed of zero to 0.01.
+                let min_speed = scalar("MinSpeed", 0.0)?;
+                Some(rsage_sim::locomotor::Thrust {
+                    max_thrust_angle: scalar("MaxThrustAngle", 0.0)?,
+                    min_speed: if min_speed <= 0.0 { 0.01 } else { min_speed },
+                    preferred_height: scalar("PreferredHeight", 0.0)?,
+                    preferred_height_damping: scalar("PreferredHeightDamping", 1.0)?,
+                })
+            } else {
+                None
+            },
         })
     }
     /// Ground movement inputs: SET_NORMAL legs locomotor, CloseEnoughDist, Surfaces
@@ -487,6 +506,10 @@ impl Store {
             return Ok(None);
         };
         let locomotor = self.ground_locomotor(name)?;
+        if locomotor.thrust.is_some() {
+            // Missiles move through MissileAIUpdate, not the ground mover path.
+            return Ok(None);
+        }
         let blocks = self.catalog.definitions("Locomotor", loco);
         let field = |token: &str| {
             blocks
@@ -580,10 +603,23 @@ impl Store {
             .definitions
             .as_ref()
             .is_some_and(|d| d.projectile.is_some());
+        // A MissileAIUpdate template flies on its THRUST locomotor.
+        let missile_locomotor = if template
+            .modules
+            .iter()
+            .any(|m| matches!(m.data, rsage_sim::objects::ModuleData::Missile { .. }))
+        {
+            self.ground_locomotor(&template.name)
+                .ok()
+                .filter(|l| l.thrust.is_some())
+        } else {
+            None
+        };
         if !launches {
             return Ok(rsage_sim::objects::ProjectileSpec {
                 launch: None,
                 height,
+                missile_locomotor,
             });
         }
         // W3DModelDraw's default ConditionState: the tank draw's model and bone names.
@@ -673,6 +709,7 @@ impl Store {
                 art_pitch: angle("TurretArtPitch"),
             }),
             height,
+            missile_locomotor,
         })
     }
     pub fn physics(&self, name: &str) -> Result<Option<rsage_sim::physics::Definition>> {

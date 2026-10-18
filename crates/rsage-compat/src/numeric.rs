@@ -10,6 +10,12 @@ pub fn atan2(y: f32, x: f32) -> f32 {
     libm::atan2(f64::from(y), f64::from(x)) as f32
 }
 
+/// `ACos` with `DEFAULT_TRIG` is the CRT `acosf`: evaluate in binary64 and round once,
+/// like `atan2` above.
+pub fn acos(x: f32) -> f32 {
+    libm::acos(f64::from(x)) as f32
+}
+
 /// x87 FISTP under the original round-to-nearest, ties-to-even mode. Out-of-range
 /// values and NaNs return the x86 integer-indefinite result, unlike Rust casts.
 pub fn float_to_long_nearest(value: f32) -> i32 {

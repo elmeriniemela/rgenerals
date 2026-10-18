@@ -25,6 +25,7 @@ pub const AFFECTS_SELF: u32 = 0x1;
 pub const AFFECTS_ALLIES: u32 = 0x2;
 pub const AFFECTS_ENEMIES: u32 = 0x4;
 pub const AFFECTS_NEUTRALS: u32 = 0x8;
+pub const AFFECTS_NOT_SIMILAR: u32 = 0x20;
 
 /// `DumbProjectileBehaviorModuleData`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -217,6 +218,8 @@ pub struct Flight {
     pub weapon: Weapon,
     pub damage: f32,
     pub damage_type: crate::damage_types::DamageType,
+    /// `DeathType` of the weapon (TheDeathNames).
+    pub death_type: String,
     /// The launcher's weapon bonus conditions at launch (`m_extraBonusFlags`) and the
     /// weapon's own bonus lines.
     pub bonus_flags: u32,
@@ -295,6 +298,7 @@ impl Flight {
             weapon: weapon.clone(),
             damage: 0.0,
             damage_type: crate::damage_types::DamageType::Explosion,
+            death_type: "NORMAL".into(),
             bonus_flags: 0,
             bonus_set: None,
             lifespan_frame,
@@ -537,8 +541,8 @@ fn sphere_nonsphere(xy: Xy, a: &Collider, b: &Collider) -> bool {
     false
 }
 /// `PartitionData::collidesWith` (the result only; locations and normals feed
-/// physics responses that are not ported) for pairs with a sphere. `None` for the
-/// pairs of two non-spheres, which this port does not need.
+/// physics responses that are not ported). Always `Some`; the option is kept for
+/// callers that record unported pairs.
 pub fn collides(this: &Collider, that: &Collider) -> Option<bool> {
     use crate::partition::Shape;
     let this_top = this.position[2] + this.bounds.above;
@@ -562,8 +566,33 @@ pub fn collides(this: &Collider, that: &Collider) -> Option<bool> {
         (Shape::Sphere, Shape::Box) => sphere_nonsphere(circle_rect, this, that),
         (Shape::Cylinder, Shape::Sphere) => sphere_nonsphere(circle_circle, that, this),
         (Shape::Box, Shape::Sphere) => sphere_nonsphere(circle_rect, that, this),
-        _ => return None,
+        (Shape::Cylinder, Shape::Cylinder) => nonsphere_nonsphere(circle_circle, this, that),
+        (Shape::Cylinder, Shape::Box) => nonsphere_nonsphere(circle_rect, this, that),
+        (Shape::Box, Shape::Cylinder) => nonsphere_nonsphere(rect_circle, this, that),
+        (Shape::Box, Shape::Box) => nonsphere_nonsphere(rect_rect, this, that),
     })
+}
+/// `z_collideTest_Nonsphere_Nonsphere` (the caller already filtered on z): close
+/// centers collide without the 2D test. A cylinder's minor radius is its major.
+fn nonsphere_nonsphere(xy: Xy, a: &Collider, b: &Collider) -> bool {
+    use crate::partition::Shape;
+    let minor = |c: &Collider| {
+        if c.shape == Shape::Box {
+            c.minor
+        } else {
+            c.major
+        }
+    };
+    let dx = a.position[0] - b.position[0];
+    let dy = a.position[1] - b.position[1];
+    let distance_squared = dx * dx + dy * dy;
+    let mut min_radius = a.major;
+    for r in [minor(a), b.major, minor(b)] {
+        if min_radius > r {
+            min_radius = r;
+        }
+    }
+    min_radius * min_radius > distance_squared || xy(a, b)
 }
 
 /// `WeaponTemplate::shouldProjectileCollideWith` for an object that is not the

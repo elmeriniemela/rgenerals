@@ -176,3 +176,9 @@ Scenario `scenarios/overlord-scorpion-battle.json`. New: a Chinese Overlord and 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/overlord-scorpion-battle.json --paused
 ```
+
+Scenario `scenarios/tomahawk-structure-attack.json`. New: a produced Tomahawk launcher, ordered at tick 801 to attack an enemy power plant ~400 units east, pitches its turret up and launches a missile every ~7.2 s; each missile climbs steeply from the rear rack to ~120 above the desert, cruises, dives within 100 of the plant and vanishes in the hit (150 damage); the sixth destroys the plant. Known limits: missiles and launcher are static models (yaw only, no turret/missile pitch, no exhaust or explosion effects) ([MISSILE](MISSILE.md)); headless checks cover it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/tomahawk-structure-attack.json --paused
+```

@@ -25,6 +25,15 @@ pub struct Definitions {
     pub delay_frames: u32,
     pub reload_frames: u32,
     pub clip_size: u32,
+    /// `PreAttackDelay` in frames and whether `PreAttackType` is PER_CLIP (else
+    /// PER_SHOT; PER_ATTACK is not ported).
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub pre_attack_delay: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pre_attack_per_clip: bool,
+    /// `DeathType` dealt by this weapon (TheDeathNames).
+    #[serde(default = "normal_death", skip_serializing_if = "is_normal_death")]
+    pub death_type: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weapon_slots: Option<[Option<crate::weapon_set::Candidate>; 3]>,
     /// ProjectileObject weapons: the shell is launched and damages on detonation.
@@ -39,6 +48,15 @@ pub struct Definitions {
     pub excluded_modules: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range: Option<geometry::RangeDefinition>,
+}
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
+}
+fn normal_death() -> String {
+    "NORMAL".into()
+}
+fn is_normal_death(v: &String) -> bool {
+    v == "NORMAL"
 }
 fn default_anti() -> u32 {
     crate::weapon_set::ANTI_GROUND

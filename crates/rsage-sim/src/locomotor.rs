@@ -29,6 +29,21 @@ pub struct Definition {
     /// HOVER appearance with SURFACE_RELATIVE_HEIGHT lift (Chinook).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub air: Option<Air>,
+    /// THRUST appearance (missiles): `moveTowardsPositionThrust`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thrust: Option<Thrust>,
+}
+/// THRUST controller inputs (see `thrust.rs`): the missile locomotors are AIR-only,
+/// accelerate along the heading and steer by turning the heading toward the velocity.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Thrust {
+    /// `MaxThrustAngle`: how far the thrust may deviate from the heading.
+    pub max_thrust_angle: f32,
+    /// `MinSpeed` (healed to 0.01 when absent).
+    pub min_speed: f32,
+    pub preferred_height: f32,
+    pub preferred_height_damping: f32,
 }
 /// Airborne HOVER controller inputs: `moveTowardsPositionHover` (OTHER motion, zero
 /// minimum speed) and `handleBehaviorZ` for Z_SURFACE_RELATIVE_HEIGHT. Water
@@ -53,6 +68,29 @@ pub struct Wheels {
 }
 impl Definition {
     pub fn validate(&self) -> bool {
+        if let Some(t) = &self.thrust {
+            return self.air.is_none()
+                && self.wheels.is_none()
+                && !self.treads
+                && self.speed > 0.0
+                && self.damaged_speed > 0.0
+                && t.min_speed > 0.0
+                && [
+                    self.speed,
+                    self.damaged_speed,
+                    self.turn_rate,
+                    self.damaged_turn_rate,
+                    self.acceleration,
+                    self.damaged_acceleration,
+                    self.braking,
+                    t.max_thrust_angle,
+                    t.min_speed,
+                    t.preferred_height,
+                    t.preferred_height_damping,
+                ]
+                .iter()
+                .all(|v| v.is_finite() && (0.0..=99_999.0).contains(v));
+        }
         self.air.as_ref().is_none_or(|a| {
             self.wheels.is_none()
                 && !self.treads
@@ -131,6 +169,34 @@ pub struct Locomotor {
     /// Air controllers: the transform's X column after the last setOrientation and
     /// the yaw read back from it, so idle refreshes keep the original rounding.
     air_rotation: Option<([f32; 2], u32)>,
+    /// THRUST controllers: heading and the runtime limits the missile AI changes.
+    thrust: Option<ThrustState>,
+}
+/// `Locomotor::m_maxSpeed`/`m_maxAccel`/`m_maxTurnRate` (BIGNUM when unset), the
+/// PRECISE_Z_POS flag and the transform's X column (the heading).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ThrustState {
+    pub heading: [f32; 3],
+    pub max_speed: f32,
+    pub max_accel: f32,
+    pub max_turn_rate: f32,
+    pub precise_z: bool,
+    /// `m_maintainPos` while MAINTAIN_POS_IS_VALID.
+    pub maintain: Option<[f32; 3]>,
+}
+/// What the AI hands `locoUpdate_moveTowardsPosition` for a projectile.
+#[derive(Debug, Clone, Copy)]
+pub struct ThrustInput {
+    pub goal: [f32; 3],
+    pub path_distance: f32,
+    pub desired_speed: f32,
+    /// Terrain height under the object (`getLayerHeight`/`getSurfaceHtAtPt`).
+    pub surface: f32,
+}
+#[derive(Debug, Clone, Copy)]
+pub struct ThrustResult {
+    pub position: [f32; 3],
+    pub angle: f32,
 }
 #[derive(Debug, Clone, Copy)]
 pub struct Inputs {
@@ -197,8 +263,17 @@ impl Locomotor {
             rotation: None,
             angle_bits: 0,
         });
+        let thrust = definition.thrust.as_ref().map(|_| ThrustState {
+            heading: [1.0, 0.0, 0.0],
+            max_speed: BIGNUM,
+            max_accel: BIGNUM,
+            max_turn_rate: BIGNUM,
+            precise_z: false,
+            maintain: None,
+        });
         Ok(Self {
             air_rotation: None,
+            thrust,
             definition,
             state: Snapshot {
                 wheels,
@@ -824,6 +899,275 @@ impl Locomotor {
         };
         (desired - gravity).clamp(0.0, gross)
     }
+    pub fn thrust_state(&self) -> Option<&ThrustState> {
+        self.thrust.as_ref()
+    }
+    pub fn thrust_state_mut(&mut self) -> Option<&mut ThrustState> {
+        self.thrust.as_mut()
+    }
+    /// `buildTransformMatrix(pos, dir)`: set the heading; returns the yaw.
+    pub fn set_heading(&mut self, direction: [f32; 3]) -> f32 {
+        let (x, yaw) = crate::thrust::oriented(direction);
+        self.thrust.as_mut().expect("thrust locomotor").heading = x;
+        yaw
+    }
+    /// `getMaxAcceleration` and friends: the template value capped by the runtime limit.
+    fn capped(template: f32, limit: f32) -> f32 {
+        if template > limit { limit } else { template }
+    }
+    /// `locoUpdate_moveTowardsPosition` for a THRUST projectile (never blocked,
+    /// never stunned, not ultra accurate), including the projectile braking cheat.
+    pub fn step_thrust(
+        &mut self,
+        now: u32,
+        mut position: [f32; 3],
+        physics: &mut Physics,
+        input: ThrustInput,
+        damaged: bool,
+    ) -> ThrustResult {
+        self.thrust.as_mut().expect("thrust locomotor").maintain = None;
+        let state = self.thrust.expect("thrust locomotor");
+        let mut desired_speed = input.desired_speed;
+        let max_speed = self.thrust_max_speed(damaged);
+        if desired_speed > max_speed {
+            desired_speed = max_speed;
+        }
+        let braking = Self::capped(self.definition.braking, BIGNUM);
+        let distance_to_stop = (max_speed / braking) * max_speed / 2.0;
+        let mut path_distance = input.path_distance;
+        if path_distance > 10.0 && path_distance > distance_to_stop {
+            self.state.braking = false;
+        }
+        let (dx, dy, dz) = (
+            input.goal[0] - position[0],
+            input.goal[1] - position[1],
+            input.goal[2] - position[2],
+        );
+        let planar = (dx * dx + dy * dy).sqrt();
+        if planar > path_distance {
+            path_distance = planar;
+        }
+        let gravity = physics.definition().gravity;
+        let treat_as_airborne = position[2] - input.surface > -(3.0 * 3.0) * gravity;
+        let was_braking = physics.locomotor_braking();
+        // A zero acceleration flags the object as driven by a locomotor.
+        let direction = |heading: [f32; 3]| {
+            let (_, yaw) = crate::thrust::oriented(heading);
+            [yaw.cos(), yaw.sin()]
+        };
+        physics
+            .apply_motive_force([0.0; 3], direction(state.heading), now)
+            .expect("bounded locomotor force");
+        self.state.turning = 0;
+        if self.definition.allow_airborne_motive || !treat_as_airborne {
+            self.move_thrust(
+                now,
+                position,
+                physics,
+                input.goal,
+                path_distance,
+                desired_speed,
+                input.surface,
+                damaged,
+            );
+        }
+        physics.set_locomotor_braking(self.state.braking);
+        if was_braking {
+            // Projectiles never stop braking once they start, and cheat in 3D.
+            physics.set_locomotor_braking(true);
+            let min_velocity = 10.0 / 30.0;
+            let distance = (dx * dx + dy * dy + dz * dz).sqrt();
+            let v = physics.snapshot().velocity;
+            let mut velocity = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+            if velocity < min_velocity {
+                velocity = min_velocity;
+            }
+            if velocity > distance {
+                velocity = distance;
+            }
+            if distance > 0.001 {
+                let inverse = 1.0 / distance;
+                position[0] += dx * inverse * velocity;
+                position[1] += dy * inverse * velocity;
+                position[2] += dz * inverse * velocity;
+            }
+        }
+        let heading = self.thrust.expect("thrust locomotor").heading;
+        ThrustResult {
+            position,
+            angle: crate::thrust::oriented(heading).1,
+        }
+    }
+    /// `moveTowardsPositionThrust`.
+    #[allow(clippy::too_many_arguments)]
+    fn move_thrust(
+        &mut self,
+        now: u32,
+        position: [f32; 3],
+        physics: &mut Physics,
+        goal: [f32; 3],
+        path_distance: f32,
+        desired: f32,
+        surface: f32,
+        damaged: bool,
+    ) {
+        use crate::thrust::{length2, thrust_direction, try_to_rotate};
+        let state = self.thrust.expect("thrust locomotor");
+        let thrust = self.definition.thrust.clone().expect("thrust definition");
+        let max_forward = self.thrust_max_speed(damaged);
+        // BaseType clamp(low, value, high): the low bound wins first.
+        let desired = if desired < thrust.min_speed {
+            thrust.min_speed
+        } else if desired > max_forward {
+            max_forward
+        } else {
+            desired
+        };
+        let heading = state.heading;
+        let velocity = physics.snapshot().velocity;
+        let forward_speed = {
+            let (vx, vy, vz) = (
+                velocity[0] * heading[0],
+                velocity[1] * heading[1],
+                velocity[2] * heading[2],
+            );
+            let speed = (vx * vx + vy * vy + vz * vz).sqrt();
+            if vx + vy + vz >= 0.0 { speed } else { -speed }
+        };
+        let braking = self.definition.braking;
+        let mut desired = desired;
+        if braking > 0.0 {
+            let slow = {
+                let delta = forward_speed - thrust.min_speed;
+                if delta <= 0.0 {
+                    0.0
+                } else {
+                    (delta * delta / braking.abs()) * 0.5 * 1.05
+                }
+            };
+            if path_distance < slow {
+                desired = thrust.min_speed;
+            }
+        }
+        let mut local_goal = goal;
+        if thrust.preferred_height != 0.0 && !state.precise_z {
+            local_goal[2] = thrust.preferred_height + surface;
+            let mut delta = local_goal[2] - position[2];
+            delta *= thrust.preferred_height_damping;
+            local_goal[2] = position[2] + delta;
+        }
+        let forward_delta = desired - forward_speed;
+        let acceleration = if damaged {
+            self.definition.damaged_acceleration
+        } else {
+            self.definition.acceleration
+        };
+        let max_accel = if forward_delta > 0.0 || braking == 0.0 {
+            Self::capped(acceleration, state.max_accel)
+        } else {
+            -braking
+        };
+        let turn = if damaged {
+            self.definition.damaged_turn_rate
+        } else {
+            self.definition.turn_rate
+        };
+        let mut max_turn = Self::capped(turn, state.max_turn_rate);
+        let desired_direction = thrust_direction(
+            position,
+            heading,
+            velocity,
+            physics.definition().gravity,
+            local_goal,
+            max_accel,
+        );
+        let max_thrust_angle = if max_turn > 0.0 {
+            thrust.max_thrust_angle
+        } else {
+            0.0
+        };
+        let (thrust_angle, thrust_direction) =
+            try_to_rotate(max_thrust_angle, heading, desired_direction);
+        let mut heading = heading;
+        let magnitude = length2(velocity).sqrt();
+        // isNearlyZero (a NaN magnitude still turns, like the original's negation).
+        let nearly_zero = magnitude.abs() < 0.001;
+        if !nearly_zero {
+            let mut aim = velocity;
+            let mut adjust = true;
+            if physics.locomotor_braking() {
+                // Align to the target: that is where we are going anyway.
+                aim = [
+                    goal[0] - position[0],
+                    goal[1] - position[1],
+                    goal[2] - position[2],
+                ];
+                if (aim[0] * aim[0] + aim[1] * aim[1] + aim[2] * aim[2]).abs() < 0.001 {
+                    adjust = false;
+                }
+                max_turn *= 3.0;
+            }
+            if adjust {
+                let (angle, direction) = try_to_rotate(max_turn, heading, aim);
+                if angle != 0.0 {
+                    let (x, _) = crate::thrust::oriented(direction);
+                    heading = x;
+                    self.thrust.as_mut().expect("thrust locomotor").heading = x;
+                }
+            }
+        }
+        if forward_delta != 0.0 || thrust_angle != 0.0 {
+            let max_forward = if max_forward <= 0.0 {
+                0.01
+            } else {
+                max_forward
+            };
+            let damping = (max_accel / max_forward).clamp(0.0, 1.0);
+            let velocity = physics.snapshot().velocity;
+            let accel = [
+                thrust_direction[0] * max_accel - velocity[0] * damping,
+                thrust_direction[1] * max_accel - velocity[1] * damping,
+                thrust_direction[2] * max_accel - velocity[2] * damping,
+            ];
+            let mass = physics.definition().mass;
+            let (_, yaw) = crate::thrust::oriented(heading);
+            physics
+                .apply_motive_force(
+                    [mass * accel[0], mass * accel[1], mass * accel[2]],
+                    [yaw.cos(), yaw.sin()],
+                    now,
+                )
+                .expect("bounded locomotor force");
+        }
+    }
+    /// `getMaxSpeedForCondition` with the runtime `m_maxSpeed` limit.
+    pub fn thrust_max_speed(&self, damaged: bool) -> f32 {
+        let limit = self.thrust.as_ref().map_or(BIGNUM, |t| t.max_speed);
+        Self::capped(self.max_speed(damaged), limit)
+    }
+    /// `locoUpdate_maintainCurrentPosition` for THRUST: remember the position once,
+    /// stop braking, then `maintainCurrentPositionThrust` moves toward it at MinSpeed.
+    pub fn maintain_thrust(
+        &mut self,
+        now: u32,
+        position: [f32; 3],
+        physics: &mut Physics,
+        surface: f32,
+        damaged: bool,
+    ) -> ThrustResult {
+        let state = self.thrust.as_mut().expect("thrust locomotor");
+        let goal = *state.maintain.get_or_insert(position);
+        self.state.braking = false;
+        let min_speed = self.definition.thrust.as_ref().expect("thrust").min_speed;
+        self.move_thrust(
+            now, position, physics, goal, 0.0, min_speed, surface, damaged,
+        );
+        let heading = self.thrust.expect("thrust locomotor").heading;
+        ThrustResult {
+            position,
+            angle: crate::thrust::oriented(heading).1,
+        }
+    }
     /// Thing::setTransformMatrix refreshes cached yaw after PhysicsBehavior::update.
     pub fn orientation_after_physics(&mut self, angle: f32) -> f32 {
         if let Some(w) = &mut self.state.wheels {
@@ -930,6 +1274,19 @@ impl Locomotor {
         crc.update(&self.state.turning.to_le_bytes());
         if self.definition.treads {
             crc.update(&self.state.tread_braking_factor.to_bits().to_le_bytes());
+        }
+        if let Some(t) = &self.thrust {
+            crc.update(b"thrust-v1");
+            let maintain = t.maintain.unwrap_or([f32::NAN; 3]);
+            for v in t
+                .heading
+                .iter()
+                .chain(&[t.max_speed, t.max_accel, t.max_turn_rate])
+                .chain(&maintain)
+            {
+                crc.update(&v.to_bits().to_le_bytes());
+            }
+            crc.update(&[u8::from(t.precise_z)]);
         }
     }
 }

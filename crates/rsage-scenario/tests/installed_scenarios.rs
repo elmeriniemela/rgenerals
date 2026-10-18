@@ -1017,6 +1017,88 @@ fn crusader_shells_hit_their_victims_and_structures_on_contact_deterministically
 }
 
 #[test]
+fn tomahawk_missiles_fly_their_states_and_destroy_the_plant_deterministically() {
+    use rsage_sim::missile::State;
+    let mut states = std::collections::BTreeMap::<u32, Vec<State>>::new();
+    let mut peak = 0.0f32;
+    let Some(run) = play("tomahawk-structure-attack.json", |world| {
+        let core = world.core().unwrap();
+        for (&id, m) in core.projectile_system().unwrap().missiles() {
+            let seen = states.entry(id).or_default();
+            if seen.last() != Some(&m.state) {
+                seen.push(m.state);
+            }
+            let p = core.object(id).unwrap().position;
+            let ground = core.terrain().unwrap().sample(p[0], p[1]).unwrap().height;
+            peak = peak.max(p[2] - ground);
+        }
+    }) else {
+        return;
+    };
+    assert!(run.assertions);
+    assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
+    // Six missiles, every one a 150-damage hit on the plant (none on the missiles).
+    assert_eq!(run.events.len(), 6);
+    assert!(run.events.iter().all(|e| e.target == 4 && e.source == 5));
+    assert_eq!(states.len(), 6);
+    for seen in states.values() {
+        // The missile's first update (ignition) runs the frame after launch; it
+        // touches the plant's box before the 10-unit lock distance, so it never
+        // enters KILL, and KILL_SELF destroys it as it enters DEAD.
+        assert_eq!(
+            seen.as_slice(),
+            [
+                State::Launch,
+                State::AttackNoTurn,
+                State::Attack,
+                State::KillSelf
+            ],
+            "{seen:?}"
+        );
+    }
+    assert!((120.0..130.0).contains(&peak), "cruise height {peak}");
+    let system = run.world.core().unwrap().projectile_system().unwrap();
+    assert!(system.missiles().is_empty());
+    let vfs = vfs().unwrap();
+    let prepared = rsage_scenario::load_with_vfs(
+        vfs,
+        &root().join("scenarios/tomahawk-structure-attack.json"),
+    )
+    .unwrap();
+    let mut first = prepared.initial;
+    let mut replay = first.clone();
+    for tick in 0..prepared.scenario.tick_limit {
+        first.step(|_| {});
+        replay.step(|_| {});
+        assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
+    }
+}
+
+#[test]
+fn a_tomahawk_missile_whose_target_vanishes_kills_itself_without_damage() {
+    use rsage_sim::missile::State;
+    let Some(vfs) = vfs() else { return };
+    let path = root().join("scenarios/tomahawk-structure-attack.json");
+    let mut world = rsage_scenario::load_with_vfs(vfs, &path).unwrap().initial;
+    let mut events = vec![];
+    for _ in 0..880 {
+        world.step(|e| events.push(e));
+    }
+    let core = world.core_mut().unwrap();
+    assert_eq!(core.missile(6).unwrap().state, State::Attack);
+    // The plant disappears while the missile cruises toward it.
+    core.destroy(4).unwrap();
+    world.step(|e| events.push(e));
+    let core = world.core().unwrap();
+    assert_eq!(core.missile(6).unwrap().state, State::KillSelf);
+    for _ in 0..3 {
+        world.step(|e| events.push(e));
+    }
+    assert!(world.core().unwrap().object(6).is_none());
+    assert!(events.is_empty());
+}
+
+#[test]
 fn crusaders_trade_shells_and_both_die_deterministically() {
     // Debris pieces and hulks exist after the wrecks blow apart, then vanish again.
     let mut pieces = (0, 0, 0);

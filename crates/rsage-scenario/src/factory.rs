@@ -77,12 +77,7 @@ fn humvee_turret(fields: &[Entry]) -> Result<rsage_sim::turret::Data> {
     let Value::Block { fields: data, .. } = &turret.value else {
         return Err(Error("invalid Humvee Turret block".into()));
     };
-    if data.iter().any(|e| {
-        !matches!(
-            e.token.as_str(),
-            "TurretTurnRate" | "RecenterTime" | "ControlledWeaponSlots"
-        )
-    }) {
+    if !definitions::supported_turret_fields(data) {
         return Err(Error("unsupported Humvee turret field".into()));
     }
     let turn_rate = real(data, "TurretTurnRate", 0.0);
@@ -112,6 +107,74 @@ fn humvee_turret(fields: &[Entry]) -> Result<rsage_sim::turret::Data> {
         max_idle_scan_interval: 9_999_999,
         recenter_frames,
         controlled_slots,
+        // TurretAIData: DEFAULT_PITCH_RATE is 0.01 radians per frame; pitch angles
+        // default to zero.
+        pitch: boolean(data, "AllowsPitch", false).then(|| rsage_sim::turret::Pitch {
+            pitch_rate: real(data, "TurretPitchRate", 0.01),
+            natural_pitch: real(data, "NaturalTurretPitch", 0.0),
+            fire_pitch: real(data, "FirePitch", 0.0),
+        }),
+    })
+}
+
+/// MissileAIUpdateModuleData without AIUpdate base fields (a missile's AI is only
+/// the projectile move subset), plus its locomotor's CloseEnoughDist.
+fn missile_ai(
+    thing: &Thing,
+    catalog: &Catalog,
+    fields: &[Entry],
+) -> Option<rsage_sim::missile::Data> {
+    const SUPPORTED: [&str; 17] = [
+        "TryToFollowTarget",
+        "FuelLifetime",
+        "IgnitionDelay",
+        "InitialVelocity",
+        "DistanceToTravelBeforeTurning",
+        "DistanceToTargetBeforeDiving",
+        "DistanceToTargetForLock",
+        "IgnitionFX",
+        "UseWeaponSpeed",
+        "DetonateOnNoFuel",
+        "DistanceScatterWhenJammed",
+        "GarrisonHitKillRequiredKindOf",
+        "GarrisonHitKillForbiddenKindOf",
+        "GarrisonHitKillCount",
+        "GarrisonHitKillFX",
+        "DetonateCallsKill",
+        "KillSelfDelay",
+    ];
+    if fields
+        .iter()
+        .any(|e| !SUPPORTED.contains(&e.token.as_str()))
+    {
+        return None;
+    }
+    let loco = thing
+        .locomotors
+        .iter()
+        .find(|s| s.first().is_some_and(|v| v == "SET_NORMAL"))
+        .and_then(|s| s.get(1))?;
+    let close_enough = catalog
+        .definitions("Locomotor", loco)
+        .iter()
+        .flat_map(|b| b.fields.iter())
+        .rev()
+        .find(|e| e.token == "CloseEnoughDist")
+        .map_or(Some(1.0), |e| e.value.real())?;
+    Some(rsage_sim::missile::Data {
+        try_to_follow_target: boolean(fields, "TryToFollowTarget", true),
+        fuel_lifetime: uint(fields, "FuelLifetime", 0),
+        ignition_delay: uint(fields, "IgnitionDelay", 0),
+        initial_velocity: real(fields, "InitialVelocity", 0.0),
+        initial_distance: real(fields, "DistanceToTravelBeforeTurning", 0.0),
+        dive_distance: real(fields, "DistanceToTargetBeforeDiving", 0.0),
+        lock_distance: real(fields, "DistanceToTargetForLock", 75.0),
+        use_weapon_speed: boolean(fields, "UseWeaponSpeed", false),
+        detonate_on_no_fuel: boolean(fields, "DetonateOnNoFuel", false),
+        detonate_calls_kill: boolean(fields, "DetonateCallsKill", false),
+        kill_self_delay: uint(fields, "KillSelfDelay", 3),
+        garrison_hit_kill_count: uint(fields, "GarrisonHitKillCount", 0),
+        close_enough,
     })
 }
 
@@ -846,6 +909,40 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 tag,
                 data: dumb_shell.take().unwrap(),
             },
+            "InstantDeathBehavior" => {
+                let count = |token: &str| {
+                    fields
+                        .iter()
+                        .filter(|e| e.token == token)
+                        .map(|e| match &e.value {
+                            Value::Tokens(t) | Value::Strings(t) => t.clone(),
+                            Value::Str(s) => vec![s.clone()],
+                            _ => vec![],
+                        })
+                        .collect::<Vec<_>>()
+                        .concat()
+                };
+                ModuleData::InstantDeath {
+                    tag,
+                    mux: die_mux(fields)?,
+                    fx: count("FX").len() as u32,
+                    ocl: count("OCL"),
+                    weapons: count("Weapon").len() as u32,
+                }
+            }
+            "MissileAIUpdate" if missile_ai(thing, catalog, fields).is_some() => {
+                // The AI state machine's idle entries still draw on creation.
+                for _ in 0..=rsage_sim::ai::NESTED_IDLE_MACHINES {
+                    created.push(ConstructStep::LogicInt {
+                        lo: 0,
+                        hi: rsage_sim::ai::IDLE_COUNTDOWN_DELAY as i32,
+                    });
+                }
+                ModuleData::Missile {
+                    tag,
+                    data: missile_ai(thing, catalog, fields).unwrap(),
+                }
+            }
             name => {
                 // Unported AI subclasses still build an AIStateMachine in
                 // onObjectCreated: its nested attack-move machines and then the main

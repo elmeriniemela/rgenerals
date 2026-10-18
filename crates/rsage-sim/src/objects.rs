@@ -18,6 +18,7 @@ use std::sync::Arc;
 mod construction;
 pub mod death;
 mod group;
+mod missile;
 mod ocl;
 mod production;
 mod projectile;
@@ -150,6 +151,19 @@ pub enum ModuleData {
         tag: String,
         data: crate::projectile::Data,
     },
+    /// MissileAIUpdate: the ported guided missile.
+    Missile {
+        tag: String,
+        data: crate::missile::Data,
+    },
+    /// InstantDeathBehavior: choice counts of its FX and weapon lists, its OCLs.
+    InstantDeath {
+        tag: String,
+        mux: death::DieMux,
+        fx: u32,
+        ocl: Vec<String>,
+        weapons: u32,
+    },
     /// An original module that is not ported: constructed and registered, inert.
     Stub {
         tag: String,
@@ -169,6 +183,8 @@ impl ModuleData {
             | Self::UnportedDie { tag, .. }
             | Self::DiagnosticSleep { tag, .. }
             | Self::Projectile { tag, .. }
+            | Self::Missile { tag, .. }
+            | Self::InstantDeath { tag, .. }
             | Self::Stub { tag, .. } => tag,
         }
     }
@@ -449,6 +465,8 @@ pub struct Object {
     /// `m_soleHealingBenefactorID` and its expiration frame.
     healer: Option<u32>,
     healer_until: u32,
+    /// `Weapon::m_whenPreAttackFinished` of the current weapon.
+    pre_attack_until: u32,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct ModuleRef {
@@ -554,6 +572,8 @@ struct RetainedSpecs {
     upgrades: Arc<BTreeMap<String, crate::upgrade::Template>>,
     /// ObjectCreationLists by name.
     ocls: Arc<BTreeMap<String, crate::ocl::Ocl>>,
+    /// The THRUST locomotor of each missile template.
+    missile_locomotors: Arc<[Option<crate::locomotor::Definition>]>,
 }
 
 /// Host-prepared ground movement inputs for one template.
@@ -1066,6 +1086,7 @@ impl World {
             sold: false,
             healer: None,
             healer_until: 0,
+            pre_attack_until: 0,
             upgraded: vec![],
             experience_scalar: 1.0,
         }));
@@ -1982,7 +2003,9 @@ impl World {
             relative_angle: o.aim.relative_angle,
             aim_delta: o.aim.aim_delta,
             preventing_aim: o.aim.preventing_aim,
-            weapon_status: if self.tick >= o.actor.ready_at {
+            weapon_status: if self.tick < o.pre_attack_until {
+                attack::WeaponStatus::PreAttack
+            } else if self.tick >= o.actor.ready_at {
                 attack::WeaponStatus::Ready
             } else {
                 attack::WeaponStatus::NotReady
@@ -2002,6 +2025,7 @@ impl World {
             in_range: self.query(id, victim)?.within_range,
             preventing_aim: target.aim.preventing_aim,
             weapon_ready: self.tick >= source.actor.ready_at,
+            pre_attack: self.tick < source.pre_attack_until,
         })
     }
     fn death_status(&self, id: u32) -> Vec<&'static str> {
@@ -2064,6 +2088,7 @@ impl World {
         self.locomotors.remove(&id);
         if let Some(p) = &mut self.projectiles {
             p.flights.remove(&id);
+            p.missiles.remove(&id);
         }
         // AIDockState's destructor halts the dock machine: say goodbye to every dock.
         let hub = self.hub.get_mut();
@@ -2596,6 +2621,7 @@ impl World {
                     SLEEP_NONE
                 }
                 ModuleData::Projectile { .. } => self.update_projectile(index, &mut emit),
+                ModuleData::Missile { .. } => self.update_missile(index, &mut emit),
                 // Unported module: do nothing and sleep until something wakes it.
                 ModuleData::Stub { .. } => {
                     if self
@@ -2625,6 +2651,7 @@ impl World {
                 | ModuleData::CrateDie { .. }
                 | ModuleData::CreateObjectDie { .. }
                 | ModuleData::Upgrade { .. }
+                | ModuleData::InstantDeath { .. }
                 | ModuleData::UnportedDie { .. } => {
                     unreachable!("non-update module")
                 }
@@ -2682,7 +2709,7 @@ impl World {
         if inactive {
             if o.actor.death_tick.is_none() {
                 o.actor.death_tick = Some(self.tick);
-                self.on_die(index, None, 0.0, 0.0, 0.0);
+                self.on_die(index, None, "NORMAL", 0.0, 0.0, 0.0);
             }
         } else if o.actor.health > 0.0 {
             let maximum = o.max_health;
@@ -2695,6 +2722,7 @@ impl World {
                 self.on_die(
                     index,
                     None,
+                    "NORMAL",
                     hit.damage,
                     hit.before - hit.health,
                     hit.maximum,
@@ -2726,7 +2754,7 @@ impl World {
         let projectile = self
             .projectiles
             .as_ref()
-            .is_some_and(|p| p.flights.contains_key(&id));
+            .is_some_and(|p| p.flights.contains_key(&id) || p.missiles.contains_key(&id));
         self.set_position(id, result.position)
             .expect("bounded physics position");
         if let Some(tumble) = result.orientation.filter(|_| !projectile) {
@@ -2746,7 +2774,11 @@ impl World {
         if result.landed {
             if projectile {
                 // obj->onCollide(NULL, ...) -> projectileHandleCollision(NULL).
-                self.projectile_collide(id, None, emit);
+                if self.missile(id).is_some() {
+                    self.missile_collide(id, None, emit);
+                } else {
+                    self.projectile_collide(id, None, emit);
+                }
             } else if !self.objects[index]
                 .as_ref()
                 .unwrap()
@@ -2810,6 +2842,9 @@ impl World {
         if let Some(target) = effects.fired {
             self.fire(index, target, emit);
         }
+        for call in effects.weapon_calls {
+            self.weapon_call(index, call);
+        }
         // Both body and turret fire inside AIUpdate before doLocomotor.
         self.apply_motion(index, outcome);
         if let Some((command, _)) = effects.loco {
@@ -2847,12 +2882,12 @@ impl World {
             }
         }
     }
-    /// Object::onDie dispatches in behavior order. The current weapon path deals
-    /// NORMAL deaths to REGULAR objects with no status inputs.
+    /// Object::onDie dispatches in behavior order with the damage's death type.
     fn on_die(
         &mut self,
         index: usize,
         killer: Option<u32>,
+        death: &str,
         actual: f32,
         clipped: f32,
         maximum: f32,
@@ -2867,12 +2902,12 @@ impl World {
         for module in modules {
             let status = self.death_status(id);
             match module {
-                ModuleData::DestroyDie { mux, .. } if mux.applicable("NORMAL", level, &status) => {
+                ModuleData::DestroyDie { mux, .. } if mux.applicable(death, level, &status) => {
                     self.queue_destroy(id);
                     handled = true;
                 }
                 ModuleData::CrateDie { mux, crates, .. }
-                    if mux.applicable("NORMAL", level, &status) =>
+                    if mux.applicable(death, level, &status) =>
                 {
                     self.crate_die(index, killer, &crates);
                 }
@@ -2881,19 +2916,47 @@ impl World {
                     ocl,
                     transfer_health,
                     ..
-                } if mux.applicable("NORMAL", level, &status) => {
+                } if mux.applicable(death, level, &status) => {
                     self.create_ocl(&ocl, id);
                     if transfer_health {
                         self.boundary(id, "death: TransferPreviousHealth not ported");
                     }
                 }
-                ModuleData::UnportedDie { mux, .. } if mux.applicable("NORMAL", level, &status) => {
+                ModuleData::UnportedDie { mux, .. } if mux.applicable(death, level, &status) => {
                     self.boundary(id, "death: die module effects not ported");
                 }
+                ModuleData::InstantDeath {
+                    mux,
+                    fx,
+                    ocl,
+                    weapons,
+                    ..
+                } if mux.applicable(death, level, &status) => {
+                    // Another InstantDeathBehavior already handled an AI object.
+                    let had_ai = self.missile(id).is_some()
+                        || self.objects[index].as_ref().unwrap().ai.is_some();
+                    if had_ai && self.ai_dead_for_instant_death(index) {
+                        continue;
+                    }
+                    if fx > 0 {
+                        self.random.logic.int(0, fx as i32 - 1);
+                        self.boundary(id, "death: FX playback not ported (choice draw retained)");
+                    }
+                    if !ocl.is_empty() {
+                        let pick = self.random.logic.int(0, ocl.len() as i32 - 1) as usize;
+                        self.create_ocl(&ocl[pick], id);
+                    }
+                    if weapons > 0 {
+                        self.random.logic.int(0, weapons as i32 - 1);
+                        self.boundary(id, "death: instant-death weapons not ported");
+                    }
+                    self.queue_destroy(id);
+                    handled = true;
+                }
                 ModuleData::SlowDeath { data, .. }
-                    if !slow_started && data.mux.applicable("NORMAL", level, &status) =>
+                    if !slow_started && data.mux.applicable(death, level, &status) =>
                 {
-                    self.begin_slow_death(index, actual, clipped, maximum);
+                    self.begin_slow_death(index, death, actual, clipped, maximum);
                     slow_started = true;
                     handled = true;
                 }
@@ -2903,6 +2966,23 @@ impl World {
         if !handled {
             self.boundary(id, "death: no applicable ported die module");
         }
+    }
+    /// InstantDeathBehavior::onDie's `isAiInDeadState` test, then `markAsDead`.
+    fn ai_dead_for_instant_death(&mut self, index: usize) -> bool {
+        let id = self.objects[index].as_ref().unwrap().actor.id;
+        if self.missile(id).is_some() {
+            return self.missile_mark_dead(id);
+        }
+        let o = self.objects[index].as_mut().unwrap();
+        let ai = o.ai.as_mut().unwrap();
+        if ai.is_dead() {
+            return true;
+        }
+        ai.mark_as_dead();
+        if let Some(handle) = self.ai_handle(index) {
+            self.scheduler.wake_ai(handle, self.tick);
+        }
+        false
     }
     /// `CreateCrateDie::onDie`: no crate for killing an ally; each named template
     /// draws its creation chance first, then runs its veterancy and killer tests.
@@ -2938,7 +3018,14 @@ impl World {
             self.boundary(id, "death: crate creation not ported");
         }
     }
-    fn begin_slow_death(&mut self, index: usize, actual: f32, clipped: f32, maximum: f32) {
+    fn begin_slow_death(
+        &mut self,
+        index: usize,
+        death: &str,
+        actual: f32,
+        clipped: f32,
+        maximum: f32,
+    ) {
         let id = self.objects[index].as_ref().unwrap().actor.id;
         let o = self.objects[index].as_ref().unwrap();
         let status = self.death_status(id);
@@ -2949,7 +3036,7 @@ impl World {
             .enumerate()
             .filter_map(|(slot, m)| {
                 if let ModuleData::SlowDeath { data, .. } = m
-                    && data.mux.applicable("NORMAL", level, &status)
+                    && data.mux.applicable(death, level, &status)
                 {
                     Some((slot, data.clone(), data.weight(actual, clipped, maximum)))
                 } else {
@@ -3050,6 +3137,34 @@ impl World {
         }
         destroy
     }
+    /// `Weapon::preFireWeapon` and the FIRE state's pre-attack reset.
+    fn weapon_call(&mut self, index: usize, call: crate::turret::Fire) {
+        let tick = self.tick;
+        if call.cancel_pre_attack {
+            let o = self.objects[index].as_mut().unwrap();
+            if tick < o.pre_attack_until {
+                o.pre_attack_until = 0;
+            }
+        }
+        if !call.pre_fire {
+            return;
+        }
+        let o = self.objects[index].as_ref().unwrap();
+        let Some(d) = self.templates[o.template].definitions.as_ref() else {
+            return;
+        };
+        // getPreAttackDelay: PER_CLIP delays only the first shot of a clip.
+        if d.pre_attack_per_clip && d.clip_size > 0 && o.actor.ammo < d.clip_size {
+            return;
+        }
+        let (base, template) = (d.pre_attack_delay, o.template);
+        let bonus = self.weapon_bonus(template, self.weapon_bonus_flags(index));
+        // Int * Real, truncated back to Int.
+        let delay = (base as f32 * bonus.field(crate::veterancy::PRE_ATTACK)) as i32;
+        if delay > 0 {
+            self.objects[index].as_mut().unwrap().pre_attack_until = tick + delay as u32;
+        }
+    }
     /// The ported weapon/body arithmetic for one shot.
     fn fire(&mut self, index: usize, target: u32, emit: &mut impl FnMut(Event)) {
         let tick = self.tick;
@@ -3061,6 +3176,7 @@ impl World {
         let (damage, reload_base, delay_base, clip) =
             (d.damage, d.reload_frames, d.delay_frames, d.clip_size);
         let projectile = d.projectile.is_some();
+        let death_type = d.death_type.clone();
         // Weapon::computeBonus: the veterancy rate of fire shortens delays (floor of
         // the quotient) and the damage bonus scales the dealt damage.
         let bonus = self.weapon_bonus(template, self.weapon_bonus_flags(index));
@@ -3091,7 +3207,7 @@ impl World {
             source.reloading = false;
         }
         match hit {
-            Some(hit) => self.finish_hit(id, j, hit, emit),
+            Some(hit) => self.finish_hit(id, j, hit, &death_type, emit),
             None => self.launch_projectile(index, target),
         }
     }
@@ -3168,7 +3284,14 @@ impl World {
         }
     }
     /// The event, ActiveBody's fear check and the death callbacks of one hit.
-    fn finish_hit(&mut self, source: u32, j: usize, hit: Hit, emit: &mut impl FnMut(Event)) {
+    fn finish_hit(
+        &mut self,
+        source: u32,
+        j: usize,
+        hit: Hit,
+        death: &str,
+        emit: &mut impl FnMut(Event),
+    ) {
         let Hit {
             damage,
             before,
@@ -3196,7 +3319,7 @@ impl World {
         if died {
             // ActiveBody::attemptDamage: the killer is credited before onDie.
             self.score_the_kill(source, j);
-            self.on_die(j, Some(source), damage, before - health, maximum);
+            self.on_die(j, Some(source), death, damage, before - health, maximum);
         }
     }
     /// Diagnostic fixture schema v4: word CRC of authoritative state, NOT retail
@@ -3282,6 +3405,7 @@ impl World {
                 u32::from(o.aim.preventing_aim),
                 u32::from(o.reloading),
                 opt(o.last_shot),
+                o.pre_attack_until,
             ] {
                 word(v);
             }
@@ -3471,7 +3595,23 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::CrateDie { .. }
         | ModuleData::CreateObjectDie { .. }
         | ModuleData::Upgrade { .. }
+        | ModuleData::InstantDeath { .. }
         | ModuleData::UnportedDie { .. } => !update,
+        ModuleData::Missile { data, .. } => {
+            update
+                && [
+                    data.initial_velocity,
+                    data.initial_distance,
+                    data.dive_distance,
+                    data.lock_distance,
+                    data.close_enough,
+                ]
+                .iter()
+                .all(|v| v.is_finite() && (0.0..=100_000.0).contains(v))
+                && data.fuel_lifetime <= 1_000_000
+                && data.ignition_delay <= 1_000_000
+                && data.kill_self_delay <= 1_000_000
+        }
         ModuleData::DiagnosticSleep { frames, .. } => update && (1..=1_000_000).contains(frames),
         ModuleData::Projectile { data, .. } => {
             update

@@ -548,6 +548,10 @@ impl View {
                     {
                         return None;
                     }
+                    // MissileAIUpdate::detonate hides the drawable until kill-self.
+                    if core.missile(actor.id).is_some_and(|m| m.hidden) {
+                        return None;
+                    }
                 }
                 let p = actor.position?;
                 Some(Instance {

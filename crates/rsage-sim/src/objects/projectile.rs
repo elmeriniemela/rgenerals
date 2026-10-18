@@ -14,16 +14,23 @@ pub struct ProjectileSpec {
     pub launch: Option<LaunchSpec>,
     /// GeometryHeight (bounding sphere and center for radius damage).
     pub height: f32,
+    /// A MissileAIUpdate template's SET_NORMAL THRUST locomotor.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missile_locomotor: Option<crate::locomotor::Definition>,
 }
 
 /// Projectile weapons enabled on a world: specs and the shells in flight.
 #[derive(Debug, Clone, Default)]
 pub struct System {
     specs: Vec<ProjectileSpec>,
-    bounds: Vec<proj::Bounds>,
+    pub(super) bounds: Vec<proj::Bounds>,
     pub(super) flights: BTreeMap<u32, Flight>,
+    pub(super) missiles: BTreeMap<u32, crate::missile::Missile>,
 }
 impl System {
+    pub fn missiles(&self) -> &BTreeMap<u32, crate::missile::Missile> {
+        &self.missiles
+    }
     pub fn flights(&self) -> &BTreeMap<u32, Flight> {
         &self.flights
     }
@@ -43,6 +50,12 @@ impl System {
                 word(v.to_bits());
             }
             word(f.path.len() as u32);
+        }
+        if !self.missiles.is_empty() {
+            crc.update(b"missile-v1");
+            for (&id, m) in &self.missiles {
+                m.hash_state(id, crc);
+            }
         }
     }
 }
@@ -101,10 +114,14 @@ impl World {
                 .iter()
                 .position(|t| t.name == weapon.template)
                 .ok_or_else(|| format!("missing projectile template {}", weapon.template))?;
-            if !self.templates[shell]
-                .modules
+            let modules = &self.templates[shell].modules;
+            let dumb = modules
                 .iter()
-                .any(|m| matches!(m.data, ModuleData::Projectile { .. }))
+                .any(|m| matches!(m.data, ModuleData::Projectile { .. }));
+            let missile = modules
+                .iter()
+                .any(|m| matches!(m.data, ModuleData::Missile { .. }));
+            if !(dumb || missile && specs[shell].missile_locomotor.is_some())
                 || self.retained.physics_defs[shell].is_none()
             {
                 return Err(format!("{} is not a flying projectile", weapon.template));
@@ -122,10 +139,20 @@ impl World {
         identity.update(b"projectile-weapons-v1");
         identity.update(&serde_json::to_vec(&specs).map_err(|e| e.to_string())?);
         self.config_crc = identity.value();
+        self.retained.missile_locomotors =
+            specs.iter().map(|s| s.missile_locomotor.clone()).collect();
+        if specs
+            .iter()
+            .flat_map(|s| &s.missile_locomotor)
+            .any(|l| !l.validate() || l.thrust.is_none())
+        {
+            return Err("invalid missile locomotor".into());
+        }
         self.projectiles = Some(System {
             specs,
             bounds,
             flights: BTreeMap::new(),
+            missiles: BTreeMap::new(),
         });
         Ok(())
     }
@@ -168,9 +195,14 @@ impl World {
             .as_ref()
             .and_then(|d| d.projectile.clone())
             .expect("projectile weapon");
-        let (damage, damage_type, bonus_set) = {
+        let (damage, damage_type, death_type, bonus_set) = {
             let d = self.templates[template].definitions.as_ref().unwrap();
-            (d.damage, d.damage_type, d.bonus.clone())
+            (
+                d.damage,
+                d.damage_type,
+                d.death_type.clone(),
+                d.bonus.clone(),
+            )
         };
         let bonus_flags = self.weapon_bonus_flags(index);
         let victim = self.object(target).expect("fired at an existing victim");
@@ -219,18 +251,14 @@ impl World {
         // Weapon::positionProjectileForLaunch.
         let yaw = self.partition.as_ref().unwrap().entry(id).unwrap().angle;
         let object = Matrix::from_yaw(position, yaw);
-        let turret_angle = self.objects[index]
-            .as_ref()
-            .unwrap()
-            .ai
-            .as_ref()
-            .and_then(Ai::turret_angle)
-            .unwrap_or(0.0);
+        let launcher_ai = self.objects[index].as_ref().unwrap().ai.as_ref();
+        let turret_angle = launcher_ai.and_then(Ai::turret_angle).unwrap_or(0.0);
+        let turret_pitch = launcher_ai.and_then(Ai::turret_pitch).unwrap_or(0.0);
         let spec = self.projectiles.as_ref().unwrap().specs[template]
             .launch
             .clone()
             .expect("validated launch bone");
-        let world = proj::launch_transform(&object, &spec, turret_angle, 0.0);
+        let world = proj::launch_transform(&object, &spec, turret_angle, turret_pitch);
         let launch = world.translation();
         self.set_position(pid, launch)
             .expect("bounded launch position");
@@ -239,6 +267,25 @@ impl World {
         let velocity = self.physics.get(&id).map(|(_, p)| p.snapshot().velocity);
         if let (Some(velocity), Some((_, physics))) = (velocity, self.physics.get_mut(&pid)) {
             physics.add_velocity(velocity);
+        }
+        if self.missile_data(self.index(pid).unwrap()).is_some() {
+            // MissileAIUpdate::projectileLaunchAtObjectOrPosition: the victim's
+            // position (or the scatter point), with the launch transform's heading.
+            let heading = [world.0[0][0], world.0[1][0], world.0[2][0]];
+            let blast = Blast {
+                source: pid,
+                launcher: id,
+                player,
+                weapon,
+                damage,
+                damage_type,
+                death_type,
+                bonus_flags,
+                bonus_set,
+            };
+            let aim_victim = (scatter_radius <= 0.0).then_some(target);
+            self.missile_fire(pid, id, aim_victim, destination, heading, blast);
+            return;
         }
         // DumbProjectileBehavior::projectileFireAtObjectOrPosition.
         let (aim_victim, end) = if scatter_radius > 0.0 {
@@ -270,6 +317,7 @@ impl World {
             Some(mut flight) => {
                 flight.damage = damage;
                 flight.damage_type = damage_type;
+                flight.death_type = death_type;
                 flight.launcher_player = player;
                 flight.bonus_flags = bonus_flags;
                 flight.bonus_set = bonus_set;
@@ -328,7 +376,7 @@ impl World {
     }
     /// `detonate()` with no detonation weapon: UNRESISTABLE damage of the maximum
     /// health with DEATH_DETONATED (the shell's DestroyDie then destroys it).
-    fn detonate_without_weapon(&mut self, index: usize) {
+    pub(super) fn detonate_without_weapon(&mut self, index: usize) {
         let o = self.objects[index].as_ref().unwrap();
         if o.actor.health <= 0.0 {
             return;
@@ -350,6 +398,7 @@ impl World {
             self.on_die(
                 index,
                 None,
+                "DETONATED",
                 hit.damage,
                 hit.before - hit.health,
                 hit.maximum,
@@ -366,7 +415,7 @@ impl World {
         }
         let flight = flight.clone();
         let position = self.object(id).expect("detonating shell").position;
-        self.radius_damage(id, &flight, position, emit);
+        self.blast_damage(&Blast::of_flight(id, &flight), position, emit);
         let calls_kill = self.object(id).is_some_and(|o| {
             o.modules.iter().any(
                 |m| matches!(m, ModuleData::Projectile { data, .. } if data.detonate_calls_kill),
@@ -387,24 +436,24 @@ impl World {
             .unwrap()
             .detonated = true;
     }
-    /// `WeaponTemplate::dealDamageInternal` for a projectile detonation.
-    fn radius_damage(
+    /// `WeaponTemplate::dealDamageInternal` for a projectile detonation at
+    /// `position` (no primary victim: the detonation is by position).
+    pub(super) fn blast_damage(
         &mut self,
-        shell: u32,
-        flight: &Flight,
+        blast: &Blast,
         position: [f32; 3],
         emit: &mut impl FnMut(Event),
     ) {
-        let weapon = &flight.weapon;
+        let weapon = &blast.weapon;
         // WeaponStore::handleProjectileDetonation -> computeBonus(shell, extraBonusFlags).
         let bonus = match &self.veterancy {
-            Some(rules) => rules.compute(flight.bonus_flags, flight.bonus_set.as_ref()),
+            Some(rules) => rules.compute(blast.bonus_flags, blast.bonus_set.as_ref()),
             None => crate::veterancy::Bonus::default(),
         };
         let radius_bonus = bonus.field(crate::veterancy::RADIUS);
         let primary_radius = weapon.primary_radius * radius_bonus;
         let secondary_radius = weapon.secondary_radius * radius_bonus;
-        let primary_damage = flight.damage * bonus.field(crate::veterancy::DAMAGE);
+        let primary_damage = blast.damage * bonus.field(crate::veterancy::DAMAGE);
         let secondary_damage = weapon.secondary_damage * bonus.field(crate::veterancy::DAMAGE);
         let radius = primary_radius.max(secondary_radius);
         let primary_squared = primary_radius * primary_radius;
@@ -428,15 +477,25 @@ impl World {
         };
         // SimpleObjectIterator::insert prepends: the last encountered comes first.
         victims.reverse();
+        let source_template = self.object(blast.source).map(|o| o.template);
         for (id, distance_squared) in victims {
-            if id == shell || id == flight.launcher {
+            if weapon.affects & proj::AFFECTS_SELF == 0
+                && (id == blast.source || id == blast.launcher)
+            {
                 continue;
             }
             let Some(j) = self.index(id) else { continue };
             let victim = self.objects[j].as_ref().unwrap();
-            let required = if victim.actor.player == flight.launcher_player {
+            // isEquivalentTo and an ALLIES relationship (reskins are not ported).
+            if weapon.affects & proj::AFFECTS_NOT_SIMILAR != 0
+                && source_template == Some(victim.template)
+                && victim.actor.player == blast.player
+            {
+                continue;
+            }
+            let required = if victim.actor.player == blast.player {
                 proj::AFFECTS_ALLIES
-            } else if relationship_enemies(victim.actor.player, flight.launcher_player) {
+            } else if relationship_enemies(victim.actor.player, blast.player) {
                 proj::AFFECTS_ENEMIES
             } else {
                 proj::AFFECTS_NEUTRALS
@@ -453,9 +512,40 @@ impl World {
             if !victim.has_body || Self::effectively_dead(victim) {
                 continue;
             }
-            if let Some(hit) = self.hit(j, amount, flight.damage_type) {
-                self.finish_hit(flight.launcher, j, hit, emit);
+            if let Some(hit) = self.hit(j, amount, blast.damage_type) {
+                self.finish_hit(blast.launcher, j, hit, &blast.death_type, emit);
             }
+        }
+    }
+}
+
+/// The detonation weapon of a projectile (`dealDamageInternal`'s inputs).
+#[derive(Debug, Clone)]
+pub(super) struct Blast {
+    /// The projectile object (the damage source).
+    pub source: u32,
+    /// Its producer and experience sink.
+    pub launcher: u32,
+    pub player: u32,
+    pub weapon: proj::Weapon,
+    pub damage: f32,
+    pub damage_type: crate::damage_types::DamageType,
+    pub death_type: String,
+    pub bonus_flags: u32,
+    pub bonus_set: Option<crate::veterancy::BonusSet>,
+}
+impl Blast {
+    fn of_flight(shell: u32, f: &Flight) -> Self {
+        Self {
+            source: shell,
+            launcher: f.launcher,
+            player: f.launcher_player,
+            weapon: f.weapon.clone(),
+            damage: f.damage,
+            damage_type: f.damage_type,
+            death_type: f.death_type.clone(),
+            bonus_flags: f.bonus_flags,
+            bonus_set: f.bonus_set.clone(),
         }
     }
 }
@@ -482,8 +572,9 @@ impl World {
             let (Some(a), Some(b)) = (self.index(first), self.index(second)) else {
                 continue;
             };
-            let flights = &self.projectiles.as_ref().unwrap().flights;
-            if !flights.contains_key(&first) && !flights.contains_key(&second) {
+            let system = self.projectiles.as_ref().unwrap();
+            let flying = |id| system.flights.contains_key(&id) || system.missiles.contains_key(&id);
+            if !flying(first) && !flying(second) {
                 continue;
             }
             let no_collide = |world: &World, index: usize| {
@@ -508,13 +599,9 @@ impl World {
                 }
             }
             let ignoring = |world: &World, id: u32| {
-                world
-                    .projectiles
-                    .as_ref()
-                    .unwrap()
-                    .flights
-                    .get(&id)
-                    .is_some_and(|f| f.no_collisions)
+                let system = world.projectiles.as_ref().unwrap();
+                system.flights.get(&id).is_some_and(|f| f.no_collisions)
+                    || system.missiles.get(&id).is_some_and(|m| m.no_collisions)
             };
             if ignoring(self, first) || ignoring(self, second) {
                 continue;
@@ -541,6 +628,13 @@ impl World {
     /// `Object::onCollide`: a shell's physics hands the collision to its projectile
     /// interface; an AI object ignores the shell (`processCollision`).
     fn object_on_collide(&mut self, id: u32, other: u32, emit: &mut impl FnMut(Event)) {
+        if self.missile(id).is_some() {
+            // A missile's PhysicsBehavior::onCollide -> projectileHandleCollision.
+            if !self.missile(id).unwrap().no_collisions {
+                self.missile_collide(id, Some(other), emit);
+            }
+            return;
+        }
         let shell = self.projectiles.as_ref().unwrap().flights.get(&id);
         match shell {
             Some(flight) if flight.no_collisions => {}
@@ -578,16 +672,33 @@ impl World {
             flight.no_collisions = true;
         }
     }
-    /// `WeaponTemplate::shouldProjectileCollideWith`.
+    /// `WeaponTemplate::shouldProjectileCollideWith` for a shell.
     fn should_projectile_collide(&mut self, shell: u32, other: u32) -> bool {
         let flight = &self.projectiles.as_ref().unwrap().flights[&shell];
-        if flight.victim == Some(other) {
+        let (victim, launcher, player, mask) = (
+            flight.victim,
+            flight.launcher,
+            flight.launcher_player,
+            flight.weapon.collide_mask,
+        );
+        self.should_collide_with(shell, victim, launcher, player, mask, other)
+    }
+    /// `WeaponTemplate::shouldProjectileCollideWith`.
+    pub(super) fn should_collide_with(
+        &mut self,
+        shell: u32,
+        victim: Option<u32>,
+        launcher: u32,
+        launcher_player: u32,
+        mask: u32,
+        other: u32,
+    ) -> bool {
+        if victim == Some(other) {
             return true;
         }
-        if flight.launcher == other {
+        if launcher == other {
             return false;
         }
-        let (mask, launcher_player) = (flight.weapon.collide_mask, flight.launcher_player);
         let Some(o) = self.object(other) else {
             return false;
         };

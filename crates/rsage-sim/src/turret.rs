@@ -1,5 +1,6 @@
-//! Zero Hour TurretAI's yaw-only state machine for a single controlled gun.
-//! Pitch, linked turrets, sweep fire and position targets remain explicit boundaries.
+//! Zero Hour TurretAI's state machine for a single controlled gun: yaw, and pitch for
+//! turrets that fire at a fixed `FirePitch`. Target-relative pitch, linked turrets,
+//! sweep fire and position targets remain explicit boundaries.
 use crate::state_machine::{self as sm, Bindings, Definition, Machine, Transition};
 use rsage_compat::random::Random;
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,18 @@ pub struct Data {
     pub max_idle_scan_interval: u32,
     pub recenter_frames: u32,
     pub controlled_slots: u8,
+    /// `AllowsPitch` turrets turn their pitch at `pitch_rate` toward `fire_pitch`
+    /// while aiming and back to `natural_pitch` otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pitch: Option<Pitch>,
+}
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pitch {
+    pub pitch_rate: f32,
+    pub natural_pitch: f32,
+    /// A positive `FirePitch` (the target-relative branch is not ported).
+    pub fire_pitch: f32,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -36,16 +49,27 @@ pub struct Inputs {
     pub in_range: bool,
     pub preventing_aim: bool,
     pub weapon_ready: bool,
+    /// `Weapon::getStatus() == PRE_ATTACK`.
+    pub pre_attack: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct Snapshot {
     pub machine: sm::Snapshot,
     pub angle: f32,
+    pub pitch: f32,
     pub target: Option<u32>,
     pub next_idle_scan: u32,
     pub hold_until: u32,
     pub scan_angle: f32,
+}
+/// Weapon calls the FIRE state makes on the owner (`AIAttackFireWeaponState`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Fire {
+    /// `onEnter`: `preFireCurrentWeapon`.
+    pub pre_fire: bool,
+    /// `onExit` while still PRE_ATTACK: `setPreAttackFinishedFrame(0)`.
+    pub cancel_pre_attack: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -53,6 +77,7 @@ pub struct Turret {
     data: Data,
     machine: Machine,
     angle: f32,
+    pitch: f32,
     target: Option<u32>,
     next_idle_scan: u32,
     hold_until: u32,
@@ -62,6 +87,7 @@ pub struct Turret {
 struct Bound<'a> {
     data: Data,
     angle: &'a mut f32,
+    pitch: &'a mut f32,
     next_idle_scan: &'a mut u32,
     hold_until: &'a mut u32,
     scan_angle: &'a mut f32,
@@ -70,6 +96,7 @@ struct Bound<'a> {
     next_mood_check: u32,
     input: Option<Inputs>,
     shot: bool,
+    fire: Fire,
 }
 
 fn normalize(mut angle: f32) -> f32 {
@@ -106,6 +133,28 @@ impl Bound<'_> {
         *self.angle = normalize(actual);
         (*self.angle - desired).abs() <= threshold
     }
+    /// `friend_turnTowardsPitch`: aligned at once without `AllowsPitch`.
+    fn turn_pitch(&mut self, desired: f32, modifier: f32) -> bool {
+        let Some(p) = self.data.pitch else {
+            return true;
+        };
+        let desired = normalize(desired);
+        let actual = *self.pitch;
+        let rate = p.pitch_rate * modifier;
+        let difference = normalize(desired - actual);
+        let actual = if difference.abs() < rate {
+            desired
+        } else if difference > 0.0 {
+            actual + rate
+        } else {
+            actual - rate
+        };
+        *self.pitch = normalize(actual);
+        *self.pitch == desired
+    }
+    fn natural_pitch(&self) -> f32 {
+        self.data.pitch.map_or(0.0, |p| p.natural_pitch)
+    }
 }
 
 impl Bindings for Bound<'_> {
@@ -137,7 +186,11 @@ impl Bindings for Bound<'_> {
                 *self.hold_until = self.now.wrapping_add(self.data.recenter_frames);
                 self.sleep_until(*self.hold_until)
             }
-            AIM | FIRE | RECENTER => sm::CONTINUE,
+            FIRE => {
+                self.fire.pre_fire = true;
+                sm::CONTINUE
+            }
+            AIM | RECENTER => sm::CONTINUE,
             _ => unreachable!(),
         }
     }
@@ -152,7 +205,9 @@ impl Bindings for Bound<'_> {
                 }
             }
             IDLE_SCAN => {
-                if self.turn(self.data.natural_angle + *self.scan_angle, 0.5, 0.0) {
+                let angle = self.turn(self.data.natural_angle + *self.scan_angle, 0.5, 0.0);
+                let pitch = self.turn_pitch(self.natural_pitch(), 0.5);
+                if angle && pitch {
                     sm::SUCCESS
                 } else {
                     sm::CONTINUE
@@ -163,7 +218,11 @@ impl Bindings for Bound<'_> {
                     return sm::FAILURE;
                 };
                 let aligned = self.turn(input.relative_angle, 1.0, REL_THRESH);
-                if aligned && input.in_range && !input.preventing_aim {
+                let pitched = match self.data.pitch {
+                    Some(p) => self.turn_pitch(p.fire_pitch, 1.0),
+                    None => true,
+                };
+                if aligned && pitched && input.in_range && !input.preventing_aim {
                     sm::SUCCESS
                 } else {
                     sm::CONTINUE
@@ -173,6 +232,9 @@ impl Bindings for Bound<'_> {
                 let Some(input) = self.input.filter(|i| i.victim_alive) else {
                     return sm::FAILURE;
                 };
+                if input.pre_attack {
+                    return sm::CONTINUE;
+                }
                 if !input.weapon_ready || !input.in_range {
                     return sm::FAILURE;
                 }
@@ -187,7 +249,9 @@ impl Bindings for Bound<'_> {
                 }
             }
             RECENTER => {
-                if self.turn(self.data.natural_angle, 0.5, 0.0) {
+                let angle = self.turn(self.data.natural_angle, 0.5, 0.0);
+                let pitch = self.turn_pitch(self.natural_pitch(), 0.5);
+                if angle && pitch {
                     sm::SUCCESS
                 } else {
                     sm::CONTINUE
@@ -197,7 +261,12 @@ impl Bindings for Bound<'_> {
         }
     }
 
-    fn exit(&mut self, _: u32) {}
+    fn exit(&mut self, state: u32) {
+        // The owner clears the pre-attack frame only while the weapon is PRE_ATTACK.
+        if state == FIRE {
+            self.fire.cancel_pre_attack = true;
+        }
+    }
     fn condition(&mut self, _: u32, condition: u32) -> bool {
         condition == OUT_OF_RANGE && self.input.is_some_and(|i| !i.in_range)
     }
@@ -260,6 +329,7 @@ impl Turret {
             data,
             machine: Self::graph(),
             angle: data.natural_angle,
+            pitch: data.pitch.map_or(0.0, |p| p.natural_pitch),
             target: None,
             next_idle_scan: 0,
             hold_until: 0,
@@ -284,6 +354,7 @@ impl Turret {
             &mut Bound {
                 data: self.data,
                 angle: &mut self.angle,
+                pitch: &mut self.pitch,
                 next_idle_scan: &mut self.next_idle_scan,
                 hold_until: &mut self.hold_until,
                 scan_angle: &mut self.scan_angle,
@@ -292,6 +363,7 @@ impl Turret {
                 next_mood_check,
                 input,
                 shot: false,
+                fire: Fire::default(),
             },
         )
     }
@@ -303,7 +375,7 @@ impl Turret {
         now: u32,
         next_mood_check: u32,
         rng: &mut Random,
-    ) {
+    ) -> Fire {
         self.target = target;
         let state = self.machine.snapshot().current;
         let next = match target {
@@ -311,11 +383,14 @@ impl Turret {
             None if matches!(state, Some(AIM | FIRE)) => Some(HOLD),
             _ => None,
         };
+        let mut fire = Fire::default();
         if let Some(next) = next {
             self.bind(now, rng, None, next_mood_check, |machine, bound| {
                 machine.set(next, now, bound).unwrap();
+                fire = bound.fire;
             });
         }
+        fire
     }
 
     /// Update after the owner's body state machine and before its locomotor.
@@ -325,16 +400,19 @@ impl Turret {
         rng: &mut Random,
         input: Option<Inputs>,
         next_mood_check: u32,
-    ) -> (u32, Option<u32>) {
+    ) -> (u32, Option<u32>, Fire) {
         let mut shot = false;
+        let mut fire = Fire::default();
         let status = self.bind(now, rng, input, next_mood_check, |machine, bound| {
             let status = machine.update(now, bound);
             shot = bound.shot;
+            fire = bound.fire;
             status
         });
         (
             if status > 0 { status as u32 } else { 0 },
             shot.then_some(self.target).flatten(),
+            fire,
         )
     }
 
@@ -342,6 +420,7 @@ impl Turret {
         Snapshot {
             machine: self.machine.snapshot(),
             angle: self.angle,
+            pitch: self.pitch,
             target: self.target,
             next_idle_scan: self.next_idle_scan,
             hold_until: self.hold_until,
@@ -364,6 +443,7 @@ mod tests {
             max_idle_scan_interval: 9_999_999,
             recenter_frames: 150,
             controlled_slots: 0b111,
+            pitch: None,
         }
     }
     fn ready(angle: f32) -> Inputs {
@@ -373,6 +453,7 @@ mod tests {
             in_range: true,
             preventing_aim: false,
             weapon_ready: true,
+            pre_attack: false,
         }
     }
 
@@ -388,7 +469,7 @@ mod tests {
         turret.set_target(Some(9), 1, 60, &mut rng);
         let mut first_shot = None;
         for tick in 1..45 {
-            let (_, shot) = turret.update(tick, &mut rng, Some(ready(PI * 0.5)), 60);
+            let (_, shot, _) = turret.update(tick, &mut rng, Some(ready(PI * 0.5)), 60);
             if shot.is_some() {
                 first_shot = Some(tick);
                 break;
@@ -432,6 +513,40 @@ mod tests {
         out.victim_alive = false;
         assert_eq!(turret.update(50, &mut rng, Some(out), 60).1, None);
         assert_eq!(turret.snapshot().machine.current, Some(HOLD));
+    }
+
+    #[test]
+    fn fire_pitch_gates_aim_and_pre_attack_holds_the_fire_state() {
+        let mut rng = Random::new(3);
+        let mut d = data();
+        d.pitch = Some(Pitch {
+            pitch_rate: 0.1,
+            natural_pitch: 0.0,
+            fire_pitch: 1.0,
+        });
+        let mut turret = Turret::new(d, 0, &mut rng);
+        turret.set_target(Some(2), 1, 60, &mut rng);
+        // Already facing the target: only the pitch keeps the turret aiming.
+        let mut tick = 1;
+        while turret.snapshot().machine.current == Some(AIM) {
+            turret.update(tick, &mut rng, Some(ready(0.0)), 60);
+            tick += 1;
+        }
+        assert_eq!(tick, 11, "nine 0.1 steps, then the snap to the fire pitch");
+        assert_eq!(turret.snapshot().pitch, 1.0);
+        let mut waiting = ready(0.0);
+        waiting.pre_attack = true;
+        let (_, shot, fire) = turret.update(tick, &mut rng, Some(waiting), 60);
+        assert_eq!((shot, fire), (None, Fire::default()));
+        assert_eq!(turret.snapshot().machine.current, Some(FIRE));
+        let (_, shot, fire) = turret.update(tick + 1, &mut rng, Some(ready(0.0)), 60);
+        assert_eq!(shot, Some(2));
+        assert!(fire.cancel_pre_attack, "FIRE exits into AIM");
+        // Stopping recenters the pitch at half rate.
+        turret.set_target(None, tick + 2, 60, &mut rng);
+        turret.update(tick + 152, &mut rng, None, 9999);
+        turret.update(tick + 153, &mut rng, None, 9999);
+        assert_eq!(turret.snapshot().pitch, 0.95);
     }
 
     #[test]
