@@ -5,19 +5,19 @@
       "tick": 100,
       "object": 2,
       "see": "The plant is under fire",
-      "health": 775
+      "health": 777.5
     },
     {
       "tick": 300,
       "object": 2,
-      "see": "The dozer has repaired it back to full health in spite of the fire",
-      "health": 800
+      "see": "The dozer keeps repairing while the enemy Ranger fires",
+      "health": 792.5
     },
     {
       "tick": 360,
       "object": 2,
       "see": "The enemy Ranger hit it again",
-      "health": 785
+      "health": 782.5
     },
     {
       "tick": 400,

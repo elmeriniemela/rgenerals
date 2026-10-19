@@ -1,12 +1,47 @@
 {
   "review": "Click-command sandbox. Left-click selects (Shift adds), right-click moves or attacks, X stops, P saves a session. Untouched, the enemies are ordered at 15 s to attack and walk over; idle Rangers return fire. Killed Rangers play a death clip, sink after 3 s and disappear after 8 s.",
   "expect": [
-    {"tick": 900, "object": 3, "see": "enemy Ranger 3 walked over and attacks", "state": "AI_ATTACK_OBJECT", "near": [1081.7, 735.8], "within": 5},
-    {"tick": 1000, "object": 2, "see": "Ranger 2 returns fire automatically", "state": "AI_ATTACK_OBJECT"},
-    {"tick": 1800, "object": 1, "see": "Ranger 1 corpse has disappeared", "removed": true},
-    {"tick": 1800, "object": 2, "see": "Ranger 2 corpse has disappeared", "removed": true},
-    {"tick": 1800, "object": 4, "see": "enemy Ranger 4 corpse has disappeared", "removed": true},
-    {"tick": 1800, "object": 3, "see": "enemy Ranger 3 is the last one standing; its kills made it a veteran and it ends with 42 health", "health": 42.000004}
+    {
+      "tick": 900,
+      "object": 3,
+      "see": "enemy Ranger 3 walked over and attacks",
+      "state": "AI_ATTACK_OBJECT",
+      "near": [
+        1081.7,
+        735.8
+      ],
+      "within": 5
+    },
+    {
+      "tick": 1000,
+      "object": 2,
+      "see": "Ranger 2 returns fire automatically",
+      "state": "AI_ATTACK_OBJECT"
+    },
+    {
+      "tick": 1800,
+      "object": 1,
+      "see": "Ranger 1 corpse has disappeared",
+      "removed": true
+    },
+    {
+      "tick": 1800,
+      "object": 2,
+      "see": "Ranger 2 corpse has disappeared",
+      "removed": true
+    },
+    {
+      "tick": 1800,
+      "object": 4,
+      "see": "enemy Ranger 4 corpse has disappeared",
+      "removed": true
+    },
+    {
+      "tick": 1800,
+      "object": 3,
+      "see": "enemy Ranger 3 is the last one standing; its kills made it a veteran and it ends with 48 health",
+      "health": 48.000004
+    }
   ],
   "schema_version": 2,
   "rules": "zero_hour_1_04_source_subset_v1",

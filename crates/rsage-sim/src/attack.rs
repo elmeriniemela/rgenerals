@@ -28,6 +28,9 @@ pub struct Inputs {
     pub relative_angle: f32,
     pub aim_delta: f32,
     pub preventing_aim: bool,
+    /// The attacker's orientation when `relative_angle` is computed from positions
+    /// (a mover that turns to aim); `None` keeps the explicit fixture angle.
+    pub orientation: Option<f32>,
     pub weapon_status: WeaponStatus,
 }
 /// Providers are consulted at each callback; production contexts resolve IDs in a world.
@@ -55,6 +58,8 @@ pub struct Snapshot {
 pub struct Attack {
     machine: Machine,
     aiming: bool,
+    /// AIAttackAimAtTargetState::m_setLocomotor.
+    set_locomotor: bool,
     firing: bool,
     mobile: bool,
     turreted: bool,
@@ -62,6 +67,7 @@ pub struct Attack {
 }
 struct Bound<'a, 'm, 'c, C: Context> {
     aiming: &'a mut bool,
+    set_locomotor: &'a mut bool,
     firing: &'a mut bool,
     context: &'a C,
     shot: bool,
@@ -83,6 +89,7 @@ impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
         }
         if state == AIM {
             *self.aiming = true;
+            *self.set_locomotor = false;
         } else {
             *self.firing = true; /* preFireCurrentWeapon: stock Ranger delay is zero */
         }
@@ -106,10 +113,18 @@ impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
                 // to TurretAI and deliberately never succeeds itself.
                 return sm::CONTINUE;
             }
-            let aim_delta = self.context.inputs().aim_delta.max(0.035);
-            if self.context.inputs().relative_angle.abs() < aim_delta
-                && !self.context.inputs().preventing_aim
+            let inputs = self.context.inputs();
+            let aim_delta = inputs.aim_delta.max(0.035);
+            // m_canTurnInPlace (every ported locomotor has a zero minimum speed):
+            // turn toward the victim while outside the aim delta.
+            if let (Some(orientation), Some(m)) = (inputs.orientation, self.mobile.as_deref_mut())
+                && inputs.relative_angle.abs() > aim_delta
             {
+                m.motion
+                    .set_goal_orientation(orientation + inputs.relative_angle);
+                *self.set_locomotor = true;
+            }
+            if inputs.relative_angle.abs() < aim_delta && !inputs.preventing_aim {
                 sm::SUCCESS
             } else {
                 sm::CONTINUE
@@ -127,7 +142,15 @@ impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
     }
     fn exit(&mut self, state: u32) {
         match state {
-            AIM => *self.aiming = false,
+            AIM => {
+                *self.aiming = false;
+                // Done turning: drop the locomotor goal it set.
+                if *self.set_locomotor
+                    && let Some(m) = self.mobile.as_deref_mut()
+                {
+                    m.motion.set_goal_none();
+                }
+            }
             FIRE => *self.firing = false,
             CHASE | APPROACH => {
                 let m = self
@@ -176,6 +199,7 @@ impl Default for Attack {
                 GRAPH.get_or_init(Self::machine).clone()
             },
             aiming: false,
+            set_locomotor: false,
             firing: false,
             mobile: false,
             turreted: false,
@@ -237,6 +261,7 @@ impl Attack {
         Self {
             machine,
             aiming: false,
+            set_locomotor: false,
             firing: false,
             mobile: true,
             turreted: false,
@@ -251,6 +276,9 @@ impl Attack {
     }
     pub fn hash_state(&self, crc: &mut rsage_compat::checksum::Crc) {
         self.approach.hash_state(crc);
+        if self.set_locomotor {
+            crc.update(b"aim-locomotor");
+        }
     }
     fn machine() -> Machine {
         Machine::new(vec![
@@ -289,6 +317,7 @@ impl Attack {
             now,
             &mut Bound {
                 aiming: &mut self.aiming,
+                set_locomotor: &mut self.set_locomotor,
                 firing: &mut self.firing,
                 context,
                 shot: false,
@@ -308,6 +337,7 @@ impl Attack {
             now,
             &mut Bound {
                 aiming: &mut self.aiming,
+                set_locomotor: &mut self.set_locomotor,
                 firing: &mut self.firing,
                 context,
                 shot: false,
@@ -326,6 +356,7 @@ impl Attack {
     ) -> (i32, bool) {
         let mut b = Bound {
             aiming: &mut self.aiming,
+            set_locomotor: &mut self.set_locomotor,
             firing: &mut self.firing,
             context,
             shot: false,
@@ -347,6 +378,7 @@ impl Attack {
                 now,
                 &mut Bound {
                     aiming: &mut self.aiming,
+                    set_locomotor: &mut self.set_locomotor,
                     firing: &mut self.firing,
                     context,
                     shot: false,
@@ -368,6 +400,7 @@ impl Attack {
         }
         let mut b = Bound {
             aiming: &mut self.aiming,
+            set_locomotor: &mut self.set_locomotor,
             firing: &mut self.firing,
             context,
             shot: false,

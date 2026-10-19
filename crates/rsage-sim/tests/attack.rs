@@ -16,6 +16,7 @@ fn selected_original_attack_branches_match_every_tick_state_flags_and_weapon_cad
             relative_angle: c["angle"].as_f64().unwrap() as f32,
             aim_delta: c["aim_delta"].as_f64().unwrap() as f32,
             preventing_aim: c["preventing"].as_bool().unwrap(),
+            orientation: None,
             weapon_status: WeaponStatus::Ready,
         };
         attack.start(0, input);
@@ -26,6 +27,7 @@ fn selected_original_attack_branches_match_every_tick_state_flags_and_weapon_cad
             let shot = attack.update(
                 tick,
                 Inputs {
+                    orientation: None,
                     weapon_status: if tick >= ready {
                         WeaponStatus::Ready
                     } else {
@@ -83,6 +85,7 @@ fn setup() -> (Scenario, Definitions) {
         anti: rsage_sim::weapon_set::ANTI_GROUND,
         excluded_modules: vec![],
         auto_reload_when_idle: 0,
+        aim_delta: 0.0,
         extra_weapons: [None, None],
         range: None,
     };
@@ -128,6 +131,7 @@ fn stop_dead_target_and_reengage_clear_attack_flags_without_firing_early() {
         relative_angle: 0.0,
         aim_delta: 0.0,
         preventing_aim: false,
+        orientation: None,
         weapon_status: WeaponStatus::Ready,
     };
     a.start(0, input);

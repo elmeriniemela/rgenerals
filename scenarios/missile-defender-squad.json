@@ -9,7 +9,7 @@
       ]
     }
   ],
-  "review": "The USA barracks trains three Missile Defenders that gather at x=560. At tick 501 they are ordered to attack an enemy Humvee 220 units east: they walk into their 175 range and fire MissileDefenderMissiles that track the Humvee (20 damage after its armor) until it dies at tick 711. They then acquire the two enemy Rangers to the southeast on their own; missiles fired at infantry scatter up to 10 units (two random draws per shot), fly at the scattered point, lock 37.5 units out and run a temporary move back to the original aim point, so many land beside the Rangers; hits deal 4 (infantry missile versus human armor), and a missile's blast can also clip a sibling missile in flight. The Rangers die at ticks 1070 and 1555. Missiles are static models (yaw only); the laser-guided special ability, exhaust and explosions are not presented.",
+  "review": "The USA barracks trains three Missile Defenders that gather at x=560. At tick 501 they are ordered to attack an enemy Humvee 220 units east: they walk into their 175 range and fire MissileDefenderMissiles that track the Humvee (20 damage after its armor) until it dies at tick 711. They then acquire the two enemy Rangers to the southeast on their own; missiles fired at infantry scatter up to 10 units (two random draws per shot), fly at the scattered point, lock 37.5 units out and run a temporary move back to the original aim point, so many land beside the Rangers; hits deal 4 (infantry missile versus human armor), and a missile's blast can also clip a sibling missile in flight. The Defenders turn to aim before firing; the Rangers die at about ticks 1100 and 1710. Missiles are static models (yaw only); the laser-guided special ability, exhaust and explosions are not presented.",
   "expect": [
     {
       "tick": 450,
@@ -42,30 +42,30 @@
       "removed": true
     },
     {
-      "tick": 1080,
+      "tick": 1100,
       "object": 4,
       "see": "The first Ranger has died under scattered missiles",
       "dead": true
     },
     {
-      "tick": 1560,
+      "tick": 1720,
       "object": 5,
       "see": "The second Ranger is dead too",
       "dead": true
     },
     {
-      "tick": 1560,
+      "tick": 1760,
       "object": 6,
       "see": "The squad goes idle",
       "state": "AI_IDLE",
-      "shots": 33
+      "shots": 38
     }
   ],
   "schema_version": 2,
   "rules": "zero_hour_1_04_source_subset_v1",
   "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
   "seed": 1,
-  "tick_limit": 1600,
+  "tick_limit": 1800,
   "terrain": {
     "map": "maps/tournament desert/tournament desert.map",
     "active_boundary": 0

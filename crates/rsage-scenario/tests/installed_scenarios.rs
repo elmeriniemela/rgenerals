@@ -1388,6 +1388,38 @@ fn patriot_shoots_down_a_spiralling_comanche_deterministically() {
 }
 
 #[test]
+fn a_ranger_turns_to_face_its_victim_before_firing_deterministically() {
+    // Ranger 1 starts facing east with its victim due west.
+    let mut facing = None;
+    let Some(run) = play("ranger-turn-to-aim.json", |world| {
+        let core = world.core().unwrap();
+        if core.tick() == 17 {
+            facing = core.partition().and_then(|p| p.entry(1)).map(|e| e.angle);
+        }
+    }) else {
+        return;
+    };
+    assert!(run.assertions);
+    assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
+    let angle = facing.expect("Ranger 1 in the world");
+    assert!(
+        (angle.abs() - std::f32::consts::PI).abs() < 0.035,
+        "{angle}"
+    );
+    let vfs = vfs().unwrap();
+    let prepared =
+        rsage_scenario::load_with_vfs(vfs, &root().join("scenarios/ranger-turn-to-aim.json"))
+            .unwrap();
+    let mut first = prepared.initial;
+    let mut replay = first.clone();
+    for tick in 0..prepared.scenario.tick_limit {
+        first.step(|_| {});
+        replay.step(|_| {});
+        assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
+    }
+}
+
+#[test]
 fn crusaders_trade_shells_and_both_die_deterministically() {
     // Debris pieces and hulks exist after the wrecks blow apart, then vanish again.
     let mut pieces = (0, 0, 0);
@@ -1677,14 +1709,14 @@ fn a_dozer_repairs_on_order_and_one_dozer_heals_a_building_at_a_time() {
         w.step(|_| {});
         let core = w.core().unwrap();
         if tick == 499 {
-            assert_eq!(core.object(2).unwrap().actor.health, 712.5);
+            assert_eq!(core.object(2).unwrap().actor.health, 715.0);
             assert!(core.construction_report().unwrap().tasks.is_empty());
         }
         if tick > 500 && core.object(2).unwrap().actor.health == 800.0 && healed.is_none() {
             healed = Some(tick);
         }
     }
-    // 87.5 health at 16 health/s after the dozer drives over.
+    // 85 health at 16 health/s after the dozer drives over.
     let healed = healed.expect("repaired");
     assert!((500 + 150..900).contains(&healed), "{healed}");
 }

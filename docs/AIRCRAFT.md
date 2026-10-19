@@ -40,7 +40,7 @@ are never entered, so it behaves as the base AI.
 `scenarios/comanche-attack.json` shows both weapons. Aircraft goal cells are not
 tracked, so `checkDestination` passes every on-map cell (exact for one aircraft); the
 minimum-range retreat of `computeApproachTarget` and contact weapons are not ported.
-Bodies still aim through the scenario's angle inputs ([ATTACK](ATTACK.md)).
+The Comanche turns its body to aim ([ATTACK](ATTACK.md#turning-to-aim)).
 
 ## Shot down
 

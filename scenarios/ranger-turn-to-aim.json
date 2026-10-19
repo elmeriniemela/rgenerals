@@ -1,0 +1,104 @@
+{
+  "review": "Two Rangers stand 70 units apart, both facing east. At tick 10 Ranger 1 (east) is ordered to attack Ranger 2 (west), who idles facing it and returns fire at once. Ranger 1 has its back to its target: AIAttackAimAtTargetState sets a locomotor angle goal and it turns at its locomotor's turn rate until Ranger 2 is within the aim delta, firing its first shot at tick 17. That head start decides the duel: Ranger 1 dies and Ranger 2 survives with 15 health.",
+  "expect": [
+    {
+      "tick": 13,
+      "object": 2,
+      "see": "Ranger 2 already faces its target and fires",
+      "min_shots": 2
+    },
+    {
+      "tick": 16,
+      "object": 1,
+      "see": "Ranger 1 is still turning around",
+      "state": "AI_ATTACK_OBJECT",
+      "shots": 0
+    },
+    {
+      "tick": 17,
+      "object": 1,
+      "see": "Ranger 1 faces Ranger 2 and fires",
+      "shots": 1
+    },
+    {
+      "tick": 400,
+      "object": 1,
+      "see": "The Ranger that had to turn loses the duel",
+      "dead": true
+    },
+    {
+      "tick": 400,
+      "object": 2,
+      "see": "Ranger 2 survives with 15 health",
+      "health": 15.0,
+      "state": "AI_IDLE"
+    }
+  ],
+  "schema_version": 2,
+  "rules": "zero_hour_1_04_source_subset_v1",
+  "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
+  "seed": 1,
+  "terrain": {
+    "map": "maps/tournament desert/tournament desert.map",
+    "active_boundary": 0
+  },
+  "movement": true,
+  "tick_limit": 500,
+  "objects": [
+    {
+      "player": 1,
+      "unit": "AmericaInfantryRanger",
+      "position": [
+        1000.0,
+        650.0,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null,
+      "angle": 0.0
+    },
+    {
+      "player": 2,
+      "unit": "AmericaInfantryRanger",
+      "position": [
+        930.0,
+        650.0,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null,
+      "angle": 0.0
+    }
+  ],
+  "messages": [
+    {
+      "tick": 0,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          1
+        ]
+      }
+    },
+    {
+      "tick": 10,
+      "player": 1,
+      "message": {
+        "type": "do_attack_object",
+        "target": 2
+      }
+    }
+  ],
+  "assertions": [],
+  "presented": []
+}

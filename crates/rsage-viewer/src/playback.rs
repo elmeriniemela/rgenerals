@@ -176,6 +176,7 @@ mod tests {
             death_type: "NORMAL".into(),
             excluded_modules: vec![],
             auto_reload_when_idle: 0,
+            aim_delta: 0.0,
             extra_weapons: [None, None],
             range: None,
             weapon_slots: None,

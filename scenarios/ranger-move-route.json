@@ -1,13 +1,68 @@
 {
-  "review": "Ranger 1 waits, walks north-east from 1 s along the original route, turns east at the cliff band and stops near Ranger 2 at about 55 s; then both fire until Ranger 1 dies, sinks and disappears.",
+  "review": "Ranger 1 waits, walks north-east from 1 s along the original route, turns east at the cliff band and stops near Ranger 2 at about 55 s; then both turn to face each other and fire until Ranger 2 dies, sinks and disappears.",
   "expect": [
-    {"tick": 30, "object": 1, "see": "Ranger 1 settles onto its cell and waits", "state": "AI_IDLE", "near": [1010.5, 650.5], "within": 1},
-    {"tick": 31, "object": 1, "see": "Ranger 1 starts walking", "state": "AI_MOVE_TO"},
-    {"tick": 800, "object": 1, "see": "Ranger 1 follows the cliff band east", "state": "AI_MOVE_TO", "near": [1268, 1170], "within": 30},
-    {"tick": 1662, "object": 1, "see": "Ranger 1 stops at its goal next to Ranger 2", "state": "AI_IDLE", "near": [1890.5, 1580.5], "within": 1},
-    {"tick": 1662, "object": 2, "see": "Ranger 2 never moved", "near": [1960.5, 1640.5], "within": 1},
-    {"tick": 2700, "object": 1, "see": "Ranger 1 corpse has disappeared after the duel", "removed": true},
-    {"tick": 2700, "object": 2, "see": "Ranger 2 survives with 5 health", "health": 5.0, "shots": 36}
+    {
+      "tick": 30,
+      "object": 1,
+      "see": "Ranger 1 settles onto its cell and waits",
+      "state": "AI_IDLE",
+      "near": [
+        1010.5,
+        650.5
+      ],
+      "within": 1
+    },
+    {
+      "tick": 31,
+      "object": 1,
+      "see": "Ranger 1 starts walking",
+      "state": "AI_MOVE_TO"
+    },
+    {
+      "tick": 800,
+      "object": 1,
+      "see": "Ranger 1 follows the cliff band east",
+      "state": "AI_MOVE_TO",
+      "near": [
+        1268,
+        1170
+      ],
+      "within": 30
+    },
+    {
+      "tick": 1662,
+      "object": 1,
+      "see": "Ranger 1 stops at its goal next to Ranger 2",
+      "state": "AI_IDLE",
+      "near": [
+        1890.5,
+        1580.5
+      ],
+      "within": 1
+    },
+    {
+      "tick": 1662,
+      "object": 2,
+      "see": "Ranger 2 never moved",
+      "near": [
+        1960.5,
+        1640.5
+      ],
+      "within": 1
+    },
+    {
+      "tick": 2700,
+      "object": 1,
+      "see": "Ranger 1 survives the duel with 10 health",
+      "health": 10.0,
+      "shots": 36
+    },
+    {
+      "tick": 2700,
+      "object": 2,
+      "see": "Ranger 2's corpse has disappeared after the duel",
+      "removed": true
+    }
   ],
   "schema_version": 2,
   "rules": "zero_hour_1_04_source_subset_v1",

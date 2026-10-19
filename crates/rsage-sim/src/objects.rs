@@ -1867,6 +1867,25 @@ impl World {
                 let handle = *handle;
                 self.scheduler.set_wake_delay(handle, self.tick, SLEEP_NONE);
             }
+            LocoCommand::Turn { angle: goal } => {
+                let ground = self
+                    .terrain
+                    .as_ref()
+                    .unwrap()
+                    .sample(position[0], position[1])
+                    .unwrap()
+                    .height;
+                let (moved, turned) = loco
+                    .move_towards_angle(self.tick, position, angle, goal, physics, ground, false);
+                let handle = *handle;
+                if moved != position {
+                    self.set_position(id, moved)
+                        .expect("bounded locomotor position");
+                }
+                self.set_orientation(id, turned)
+                    .expect("bounded locomotor angle");
+                self.scheduler.set_wake_delay(handle, self.tick, SLEEP_NONE);
+            }
             LocoCommand::Maintain => loco.maintain(self.tick, physics),
             LocoCommand::Wait | LocoCommand::Nothing => {}
         }
@@ -2170,11 +2189,34 @@ impl World {
             && !o.held;
         let victim_alive = self.object(victim).is_some_and(|t| t.actor.health > 0.0)
             && (mobile || self.query(id, victim).is_some_and(|q| q.within_range));
+        // A mover in the world aims with its body: getRelativeAngle2D to the victim
+        // and the current weapon's AcceptableAimDelta. Others keep the fixture angle.
+        let entry = self.partition.as_ref().and_then(|p| p.entry(id));
+        let aim = match (entry, self.object(victim)) {
+            (Some(entry), Some(v)) if mobile && self.locomotors.contains_key(&id) => {
+                let delta = self.templates[o.template]
+                    .definitions
+                    .as_ref()
+                    .and_then(|d| d.slot(o.current_slot.get()))
+                    .map_or(0.0, |w| w.aim_delta);
+                Some((
+                    relative_angle_2d(
+                        v.position[0] - o.position[0],
+                        v.position[1] - o.position[1],
+                        entry.angle,
+                    ),
+                    delta,
+                    entry.angle,
+                ))
+            }
+            _ => None,
+        };
         attack::Inputs {
             victim_alive,
-            relative_angle: o.aim.relative_angle,
-            aim_delta: o.aim.aim_delta,
+            relative_angle: aim.map_or(o.aim.relative_angle, |a| a.0),
+            aim_delta: aim.map_or(o.aim.aim_delta, |a| a.1),
             preventing_aim: o.aim.preventing_aim,
+            orientation: aim.map(|a| a.2),
             weapon_status: if self.tick < o.pre_attack_until {
                 attack::WeaponStatus::PreAttack
             } else if self.tick >= Self::ready_at(o) {

@@ -54,6 +54,9 @@ pub struct Definitions {
     /// `AutoReloadWhenIdle` in frames (FiringTracker's forced reload; 0 = never).
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub auto_reload_when_idle: u32,
+    /// `AcceptableAimDelta` in radians.
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    pub aim_delta: f32,
     /// SECONDARY and TERTIARY weapons in the ported subset (others only take part
     /// in weapon choice).
     #[serde(default, skip_serializing_if = "no_extra_weapons")]
@@ -82,6 +85,7 @@ pub struct SlotWeapon {
     pub bonus: Option<crate::veterancy::BonusSet>,
     pub range: Option<geometry::RangeDefinition>,
     pub auto_reload_when_idle: u32,
+    pub aim_delta: f32,
 }
 impl SlotWeapon {
     /// The flattened weapon part of `d`.
@@ -102,6 +106,7 @@ impl SlotWeapon {
             bonus: d.bonus.clone(),
             range: d.range.clone(),
             auto_reload_when_idle: d.auto_reload_when_idle,
+            aim_delta: d.aim_delta,
         }
     }
 }
@@ -679,6 +684,7 @@ fn fixture_input(victim_alive: bool, tick: u32, ready_at: u32) -> attack::Inputs
         relative_angle: 0.0,
         aim_delta: 0.0,
         preventing_aim: false,
+        orientation: None,
         weapon_status: if tick >= ready_at {
             attack::WeaponStatus::Ready
         } else {

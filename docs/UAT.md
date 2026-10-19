@@ -238,3 +238,10 @@ Scenario `scenarios/patriot-comanche.json`. New: an enemy Comanche attacking a p
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/patriot-comanche.json --paused
 ```
+
+Scenario `scenarios/ranger-turn-to-aim.json`. New: a Ranger ordered to attack an enemy behind it turns around before its first shot (tick 17) while the enemy, already facing it, fires at once and wins the duel. Changed by turning to aim (re-baselined, headless checks cover them): `ranger-move-attack` (first shots ~tick 552, Ranger 1 ends at 30 health), `ranger-move-route` (the symmetric duel now goes to Ranger 1 with 10 health), `missile-defender-squad` (Rangers die at ~1100 and ~1710), `dozer-repair`, `ambulance-healing`, `ranger-sandbox` (survivor at 48) and `scripted-rush` (barracks at 507.5). Visual review is pending: units should visibly turn toward their targets.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/ranger-turn-to-aim.json --paused
+cargo run --release -p rsage-viewer -- scenarios/comanche-attack.json --paused
+```

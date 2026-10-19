@@ -231,6 +231,7 @@ pub fn load_named(
         anti: rsage_sim::weapon_set::ANTI_GROUND,
         range: None,
         auto_reload_when_idle: 0,
+        aim_delta: 0.0,
         extra_weapons: [None, None],
         excluded_modules: declared_behaviors(catalog, unit),
     };
@@ -253,6 +254,7 @@ pub fn load_named(
         w.anti = rsage_sim::weapon_set::ANTI_GROUND;
         w.range = None;
         w.auto_reload_when_idle = 0;
+        w.aim_delta = 0.0;
         w.weapon = name.clone();
         if apply_weapon(template, &one("Weapon", name)?, positioned, &mut w).is_ok()
             && w.damage_type.supported_health_damage()
@@ -566,6 +568,7 @@ fn apply_weapon(
                 }
                 speed = Some(value);
             }
+            "AcceptableAimDelta" => d.aim_delta = finite(&e.token, v.real())?,
             "AutoReloadWhenIdle" => match v {
                 Value::UInt(frames) => d.auto_reload_when_idle = *frames,
                 _ => return Err(Error(format!("unsupported {}", e.token))),

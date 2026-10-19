@@ -28,6 +28,7 @@ still incomplete. No stock executable has been run as an oracle.
 | Garrisons: occupy buildings, take ownership, fire from garrison points | [GARRISON](GARRISON.md) |
 | Helicopters: Airfield helipad production, flight, air attacks with per-slot weapons, shot down in a death spiral (Comanche) | [AIRCRAFT](AIRCRAFT.md) |
 | Target acquisition: `findClosestEnemy`, anti masks, structure filter | [TARGETING](TARGETING.md) |
+| Turning to aim: body angle goals before firing | [ATTACK](ATTACK.md#turning-to-aim) |
 | Vehicle death effects: slow-death phases, object creation lists, tumbling debris physics | [OCL](OCL.md) |
 | Attack-move orders: nested attack-move machine, mood scans, Ctrl-click in the sandbox | [ATTACK_MOVE](ATTACK_MOVE.md) |
 | Guard orders: guard machine, inner/outer scans, retaliation, Alt-click in the sandbox | [GUARD](GUARD.md) |

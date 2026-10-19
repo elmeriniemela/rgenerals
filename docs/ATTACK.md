@@ -151,8 +151,8 @@ repaths, stop-if-in-range only without an attack path, and the eighth-cell goal 
 on exit. Range is the original `isWithinAttackRange`; the out-of-range condition also
 checks terrain firing line of sight. Movers' aim input is alive-only (range is a
 condition, not a failed aim). `cannotPossiblyAttackObject` is false for the ported
-living-enemy subset; aiming still uses the scenario's explicit angle inputs because
-locomotor angle goals are unported. When `findAttackPath` fails (for example a far
+living-enemy subset. Movers in the world aim with their bodies (see "Turning to
+aim" below). When `findAttackPath` fails (for example a far
 victim beyond its 2,500-cell limit), `doPathfind` falls back literally to
 `adjustToPossibleDestination` near the victim (oracle-checked), ignores the victim as
 an obstacle and, being a non-final goal, takes `computeQuickPath`'s straight
@@ -162,6 +162,18 @@ exceptions and `findClosestPath` remain unsupported.
 
 `scenarios/ranger-move-attack.json` exercises it on stock data; its expectations
 assert the move/stop, approach, first shot, return fire and outcome.
+
+## Turning to aim
+
+`AIAttackAimAtTargetState::update` for a non-turret weapon (or a zero-rate turret):
+`getRelativeAngle2D` to the victim against the weapon's `AcceptableAimDelta` (at least
+0.035 rad); outside it the AIM state sets `setLocomotorGoalOrientation` (every ported
+locomotor turns in place) and `onExit` clears the goal it set. `doLocomotor`'s ANGLE goal
+runs `locoUpdate_moveTowardsAngle`: `rotateObjAroundLocoPivot` toward a point 1000
+units along the angle at the turn rate, then `handleBehaviorZ`. Objects without a
+locomotor in the world (structures, transport riders) keep the scenario's explicit
+angle inputs. `scenarios/ranger-turn-to-aim.json` shows a Ranger turning around
+before its first shot.
 
 ## Idle acquisition and return fire
 

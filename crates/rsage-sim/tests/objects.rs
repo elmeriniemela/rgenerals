@@ -92,6 +92,7 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
         anti: rsage_sim::weapon_set::ANTI_GROUND,
         excluded_modules: vec![],
         auto_reload_when_idle: 0,
+        aim_delta: 0.0,
         extra_weapons: [None, None],
         range: Some(RangeDefinition {
             attack_range: 100.0,

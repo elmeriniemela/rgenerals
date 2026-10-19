@@ -736,7 +736,7 @@ fn scripted_sandbox_clicks_select_move_attack_and_replay() {
         .map(|a| (a.health, a.shots))
         .collect();
     // The surviving Ranger was promoted by its kills (its health is scaled by 1.2).
-    assert_eq!(ends, [(42.000004, 51)]);
+    assert_eq!(ends, [(43.000004, 51)]);
 }
 
 #[test]

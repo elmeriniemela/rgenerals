@@ -1211,6 +1211,34 @@ impl Locomotor {
             atan2(angle.sin(), angle.cos())
         }
     }
+    /// `locoUpdate_moveTowardsAngle` for locomotors with a zero minimum speed (every
+    /// ported one): rotate around the locomotor pivot toward a point 1000 units along
+    /// `goal_angle` at the turn rate, then handleBehaviorZ. Returns the new position
+    /// (a wheel pivot can move it) and angle.
+    #[allow(clippy::too_many_arguments)]
+    pub fn move_towards_angle(
+        &mut self,
+        now: u32,
+        mut position: [f32; 3],
+        angle: f32,
+        goal_angle: f32,
+        physics: &mut Physics,
+        surface: f32,
+        damaged: bool,
+    ) -> ([f32; 3], f32) {
+        if let Some(t) = &mut self.thrust {
+            t.maintain = None;
+        }
+        let goal = [
+            position[0] + goal_angle.cos() * 1000.0,
+            position[1] + goal_angle.sin() * 1000.0,
+            position[2],
+        ];
+        let rate = self.turn_rate(damaged);
+        let angle = self.rotate_pivot(&mut position, angle, goal, rate);
+        self.handle_behavior_z(now, position, angle, physics, surface, damaged);
+        (position, angle)
+    }
     /// maintainCurrentPositionHover plus handleBehaviorZ. Returns constant calling.
     pub fn maintain_air(
         &mut self,

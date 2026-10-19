@@ -35,6 +35,7 @@ impl World for View {
             relative_angle: 0.0,
             aim_delta: 0.0,
             preventing_aim: false,
+            orientation: None,
             weapon_status: attack::WeaponStatus::Ready,
         }
     }

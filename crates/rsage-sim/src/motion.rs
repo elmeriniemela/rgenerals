@@ -39,6 +39,8 @@ pub struct Ctx<'a> {
 pub enum GoalType {
     None,
     OnPath,
+    /// ANGLE (`setLocomotorGoalOrientation`).
+    Angle,
 }
 
 /// What doLocomotor asks the current locomotor to do this frame.
@@ -56,6 +58,8 @@ pub enum LocoCommand {
     Wait,
     /// Dead AI with a locomotor that does not work when dead: no call.
     Nothing,
+    /// locoUpdate_moveTowardsAngle(angle).
+    Turn { angle: f32 },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -74,6 +78,8 @@ pub struct Snapshot {
 #[derive(Debug, Clone)]
 pub struct Motion {
     pub mover: Mover,
+    /// m_locomotorGoalData.x for an ANGLE goal.
+    goal_angle: f32,
     /// The current locomotor's `LocomotorWorksWhenDead`.
     pub works_when_dead: bool,
     /// Locomotor CloseEnoughDist (CloseEnoughDist3D is rejected by the host).
@@ -106,6 +112,7 @@ impl Motion {
     pub fn new(mover: Mover, close_enough: f32, max_speed: f32) -> Self {
         Self {
             mover,
+            goal_angle: 0.0,
             works_when_dead: false,
             close_enough,
             max_speed,
@@ -154,6 +161,9 @@ impl Motion {
             word(0x61707072);
         }
         word(self.goal_type as u32);
+        if self.goal_type == GoalType::Angle {
+            word(self.goal_angle.to_bits());
+        }
         for v in [
             self.waiting_for_path,
             self.final_goal,
@@ -214,6 +224,11 @@ impl Motion {
         self.blocked_and_stuck = false;
     }
     /// `setLocomotorGoalNone` and the cleared MOVING model condition.
+    /// `setLocomotorGoalOrientation`.
+    pub fn set_goal_orientation(&mut self, angle: f32) {
+        self.goal_type = GoalType::Angle;
+        self.goal_angle = angle;
+    }
     pub fn set_goal_none(&mut self) {
         self.goal_type = GoalType::None;
         self.model_moving = false;
@@ -416,7 +431,7 @@ impl Motion {
     /// getLocomotorDistanceToGoal for POSITION_ON_PATH ground movement.
     fn distance_to_goal(&mut self, ctx: &mut Ctx) -> f32 {
         match self.goal_type {
-            GoalType::None => 0.0,
+            GoalType::None | GoalType::Angle => 0.0,
             GoalType::OnPath => {
                 let Some(path) = self.path.as_mut() else {
                     return 0.0;
@@ -560,6 +575,9 @@ impl Motion {
                 }
             }
             GoalType::None => LocoCommand::Maintain,
+            GoalType::Angle => LocoCommand::Turn {
+                angle: self.goal_angle,
+            },
         };
         if !blocked && self.blocked_frames > 1 {
             self.blocked_frames = 1;
