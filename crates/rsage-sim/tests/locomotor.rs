@@ -106,6 +106,7 @@ fn whole_original_legs_controller_and_physics_match_every_float_bit() {
                 preferred_height: 30.0,
                 preferred_height_damping: if c.variant == 13 { 0.5 } else { 1.0 },
                 speed_limit_z: if c.variant == 13 { 0.8 } else { 999_999.0 },
+                wings: None,
             });
         }
         d.treads = c.treads;

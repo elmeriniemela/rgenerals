@@ -117,6 +117,9 @@ impl World {
                         rsage_sim::ai::AI_DEAD => "AI_DEAD",
                         rsage_sim::ai::AI_DOCK => "AI_DOCK",
                         rsage_sim::ai::AI_ENTER => "AI_ENTER",
+                        rsage_sim::ai::jet::TAXI_FROM_HANGAR => "TAXI_FROM_HANGAR",
+                        rsage_sim::ai::jet::ORIENT_FOR_PARKING_PLACE => "ORIENT_FOR_PARKING_PLACE",
+                        rsage_sim::ai::jet::RELOAD_AMMO => "RELOAD_AMMO",
                         rsage_sim::ai::AI_EXIT => "AI_EXIT",
                         _ => "AI_OTHER",
                     });

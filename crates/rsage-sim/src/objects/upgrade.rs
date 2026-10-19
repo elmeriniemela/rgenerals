@@ -95,6 +95,7 @@ impl World {
             .unwrap()
             .entries
             .push(prod::Entry {
+                exit_door: prod::DOOR_NONE_AVAILABLE,
                 id: u32::MAX,
                 template: 0,
                 percent: 0.0,

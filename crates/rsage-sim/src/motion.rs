@@ -664,6 +664,26 @@ impl Motion {
         st.update(self, ctx, &mut PlainRepath)
     }
 
+    // ---- AIMoveOutOfTheWayState ----------------------------------------------
+    /// `friend_setPath` with a hand-built path, then AIMoveOutOfTheWayState::onEnter:
+    /// adjust the destination toward the path's last node and move along the path.
+    pub fn enter_out_of_the_way(&mut self, st: &mut MoveState, ctx: &mut Ctx, path: Path) -> i32 {
+        self.destroy_path();
+        st.goal = path.last().pos;
+        self.path = Some(path);
+        st.adjusts_destination = true;
+        st.on_enter(self, ctx, &mut OutOfTheWayRepath)
+    }
+    pub fn update_out_of_the_way(&mut self, st: &mut MoveState, ctx: &mut Ctx) -> i32 {
+        st.update(self, ctx, &mut OutOfTheWayRepath)
+    }
+    /// AIMoveOutOfTheWayState::onExit.
+    pub fn exit_out_of_the_way(&mut self, st: &mut MoveState) {
+        st.on_exit(self);
+        self.destroy_path();
+        self.mover.can_path_through_units = false;
+    }
+
     // ---- attack paths -------------------------------------------------------
     pub fn is_attack_path(&self) -> bool {
         self.is_attack_path
@@ -943,6 +963,19 @@ impl Repath for PlainRepath {
         st.waiting = true;
         m.request_path(ctx, st.goal, st.adjusts_destination);
         m.starting_move();
+        true
+    }
+}
+
+/// AIMoveOutOfTheWayState::computePath: keep the existing path (when stuck, path
+/// through units instead).
+struct OutOfTheWayRepath;
+impl Repath for OutOfTheWayRepath {
+    fn compute_path(&mut self, st: &mut MoveState, m: &mut Motion, _ctx: &mut Ctx) -> bool {
+        st.waiting = true;
+        if m.blocked_and_stuck {
+            m.mover.can_path_through_units = true;
+        }
         true
     }
 }

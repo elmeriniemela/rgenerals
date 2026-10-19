@@ -245,3 +245,9 @@ Scenario `scenarios/ranger-turn-to-aim.json`. New: a Ranger ordered to attack an
 cargo run --release -p rsage-viewer -- scenarios/ranger-turn-to-aim.json --paused
 cargo run --release -p rsage-viewer -- scenarios/comanche-attack.json --paused
 ```
+
+Scenario `scenarios/raptor-airfield.json`. New: an Airfield builds two Raptors; each appears in its hangar after its space's door opens and taxis forward to its parking space, turning to the space's heading (~tick 665 and ~1330). Known limits: static models, the airfield and its doors are not drawn, no takeoff yet ([AIRCRAFT](AIRCRAFT.md#runway-jets-parking)); headless checks cover it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/raptor-airfield.json --paused
+```

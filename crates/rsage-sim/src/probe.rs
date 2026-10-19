@@ -57,6 +57,9 @@ pub struct Definitions {
     /// `AcceptableAimDelta` in radians.
     #[serde(default, skip_serializing_if = "is_zero_f32")]
     pub aim_delta: f32,
+    /// `AutoReloadsClip = RETURN_TO_BASE`: an empty clip stays OUT_OF_AMMO.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub return_to_base: bool,
     /// SECONDARY and TERTIARY weapons in the ported subset (others only take part
     /// in weapon choice).
     #[serde(default, skip_serializing_if = "no_extra_weapons")]
@@ -86,6 +89,7 @@ pub struct SlotWeapon {
     pub range: Option<geometry::RangeDefinition>,
     pub auto_reload_when_idle: u32,
     pub aim_delta: f32,
+    pub return_to_base: bool,
 }
 impl SlotWeapon {
     /// The flattened weapon part of `d`.
@@ -107,6 +111,7 @@ impl SlotWeapon {
             range: d.range.clone(),
             auto_reload_when_idle: d.auto_reload_when_idle,
             aim_delta: d.aim_delta,
+            return_to_base: d.return_to_base,
         }
     }
 }

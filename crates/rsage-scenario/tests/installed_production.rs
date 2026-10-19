@@ -272,7 +272,7 @@ fn the_war_factory_door_gates_creation_until_it_is_open() {
     assert_eq!(world.tick(), 404);
     let q = &world.core().unwrap().production_report().unwrap().queues[&1];
     assert!(q.entries.is_empty());
-    assert_ne!(q.door[1], 0, "the door is waiting open");
+    assert_ne!(q.doors[0].wait_open, 0, "the door is waiting open");
     // The unit parks at the rally point and the factory's door closes again.
     run(&mut world, 500);
     assert_eq!(
@@ -286,10 +286,8 @@ fn the_war_factory_door_gates_creation_until_it_is_open() {
             .state(),
         Some(rsage_sim::ai::AI_IDLE)
     );
-    assert_eq!(
-        world.core().unwrap().production_report().unwrap().queues[&1].door,
-        [0, 0, 0]
-    );
+    let d = world.core().unwrap().production_report().unwrap().queues[&1].doors[0];
+    assert_eq!([d.opened, d.wait_open, d.closed], [0, 0, 0]);
     for _ in 0..904 {
         clone.step(|_| {});
     }

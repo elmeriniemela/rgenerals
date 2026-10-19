@@ -42,6 +42,7 @@ impl World {
             }
         }
         self.production = Some(prod::System {
+            parking: Default::default(),
             specs: specs.into(),
             queues,
             rally_surfaces,
@@ -115,13 +116,8 @@ impl World {
             self.boundary(producer, "production: unsupported producer or product");
             return;
         }
-        // A runway aircraft needs ParkingPlaceBehavior's parking spaces and doors.
-        if matches!(spec.exit, prod::Exit::Helipad(..))
-            && !self.templates[template].is_kind_of("PRODUCED_AT_HELIPAD")
-        {
-            self.boundary(producer, "production: runway aircraft parking not ported");
-            return;
-        }
+        let parking = matches!(spec.exit, prod::Exit::Parking(_));
+        let helipad = self.templates[template].is_kind_of("PRODUCED_AT_HELIPAD");
         // canMakeUnit: player cap, command set + canBuild, queue room, money.
         let u = &c.specs[template];
         if !self.can_build_more_of_type(player, template)
@@ -133,6 +129,19 @@ impl World {
         {
             return;
         }
+        // canQueueCreateUnit / queueCreateUnit: a runway aircraft reserves its parking
+        // space's door when queued (ParkingPlaceBehavior::shouldReserveDoorWhenQueued).
+        let mut exit_door = prod::DOOR_NONE_AVAILABLE;
+        if parking && !helipad {
+            exit_door = self.reserve_door_for_exit(producer, template);
+            if exit_door == prod::DOOR_NONE_AVAILABLE {
+                return;
+            }
+        }
+        let system = self.production.as_ref().unwrap();
+        let spec = system.specs[ptemplate].as_ref().unwrap();
+        let c = self.construction.as_ref().unwrap();
+        let u = &c.specs[template];
         // Quantity modifiers (the producer's data) apply to equivalent templates.
         let total = spec
             .quantity
@@ -163,6 +172,7 @@ impl World {
                 total,
                 produced: 0,
                 upgrade: None,
+                exit_door,
             });
     }
     /// MSG_CANCEL_UNIT_CREATE: the first entry with the ID is refunded and removed.
@@ -188,6 +198,7 @@ impl World {
             return;
         };
         let e = q.entries.remove(at);
+        self.unreserve_door_for_exit(producer, e.exit_door);
         self.refund(player, e.template);
     }
     /// Money::deposit of calcCostToBuild; the unsigned deposit wraps.
@@ -213,27 +224,49 @@ impl World {
         for e in entries {
             match e.upgrade {
                 Some(name) => self.refund_upgrade(player, &name),
-                None => self.refund(player, e.template),
+                None => {
+                    self.unreserve_door_for_exit(producer, e.exit_door);
+                    self.refund(player, e.template)
+                }
             }
         }
     }
-    /// ProductionUpdate::updateDoors for DOOR_1 (model-condition flags are presentation).
+    /// ProductionUpdate::updateDoors (model-condition flags are presentation).
     fn update_doors(&mut self, producer: u32, doors: prod::Doors) {
         let now = self.tick;
-        let door = &mut self.queue_mut(producer).door;
-        if door[0] != 0 {
-            if now - door[0] > doors.opening {
-                door[0] = 0;
-                door[1] = now;
+        for door in &mut self.queue_mut(producer).doors {
+            if door.opened != 0 {
+                if now - door.opened > doors.opening {
+                    door.opened = 0;
+                    door.wait_open = now;
+                }
+            } else if door.wait_open != 0 {
+                if now - door.wait_open > doors.wait_open && !door.hold_open {
+                    door.wait_open = 0;
+                    door.closed = now;
+                }
+            } else if door.closed != 0 && !door.hold_open && now - door.closed > doors.closing {
+                door.closed = 0;
             }
-        } else if door[1] != 0 {
-            // m_holdOpen is never set: nothing ported holds a producer door open.
-            if now - door[1] > doors.wait_open {
-                door[1] = 0;
-                door[2] = now;
-            }
-        } else if door[2] != 0 && now - door[2] > doors.closing {
-            door[2] = 0;
+        }
+    }
+    /// ProductionUpdate::setHoldDoorOpen.
+    pub(super) fn set_hold_door_open(&mut self, producer: u32, door: i32, hold: bool) {
+        let now = self.tick;
+        if !(0..prod::DOOR_COUNT as i32).contains(&door) {
+            return;
+        }
+        let Some(q) = self
+            .production
+            .as_mut()
+            .and_then(|s| s.queues.get_mut(&producer))
+        else {
+            return;
+        };
+        let d = &mut q.doors[door as usize];
+        d.hold_open = hold;
+        if hold && d.opened == 0 && d.wait_open == 0 && d.closed == 0 {
+            d.opened = now;
         }
     }
     /// ProductionUpdate::update; always UPDATE_SLEEP_NONE.
@@ -296,27 +329,50 @@ impl World {
         // reservable; with a door animation the unit waits for the open door, and the
         // finished entry keeps "overbuilding" until then.
         let (template, remaining) = (head.template, head.remaining());
+        if matches!(spec.exit, prod::Exit::None) {
+            return SLEEP_NONE;
+        }
         for _ in 0..remaining {
-            if spec.doors.is_some() {
-                let door = &mut self.queue_mut(producer).door;
-                if door[0] == 0 && door[1] == 0 && door[2] == 0 {
-                    door[0] = now;
-                } else if door[1] != 0 {
-                    door[1] = now;
-                } else if door[2] != 0 {
-                    door[1] = now;
-                    door[2] = 0;
+            let mut exit_door = self.queue_mut(producer).entries[0].exit_door;
+            if exit_door == prod::DOOR_NONE_AVAILABLE {
+                exit_door = match spec.exit {
+                    prod::Exit::Parking(_) => self.reserve_door_for_exit(producer, template),
+                    // Default/SupplyCenter exits always offer DOOR_1.
+                    _ => 0,
+                };
+                self.queue_mut(producer).entries[0].exit_door = exit_door;
+            }
+            if exit_door == prod::DOOR_NONE_AVAILABLE {
+                continue;
+            }
+            // DOOR_NONE_NEEDED has no door to animate.
+            let door = (exit_door >= 0).then_some(exit_door as usize);
+            if let (Some(_), Some(i)) = (spec.doors.filter(|d| d.count > 0), door) {
+                let d = &mut self.queue_mut(producer).doors[i];
+                if d.opened == 0 && d.wait_open == 0 && d.closed == 0 {
+                    d.opened = now;
+                } else if d.wait_open != 0 {
+                    d.wait_open = now;
+                } else if d.closed != 0 {
+                    d.wait_open = now;
+                    d.closed = 0;
                 }
             }
             let q = self.queue_mut(producer);
             if q.complete_frame == 0 {
                 q.complete_frame = now;
             }
-            if spec.doors.is_some() && q.door[1] == 0 {
+            let open = match (spec.doors.filter(|d| d.count > 0), door) {
+                (Some(_), Some(i)) => q.doors[i].wait_open != 0,
+                _ => true,
+            };
+            if !open {
                 continue;
             }
-            self.exit_unit(producer, template, &spec);
-            self.queue_mut(producer).entries[0].produced += 1;
+            self.exit_unit(producer, template, &spec, exit_door);
+            let e = &mut self.queue_mut(producer).entries[0];
+            e.exit_door = prod::DOOR_NONE_AVAILABLE;
+            e.produced += 1;
         }
         let q = self.queue_mut(producer);
         if q.entries[0].remaining() == 0 {
@@ -360,9 +416,16 @@ impl World {
     }
     /// newObject + the exit module's exitObjectViaDoor (SupplyCenter or Default) + the
     /// producer-side callbacks of ProductionUpdate::update.
-    fn exit_unit(&mut self, producer: u32, template: usize, spec: &prod::Spec) {
-        if let prod::Exit::Helipad(bone, rotation) = spec.exit {
-            return self.exit_helipad(producer, template, bone, rotation);
+    fn exit_unit(&mut self, producer: u32, template: usize, spec: &prod::Spec, door: i32) {
+        if let prod::Exit::Parking(p) = &spec.exit {
+            if door == prod::DOOR_NONE_NEEDED {
+                let Some((bone, rotation)) = p.heli_park else {
+                    self.boundary(producer, "production: airfield without a HeliPark01 bone");
+                    return;
+                };
+                return self.exit_helipad(producer, template, bone, rotation);
+            }
+            return self.exit_parking(producer, template, door);
         }
         let o = self.object(producer).unwrap();
         let (position, player) = (o.position, o.actor.player);
@@ -420,7 +483,7 @@ impl World {
         let mover = self.mover(index);
         if let Some(mut rally) = self.queue_mut(producer).rally {
             match spec.exit {
-                prod::Exit::None | prod::Exit::Helipad(..) => {}
+                prod::Exit::None | prod::Exit::Parking(_) => {}
                 prod::Exit::SupplyCenter => path.push(rally),
                 prod::Exit::Default => {
                     if let Some(mover) = mover.filter(|m| !m.airborne) {
@@ -461,6 +524,249 @@ impl World {
             "production: upgrade/script/stat/audio/create-module callbacks not ported",
         );
     }
+    /// The parking spec of an airfield producer.
+    fn parking_spec(&self, producer: u32) -> Option<&prod::ParkingSpec> {
+        let o = self.object(producer)?;
+        match &self.production.as_ref()?.specs[o.template].as_ref()?.exit {
+            prod::Exit::Parking(p) => Some(p),
+            _ => None,
+        }
+    }
+    /// `ParkingPlaceBehavior::buildInfo` (lazily, once built) and `purgeDead`.
+    fn parking_state(&mut self, producer: u32) -> Option<&mut prod::Parking> {
+        let spec = self.parking_spec(producer)?.clone();
+        let o = self.object(producer)?;
+        let building = o.conditions.constructing || o.sold;
+        let dead: Vec<u32> = self
+            .production
+            .as_ref()?
+            .parking
+            .get(&producer)
+            .map(|p| {
+                p.spaces
+                    .iter()
+                    .map(|s| s.0)
+                    .chain(p.runways.iter().flat_map(|r| [r.0, r.1]))
+                    .filter(|&id| id != 0)
+                    .filter(|&id| self.object(id).is_none_or(Self::effectively_dead))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let system = self.production.as_mut()?;
+        if let std::collections::btree_map::Entry::Vacant(e) = system.parking.entry(producer) {
+            if building {
+                return None;
+            }
+            e.insert(prod::Parking {
+                spaces: vec![(0, false); spec.spaces.len()],
+                runways: vec![(0, 0, false); spec.runways.len()],
+            });
+        }
+        let mut released = vec![];
+        let p = system.parking.get_mut(&producer)?;
+        for (door, space) in p.spaces.iter_mut().enumerate() {
+            if space.0 != 0 && dead.contains(&space.0) {
+                *space = (0, false);
+                released.push(door as i32);
+            }
+        }
+        for r in &mut p.runways {
+            if r.0 != 0 && dead.contains(&r.0) {
+                r.0 = 0;
+                r.2 = false;
+            }
+            if r.1 != 0 && dead.contains(&r.1) {
+                r.1 = 0;
+            }
+        }
+        for door in released {
+            self.set_hold_door_open(producer, door, false);
+        }
+        self.production.as_mut()?.parking.get_mut(&producer)
+    }
+    /// `ParkingPlaceBehavior::reserveDoorForExit` for a runway aircraft: the first
+    /// empty space, reserved for exit (helipad aircraft need no door).
+    pub(super) fn reserve_door_for_exit(&mut self, producer: u32, template: usize) -> i32 {
+        if self.templates[template].is_kind_of("PRODUCED_AT_HELIPAD") {
+            return prod::DOOR_NONE_NEEDED;
+        }
+        let Some(p) = self.parking_state(producer) else {
+            return prod::DOOR_NONE_AVAILABLE;
+        };
+        match p.spaces.iter().position(|s| s.0 == 0 && !s.1) {
+            Some(i) => {
+                p.spaces[i] = (0, true);
+                i as i32
+            }
+            None => prod::DOOR_NONE_AVAILABLE,
+        }
+    }
+    /// `ParkingPlaceBehavior::unreserveDoorForExit`.
+    pub(super) fn unreserve_door_for_exit(&mut self, producer: u32, door: i32) {
+        if door < 0 || self.parking_spec(producer).is_none() {
+            return;
+        }
+        if let Some(p) = self
+            .production
+            .as_mut()
+            .and_then(|s| s.parking.get_mut(&producer))
+            && let Some(space) = p.spaces.get_mut(door as usize)
+        {
+            *space = (0, false);
+        }
+    }
+    /// `ParkingPlaceBehavior::hasReservedSpace`.
+    pub(super) fn has_reserved_space(&self, producer: u32, id: u32) -> bool {
+        self.production
+            .as_ref()
+            .and_then(|s| s.parking.get(&producer))
+            .is_some_and(|p| p.spaces.iter().any(|s| s.0 == id))
+    }
+    /// `ParkingPlaceBehavior::reserveSpace` with `calcPPInfo` (world space, the
+    /// parking offset along the space's orientation); holds the space's door open.
+    pub(super) fn reserve_space(
+        &mut self,
+        producer: u32,
+        id: u32,
+        offset: f32,
+    ) -> Option<prod::PpInfo> {
+        let p = self.parking_state(producer)?;
+        let i = match p.spaces.iter().position(|s| s.0 == id) {
+            Some(i) => i,
+            None => p.spaces.iter().position(|s| s.0 == 0 && !s.1)?,
+        };
+        p.spaces[i] = (id, false);
+        let mut info = self.pp_info(producer, id)?;
+        let angle = self.space_world(producer, i).1;
+        if offset != 0.0 {
+            info.parking_space[0] += offset * angle.cos();
+            info.parking_space[1] += offset * angle.sin();
+        }
+        self.set_hold_door_open(producer, i as i32, true);
+        Some(info)
+    }
+    /// `ParkingPlaceBehavior::releaseSpace`.
+    pub(super) fn release_space(&mut self, producer: u32, id: u32) {
+        let Some(p) = self.parking_state(producer) else {
+            return;
+        };
+        let mut doors = vec![];
+        for (i, s) in p.spaces.iter_mut().enumerate() {
+            if s.0 == id {
+                *s = (0, false);
+                doors.push(i as i32);
+            }
+        }
+        for door in doors {
+            self.set_hold_door_open(producer, door, false);
+        }
+    }
+    /// The world position and Z rotation of space `i`'s parking location.
+    fn space_world(&self, producer: u32, i: usize) -> ([f32; 3], f32) {
+        let o = self.object(producer).unwrap();
+        let angle = self
+            .partition
+            .as_ref()
+            .unwrap()
+            .entry(producer)
+            .map_or(o.angle, |e| e.angle);
+        let space = &self.parking_spec(producer).unwrap().spaces[i];
+        (
+            crate::supply::to_world(o.position, angle, space.location),
+            angle + space.angle,
+        )
+    }
+    /// `ParkingPlaceBehavior::calcPPInfo` for the space `id` holds.
+    pub(super) fn pp_info(&self, producer: u32, id: u32) -> Option<prod::PpInfo> {
+        let spec = self.parking_spec(producer)?;
+        let p = self.production.as_ref()?.parking.get(&producer)?;
+        let i = p.spaces.iter().position(|s| s.0 == id)?;
+        let o = self.object(producer)?;
+        let angle = self
+            .partition
+            .as_ref()?
+            .entry(producer)
+            .map_or(o.angle, |e| e.angle);
+        let world = |v: [f32; 3]| crate::supply::to_world(o.position, angle, v);
+        let space = &spec.spaces[i];
+        let (start, end) = spec.runways.get(space.runway).copied()?;
+        let (start, end) = (world(start), world(end));
+        const APPROACH_DIST: f32 = 0.75;
+        let mut approach = end;
+        approach[0] += (end[0] - start[0]) * APPROACH_DIST;
+        approach[1] += (end[1] - start[1]) * APPROACH_DIST;
+        approach[2] = end[2] + spec.approach_height;
+        let d = [start[0] - end[0], start[1] - end[1], start[2] - end[2]];
+        let mut info = prod::PpInfo {
+            parking_space: world(if spec.park_in_hangars {
+                space.hangar
+            } else {
+                space.location
+            }),
+            parking_orientation: angle
+                + if spec.park_in_hangars {
+                    space.hangar_angle
+                } else {
+                    space.angle
+                },
+            runway_prep: world(space.prep),
+            runway_start: start,
+            runway_end: end,
+            runway_approach: approach,
+            hangar_internal: world(space.hangar),
+            hangar_internal_orient: angle + space.hangar_angle,
+            runway_takeoff_dist: (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt(),
+        };
+        if p.runways.iter().any(|r| r.0 == id && r.2) {
+            info.runway_start = info.runway_prep;
+        }
+        Some(info)
+    }
+    /// `ParkingPlaceBehavior::exitObjectViaDoor` for a runway aircraft: it takes the
+    /// space reserved for this door, appears in its hangar and taxis to the space.
+    fn exit_parking(&mut self, producer: u32, template: usize, door: i32) {
+        let player = self.object(producer).unwrap().actor.player;
+        let setup = Setup {
+            id: None,
+            player,
+            unit: self.templates[template].name.clone(),
+            position: self.object(producer).unwrap().position,
+            angle: 0.0,
+            aim_inputs: AimInputs {
+                relative_angle: 0.0,
+                aim_delta: 0.0,
+                preventing_aim: false,
+            },
+            module_tags: None,
+        };
+        let id = self
+            .new_object(&setup)
+            .expect("validated production template");
+        let index = self.index(id).unwrap();
+        self.objects[index].as_mut().unwrap().producer = producer;
+        if let Some(p) = self.parking_state(producer)
+            && let Some(space) = p.spaces.get_mut(door as usize)
+            && space.0 == 0
+            && space.1
+        {
+            *space = (id, false);
+        }
+        let offset = self.jet_data(index).map_or(0.0, |j| j.parking_offset);
+        let info = self.reserve_space(producer, id, offset).unwrap_or_default();
+        self.set_position(id, info.hangar_internal).ok();
+        self.set_orientation(id, info.hangar_internal_orient).ok();
+        self.register_spawned(id)
+            .expect("validated production registration");
+        // aiFollowExitProductionPath([parkingSpace]) -> JetAIUpdate::privateFollowPath.
+        let goal = info.parking_space;
+        self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
+            ai.jet_taxi_from_hangar(view, id, rng, effects, ctx, producer, goal)
+        });
+        self.boundary(
+            id,
+            "production: upgrade/script/stat/audio/create-module callbacks not ported",
+        );
+    }
     /// `ParkingPlaceBehavior::exitObjectViaDoor` for a PRODUCED_AT_HELIPAD unit
     /// (DOOR_NONE_NEEDED): created at the HeliPark01 bone, then told to move to the
     /// rally point, else to the bone itself (its JetAIUpdate allows air locomotion at
@@ -492,6 +798,8 @@ impl World {
         let id = self
             .new_object(&setup)
             .expect("validated production template");
+        let index = self.index(id).unwrap();
+        self.objects[index].as_mut().unwrap().producer = producer;
         self.register_spawned(id)
             .expect("validated production registration");
         let goal = self.queue_mut(producer).rally.unwrap_or(at);

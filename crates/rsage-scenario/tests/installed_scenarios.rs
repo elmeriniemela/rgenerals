@@ -1420,6 +1420,32 @@ fn a_ranger_turns_to_face_its_victim_before_firing_deterministically() {
 }
 
 #[test]
+fn raptors_take_parking_spaces_and_taxi_from_their_hangars_deterministically() {
+    let Some(run) = play("raptor-airfield.json", |_| {}) else {
+        return;
+    };
+    assert!(run.assertions);
+    assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
+    // Each Raptor holds its space, whose door the airfield keeps open.
+    let production = run.world.core().unwrap().production_report().unwrap();
+    let parking = &production.parking[&1];
+    assert_eq!(&parking.spaces[..2], &[(3, false), (4, false)]);
+    assert!(parking.spaces[2..].iter().all(|s| *s == (0, false)));
+    let doors = &production.queues[&1].doors;
+    assert!(doors[0].hold_open && doors[1].hold_open && !doors[2].hold_open);
+    let vfs = vfs().unwrap();
+    let prepared =
+        rsage_scenario::load_with_vfs(vfs, &root().join("scenarios/raptor-airfield.json")).unwrap();
+    let mut first = prepared.initial;
+    let mut replay = first.clone();
+    for tick in 0..prepared.scenario.tick_limit {
+        first.step(|_| {});
+        replay.step(|_| {});
+        assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
+    }
+}
+
+#[test]
 fn crusaders_trade_shells_and_both_die_deterministically() {
     // Debris pieces and hulks exist after the wrecks blow apart, then vanish again.
     let mut pieces = (0, 0, 0);

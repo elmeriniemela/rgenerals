@@ -918,6 +918,30 @@ impl Path {
         path.set_next_optimized(0, Some(1));
         path
     }
+    /// A hand-built path: `prependNode(start)`, `markOptimized`, then `appendNode` for
+    /// each point (a point at the tail's XY is skipped as a zero-length segment).
+    pub fn preset(start: [f32; 3], points: &[[f32; 3]]) -> Self {
+        let mut path = Self::default();
+        path.prepend(start, LAYER_GROUND);
+        path.optimized = true;
+        for &pos in points {
+            let tail = path.nodes.len() - 1;
+            let t = path.nodes[tail].pos;
+            if pos[0] == t[0] && pos[1] == t[1] {
+                continue;
+            }
+            path.nodes.push(PathNode {
+                pos,
+                layer: LAYER_GROUND,
+                can_optimize: false,
+                next_optimized: None,
+                next_optimized_dist: 0.0,
+                next_optimized_dir: [0.0; 2],
+            });
+            path.set_next_optimized(tail, Some(tail + 1));
+        }
+        path
+    }
     /// Pathfinder::getAircraftPath without tall-building jogs (KINDOF_AIRCRAFT_PATH_AROUND
     /// and WINGS clipping are unported): start at the destination's height, marked optimized.
     pub fn aircraft(from: [f32; 3], destination: [f32; 3]) -> Self {

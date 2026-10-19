@@ -59,6 +59,16 @@ pub struct Air {
     pub preferred_height: f32,
     pub preferred_height_damping: f32,
     pub speed_limit_z: f32,
+    /// WINGS appearance (jets): MinSpeed and CirclingRadius. Its flight is not
+    /// ported yet; only the taxiing set moves a jet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wings: Option<Wings>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Wings {
+    pub min_speed: f32,
+    pub circling_radius: f32,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -172,6 +182,8 @@ pub struct Locomotor {
     /// `m_maxLift`/`m_maxBraking` (BIGNUM until a death behavior lowers them).
     max_lift: f32,
     max_braking: f32,
+    /// ULTRA_ACCURATE (with PRECISE_Z_POS and ALLOW_INVALID_POSITION).
+    ultra_accurate: bool,
     /// Air controllers: the transform's X column after the last setOrientation and
     /// the yaw read back from it, so idle refreshes keep the original rounding.
     air_rotation: Option<([f32; 2], u32)>,
@@ -280,6 +292,7 @@ impl Locomotor {
         Ok(Self {
             max_lift: BIGNUM,
             max_braking: BIGNUM,
+            ultra_accurate: false,
             air_rotation: None,
             thrust,
             definition,
@@ -307,12 +320,27 @@ impl Locomotor {
             self.definition.speed
         }
     }
+    /// `getMaxTurnRate`: ULTRA_ACCURATE doubles it ("monster turning ability").
     fn turn_rate(&self, damaged: bool) -> f32 {
-        if damaged {
+        let turn = if damaged {
             self.definition.damaged_turn_rate
         } else {
             self.definition.turn_rate
+        };
+        if self.ultra_accurate {
+            turn * 2.0
+        } else {
+            turn
         }
+    }
+    /// setUltraAccurate with setUsePreciseZPos/setAllowInvalidPosition (the taxi
+    /// states set all three together).
+    pub fn set_ultra_accurate(&mut self, on: bool) {
+        self.ultra_accurate = on;
+    }
+    /// `setPhysicsOptions`' extra 2D friction (ULTRA_ACCURATE adds 0.5).
+    pub fn extra_friction(&self) -> f32 {
+        if self.ultra_accurate { 0.5 } else { 0.0 }
     }
     fn rotate(&mut self, position: [f32; 3], angle: f32, goal: [f32; 3], rate: f32) -> f32 {
         let desired = atan2(goal[1] - position[1], goal[0] - position[0]);

@@ -367,9 +367,12 @@ fn material_binding_indices_counts_and_unsupported_branches() {
         assert!(w3d::decode(&textured_model(ids, &uv, shader)).is_err());
     }
     assert!(w3d::decode(&textured_model(&[0], &uv[..4], shader)).is_err());
+    // A NaN coordinate (the stock Raptor has one) decodes as zero.
     let mut baduv = uv;
     baduv[0] = f32::NAN;
-    assert!(w3d::decode(&textured_model(&[0], &baduv, shader)).is_err());
+    let decoded = w3d::decode(&textured_model(&[0], &baduv, shader)).unwrap();
+    let mat = decoded.meshes[0].material.as_ref().unwrap();
+    assert_eq!(mat.uvs[0][0], 0.0);
     for i in [0, 5, 6, 7, 8, 9, 10, 12, 13, 14] {
         let mut bad = shader;
         bad[i] = 99;

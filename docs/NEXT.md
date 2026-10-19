@@ -1,7 +1,7 @@
 # Next task: runway jets (Raptor sorties)
 
-Helicopters fly from the Airfield's helipad ([AIRCRAFT](AIRCRAFT.md)), but runway jets
-cannot be produced: parking spaces, runways and the jet states are not ported.
+Raptors are produced into parking spaces and taxi out of their hangars
+([AIRCRAFT](AIRCRAFT.md#runway-jets-parking)), but cannot take off or fly.
 [STATUS](STATUS.md) indexes capabilities, [PARITY](PARITY.md) owns coverage and
 [UAT](UAT.md) owns pending visual review.
 
@@ -13,11 +13,11 @@ stock-data scenario with expectations.
 
 ## Active contract
 
-- Port `ParkingPlaceBehavior` spaces, runways, door reservation and reload/heal, and
-  `JetAIStateMachine` (taxi, await runway, takeoff/landing paths, return for landing,
-  reload, dead-airfield circling) literally or as explicit boundaries.
-- WINGS locomotion for the Raptor's `RaptorJetLocomotor` and `BasicJetTaxiLocomotor`.
-- Airfield door animations (per space) in production.
+- Port the remaining `JetAIStateMachine` states (await runway, taxi to takeoff, pause,
+  takeoff/landing paths, return for landing, taxi from landing, dead-airfield
+  circling), runway reservations and parked healing literally or as explicit
+  boundaries.
+- WINGS locomotion for `RaptorJetLocomotor` (minimum speed, circling maintain, lift).
 - Evidence: stock-data scenario with replay determinism; unchanged earlier scenarios.
 
 ## First reads

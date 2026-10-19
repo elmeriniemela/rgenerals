@@ -710,7 +710,16 @@ fn ai_update(
                 chase_frames: globals.guard_chase_frames,
             },
         }),
-        jet,
+        jet: jet.then(|| rsage_sim::objects::JetData {
+            needs_runway: boolean(fields, "NeedsRunway", true),
+            keeps_parking_space: boolean(fields, "KeepsParkingSpaceWhenAirborne", true),
+            parking_offset: real(fields, "ParkingOffset", 0.0),
+            takeoff_pause: uint(fields, "TakeoffPause", 0),
+            takeoff_dist_for_max_lift: real(fields, "TakeoffDistForMaxLift", 0.0),
+            min_height: real(fields, "MinHeight", 0.0),
+            out_of_ammo_damage_per_second: real(fields, "OutOfAmmoDamagePerSecond", 0.0),
+            return_to_base_idle: uint(fields, "ReturnToBaseIdleTime", 0),
+        }),
         turret: (thing.name == "AmericaVehicleHumvee" || definitions::single_gun_turret(thing))
             .then(|| humvee_turret(fields))
             .transpose()?,
@@ -1050,9 +1059,10 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 ai_update(m, fields, thing, catalog, globals, false)?
             }
             // A helipad helicopter's JetAIUpdate (runway jets stay stubs).
+            // Helipad helicopters and runway jets (`NeedsRunway`).
             "JetAIUpdate"
-                if !boolean(fields, "NeedsRunway", true)
-                    && thing.kind_of().iter().any(|k| k == "PRODUCED_AT_HELIPAD") =>
+                if boolean(fields, "NeedsRunway", true)
+                    || thing.kind_of().iter().any(|k| k == "PRODUCED_AT_HELIPAD") =>
             {
                 ai_update(m, fields, thing, catalog, globals, true)?
             }

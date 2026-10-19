@@ -5,25 +5,88 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// The ported ExitInterface implementations.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub enum Exit {
     /// SupplyCenterProductionExitUpdate.
     SupplyCenter,
     /// DefaultProductionExitUpdate.
     Default,
-    /// ParkingPlaceBehavior's helipad: the HeliPark01 bone (model-space position and
-    /// Z rotation). Runway parking spaces are not ported.
-    Helipad([f32; 3], f32),
+    /// ParkingPlaceBehavior (an airfield): helipad and parking spaces.
+    Parking(Box<ParkingSpec>),
     /// No exit module: the producer only researches upgrades.
     None,
 }
 
-/// ProductionUpdateModuleData door timing (NumDoorAnimations = 1), in frames.
+/// `ExitDoorType`: DOOR_NONE_NEEDED and DOOR_NONE_AVAILABLE; doors are 0..4.
+pub const DOOR_NONE_NEEDED: i32 = -1;
+pub const DOOR_NONE_AVAILABLE: i32 = -2;
+/// DOOR_COUNT_MAX.
+pub const DOOR_COUNT: usize = 4;
+
+/// ParkingPlaceBehaviorModuleData plus the airfield model's pristine bones (model
+/// space; angles are Z rotations).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ParkingSpec {
+    /// HeliPark01, where PRODUCED_AT_HELIPAD aircraft appear.
+    pub heli_park: Option<([f32; 3], f32)>,
+    /// NumRows x NumCols spaces, row-major as buildInfo creates them (door = index).
+    pub spaces: Vec<Space>,
+    /// RunwayStart/RunwayEnd per column (HasRunways).
+    pub runways: Vec<([f32; 3], [f32; 3])>,
+    pub approach_height: f32,
+    pub park_in_hangars: bool,
+    pub heal_amount: f32,
+}
+/// One parking space's bones: RunwayNParkMHan, RunwayNParkingM, RunwayNPrepM.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Space {
+    pub hangar: [f32; 3],
+    pub hangar_angle: f32,
+    pub location: [f32; 3],
+    pub angle: f32,
+    pub prep: [f32; 3],
+    pub runway: usize,
+}
+/// ParkingPlaceBehavior's runtime spaces and runways.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Parking {
+    /// (m_objectInSpace (0 = none), m_reservedForExit) per space.
+    pub spaces: Vec<(u32, bool)>,
+    /// (m_inUseBy, m_nextInLineForTakeoff, m_wasInLine) per runway.
+    pub runways: Vec<(u32, u32, bool)>,
+}
+
+/// `ParkingPlaceBehaviorInterface::PPInfo` in world space.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PpInfo {
+    pub parking_space: [f32; 3],
+    pub parking_orientation: f32,
+    pub runway_prep: [f32; 3],
+    pub runway_start: [f32; 3],
+    pub runway_end: [f32; 3],
+    pub runway_approach: [f32; 3],
+    pub hangar_internal: [f32; 3],
+    pub hangar_internal_orient: f32,
+    pub runway_takeoff_dist: f32,
+}
+
+/// ProductionUpdateModuleData door timing, in frames.
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct Doors {
+    /// NumDoorAnimations.
+    pub count: u32,
     pub opening: u32,
     pub wait_open: u32,
     pub closing: u32,
+}
+/// ProductionUpdate's DoorInfo: frames the door opened, started waiting open, started
+/// closing, and m_holdOpen.
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+pub struct Door {
+    pub opened: u32,
+    pub wait_open: u32,
+    pub closed: u32,
+    pub hold_open: bool,
 }
 
 /// Host-extracted module data of one producer template. Producers with several door
@@ -56,6 +119,8 @@ pub struct Entry {
     pub produced: i32,
     /// `PRODUCTION_UPGRADE` entries research this upgrade instead of making a unit.
     pub upgrade: Option<String>,
+    /// ProductionEntry::m_exitDoor (DOOR_NONE_AVAILABLE until reserved).
+    pub exit_door: i32,
 }
 impl Entry {
     pub fn remaining(&self) -> i32 {
@@ -69,8 +134,8 @@ pub struct Queue {
     pub entries: Vec<Entry>,
     /// m_constructionCompleteFrame (zero when not in the state).
     pub complete_frame: u32,
-    /// DoorInfo of DOOR_1: frames the door opened, started waiting open, started closing.
-    pub door: [u32; 3],
+    /// DoorInfo per exit door.
+    pub doors: [Door; DOOR_COUNT],
     /// The exit interface's rally point (setRallyPoint), if set.
     pub rally: Option<[f32; 3]>,
 }
@@ -79,6 +144,8 @@ pub struct System {
     pub specs: Arc<[Option<Spec>]>,
     /// Producer object -> its queue.
     pub queues: BTreeMap<u32, Queue>,
+    /// Airfield object -> its parking spaces and runways (after buildInfo).
+    pub parking: BTreeMap<u32, Parking>,
     /// Surfaces of BasicHumanLocomotor, which `doSetRallyPoint` checks paths with.
     pub rally_surfaces: u32,
 }
@@ -90,7 +157,11 @@ impl System {
         for (&id, q) in &self.queues {
             word(id);
             word(q.complete_frame);
-            q.door.iter().for_each(|&f| word(f));
+            for d in &q.doors {
+                [d.opened, d.wait_open, d.closed, u32::from(d.hold_open)]
+                    .into_iter()
+                    .for_each(&mut word);
+            }
             if let Some(r) = q.rally {
                 word(1);
                 r.iter().for_each(|v| word(v.to_bits()));
@@ -107,9 +178,23 @@ impl System {
                 ] {
                     word(v);
                 }
+                word(e.exit_door as u32);
                 if let Some(name) = &e.upgrade {
                     name.bytes().for_each(|b| word(u32::from(b)));
                 }
+            }
+        }
+        word(self.parking.len() as u32);
+        for (&id, p) in &self.parking {
+            word(id);
+            for &(object, reserved) in &p.spaces {
+                word(object);
+                word(u32::from(reserved));
+            }
+            for &(in_use, next, was) in &p.runways {
+                [in_use, next, u32::from(was)]
+                    .into_iter()
+                    .for_each(&mut word);
             }
         }
     }

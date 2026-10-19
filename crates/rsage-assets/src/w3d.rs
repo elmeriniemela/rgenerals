@@ -450,8 +450,13 @@ fn material(
             return Err(Error("W3D UV count mismatch".into()));
         }
         let mut r = Reader::new(uv);
+        // Stock UVs can be NaN (the Raptor's); such a coordinate draws as zero.
+        let mut coordinate = || -> Result<f32> {
+            let v = f32::from_bits(r.u32()?);
+            Ok(if v.is_finite() { v } else { 0.0 })
+        };
         let uvs: Vec<[f32; 2]> = (0..nv)
-            .map(|_| Ok(texture_coordinate(r.float()?, r.float()?)))
+            .map(|_| Ok(texture_coordinate(coordinate()?, coordinate()?)))
             .collect::<Result<_>>()?;
         (triangle_texture_ids, uvs)
     };

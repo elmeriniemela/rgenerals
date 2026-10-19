@@ -11,6 +11,7 @@
 //! attacks need the ported weapon subset.
 mod dock;
 mod guard;
+pub mod jet;
 mod truck;
 use crate::attack::{self, Attack};
 use crate::motion::{self, Motion};
@@ -145,6 +146,22 @@ pub trait World {
     fn enemies(&self, _a: u32, _b: u32) -> bool {
         false
     }
+    /// `getProducerID` (0 = none).
+    fn producer(&self, _id: u32) -> u32 {
+        0
+    }
+    /// `getPP(producer)` and the PPInfo of the space the object holds.
+    fn parking_info(&self, _id: u32) -> Option<crate::production::PpInfo> {
+        None
+    }
+    /// `getOrientation`.
+    fn orientation(&self, _id: u32) -> f32 {
+        0.0
+    }
+    /// Clip state of each firing weapon slot.
+    fn reload_data(&self, _id: u32) -> Vec<jet::ReloadData> {
+        vec![]
+    }
     /// The object's controlling player (its team for AIAttackState::m_victimTeam).
     fn player(&self, _id: u32) -> Option<u32> {
         None
@@ -244,6 +261,14 @@ pub struct Effects {
     pub force_contain: Option<u32>,
     /// AIExitState: `exitObjectViaDoor` from this container.
     pub exit_via_door: Option<u32>,
+    /// JetAIUpdate `friend_setAllowAirLoco` (and the forced taxiing set).
+    pub jet_air_loco: Option<bool>,
+    /// The current locomotor's ultra-accurate/precise-Z/invalid-position flags.
+    pub ultra_accurate: Option<bool>,
+    /// JetOrHeliParkOrientState: scrubVelocity2D(0) and setPosition.
+    pub park_at: Option<[f32; 3]>,
+    /// JetOrHeliReloadAmmoState: setClipPercentFull's new ammo per weapon slot.
+    pub clip_refill: Vec<(usize, u32)>,
 }
 
 struct Bound<'a, 'c, W: World> {
@@ -307,6 +332,8 @@ struct AiState {
     guard: guard::Guard,
     /// The AI_ENTER state's AIInternalMoveToState instance.
     enter: motion::MoveState,
+    /// JetAIUpdate's state.
+    jet: Option<jet::Jet>,
 }
 /// AIAttackMoveToState: its own move state, retry counters and the nested
 /// AIAttackMoveStateMachine (AI_IDLE without scanning, AI_ATTACK_OBJECT).
@@ -804,6 +831,9 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             },
             AI_DOCK => dock::enter(self),
             AI_ENTER => self.enter_container(),
+            jet::TAXI_FROM_HANGAR => self.jet_taxi_enter(),
+            jet::ORIENT_FOR_PARKING_PLACE => self.jet_orient_enter(),
+            jet::RELOAD_AMMO => self.jet_reload_enter(),
             AI_EXIT => {
                 // AIExitState::onEnter (the enter/exit wanters list is not ported).
                 if self.ai.goal_object.is_some() {
@@ -880,6 +910,9 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             AI_DOCK => dock::update(self),
             AI_ENTER => self.update_enter(),
             AI_EXIT => self.update_exit(),
+            jet::TAXI_FROM_HANGAR => self.jet_taxi_update(),
+            jet::ORIENT_FOR_PARKING_PLACE => self.jet_orient_update(),
+            jet::RELOAD_AMMO => self.jet_reload_update(),
             AI_ATTACK_OBJECT => self.attack_update(None),
             AI_GUARD => self.guard_update(),
             guard::INNER..=guard::AGGRESSOR => self.guard_state_update(state),
@@ -887,6 +920,12 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
         }
     }
     fn exit(&mut self, state: u32) {
+        match state {
+            jet::TAXI_FROM_HANGAR => self.jet_taxi_exit(),
+            jet::ORIENT_FOR_PARKING_PLACE => self.jet_orient_exit(),
+            jet::RELOAD_AMMO => self.jet_reload_exit(),
+            _ => {}
+        }
         if state == AI_ATTACK_MOVE_TO {
             let now = self.world.now();
             self.nested_run(|m, b| m.set(AI_IDLE, now, b).unwrap());
@@ -981,6 +1020,7 @@ impl Ai {
                 truck: None,
                 guard: guard::Guard::new(),
                 enter: motion::MoveState::default(),
+                jet: None,
                 attack_move: AttackMove {
                     machine: Some(
                         Machine::new(vec![state(AI_IDLE), state(AI_ATTACK_OBJECT)]).unwrap(),
@@ -1001,6 +1041,47 @@ impl Ai {
             supply: None,
             turret: None,
         }
+    }
+    /// A JetAIUpdate: JetAIStateMachine or HeliAIStateMachine states.
+    pub fn set_jet(&mut self, needs_runway: bool, helipad: bool, parking_offset: f32) {
+        let mut definitions = self.machine.definitions().to_vec();
+        definitions.extend(jet::definitions(needs_runway));
+        self.machine = Machine::new(definitions).unwrap();
+        self.s.jet = Some(jet::Jet {
+            needs_runway,
+            helipad,
+            parking_offset,
+            ..Default::default()
+        });
+    }
+    /// JetAIUpdate::privateFollowPath(exitProduction) at a hangar: taxi to the space.
+    #[allow(clippy::too_many_arguments)]
+    pub fn jet_taxi_from_hangar<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        producer: u32,
+        _goal: [f32; 3],
+    ) -> bool {
+        if !self.allowed(world.effectively_dead(id), false, CommandSource::Ai) {
+            return false;
+        }
+        self.command(
+            world,
+            id,
+            rng,
+            effects,
+            ctx,
+            CommandSource::Ai,
+            jet::TAXI_FROM_HANGAR,
+            |s| {
+                s.goal_ignore = producer;
+            },
+        );
+        true
     }
     pub fn set_mood(&mut self, mood: Option<Mood>) {
         self.s.mood = mood;
@@ -1035,6 +1116,11 @@ impl Ai {
     /// `TurretAI::getTurretPitch` of the (single) turret, when present.
     pub fn turret_pitch(&self) -> Option<f32> {
         self.turret.as_ref().map(|t| t.snapshot().pitch)
+    }
+    pub fn hash_jet(&self, crc: &mut rsage_compat::checksum::Crc) {
+        if let Some(j) = &self.s.jet {
+            j.hash_state(crc);
+        }
     }
     pub fn hash_turret(&self, crc: &mut rsage_compat::checksum::Crc) {
         let Some(turret) = &self.turret else { return };

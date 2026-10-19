@@ -43,6 +43,10 @@ pub struct Machine {
     state: Snapshot,
 }
 impl Machine {
+    /// The state definitions (to extend a machine before it starts).
+    pub fn definitions(&self) -> &[Definition] {
+        &self.definitions
+    }
     pub fn new(definitions: Vec<Definition>) -> Result<Self, String> {
         if definitions.is_empty() {
             return Err("state machine requires a default state".into());

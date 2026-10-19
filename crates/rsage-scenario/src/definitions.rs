@@ -232,6 +232,7 @@ pub fn load_named(
         range: None,
         auto_reload_when_idle: 0,
         aim_delta: 0.0,
+        return_to_base: false,
         extra_weapons: [None, None],
         excluded_modules: declared_behaviors(catalog, unit),
     };
@@ -255,6 +256,7 @@ pub fn load_named(
         w.range = None;
         w.auto_reload_when_idle = 0;
         w.aim_delta = 0.0;
+        w.return_to_base = false;
         w.weapon = name.clone();
         if apply_weapon(template, &one("Weapon", name)?, positioned, &mut w).is_ok()
             && w.damage_type.supported_health_damage()
@@ -573,11 +575,11 @@ fn apply_weapon(
                 Value::UInt(frames) => d.auto_reload_when_idle = *frames,
                 _ => return Err(Error(format!("unsupported {}", e.token))),
             },
-            "AutoReloadsClip" => {
-                if index_name("TheWeaponReloadNames", v) != Some("YES") {
-                    return Err(Error("manual reload unsupported".into()));
-                }
-            }
+            "AutoReloadsClip" => match index_name("TheWeaponReloadNames", v) {
+                Some("YES") => d.return_to_base = false,
+                Some("RETURN_TO_BASE") => d.return_to_base = true,
+                _ => return Err(Error("manual reload unsupported".into())),
+            },
             "AntiGround"
             | "AntiAirborneVehicle"
             | "AntiAirborneInfantry"

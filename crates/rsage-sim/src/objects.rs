@@ -112,10 +112,9 @@ pub enum ModuleData {
         mood: Option<ai::Mood>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turret: Option<crate::turret::Data>,
-        /// JetAIUpdate of a helipad helicopter (`NeedsRunway = No`): its update never
-        /// sleeps; runway, parking, landing and reload states are not ported.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        jet: bool,
+        /// JetAIUpdateModuleData: its update never sleeps.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        jet: Option<JetData>,
     },
     SlowDeath {
         tag: String,
@@ -517,8 +516,22 @@ pub struct Object {
     force_reload_at: u32,
     /// The current locomotor set is SET_TAXIING.
     taxiing: bool,
+    /// `Object::getProducerID` (0 = none).
+    producer: u32,
     /// JetAIUpdate flags.
     jet: Option<JetFlags>,
+}
+/// `JetAIUpdateModuleData` (durations in frames).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct JetData {
+    pub needs_runway: bool,
+    pub keeps_parking_space: bool,
+    pub parking_offset: f32,
+    pub takeoff_pause: u32,
+    pub takeoff_dist_for_max_lift: f32,
+    pub min_height: f32,
+    pub out_of_ammo_damage_per_second: f32,
+    pub return_to_base_idle: u32,
 }
 /// JetAIUpdate's ALLOW_AIR_LOCO and HAS_PRODUCER_LOCATION flags.
 #[derive(Debug, Clone, Copy, Default)]
@@ -804,6 +817,23 @@ impl ai::World for View<'_> {
     }
     fn player(&self, id: u32) -> Option<u32> {
         self.0.object(id).map(|o| o.actor.player)
+    }
+    fn producer(&self, id: u32) -> u32 {
+        self.0.object(id).map_or(0, |o| o.producer)
+    }
+    fn parking_info(&self, id: u32) -> Option<crate::production::PpInfo> {
+        let producer = self.0.parking_airfield(self.producer(id))?;
+        self.0.pp_info(producer, id)
+    }
+    fn orientation(&self, id: u32) -> f32 {
+        self.0
+            .partition
+            .as_ref()
+            .and_then(|p| p.entry(id))
+            .map_or(0.0, |e| e.angle)
+    }
+    fn reload_data(&self, id: u32) -> Vec<ai::jet::ReloadData> {
+        self.0.reload_data(id)
     }
     fn closest_of_kind(&self, id: u32, kind: &str) -> Option<u32> {
         self.0.closest_of_kind(id, kind)
@@ -1122,6 +1152,10 @@ impl World {
             {
                 let mut module = Ai::new(force_idle_frames);
                 module.set_mood(mood);
+                if let ModuleData::AiUpdate { jet: Some(j), .. } = &spec.data {
+                    let helipad = self.templates[template].is_kind_of("PRODUCED_AT_HELIPAD");
+                    module.set_jet(j.needs_runway, helipad, j.parking_offset);
+                }
                 if let Some(data) = turret {
                     module.set_turret(data, now, &mut self.random.logic);
                 }
@@ -1209,6 +1243,7 @@ impl World {
             }),
             force_reload_at: 0,
             taxiing: false,
+            producer: 0,
             jet: None,
         }));
         if self.lookup.len() <= id as usize {
@@ -1665,14 +1700,58 @@ impl World {
         }
         Ok(())
     }
-    /// The object's AI is a (helipad) JetAIUpdate.
+    /// Each firing weapon slot's clip for JetOrHeliReloadAmmoState
+    /// (`getClipReloadTime` with the weapon bonus).
+    fn reload_data(&self, id: u32) -> Vec<ai::jet::ReloadData> {
+        let Some(index) = self.index(id) else {
+            return vec![];
+        };
+        let o = self.objects[index].as_ref().unwrap();
+        let Some(d) = self.templates[o.template].definitions.as_ref() else {
+            return vec![];
+        };
+        let bonus = self.weapon_bonus(o.template, self.weapon_bonus_flags(index));
+        let rate = bonus.field(crate::veterancy::RATE_OF_FIRE);
+        (0..3)
+            .filter_map(|slot| {
+                let w = d.slot(slot)?;
+                let remaining = if slot == 0 {
+                    o.actor.ammo
+                } else {
+                    o.slots[slot - 1].ammo
+                };
+                Some(ai::jet::ReloadData {
+                    slot,
+                    remaining: if w.clip_size == 0 {
+                        remaining
+                    } else {
+                        remaining.min(w.clip_size)
+                    },
+                    clip: w.clip_size,
+                    reload_frames: real_to_int_floor(w.reload_frames as f32 / rate) as u32,
+                })
+            })
+            .collect()
+    }
+    /// The object's JetAIUpdateModuleData.
+    pub(super) fn jet_data(&self, index: usize) -> Option<JetData> {
+        self.objects[index]
+            .as_ref()?
+            .modules
+            .iter()
+            .find_map(|m| match m {
+                ModuleData::AiUpdate { jet, .. } => *jet,
+                _ => None,
+            })
+    }
+    /// The object's AI is a JetAIUpdate.
     fn jet_module(&self, index: usize) -> bool {
         self.objects[index]
             .as_ref()
             .unwrap()
             .modules
             .iter()
-            .any(|m| matches!(m, ModuleData::AiUpdate { jet: true, .. }))
+            .any(|m| matches!(m, ModuleData::AiUpdate { jet: Some(_), .. }))
     }
     /// `AIUpdateInterface::chooseLocomotorSet` (JetAIUpdate's override forces the
     /// taxiing set without air locomotion): a new current locomotor, constructed with
@@ -1714,22 +1793,39 @@ impl World {
         self.locomotors.insert(id, (locomotor, goal));
         Ok(())
     }
-    /// `JetAIUpdate::getProducerLocation`: without a reserved parking space (no
-    /// runway parking is ported) air locomotion is allowed and the normal set chosen.
+    /// `JetAIUpdate::getProducerLocation`: a jet holding a parking space at its
+    /// (living, unsold) airfield stays on the taxiing set; otherwise air locomotion is
+    /// allowed and the normal set chosen.
     pub(super) fn jet_producer_location(&mut self, index: usize) {
-        let Some(jet) = self.objects[index].as_ref().unwrap().jet else {
+        let o = self.objects[index].as_ref().unwrap();
+        let Some(jet) = o.jet else {
             return;
         };
         if jet.has_producer_location {
             return;
         }
-        let o = self.objects[index].as_mut().unwrap();
-        o.jet = Some(JetFlags {
-            allow_air_loco: true,
+        let (id, producer) = (o.actor.id, o.producer);
+        let parked =
+            self.parking_airfield(producer).is_some() && self.has_reserved_space(producer, id);
+        self.objects[index].as_mut().unwrap().jet = Some(JetFlags {
+            allow_air_loco: !parked,
             has_producer_location: true,
         });
-        self.choose_locomotor_set(index, false)
+        self.choose_locomotor_set(index, parked)
             .expect("validated locomotor set");
+    }
+    /// `getPP`: the producer when it is a living, unsold FS_AIRFIELD with parking.
+    pub(super) fn parking_airfield(&self, producer: u32) -> Option<u32> {
+        let o = self.object(producer)?;
+        (!Self::effectively_dead(o)
+            && !o.sold
+            && self.templates[o.template].is_kind_of("FS_AIRFIELD")
+            && self
+                .production
+                .as_ref()
+                .and_then(|s| s.specs[o.template].as_ref())
+                .is_some_and(|s| matches!(s.exit, crate::production::Exit::Parking(_))))
+        .then_some(producer)
     }
     pub fn pathfinder(&self) -> Option<&Pathfinder> {
         self.pathfinder.as_ref()
@@ -1901,6 +1997,8 @@ impl World {
         };
         let (position, angle) = (p.position, p.angle);
         let (handle, physics) = self.physics.get_mut(&id).unwrap();
+        // Locomotor::setPhysicsOptions.
+        physics.set_extra_friction(loco.extra_friction());
         match command {
             LocoCommand::Move {
                 goal,
@@ -2376,9 +2474,17 @@ impl World {
             return Err("defer destruction until update completes".into());
         }
         let index = self.index(id).ok_or("missing object")?;
+        // JetAIUpdate::onDelete: release the parking space at the producer.
+        if self.objects[index].as_ref().unwrap().jet.is_some() {
+            let producer = self.objects[index].as_ref().unwrap().producer;
+            if self.parking_airfield(producer).is_some() {
+                self.release_space(producer, id);
+            }
+        }
         self.remove_construction_power(index);
         if let Some(p) = &mut self.production {
             p.queues.remove(&id);
+            p.parking.remove(&id);
         }
         self.pending_destroy.retain(|&pending| pending != id);
         // Object::~Object -> removeObjectFromPathfindMap -> removeUnitFromPathfindMap.
@@ -2986,7 +3092,7 @@ impl World {
                 } => {
                     let sleep = self.update_ai(index, locomotor_sleep, &mut emit);
                     // JetAIUpdate::update: "for now, must not sleep".
-                    let sleep = if jet { SLEEP_NONE } else { sleep };
+                    let sleep = if jet.is_some() { SLEEP_NONE } else { sleep };
                     if let Some(bored) = dozer_bored_frames {
                         self.update_construction(index);
                         self.update_dozer_idle(index, bored, dozer.map_or(0.0, |d| d.bored_range));
@@ -3754,6 +3860,45 @@ impl World {
         if let Some(container) = effects.exit_via_door {
             self.exit_via_door(container, id);
         }
+        self.apply_jet_effects(id, effects);
+    }
+    /// The jet states' world changes, in the order the states make them.
+    fn apply_jet_effects(&mut self, id: u32, effects: &ai::Effects) {
+        let Some(index) = self.index(id) else { return };
+        if let Some(allow) = effects.jet_air_loco {
+            if let Some(j) = &mut self.objects[index].as_mut().unwrap().jet {
+                j.allow_air_loco = allow;
+            }
+            if !allow {
+                self.choose_locomotor_set(index, true)
+                    .expect("validated locomotor set");
+            }
+        }
+        if let Some(on) = effects.ultra_accurate
+            && let Some((loco, _)) = self.locomotors.get_mut(&id)
+        {
+            loco.set_ultra_accurate(on);
+        }
+        if let Some(at) = effects.park_at {
+            if let Some((_, physics)) = self.physics.get_mut(&id) {
+                physics.scrub_velocity_2d(0.0);
+            }
+            self.set_position(id, at).expect("bounded parking position");
+        }
+        let now = self.tick;
+        let o = self.objects[index].as_mut().unwrap();
+        for &(slot, ammo) in &effects.clip_refill {
+            // Weapon::setClipPercentFull: the clip, then ready at once.
+            let (a, ready, reloading) = if slot == 0 {
+                (&mut o.actor.ammo, &mut o.actor.ready_at, &mut o.reloading)
+            } else {
+                let s = &mut o.slots[slot - 1];
+                (&mut s.ammo, &mut s.ready_at, &mut s.reloading)
+            };
+            *a = ammo;
+            *ready = now;
+            *reloading = false;
+        }
     }
     /// `Weapon::processRequestAssistance`: equal objects of the player within the
     /// 2D range that have an AssistedTargetingUpdate and are free to assist.
@@ -3845,6 +3990,7 @@ impl World {
         let death_type = d.death_type.clone();
         let request_assist_range = d.request_assist_range;
         let auto_reload_when_idle = d.auto_reload_when_idle;
+        let return_to_base = d.return_to_base;
         // Weapon::computeBonus: the veterancy rate of fire shortens delays (floor of
         // the quotient) and the damage bonus scales the dealt damage.
         let bonus = self.weapon_bonus(template, self.weapon_bonus_flags(index));
@@ -3882,7 +4028,11 @@ impl World {
         };
         *ammo -= 1;
         *last_shot = Some(tick);
-        if *ammo == 0 {
+        if *ammo == 0 && return_to_base {
+            // Weapon::privateFireWeapon without AutoReloadsClip: OUT_OF_AMMO.
+            *ready_at = 0x7fff_ffff;
+            *reloading = false;
+        } else if *ammo == 0 {
             *ammo = if clip == 0 { i32::MAX as u32 } else { clip };
             *ready_at = tick + reload;
             *reloading = true;
@@ -4244,6 +4394,7 @@ impl World {
             if let Some(ai) = &o.ai {
                 ai.hash_mood(&mut crc);
                 ai.hash_turret(&mut crc);
+                ai.hash_jet(&mut crc);
             }
         }
         if let Some(p) = &self.partition {

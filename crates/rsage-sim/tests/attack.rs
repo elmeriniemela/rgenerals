@@ -86,6 +86,7 @@ fn setup() -> (Scenario, Definitions) {
         excluded_modules: vec![],
         auto_reload_when_idle: 0,
         aim_delta: 0.0,
+        return_to_base: false,
         extra_weapons: [None, None],
         range: None,
     };

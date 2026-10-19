@@ -209,12 +209,12 @@ impl Store {
         ) {
             (Some(m), None) => (Exit::SupplyCenter, m),
             (None, Some(m)) => (Exit::Default, m),
-            // ParkingPlaceBehavior as the exit: only its helipad is ported.
+            // ParkingPlaceBehavior as the exit (an airfield).
             (None, None) if module("ParkingPlaceBehavior").is_some() => {
-                let Some(park) = self.heli_park(vfs, name)? else {
+                let Some(spec) = self.parking_spec(vfs, name)? else {
                     return Ok(None);
                 };
-                (Exit::Helipad(park.0, park.1), update)
+                (Exit::Parking(Box::new(spec)), update)
             }
             // Only upgrades can be researched here.
             (None, None) => (Exit::None, update),
@@ -238,10 +238,8 @@ impl Store {
         };
         let doors = match last(update, "NumDoorAnimations") {
             Some(Value::Int(0)) | None => None,
-            // Helipad aircraft need no door (DOOR_NONE_NEEDED); the airfield's per-space
-            // doors serve only runway jets.
-            _ if matches!(exit_kind, Exit::Helipad(..)) => None,
-            Some(Value::Int(1)) => Some(Doors {
+            Some(Value::Int(n)) if (1..=4).contains(&n) => Some(Doors {
+                count: n as u32,
                 opening: frames("DoorOpeningTime"),
                 wait_open: frames("DoorWaitOpenTime"),
                 closing: frames("DoorCloseTime"),
@@ -425,9 +423,12 @@ impl Store {
         let ground_mover = ground_surfaces
             && matches!(appearance.as_str(), "TWO_LEGS" | "FOUR_WHEELS" | "TREADS")
             && behavior_z == "NO_Z_MOTIVE_FORCE";
-        // Flying HOVER with lift (Chinook); other airborne appearances stay unsupported.
-        let hover =
-            air_surfaces && appearance == "HOVER" && behavior_z == "SURFACE_RELATIVE_HEIGHT";
+        // Flying HOVER (Chinook) or WINGS (jets) with lift; other airborne appearances
+        // stay unsupported.
+        let wings =
+            air_surfaces && appearance == "WINGS" && behavior_z == "SURFACE_RELATIVE_HEIGHT";
+        let hover = wings
+            || air_surfaces && appearance == "HOVER" && behavior_z == "SURFACE_RELATIVE_HEIGHT";
         // Missiles: AIR-only THRUST (which may not use ZAxisBehavior or lift).
         let thrust = air_surfaces
             && appearance == "THRUST"
@@ -437,7 +438,7 @@ impl Store {
         if !(ground_mover || hover || thrust)
             || thing.is_kind_of("IMMOBILE")
             || nonzero("Extra2DFriction")
-            || (nonzero("MinSpeed") && !thrust)
+            || (nonzero("MinSpeed") && !thrust && !wings)
         {
             return Err(Error(format!("unsupported ground locomotor {loco}")));
         }
@@ -497,6 +498,14 @@ impl Store {
                     preferred_height: scalar("PreferredHeight", 0.0)?,
                     preferred_height_damping: scalar("PreferredHeightDamping", 1.0)?,
                     speed_limit_z: scalar("SpeedLimitZ", 999_999.0)?,
+                    wings: wings
+                        .then(|| -> Result<_> {
+                            Ok(rsage_sim::locomotor::Wings {
+                                min_speed: scalar("MinSpeed", 0.0)?,
+                                circling_radius: scalar("CirclingRadius", 0.0)?,
+                            })
+                        })
+                        .transpose()?,
                 })
             } else {
                 None
@@ -643,6 +652,89 @@ impl Store {
                     }
                     _ => None,
                 })
+        }))
+    }
+    /// `ParkingPlaceBehaviorModuleData` and the default model's parking/runway bones
+    /// (`buildInfo`). None when a space or runway bone is missing.
+    pub fn parking_spec(
+        &self,
+        vfs: &VirtualFileSystem,
+        name: &str,
+    ) -> Result<Option<rsage_sim::production::ParkingSpec>> {
+        use rsage_sim::production::{ParkingSpec, Space};
+        let thing = self.thing(name)?;
+        let Some(m) = thing
+            .behaviors
+            .iter()
+            .find(|m| m.module.name == "ParkingPlaceBehavior")
+        else {
+            return Ok(None);
+        };
+        let field = |token: &str| m.module.fields.iter().rev().find(|e| e.token == token);
+        let int = |token: &str| match field(token).map(|e| &e.value) {
+            Some(Value::Int(n)) => *n,
+            _ => 0,
+        };
+        let real = |token: &str| field(token).and_then(|e| e.value.real()).unwrap_or(0.0);
+        let flag = |token: &str| matches!(field(token).map(|e| &e.value), Some(Value::Bool(true)));
+        if real("LandingDeckHeightOffset") != 0.0 {
+            return Ok(None);
+        }
+        let Some(model) = self.default_model(name)? else {
+            return Ok(None);
+        };
+        let bones = rsage_assets::w3d::pristine_bone_transforms(
+            vfs,
+            &format!("art/w3d/{}.w3d", model.to_ascii_lowercase()),
+        )?;
+        // Matrix3D::Get_Z_Rotation of the pristine bone.
+        let bone = |n: String| {
+            bones
+                .iter()
+                .find(|(b, _)| *b == n)
+                .map(|(_, m)| ([m[0][3], m[1][3], m[2][3]], m[1][0].atan2(m[0][0])))
+        };
+        let (rows, cols) = (int("NumRows").max(0), int("NumCols").max(0));
+        let mut spaces = vec![];
+        for row in 0..rows {
+            for col in 0..cols {
+                let (r, c) = (row + 1, col + 1);
+                let (Some(han), Some(park), Some(prep)) = (
+                    bone(format!("runway{c}park{r}han")),
+                    bone(format!("runway{c}parking{r}")),
+                    bone(format!("runway{c}prep{r}")),
+                ) else {
+                    return Ok(None);
+                };
+                spaces.push(Space {
+                    hangar: han.0,
+                    hangar_angle: han.1,
+                    location: park.0,
+                    angle: park.1,
+                    prep: prep.0,
+                    runway: col as usize,
+                });
+            }
+        }
+        let mut runways = vec![];
+        if flag("HasRunways") {
+            for c in 1..=cols {
+                let (Some(start), Some(end)) = (
+                    bone(format!("runwaystart{c}")),
+                    bone(format!("runwayend{c}")),
+                ) else {
+                    return Ok(None);
+                };
+                runways.push((start.0, end.0));
+            }
+        }
+        Ok(Some(ParkingSpec {
+            heli_park: bone("helipark01".into()),
+            spaces,
+            runways,
+            approach_height: real("ApproachHeight"),
+            park_in_hangars: flag("ParkInHangars"),
+            heal_amount: real("HealAmountPerSecond"),
         }))
     }
     /// `ParkingPlaceBehavior`'s HeliPark01 bone (pristine position and Z rotation of

@@ -33,7 +33,7 @@ fn ai() -> ModuleSpec {
             force_idle_frames: 1,
             mood: None,
             turret: None,
-            jet: false,
+            jet: None,
         },
         MODULEINTERFACE_UPDATE,
         Phase::Initial,
@@ -93,6 +93,7 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
         excluded_modules: vec![],
         auto_reload_when_idle: 0,
         aim_delta: 0.0,
+        return_to_base: false,
         extra_weapons: [None, None],
         range: Some(RangeDefinition {
             attack_range: 100.0,

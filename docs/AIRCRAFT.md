@@ -10,6 +10,7 @@ scenario; no stock executable has been used as an oracle.
 cargo run --release -p rsage-viewer -- scenarios/comanche-airfield.json --paused
 cargo run --release -p rsage-viewer -- scenarios/comanche-attack.json --paused
 cargo run --release -p rsage-viewer -- scenarios/patriot-comanche.json --paused
+cargo run --release -p rsage-viewer -- scenarios/raptor-airfield.json --paused
 ```
 
 ## Lifecycle
@@ -45,6 +46,26 @@ tracked, so `checkDestination` passes every on-map cell (exact for one aircraft)
 minimum-range retreat of `computeApproachTarget` and contact weapons are not ported.
 The Comanche turns its body to aim ([ATTACK](ATTACK.md#turning-to-aim)).
 
+## Runway jets: parking
+
+Runway jets (`NeedsRunway`, the Raptor) load their JetAIUpdate with the
+JetAIStateMachine states; their WINGS locomotor parses but does not fly yet.
+
+| Step | Source | Rust |
+|---|---|---|
+| Spaces | `buildInfo`: NumRows x NumCols spaces from RunwayNParkMHan/RunwayNParkingM/RunwayNPrepM bones, runways from RunwayStartN/RunwayEndN (world = airfield transform); `purgeDead` | `parking_spec`, `parking_state` |
+| Queue | `queueCreateUnit`: a runway aircraft reserves a space's door (`reserveDoorForExit`) or is refused; cancel unreserves it | `queue_unit`, `reserve_door_for_exit`, `unreserve_door_for_exit` |
+| Doors | ProductionUpdate's four `DoorInfo`s: opening/waiting/closing per door, `setHoldDoorOpen` while a jet holds its space | `update_doors`, `set_hold_door_open` |
+| Exit | `exitObjectViaDoor`: the space takes the new jet, `reserveSpace`/`calcPPInfo`, created in its hangar at the hangar bone's heading, then `aiFollowExitProductionPath([parkingSpace])` | `exit_parking`, `reserve_space`, `pp_info` |
+| Producer location | Holding a space at its airfield: no air locomotion, the taxiing set | `jet_producer_location` |
+| Taxi | `JetOrHeliTaxiState(FROM_HANGAR)` over `AIMoveOutOfTheWayState`: path [position, parking space], ultra-accurate locomotor (double turn rate, 0.5 extra friction) | `ai/jet.rs`, `Motion::enter_out_of_the_way`, `Path::preset` |
+| Orient | `JetOrHeliParkOrientState`: placed on the space, turned to its heading | `jet_orient_update` |
+| Reload | `JetOrHeliReloadAmmoState`: the longest reload biased by emptiness, clips refilled in proportion | `jet_reload_update` |
+| Delete | `JetAIUpdate::onDelete` releases the space | `destroy` |
+
+`scenarios/raptor-airfield.json` shows two Raptors filling spaces 1 and 2. Weapons with
+`AutoReloadsClip = RETURN_TO_BASE` stay OUT_OF_AMMO when empty.
+
 ## Shot down
 
 The Patriot's anti-air slot fires at hovering helicopters through the same per-slot
@@ -61,7 +82,8 @@ weapons. `HelicopterSlowDeathBehavior` extends the slow death:
 
 ## Not ported
 
-Runway jets (parking spaces, runways, taxi, takeoff/landing, return to base, reload),
+Runway jet flight (WINGS, takeoff/landing, runway reservations, taxi to takeoff, return to
+base, the dead-airfield states), better-parking-space reassignment, aircraft carriers,
 landing on an airfield (`doLandingCommand`) and parked healing, the minimum-height draw
 offset, JETEXHAUST conditions, lockon; in the death spiral the blade bone position
 (blade debris start at the copter), tree collisions, bridge layers, pilot ejection,
