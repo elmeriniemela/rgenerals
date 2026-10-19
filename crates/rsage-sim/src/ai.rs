@@ -871,7 +871,12 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             },
             AI_ATTACK_MOVE_TO => self.update_attack_move(),
             // AIDeadState::update: no locomotor goal, stays effectively dead.
-            AI_DEAD => sm::CONTINUE,
+            AI_DEAD => {
+                if let Some(m) = self.motion.as_deref_mut() {
+                    m.set_goal_none();
+                }
+                sm::CONTINUE
+            }
             AI_DOCK => dock::update(self),
             AI_ENTER => self.update_enter(),
             AI_EXIT => self.update_exit(),

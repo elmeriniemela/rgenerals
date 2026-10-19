@@ -367,6 +367,7 @@ fn slow_death(fields: &[Entry]) -> Result<rsage_sim::objects::death::SlowDeath> 
         fx,
         unsupported: real(fields, "FlingForce", 0.0) > 0.0
             || fields.iter().any(|e| e.token == "Weapon"),
+        heli: None,
     })
 }
 
@@ -995,6 +996,45 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     other => rsage_sim::upgrade::Effect::Unported {
                         name: other.to_owned(),
                     },
+                },
+            },
+            "HelicopterSlowDeathBehavior" => ModuleData::SlowDeath {
+                tag,
+                data: {
+                    let name = |token: &str| {
+                        fields
+                            .iter()
+                            .rev()
+                            .find(|e| e.token == token)
+                            .and_then(|e| match &e.value {
+                                Value::Str(s) => Some(s.clone()),
+                                Value::Tokens(t) if t.len() == 1 => Some(t[0].clone()),
+                                _ => None,
+                            })
+                    };
+                    let mut data = slow_death(fields)?;
+                    data.heli = Some(rsage_sim::objects::death::HeliDeath {
+                        spiral_turn_rate: real(fields, "SpiralOrbitTurnRate", 0.0),
+                        spiral_forward_speed: real(fields, "SpiralOrbitForwardSpeed", 0.0),
+                        spiral_damping: real(fields, "SpiralOrbitForwardSpeedDamping", 1.0),
+                        min_self_spin: real(fields, "MinSelfSpin", 0.0),
+                        max_self_spin: real(fields, "MaxSelfSpin", 0.0),
+                        self_spin_update_delay: real(fields, "SelfSpinUpdateDelay", 0.0),
+                        self_spin_update_amount: real(fields, "SelfSpinUpdateAmount", 0.0),
+                        fall_how_fast: real(fields, "FallHowFast", 0.0),
+                        blade_delay: [
+                            real(fields, "MinBladeFlyOffDelay", 0.0),
+                            real(fields, "MaxBladeFlyOffDelay", 0.0),
+                        ],
+                        max_braking: real(fields, "MaxBraking", 99999.0),
+                        ground_to_final: real(fields, "DelayFromGroundToFinalDeath", 0.0),
+                        ocl_blade: name("OCLBlade"),
+                        ocl_eject_pilot: name("OCLEjectPilot"),
+                        ocl_hit_ground: name("OCLHitGround"),
+                        ocl_final: name("OCLFinalBlowUp"),
+                        final_rubble: name("FinalRubbleObject"),
+                    });
+                    data
                 },
             },
             "SlowDeathBehavior" => ModuleData::SlowDeath {

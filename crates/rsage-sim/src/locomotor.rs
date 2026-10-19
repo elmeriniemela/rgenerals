@@ -32,6 +32,9 @@ pub struct Definition {
     /// THRUST appearance (missiles): `moveTowardsPositionThrust`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thrust: Option<Thrust>,
+    /// `LocomotorWorksWhenDead`: a dead AI keeps driving it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub works_when_dead: bool,
 }
 /// THRUST controller inputs (see `thrust.rs`): the missile locomotors are AIR-only,
 /// accelerate along the heading and steer by turning the heading toward the velocity.
@@ -166,6 +169,9 @@ pub struct WheelState {
 pub struct Locomotor {
     definition: Definition,
     state: Snapshot,
+    /// `m_maxLift`/`m_maxBraking` (BIGNUM until a death behavior lowers them).
+    max_lift: f32,
+    max_braking: f32,
     /// Air controllers: the transform's X column after the last setOrientation and
     /// the yaw read back from it, so idle refreshes keep the original rounding.
     air_rotation: Option<([f32; 2], u32)>,
@@ -272,6 +278,8 @@ impl Locomotor {
             maintain: None,
         });
         Ok(Self {
+            max_lift: BIGNUM,
+            max_braking: BIGNUM,
             air_rotation: None,
             thrust,
             definition,
@@ -351,7 +359,7 @@ impl Locomotor {
     ) -> Result {
         let max_speed = self.max_speed(input.damaged);
         let desired_speed = input.desired_speed.min(max_speed);
-        let stop_distance = (max_speed / self.definition.braking) * max_speed / 2.0;
+        let stop_distance = (max_speed / self.braking()) * max_speed / 2.0;
         if input.path_distance > 10.0 && input.path_distance > stop_distance {
             self.state.braking = false;
             if let Some(w) = &mut self.state.wheels {
@@ -560,7 +568,7 @@ impl Locomotor {
         if backwards {
             actual = -actual;
         }
-        let slowdown_time = actual / self.definition.braking + 1.0;
+        let slowdown_time = actual / self.braking() + 1.0;
         let slowdown_distance = (actual / 1.5) * slowdown_time + actual;
         let effective_slowdown = slowdown_distance.max(10.0);
         if rel.abs() > PI / 12.0 {
@@ -608,9 +616,9 @@ impl Locomotor {
             // The original computes/clamps the squared ratio, then overwrites it.
             w.braking_factor = 1.0;
             goal_speed = if slowdown_distance > input.path_distance {
-                (actual - self.definition.braking).max(0.0)
+                (actual - self.braking()).max(0.0)
             } else if slowdown_distance > input.path_distance * 0.75 {
-                (actual - self.definition.braking / 2.0).max(0.0)
+                (actual - self.braking() / 2.0).max(0.0)
             } else {
                 actual
             };
@@ -633,8 +641,7 @@ impl Locomotor {
             } else {
                 self.definition.acceleration
             };
-            let brake =
-                self.state.wheels.as_ref().unwrap().braking_factor * self.definition.braking;
+            let brake = self.state.wheels.as_ref().unwrap().braking_factor * self.braking();
             let accel = if backwards {
                 if delta < 0.0 { -max_accel } else { brake }
             } else if delta > 0.0 {
@@ -676,7 +683,7 @@ impl Locomotor {
         let dy = position[1] - input.goal[1];
         let mut goal_speed = (1.0 - coefficient) * input.desired_speed;
         let actual = physics.forward_speed_2d([angle.cos(), angle.sin()]);
-        let slowdown_time = actual / self.definition.braking;
+        let slowdown_time = actual / self.braking();
         let slowdown_distance = (actual / 1.5) * slowdown_time;
         if dx * dx + dy * dy < (2.0 * 10.0) * (2.0 * 10.0) && coefficient > 0.05 {
             goal_speed = actual * 0.6;
@@ -692,9 +699,9 @@ impl Locomotor {
             let ratio = slowdown_distance / input.path_distance;
             self.state.tread_braking_factor = (ratio * ratio).min(5.0);
             goal_speed = if slowdown_distance > input.path_distance {
-                (actual - self.definition.braking).max(0.0)
+                (actual - self.braking()).max(0.0)
             } else if slowdown_distance > input.path_distance * 0.75 {
-                (actual - self.definition.braking / 2.0).max(0.0)
+                (actual - self.braking() / 2.0).max(0.0)
             } else {
                 actual
             };
@@ -708,7 +715,7 @@ impl Locomotor {
                     self.definition.acceleration
                 }
             } else {
-                -self.state.tread_braking_factor * self.definition.braking
+                -self.state.tread_braking_factor * self.braking()
             };
             let mass = physics.definition().mass;
             let mut force = mass * acceleration;
@@ -765,9 +772,7 @@ impl Locomotor {
         let angle = self.rotate(position, angle, turn_goal, self.turn_rate(input.damaged));
         let coefficient = (relative_angle.abs() / (PI / 4.0)).min(1.0);
         let mut goal_speed = (1.0 - coefficient) * input.desired_speed;
-        if input.path_distance < slowdown(actual_speed, self.definition.braking)
-            && !input.no_slow_down
-        {
+        if input.path_distance < slowdown(actual_speed, self.braking()) && !input.no_slow_down {
             goal_speed = 0.0;
         }
         let delta = goal_speed - actual_speed;
@@ -780,7 +785,7 @@ impl Locomotor {
                     self.definition.acceleration
                 }
             } else {
-                -self.definition.braking
+                -self.braking()
             };
             let mut force = mass * acceleration;
             let maximum = mass * delta;
@@ -812,9 +817,7 @@ impl Locomotor {
         let force_direction = [angle.cos(), angle.sin()];
         let angle = self.rotate(position, angle, input.goal, self.turn_rate(input.damaged));
         let mut goal_speed = input.desired_speed;
-        if !input.no_slow_down
-            && input.path_distance < slowdown(actual_speed, self.definition.braking)
-        {
+        if !input.no_slow_down && input.path_distance < slowdown(actual_speed, self.braking()) {
             goal_speed = 0.0;
         }
         let delta = goal_speed - actual_speed;
@@ -827,7 +830,7 @@ impl Locomotor {
                     self.definition.acceleration
                 }
             } else {
-                -self.definition.braking
+                -self.braking()
             };
             let mut force = mass * acceleration;
             let maximum = mass * delta;
@@ -880,7 +883,8 @@ impl Locomotor {
         let air = self.definition.air.as_ref().unwrap();
         let gravity = physics.definition().gravity;
         let gross = if damaged { air.damaged_lift } else { air.lift };
-        let gross = gross.min(BIGNUM);
+        // getMaxLift: the template lift capped by m_maxLift.
+        let gross = Self::capped(gross, self.max_lift);
         let net = (gross + gravity).max(0.0);
         let vz = physics.snapshot().velocity[2];
         let max_accel = if vz < 0.0 { net } else { gravity };
@@ -911,6 +915,22 @@ impl Locomotor {
         self.thrust.as_mut().expect("thrust locomotor").heading = x;
         yaw
     }
+    /// `getBraking`: the template braking capped by `m_maxBraking`.
+    fn braking(&self) -> f32 {
+        Self::capped(self.definition.braking, self.max_braking)
+    }
+    /// `setMaxLift` (HelicopterSlowDeathBehavior lowers it below gravity).
+    pub fn set_max_lift(&mut self, lift: f32) {
+        self.max_lift = lift;
+    }
+    /// `setMaxBraking`.
+    pub fn set_max_braking(&mut self, braking: f32) {
+        self.max_braking = braking;
+    }
+    /// `getLocomotorWorksWhenDead`.
+    pub fn works_when_dead(&self) -> bool {
+        self.definition.works_when_dead
+    }
     /// `getMaxAcceleration` and friends: the template value capped by the runtime limit.
     fn capped(template: f32, limit: f32) -> f32 {
         if template > limit { limit } else { template }
@@ -932,7 +952,7 @@ impl Locomotor {
         if desired_speed > max_speed {
             desired_speed = max_speed;
         }
-        let braking = Self::capped(self.definition.braking, BIGNUM);
+        let braking = Self::capped(self.braking(), BIGNUM);
         let distance_to_stop = (max_speed / braking) * max_speed / 2.0;
         let mut path_distance = input.path_distance;
         if path_distance > 10.0 && path_distance > distance_to_stop {
@@ -1034,7 +1054,7 @@ impl Locomotor {
             let speed = (vx * vx + vy * vy + vz * vz).sqrt();
             if vx + vy + vz >= 0.0 { speed } else { -speed }
         };
-        let braking = self.definition.braking;
+        let braking = self.braking();
         let mut desired = desired;
         if braking > 0.0 {
             let slow = {
@@ -1216,7 +1236,7 @@ impl Locomotor {
                         self.definition.acceleration
                     }
                 } else {
-                    -self.definition.braking
+                    -self.braking()
                 };
                 let mut force = mass * acceleration;
                 let maximum = mass * delta;

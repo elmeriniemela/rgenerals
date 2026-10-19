@@ -164,7 +164,16 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             for module in &template.modules {
                 let names: Vec<&String> = match &module.data {
                     rsage_sim::objects::ModuleData::SlowDeath { data, .. } => {
-                        data.ocl.iter().flatten().collect()
+                        let mut names: Vec<&String> = data.ocl.iter().flatten().collect();
+                        if let Some(h) = &data.heli {
+                            names.extend(
+                                [&h.ocl_blade, &h.ocl_hit_ground, &h.ocl_final]
+                                    .into_iter()
+                                    .flatten(),
+                            );
+                            wanted.extend(h.final_rubble.iter().cloned());
+                        }
+                        names
                     }
                     rsage_sim::objects::ModuleData::CreateObjectDie { ocl, .. } => vec![ocl],
                     _ => vec![],

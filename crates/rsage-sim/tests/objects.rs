@@ -902,6 +902,7 @@ fn locomotor_probe_wakes_ai_before_physics_holds_and_clones_without_draws_per_ti
         allow_airborne_motive: false,
         stick_to_ground: true,
         airborne_friction: false,
+        works_when_dead: false,
         air: None,
         thrust: None,
     };
@@ -1115,6 +1116,7 @@ fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> Wo
             allow_airborne_motive: false,
             stick_to_ground: true,
             airborne_friction: false,
+            works_when_dead: false,
             air: None,
             thrust: None,
         },
@@ -1501,6 +1503,7 @@ fn death_data(delay: u32) -> death::SlowDeath {
         fx: [1, 0, 0],
         ocl: Default::default(),
         unsupported: false,
+        heli: None,
     }
 }
 #[test]

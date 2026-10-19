@@ -54,6 +54,44 @@ pub struct SlowDeath {
     pub ocl: [Vec<String>; 3],
     /// Fling/OCL/weapon effects require subsystems outside the current fire path.
     pub unsupported: bool,
+    /// HelicopterSlowDeathBehaviorModuleData extras.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heli: Option<HeliDeath>,
+}
+/// `HelicopterSlowDeathBehaviorModuleData` (angles in radians, rates per frame,
+/// delays in frames). FX lists are client-side; particle attachment and the death
+/// sound are presentation.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct HeliDeath {
+    pub spiral_turn_rate: f32,
+    pub spiral_forward_speed: f32,
+    pub spiral_damping: f32,
+    pub min_self_spin: f32,
+    pub max_self_spin: f32,
+    pub self_spin_update_delay: f32,
+    pub self_spin_update_amount: f32,
+    pub fall_how_fast: f32,
+    pub blade_delay: [f32; 2],
+    pub max_braking: f32,
+    pub ground_to_final: f32,
+    pub ocl_blade: Option<String>,
+    pub ocl_eject_pilot: Option<String>,
+    pub ocl_hit_ground: Option<String>,
+    pub ocl_final: Option<String>,
+    pub final_rubble: Option<String>,
+}
+/// HelicopterSlowDeathBehavior's runtime fields.
+#[derive(Debug, Clone, Copy)]
+pub struct HeliState {
+    /// `m_orbitDirection` (always ORBIT_DIRECTION_LEFT).
+    pub orbit: i32,
+    pub forward_angle: f32,
+    pub forward_speed: f32,
+    pub self_spin: f32,
+    pub towards_max: bool,
+    pub last_spin_frame: u32,
+    pub blade_fly_off: u32,
+    pub hit_ground_frame: u32,
 }
 impl SlowDeath {
     pub fn weight(&self, actual: f32, clipped: f32, maximum: f32) -> i32 {
@@ -83,6 +121,7 @@ impl SlowDeath {
             midpoint_done: false,
             held: false,
             wake_delay: sink.min(destruction).min(midpoint),
+            heli: None,
         }
     }
 }
@@ -94,4 +133,5 @@ pub struct State {
     pub midpoint_done: bool,
     pub held: bool,
     pub wake_delay: u32,
+    pub heli: Option<HeliState>,
 }

@@ -1634,7 +1634,11 @@ impl World {
             .ai
             .as_mut()
             .unwrap()
-            .set_motion(Motion::new(mover, spec.close_enough, max_speed));
+            .set_motion({
+                let mut motion = Motion::new(mover, spec.close_enough, max_speed);
+                motion.works_when_dead = locomotor.works_when_dead();
+                motion
+            });
         self.locomotors.insert(id, (locomotor, None));
         finder.update_pos(&mover, position);
         Ok(())
@@ -3361,8 +3365,191 @@ impl World {
                 .set_wake_delay(handle, self.tick, state.wake_delay.max(SLEEP_NONE));
             self.objects[index].as_mut().unwrap().death = Some((slot, state));
             self.slow_death_phase(id, &data, 0);
+            if let Some(heli) = &data.heli {
+                self.begin_heli_death(index, heli);
+            }
             return;
         }
+    }
+    /// `HelicopterSlowDeathBehavior::beginSlowDeath` after the base class: the blade
+    /// fly-off draw, the spiral start and the locomotor's lowered lift and braking.
+    fn begin_heli_death(&mut self, index: usize, heli: &death::HeliDeath) {
+        let id = self.objects[index].as_ref().unwrap().actor.id;
+        // UnsignedInt m_bladeFlyOffFrame = GameLogicRandomValueReal(...).
+        let blade = self
+            .random
+            .logic
+            .real(heli.blade_delay[0], heli.blade_delay[1]) as u32;
+        let angle = self
+            .partition
+            .as_ref()
+            .unwrap()
+            .entry(id)
+            .map_or(0.0, |e| e.angle);
+        if let Some((_, state)) = &mut self.objects[index].as_mut().unwrap().death {
+            state.heli = Some(death::HeliState {
+                orbit: 1,
+                forward_angle: angle,
+                forward_speed: heli.spiral_forward_speed,
+                self_spin: heli.min_self_spin,
+                towards_max: true,
+                last_spin_frame: 0,
+                blade_fly_off: blade,
+                hit_ground_frame: 0,
+            });
+        }
+        if self.objects[index].as_ref().unwrap().ai.is_none() {
+            return;
+        }
+        let gravity = self
+            .physics
+            .get(&id)
+            .map_or(0.0, |(_, p)| p.definition().gravity);
+        if let Some((locomotor, _)) = self.locomotors.get_mut(&id) {
+            locomotor.set_max_lift(-gravity * (1.0 - heli.fall_how_fast));
+            locomotor.set_max_braking(heli.max_braking);
+        }
+        self.boundary(
+            id,
+            "death: helicopter smoke trail and death sound are presentation",
+        );
+    }
+    /// `HelicopterSlowDeathBehavior::update` after the base class: spin and spiral
+    /// until the ground is hit, then the final blow-up, rubble hull and destruction.
+    /// Returns whether the copter is destroyed.
+    fn update_heli_death(&mut self, index: usize, heli: &death::HeliDeath) -> bool {
+        let now = self.tick;
+        let o = self.objects[index].as_ref().unwrap();
+        let id = o.actor.id;
+        let level = o.level;
+        let Some((_, state)) = &o.death else {
+            return false;
+        };
+        let Some(mut h) = state.heli else {
+            return false;
+        };
+        if h.hit_ground_frame == 0 {
+            // xfrm.In_Place_Pre_Rotate_Z(selfSpin * orbitDirection).
+            let angle = self
+                .partition
+                .as_ref()
+                .unwrap()
+                .entry(id)
+                .map_or(0.0, |e| e.angle);
+            self.set_orientation(id, angle + h.self_spin * h.orbit as f32)
+                .expect("bounded helicopter spin");
+            if heli.self_spin_update_delay != 0.0
+                && now.wrapping_sub(h.last_spin_frame) as f32 > heli.self_spin_update_delay
+            {
+                if h.towards_max {
+                    h.self_spin += heli.self_spin_update_amount / 30.0;
+                    if h.self_spin > heli.max_self_spin {
+                        h.self_spin = heli.max_self_spin;
+                        h.towards_max = false;
+                    }
+                } else {
+                    h.self_spin -= heli.self_spin_update_amount / 30.0;
+                    if h.self_spin < heli.min_self_spin {
+                        h.self_spin = heli.min_self_spin;
+                        h.towards_max = true;
+                    }
+                }
+                h.last_spin_frame = now;
+            }
+            let force = [
+                h.forward_angle.cos() * h.forward_speed,
+                h.forward_angle.sin() * h.forward_speed,
+                0.0,
+            ];
+            self.physics_motive_force(id, force);
+            h.forward_angle += heli.spiral_turn_rate * h.orbit as f32;
+            h.forward_speed *= heli.spiral_damping;
+            if h.blade_fly_off > 0 {
+                h.blade_fly_off -= 1;
+                if h.blade_fly_off == 0 {
+                    // The blade bone position is drawable data: the OCL starts at
+                    // the copter's position.
+                    if let Some(ocl) = &heli.ocl_blade {
+                        self.create_ocl(ocl, id);
+                    }
+                    if heli.ocl_eject_pilot.is_some() && level > 0 {
+                        self.boundary(id, "death: helicopter pilot ejection not ported");
+                    }
+                }
+            }
+        }
+        let position = self.objects[index].as_ref().unwrap().position;
+        let mut destroyed = false;
+        if h.hit_ground_frame == 0 {
+            let ground = self.ground_height(position[0], position[1]);
+            if position[2] <= ground + 1.0 {
+                h.hit_ground_frame = now;
+                if let Some(ocl) = &heli.ocl_hit_ground {
+                    self.create_ocl(ocl, id);
+                }
+                if let Some((_, state)) = &mut self.objects[index].as_mut().unwrap().death {
+                    state.held = true;
+                }
+            }
+        }
+        if h.hit_ground_frame != 0
+            && now.wrapping_sub(h.hit_ground_frame) as f32 > heli.ground_to_final
+        {
+            if let Some(ocl) = &heli.ocl_final {
+                self.create_ocl(ocl, id);
+            }
+            if let Some(rubble) = &heli.final_rubble {
+                self.create_rubble(id, rubble);
+            }
+            destroyed = true;
+        }
+        if let Some((_, state)) = &mut self.objects[index].as_mut().unwrap().death {
+            state.heli = Some(h);
+        }
+        destroyed
+    }
+    /// The final rubble object with the copter's transform and team.
+    fn create_rubble(&mut self, id: u32, name: &str) {
+        let o = self.object(id).unwrap();
+        let (player, position) = (o.actor.player, o.position);
+        let angle = self
+            .partition
+            .as_ref()
+            .unwrap()
+            .entry(id)
+            .map_or(0.0, |e| e.angle);
+        if !self.templates.iter().any(|t| t.name == name) {
+            self.boundary(id, "death: rubble template unavailable");
+            return;
+        }
+        let setup = Setup {
+            id: None,
+            player,
+            unit: name.into(),
+            position,
+            angle,
+            aim_inputs: AimInputs {
+                relative_angle: 0.0,
+                aim_delta: 0.0,
+                preventing_aim: false,
+            },
+            module_tags: None,
+        };
+        let rubble = self.new_object(&setup).expect("validated rubble template");
+        self.register_spawned(rubble)
+            .expect("validated rubble registration");
+    }
+    /// `PhysicsBehavior::applyMotiveForce` from outside the physics update (wakes it).
+    fn physics_motive_force(&mut self, id: u32, force: [f32; 3]) {
+        let angle = self.partition.as_ref().unwrap().entry(id).unwrap().angle;
+        let tick = self.tick;
+        let Some((handle, physics)) = self.physics.get_mut(&id) else {
+            return;
+        };
+        physics
+            .apply_motive_force(force, [angle.cos(), angle.sin()], tick)
+            .expect("bounded helicopter force");
+        self.scheduler.set_wake_delay(*handle, tick, SLEEP_NONE);
     }
     /// `SlowDeathBehavior::doPhaseStuff`: the FX choice, then the OCL choice and its
     /// creation (FX playback itself is client side).
@@ -3417,6 +3604,11 @@ impl World {
         let destroy = self.tick >= destruction;
         if destroy {
             self.slow_death_phase(id, &data, 2);
+        }
+        if let Some(heli) = &data.heli
+            && !destroy
+        {
+            return self.update_heli_death(index, heli);
         }
         destroy
     }
@@ -4036,8 +4228,29 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
                 && data.overkill_bonus.is_finite()
                 && data.sink_delay <= 1_000_000
                 && data.sink_variance <= 1_000_000
-                && data.destruction_delay <= 1_000_000
+                // A "never" delay such as the Comanche's 99999999 ms stays in range.
+                && data.destruction_delay <= 10_000_000
                 && data.destruction_variance <= 1_000_000
+                && data.heli.as_ref().is_none_or(|h| {
+                    [
+                        h.spiral_turn_rate,
+                        h.spiral_forward_speed,
+                        h.spiral_damping,
+                        h.min_self_spin,
+                        h.max_self_spin,
+                        h.self_spin_update_delay,
+                        h.self_spin_update_amount,
+                        h.fall_how_fast,
+                        h.blade_delay[0],
+                        h.blade_delay[1],
+                        h.max_braking,
+                        h.ground_to_final,
+                    ]
+                    .iter()
+                    .all(|v| v.is_finite())
+                        && h.blade_delay[0] >= 0.0
+                        && h.blade_delay[1] >= h.blade_delay[0]
+                })
         }
         ModuleData::DestroyDie { .. }
         | ModuleData::CrateDie { .. }

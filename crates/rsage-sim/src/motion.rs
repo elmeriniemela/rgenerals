@@ -74,6 +74,8 @@ pub struct Snapshot {
 #[derive(Debug, Clone)]
 pub struct Motion {
     pub mover: Mover,
+    /// The current locomotor's `LocomotorWorksWhenDead`.
+    pub works_when_dead: bool,
     /// Locomotor CloseEnoughDist (CloseEnoughDist3D is rejected by the host).
     close_enough: f32,
     max_speed: f32,
@@ -104,6 +106,7 @@ impl Motion {
     pub fn new(mover: Mover, close_enough: f32, max_speed: f32) -> Self {
         Self {
             mover,
+            works_when_dead: false,
             close_enough,
             max_speed,
             path: None,
@@ -497,7 +500,7 @@ impl Motion {
         }
         self.blocked = false;
         let mut blocked = self.blocked_frames > 0;
-        if dead {
+        if dead && !self.works_when_dead {
             // Locomotor not WorksWhenDead: no goal processing, constant calling.
             if self.blocked_frames > 1 {
                 self.blocked_frames = 1;

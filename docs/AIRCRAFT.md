@@ -9,6 +9,7 @@ scenario; no stock executable has been used as an oracle.
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/comanche-airfield.json --paused
 cargo run --release -p rsage-viewer -- scenarios/comanche-attack.json --paused
+cargo run --release -p rsage-viewer -- scenarios/patriot-comanche.json --paused
 ```
 
 ## Lifecycle
@@ -41,9 +42,25 @@ tracked, so `checkDestination` passes every on-map cell (exact for one aircraft)
 minimum-range retreat of `computeApproachTarget` and contact weapons are not ported.
 Bodies still aim through the scenario's angle inputs ([ATTACK](ATTACK.md)).
 
+## Shot down
+
+The Patriot's anti-air slot fires at hovering helicopters through the same per-slot
+weapons. `HelicopterSlowDeathBehavior` extends the slow death:
+
+| Step | Source | Rust |
+|---|---|---|
+| Begin | Base draws, then the blade fly-off draw (`GameLogicRandomValueReal` truncated to frames), spiral start at the current heading, `setMaxLift(-gravity * (1 - FallHowFast))`, `setMaxBraking` | `begin_heli_death`, `Locomotor::set_max_lift` |
+| Fall | The dead AI keeps driving a `LocomotorWorksWhenDead` locomotor with no goal (`AIDeadState::update`), so hover lift is capped below gravity | `Motion::works_when_dead` |
+| Spiral | Each frame until grounded: pre-rotate by the self spin (ping-ponging between Min/MaxSelfSpin every SelfSpinUpdateDelay), motive force along the orbit angle, damping; blade OCL when the timer runs out | `update_heli_death` |
+| Crash | At ground + 1: hit-ground OCL and DISABLED_HELD; after DelayFromGroundToFinalDeath the final OCL, the FinalRubbleObject at the copter's transform, destruction | `update_heli_death`, `create_rubble` |
+
+`scenarios/patriot-comanche.json` shows the fall and crash.
+
 ## Not ported
 
 Runway jets (parking spaces, runways, taxi, takeoff/landing, return to base, reload),
 landing on an airfield (`doLandingCommand`) and parked healing, the minimum-height draw
-offset, JETEXHAUST conditions, lockon, `HelicopterSlowDeathBehavior` and anti-air fire at aircraft (next task). The Comanche is a static model (no rotor animation); its canopy's
+offset, JETEXHAUST conditions, lockon; in the death spiral the blade bone position
+(blade debris start at the copter), tree collisions, bridge layers, pilot ejection,
+the smoke trail, FX lists and sounds. The Comanche is a static model (no rotor animation); its canopy's
 environment mapping is drawn with stored UVs and later material passes are skipped.

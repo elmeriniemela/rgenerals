@@ -232,3 +232,9 @@ Scenario `scenarios/comanche-attack.json`. New: a Comanche hovers 100 units up a
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/comanche-attack.json --paused
 ```
+
+Scenario `scenarios/patriot-comanche.json`. New: an enemy Comanche attacking a power plant is shot down by a Patriot battery (tick 339); instead of dropping it spins and spirals down for about five seconds (drawn gray), throws blade debris, crashes (~tick 488), blows into debris 1.5 s later and leaves a rubble hull for 3 s. Known limits: static models, no smoke trail, explosions or sounds ([AIRCRAFT](AIRCRAFT.md#shot-down)); headless checks cover it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/patriot-comanche.json --paused
+```
