@@ -224,6 +224,21 @@ impl Motion {
         self.blocked_and_stuck = false;
     }
     /// `setLocomotorGoalNone` and the cleared MOVING model condition.
+    /// `chooseLocomotorSet`: the new current locomotor's movement inputs.
+    pub fn set_locomotor(
+        &mut self,
+        surfaces: u32,
+        downhill_only: bool,
+        close_enough: f32,
+        max_speed: f32,
+        works_when_dead: bool,
+    ) {
+        self.mover.surfaces = surfaces;
+        self.mover.downhill_only = downhill_only;
+        self.close_enough = close_enough;
+        self.max_speed = max_speed;
+        self.works_when_dead = works_when_dead;
+    }
     /// `setLocomotorGoalOrientation`.
     pub fn set_goal_orientation(&mut self, angle: f32) {
         self.goal_type = GoalType::Angle;

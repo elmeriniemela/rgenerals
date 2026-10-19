@@ -24,7 +24,10 @@ cargo run --release -p rsage-viewer -- scenarios/patriot-comanche.json --paused
 
 `JetAIUpdate` loads only for `NeedsRunway = No` PRODUCED_AT_HELIPAD templates; in that
 subset its takeoff/landing flags, pending commands, return-to-base and reload states
-are never entered, so it behaves as the base AI.
+are never entered, so it behaves as the base AI. Locomotor sets are literal: every
+`chooseLocomotorSet` change constructs the set's locomotor (with its random draws), so
+`onObjectCreated` switches to SET_TAXIING and `getProducerLocation` (first command or
+update) back to SET_NORMAL; a JetAIUpdate never does ground movement.
 
 ## Air attacks
 

@@ -1115,6 +1115,9 @@ impl Ai {
             m.mover.ignored_obstacle = id;
         }
     }
+    pub fn motion_mut(&mut self) -> Option<&mut Motion> {
+        self.motion.as_mut()
+    }
     pub fn motion(&self) -> Option<&Motion> {
         self.motion.as_ref()
     }

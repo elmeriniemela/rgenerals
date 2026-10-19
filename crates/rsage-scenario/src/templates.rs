@@ -374,14 +374,18 @@ impl Store {
         self.globals.group
     }
     pub fn ground_locomotor(&self, name: &str) -> Result<rsage_sim::locomotor::Definition> {
+        self.set_locomotor(name, "SET_NORMAL")
+    }
+    /// The first locomotor of the template's locomotor set `set`.
+    pub fn set_locomotor(&self, name: &str, set: &str) -> Result<rsage_sim::locomotor::Definition> {
         use rsage_assets::data::table;
         let thing = self.thing(name)?;
         let loco = thing
             .locomotors
             .iter()
-            .find(|s| s.first().is_some_and(|v| v == "SET_NORMAL"))
+            .find(|s| s.first().is_some_and(|v| v == set))
             .and_then(|s| s.get(1))
-            .ok_or_else(|| Error(format!("no normal locomotor for {name}")))?;
+            .ok_or_else(|| Error(format!("no {set} locomotor for {name}")))?;
         let blocks = self.catalog.definitions("Locomotor", loco);
         let field = |token: &str| {
             blocks
@@ -514,16 +518,24 @@ impl Store {
     /// Ground movement inputs: SET_NORMAL legs locomotor, CloseEnoughDist, Surfaces
     /// and the bounding circle radius. None without a normal locomotor set.
     pub fn move_spec(&self, name: &str) -> Result<Option<rsage_sim::objects::MoveSpec>> {
+        let Some(mut spec) = self.move_spec_for(name, "SET_NORMAL")? else {
+            return Ok(None);
+        };
+        // SET_TAXIING (jets and helicopters on the ground).
+        spec.taxi = self.move_spec_for(name, "SET_TAXIING")?.map(Box::new);
+        Ok(Some(spec))
+    }
+    fn move_spec_for(&self, name: &str, set: &str) -> Result<Option<rsage_sim::objects::MoveSpec>> {
         let thing = self.thing(name)?;
         let Some(loco) = thing
             .locomotors
             .iter()
-            .find(|s| s.first().is_some_and(|v| v == "SET_NORMAL"))
+            .find(|s| s.first().is_some_and(|v| v == set))
             .and_then(|s| s.get(1))
         else {
             return Ok(None);
         };
-        let locomotor = self.ground_locomotor(name)?;
+        let locomotor = self.set_locomotor(name, set)?;
         if locomotor.thrust.is_some() {
             // Missiles move through MissileAIUpdate, not the ground mover path.
             return Ok(None);
@@ -545,10 +557,14 @@ impl Store {
             Some(Value::Real(v)) => *v,
             _ => return Err(Error("unsupported CloseEnoughDist".into())),
         };
-        // LocomotorSet::getValidSurfaces: the union over every locomotor of the template.
+        // LocomotorSet::getValidSurfaces: the union over the set's locomotors.
         let mut mask = 0;
-        for set in &thing.locomotors {
-            let Some(set_loco) = set.get(1) else { continue };
+        for set_loco in thing
+            .locomotors
+            .iter()
+            .filter(|l| l.first().is_some_and(|v| v == set))
+            .flat_map(|l| l.iter().skip(1))
+        {
             let blocks = self.catalog.definitions("Locomotor", set_loco);
             let Some(Value::Flags(surfaces)) = blocks
                 .iter()
@@ -587,6 +603,7 @@ impl Store {
             infantry: thing.is_kind_of("INFANTRY"),
             line_of_sight: self.globals.attack_uses_line_of_sight
                 && thing.is_kind_of("ATTACK_NEEDS_LINE_OF_SIGHT"),
+            taxi: None,
         }))
     }
     /// GeometryInfo getMaxHeightAbovePosition and getZDeltaToCenterPosition

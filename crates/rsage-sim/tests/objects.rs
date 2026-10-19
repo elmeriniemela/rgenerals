@@ -1128,6 +1128,7 @@ fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> Wo
         bounding_radius: 7.0,
         infantry: true,
         line_of_sight: true,
+        taxi: None,
     });
     if group {
         w.set_group_config(GroupConfig {

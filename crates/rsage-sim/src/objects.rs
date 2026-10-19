@@ -515,6 +515,16 @@ pub struct Object {
     slots: [SlotState; 2],
     /// FiringTracker `m_frameToForceReload` (0 = none).
     force_reload_at: u32,
+    /// The current locomotor set is SET_TAXIING.
+    taxiing: bool,
+    /// JetAIUpdate flags.
+    jet: Option<JetFlags>,
+}
+/// JetAIUpdate's ALLOW_AIR_LOCO and HAS_PRODUCER_LOCATION flags.
+#[derive(Debug, Clone, Copy, Default)]
+struct JetFlags {
+    allow_air_loco: bool,
+    has_producer_location: bool,
 }
 /// One extra weapon slot's `Weapon` state: ammo in clip, `m_whenWeCanFireAgain`,
 /// whether the delay is a clip reload, and the last shot frame.
@@ -651,6 +661,9 @@ pub struct MoveSpec {
     pub infantry: bool,
     /// KINDOF_ATTACK_NEEDS_LINE_OF_SIGHT && AIData AttackUsesLineOfSight.
     pub line_of_sight: bool,
+    /// The SET_TAXIING locomotor set (aircraft on the ground), as its own spec.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taxi: Option<Box<MoveSpec>>,
 }
 
 /// Map sides become players MAP_PLAYER_BASE + side index (scenario players stay below).
@@ -1195,6 +1208,8 @@ impl World {
                 ..Default::default()
             }),
             force_reload_at: 0,
+            taxiing: false,
+            jet: None,
         }));
         if self.lookup.len() <= id as usize {
             self.lookup.resize(id as usize + 1, None);
@@ -1570,6 +1585,8 @@ impl World {
             .iter()
             .map(|s| s.as_ref().map_or(1, |s| s.group_priority))
             .collect();
+        // Locomotor set changes during attachment read the retained specs.
+        self.retained.move_specs = specs.into();
         for index in 0..self.objects.len() {
             let Some(o) = &self.objects[index] else {
                 continue;
@@ -1594,7 +1611,6 @@ impl World {
         self.config_crc = identity.value();
         self.pathfinder = Some(finder);
         self.movement_enabled = true;
-        self.retained.move_specs = specs.into();
         Ok(())
     }
     /// A mover's locomotor, motion state and initial pathfinder occupancy.
@@ -1624,7 +1640,8 @@ impl World {
             downhill_only: spec.locomotor.downhill_only,
             ignored_obstacle: 0,
             can_path_through_units: false,
-            airborne: spec.locomotor.air.is_some(),
+            // JetAIUpdate::isDoingGroundMovement is false even while taxiing.
+            airborne: spec.locomotor.air.is_some() || self.jet_module(index),
             aircraft: self.templates[o.template].is_kind_of("AIRCRAFT"),
         };
         let max_speed = locomotor.max_speed(false);
@@ -1641,7 +1658,78 @@ impl World {
             });
         self.locomotors.insert(id, (locomotor, None));
         finder.update_pos(&mover, position);
+        if self.jet_module(index) {
+            // JetAIUpdate::onObjectCreated: no air locomotion, the taxiing set.
+            self.objects[index].as_mut().unwrap().jet = Some(JetFlags::default());
+            self.choose_locomotor_set(index, true)?;
+        }
         Ok(())
+    }
+    /// The object's AI is a (helipad) JetAIUpdate.
+    fn jet_module(&self, index: usize) -> bool {
+        self.objects[index]
+            .as_ref()
+            .unwrap()
+            .modules
+            .iter()
+            .any(|m| matches!(m, ModuleData::AiUpdate { jet: true, .. }))
+    }
+    /// `AIUpdateInterface::chooseLocomotorSet` (JetAIUpdate's override forces the
+    /// taxiing set without air locomotion): a new current locomotor, constructed with
+    /// its random draws.
+    fn choose_locomotor_set(&mut self, index: usize, taxi: bool) -> Result<(), String> {
+        let o = self.objects[index].as_ref().unwrap();
+        let id = o.actor.id;
+        let taxi = taxi || o.jet.is_some_and(|j| !j.allow_air_loco);
+        if o.taxiing == taxi {
+            return Ok(());
+        }
+        let Some(normal) = self.retained.move_specs[o.template].clone() else {
+            return Ok(());
+        };
+        let spec = if taxi {
+            match &normal.taxi {
+                Some(t) => (**t).clone(),
+                None => return Ok(()),
+            }
+        } else {
+            normal
+        };
+        let locomotor =
+            crate::locomotor::Locomotor::new(spec.locomotor.clone(), &mut self.random.logic)?;
+        let max_speed = locomotor.max_speed(false);
+        let works_when_dead = locomotor.works_when_dead();
+        let o = self.objects[index].as_mut().unwrap();
+        o.taxiing = taxi;
+        if let Some(motion) = o.ai.as_mut().and_then(Ai::motion_mut) {
+            motion.set_locomotor(
+                spec.surfaces,
+                spec.locomotor.downhill_only,
+                spec.close_enough,
+                max_speed,
+                works_when_dead,
+            );
+        }
+        let goal = self.locomotors.get(&id).and_then(|(_, g)| *g);
+        self.locomotors.insert(id, (locomotor, goal));
+        Ok(())
+    }
+    /// `JetAIUpdate::getProducerLocation`: without a reserved parking space (no
+    /// runway parking is ported) air locomotion is allowed and the normal set chosen.
+    pub(super) fn jet_producer_location(&mut self, index: usize) {
+        let Some(jet) = self.objects[index].as_ref().unwrap().jet else {
+            return;
+        };
+        if jet.has_producer_location {
+            return;
+        }
+        let o = self.objects[index].as_mut().unwrap();
+        o.jet = Some(JetFlags {
+            allow_air_loco: true,
+            has_producer_location: true,
+        });
+        self.choose_locomotor_set(index, false)
+            .expect("validated locomotor set");
     }
     pub fn pathfinder(&self) -> Option<&Pathfinder> {
         self.pathfinder.as_ref()
@@ -2381,6 +2469,8 @@ impl World {
         ) -> bool,
     ) {
         let Some(index) = self.index(id) else { return };
+        // JetAIUpdate::aiDoCommand starts with getProducerLocation.
+        self.jet_producer_location(index);
         let o = self.objects[index].as_ref().unwrap();
         if o.dozer_idle_since.is_some() {
             let allowed = self.dozer_command_allowed(id, source);
@@ -3127,6 +3217,8 @@ impl World {
         locomotor_sleep: u32,
         emit: &mut impl FnMut(Event),
     ) -> u32 {
+        // JetAIUpdate::update starts with getProducerLocation.
+        self.jet_producer_location(index);
         let id = self.objects[index].as_ref().unwrap().actor.id;
         if self.objects[index]
             .as_ref()

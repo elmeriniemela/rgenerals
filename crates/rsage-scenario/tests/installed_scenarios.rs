@@ -1373,7 +1373,7 @@ fn patriot_shoots_down_a_spiralling_comanche_deterministically() {
     assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
     // The killing blow on the Comanche is a Patriot missile.
     let kill = run.events.iter().find(|e| e.target == 3 && e.died).unwrap();
-    assert_eq!(kill.tick, 339);
+    assert_eq!(kill.tick, 327);
     let vfs = vfs().unwrap();
     let prepared =
         rsage_scenario::load_with_vfs(vfs, &root().join("scenarios/patriot-comanche.json"))
