@@ -54,6 +54,8 @@ fn definitions() -> Definitions {
         bonus: None,
         anti: rsage_sim::weapon_set::ANTI_GROUND,
         excluded_modules: vec![],
+        auto_reload_when_idle: 0,
+        extra_weapons: [None, None],
         range: None,
     }
 }

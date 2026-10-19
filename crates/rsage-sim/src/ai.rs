@@ -110,6 +110,10 @@ pub trait World {
     fn attack_inputs(&self, id: u32, victim: u32) -> attack::Inputs;
     /// Whether the ported weapon/attack subset can drive this object's attacks.
     fn can_attack(&self, id: u32) -> bool;
+    /// Whether weapon slot `slot` is in the ported firing subset.
+    fn slot_fires(&self, _id: u32, slot: usize) -> bool {
+        slot == 0
+    }
     fn choose_weapon(&self, id: u32, _victim: u32, _from: CommandSource) -> Option<usize> {
         self.can_attack(id).then_some(0)
     }
@@ -512,11 +516,14 @@ impl<'c, W: World> Bound<'_, 'c, W> {
                 .push("attack: weapon not in ported subset");
             return sm::FAILURE; // chooseWeapon would succeed in the original
         }
-        if self.world.choose_weapon(
-            self.id,
-            victim,
-            self.last_source.unwrap_or(CommandSource::Ai),
-        ) != Some(0)
+        if self
+            .world
+            .choose_weapon(
+                self.id,
+                victim,
+                self.last_source.unwrap_or(CommandSource::Ai),
+            )
+            .is_none_or(|slot| !self.world.slot_fires(self.id, slot))
         {
             self.effects
                 .boundaries
@@ -568,11 +575,14 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             self.ai.goal_object = None;
             return sm::FAILURE;
         }
-        if self.world.choose_weapon(
-            self.id,
-            victim,
-            self.last_source.unwrap_or(CommandSource::Ai),
-        ) != Some(0)
+        if self
+            .world
+            .choose_weapon(
+                self.id,
+                victim,
+                self.last_source.unwrap_or(CommandSource::Ai),
+            )
+            .is_none_or(|slot| !self.world.slot_fires(self.id, slot))
         {
             self.effects
                 .boundaries
@@ -1000,13 +1010,18 @@ impl Ai {
     pub fn set_motion(&mut self, motion: Motion) {
         self.motion = Some(motion);
         self.attack = Attack::mobile();
-        if self.turret.is_some() {
+        if self.turret.as_ref().is_some_and(Turret::turns) {
             self.attack.set_turreted();
         }
     }
+    /// AIAttackAimAtTargetState leaves aiming to a turret that can turn; a zero-rate
+    /// turret (the Comanche's) falls through to the body's own aim.
     pub fn set_turret(&mut self, data: turret::Data, now: u32, rng: &mut Random) {
-        self.turret = Some(Turret::new(data, now, rng));
-        self.attack.set_turreted();
+        let turret = Turret::new(data, now, rng);
+        if turret.turns() {
+            self.attack.set_turreted();
+        }
+        self.turret = Some(turret);
     }
     /// `TurretAI::getTurretAngle` of the (single) turret, when present.
     pub fn turret_angle(&self) -> Option<f32> {

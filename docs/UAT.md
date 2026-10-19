@@ -226,3 +226,9 @@ Scenario `scenarios/comanche-airfield.json`. New: an Airfield builds a Comanche,
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/comanche-airfield.json --paused
 ```
+
+Scenario `scenarios/comanche-attack.json`. New: a Comanche hovers 100 units up and attacks an enemy Crusader with four anti-tank missiles, reloads for 15 s and fires four more; ordered onto a Ranger it uses its cannon, then on its own finishes the Crusader (~tick 1224) and the last Ranger (~1284). Known limits: static models, the Comanche does not turn to aim, no exhaust or death effects ([AIRCRAFT](AIRCRAFT.md#air-attacks)); headless checks cover it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/comanche-attack.json --paused
+```

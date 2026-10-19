@@ -175,6 +175,8 @@ mod tests {
             request_assist_range: 0.0,
             death_type: "NORMAL".into(),
             excluded_modules: vec![],
+            auto_reload_when_idle: 0,
+            extra_weapons: [None, None],
             range: None,
             weapon_slots: None,
             projectile: None,

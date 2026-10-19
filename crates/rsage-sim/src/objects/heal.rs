@@ -31,7 +31,7 @@ impl World {
                 .upgraded
                 .contains(&slot)
     }
-    fn module_handle(&self, index: usize, slot: usize) -> Option<Handle> {
+    pub(super) fn module_handle(&self, index: usize, slot: usize) -> Option<Handle> {
         let o = self.objects[index].as_ref()?;
         o.handles
             .iter()

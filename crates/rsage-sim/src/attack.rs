@@ -150,11 +150,13 @@ impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
             return false;
         };
         match condition {
-            // outOfWeaponRangeObject: ground mover, non-contact, victim on the ground.
+            // outOfWeaponRangeObject: the view check is for ground movement only
+            // (non-contact weapons, victims on the ground).
             OUT_OF_RANGE => {
-                m.ctx
-                    .finder
-                    .attack_view_blocked(&m.target.query, m.ctx.position)
+                (!m.motion.mover.airborne
+                    && m.ctx
+                        .finder
+                        .attack_view_blocked(&m.target.query, m.ctx.position))
                     || !m.target.within_range
             }
             // wantToSquishTarget needs a turret weapon.

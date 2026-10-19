@@ -1,13 +1,14 @@
 # Helicopter aircraft (Comanche)
 
 USA Airfields produce Comanches at their helipad; the helicopter lifts off with its
-HOVER locomotor and flies where ordered. Evidence is source-derived plus a stock-data
+HOVER locomotor, flies where ordered and attacks ground targets with both weapons. Evidence is source-derived plus a stock-data
 scenario; no stock executable has been used as an oracle.
 
 ## Demo
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/comanche-airfield.json --paused
+cargo run --release -p rsage-viewer -- scenarios/comanche-attack.json --paused
 ```
 
 ## Lifecycle
@@ -24,10 +25,25 @@ cargo run --release -p rsage-viewer -- scenarios/comanche-airfield.json --paused
 subset its takeoff/landing flags, pending commands, return-to-base and reload states
 are never entered, so it behaves as the base AI.
 
+## Air attacks
+
+| Step | Source | Rust |
+|---|---|---|
+| Weapon slots | `WeaponSet`: every slot whose weapon is in the ported subset keeps its own `Weapon` state (clip, next-shot frame, reload); `chooseBestWeaponForTarget` sets the current weapon, which fires, ranges and pre-attacks | `SlotWeapon`, `Definitions::slot`, `Object::current_slot`/`slots` |
+| Idle reload | `FiringTracker::shotFired`/`update`: `AutoReloadWhenIdle` after the last shot forces `reloadAllAmmo(TRUE)` | `wake_firing_tracker`, `update_firing_tracker` |
+| Approach | `computeAttackPath`: an airborne flyer does not pathfind; `Weapon::computeApproachTarget` (90% of the range along the 2D boundary vector) and, for HOVER, `Pathfinder::adjustTargetDestination`; a one-leg path | `AttackQuery::approach_target`, `adjust_aircraft_target_destination`, `compute_attack_path` |
+| View | `outOfWeaponRangeObject` and the approach skip the obstacle view check unless doing ground movement | `attack.rs`, `motion.rs` |
+| Aim | A zero-rate turret falls through to the body's aim (`AIAttackAimAtTargetState`) | `Ai::set_turret`, `Turret::turns` |
+| Missiles | Per-slot `WeaponLaunchBone` launch data; the missile starts from the flying launcher's transform | `ProjectileSpec::extra_launch`, `launch_projectile` |
+
+`scenarios/comanche-attack.json` shows both weapons. Aircraft goal cells are not
+tracked, so `checkDestination` passes every on-map cell (exact for one aircraft); the
+minimum-range retreat of `computeApproachTarget` and contact weapons are not ported.
+Bodies still aim through the scenario's angle inputs ([ATTACK](ATTACK.md)).
+
 ## Not ported
 
 Runway jets (parking spaces, runways, taxi, takeoff/landing, return to base, reload),
 landing on an airfield (`doLandingCommand`) and parked healing, the minimum-height draw
-offset, JETEXHAUST conditions, lockon, `HelicopterSlowDeathBehavior` and air attacks
-(next task). The Comanche is a static model (no rotor animation); its canopy's
+offset, JETEXHAUST conditions, lockon, `HelicopterSlowDeathBehavior` and anti-air fire at aircraft (next task). The Comanche is a static model (no rotor animation); its canopy's
 environment mapping is drawn with stored UVs and later material passes are skipped.

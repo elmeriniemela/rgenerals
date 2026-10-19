@@ -18,7 +18,7 @@ its power plant is sold it goes dark and a second Crusader destroys it.
 
 | Behavior | Source | Rust |
 |---|---|---|
-| Weapon choice | `WeaponSet::chooseBestWeaponForTarget`: AutoChooseSources (the DEFAULT_SWITCH_WEAPON test is the FROM_AI bit), PreferredAgainst, anti masks; only PRIMARY fires | `weapon_set::choose`, `definitions` slot candidates |
+| Weapon choice | `WeaponSet::chooseBestWeaponForTarget`: AutoChooseSources (the DEFAULT_SWITCH_WEAPON test is the FROM_AI bit), PreferredAgainst, anti masks; the chosen slot fires when its weapon is in the ported subset ([AIRCRAFT](AIRCRAFT.md#air-attacks)) | `weapon_set::choose`, `definitions` slot candidates |
 | Turret pitch | `TurretAIAimTurretState::update`: target pitch `ASin`, `MinPhysicalPitch`, `GroundUnitPitch` scaled by distance over range; idle scan intervals/angles | `turret::desired_pitch` |
 | Power | `Energy::addProduction/addConsumption` -> `Player::onPowerBrownOutChange` -> DISABLED_UNDERPOWERED on POWERED objects | `power_brown_out` |
 | Disabled updates | `GameLogic::update`: a disabled object's module runs only if `getDisabledTypesToProcess` intersects (Physics, SlowDeath: all; AI: HELD) | the scheduler loop |

@@ -51,6 +51,77 @@ pub struct Definitions {
     pub excluded_modules: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range: Option<geometry::RangeDefinition>,
+    /// `AutoReloadWhenIdle` in frames (FiringTracker's forced reload; 0 = never).
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub auto_reload_when_idle: u32,
+    /// SECONDARY and TERTIARY weapons in the ported subset (others only take part
+    /// in weapon choice).
+    #[serde(default, skip_serializing_if = "no_extra_weapons")]
+    pub extra_weapons: [Option<SlotWeapon>; 2],
+}
+fn no_extra_weapons(v: &[Option<SlotWeapon>; 2]) -> bool {
+    v.iter().all(Option::is_none)
+}
+/// The firing data of one weapon slot (`WeaponTemplate`), as `Definitions` flattens
+/// it for the PRIMARY weapon.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SlotWeapon {
+    pub weapon: String,
+    pub damage: f32,
+    pub damage_type: crate::damage_types::DamageType,
+    pub delay_frames: u32,
+    pub reload_frames: u32,
+    pub clip_size: u32,
+    pub pre_attack_delay: u32,
+    pub pre_attack_per_clip: bool,
+    pub request_assist_range: f32,
+    pub death_type: String,
+    pub projectile: Option<crate::projectile::Weapon>,
+    pub anti: u32,
+    pub bonus: Option<crate::veterancy::BonusSet>,
+    pub range: Option<geometry::RangeDefinition>,
+    pub auto_reload_when_idle: u32,
+}
+impl SlotWeapon {
+    /// The flattened weapon part of `d`.
+    pub fn of(d: &Definitions) -> Self {
+        Self {
+            weapon: d.weapon.clone(),
+            damage: d.damage,
+            damage_type: d.damage_type,
+            delay_frames: d.delay_frames,
+            reload_frames: d.reload_frames,
+            clip_size: d.clip_size,
+            pre_attack_delay: d.pre_attack_delay,
+            pre_attack_per_clip: d.pre_attack_per_clip,
+            request_assist_range: d.request_assist_range,
+            death_type: d.death_type.clone(),
+            projectile: d.projectile.clone(),
+            anti: d.anti,
+            bonus: d.bonus.clone(),
+            range: d.range.clone(),
+            auto_reload_when_idle: d.auto_reload_when_idle,
+        }
+    }
+}
+impl Definitions {
+    /// The firing data of weapon slot `slot` (0 = PRIMARY), if it fires.
+    pub fn slot(&self, slot: usize) -> Option<SlotWeapon> {
+        if slot == 0 {
+            Some(SlotWeapon::of(self))
+        } else {
+            self.extra_weapons.get(slot - 1)?.clone()
+        }
+    }
+    /// The range of weapon slot `slot`.
+    pub fn slot_range(&self, slot: usize) -> Option<&geometry::RangeDefinition> {
+        if slot == 0 {
+            self.range.as_ref()
+        } else {
+            self.extra_weapons.get(slot - 1)?.as_ref()?.range.as_ref()
+        }
+    }
 }
 fn is_zero_f32(v: &f32) -> bool {
     *v == 0.0

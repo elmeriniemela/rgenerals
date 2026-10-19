@@ -741,6 +741,48 @@ impl AttackQuery {
         }
         dist_sqr <= range_sqr
     }
+    /// `Weapon::computeApproachTarget` without the minimum-range retreat (`None` when
+    /// it would apply) or contact weapons: the point at 90% of the attack range from
+    /// the victim along the 2D boundary vector toward `source`.
+    pub fn approach_target(&self, source: [f32; 3]) -> Option<[f32; 3]> {
+        let (target, vector) = match self.victim {
+            // getVectorTo(target, source, FROM_BOUNDINGSPHERE_2D).
+            Some(v) => (
+                v.position,
+                crate::geometry::boundary_distance(
+                    v.position,
+                    source,
+                    v.bounding_radius,
+                    self.shooter_radius,
+                )
+                .1,
+            ),
+            None => {
+                let (_, v) = crate::geometry::boundary_distance(
+                    source,
+                    self.victim_pos,
+                    self.shooter_radius,
+                    0.0,
+                );
+                (self.victim_pos, [-v[0], -v[1], -v[2]])
+            }
+        };
+        let dist = (vector[0] * vector[0] + vector[1] * vector[1] + vector[2] * vector[2]).sqrt();
+        // The template's minimum range (the query holds it less the undersize).
+        if self.minimum_range + CELL_SIZE * 0.25 > CELL_SIZE && dist < self.minimum_range {
+            return None;
+        }
+        if dist < 0.001 {
+            return Some(source);
+        }
+        let dir = vector.map(|v| v / dist);
+        let range = self.attack_range * 0.9;
+        Some([
+            range * dir[0] + target[0],
+            range * dir[1] + target[1],
+            range * dir[2] + target[2],
+        ])
+    }
     /// Weapon::getAttackDistance with ATTACK_RANGE_IS_2D.
     pub fn attack_distance(&self) -> f32 {
         let mut range = self.attack_range;
@@ -1288,7 +1330,7 @@ impl Pathfinder {
         let (c, _) = self.world_to_cell(pos);
         self.get_cell(c[0], c[1]).unwrap()
     }
-    fn ground_height(&self, x: f32, y: f32) -> f32 {
+    pub fn ground_height(&self, x: f32, y: f32) -> f32 {
         self.terrain.sample(x, y).map(|s| s.height).unwrap_or(0.0)
     }
 
@@ -2054,6 +2096,81 @@ impl Pathfinder {
         (true, info)
     }
     /// Pathfinder::checkDestination for a ground unit (no aircraft goals).
+    /// `Pathfinder::adjustTargetDestination` for an aircraft that adjusts its
+    /// destination (HOVER): spiral out from `dest` to the first cell whose footprint is
+    /// on the map and whose center can fire at the victim. `checkDestination` only
+    /// tests other aircraft's goal cells for such movers; those are not tracked (they
+    /// are empty while a single aircraft flies).
+    pub fn adjust_aircraft_target_destination(
+        &self,
+        mover: &Mover,
+        query: &AttackQuery,
+        dest: &mut [f32; 3],
+    ) -> bool {
+        let (radius, center) = Self::radius_and_center(mover);
+        let mut adjust = *dest;
+        if !center {
+            adjust[0] += CELL_SIZE / 2.0;
+            adjust[1] += CELL_SIZE / 2.0;
+        }
+        let (cell, overflow) = self.world_to_cell(adjust);
+        if overflow {
+            return false;
+        }
+        let check = |i: i32, j: i32, dest: &mut [f32; 3]| {
+            let above = radius + center as i32;
+            let on_map = (i - radius..i + above)
+                .all(|x| (j - radius..j + above).all(|y| self.get_cell(x, y).is_some()));
+            if !on_map {
+                return false;
+            }
+            let goal = self.adjust_coord_to_cell(i, j, center);
+            if query.goal_within_range(goal) {
+                *dest = goal;
+                return true;
+            }
+            false
+        };
+        let (mut i, mut j) = (cell[0], cell[1]);
+        if check(i, j, dest) {
+            return true;
+        }
+        let mut limit = 400;
+        let mut delta = 1;
+        while limit > 0 {
+            for _ in 0..delta {
+                i += 1;
+                limit -= 1;
+                if check(i, j, dest) {
+                    return true;
+                }
+            }
+            for _ in 0..delta {
+                j += 1;
+                limit -= 1;
+                if check(i, j, dest) {
+                    return true;
+                }
+            }
+            delta += 1;
+            for _ in 0..delta {
+                i -= 1;
+                limit -= 1;
+                if check(i, j, dest) {
+                    return true;
+                }
+            }
+            for _ in 0..delta {
+                j -= 1;
+                limit -= 1;
+                if check(i, j, dest) {
+                    return true;
+                }
+            }
+            delta += 1;
+        }
+        false
+    }
     fn check_destination(&self, ctx: &Ctx, cell: [i32; 2], radius: i32, center: bool) -> bool {
         let (me, units) = (ctx.mover.id, ctx.units);
         let ignore = ctx.mover.ignored_obstacle;

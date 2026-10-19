@@ -139,17 +139,26 @@ impl World {
             let bonus = self.weapon_bonus(template, new_flags);
             let now = self.tick;
             let definition = self.templates[template].definitions.as_ref();
-            let o = self.objects[index].as_ref().unwrap();
-            if let Some(d) = definition
-                && now < o.actor.ready_at
-            {
-                let base = if o.reloading {
-                    d.reload_frames
-                } else {
-                    d.delay_frames
+            let definition = definition.cloned();
+            let o = self.objects[index].as_mut().unwrap();
+            for slot in 0..3 {
+                let Some(d) = definition.as_ref().and_then(|d| d.slot(slot)) else {
+                    continue;
                 };
-                let delay = real_to_int_floor(base as f32 / bonus.field(vet::RATE_OF_FIRE));
-                self.objects[index].as_mut().unwrap().actor.ready_at = now + delay as u32;
+                let (ready_at, reloading) = if slot == 0 {
+                    (&mut o.actor.ready_at, o.reloading)
+                } else {
+                    (&mut o.slots[slot - 1].ready_at, o.slots[slot - 1].reloading)
+                };
+                if now < *ready_at {
+                    let base = if reloading {
+                        d.reload_frames
+                    } else {
+                        d.delay_frames
+                    };
+                    let delay = real_to_int_floor(base as f32 / bonus.field(vet::RATE_OF_FIRE));
+                    *ready_at = now + delay as u32;
+                }
             }
         }
     }

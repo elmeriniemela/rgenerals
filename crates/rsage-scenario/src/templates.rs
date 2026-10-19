@@ -764,10 +764,16 @@ impl Store {
             .field("GeometryHeight")
             .and_then(Value::real)
             .unwrap_or(1.0);
-        let launches = template
-            .definitions
-            .as_ref()
-            .is_some_and(|d| d.projectile.is_some());
+        // Weapon slots that launch projectiles (PRIMARY, SECONDARY, TERTIARY).
+        let launches: Vec<bool> = (0..3)
+            .map(|slot| {
+                template
+                    .definitions
+                    .as_ref()
+                    .and_then(|d| d.slot(slot))
+                    .is_some_and(|w| w.projectile.is_some())
+            })
+            .collect();
         // A MissileAIUpdate template flies on its THRUST locomotor.
         let missile_locomotor = if template
             .modules
@@ -780,9 +786,10 @@ impl Store {
         } else {
             None
         };
-        if !launches {
+        if !launches.contains(&true) {
             return Ok(rsage_sim::objects::ProjectileSpec {
                 launch: None,
+                extra_launch: [None, None],
                 height,
                 missile_locomotor,
             });
@@ -833,14 +840,6 @@ impl Store {
                 _ => None,
             })
             .ok_or_else(|| Error(format!("{} has no model", template.name)))?;
-        let launch_bone = state
-            .iter()
-            .filter(|e| e.token == "WeaponLaunchBone")
-            .find_map(|e| match &e.value {
-                Value::Tokens(t) if t.len() == 2 && t[0] == "PRIMARY" => Some(t[1].to_lowercase()),
-                _ => None,
-            })
-            .ok_or_else(|| Error(format!("{} has no PRIMARY launch bone", template.name)))?;
         let turret_bone = tokens("Turret").and_then(|t| t.first().map(|b| b.to_lowercase()));
         let pitch_bone = tokens("TurretPitch").and_then(|t| t.first().map(|b| b.to_lowercase()));
         let bones = rsage_assets::w3d::pristine_bone_transforms(
@@ -848,15 +847,6 @@ impl Store {
             &format!("art/w3d/{}.w3d", model.to_ascii_lowercase()),
         )?;
         let find = |name: &str| bones.iter().find(|(n, _)| n == name).map(|(_, m)| *m);
-        // validateWeaponBarrelInfo: numbered bones first, then the unadorned name.
-        let bone = find(&format!("{launch_bone}01"))
-            .or_else(|| find(&launch_bone))
-            .ok_or_else(|| {
-                Error(format!(
-                    "{}: launch bone {launch_bone} not found",
-                    template.name
-                ))
-            })?;
         let position = |name: Option<String>| -> Result<[f32; 3]> {
             match name {
                 None => Ok([0.0; 3]),
@@ -865,14 +855,43 @@ impl Store {
                     .ok_or_else(|| Error(format!("{}: turret bone {n} not found", template.name))),
             }
         };
-        Ok(rsage_sim::objects::ProjectileSpec {
-            launch: Some(LaunchSpec {
+        let launch = |slot: usize| -> Result<Option<LaunchSpec>> {
+            if !launches[slot] {
+                return Ok(None);
+            }
+            let slot_name = ["PRIMARY", "SECONDARY", "TERTIARY"][slot];
+            let launch_bone = state
+                .iter()
+                .filter(|e| e.token == "WeaponLaunchBone")
+                .find_map(|e| match &e.value {
+                    Value::Tokens(t) if t.len() == 2 && t[0] == slot_name => {
+                        Some(t[1].to_lowercase())
+                    }
+                    _ => None,
+                })
+                .ok_or_else(|| {
+                    Error(format!("{} has no {slot_name} launch bone", template.name))
+                })?;
+            // validateWeaponBarrelInfo: numbered bones first, then the unadorned name.
+            let bone = find(&format!("{launch_bone}01"))
+                .or_else(|| find(&launch_bone))
+                .ok_or_else(|| {
+                    Error(format!(
+                        "{}: launch bone {launch_bone} not found",
+                        template.name
+                    ))
+                })?;
+            Ok(Some(LaunchSpec {
                 bone: Matrix(bone),
-                turret_position: position(turret_bone)?,
-                pitch_position: position(pitch_bone)?,
+                turret_position: position(turret_bone.clone())?,
+                pitch_position: position(pitch_bone.clone())?,
                 art_angle: angle("TurretArtAngle"),
                 art_pitch: angle("TurretArtPitch"),
-            }),
+            }))
+        };
+        Ok(rsage_sim::objects::ProjectileSpec {
+            launch: launch(0)?,
+            extra_launch: [launch(1)?, launch(2)?],
             height,
             missile_locomotor,
         })

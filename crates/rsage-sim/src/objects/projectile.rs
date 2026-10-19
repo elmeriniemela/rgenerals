@@ -12,11 +12,18 @@ use std::f32::consts::PI;
 pub struct ProjectileSpec {
     /// Pristine launch data of the template's first PRIMARY barrel.
     pub launch: Option<LaunchSpec>,
+    /// The same for SECONDARY and TERTIARY projectile weapons.
+    #[serde(skip_serializing_if = "no_extra_launch")]
+    pub extra_launch: [Option<LaunchSpec>; 2],
     /// GeometryHeight (bounding sphere and center for radius damage).
     pub height: f32,
     /// A MissileAIUpdate template's SET_NORMAL THRUST locomotor.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub missile_locomotor: Option<crate::locomotor::Definition>,
+}
+
+fn no_extra_launch(v: &[Option<LaunchSpec>; 2]) -> bool {
+    v.iter().all(Option::is_none)
 }
 
 /// Projectile weapons enabled on a world: specs and the shells in flight.
@@ -72,7 +79,8 @@ impl World {
         let Some(limits) = self.templates[source.template]
             .definitions
             .as_ref()
-            .and_then(|d| d.projectile.as_ref())
+            .and_then(|d| d.slot(source.current_slot.get()))
+            .and_then(|w| w.projectile)
             .and_then(|w| w.pitch)
         else {
             return true;
@@ -102,32 +110,40 @@ impl World {
         for (template, spec) in self.templates.iter().zip(&specs) {
             let g = self.retained.geometries[bounds.len()];
             bounds.push(proj::bounds(g.shape, g.major, g.minor, spec.height));
-            let Some(weapon) = template
-                .definitions
-                .as_ref()
-                .and_then(|d| d.projectile.as_ref())
-            else {
-                continue;
-            };
-            let shell = self
-                .templates
-                .iter()
-                .position(|t| t.name == weapon.template)
-                .ok_or_else(|| format!("missing projectile template {}", weapon.template))?;
-            let modules = &self.templates[shell].modules;
-            let dumb = modules
-                .iter()
-                .any(|m| matches!(m.data, ModuleData::Projectile { .. }));
-            let missile = modules
-                .iter()
-                .any(|m| matches!(m.data, ModuleData::Missile { .. }));
-            if !(dumb || missile && specs[shell].missile_locomotor.is_some())
-                || self.retained.physics_defs[shell].is_none()
-            {
-                return Err(format!("{} is not a flying projectile", weapon.template));
-            }
-            if spec.launch.is_none() {
-                return Err(format!("{} has no projectile launch bone", template.name));
+            for slot in 0..3 {
+                let Some(weapon) = template
+                    .definitions
+                    .as_ref()
+                    .and_then(|d| d.slot(slot))
+                    .and_then(|w| w.projectile)
+                else {
+                    continue;
+                };
+                let shell = self
+                    .templates
+                    .iter()
+                    .position(|t| t.name == weapon.template)
+                    .ok_or_else(|| format!("missing projectile template {}", weapon.template))?;
+                let modules = &self.templates[shell].modules;
+                let dumb = modules
+                    .iter()
+                    .any(|m| matches!(m.data, ModuleData::Projectile { .. }));
+                let missile = modules
+                    .iter()
+                    .any(|m| matches!(m.data, ModuleData::Missile { .. }));
+                if !(dumb || missile && specs[shell].missile_locomotor.is_some())
+                    || self.retained.physics_defs[shell].is_none()
+                {
+                    return Err(format!("{} is not a flying projectile", weapon.template));
+                }
+                let launch = if slot == 0 {
+                    &spec.launch
+                } else {
+                    &spec.extra_launch[slot - 1]
+                };
+                if launch.is_none() {
+                    return Err(format!("{} has no projectile launch bone", template.name));
+                }
             }
         }
         if let Some(partition) = &mut self.partition {
@@ -176,7 +192,7 @@ impl World {
     }
     /// `WeaponTemplate::fireWeaponTemplate`, projectile branch: pick the scatter
     /// point, create the shell, position it at the launch bone and start its flight.
-    pub(super) fn launch_projectile(&mut self, index: usize, target: u32) {
+    pub(super) fn launch_projectile(&mut self, index: usize, target: u32, slot: usize) {
         if self.projectiles.is_none() {
             let id = self.objects[index].as_ref().unwrap().actor.id;
             self.boundary(id, "projectile: weapons are not enabled on this world");
@@ -190,20 +206,14 @@ impl World {
             launcher.template,
             launcher.position,
         );
-        let weapon = self.templates[template]
+        let w = self.templates[template]
             .definitions
             .as_ref()
-            .and_then(|d| d.projectile.clone())
-            .expect("projectile weapon");
-        let (damage, damage_type, death_type, bonus_set) = {
-            let d = self.templates[template].definitions.as_ref().unwrap();
-            (
-                d.damage,
-                d.damage_type,
-                d.death_type.clone(),
-                d.bonus.clone(),
-            )
-        };
+            .and_then(|d| d.slot(slot))
+            .expect("firing weapon slot");
+        let weapon = w.projectile.clone().expect("projectile weapon");
+        let (damage, damage_type, death_type, bonus_set) =
+            (w.damage, w.damage_type, w.death_type, w.bonus);
         let bonus_flags = self.weapon_bonus_flags(index);
         let victim = self.object(target).expect("fired at an existing victim");
         let victim_template = &self.templates[victim.template];
@@ -260,10 +270,13 @@ impl World {
         let launcher_ai = self.objects[index].as_ref().unwrap().ai.as_ref();
         let turret_angle = launcher_ai.and_then(Ai::turret_angle).unwrap_or(0.0);
         let turret_pitch = launcher_ai.and_then(Ai::turret_pitch).unwrap_or(0.0);
-        let spec = self.projectiles.as_ref().unwrap().specs[template]
-            .launch
-            .clone()
-            .expect("validated launch bone");
+        let specs = &self.projectiles.as_ref().unwrap().specs[template];
+        let spec = if slot == 0 {
+            specs.launch.clone()
+        } else {
+            specs.extra_launch[slot - 1].clone()
+        }
+        .expect("validated launch bone");
         let world = proj::launch_transform(&object, &spec, turret_angle, turret_pitch);
         let launch = world.translation();
         self.set_position(pid, launch)

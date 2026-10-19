@@ -164,7 +164,10 @@ pub fn load_named(
     }
     let weapons: Vec<_> = weapon_set
         .iter()
-        .filter(|e| e.token == "Weapon" && !matches!(&e.value, Value::Slot(_, n) if n == "None"))
+        .filter(|e| {
+            e.token == "Weapon"
+                && !matches!(&e.value, Value::Slot(_, n) if n.eq_ignore_ascii_case("None"))
+        })
         .collect();
     // The PRIMARY weapon is fired; other slots only take part in weapon choice.
     let weapon = weapons
@@ -227,8 +230,185 @@ pub fn load_named(
         bonus: None,
         anti: rsage_sim::weapon_set::ANTI_GROUND,
         range: None,
+        auto_reload_when_idle: 0,
+        extra_weapons: [None, None],
         excluded_modules: declared_behaviors(catalog, unit),
     };
+    apply_weapon(template, &one("Weapon", &weapon)?, positioned, &mut d)?;
+    // Other slots fire too when their whole weapon is in the ported subset; otherwise
+    // they only take part in weapon choice.
+    for (slot, name) in &others {
+        let mut w = d.clone();
+        w.damage = 0.0;
+        w.damage_type = DamageType::Explosion;
+        w.delay_frames = 0;
+        w.reload_frames = 0;
+        w.clip_size = 0;
+        w.pre_attack_delay = 0;
+        w.pre_attack_per_clip = false;
+        w.request_assist_range = 0.0;
+        w.death_type = "NORMAL".into();
+        w.projectile = None;
+        w.bonus = None;
+        w.anti = rsage_sim::weapon_set::ANTI_GROUND;
+        w.range = None;
+        w.auto_reload_when_idle = 0;
+        w.weapon = name.clone();
+        if apply_weapon(template, &one("Weapon", name)?, positioned, &mut w).is_ok()
+            && w.damage_type.supported_health_damage()
+            && w.damage > 0.0
+        {
+            d.extra_weapons[*slot - 1] = Some(rsage_sim::SlotWeapon::of(&w));
+        }
+    }
+    if !others.is_empty() {
+        use rsage_sim::weapon_set::{ANTI_AIRBORNE_INFANTRY, ANTI_AIRBORNE_VEHICLE, Candidate};
+        // WeaponTemplateSet per-slot AutoChooseSources and PreferredAgainst.
+        let slot_tokens = |token: &str, slot: usize| -> Option<Vec<String>> {
+            let names = table::names("TheWeaponSlotTypeNames")?;
+            weapon_set.iter().rev().find_map(|e| match &e.value {
+                Value::Tokens(t)
+                    if e.token == token
+                        && t.first().map(String::as_str) == names.get(slot).copied() =>
+                {
+                    Some(t[1..].to_vec())
+                }
+                _ => None,
+            })
+        };
+        let auto_choose = |slot: usize| -> Result<u32> {
+            let Some(tokens) = slot_tokens("AutoChooseSources", slot) else {
+                return Ok(u32::MAX);
+            };
+            let names = table::names("TheCommandSourceMaskNames").unwrap_or_default();
+            let mut mask = 0;
+            for t in &tokens {
+                if t == "NONE" {
+                    mask = 0;
+                    continue;
+                }
+                let bit = names
+                    .iter()
+                    .position(|n| n == t)
+                    .ok_or_else(|| Error(format!("unsupported AutoChooseSources {t}")))?;
+                mask |= 1 << bit;
+            }
+            Ok(mask)
+        };
+        let candidate = |name: &str, slot: usize| -> Result<Candidate> {
+            let fields = one("Weapon", name)?;
+            let get_bool = |token: &str| {
+                fields
+                    .iter()
+                    .rev()
+                    .find(|e| e.token == token)
+                    .and_then(|e| match e.value {
+                        Value::Bool(value) => Some(value),
+                        _ => None,
+                    })
+            };
+            let damage = fields
+                .iter()
+                .rev()
+                .find(|e| e.token == "PrimaryDamage")
+                .and_then(|e| e.value.real())
+                .unwrap_or(0.0);
+            let damage_type = fields
+                .iter()
+                .rev()
+                .find(|e| e.token == "DamageType")
+                .and_then(|e| index_name("DamageTypeFlags::parseFromINI", &e.value))
+                .and_then(DamageType::from_name)
+                .ok_or_else(|| Error(format!("{name}: unsupported damage type")))?;
+            Ok(Candidate {
+                damage,
+                damage_type,
+                anti_ground: get_bool("AntiGround").unwrap_or(true),
+                anti_air: get_bool("AntiAirborneVehicle").unwrap_or(false)
+                    || get_bool("AntiAirborneInfantry").unwrap_or(false),
+                auto_choose: auto_choose(slot)?,
+                preferred: slot_tokens("PreferredAgainst", slot).unwrap_or_default(),
+            })
+        };
+        let mut slots: [Option<Candidate>; 3] = Default::default();
+        slots[0] = Some(Candidate {
+            damage: d.damage,
+            damage_type: d.damage_type,
+            anti_ground: d.anti & rsage_sim::weapon_set::ANTI_GROUND != 0,
+            anti_air: d.anti & (ANTI_AIRBORNE_VEHICLE | ANTI_AIRBORNE_INFANTRY) != 0,
+            auto_choose: auto_choose(0)?,
+            preferred: slot_tokens("PreferredAgainst", 0).unwrap_or_default(),
+        });
+        for (slot, name) in &others {
+            slots[*slot] = Some(candidate(name, *slot)?);
+        }
+        d.weapon_slots = Some(slots);
+    }
+    if !d.damage_type.supported_health_damage() {
+        return Err(Error(format!(
+            "unsupported ActiveBody damage type {:?}",
+            d.damage_type
+        )));
+    }
+    if positioned {
+        let geometry = index_name(
+            "GeometryNames",
+            template.field("Geometry").unwrap_or(&Value::Int(-1)),
+        );
+        let major = finite(
+            "GeometryMajorRadius",
+            template.field("GeometryMajorRadius").and_then(Value::real),
+        )?;
+        let radius = match geometry {
+            Some("CYLINDER") => major,
+            Some("BOX") => {
+                let minor = finite(
+                    "GeometryMinorRadius",
+                    template.field("GeometryMinorRadius").and_then(Value::real),
+                )?;
+                (major * major + minor * minor).sqrt()
+            }
+            _ => return Err(Error("range probe supports stock cylinder/box only".into())),
+        };
+        d.range
+            .as_mut()
+            .ok_or_else(|| Error("missing AttackRange".into()))?
+            .bounding_circle_radius = radius;
+        for w in d.extra_weapons.iter_mut().flatten() {
+            if let Some(r) = &mut w.range {
+                r.bounding_circle_radius = radius;
+            }
+        }
+        // Original WeaponTemplate constructor default minimum range is zero.
+    }
+    d.validate().map_err(Error)?;
+    Ok(d)
+}
+
+/// Full default ArmorSet table, independent of whether the weapon is supported.
+/// An unrepresentable set remains an explicit unsupported boundary.
+pub fn default_armor(catalog: &Catalog, template: &ThingTemplate) -> Result<ArmorTable> {
+    let set = default_set(&template.armor_sets, "ArmorSet")?;
+    let armors: Vec<_> = set.iter().filter(|e| e.token == "Armor").collect();
+    let [
+        Entry {
+            value: Value::Str(name),
+            ..
+        },
+    ] = armors.as_slice()
+    else {
+        return Err(Error("expected one default armor".into()));
+    };
+    load_armor(catalog, name)
+}
+/// One weapon template's fields into the flattened weapon part of `d` (the primary
+/// weapon, or a scratch copy for another slot).
+fn apply_weapon(
+    template: &ThingTemplate,
+    fields: &[Entry],
+    positioned: bool,
+    d: &mut Definitions,
+) -> Result<()> {
     // Projectile weapons: the shell and its detonation parameters.
     let mut projectile_name = None;
     let (mut primary_radius, mut secondary_radius, mut secondary_damage) = (0.0, 0.0, 0.0);
@@ -240,7 +420,7 @@ pub fn load_named(
             | rsage_sim::projectile::AFFECTS_ENEMIES
             | rsage_sim::projectile::AFFECTS_NEUTRALS,
     );
-    for e in &one("Weapon", &weapon)? {
+    for e in fields {
         let v = &e.value;
         match e.token.as_str() {
             "PrimaryDamage" => d.damage = finite(&e.token, v.real())?,
@@ -386,6 +566,10 @@ pub fn load_named(
                 }
                 speed = Some(value);
             }
+            "AutoReloadWhenIdle" => match v {
+                Value::UInt(frames) => d.auto_reload_when_idle = *frames,
+                _ => return Err(Error(format!("unsupported {}", e.token))),
+            },
             "AutoReloadsClip" => {
                 if index_name("TheWeaponReloadNames", v) != Some("YES") {
                     return Err(Error("manual reload unsupported".into()));
@@ -432,7 +616,7 @@ pub fn load_named(
                 });
                 table.0[condition].0[field] = rsage_assets::ini::scan_percent(&t[2])?;
             }
-            "FireFX" | "VeterancyFireFX" | "FireSound" => {}
+            "FireFX" | "VeterancyFireFX" | "FireSound" | "ShowsAmmoPips" => {}
             "RequestAssistRange" => d.request_assist_range = finite(&e.token, v.real())?,
             _ => return Err(Error(format!("unsupported weapon field {}", e.token))),
         }
@@ -479,141 +663,9 @@ pub fn load_named(
             }
         }
     }
-    if !others.is_empty() {
-        use rsage_sim::weapon_set::{ANTI_AIRBORNE_INFANTRY, ANTI_AIRBORNE_VEHICLE, Candidate};
-        // WeaponTemplateSet per-slot AutoChooseSources and PreferredAgainst.
-        let slot_tokens = |token: &str, slot: usize| -> Option<Vec<String>> {
-            let names = table::names("TheWeaponSlotTypeNames")?;
-            weapon_set.iter().rev().find_map(|e| match &e.value {
-                Value::Tokens(t)
-                    if e.token == token
-                        && t.first().map(String::as_str) == names.get(slot).copied() =>
-                {
-                    Some(t[1..].to_vec())
-                }
-                _ => None,
-            })
-        };
-        let auto_choose = |slot: usize| -> Result<u32> {
-            let Some(tokens) = slot_tokens("AutoChooseSources", slot) else {
-                return Ok(u32::MAX);
-            };
-            let names = table::names("TheCommandSourceMaskNames").unwrap_or_default();
-            let mut mask = 0;
-            for t in &tokens {
-                if t == "NONE" {
-                    mask = 0;
-                    continue;
-                }
-                let bit = names
-                    .iter()
-                    .position(|n| n == t)
-                    .ok_or_else(|| Error(format!("unsupported AutoChooseSources {t}")))?;
-                mask |= 1 << bit;
-            }
-            Ok(mask)
-        };
-        let candidate = |name: &str, slot: usize| -> Result<Candidate> {
-            let fields = one("Weapon", name)?;
-            let get_bool = |token: &str| {
-                fields
-                    .iter()
-                    .rev()
-                    .find(|e| e.token == token)
-                    .and_then(|e| match e.value {
-                        Value::Bool(value) => Some(value),
-                        _ => None,
-                    })
-            };
-            let damage = fields
-                .iter()
-                .rev()
-                .find(|e| e.token == "PrimaryDamage")
-                .and_then(|e| e.value.real())
-                .unwrap_or(0.0);
-            let damage_type = fields
-                .iter()
-                .rev()
-                .find(|e| e.token == "DamageType")
-                .and_then(|e| index_name("DamageTypeFlags::parseFromINI", &e.value))
-                .and_then(DamageType::from_name)
-                .ok_or_else(|| Error(format!("{name}: unsupported damage type")))?;
-            Ok(Candidate {
-                damage,
-                damage_type,
-                anti_ground: get_bool("AntiGround").unwrap_or(true),
-                anti_air: get_bool("AntiAirborneVehicle").unwrap_or(false)
-                    || get_bool("AntiAirborneInfantry").unwrap_or(false),
-                auto_choose: auto_choose(slot)?,
-                preferred: slot_tokens("PreferredAgainst", slot).unwrap_or_default(),
-            })
-        };
-        let mut slots: [Option<Candidate>; 3] = Default::default();
-        slots[0] = Some(Candidate {
-            damage: d.damage,
-            damage_type: d.damage_type,
-            anti_ground: d.anti & rsage_sim::weapon_set::ANTI_GROUND != 0,
-            anti_air: d.anti & (ANTI_AIRBORNE_VEHICLE | ANTI_AIRBORNE_INFANTRY) != 0,
-            auto_choose: auto_choose(0)?,
-            preferred: slot_tokens("PreferredAgainst", 0).unwrap_or_default(),
-        });
-        for (slot, name) in &others {
-            slots[*slot] = Some(candidate(name, *slot)?);
-        }
-        d.weapon_slots = Some(slots);
-    }
-    if !d.damage_type.supported_health_damage() {
-        return Err(Error(format!(
-            "unsupported ActiveBody damage type {:?}",
-            d.damage_type
-        )));
-    }
-    if positioned {
-        let geometry = index_name(
-            "GeometryNames",
-            template.field("Geometry").unwrap_or(&Value::Int(-1)),
-        );
-        let major = finite(
-            "GeometryMajorRadius",
-            template.field("GeometryMajorRadius").and_then(Value::real),
-        )?;
-        let radius = match geometry {
-            Some("CYLINDER") => major,
-            Some("BOX") => {
-                let minor = finite(
-                    "GeometryMinorRadius",
-                    template.field("GeometryMinorRadius").and_then(Value::real),
-                )?;
-                (major * major + minor * minor).sqrt()
-            }
-            _ => return Err(Error("range probe supports stock cylinder/box only".into())),
-        };
-        d.range
-            .as_mut()
-            .ok_or_else(|| Error("missing AttackRange".into()))?
-            .bounding_circle_radius = radius;
-        // Original WeaponTemplate constructor default minimum range is zero.
-    }
-    d.validate().map_err(Error)?;
-    Ok(d)
+    Ok(())
 }
 
-/// Full default ArmorSet table, independent of whether the weapon is supported.
-/// An unrepresentable set remains an explicit unsupported boundary.
-pub fn default_armor(catalog: &Catalog, template: &ThingTemplate) -> Result<ArmorTable> {
-    let set = default_set(&template.armor_sets, "ArmorSet")?;
-    let armors: Vec<_> = set.iter().filter(|e| e.token == "Armor").collect();
-    let [
-        Entry {
-            value: Value::Str(name),
-            ..
-        },
-    ] = armors.as_slice()
-    else {
-        return Err(Error("expected one default armor".into()));
-    };
-    load_armor(catalog, name)
-}
 fn load_armor(catalog: &Catalog, name: &str) -> Result<ArmorTable> {
     let blocks = catalog.definitions("Armor", name);
     let [block] = blocks.as_slice() else {

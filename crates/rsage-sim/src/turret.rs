@@ -319,6 +319,10 @@ impl Bindings for Bound<'_> {
 }
 
 impl Turret {
+    /// `getTurretTurnRate() != 0`.
+    pub fn turns(&self) -> bool {
+        self.data.turn_rate != 0.0
+    }
     fn graph() -> Machine {
         static GRAPH: OnceLock<Machine> = OnceLock::new();
         GRAPH

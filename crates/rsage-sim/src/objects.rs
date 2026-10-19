@@ -509,6 +509,21 @@ pub struct Object {
     garrisoned: bool,
     /// The contain module's riders and counters.
     contain: Option<contain::ContainState>,
+    /// WeaponSet `m_curWeapon`: `chooseWeapon` sets it during read-only AI updates.
+    current_slot: std::cell::Cell<usize>,
+    /// SECONDARY/TERTIARY `Weapon` state (the PRIMARY's lives in `actor`).
+    slots: [SlotState; 2],
+    /// FiringTracker `m_frameToForceReload` (0 = none).
+    force_reload_at: u32,
+}
+/// One extra weapon slot's `Weapon` state: ammo in clip, `m_whenWeCanFireAgain`,
+/// whether the delay is a clip reload, and the last shot frame.
+#[derive(Debug, Clone, Copy, Default)]
+struct SlotState {
+    ammo: u32,
+    ready_at: u32,
+    reloading: bool,
+    last_shot: Option<u32>,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct ModuleRef {
@@ -744,6 +759,14 @@ impl ai::World for View<'_> {
     }
     fn choose_weapon(&self, id: u32, victim: u32, from: ai::CommandSource) -> Option<usize> {
         self.0.choose_weapon(id, victim, from)
+    }
+    fn slot_fires(&self, id: u32, slot: usize) -> bool {
+        self.0.object(id).is_some_and(|o| {
+            self.0.templates[o.template]
+                .definitions
+                .as_ref()
+                .is_some_and(|d| d.slot(slot).is_some())
+        })
     }
     fn hub(&self) -> Option<std::cell::RefMut<'_, crate::supply::Hub>> {
         self.0.supply_enabled.then(|| self.0.hub.borrow_mut())
@@ -1156,6 +1179,22 @@ impl World {
             contain: None,
             upgraded: vec![],
             experience_scalar: 1.0,
+            current_slot: std::cell::Cell::new(0),
+            slots: std::array::from_fn(|i| SlotState {
+                ammo: data
+                    .definitions
+                    .as_ref()
+                    .and_then(|d| d.extra_weapons[i].as_ref())
+                    .map_or(0, |w| {
+                        if w.clip_size == 0 {
+                            i32::MAX as u32
+                        } else {
+                            w.clip_size
+                        }
+                    }),
+                ..Default::default()
+            }),
+            force_reload_at: 0,
         }));
         if self.lookup.len() <= id as usize {
             self.lookup.resize(id as usize + 1, None);
@@ -1976,11 +2015,7 @@ impl World {
     pub fn query(&self, source: u32, target: u32) -> Option<geometry::Query> {
         let a = self.object(source)?;
         let b = self.object(target)?;
-        let r = self.templates[a.template]
-            .definitions
-            .as_ref()?
-            .range
-            .as_ref()?;
+        let r = self.current_range(a)?;
         let rb = self.bounding_circle_radius(b.template)?;
         let (distance_squared, vector) =
             geometry::boundary_distance(a.position, b.position, r.bounding_circle_radius, rb);
@@ -2034,14 +2069,35 @@ impl World {
             ai::CommandSource::Player => crate::weapon_set::FROM_PLAYER,
             ai::CommandSource::Ai => crate::weapon_set::FROM_AI,
         };
-        crate::weapon_set::choose(
-            slots,
-            kind,
-            armor,
-            [self.tick >= owner.actor.ready_at, true, true],
-            from,
-            &victim_template.kind_of,
-        )
+        let ready = std::array::from_fn(|slot| self.tick >= Self::slot_ready_at(owner, slot));
+        let chosen =
+            crate::weapon_set::choose(slots, kind, armor, ready, from, &victim_template.kind_of);
+        // WeaponSet::chooseBestWeaponForTarget sets m_curWeapon; only firing slots
+        // are representable.
+        if let Some(slot) = chosen
+            && definition.slot(slot).is_some()
+        {
+            owner.current_slot.set(slot);
+        }
+        chosen
+    }
+    /// `Weapon::m_whenWeCanFireAgain` of weapon slot `slot`.
+    pub(super) fn slot_ready_at(o: &Object, slot: usize) -> u32 {
+        match slot {
+            0 => o.actor.ready_at,
+            _ => o.slots[slot - 1].ready_at,
+        }
+    }
+    /// The current weapon's next-shot frame.
+    pub(super) fn ready_at(o: &Object) -> u32 {
+        Self::slot_ready_at(o, o.current_slot.get())
+    }
+    /// The current weapon's range data.
+    pub(super) fn current_range(&self, o: &Object) -> Option<&geometry::RangeDefinition> {
+        self.templates[o.template]
+            .definitions
+            .as_ref()?
+            .slot_range(o.current_slot.get())
     }
     /// computeAttackPath/approach/condition inputs for a ground mover's attack.
     fn attack_target(&self, id: u32, victim: u32) -> Option<motion::AttackTarget> {
@@ -2117,7 +2173,7 @@ impl World {
             preventing_aim: o.aim.preventing_aim,
             weapon_status: if self.tick < o.pre_attack_until {
                 attack::WeaponStatus::PreAttack
-            } else if self.tick >= o.actor.ready_at {
+            } else if self.tick >= Self::ready_at(o) {
                 attack::WeaponStatus::Ready
             } else {
                 attack::WeaponStatus::NotReady
@@ -2145,11 +2201,7 @@ impl World {
         let index = self.index(victim)?;
         let ground_target = self.templates[target.template].is_kind_of("IMMOBILE")
             || (target.ai.is_some() && self.mover(index).is_some_and(|m| !m.airborne));
-        let range = self.templates[source.template]
-            .definitions
-            .as_ref()
-            .and_then(|d| d.range.as_ref())
-            .map_or(0.0, |r| r.attack_range);
+        let range = self.current_range(source).map_or(0.0, |r| r.attack_range);
         let source_index = self.index(id)?;
         let bonus = self.weapon_bonus(source.template, self.weapon_bonus_flags(source_index));
         Some(crate::turret::Inputs {
@@ -2157,7 +2209,7 @@ impl World {
             victim_alive: target.actor.health > 0.0,
             in_range: self.query(id, victim)?.within_range,
             preventing_aim: target.aim.preventing_aim,
-            weapon_ready: self.tick >= source.actor.ready_at,
+            weapon_ready: self.tick >= Self::ready_at(source),
             pre_attack: self.tick < source.pre_attack_until,
             pitch_vector,
             ground_target,
@@ -2851,6 +2903,10 @@ impl World {
                         // AutoFindHealingUpdate::update returns at once for human
                         // players (every scenario player), staying awake.
                         SLEEP_NONE
+                    } else if matches!(&self.objects[index].as_ref().unwrap().modules[slot],
+                        ModuleData::Stub { name, .. } if name == "FiringTracker")
+                    {
+                        self.update_firing_tracker(index)
                     } else if self.is_dock_module(reference.object, handle) {
                         self.update_dock(reference.object)
                     } else if self.is_production_module(reference.object, slot) {
@@ -3396,7 +3452,7 @@ impl World {
                 o.actor.health > 0.0
                     && !o.sold
                     && !o.conditions.constructing
-                    && tick >= o.actor.ready_at
+                    && tick >= Self::ready_at(o)
                     && tick >= o.pre_attack_until
             })
             .map(|o| o.actor.id)
@@ -3418,11 +3474,21 @@ impl World {
             return;
         }
         let o = self.objects[index].as_ref().unwrap();
-        let Some(d) = self.templates[o.template].definitions.as_ref() else {
+        let slot = o.current_slot.get();
+        let Some(d) = self.templates[o.template]
+            .definitions
+            .as_ref()
+            .and_then(|d| d.slot(slot))
+        else {
             return;
         };
+        let ammo = if slot == 0 {
+            o.actor.ammo
+        } else {
+            o.slots[slot - 1].ammo
+        };
         // getPreAttackDelay: PER_CLIP delays only the first shot of a clip.
-        if d.pre_attack_per_clip && d.clip_size > 0 && o.actor.ammo < d.clip_size {
+        if d.pre_attack_per_clip && d.clip_size > 0 && ammo < d.clip_size {
             return;
         }
         let (base, template) = (d.pre_attack_delay, o.template);
@@ -3438,7 +3504,13 @@ impl World {
         let tick = self.tick;
         let o = self.objects[index].as_ref().unwrap();
         let id = o.actor.id;
-        let d = self.templates[o.template].definitions.as_ref().unwrap();
+        let slot = o.current_slot.get();
+        let d = self.templates[o.template]
+            .definitions
+            .as_ref()
+            .unwrap()
+            .slot(slot)
+            .expect("the current weapon slot fires");
         let damage_type = d.damage_type;
         let template = o.template;
         let (damage, reload_base, delay_base, clip) =
@@ -3446,6 +3518,7 @@ impl World {
         let projectile = d.projectile.is_some();
         let death_type = d.death_type.clone();
         let request_assist_range = d.request_assist_range;
+        let auto_reload_when_idle = d.auto_reload_when_idle;
         // Weapon::computeBonus: the veterancy rate of fire shortens delays (floor of
         // the quotient) and the damage bonus scales the dealt damage.
         let bonus = self.weapon_bonus(template, self.weapon_bonus_flags(index));
@@ -3465,22 +3538,98 @@ impl World {
         };
         let source = self.objects[index].as_mut().unwrap();
         source.actor.shots += 1;
-        source.actor.ammo -= 1;
-        source.last_shot = Some(tick);
-        if source.actor.ammo == 0 {
-            source.actor.ammo = if clip == 0 { i32::MAX as u32 } else { clip };
-            source.actor.ready_at = tick + reload;
-            source.reloading = true;
+        let (ammo, ready_at, reloading, last_shot) = if slot == 0 {
+            (
+                &mut source.actor.ammo,
+                &mut source.actor.ready_at,
+                &mut source.reloading,
+                &mut source.last_shot,
+            )
         } else {
-            source.actor.ready_at = tick + delay;
-            source.reloading = false;
+            let s = &mut source.slots[slot - 1];
+            (
+                &mut s.ammo,
+                &mut s.ready_at,
+                &mut s.reloading,
+                &mut s.last_shot,
+            )
+        };
+        *ammo -= 1;
+        *last_shot = Some(tick);
+        if *ammo == 0 {
+            *ammo = if clip == 0 { i32::MAX as u32 } else { clip };
+            *ready_at = tick + reload;
+            *reloading = true;
+        } else {
+            *ready_at = tick + delay;
+            *reloading = false;
+        }
+        // FiringTracker::shotFired: each shot pushes back the idle forced reload.
+        if auto_reload_when_idle > 0 {
+            source.force_reload_at = tick + auto_reload_when_idle;
+            self.wake_firing_tracker(index, tick + auto_reload_when_idle);
         }
         match hit {
             Some(hit) => self.finish_hit(id, j, hit, &death_type, emit),
-            None => self.launch_projectile(index, target),
+            None => self.launch_projectile(index, target, slot),
         }
         if request_assist_range > 0.0 {
             self.request_assistance(id, request_assist_range);
+        }
+    }
+    /// FiringTracker::shotFired's `setWakeFrame(calcTimeToSleep())` for the forced
+    /// reload (no continuous-fire coast or looping fire sound is ported).
+    fn wake_firing_tracker(&mut self, index: usize, frame: u32) {
+        let o = self.objects[index].as_ref().unwrap();
+        let Some(slot) = o
+            .modules
+            .iter()
+            .position(|m| matches!(m, ModuleData::Stub { name, .. } if name == "FiringTracker"))
+        else {
+            return;
+        };
+        if let Some(h) = self.module_handle(index, slot) {
+            self.scheduler
+                .set_wake_delay(h, self.tick, frame - self.tick);
+        }
+    }
+    /// FiringTracker::update: after `AutoReloadWhenIdle` without a shot every weapon
+    /// reloads at once (`reloadAllAmmo(TRUE)`); then sleep until the next timer.
+    fn update_firing_tracker(&mut self, index: usize) -> u32 {
+        let now = self.tick;
+        let o = self.objects[index].as_ref().unwrap();
+        if o.force_reload_at != 0 && now >= o.force_reload_at {
+            let definitions = self.templates[o.template].definitions.clone();
+            let o = self.objects[index].as_mut().unwrap();
+            for slot in 0..3 {
+                let Some(w) = definitions.as_ref().and_then(|d| d.slot(slot)) else {
+                    continue;
+                };
+                let (ammo, ready_at, reloading) = if slot == 0 {
+                    (&mut o.actor.ammo, &mut o.actor.ready_at, &mut o.reloading)
+                } else {
+                    let s = &mut o.slots[slot - 1];
+                    (&mut s.ammo, &mut s.ready_at, &mut s.reloading)
+                };
+                // Weapon::reloadWithBonus(loadInstantly): a full clip keeps its delay.
+                if w.clip_size > 0 && *ammo == w.clip_size {
+                    continue;
+                }
+                *ammo = if w.clip_size == 0 {
+                    i32::MAX as u32
+                } else {
+                    w.clip_size
+                };
+                *ready_at = now;
+                *reloading = true;
+            }
+            o.force_reload_at = 0;
+        }
+        let o = self.objects[index].as_ref().unwrap();
+        if o.force_reload_at == 0 {
+            SLEEP_FOREVER
+        } else {
+            o.force_reload_at - now
         }
     }
     /// ActiveBody::attemptDamage's health change for one victim: armor adjustment
@@ -3687,6 +3836,19 @@ impl World {
                 opt(o.contained_by),
             ] {
                 word(v);
+            }
+            if self.templates[o.template]
+                .definitions
+                .as_ref()
+                .is_some_and(|d| d.extra_weapons.iter().any(Option::is_some))
+            {
+                word(o.current_slot.get() as u32);
+                for s in &o.slots {
+                    [s.ammo, s.ready_at, u32::from(s.reloading), opt(s.last_shot)]
+                        .into_iter()
+                        .for_each(&mut word);
+                }
+                word(o.force_reload_at);
             }
             if let Some(c) = &o.contain {
                 word(c.riders.len() as u32);

@@ -157,8 +157,8 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 template
                     .definitions
                     .iter()
-                    .filter_map(|d| d.projectile.as_ref())
-                    .map(|p| p.template.clone()),
+                    .flat_map(|d| (0..3).filter_map(|slot| d.slot(slot)?.projectile))
+                    .map(|p| p.template),
             );
             // Death effects create objects from their lists.
             for module in &template.modules {
@@ -334,9 +334,9 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 .any(|m| matches!(m.data, rsage_sim::objects::ModuleData::Transport { .. }))
         });
         if templates.iter().any(|t| {
-            t.definitions
-                .as_ref()
-                .is_some_and(|d| d.projectile.is_some())
+            t.definitions.as_ref().is_some_and(|d| {
+                (0..3).any(|slot| d.slot(slot).is_some_and(|w| w.projectile.is_some()))
+            })
         }) || (transports && source.movement)
         {
             if !source.movement {

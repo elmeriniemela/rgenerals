@@ -663,8 +663,41 @@ impl Motion {
             self.blocked_and_stuck = false;
             return true;
         }
-        if target.within_range && !ctx.finder.attack_view_blocked(&target.query, ctx.position) {
+        // Only ground movement checks the view (`isDoingGroundMovement`).
+        if target.within_range
+            && (self.mover.airborne || !ctx.finder.attack_view_blocked(&target.query, ctx.position))
+        {
             self.destroy_path();
+            return true;
+        }
+        // Airborne objects that can fly do not pathfind: a one-leg path to the approach
+        // target (every ported flying locomotor is HOVER, which adjusts destinations).
+        let above_terrain =
+            ctx.position[2] > ctx.finder.ground_height(ctx.position[0], ctx.position[1]);
+        if self.mover.airborne && above_terrain {
+            let Some(mut approach) = target.query.approach_target(ctx.position) else {
+                ctx.boundaries
+                    .push("attack: minimum-range approach retreat not ported");
+                return false;
+            };
+            let mover = self.mover;
+            ctx.finder
+                .adjust_aircraft_target_destination(&mover, &target.query, &mut approach);
+            if let Some(p) = &self.path
+                && let Some(close) = p.nodes.first().and_then(|n| n.next_optimized)
+                && p.nodes[close].next_optimized.is_none()
+            {
+                let goal = p.nodes[close].pos;
+                let (dx, dy) = (approach[0] - goal[0], approach[1] - goal[1]);
+                if dx * dx + dy * dy < 0.25 {
+                    return true;
+                }
+            }
+            self.destroy_path();
+            self.path = Some(Path::quick(ctx.position, approach));
+            self.path_timestamp = ctx.now;
+            self.blocked_frames = 0;
+            self.blocked_and_stuck = false;
             return true;
         }
         self.destroy_path();
@@ -934,9 +967,10 @@ impl Approach {
         crc.update(&self.fields.approach_timestamp.to_le_bytes());
         crc.update(&[self.fields.stop_if_in_range as u8]);
     }
-    /// The approach view-blocked test (ground mover, victim not above terrain).
-    fn in_clear_range(ctx: &mut Ctx, target: &AttackTarget) -> bool {
-        target.within_range && !ctx.finder.attack_view_blocked(&target.query, ctx.position)
+    /// The approach view-blocked test (ground movement, victim not above terrain).
+    fn in_clear_range(m: &Motion, ctx: &mut Ctx, target: &AttackTarget) -> bool {
+        target.within_range
+            && (m.mover.airborne || !ctx.finder.attack_view_blocked(&target.query, ctx.position))
     }
     pub fn on_enter(
         &mut self,
@@ -951,7 +985,7 @@ impl Approach {
         }
         self.fields.prev_victim = [0.0; 3];
         self.fields.approach_timestamp = 0u32.wrapping_sub(MIN_RECOMPUTE_TIME);
-        if Self::in_clear_range(ctx, target) {
+        if Self::in_clear_range(m, ctx, target) {
             return SUCCESS;
         }
         if from_ai {
@@ -977,7 +1011,7 @@ impl Approach {
             return FAILURE; // notifyVictimIsDead
         }
         self.fields.stop_if_in_range = !m.is_attack_path;
-        if self.fields.stop_if_in_range && Self::in_clear_range(ctx, target) {
+        if self.fields.stop_if_in_range && Self::in_clear_range(m, ctx, target) {
             return SUCCESS;
         }
         let mut repath = ApproachRepath {
