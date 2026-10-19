@@ -490,6 +490,7 @@ impl Store {
             stick_to_ground: boolean("StickToGround"),
             airborne_friction: boolean("Apply2DFrictionWhenAirborne"),
             works_when_dead: boolean("LocomotorWorksWhenDead"),
+            slide_into_place: scalar("SlideIntoPlaceTime", 0.0)?,
             air: if hover {
                 let lift = scalar("Lift", 0.0)?;
                 Some(rsage_sim::locomotor::Air {

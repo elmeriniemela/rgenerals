@@ -645,6 +645,89 @@ impl World {
         self.set_hold_door_open(producer, i as i32, true);
         Some(info)
     }
+    /// `ParkingPlaceBehavior::reserveRunway`: the runway of the object's space; when
+    /// busy, a taking-off jet queues as next in line.
+    pub(super) fn reserve_runway(&mut self, producer: u32, id: u32, landing: bool) -> bool {
+        let Some(p) = self.parking_state(producer) else {
+            return false;
+        };
+        let Some(space) = p.spaces.iter().position(|s| s.0 == id) else {
+            return false;
+        };
+        let runway = self.parking_spec(producer).unwrap().spaces[space].runway;
+        let p = self
+            .production
+            .as_mut()
+            .unwrap()
+            .parking
+            .get_mut(&producer)
+            .unwrap();
+        let Some(r) = p.runways.get_mut(runway) else {
+            return false;
+        };
+        if r.0 == id {
+            true
+        } else if r.0 == 0 {
+            r.0 = id;
+            if r.1 == id {
+                r.1 = 0;
+                r.2 = true;
+            } else {
+                r.2 = false;
+            }
+            true
+        } else {
+            if !landing && r.1 == 0 {
+                r.1 = id;
+            }
+            false
+        }
+    }
+    /// What `reserveRunway` would answer, without its side effects.
+    pub(super) fn runway_available(&self, producer: u32, id: u32) -> bool {
+        let (Some(spec), Some(p)) = (
+            self.parking_spec(producer),
+            self.production
+                .as_ref()
+                .and_then(|s| s.parking.get(&producer)),
+        ) else {
+            return false;
+        };
+        let Some(space) = p.spaces.iter().position(|s| s.0 == id) else {
+            return false;
+        };
+        p.runways
+            .get(spec.spaces[space].runway)
+            .is_some_and(|r| r.0 == id || r.0 == 0)
+    }
+    /// `transferRunwayReservationToNextInLineForTakeoff`.
+    pub(super) fn transfer_runway(&mut self, producer: u32, id: u32) {
+        let Some(p) = self.parking_state(producer) else {
+            return;
+        };
+        for r in &mut p.runways {
+            if r.0 == id && r.1 != 0 {
+                r.0 = r.1;
+                r.2 = true;
+                r.1 = 0;
+            }
+        }
+    }
+    /// `releaseRunway`.
+    pub(super) fn release_runway(&mut self, producer: u32, id: u32) {
+        let Some(p) = self.parking_state(producer) else {
+            return;
+        };
+        for r in &mut p.runways {
+            if r.0 == id {
+                r.0 = 0;
+                r.2 = false;
+            }
+            if r.1 == id {
+                r.1 = 0;
+            }
+        }
+    }
     /// `ParkingPlaceBehavior::releaseSpace`.
     pub(super) fn release_space(&mut self, producer: u32, id: u32) {
         let Some(p) = self.parking_state(producer) else {

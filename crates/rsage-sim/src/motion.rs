@@ -1116,6 +1116,8 @@ pub struct Follow {
     st: MoveState,
     index: usize,
     retries: i32,
+    /// setAdjustFinalDestination (false for jet takeoffs and landings).
+    adjust_final: bool,
 }
 impl Default for Follow {
     fn default() -> Self {
@@ -1127,6 +1129,7 @@ impl Default for Follow {
             st,
             index: 0,
             retries: 10,
+            adjust_final: true,
         }
     }
 }
@@ -1148,8 +1151,32 @@ impl Follow {
             m.path_extra_distance = offset;
             self.st.adjusts_destination = false;
         } else {
-            self.st.adjusts_destination = true;
+            self.st.adjusts_destination = self.adjust_final;
         }
+    }
+    /// AIFollowPathState::onEnter after setAdjustsDestination(`adjusts`) and
+    /// setAdjustFinalDestination(`adjust_final`).
+    pub fn enter_with(
+        &mut self,
+        m: &mut Motion,
+        ctx: &mut Ctx,
+        path: &[[f32; 3]],
+        adjusts: bool,
+        adjust_final: bool,
+    ) -> i32 {
+        self.adjust_final = adjust_final;
+        self.st.adjusts_destination = adjusts;
+        self.index = 0;
+        let Some(&goal) = path.first() else {
+            return crate::state_machine::FAILURE;
+        };
+        self.st.goal = goal;
+        let result = self.st.on_enter(m, ctx, &mut PlainRepath);
+        self.segment(m, path);
+        if path.len() == 1 {
+            m.path_extra_distance = 0.0;
+        }
+        result
     }
     /// AIFollowPathState::onEnter; `exit_production` is AI_FOLLOW_EXITPRODUCTION_PATH,
     /// which may path through units and does not adjust the first goal.

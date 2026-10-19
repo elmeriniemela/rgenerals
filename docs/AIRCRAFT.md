@@ -11,6 +11,7 @@ cargo run --release -p rsage-viewer -- scenarios/comanche-airfield.json --paused
 cargo run --release -p rsage-viewer -- scenarios/comanche-attack.json --paused
 cargo run --release -p rsage-viewer -- scenarios/patriot-comanche.json --paused
 cargo run --release -p rsage-viewer -- scenarios/raptor-airfield.json --paused
+cargo run --release -p rsage-viewer -- scenarios/raptor-takeoff.json --paused
 ```
 
 ## Lifecycle
@@ -49,7 +50,7 @@ The Comanche turns its body to aim ([ATTACK](ATTACK.md#turning-to-aim)).
 ## Runway jets: parking
 
 Runway jets (`NeedsRunway`, the Raptor) load their JetAIUpdate with the
-JetAIStateMachine states; their WINGS locomotor parses but does not fly yet.
+JetAIStateMachine states.
 
 | Step | Source | Rust |
 |---|---|---|
@@ -65,6 +66,21 @@ JetAIStateMachine states; their WINGS locomotor parses but does not fly yet.
 
 `scenarios/raptor-airfield.json` shows two Raptors filling spaces 1 and 2. Weapons with
 `AutoReloadsClip = RETURN_TO_BASE` stay OUT_OF_AMMO when empty.
+
+## Runway jets: takeoff and flight
+
+| Step | Source | Rust |
+|---|---|---|
+| Order while parked | `JetAIUpdate::aiDoCommand`: without air locomotion (or while taking off/landing) a move or attack order is stored as pending and the machine goes to TAKING_OFF_AWAIT_CLEARANCE | `jet_gate`, `JetCommand` |
+| Clearance | `JetAwaitingRunwayState`: `reserveRunway` for the space's runway (busy: next in line) | `jet_await_runway_update`, `reserve_runway` |
+| Taxi | `JetOrHeliTaxiState(FROM_PARKING)`: (turn point from `intersectInfiniteLine2D`,) runway prep and start | `jet_taxi_enter`, `intersect_infinite_lines` |
+| Pause | `JetPauseBeforeTakeoffState` (`AIFaceState` toward the runway end): wait for jets taxiing to takeoff, TakeoffPause, runway transfer to the next in line | `jet_pause_update` |
+| Takeoff | `JetTakeoffOrLandingState`: WINGS set with lift 0 growing with the squared runway fraction, precise-Z/ultra-accurate, AIFollowPathState to the runway end and approach point; exit releases the runway (and the space unless kept) | `jet_takeoff_*`, `Follow::enter_with` |
+| Pending | Idle (not reloading): the stored order runs | `jet_idle_update` |
+| WINGS | `moveTowardsPositionOther` with MinSpeed slowdown, `maintainCurrentPositionWings` circling the maintain position, `handleBehaviorZ` toward the goal height under PRECISE_Z_POS, ultra-accurate lift (2x net accel, 3x lift cap, negative lift), `m_maxSpeed` | `locomotor.rs` |
+
+`scenarios/raptor-takeoff.json` shows a parked Raptor ordered east. After
+`ReturnToBaseIdleTime` an idle flying jet would return to base: a boundary note.
 
 ## Shot down
 
@@ -82,8 +98,8 @@ weapons. `HelicopterSlowDeathBehavior` extends the slow death:
 
 ## Not ported
 
-Runway jet flight (WINGS, takeoff/landing, runway reservations, taxi to takeoff, return to
-base, the dead-airfield states), better-parking-space reassignment, aircraft carriers,
+Runway jet returns, landing, taxi to parking and the dead-airfield states, jet attacks
+and their out-of-ammo damage, better-parking-space reassignment, aircraft carriers,
 landing on an airfield (`doLandingCommand`) and parked healing, the minimum-height draw
 offset, JETEXHAUST conditions, lockon; in the death spiral the blade bone position
 (blade debris start at the copter), tree collisions, bridge layers, pilot ejection,

@@ -41,6 +41,10 @@ pub const MODULEINTERFACE_BODY: u32 = 0x20;
 pub const MAX_OBJECT_ID: u32 = 1 << 20;
 
 /// PartitionManager::getRelativeAngle2D for the turret's target point.
+/// `getRelativeAngle2D` from a heading to a 2D offset.
+pub fn relative_angle(dx: f32, dy: f32, yaw: f32) -> f32 {
+    relative_angle_2d(dx, dy, yaw)
+}
 fn relative_angle_2d(dx: f32, dy: f32, yaw: f32) -> f32 {
     let distance = (dx * dx + dy * dy).sqrt();
     if distance == 0.0 {
@@ -533,11 +537,21 @@ pub struct JetData {
     pub out_of_ammo_damage_per_second: f32,
     pub return_to_base_idle: u32,
 }
-/// JetAIUpdate's ALLOW_AIR_LOCO and HAS_PRODUCER_LOCATION flags.
+/// JetAIUpdate's ALLOW_AIR_LOCO, HAS_PRODUCER_LOCATION and HAS_PENDING_COMMAND
+/// (m_mostRecentCommand) flags.
 #[derive(Debug, Clone, Copy, Default)]
 struct JetFlags {
     allow_air_loco: bool,
     has_producer_location: bool,
+    pending: Option<(JetCommand, CommandSource)>,
+    /// m_returnToBaseFrame (0 = unset).
+    return_to_base: u32,
+}
+/// The ported commands a jet can hold as pending.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum JetCommand {
+    MoveTo([f32; 3]),
+    Attack(u32),
 }
 /// One extra weapon slot's `Weapon` state: ammo in clip, `m_whenWeCanFireAgain`,
 /// whether the delay is a clip reload, and the last shot frame.
@@ -834,6 +848,42 @@ impl ai::World for View<'_> {
     }
     fn reload_data(&self, id: u32) -> Vec<ai::jet::ReloadData> {
         self.0.reload_data(id)
+    }
+    fn runway_available(&self, id: u32, _landing: bool) -> bool {
+        self.0
+            .parking_airfield(self.producer(id))
+            .is_some_and(|p| self.0.runway_available(p, id))
+    }
+    fn runway_takeoff_waiter(&self, id: u32) -> Option<u32> {
+        let producer = self.0.parking_airfield(self.producer(id))?;
+        let p = self.0.production.as_ref()?.parking.get(&producer)?;
+        p.runways.iter().map(|r| r.0).find(|&other| {
+            other != 0
+                && other != id
+                && self
+                    .0
+                    .object(other)
+                    .and_then(|o| o.ai.as_ref())
+                    .is_some_and(|a| a.state() == Some(ai::jet::TAXI_TO_TAKEOFF))
+        })
+    }
+    fn locomotor_set(&self, id: u32, taxi: bool) -> Option<ai::jet::LocoSet> {
+        let o = self.0.object(id)?;
+        let normal = self.0.retained.move_specs[o.template].as_ref()?;
+        let spec = if taxi {
+            normal.taxi.as_deref()?
+        } else {
+            normal
+        };
+        let d = &spec.locomotor;
+        Some(ai::jet::LocoSet {
+            surfaces: spec.surfaces,
+            downhill_only: d.downhill_only,
+            close_enough: spec.close_enough,
+            max_speed: d.speed,
+            works_when_dead: d.works_when_dead,
+            lift: d.air.as_ref().map_or(0.0, |a| a.lift),
+        })
     }
     fn closest_of_kind(&self, id: u32, kind: &str) -> Option<u32> {
         self.0.closest_of_kind(id, kind)
@@ -1154,7 +1204,7 @@ impl World {
                 module.set_mood(mood);
                 if let ModuleData::AiUpdate { jet: Some(j), .. } = &spec.data {
                     let helipad = self.templates[template].is_kind_of("PRODUCED_AT_HELIPAD");
-                    module.set_jet(j.needs_runway, helipad, j.parking_offset);
+                    module.set_jet(j, helipad);
                 }
                 if let Some(data) = turret {
                     module.set_turret(data, now, &mut self.random.logic);
@@ -1810,9 +1860,143 @@ impl World {
         self.objects[index].as_mut().unwrap().jet = Some(JetFlags {
             allow_air_loco: !parked,
             has_producer_location: true,
+            pending: jet.pending,
+            return_to_base: jet.return_to_base,
         });
         self.choose_locomotor_set(index, parked)
             .expect("validated locomotor set");
+    }
+    /// JetAIUpdate::aiDoCommand's interception: true when the command was stored as
+    /// pending (taking off or landing, or parked: then the takeoff starts).
+    pub(super) fn jet_gate(&mut self, id: u32, source: CommandSource, cmd: JetCommand) -> bool {
+        let Some(index) = self.index(id) else {
+            return false;
+        };
+        if self.objects[index].as_ref().unwrap().jet.is_none() {
+            return false;
+        }
+        self.jet_producer_location(index);
+        let o = self.objects[index].as_ref().unwrap();
+        let jet = o.jet.unwrap();
+        let Some(ai) = o.ai.as_ref() else {
+            return false;
+        };
+        let dead = Self::effectively_dead(o);
+        if !ai.allowed(dead, false, source) {
+            return true;
+        }
+        let set_pending = |w: &mut Self| {
+            w.objects[index]
+                .as_mut()
+                .unwrap()
+                .jet
+                .as_mut()
+                .unwrap()
+                .pending = Some((cmd, source));
+        };
+        if ai.jet_takeoff_or_landing() {
+            set_pending(self);
+            return true;
+        }
+        if !jet.allow_air_loco {
+            set_pending(self);
+            self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
+                ai.jet_take_off(view, id, rng, effects, ctx)
+            });
+            return true;
+        }
+        self.objects[index]
+            .as_mut()
+            .unwrap()
+            .jet
+            .as_mut()
+            .unwrap()
+            .pending = None;
+        false
+    }
+    /// JetAIUpdate::update's idle branch: an idle jet re-issues its pending command.
+    fn jet_idle_update(&mut self, index: usize) {
+        let o = self.objects[index].as_ref().unwrap();
+        let (Some(jet), Some(ai)) = (o.jet, o.ai.as_ref()) else {
+            return;
+        };
+        let state = ai.state();
+        if state != Some(ai::AI_IDLE) && state != Some(ai::jet::RELOAD_AMMO) {
+            // Not idle: m_returnToBaseFrame = 0.
+            self.objects[index]
+                .as_mut()
+                .unwrap()
+                .jet
+                .as_mut()
+                .unwrap()
+                .return_to_base = 0;
+            return;
+        }
+        let Some((cmd, source)) = jet.pending.filter(|_| state != Some(ai::jet::RELOAD_AMMO))
+        else {
+            // m_returnToBaseFrame: an idle flying jet heads home after ReturnToBaseIdleTime.
+            let idle = self.jet_data(index).map_or(0, |d| d.return_to_base_idle);
+            let now = self.tick;
+            let id = o.actor.id;
+            let j = self.objects[index].as_mut().unwrap().jet.as_mut().unwrap();
+            if j.return_to_base != 0 && now >= j.return_to_base && j.allow_air_loco {
+                j.return_to_base = 0;
+                self.boundary(id, "jet: returning to base and landing not ported");
+            } else if j.return_to_base == 0 && idle > 0 && j.allow_air_loco {
+                j.return_to_base = now + idle;
+            }
+            return;
+        };
+        let id = o.actor.id;
+        let j = self.objects[index].as_mut().unwrap().jet.as_mut().unwrap();
+        j.pending = None;
+        j.return_to_base = 0;
+        let mobile = true;
+        match cmd {
+            JetCommand::MoveTo(position) => {
+                self.command(id, source, |ai, view, rng, effects, data, ctx| {
+                    let ModuleData::AiUpdate {
+                        forbid_player_commands,
+                        ..
+                    } = *data
+                    else {
+                        unreachable!()
+                    };
+                    ai.move_to_position(
+                        view,
+                        id,
+                        rng,
+                        effects,
+                        ctx,
+                        position,
+                        mobile,
+                        forbid_player_commands,
+                        source,
+                    )
+                });
+            }
+            JetCommand::Attack(target) => {
+                self.command(id, source, |ai, view, rng, effects, data, ctx| {
+                    let ModuleData::AiUpdate {
+                        forbid_player_commands,
+                        ..
+                    } = *data
+                    else {
+                        unreachable!()
+                    };
+                    ai.attack_object(
+                        view,
+                        id,
+                        rng,
+                        effects,
+                        ctx,
+                        target,
+                        forbid_player_commands,
+                        source,
+                    )
+                });
+            }
+        }
     }
     /// `getPP`: the producer when it is a living, unsold FS_AIRFIELD with parking.
     pub(super) fn parking_airfield(&self, producer: u32) -> Option<u32> {
@@ -2049,8 +2233,12 @@ impl World {
                     .sample(position[0], position[1])
                     .unwrap()
                     .height;
-                loco.maintain_air(self.tick, position, angle, physics, ground, false);
+                let turned = loco.maintain_air(self.tick, position, angle, physics, ground, false);
                 let handle = *handle;
+                if turned != angle {
+                    self.set_orientation(id, turned)
+                        .expect("bounded locomotor angle");
+                }
                 self.scheduler.set_wake_delay(handle, self.tick, SLEEP_NONE);
             }
             LocoCommand::Turn { angle: goal } => {
@@ -2746,7 +2934,9 @@ impl World {
                     .collect();
                 ordered.sort_by(|a, b| a.0.total_cmp(&b.0));
                 for (_, id) in ordered {
-                    if id == target {
+                    if id == target
+                        || self.jet_gate(id, CommandSource::Player, JetCommand::Attack(target))
+                    {
                         continue;
                     }
                     self.command(
@@ -3323,8 +3513,9 @@ impl World {
         locomotor_sleep: u32,
         emit: &mut impl FnMut(Event),
     ) -> u32 {
-        // JetAIUpdate::update starts with getProducerLocation.
+        // JetAIUpdate::update starts with getProducerLocation, then its idle branch.
         self.jet_producer_location(index);
+        self.jet_idle_update(index);
         let id = self.objects[index].as_ref().unwrap().actor.id;
         if self.objects[index]
             .as_ref()
@@ -3869,9 +4060,27 @@ impl World {
             if let Some(j) = &mut self.objects[index].as_mut().unwrap().jet {
                 j.allow_air_loco = allow;
             }
-            if !allow {
-                self.choose_locomotor_set(index, true)
-                    .expect("validated locomotor set");
+            self.choose_locomotor_set(index, !allow)
+                .expect("validated locomotor set");
+        }
+        if let Some(lift) = effects.loco_max_lift
+            && let Some((loco, _)) = self.locomotors.get_mut(&id)
+        {
+            loco.set_max_lift(lift);
+        }
+        let producer = self.objects[index].as_ref().unwrap().producer;
+        if self.parking_airfield(producer).is_some() {
+            if let Some(landing) = effects.reserve_runway {
+                self.reserve_runway(producer, id, landing);
+            }
+            if effects.transfer_runway {
+                self.transfer_runway(producer, id);
+            }
+            if effects.release_space {
+                self.release_space(producer, id);
+            }
+            if effects.release_runway {
+                self.release_runway(producer, id);
             }
         }
         if let Some(on) = effects.ultra_accurate

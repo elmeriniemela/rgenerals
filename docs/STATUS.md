@@ -27,7 +27,7 @@ still incomplete. No stock executable has been run as an oracle.
 | Transports: enter, ride and regenerate, evacuate through exit paths | [TRANSPORT](TRANSPORT.md) |
 | Garrisons: occupy buildings, take ownership, fire from garrison points | [GARRISON](GARRISON.md) |
 | Helicopters: Airfield helipad production, flight, air attacks with per-slot weapons, shot down in a death spiral (Comanche) | [AIRCRAFT](AIRCRAFT.md) |
-| Runway jets: parking spaces, hangar exit and taxi (Raptor) | [AIRCRAFT](AIRCRAFT.md#runway-jets-parking) |
+| Runway jets: parking spaces, hangar exit, taxi, takeoff and WINGS flight (Raptor) | [AIRCRAFT](AIRCRAFT.md#runway-jets-parking) |
 | Target acquisition: `findClosestEnemy`, anti masks, structure filter | [TARGETING](TARGETING.md) |
 | Turning to aim: body angle goals before firing | [ATTACK](ATTACK.md#turning-to-aim) |
 | Vehicle death effects: slow-death phases, object creation lists, tumbling debris physics | [OCL](OCL.md) |

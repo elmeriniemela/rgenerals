@@ -1446,6 +1446,40 @@ fn raptors_take_parking_spaces_and_taxi_from_their_hangars_deterministically() {
 }
 
 #[test]
+fn a_raptor_takes_off_from_its_runway_deterministically() {
+    let mut runway_held = false;
+    let Some(run) = play("raptor-takeoff.json", |world| {
+        let p = &world.core().unwrap().production_report().unwrap().parking;
+        runway_held |= p.get(&1).is_some_and(|p| p.runways[0].0 == 3);
+    }) else {
+        return;
+    };
+    assert!(run.assertions);
+    assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
+    // The Raptor held runway 1 during takeoff and released it; it keeps its space.
+    assert!(runway_held);
+    let parking = &run
+        .world
+        .core()
+        .unwrap()
+        .production_report()
+        .unwrap()
+        .parking[&1];
+    assert_eq!(parking.runways[0], (0, 0, false));
+    assert_eq!(parking.spaces[0], (3, false));
+    let vfs = vfs().unwrap();
+    let prepared =
+        rsage_scenario::load_with_vfs(vfs, &root().join("scenarios/raptor-takeoff.json")).unwrap();
+    let mut first = prepared.initial;
+    let mut replay = first.clone();
+    for tick in 0..prepared.scenario.tick_limit {
+        first.step(|_| {});
+        replay.step(|_| {});
+        assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
+    }
+}
+
+#[test]
 fn crusaders_trade_shells_and_both_die_deterministically() {
     // Debris pieces and hulks exist after the wrecks blow apart, then vanish again.
     let mut pieces = (0, 0, 0);

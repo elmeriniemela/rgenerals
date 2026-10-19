@@ -120,6 +120,12 @@ impl World {
                         rsage_sim::ai::jet::TAXI_FROM_HANGAR => "TAXI_FROM_HANGAR",
                         rsage_sim::ai::jet::ORIENT_FOR_PARKING_PLACE => "ORIENT_FOR_PARKING_PLACE",
                         rsage_sim::ai::jet::RELOAD_AMMO => "RELOAD_AMMO",
+                        rsage_sim::ai::jet::TAKING_OFF_AWAIT_CLEARANCE => {
+                            "TAKING_OFF_AWAIT_CLEARANCE"
+                        }
+                        rsage_sim::ai::jet::TAXI_TO_TAKEOFF => "TAXI_TO_TAKEOFF",
+                        rsage_sim::ai::jet::PAUSE_BEFORE_TAKEOFF => "PAUSE_BEFORE_TAKEOFF",
+                        rsage_sim::ai::jet::TAKING_OFF => "TAKING_OFF",
                         rsage_sim::ai::AI_EXIT => "AI_EXIT",
                         _ => "AI_OTHER",
                     });

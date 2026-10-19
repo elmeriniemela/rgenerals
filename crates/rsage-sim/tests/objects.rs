@@ -905,6 +905,7 @@ fn locomotor_probe_wakes_ai_before_physics_holds_and_clones_without_draws_per_ti
         stick_to_ground: true,
         airborne_friction: false,
         works_when_dead: false,
+        slide_into_place: 0.0,
         air: None,
         thrust: None,
     };
@@ -1119,6 +1120,7 @@ fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> Wo
             stick_to_ground: true,
             airborne_friction: false,
             works_when_dead: false,
+            slide_into_place: 0.0,
             air: None,
             thrust: None,
         },

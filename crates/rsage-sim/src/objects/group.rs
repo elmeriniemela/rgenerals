@@ -168,6 +168,13 @@ impl World {
         result
     }
     pub(super) fn group_move_to_position(&mut self, ids: &[u32], position: [f32; 3]) {
+        // A parked jet stores the order and takes off first (JetAIUpdate::aiDoCommand).
+        let ids: Vec<u32> = ids
+            .iter()
+            .copied()
+            .filter(|&id| !self.jet_gate(id, CommandSource::Player, JetCommand::MoveTo(position)))
+            .collect();
+        let ids = ids.as_slice();
         if ids.is_empty() {
             return;
         }

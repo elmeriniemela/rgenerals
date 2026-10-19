@@ -251,3 +251,9 @@ Scenario `scenarios/raptor-airfield.json`. New: an Airfield builds two Raptors; 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/raptor-airfield.json --paused
 ```
+
+Scenario `scenarios/raptor-takeoff.json`. New: a parked Raptor ordered east taxis to the runway start (via a turn point), pauses facing down the runway, rolls and lifts off (~tick 930), climbs past the runway end and flies to its destination, where it circles at hover height 100. Known limits: static model, no afterburner effects, the airfield is not drawn, no return to base ([AIRCRAFT](AIRCRAFT.md#runway-jets-takeoff-and-flight)); headless checks cover it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/raptor-takeoff.json --paused
+```

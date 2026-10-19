@@ -1,23 +1,22 @@
 # Next task: runway jets (Raptor sorties)
 
-Raptors are produced into parking spaces and taxi out of their hangars
-([AIRCRAFT](AIRCRAFT.md#runway-jets-parking)), but cannot take off or fly.
+Raptors park, take off and fly ([AIRCRAFT](AIRCRAFT.md#runway-jets-takeoff-and-flight)),
+but cannot attack, return to base or land.
 [STATUS](STATUS.md) indexes capabilities, [PARITY](PARITY.md) owns coverage and
 [UAT](UAT.md) owns pending visual review.
 
 ## Outcome
 
-An Airfield produces a Raptor into a parking space; ordered to attack, it taxis, takes
-off down a runway, fires its missiles, returns, lands, taxis back and reloads. Deliver a
+A Raptor ordered to attack takes off, fires its four missiles in passes, returns to its
+airfield when out of ammunition, lands, taxis back to its space and reloads. Deliver a
 stock-data scenario with expectations.
 
 ## Active contract
 
-- Port the remaining `JetAIStateMachine` states (await runway, taxi to takeoff, pause,
-  takeoff/landing paths, return for landing, taxi from landing, dead-airfield
-  circling), runway reservations and parked healing literally or as explicit
-  boundaries.
-- WINGS locomotion for `RaptorJetLocomotor` (minimum speed, circling maintain, lift).
+- Port the jet attack (WINGS approach, `SneakyOffsetWhenAttacking`, attack locomotor
+  sets), returning for landing, landing, taxi from landing, the out-of-ammo and
+  return-to-base triggers, parked healing and the dead-airfield states literally or as
+  explicit boundaries.
 - Evidence: stock-data scenario with replay determinism; unchanged earlier scenarios.
 
 ## First reads

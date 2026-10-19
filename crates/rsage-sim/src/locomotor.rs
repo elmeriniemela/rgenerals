@@ -35,6 +35,9 @@ pub struct Definition {
     /// `LocomotorWorksWhenDead`: a dead AI keeps driving it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub works_when_dead: bool,
+    /// `SlideIntoPlaceTime` (frames): ULTRA_ACCURATE slides into place this close.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub slide_into_place: f32,
 }
 /// THRUST controller inputs (see `thrust.rs`): the missile locomotors are AIR-only,
 /// accelerate along the heading and steer by turning the heading toward the velocity.
@@ -184,6 +187,10 @@ pub struct Locomotor {
     max_braking: f32,
     /// ULTRA_ACCURATE (with PRECISE_Z_POS and ALLOW_INVALID_POSITION).
     ultra_accurate: bool,
+    /// `m_maxSpeed` runtime cap (BIGNUM until set).
+    max_speed_cap: f32,
+    /// `m_maintainPos` while MAINTAIN_POS_IS_VALID (non-thrust appearances).
+    maintain_pos: Option<[f32; 3]>,
     /// Air controllers: the transform's X column after the last setOrientation and
     /// the yaw read back from it, so idle refreshes keep the original rounding.
     air_rotation: Option<([f32; 2], u32)>,
@@ -245,8 +252,11 @@ pub struct Report {
     pub objects: Vec<ObjectReport>,
     pub probes: Vec<ProbeRecord>,
 }
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
+}
 /// Locomotor.cpp BIGNUM: the unset maximum for speed, lift and similar limits.
-const BIGNUM: f32 = 99999.0;
+pub const BIGNUM: f32 = 99999.0;
 pub(crate) fn normalize(mut angle: f32) -> f32 {
     while angle > PI {
         angle -= 2.0 * PI;
@@ -257,7 +267,11 @@ pub(crate) fn normalize(mut angle: f32) -> f32 {
     angle
 }
 fn slowdown(speed: f32, braking: f32) -> f32 {
-    let delta = speed; // supported ground templates have MinSpeed = 0
+    slowdown_to(speed, 0.0, braking)
+}
+/// calcSlowDownDist.
+fn slowdown_to(speed: f32, desired: f32, braking: f32) -> f32 {
+    let delta = speed - desired;
     if delta <= 0.0 {
         return 0.0;
     }
@@ -293,6 +307,8 @@ impl Locomotor {
             max_lift: BIGNUM,
             max_braking: BIGNUM,
             ultra_accurate: false,
+            max_speed_cap: BIGNUM,
+            maintain_pos: None,
             air_rotation: None,
             thrust,
             definition,
@@ -313,12 +329,32 @@ impl Locomotor {
     pub fn snapshot(&self) -> &Snapshot {
         &self.state
     }
+    /// `getMaxSpeedForCondition`: capped by `m_maxSpeed`.
     pub fn max_speed(&self, damaged: bool) -> f32 {
-        if damaged {
+        let speed = if damaged {
             self.definition.damaged_speed
         } else {
             self.definition.speed
-        }
+        };
+        Self::capped(speed, self.max_speed_cap)
+    }
+    /// `setMaxSpeed`.
+    pub fn set_max_speed(&mut self, speed: f32) {
+        self.max_speed_cap = speed;
+    }
+    /// `getMinSpeed` (WINGS MinSpeed; zero for the other ported air/ground sets).
+    pub fn min_speed(&self) -> f32 {
+        self.definition
+            .air
+            .as_ref()
+            .and_then(|a| a.wings.as_ref())
+            .map_or(0.0, |w| w.min_speed)
+    }
+    /// `getMaxLift` for a takeoff/landing state.
+    pub fn max_lift(&self, damaged: bool) -> f32 {
+        let air = self.definition.air.as_ref();
+        let lift = air.map_or(0.0, |a| if damaged { a.damaged_lift } else { a.lift });
+        Self::capped(lift, self.max_lift)
     }
     /// `getMaxTurnRate`: ULTRA_ACCURATE doubles it ("monster turning ability").
     fn turn_rate(&self, damaged: bool) -> f32 {
@@ -385,6 +421,8 @@ impl Locomotor {
         input: Inputs,
         mut passable: impl FnMut([f32; 3]) -> bool,
     ) -> Result {
+        // locoUpdate_moveTowardsPosition: MAINTAIN_POS_IS_VALID = false.
+        self.maintain_pos = None;
         let max_speed = self.max_speed(input.damaged);
         let desired_speed = input.desired_speed.min(max_speed);
         let stop_distance = (max_speed / self.braking()) * max_speed / 2.0;
@@ -466,7 +504,15 @@ impl Locomotor {
                 self.move_legs(now, position, angle, physics, input)
             };
         }
-        self.handle_behavior_z(now, position, angle, physics, ground, input.damaged);
+        self.handle_behavior_z(
+            now,
+            position,
+            angle,
+            physics,
+            ground,
+            input.damaged,
+            input.goal,
+        );
         physics.set_locomotor_braking(self.state.braking);
         if was_braking && distance > 0.001 {
             let mut velocity = physics.forward_speed_2d([angle.cos(), angle.sin()]).abs();
@@ -842,11 +888,29 @@ impl Locomotor {
     ) -> f32 {
         let actual_speed = physics.forward_speed_2d([angle.cos(), angle.sin()]);
         // The force direction is the unit vector captured before rotating.
-        let force_direction = [angle.cos(), angle.sin()];
-        let angle = self.rotate(position, angle, input.goal, self.turn_rate(input.damaged));
+        let mut force_direction = [angle.cos(), angle.sin()];
         let mut goal_speed = input.desired_speed;
-        if !input.no_slow_down && input.path_distance < slowdown(actual_speed, self.braking()) {
-            goal_speed = 0.0;
+        let slide = self.definition.slide_into_place;
+        let (gx, gy) = (input.goal[0] - position[0], input.goal[1] - position[1]);
+        let angle = if self.ultra_accurate
+            && gy.abs() <= goal_speed * slide
+            && gx.abs() <= goal_speed * slide
+        {
+            // ULTRA_ACCURATE and very close: don't turn, slide straight in.
+            self.state.turning = 0;
+            let length = (gx * gx + gy * gy).sqrt();
+            if length > 0.0 {
+                force_direction = [gx / length, gy / length];
+            }
+            angle
+        } else {
+            self.rotate(position, angle, input.goal, self.turn_rate(input.damaged))
+        };
+        let min_speed = self.min_speed();
+        if !input.no_slow_down
+            && input.path_distance < slowdown_to(actual_speed, min_speed, self.braking())
+        {
+            goal_speed = min_speed;
         }
         let delta = goal_speed - actual_speed;
         if delta != 0.0 {
@@ -877,6 +941,7 @@ impl Locomotor {
     }
     /// handleBehaviorZ for Z_SURFACE_RELATIVE_HEIGHT; NO_Z_MOTIVE_FORCE does nothing.
     /// `surface` is the terrain height (water surfaces are unported).
+    #[allow(clippy::too_many_arguments)]
     fn handle_behavior_z(
         &mut self,
         now: u32,
@@ -885,14 +950,20 @@ impl Locomotor {
         physics: &mut Physics,
         surface: f32,
         damaged: bool,
+        goal: [f32; 3],
     ) {
         let Some(air) = &self.definition.air else {
             return;
         };
-        if air.preferred_height == 0.0 {
+        // PRECISE_Z_POS (set with ULTRA_ACCURATE) aims for the goal's height.
+        if air.preferred_height == 0.0 && !self.ultra_accurate {
             return;
         }
-        let mut preferred = air.preferred_height + surface;
+        let mut preferred = if self.ultra_accurate {
+            goal[2]
+        } else {
+            air.preferred_height + surface
+        };
         let delta = (preferred - position[2]) * air.preferred_height_damping;
         preferred = position[2] + delta;
         let lift = self.lift_to_use(position[2], preferred, physics, damaged);
@@ -915,7 +986,13 @@ impl Locomotor {
         let gross = Self::capped(gross, self.max_lift);
         let net = (gross + gravity).max(0.0);
         let vz = physics.snapshot().velocity[2];
-        let max_accel = if vz < 0.0 { net } else { gravity };
+        let max_accel = if self.ultra_accurate {
+            if vz < 0.0 { 2.0 * net } else { -2.0 * net }
+        } else if vz < 0.0 {
+            net
+        } else {
+            gravity
+        };
         let desired = if max_accel.abs() > 0.001 {
             let dz = preferred - z;
             let brake_distance = vz * vz / max_accel.abs();
@@ -929,7 +1006,20 @@ impl Locomotor {
         } else {
             0.0
         };
-        (desired - gravity).clamp(0.0, gross)
+        let lift = desired - gravity;
+        if self.ultra_accurate {
+            // In ultra-accurate mode cheating (and negative lift) is allowed.
+            const UP_FACTOR: f32 = 3.0;
+            if lift > UP_FACTOR * gross {
+                UP_FACTOR * gross
+            } else if lift < -gross {
+                -gross
+            } else {
+                lift
+            }
+        } else {
+            lift.clamp(0.0, gross)
+        }
     }
     pub fn thrust_state(&self) -> Option<&ThrustState> {
         self.thrust.as_ref()
@@ -1262,12 +1352,15 @@ impl Locomotor {
             position[1] + goal_angle.sin() * 1000.0,
             position[2],
         ];
+        self.maintain_pos = None;
         let rate = self.turn_rate(damaged);
         let angle = self.rotate_pivot(&mut position, angle, goal, rate);
-        self.handle_behavior_z(now, position, angle, physics, surface, damaged);
+        self.handle_behavior_z(now, position, angle, physics, surface, damaged, position);
         (position, angle)
     }
-    /// maintainCurrentPositionHover plus handleBehaviorZ. Returns constant calling.
+    /// locoUpdate_maintainCurrentPosition for HOVER and WINGS: the maintain position,
+    /// then maintainCurrentPositionHover/Wings and handleBehaviorZ toward it. Returns
+    /// the (WINGS circling) heading.
     pub fn maintain_air(
         &mut self,
         now: u32,
@@ -1276,9 +1369,56 @@ impl Locomotor {
         physics: &mut Physics,
         surface: f32,
         damaged: bool,
-    ) {
+    ) -> f32 {
+        let maintain = *self.maintain_pos.get_or_insert(position);
         self.state.braking = false;
         self.state.turning = 0;
+        let wings = self.definition.air.as_ref().and_then(|a| a.wings.clone());
+        if let Some(w) = wings {
+            // maintainCurrentPositionWings: circle the maintain position.
+            let mut angle = angle;
+            if physics.motive(now) && position[2] > surface {
+                let mut radius = w.circling_radius;
+                if radius == 0.0 {
+                    // calcMinTurnRadius.
+                    let rate = self.turn_rate(damaged);
+                    radius = if rate > 0.0 {
+                        w.min_speed / rate
+                    } else {
+                        BIGNUM
+                    };
+                }
+                let (dx, dy) = (maintain[0] - position[0], maintain[1] - position[1]);
+                let mut toward = if dx.abs() < 0.001 && dy.abs() < 0.001 {
+                    angle
+                } else {
+                    atan2(dy, dx)
+                };
+                let mut aim = PI - PI / 8.0;
+                if radius < 0.0 {
+                    radius = -radius;
+                    aim = -aim;
+                }
+                toward += aim;
+                let desired = [
+                    maintain[0] + toward.cos() * radius,
+                    maintain[1] + toward.sin() * radius,
+                    maintain[2],
+                ];
+                let input = Inputs {
+                    goal: desired,
+                    path_distance: 0.0,
+                    desired_speed: w.min_speed,
+                    damaged,
+                    blocked: false,
+                    stunned: false,
+                    no_slow_down: false,
+                };
+                angle = self.move_hover(now, position, angle, physics, input);
+            }
+            self.handle_behavior_z(now, position, angle, physics, surface, damaged, maintain);
+            return angle;
+        }
         if physics.motive(now) {
             let actual_speed = physics.forward_speed_2d([angle.cos(), angle.sin()]);
             let min_speed = 1.0e-10_f32;
@@ -1308,7 +1448,8 @@ impl Locomotor {
                     .expect("bounded locomotor force");
             }
         }
-        self.handle_behavior_z(now, position, angle, physics, surface, damaged);
+        self.handle_behavior_z(now, position, angle, physics, surface, damaged, maintain);
+        angle
     }
     pub fn maintain(&mut self, now: u32, physics: &mut Physics) {
         self.state.braking = false;

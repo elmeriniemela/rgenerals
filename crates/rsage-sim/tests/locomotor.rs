@@ -67,6 +67,7 @@ fn definition(width: f32) -> Definition {
         stick_to_ground: false,
         airborne_friction: false,
         works_when_dead: false,
+        slide_into_place: 0.0,
         air: None,
         thrust: None,
     }

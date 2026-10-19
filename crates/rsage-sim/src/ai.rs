@@ -162,6 +162,19 @@ pub trait World {
     fn reload_data(&self, _id: u32) -> Vec<jet::ReloadData> {
         vec![]
     }
+    /// What `reserveRunway(id, landing)` would answer now.
+    fn runway_available(&self, _id: u32, _landing: bool) -> bool {
+        false
+    }
+    /// JetPauseBeforeTakeoffState::findWaiter: another jet holding one of the
+    /// airfield's runways while taxiing to takeoff.
+    fn runway_takeoff_waiter(&self, _id: u32) -> Option<u32> {
+        None
+    }
+    /// The movement inputs of a locomotor set (`taxi`: SET_TAXIING).
+    fn locomotor_set(&self, _id: u32, _taxi: bool) -> Option<jet::LocoSet> {
+        None
+    }
     /// The object's controlling player (its team for AIAttackState::m_victimTeam).
     fn player(&self, _id: u32) -> Option<u32> {
         None
@@ -269,6 +282,14 @@ pub struct Effects {
     pub park_at: Option<[f32; 3]>,
     /// JetOrHeliReloadAmmoState: setClipPercentFull's new ammo per weapon slot.
     pub clip_refill: Vec<(usize, u32)>,
+    /// ParkingPlaceBehavior runway calls: reserveRunway(landing),
+    /// transferRunwayReservationToNextInLineForTakeoff, releaseRunway, releaseSpace.
+    pub reserve_runway: Option<bool>,
+    pub transfer_runway: bool,
+    pub release_runway: bool,
+    pub release_space: bool,
+    /// Locomotor::setMaxLift.
+    pub loco_max_lift: Option<f32>,
 }
 
 struct Bound<'a, 'c, W: World> {
@@ -831,7 +852,11 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             },
             AI_DOCK => dock::enter(self),
             AI_ENTER => self.enter_container(),
-            jet::TAXI_FROM_HANGAR => self.jet_taxi_enter(),
+            jet::TAXI_FROM_HANGAR => self.jet_taxi_enter(false),
+            jet::TAXI_TO_TAKEOFF => self.jet_taxi_enter(true),
+            jet::TAKING_OFF_AWAIT_CLEARANCE => self.jet_await_runway_enter(),
+            jet::PAUSE_BEFORE_TAKEOFF => self.jet_pause_enter(),
+            jet::TAKING_OFF => self.jet_takeoff_enter(),
             jet::ORIENT_FOR_PARKING_PLACE => self.jet_orient_enter(),
             jet::RELOAD_AMMO => self.jet_reload_enter(),
             AI_EXIT => {
@@ -910,7 +935,10 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             AI_DOCK => dock::update(self),
             AI_ENTER => self.update_enter(),
             AI_EXIT => self.update_exit(),
-            jet::TAXI_FROM_HANGAR => self.jet_taxi_update(),
+            jet::TAXI_FROM_HANGAR | jet::TAXI_TO_TAKEOFF => self.jet_taxi_update(),
+            jet::TAKING_OFF_AWAIT_CLEARANCE => self.jet_await_runway_update(),
+            jet::PAUSE_BEFORE_TAKEOFF => self.jet_pause_update(),
+            jet::TAKING_OFF => self.jet_takeoff_update(),
             jet::ORIENT_FOR_PARKING_PLACE => self.jet_orient_update(),
             jet::RELOAD_AMMO => self.jet_reload_update(),
             AI_ATTACK_OBJECT => self.attack_update(None),
@@ -921,7 +949,10 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
     }
     fn exit(&mut self, state: u32) {
         match state {
-            jet::TAXI_FROM_HANGAR => self.jet_taxi_exit(),
+            jet::TAXI_FROM_HANGAR | jet::TAXI_TO_TAKEOFF => self.jet_taxi_exit(),
+            jet::TAKING_OFF_AWAIT_CLEARANCE => self.jet_await_runway_exit(),
+            jet::PAUSE_BEFORE_TAKEOFF => self.jet_pause_exit(),
+            jet::TAKING_OFF => self.jet_takeoff_exit(),
             jet::ORIENT_FOR_PARKING_PLACE => self.jet_orient_exit(),
             jet::RELOAD_AMMO => self.jet_reload_exit(),
             _ => {}
@@ -1043,16 +1074,43 @@ impl Ai {
         }
     }
     /// A JetAIUpdate: JetAIStateMachine or HeliAIStateMachine states.
-    pub fn set_jet(&mut self, needs_runway: bool, helipad: bool, parking_offset: f32) {
+    pub fn set_jet(&mut self, data: &crate::objects::JetData, helipad: bool) {
         let mut definitions = self.machine.definitions().to_vec();
-        definitions.extend(jet::definitions(needs_runway));
+        definitions.extend(jet::definitions(data.needs_runway));
         self.machine = Machine::new(definitions).unwrap();
         self.s.jet = Some(jet::Jet {
-            needs_runway,
+            needs_runway: data.needs_runway,
             helipad,
-            parking_offset,
+            parking_offset: data.parking_offset,
+            takeoff_pause: data.takeoff_pause,
+            keeps_parking_space: data.keeps_parking_space,
             ..Default::default()
         });
+    }
+    /// JetAIUpdate::aiDoCommand for a parked jet: clear, then await takeoff clearance.
+    pub fn jet_take_off<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+    ) -> bool {
+        self.command(
+            world,
+            id,
+            rng,
+            effects,
+            ctx,
+            CommandSource::Ai,
+            jet::TAKING_OFF_AWAIT_CLEARANCE,
+            |_| {},
+        );
+        true
+    }
+    /// TAKEOFF_IN_PROGRESS or LANDING_IN_PROGRESS.
+    pub fn jet_takeoff_or_landing(&self) -> bool {
+        self.s.jet.as_ref().is_some_and(|j| j.takeoff || j.landing)
     }
     /// JetAIUpdate::privateFollowPath(exitProduction) at a hangar: taxi to the space.
     #[allow(clippy::too_many_arguments)]
