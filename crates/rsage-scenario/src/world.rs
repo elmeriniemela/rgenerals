@@ -1,29 +1,19 @@
-//! Host facade: legacy probes and object worlds share clients, never simulation logic.
+//! Host facade over the object world: clients share it, never simulation logic.
 use rsage_compat::random::RandomStreams;
-use rsage_sim::{
-    Actor, Assertion, Command, Definitions, Event, attack, geometry, objects, scheduler,
-};
+use rsage_sim::{Actor, Assertion, Definitions, Event, attack, geometry, objects, scheduler};
 #[derive(Clone)]
-pub enum World {
-    Probe(Box<rsage_sim::World>),
-    Objects {
-        core: Box<objects::World>,
-        actors: Vec<Actor>,
-        positions: Vec<[f32; 3]>,
-        /// Scripted opponents, run before each frame's commands (see controller.rs).
-        controllers: Vec<crate::controller::Controller>,
-    },
-}
-impl From<rsage_sim::World> for World {
-    fn from(w: rsage_sim::World) -> Self {
-        Self::Probe(Box::new(w))
-    }
+pub struct World {
+    core: Box<objects::World>,
+    actors: Vec<Actor>,
+    positions: Vec<[f32; 3]>,
+    /// Scripted opponents, run before each frame's commands (see controller.rs).
+    controllers: Vec<crate::controller::Controller>,
 }
 impl From<objects::World> for World {
     fn from(core: objects::World) -> Self {
         let actors = core.objects().map(|o| o.actor.clone()).collect();
         let positions = core.objects().map(|o| o.position).collect();
-        Self::Objects {
+        Self {
             core: Box::new(core),
             actors,
             positions,
@@ -52,24 +42,16 @@ pub struct AiView {
 impl World {
     /// Attach scripted opponents (fresh worlds only; clones carry their state).
     pub fn set_controllers(&mut self, list: Vec<crate::controller::Controller>) {
-        if let Self::Objects { controllers, .. } = self {
-            *controllers = list;
-        }
+        self.controllers = list;
     }
-    pub fn core_mut(&mut self) -> Option<&mut objects::World> {
-        match self {
-            Self::Probe(_) => None,
-            Self::Objects { core, .. } => Some(core),
-        }
+    pub fn core_mut(&mut self) -> &mut objects::World {
+        &mut self.core
     }
-    pub fn core(&self) -> Option<&objects::World> {
-        match self {
-            Self::Probe(_) => None,
-            Self::Objects { core, .. } => Some(core),
-        }
+    pub fn core(&self) -> &objects::World {
+        &self.core
     }
     pub fn terrain_report(&self) -> Option<crate::terrain::Report> {
-        let core = self.core()?;
+        let core = self.core();
         let terrain = core.terrain()?;
         let points: Vec<_> = core
             .objects()
@@ -92,13 +74,13 @@ impl World {
         Some(crate::terrain::inspect(terrain, &points, &rays).expect("validated core coordinates"))
     }
     pub fn partition_report(&self) -> Option<rsage_sim::partition::Report> {
-        Some(self.core()?.partition()?.report())
+        Some(self.core().partition()?.report())
     }
     pub fn physics_report(&self) -> Option<rsage_sim::physics::Report> {
-        self.core()?.physics_report()
+        self.core().physics_report()
     }
     pub fn ai_views(&self) -> Option<Vec<AiView>> {
-        let core = self.core()?;
+        let core = self.core();
         Some(
             core.objects()
                 .map(|o| {
@@ -155,151 +137,98 @@ impl World {
         )
     }
     pub fn module_refs(&self) -> Option<&[objects::ModuleRef]> {
-        match self {
-            Self::Probe(_) => None,
-            Self::Objects { core, .. } => Some(core.module_refs()),
-        }
+        let core = &self.core;
+        Some(core.module_refs())
     }
 
     pub fn tick(&self) -> u32 {
-        match self {
-            Self::Probe(w) => w.tick(),
-            Self::Objects { core, .. } => core.tick(),
-        }
+        self.core.tick()
     }
     pub fn checksum(&self) -> u32 {
-        match self {
-            Self::Probe(w) => w.checksum(),
-            Self::Objects { core, .. } => core.checksum(),
-        }
+        self.core.checksum()
     }
     pub fn checksum_schema(&self) -> &'static str {
-        match self {
-            Self::Probe(_) => "rsage-weapon-body-state-v1",
-            Self::Objects { core, .. } => core.checksum_schema(),
-        }
+        self.core.checksum_schema()
     }
     pub fn actors(&self) -> &[Actor] {
-        match self {
-            Self::Probe(w) => w.actors(),
-            Self::Objects { actors, .. } => actors,
-        }
+        &self.actors
     }
     pub fn positions(&self) -> Option<&[[f32; 3]]> {
-        match self {
-            Self::Probe(w) => w.positions(),
-            Self::Objects { positions, .. } => Some(positions),
-        }
+        Some(&self.positions)
     }
-    /// Body maximum health of one actor (probe definitions or its ported ActiveBody).
+    /// Body maximum health of one actor (its ported ActiveBody).
     pub fn max_health(&self, actor: u32) -> f32 {
-        match self {
-            Self::Probe(w) => w.definitions().max_health,
-            Self::Objects { core, .. } => core
-                .object(actor)
-                .and_then(|o| {
-                    o.modules.iter().find_map(|m| match m {
-                        rsage_sim::objects::ModuleData::ActiveBody { max_health, .. } => {
-                            Some(*max_health)
-                        }
-                        _ => None,
-                    })
+        let core = &self.core;
+        core.object(actor)
+            .and_then(|o| {
+                o.modules.iter().find_map(|m| match m {
+                    rsage_sim::objects::ModuleData::ActiveBody { max_health, .. } => {
+                        Some(*max_health)
+                    }
+                    _ => None,
                 })
-                .unwrap_or(0.0),
-        }
+            })
+            .unwrap_or(0.0)
     }
     /// Unit name of one actor.
     pub fn unit(&self, actor: u32) -> &str {
-        match self {
-            Self::Probe(w) => &w.definitions().unit,
-            Self::Objects { core, .. } => core
-                .object(actor)
-                .map_or("", |o| core.templates()[o.template].name.as_str()),
-        }
+        let core = &self.core;
+        core.object(actor)
+            .map_or("", |o| core.templates()[o.template].name.as_str())
     }
-    /// Probe definitions; for object worlds, the first template that has them.
+    /// Weapon/body definitions of the first template that has them.
     pub fn definitions(&self) -> Option<&Definitions> {
-        match self {
-            Self::Probe(w) => Some(w.definitions()),
-            Self::Objects { core, .. } => {
-                core.templates().iter().find_map(|t| t.definitions.as_ref())
-            }
-        }
-    }
-    pub fn commands(&self) -> &[Command] {
-        match self {
-            Self::Probe(w) => w.commands(),
-            Self::Objects { .. } => &[],
-        }
+        self.core
+            .templates()
+            .iter()
+            .find_map(|t| t.definitions.as_ref())
     }
     pub fn random(&self) -> &RandomStreams {
-        match self {
-            Self::Probe(w) => w.random(),
-            Self::Objects { core, .. } => core.random(),
-        }
+        self.core.random()
     }
     pub fn scheduler(&self) -> Option<&scheduler::Scheduler> {
-        match self {
-            Self::Probe(w) => w.scheduler(),
-            Self::Objects { core, .. } => Some(core.scheduler()),
-        }
+        let core = &self.core;
+        Some(core.scheduler())
     }
     pub fn attack_states(&self) -> Option<Vec<attack::Snapshot>> {
-        match self {
-            Self::Probe(w) => w.attack_states(),
-            Self::Objects { core, .. } => {
-                Some(core.objects().map(|o| o.attack_snapshot()).collect())
-            }
-        }
+        let core = &self.core;
+        Some(core.objects().map(|o| o.attack_snapshot()).collect())
     }
     pub fn range_queries(&self) -> Option<Vec<geometry::Query>> {
-        match self {
-            Self::Probe(w) => w.range_queries(),
-            Self::Objects { core, .. } => Some(
-                core.objects()
-                    .filter_map(|o| o.actor.target.and_then(|t| core.query(o.actor.id, t)))
-                    .collect(),
-            ),
-        }
+        let core = &self.core;
+        Some(
+            core.objects()
+                .filter_map(|o| o.actor.target.and_then(|t| core.query(o.actor.id, t)))
+                .collect(),
+        )
     }
     pub fn conditions(&self) -> Option<Vec<objects::Conditions>> {
-        match self {
-            Self::Probe(_) => None,
-            Self::Objects { core, .. } => {
-                Some(core.objects().map(|o| o.conditions.clone()).collect())
-            }
-        }
+        let core = &self.core;
+        Some(core.objects().map(|o| o.conditions.clone()).collect())
     }
     pub fn check_assertion(&self, a: &Assertion) -> bool {
-        match self {
-            Self::Probe(w) => w.check_assertion(a),
-            Self::Objects { core, .. } => core.check_assertion(a),
-        }
+        self.core.check_assertion(a)
     }
     pub fn step(&mut self, emit: impl FnMut(Event)) {
-        match self {
-            Self::Probe(w) => w.step(emit),
-            Self::Objects {
-                core,
-                actors,
-                positions,
-                controllers,
-            } => {
-                // Controllers see the frame's world and queue ordinary GameMessages.
-                for controller in controllers.iter_mut() {
-                    for record in controller.decide(core) {
-                        // Refusals are invalid commands, like any other player's.
-                        let _ = core.queue_message(record);
-                    }
-                }
-                core.step(emit);
-                actors.clear();
-                positions.clear();
-                for o in core.objects() {
-                    actors.push(o.actor.clone());
-                    positions.push(o.position);
-                }
+        let Self {
+            core,
+            actors,
+            positions,
+            controllers,
+        } = self;
+        // Controllers see the frame's world and queue ordinary GameMessages.
+        for controller in controllers.iter_mut() {
+            for record in controller.decide(core) {
+                // Refusals are invalid commands, like any other player's.
+                let _ = core.queue_message(record);
             }
+        }
+        core.step(emit);
+        actors.clear();
+        positions.clear();
+        for o in core.objects() {
+            actors.push(o.actor.clone());
+            positions.push(o.position);
         }
     }
 }

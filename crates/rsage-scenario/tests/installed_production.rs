@@ -27,13 +27,13 @@ fn queueing_withdraws_the_cost_and_the_chinook_exits_after_the_calculated_durati
     assert_eq!(progress[0].0, 1);
     assert!((progress[0].1 - 100.0 / 300.0).abs() < 1e-4);
     // 300 frames at full power (a power plant stands): the entry leaves on frame 300.
-    while world.core().unwrap().object(4).is_none() {
+    while world.core().object(4).is_none() {
         run(&mut world, 1);
         assert!(world.tick() < 400);
     }
     assert_eq!(world.tick(), 310);
     assert!(queue(&world, 1).is_empty());
-    let core = world.core().unwrap();
+    let core = world.core();
     let chinook = core.object(4).unwrap();
     assert_eq!(chinook.actor.player, 1);
     // UnitCreatePoint is the center origin, placed on the ground and out to the rally.
@@ -47,14 +47,7 @@ fn queueing_withdraws_the_cost_and_the_chinook_exits_after_the_calculated_durati
     // The force-wanting truck starts gathering by itself and delivers real money.
     run(&mut world, 1500);
     assert_eq!(
-        world
-            .core()
-            .unwrap()
-            .object(4)
-            .unwrap()
-            .ai()
-            .unwrap()
-            .state(),
+        world.core().object(4).unwrap().ai().unwrap().state(),
         Some(rsage_sim::ai::AI_DOCK)
     );
     assert!(money(&world) >= 800 + 8 * 75, "{}", money(&world));
@@ -81,7 +74,7 @@ fn cancelling_refunds_the_whole_cost_and_nothing_is_produced() {
     assert_eq!(money(&world), 2000);
     assert!(queue(&world, 1).is_empty());
     run(&mut world, 1000);
-    assert!(world.core().unwrap().object(4).is_none());
+    assert!(world.core().object(4).is_none());
     assert_eq!(money(&world), 2000);
 }
 
@@ -104,13 +97,13 @@ fn queues_run_in_order_and_cancelling_the_middle_entry_refunds_only_it() {
     // Only the head accumulates progress.
     assert!(queue(&world, 1)[1].1 == 0.0);
     run(&mut world, 295);
-    assert!(world.core().unwrap().object(4).is_some());
+    assert!(world.core().object(4).is_some());
     assert_eq!(
         queue(&world, 1).iter().map(|e| e.0).collect::<Vec<_>>(),
         [3]
     );
     run(&mut world, 300);
-    assert!(world.core().unwrap().object(5).is_some());
+    assert!(world.core().object(5).is_some());
     assert!(queue(&world, 1).is_empty());
 }
 
@@ -188,12 +181,12 @@ fn two_centers_produce_simultaneously_and_replay_identically() {
         b.step(|_| {});
         assert_eq!(a.checksum(), b.checksum(), "tick {}", a.tick());
     }
-    let core = a.core().unwrap();
+    let core = a.core();
     assert!(core.object(5).is_some() && core.object(6).is_some());
 }
 
 fn position(world: &World, id: u32) -> Option<[f32; 3]> {
-    world.core().unwrap().object(id).map(|o| o.position)
+    world.core().object(id).map(|o| o.position)
 }
 
 #[test]
@@ -213,20 +206,13 @@ fn barracks_rangers_walk_to_the_rally_point_and_take_orders() {
         "{first:?}"
     );
     assert_eq!(
-        world
-            .core()
-            .unwrap()
-            .object(4)
-            .unwrap()
-            .ai()
-            .unwrap()
-            .state(),
+        world.core().object(4).unwrap().ai().unwrap().state(),
         Some(rsage_sim::ai::AI_IDLE)
     );
     run(&mut world, 1000);
     // Ordered to attack, the produced Rangers killed the enemy Ranger (object 1).
-    assert!(world.core().unwrap().object(1).is_none());
-    assert!(world.core().unwrap().object(5).unwrap().actor.shots > 0);
+    assert!(world.core().object(1).is_none());
+    assert!(world.core().object(5).unwrap().actor.shots > 0);
     for _ in 0..1601 {
         clone.step(|_| {});
     }
@@ -252,7 +238,7 @@ fn an_unreachable_rally_point_is_ignored() {
         "{at:?}"
     );
     assert!(
-        world.core().unwrap().production_report().unwrap().queues[&2]
+        world.core().production_report().unwrap().queues[&2]
             .rally
             .is_none()
     );
@@ -264,29 +250,22 @@ fn the_war_factory_door_gates_creation_until_it_is_open() {
         return;
     };
     let mut clone = world.clone();
-    while world.core().unwrap().object(3).is_none() {
+    while world.core().object(3).is_none() {
         run(&mut world, 1);
         assert!(world.tick() < 600);
     }
     // 300 frames of build, then the DoorOpeningTime (3250 ms = 98 frames) elapses.
     assert_eq!(world.tick(), 404);
-    let q = &world.core().unwrap().production_report().unwrap().queues[&1];
+    let q = &world.core().production_report().unwrap().queues[&1];
     assert!(q.entries.is_empty());
     assert_ne!(q.doors[0].wait_open, 0, "the door is waiting open");
     // The unit parks at the rally point and the factory's door closes again.
     run(&mut world, 500);
     assert_eq!(
-        world
-            .core()
-            .unwrap()
-            .object(3)
-            .unwrap()
-            .ai()
-            .unwrap()
-            .state(),
+        world.core().object(3).unwrap().ai().unwrap().state(),
         Some(rsage_sim::ai::AI_IDLE)
     );
-    let d = world.core().unwrap().production_report().unwrap().queues[&1].doors[0];
+    let d = world.core().production_report().unwrap().queues[&1].doors[0];
     assert_eq!([d.opened, d.wait_open, d.closed], [0, 0, 0]);
     for _ in 0..904 {
         clone.step(|_| {});

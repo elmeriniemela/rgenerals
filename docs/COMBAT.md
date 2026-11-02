@@ -1,96 +1,13 @@
-# First weapon/body probe
+# Weapons, armor and damage
 
-This is the first runnable part of milestone 2, not its full two-unit gameplay
-acceptance. `weapon_body_probe_v1` projects stock Ranger body, default primary
-weapon, and default armor definitions into two diagnostic actors. It isolates
-weapon timing and health arithmetic so the surrounding object/AI implementation
-can be checked incrementally. Full-unit scenarios are not accepted yet.
-
-```bash
-./target/release/rsage sim run --profile artifacts/stock.json \
-  scenarios/ranger-weapon-body.json
-./target/release/rsage --json sim run --profile artifacts/stock.json \
-  scenarios/ranger-weapon-body.json --trace > artifacts/ranger-trace.json
-./target/release/rsage --json sim bench --profile artifacts/stock.json \
-  scenarios/ranger-weapon-body.json --warmup 2 --repeats 100
-```
-
-The supplied scenario pins the locally captured clean installation fingerprint.
-A different profile requires a deliberately edited copy of the scenario; hashes
-are never silently replaced. Exit code 1 means assertions failed; 2 means input,
-content, definitions, or scope validation failed. It runs without Wine or a GPU.
-
-For the supplied data, actor 1 fires 36 shots; actor 2 reaches zero health at tick
-303. Firing starts at 0, 3, 6, 27, 30, 33. Three-shot clips reload for 21 frames;
-reload replaces, rather than adds to, the three-frame inter-shot delay. Both actors
-start with instantly loaded clips through privileged fixture setup. This is not
-normal object creation timing. Health-zero is reported as a body death transition;
-SlowDeathBehavior and actual object destruction have not been implemented.
-
-## Boundary and exclusions
-
-The CLI reads exactly `Data/INI/Object/AmericaInfantry.ini`, `Weapon.ini`, and
-`Armor.ini` through the verified VFS. It projects the single Ranger Object's flat
-ActiveBody and unconditional WeaponSet/ArmorSet; ChildObject inheritance and
-full engine definition-loading/override order are not supported. Its block grammar
-is limited to this stock object. The original lexical/scalar processing is reused.
-Unknown weapon/body fields and unsupported values reject before tick zero.
-
-There is no terrain/geometry, range check, line of sight, facing, muzzle placement,
-travel, movement, auto-acquisition, or AI attack state machine in this probe.
-The `engage`/`stop` inputs belong to an explicit test driver that attempts firing
-each tick. They are not original player attack messages. Unmodified health damage with NORMAL death, no projectile/splash/pre-attack delay,
-and automatic clip reload are the supported weapon domain; the damage-type
-boundary is detailed below. Drone bonuses are inactive; upgrades, veterancy,
-experience, healing, status effects, death callbacks and audiovisual effects are
-outside the scope. Every Behavior module/tag from the selected object is listed in
-`definitions.excluded_modules` in JSON results. This list is a dependency backlog,
-not evidence those modules can safely be skipped in a full game.
-
-`rsage-sim` owns definitions, stable IDs, actor state, commands, frame index and
-separate RNG streams. It performs no filesystem, graphics, network or clock I/O.
-Commands are validated before creation, applied in input order at their specified
-tick, then actors update in ascending ID order. That order is a probe contract;
-retail scheduling remains to be ported. Each step advances exactly one 30 Hz frame.
-A dead actor cannot fire. Fixed shot delays consume no RNG draws. Capturing events
-and checksums belongs to the caller and cannot feed back into the world.
-
-The probe checksum includes immutable definitions/content/rules/commands, consumed
-command index, frame, actor state and all RNG streams. It excludes assertions,
-trace mode and host timings. It uses a versioned rsage-specific layout; it is not
-a retail snapshot, save, replay or networking CRC. No snapshot file format or
-mid-match restoration is promised yet. World clones are used for fresh benchmark
-runs; scenarios plus recorded commands reproduce a run from the beginning.
-
-## Evidence and next work
-
-`python3 tools/reference/combat.py --check` extracts original methods/fragments
-from Weapon.cpp, Armor.cpp and ActiveBody.cpp and compiles an isolated C++ harness.
-Six committed cases cover cadence, fractional armor coefficients, overkill clipping,
-zero damage, unlimited clips, and zero reload delay. The harness supplies its own
-fire attempts, clock, no-bonus configuration and instant initial clip load. It
-excludes shared-reload and body callbacks explicitly. Rust tests compare event
-floats by their bits, final ammo and next-shot frame. This is source-derived
-arithmetic/timing evidence, not stock-executable or object/AI parity.
-
-The installed-content test `installed_scenarios` (with `RSAGE_PROFILE`) compares the
-installed-data trace to those source vectors. Normal tests use constructed data and
-committed vectors without requiring a game installation.
-
-A second fixture now implements selected aim/fire state transitions; see
-[ATTACK.md](ATTACK.md). The weapon-only workload remains a lower-layer regression.
-
-To meet milestone 2 acceptance, trace and port normal attack command processing,
-AIUpdate attack states and readiness/pre-fire timing, object update scheduling,
-controlled terrain/range/line-of-sight requirements, required ActiveBody callbacks,
-kill/experience handling and normal SlowDeathBehavior selection/timers. Define the
-supported inactive-module conditions explicitly. Add reference/runtime checks for
-those paths, then promote a separate full-unit scenario. The user has brought
-forward a live scenario viewer and stock terrain preview alongside this work;
-see [VIEWER.md](VIEWER.md).
-
-Local stock-data regression: 36 shots; target health reaches zero at tick 303.
-This is fixture evidence, not a retail combat outcome.
+Weapon cadence (inter-shot delay, clip size, reload replacing the delay), armor
+coefficients, overkill clipping and NORMAL death run in the object world through
+the attack states ([ATTACK](ATTACK.md)) and the scheduler ([SCHEDULER](SCHEDULER.md)).
+Stock scenarios such as `crusader-duel.json` and `ranger-move-attack.json` exercise
+them. The schema-1 weapon/body probe that first isolated this arithmetic was removed
+(D33); `tools/reference/combat.py` still extracts the original Weapon.cpp, Armor.cpp
+and ActiveBody.cpp methods for the attack oracle. Every unported Behavior module of
+a template is a stub ([OBJECTS](OBJECTS.md)).
 
 ## Damage-type integration
 

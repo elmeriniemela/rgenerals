@@ -373,9 +373,8 @@ impl View {
         &mut self,
         player: &crate::playback::Playback,
     ) -> rsage_assets::Result<()> {
-        if let Some(core) = player.world.core()
-            && core.construction_report().is_some()
-        {
+        let core = player.world.core();
+        if core.construction_report().is_some() {
             let terrain = core.terrain().unwrap();
             let sites = core.construction_report().unwrap().sites.len();
             if self.terrain_identity != Some(terrain.identity()) || self.construction_sites != sites
@@ -536,7 +535,8 @@ impl View {
             .iter()
             .enumerate()
             .filter_map(|(i, actor)| {
-                if let Some(core) = player.world.core() {
+                {
+                    let core = player.world.core();
                     let o = core.object(actor.id)?;
                     if unit.is_some_and(|unit| model_key(player, o) != unit) {
                         return None;
@@ -565,7 +565,7 @@ impl View {
                     yaw: player
                         .world
                         .core()
-                        .and_then(|c| c.partition())
+                        .partition()
                         .and_then(|p| p.entry(actor.id))
                         .map_or(0.0, |e| -e.angle),
                     color: if actor.health == 0.0 || actor.hit_flash {

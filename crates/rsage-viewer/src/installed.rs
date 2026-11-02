@@ -74,7 +74,7 @@ fn float_above_mesh(
     foot: f32,
     ground_ids: &[u32],
 ) -> f32 {
-    let core = player.world.core().unwrap();
+    let core = player.world.core();
     let instances = view.instances(player);
     let mut worst = f32::MIN;
     for (inst, id) in instances.iter().zip(ground_ids) {
@@ -136,7 +136,7 @@ fn present_dozer(vfs: &VirtualFileSystem, path: &std::path::Path) -> String {
         view.update_actor_poses(&player).unwrap();
         assert!(view.animated_vertices().is_none());
         let _ = scene::draw(&player, "dozer-move-map.json");
-        let core = player.world.core().unwrap();
+        let core = player.world.core();
         let o = core.object(143).unwrap();
         let instances = view.instances(&player);
         assert_eq!(instances.len(), 1);
@@ -187,7 +187,7 @@ fn present_chinook(vfs: &VirtualFileSystem, path: &std::path::Path) -> String {
         view.update_actor_poses(&player).unwrap();
         assert!(view.animated_vertices().is_none());
         let _ = scene::draw(&player, "chinook-flight.json");
-        let core = player.world.core().unwrap();
+        let core = player.world.core();
         let o = core.object(1).unwrap();
         let instances = view.instances(&player);
         assert_eq!(instances.len(), 1);
@@ -228,7 +228,6 @@ fn present_supply(vfs: &VirtualFileSystem, path: &std::path::Path) -> String {
         player
             .world
             .core()
-            .unwrap()
             .boundaries()
             .iter()
             .any(|b| b.object == 1 && b.note.starts_with("viewer: this template's W3D model"))
@@ -241,7 +240,7 @@ fn present_supply(vfs: &VirtualFileSystem, path: &std::path::Path) -> String {
         player.single_step();
         plain.step(|_| {});
         assert_eq!(player.world.checksum(), plain.checksum());
-        let core = player.world.core().unwrap();
+        let core = player.world.core();
         let chinook = core.object(3).unwrap();
         let instances = view.instances(&player);
         assert_eq!(instances.len(), 1);
@@ -389,7 +388,7 @@ fn present(
                 .enumerate()
                 .filter(|(_, a)| presentation::presented(player.map_objects, a))
                 .filter(|(_, a)| {
-                    let core = player.world.core().unwrap();
+                    let core = player.world.core();
                     let template = core.object(a.id).unwrap().template;
                     view.primary_unit.as_deref() == Some(player.templates[template].name.as_str())
                 })
@@ -398,7 +397,7 @@ fn present(
             assert_eq!(view.actor_poses.len(), shown.len());
             assert_eq!(view.instances(&player).len(), shown.len());
             if name == "ranger-armor-targets.json" {
-                let core = player.world.core().unwrap();
+                let core = player.world.core();
                 // Death-effect templates and debris models are also presented.
                 let units: Vec<_> = core
                     .objects()
@@ -434,7 +433,7 @@ fn present(
                 }
             }
             // Instances sit at authoritative positions and facing.
-            let core = player.world.core().unwrap();
+            let core = player.world.core();
             for (instance, &i) in view.instances(&player).iter().zip(&shown) {
                 let entry = core
                     .partition()
@@ -582,12 +581,7 @@ fn every_map_scenario_presents_the_shared_world_tick_by_tick() {
 fn classification_overlay_paints_the_pathfinder_grid() {
     let Some(vfs) = vfs() else { return };
     // A scenario on Tournament Desert without structures: cells come straight from the grid.
-    let (_, view) = prepare(
-        vfs,
-        &root().join("scenarios/ranger-locomotor-goals.json"),
-        true,
-    )
-    .unwrap();
+    let (_, view) = prepare(vfs, &root().join("scenarios/ranger-move-route.json"), true).unwrap();
     let grid = rsage_scenario::pathfinding::load(vfs, &view.map.path, 0).unwrap();
     let report =
         serde_json::to_value(rsage_scenario::pathfinding::inspect(&grid, &[], true, &[]).unwrap())
@@ -657,8 +651,8 @@ fn scripted(
             frames.push(replay.clone());
         }
     }
-    let messages = player.world.core().unwrap().messages().to_vec();
-    assert_eq!(replay.core().unwrap().messages(), messages.as_slice());
+    let messages = player.world.core().messages().to_vec();
+    assert_eq!(replay.core().messages(), messages.as_slice());
     (messages, replay, frames)
 }
 
@@ -715,13 +709,7 @@ fn scripted_sandbox_clicks_select_move_attack_and_replay() {
     let position = &own[1][1]["position"];
     assert!((position[0].as_f64().unwrap() - 1100.0).abs() < 0.001);
     assert!((position[1].as_f64().unwrap() - 760.0).abs() < 0.001);
-    let notes: Vec<&str> = replay
-        .core()
-        .unwrap()
-        .boundaries()
-        .iter()
-        .map(|b| b.note)
-        .collect();
+    let notes: Vec<&str> = replay.core().boundaries().iter().map(|b| b.note).collect();
     assert_eq!(
         notes,
         ["death: FX playback not ported (phase choice draws retained)"; 3]
@@ -729,7 +717,7 @@ fn scripted_sandbox_clicks_select_move_attack_and_replay() {
     assert!(
         [1, 3, 4]
             .into_iter()
-            .all(|id| replay.core().unwrap().object(id).is_none())
+            .all(|id| replay.core().object(id).is_none())
     );
     assert_eq!(replay.actors()[0].id, 2);
     let ends: Vec<(f32, u32)> = replay
@@ -776,7 +764,7 @@ fn shift_click_group_selection_moves_two_rangers() {
     assert!(state(33, 1) == Some("AI_MOVE_TO") && state(33, 2) == Some("AI_MOVE_TO"));
     assert!(state(440, 1) == Some("AI_IDLE") && state(440, 2) == Some("AI_IDLE"));
     let ends: Vec<[f32; 3]> = [1, 2]
-        .map(|id| at(440).core().unwrap().object(id).unwrap().position)
+        .map(|id| at(440).core().object(id).unwrap().position)
         .to_vec();
     assert_ne!(ends[0][..2], ends[1][..2]);
     assert!(
@@ -854,7 +842,7 @@ fn present_production(vfs: &VirtualFileSystem, path: &std::path::Path) -> String
         let _ = scene::draw(&player, "production");
         // Instance N is posed by track N: tracks cover exactly the animated template's actors.
         if let Some(rifle) = &player.rifle {
-            let core = player.world.core().unwrap();
+            let core = player.world.core();
             let want: Vec<u32> = player
                 .world
                 .actors()
@@ -874,7 +862,7 @@ fn present_production(vfs: &VirtualFileSystem, path: &std::path::Path) -> String
                 Some(m) => groups[m].clone(),
                 None => view.instances(&player),
             };
-            let core = player.world.core().unwrap();
+            let core = player.world.core();
             for &id in ids {
                 let Some(o) = core.object(id) else { continue };
                 assert_eq!(&core.templates()[o.template].name, unit);
@@ -984,7 +972,7 @@ fn present_construction(vfs: &VirtualFileSystem, path: &std::path::Path) -> Stri
         let _ = scene::draw(&player, "dozer-build-power.json");
         assert_eq!(view.instances(&player).len(), 1);
         let groups = view.static_instances(&player);
-        let core = player.world.core().unwrap();
+        let core = player.world.core();
         let sites = &core.construction_report().unwrap().sites;
         let plant = view
             .static_models
@@ -1042,7 +1030,7 @@ fn crusader_shells_present_at_their_shared_positions_in_flight_headlessly() {
         player.single_step();
         view.update_actor_poses(&player).unwrap();
         let instances = view.static_instances(&player)[shell].clone();
-        let core = player.world.core().unwrap();
+        let core = player.world.core();
         for &id in core.projectile_system().unwrap().flights().keys() {
             let o = core.object(id).unwrap();
             let at = [o.position[0], terrain::FOOT + o.position[2], o.position[1]];
@@ -1081,7 +1069,7 @@ fn crusader_wreck_hulks_and_debris_present_at_their_shared_positions_headlessly(
         player.single_step();
         view.update_actor_poses(&player).unwrap();
         let groups = view.static_instances(&player);
-        let core = player.world.core().unwrap();
+        let core = player.world.core();
         for o in core.objects().filter(|o| o.actor.id > 20) {
             let name = &player.templates[o.template].name;
             let unit = match o.debris_model() {

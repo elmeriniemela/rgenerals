@@ -1,32 +1,7 @@
-# Sleepy-update scheduler checkpoint
+# Sleepy-update scheduler
 
-`scheduled_attack_probe_v1` composes the original resident update heap with the
-existing aim/fire and weapon/body fixture. It is a third milestone 2 precursor.
-Try either a single attacker or a mutual duel:
-
-```bash
-./target/release/rsage sim run --profile artifacts/stock.json \
-  scenarios/ranger-scheduled-attack.json
-./target/release/rsage sim run --profile artifacts/stock.json \
-  scenarios/ranger-scheduled-duel.json
-./target/release/rsage --json sim run --profile artifacts/stock.json \
-  scenarios/ranger-scheduled-duel.json --trace > artifacts/ranger-scheduled-duel-trace.json
-./target/release/rsage --json sim bench --profile artifacts/stock.json \
-  scenarios/ranger-scheduled-duel.json --repeats 100
-```
-
-The single-attacker fixture fires at frames 2, 6, 10, 32, 36, 40, and reaches
-zero target health on frame 340. Registration during frame-zero setup defers
-updates to frame 1; the first aim update then enters Fire, whose update occurs on
-frame 2. The previous two probe scopes retain their frame-303/frame-339 results.
-
-In the duel, actor 2 kills actor 1 on frame 340 and survives with health 5.
-Both modules have the same priority: they alternate which one updates first as
-rescheduling changes heap structure. With two equal-priority modules, firing on
-frame 2 starts in reverse registration order. Reversing the scenario's actor list
-reverses the survivor. This demonstrates the scheduler in a controlled fixture,
-not a retail duel result. Actor storage stays sorted by ID; module registration
-uses the scenario's declared actor order, an explicit privileged setup choice.
+The original resident update heap orders every module update in the object world.
+The schema-1 scheduled attack probes were removed (D33).
 
 ## Implemented source behavior
 
@@ -49,15 +24,7 @@ that delay is greater than one. Unsigned frame addition wraps before saturation.
 Signed 32-bit update returns of zero or less use the original release fallback
 of one frame.
 
-Commands run before module dispatch. Every fixture module uses Normal phase and
-returns a one-frame sleep, including inactive/dead fixture actors. There is one
-module per actor, whose handle is its index in the sorted result `actors` array.
-The actor list does not stand in for the original object's full Behavior module
-construction/registration order. Full `AIUpdateInterface::update` and its sleep
-calculation are not implemented. The fixture holds geometry/range/LOS valid and
-still uses privileged Engage/Stop commands and loaded ammo. Dead actors remain
-resident; normal death callbacks, disabled masks, pending-object destruction,
-module creation/removal during callbacks and outer AI remain open.
+Commands run before module dispatch.
 
 The scheduler enforces source debug preconditions with assertions for invalid
 handles, duplicate registration, past wake requests and unsupported mutation
@@ -82,22 +49,5 @@ callback sleep values in the oracle are synthetic. These are source-derived
 checks, not stock-executable verification. The integrated attack cadence is a
 composition check against separately verified source layers.
 
-`--trace` buffers `tick_schedulers` outside the authoritative core, alongside
-attack snapshots, events and checksums; the final `scheduler` is always inspectable
-in JSON. Default/benchmark runs avoid collecting snapshots. The SCH1 checksum
-extension includes every module's priority, phase and heap index, heap order and
-current handle. Scenario registration order also enters configuration identity.
-Cloning/repeating a world preserves this state. Existing scope CRC layouts stay
-unchanged. The `installed_scenarios` test checks supplied-data fixtures and the
-duel assertions; synthetic CLI tests cover trace/timing invariance and benchmarks.
-
-Next port controlled target geometry and the original attack legality/range/LOS
-predicates, then normal player attack messages and outer AI callbacks/sleep rules.
-Keep the fixture assumptions explicit until those providers exist. Complete death
-selection/variance/effect RNG draws and kill/experience callbacks before closing
-milestone 2; see [ATTACK.md](ATTACK.md).
-
-Six source-derived scheduler cases compare 102 operation snapshots. The local
-stock-data attack reaches zero health at tick 340; the duel leaves actor 2 alive
-at health 5. Traces, optional timings
-and benchmark resets agree. These are scoped fixture outcomes, not retail combat.
+`--trace` buffers `tick_schedulers` outside the authoritative core; the final
+`scheduler` is always inspectable in JSON.

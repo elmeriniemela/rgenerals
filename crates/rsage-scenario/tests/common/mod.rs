@@ -226,10 +226,10 @@ pub fn load_value(name: &str, value: &serde_json::Value) -> Option<rsage_scenari
     Some(rsage_scenario::load_with_vfs(vfs, &path).unwrap().initial)
 }
 pub fn money(world: &rsage_scenario::World) -> u32 {
-    world.core().unwrap().construction_report().unwrap().players[&1].money
+    world.core().construction_report().unwrap().players[&1].money
 }
 pub fn queue(world: &rsage_scenario::World, producer: u32) -> Vec<(u32, f32)> {
-    world.core().unwrap().production_report().unwrap().queues[&producer]
+    world.core().production_report().unwrap().queues[&producer]
         .entries
         .iter()
         .map(|e| (e.id, e.percent))

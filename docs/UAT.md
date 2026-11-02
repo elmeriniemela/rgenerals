@@ -121,7 +121,7 @@ Scenario `scenarios/crusader-duel.json`. New: destroyed Crusaders (ticks 929/930
 cargo run --release -p rsage-viewer -- scenarios/crusader-duel.json --paused
 ```
 
-Scenarios `ranger-locomotor-goals.json`, `ranger-physics-forces.json`, `ranger-sandbox.json`, `scripted-rush.json`, `crusader-veterancy.json`, `crusader-shell-attack.json`. Changed: every AI object's state-machine construction now draws the three nested attack-move machines' idle offsets (`AIAttackMoveToState` and the two `AIAttackFollowWaypointPathState` constructors, then the main machine), which shifts the logic random stream. Outcomes that depended on it changed: in `ranger-locomotor-goals.json` Ranger 1 now dies and Ranger 2 survives with 5 health; in `ranger-physics-forces.json` Ranger 2 dies and Ranger 1 survives with 30; the sandbox's last Ranger ends with 42 health; the barracks in `scripted-rush.json` ends at 525. Headless checks cover it, visual review is pending.
+Scenarios `ranger-sandbox.json`, `scripted-rush.json`, `crusader-veterancy.json`, `crusader-shell-attack.json`. Changed: every AI object's state-machine construction now draws the three nested attack-move machines' idle offsets (`AIAttackMoveToState` and the two `AIAttackFollowWaypointPathState` constructors, then the main machine), which shifts the logic random stream. Outcomes that depended on it changed: the sandbox's last Ranger ends with 42 health; the barracks in `scripted-rush.json` ends at 525. Headless checks cover it, visual review is pending.
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/ranger-sandbox.json --paused
@@ -201,7 +201,7 @@ Scenario `scenarios/ambulance-healing.json`. New: after three Missile Defenders 
 cargo run --release -p rsage-viewer -- scenarios/ambulance-healing.json --paused
 ```
 
-Scenario `scenarios/ranger-locomotor-goals.json`. Changed: `AutoFindHealingUpdate` now stays awake every frame for human players as in the original, which changes the sleepy-update order; the symmetric duel now goes to Ranger 1 (5 health left) and Ranger 2 dies. The same order change leaves the player 1 barracks in `scripted-rush.json` at 532.5 health and the sandbox session's last Ranger at 42. Headless checks cover it.
+Scenarios `scenarios/scripted-rush.json`, `scenarios/ranger-sandbox.json`. Changed: `AutoFindHealingUpdate` now stays awake every frame for human players as in the original, which changes the sleepy-update order; it leaves the player 1 barracks in `scripted-rush.json` at 532.5 health and the sandbox session's last Ranger at 42. Headless checks cover it.
 
 Scenario `scenarios/ambulance-transport.json`. New: after a fight, two Missile Defenders (one at 10 health) are ordered into an Ambulance; they walk to it and vanish inside on contact (~ticks 386 and 405), the wounded one regenerates 25 health per second, and on evacuation (tick 451) they reappear at the Ambulance's rear and side exit bones 8 frames apart and walk clear. Known limits: static models, no door animation, riders cannot fire ([TRANSPORT](TRANSPORT.md)); headless checks cover it, visual review is pending.
 
@@ -258,9 +258,8 @@ Scenario `scenarios/raptor-takeoff.json`. New: a parked Raptor ordered east taxi
 cargo run --release -p rsage-viewer -- scenarios/raptor-takeoff.json --paused
 ```
 
-Scenarios `scenarios/ranger-move-map.json`, `scenarios/ranger-gameplay-terrain.json`, `scenarios/ambulance-transport.json`. Changed: every terrain scenario now runs every ported system ([OBJECTS](OBJECTS.md#one-world)). Map units occupy the pathfinder, so Ranger 143 detours around a parked taxi and reaches its goal at ~tick 580; Ranger 144 turns on it as it passes but loses it before firing. In `ranger-gameplay-terrain.json` the Rangers now walk: Ranger 1 moves toward (900, 1300), stops, re-attacks and dies at ~tick 449. The Ambulance's riders leave in the other order (the unhurt one first). Known limits: as before; headless checks cover it, visual review is pending.
+Scenarios `scenarios/ranger-move-map.json`, `scenarios/ambulance-transport.json`. Changed: every terrain scenario now runs every ported system ([OBJECTS](OBJECTS.md#one-world)). Map units occupy the pathfinder, so Ranger 143 detours around a parked taxi and reaches its goal at ~tick 580; Ranger 144 turns on it as it passes but loses it before firing. The Ambulance's riders leave in the other order (the unhurt one first). Known limits: as before; headless checks cover it, visual review is pending.
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/ranger-move-map.json --paused
-cargo run --release -p rsage-viewer -- scenarios/ranger-gameplay-terrain.json --paused
 ```

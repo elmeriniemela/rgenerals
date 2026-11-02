@@ -1,6 +1,5 @@
 //! Shipped scenarios on installed content: every assertion and tick-anchored
-//! expectation, the frozen probes against source-derived vectors, and structure a
-//! viewer cannot show. Skips without RSAGE_PROFILE.
+//! expectation, and structure a viewer cannot show. Skips without RSAGE_PROFILE.
 mod common;
 use common::*;
 use rsage_scenario::{World, expect::Checker};
@@ -40,45 +39,6 @@ fn play(name: &str, mut each: impl FnMut(&World)) -> Option<Run> {
     })
 }
 
-fn vectors(name: &str) -> Value {
-    let path = root().join("tools/reference").join(name);
-    serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
-}
-
-/// Python truthiness for oracle rows and report flags.
-fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64() != Some(0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
-    }
-}
-
-fn numbers(v: &Value) -> Vec<f64> {
-    v.as_array()
-        .unwrap()
-        .iter()
-        .map(|x| x.as_f64().unwrap())
-        .collect()
-}
-
-fn hits(events: &[rsage_sim::Event]) -> Vec<Vec<f64>> {
-    events
-        .iter()
-        .map(|e| {
-            vec![
-                e.tick as f64,
-                e.damage as f64,
-                e.clipped_damage as f64,
-                e.health as f64,
-            ]
-        })
-        .collect()
-}
-
 #[test]
 fn every_scenario_meets_its_assertions_and_expectations() {
     let mut names: Vec<String> = std::fs::read_dir(root().join("scenarios"))
@@ -112,146 +72,25 @@ fn every_scenario_meets_its_assertions_and_expectations() {
 }
 
 #[test]
-fn frozen_probes_match_source_derived_vectors_on_stock_data() {
-    // Weapon/body: stock definitions and damage trace against the extracted source.
-    let Some(body) = play("ranger-weapon-body.json", |_| {}) else {
-        return;
-    };
-    let reference = &vectors("combat_vectors.json")["cases"][0];
-    let mut d = json(body.world.definitions().unwrap());
-    d["coefficient"] =
-        d["armor_table"][rsage_sim::damage_types::DamageType::SmallArms as usize].clone();
-    let fields = [
-        "initial_health",
-        "damage",
-        "coefficient",
-        "clip_size",
-        "delay_frames",
-        "reload_frames",
-    ];
-    let keys = ["health", "damage", "coefficient", "clip", "delay", "reload"];
-    for (field, key) in fields.iter().zip(keys) {
-        assert_eq!(d[field].as_f64(), reference[key].as_f64(), "{field}");
-    }
-    let wanted: Vec<Vec<f64>> = reference["events"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(numbers)
-        .collect();
-    assert_eq!(
-        hits(&body.events),
-        wanted,
-        "stock-data projection differs from source-derived trace"
-    );
-
-    // Attack states: original aim/fire branches per tick.
-    let mut states = vec![];
-    let attack = play("ranger-attack-states.json", |w| {
-        states.push((w.tick() - 1, json(w.attack_states().unwrap())))
-    })
-    .unwrap();
-    let reference = vectors("attack_vectors.json")["cases"][0]["expected"].clone();
-    let rows = reference.as_array().unwrap();
-    let expected_ticks: Vec<u64> = rows
-        .iter()
-        .filter(|r| truthy(&r[3]))
-        .map(|r| r[0].as_u64().unwrap())
-        .take(36)
-        .collect();
-    assert_eq!(
-        attack
-            .events
-            .iter()
-            .map(|e| e.tick as u64)
-            .collect::<Vec<_>>(),
-        expected_ticks
-    );
-    for ((tick, frame), row) in states.iter().take(340).zip(rows) {
-        let s = &frame[0];
-        let flags =
-            s["aiming"].as_bool().unwrap() as u64 + 2 * s["firing"].as_bool().unwrap() as u64;
-        assert_eq!(
-            json!([tick, s["machine"]["current"], flags]),
-            json!(&row.as_array().unwrap()[..3])
-        );
-    }
-    assert!(attack.assertions && attack.events.len() == 36);
-    assert_eq!(attack.world.actors()[1].death_tick, Some(339));
-    assert!(json(attack.world.attack_states().unwrap())[0]["machine"]["current"].is_null());
-
-    // Scheduled attack: original registration adds the initial frame; heap order.
-    let mut heaps = vec![];
-    let scheduled = play("ranger-scheduled-attack.json", |w| {
-        heaps.push(json(w.scheduler().unwrap())["heap"].clone())
-    })
-    .unwrap();
-    assert!(scheduled.assertions);
-    assert_eq!(scheduled.world.actors()[1].death_tick, Some(340));
-    let shifted: Vec<u64> = expected_ticks.iter().map(|t| t + 1).collect();
-    assert_eq!(
-        scheduled
-            .events
-            .iter()
-            .map(|e| e.tick as u64)
-            .collect::<Vec<_>>(),
-        shifted
-    );
-    assert_eq!((&heaps[0], &heaps[1]), (&json!([0, 1]), &json!([1, 0])));
-
-    let duel = play("ranger-scheduled-duel.json", |_| {}).unwrap();
-    assert!(duel.assertions);
-    let actors = duel.world.actors();
-    assert_eq!(actors[0].death_tick, Some(340));
-    assert_eq!(
-        (actors[0].shots, actors[1].shots, actors[1].health),
-        (35, 36, 5.0)
-    );
-
-    // Range probes: the original 2D predicate gates the same damage trace.
-    for (name, shots) in [("inside", 36), ("boundary", 36), ("outside", 0)] {
-        let run = play(&format!("ranger-range-{name}.json"), |_| {}).unwrap();
-        assert!(run.assertions && run.events.len() == shots, "{name}");
-        let range = json(run.world.definitions().unwrap())["range"].clone();
-        assert_eq!(
-            range,
-            json!({"attack_range": 100.0, "minimum_range": 0.0, "bounding_circle_radius": 7.0})
-        );
-        assert_eq!(
-            run.world.range_queries().unwrap()[0].within_range,
-            shots > 0
-        );
-        if shots > 0 {
-            assert_eq!(hits(&run.events), hits(&body.events), "{name}");
-        } else {
-            assert_eq!(run.world.actors()[1].health, 180.0);
-        }
-    }
-}
-
-#[test]
 fn terrain_worlds_own_stock_geometry_partition_and_physics() {
-    let mut first_terrain = None;
-    let Some(run) = play("ranger-gameplay-terrain.json", |w| {
-        if w.tick() == 1 {
-            first_terrain = Some(json(w.terrain_report().unwrap()));
-        }
+    // Attackers cast terrain line-of-sight rays toward their victims.
+    let mut rays = false;
+    let Some(run) = play("ranger-move-attack.json", |w| {
+        rays |= !json(w.terrain_report().unwrap())["rays"]
+            .as_array()
+            .unwrap()
+            .is_empty();
     }) else {
         return;
     };
     let terrain = json(run.world.terrain_report().unwrap());
     assert_eq!(terrain["terrain"]["active_boundary"], 0);
-    assert_eq!(terrain["points"].as_array().unwrap().len(), 2);
-    assert!(run.world.core().unwrap().object(1).is_none());
-    assert!(
-        !first_terrain.unwrap()["rays"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
+    assert_eq!(terrain["points"].as_array().unwrap().len(), 1);
+    assert!(run.world.core().object(2).is_none());
+    assert!(rays);
     let partition = json(run.world.partition_report().unwrap());
     assert_eq!(partition["config"]["cell_size"], 40.0);
-    assert_eq!(partition["objects"].as_array().unwrap().len(), 2);
+    assert_eq!(partition["objects"].as_array().unwrap().len(), 1);
     for entry in partition["objects"].as_array().unwrap() {
         assert_eq!(
             entry["geometry"],
@@ -268,18 +107,25 @@ fn terrain_worlds_own_stock_geometry_partition_and_physics() {
     }
     assert_eq!(
         run.world.positions().unwrap()[0],
-        [1003.4098, 1339.984, 14.375]
+        [1240.0073, 950.0066, 39.999542]
     );
 
     // Source TWO_LEGS controller definition read from stock INI.
     let mut turned = false;
     let mut controller = Value::Null;
-    play("ranger-locomotor-goals.json", |w| {
+    play("ranger-move-route.json", |w| {
         let r = json(w.physics_report().unwrap());
-        turned |= r["locomotors"]["objects"][0]["state"]["turning"] != 0;
+        let ranger = r["locomotors"]["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["id"] == 1)
+            .unwrap()
+            .clone();
+        turned |= ranger["state"]["turning"] != 0;
         // Keep the controller of Ranger 1's walking phase.
-        if w.core().unwrap().tick() == 400 {
-            controller = r["locomotors"]["objects"][0].clone();
+        if w.core().tick() == 400 {
+            controller = ranger;
         }
     })
     .unwrap();
@@ -295,18 +141,18 @@ fn terrain_worlds_own_stock_geometry_partition_and_physics() {
 
 #[test]
 fn map_objects_spawn_and_structures_block_routes() {
-    let Some(spawned) = play("tournament-desert-map.json", |_| {}) else {
+    let Some(spawned) = play("ranger-move-map.json", |_| {}) else {
         return;
     };
     let actors = spawned.world.actors();
-    assert!(actors.len() == 143 && actors[142].id == 143 && actors[142].player == 1);
+    assert!(actors.len() == 144 && actors[142].id == 143 && actors[142].player == 1);
     let mut players = BTreeMap::new();
     for a in &actors[..142] {
         *players.entry(a.player).or_insert(0) += 1;
     }
     assert_eq!(players, BTreeMap::from([(1000, 4), (1001, 138)]));
     let mut notes = BTreeMap::new();
-    for b in spawned.world.core().unwrap().boundaries() {
+    for b in spawned.world.core().boundaries() {
         *notes.entry(b.note).or_insert(0) += 1;
     }
     assert_eq!(
@@ -314,7 +160,7 @@ fn map_objects_spawn_and_structures_block_routes() {
         142
     );
     // The four map vehicles move like any unit and occupy their pathfinder cells.
-    let finder = spawned.world.core().unwrap().pathfinder().unwrap();
+    let finder = spawned.world.core().pathfinder().unwrap();
     let units: std::collections::BTreeSet<u32> =
         finder.occupancy().iter().map(|o| o.pos_unit).collect();
     assert!((117..=120).all(|id| units.contains(&id)));
@@ -322,13 +168,12 @@ fn map_objects_spawn_and_structures_block_routes() {
     // The route never enters building 137 and grazes corner cells of 134.
     let mut path = vec![];
     let routed = play("ranger-move-map.json", |w| {
-        path.push(w.core().unwrap().object(143).unwrap().position)
+        path.push(w.core().object(143).unwrap().position)
     })
     .unwrap();
     let footprints: BTreeMap<[i32; 2], u32> = routed
         .world
         .core()
-        .unwrap()
         .pathfinder()
         .unwrap()
         .obstacles()
@@ -386,7 +231,7 @@ fn stock_ranger_death_uses_template_timing_and_cleans_up_shared_world() {
     let mut death_z = None;
     let mut removed = false;
     let Some(run) = play("ranger-move-attack.json", |w| {
-        let core = w.core().unwrap();
+        let core = w.core();
         if let Some(o) = core.object(2) {
             if let Some(d) = o.actor.death_tick {
                 death_tick = Some(d);
@@ -435,16 +280,7 @@ fn stock_ranger_death_uses_template_timing_and_cleans_up_shared_world() {
         return;
     };
     assert!(removed && run.checker.passed());
-    assert!(
-        run.world
-            .core()
-            .unwrap()
-            .object(1)
-            .unwrap()
-            .actor
-            .target
-            .is_none()
-    );
+    assert!(run.world.core().object(1).unwrap().actor.target.is_none());
 }
 
 #[test]
@@ -453,7 +289,7 @@ fn stock_dozer_routes_stops_and_reverses_with_its_wheeled_controller() {
     let mut detoured = false;
     let mut stopped = None;
     let Some(run) = play("dozer-move-map.json", |w| {
-        let core = w.core().unwrap();
+        let core = w.core();
         let o = core.object(143).unwrap();
         let r = core.physics_report().unwrap();
         let locomotors = &r.locomotors.as_ref().unwrap().objects;
@@ -488,10 +324,7 @@ fn stock_dozer_routes_stops_and_reverses_with_its_wheeled_controller() {
         return;
     };
     assert!(reversed && detoured && run.checker.passed());
-    assert_eq!(
-        run.world.core().unwrap().object(143).unwrap().actor.shots,
-        0
-    );
+    assert_eq!(run.world.core().object(143).unwrap().actor.shots, 0);
 }
 
 /// Synthetic orders and setup on stock definitions/map; no executable oracle.
@@ -517,7 +350,7 @@ fn dozer_build_rejects_money_terrain_overlap_and_stop_freezes_progress() {
     for _ in 0..32 {
         poor.step(|_| {});
     }
-    let c = poor.core().unwrap();
+    let c = poor.core();
     assert!(c.object(2).is_none());
     assert_eq!(c.construction_report().unwrap().players[&1].money, 799);
     assert!(
@@ -531,7 +364,7 @@ fn dozer_build_rejects_money_terrain_overlap_and_stop_freezes_progress() {
     for _ in 0..32 {
         edge.step(|_| {});
     }
-    let c = edge.core().unwrap();
+    let c = edge.core();
     assert!(c.object(2).is_none());
     assert_eq!(c.construction_report().unwrap().players[&1].money, 10000);
     assert!(
@@ -549,7 +382,6 @@ fn dozer_build_rejects_money_terrain_overlap_and_stop_freezes_progress() {
         assert_eq!(world.checksum(), clone.checksum());
         if world
             .core()
-            .unwrap()
             .construction_report()
             .unwrap()
             .sites
@@ -559,11 +391,10 @@ fn dozer_build_rejects_money_terrain_overlap_and_stop_freezes_progress() {
             first_contribution.get_or_insert(world.tick());
         }
     }
-    let before = world.core().unwrap().construction_report().unwrap().sites[&2].percent;
+    let before = world.core().construction_report().unwrap().sites[&2].percent;
     assert!(before > 0.0 && before < 100.0);
     world
         .core_mut()
-        .unwrap()
         .queue_message(MessageRecord {
             tick: 400,
             player: 1,
@@ -573,7 +404,7 @@ fn dozer_build_rejects_money_terrain_overlap_and_stop_freezes_progress() {
     for _ in 0..100 {
         world.step(|_| {});
     }
-    let c = world.core().unwrap();
+    let c = world.core();
     let r = c.construction_report().unwrap();
     assert_eq!(r.sites[&2].percent, before);
     assert!(r.tasks.is_empty());
@@ -588,7 +419,7 @@ fn dozer_build_rejects_money_terrain_overlap_and_stop_freezes_progress() {
     for _ in 400..900 {
         clone.step(|_| {});
     }
-    let c = clone.core().unwrap();
+    let c = clone.core();
     let r = c.construction_report().unwrap();
     assert_eq!(r.sites[&2].percent, -1.0);
     assert_eq!(c.object(2).unwrap().actor.health, 800.0);
@@ -606,7 +437,6 @@ fn dozer_build_rejects_money_terrain_overlap_and_stop_freezes_progress() {
     );
     clone
         .core_mut()
-        .unwrap()
         .queue_message(MessageRecord {
             tick: 900,
             player: 1,
@@ -618,7 +448,7 @@ fn dozer_build_rejects_money_terrain_overlap_and_stop_freezes_progress() {
         })
         .unwrap();
     clone.step(|_| {});
-    let c = clone.core().unwrap();
+    let c = clone.core();
     assert!(c.object(3).is_none());
     assert_eq!(c.construction_report().unwrap().players[&1].money, 9200);
     assert!(
@@ -633,7 +463,7 @@ fn dozer_build_rejects_money_terrain_overlap_and_stop_freezes_progress() {
 fn construction_resume_cancel_refund_and_replacement_lifecycle() {
     let mut stopped = None;
     let Some(run) = play("dozer-build-lifecycle.json", |w| {
-        let core = w.core().unwrap();
+        let core = w.core();
         let r = core.construction_report().unwrap();
         if (401..=600).contains(&w.tick()) {
             let state = (
@@ -657,7 +487,7 @@ fn construction_resume_cancel_refund_and_replacement_lifecycle() {
         return;
     };
     assert!(run.checker.passed() && run.assertions);
-    let core = run.world.core().unwrap();
+    let core = run.world.core();
     let p = &core.construction_report().unwrap().players[&1];
     assert_eq!(
         (p.money, p.production, p.built, p.spent),
@@ -669,7 +499,7 @@ fn construction_resume_cancel_refund_and_replacement_lifecycle() {
             .any(|b| b.note.contains("death OCL/FX/script"))
     );
     let mut removed = run.world.clone();
-    let core = removed.core_mut().unwrap();
+    let core = removed.core_mut();
     core.destroy(2).unwrap();
     assert_eq!(
         core.construction_report().unwrap().players[&1].production,
@@ -698,7 +528,6 @@ fn group_resume_pending_handoff_uses_last_builder_and_rejects_busy_target() {
     let mut w = rsage_scenario::load_with_vfs(vfs, &path).unwrap().initial;
     let queue = |w: &mut World, tick, message| {
         w.core_mut()
-            .unwrap()
             .queue_message(MessageRecord {
                 tick,
                 player: 1,
@@ -726,14 +555,11 @@ fn group_resume_pending_handoff_uses_last_builder_and_rejects_busy_target() {
     for _ in 601..603 {
         w.step(|_| {});
     }
-    assert_eq!(
-        w.core().unwrap().construction_report().unwrap().sites[&3].builder,
-        2
-    );
+    assert_eq!(w.core().construction_report().unwrap().sites[&3].builder, 2);
     for _ in 603..800 {
         w.step(|_| {});
     }
-    let r = w.core().unwrap().construction_report().unwrap();
+    let r = w.core().construction_report().unwrap();
     assert!(!r.tasks.contains_key(&1));
     assert_eq!(r.sites[&3].builder, 2);
     queue(
@@ -749,14 +575,11 @@ fn group_resume_pending_handoff_uses_last_builder_and_rejects_busy_target() {
     for _ in 801..803 {
         w.step(|_| {});
     }
-    assert_eq!(
-        w.core().unwrap().construction_report().unwrap().sites[&3].builder,
-        2
-    );
+    assert_eq!(w.core().construction_report().unwrap().sites[&3].builder, 2);
     for _ in 803..1500 {
         w.step(|_| {});
     }
-    let r = w.core().unwrap().construction_report().unwrap();
+    let r = w.core().construction_report().unwrap();
     assert_eq!(r.sites[&3].percent, -1.0);
     assert_eq!((r.players[&1].built, r.players[&1].spent), (1, 800));
 }
@@ -853,7 +676,7 @@ fn map_scenarios_do_not_start_visible_ground_actors_below_terrain() {
             continue;
         }
         let prepared = rsage_scenario::load_with_vfs(vfs, &path).unwrap();
-        let core = prepared.initial.core().unwrap();
+        let core = prepared.initial.core();
         let terrain = core.terrain().unwrap();
         for object in core.objects() {
             let template = &core.templates()[object.template];
@@ -896,7 +719,6 @@ fn produced_humvee_uses_its_turret_gun_against_stock_ground_victims() {
         if [500, 900, 1040, 1100].contains(&world.tick()) {
             let state = world
                 .core()
-                .unwrap()
                 .object(5)
                 .unwrap()
                 .ai()
@@ -920,10 +742,7 @@ fn produced_humvee_uses_its_turret_gun_against_stock_ground_victims() {
     assert_eq!(turret[&900].machine.current, Some(rsage_sim::turret::HOLD));
     assert_eq!(turret[&1040].machine.current, Some(rsage_sim::turret::IDLE));
     assert_eq!(turret[&1040].angle, 0.0);
-    assert_eq!(
-        run.world.core().unwrap().object(5).unwrap().actor.shots,
-        178
-    );
+    assert_eq!(run.world.core().object(5).unwrap().actor.shots, 178);
 
     let vfs = vfs().unwrap();
     let prepared =
@@ -942,7 +761,7 @@ fn produced_humvee_uses_its_turret_gun_against_stock_ground_victims() {
 fn crusader_shells_fly_and_splash_the_ranger_group_deterministically() {
     let mut max_flying = 0;
     let Some(run) = play("crusader-shell-attack.json", |world| {
-        let core = world.core().unwrap();
+        let core = world.core();
         max_flying = max_flying.max(core.projectile_system().unwrap().flights().len());
     }) else {
         return;
@@ -959,7 +778,6 @@ fn crusader_shells_fly_and_splash_the_ranger_group_deterministically() {
     assert!(
         run.world
             .core()
-            .unwrap()
             .projectile_system()
             .unwrap()
             .flights()
@@ -982,7 +800,7 @@ fn crusader_shells_fly_and_splash_the_ranger_group_deterministically() {
 fn crusader_shells_hit_their_victims_and_structures_on_contact_deterministically() {
     let mut shells = std::collections::BTreeSet::new();
     let Some(run) = play("crusader-structure-attack.json", |world| {
-        let core = world.core().unwrap();
+        let core = world.core();
         shells.extend(core.projectile_system().unwrap().flights().keys().copied());
     }) else {
         return;
@@ -1004,7 +822,6 @@ fn crusader_shells_hit_their_victims_and_structures_on_contact_deterministically
     assert!(
         run.world
             .core()
-            .unwrap()
             .projectile_system()
             .unwrap()
             .flights()
@@ -1031,7 +848,7 @@ fn tomahawk_missiles_fly_their_states_and_destroy_the_plant_deterministically() 
     let mut states = std::collections::BTreeMap::<u32, Vec<State>>::new();
     let mut peak = 0.0f32;
     let Some(run) = play("tomahawk-structure-attack.json", |world| {
-        let core = world.core().unwrap();
+        let core = world.core();
         for (&id, m) in core.projectile_system().unwrap().missiles() {
             let seen = states.entry(id).or_default();
             if seen.last() != Some(&m.state) {
@@ -1066,7 +883,7 @@ fn tomahawk_missiles_fly_their_states_and_destroy_the_plant_deterministically() 
         );
     }
     assert!((120.0..130.0).contains(&peak), "cruise height {peak}");
-    let system = run.world.core().unwrap().projectile_system().unwrap();
+    let system = run.world.core().projectile_system().unwrap();
     assert!(system.missiles().is_empty());
     let vfs = vfs().unwrap();
     let prepared = rsage_scenario::load_with_vfs(
@@ -1093,17 +910,17 @@ fn a_tomahawk_missile_whose_target_vanishes_kills_itself_without_damage() {
     for _ in 0..880 {
         world.step(|e| events.push(e));
     }
-    let core = world.core_mut().unwrap();
+    let core = world.core_mut();
     assert_eq!(core.missile(6).unwrap().state, State::Attack);
     // The plant disappears while the missile cruises toward it.
     core.destroy(4).unwrap();
     world.step(|e| events.push(e));
-    let core = world.core().unwrap();
+    let core = world.core();
     assert_eq!(core.missile(6).unwrap().state, State::KillSelf);
     for _ in 0..3 {
         world.step(|e| events.push(e));
     }
-    assert!(world.core().unwrap().object(6).is_none());
+    assert!(world.core().object(6).is_none());
     assert!(events.is_empty());
 }
 
@@ -1112,7 +929,7 @@ fn a_powered_patriot_kills_a_crusader_and_goes_dark_without_power_deterministica
     use rsage_sim::missile::State;
     let mut states = std::collections::BTreeMap::<u32, Vec<State>>::new();
     let Some(run) = play("patriot-base-defense.json", |world| {
-        let core = world.core().unwrap();
+        let core = world.core();
         for (&id, m) in core.projectile_system().unwrap().missiles() {
             let seen = states.entry(id).or_default();
             if seen.last() != Some(&m.state) {
@@ -1158,7 +975,7 @@ fn missile_defenders_track_vehicles_and_scatter_at_infantry_deterministically() 
         std::collections::BTreeSet::new(),
     );
     let Some(run) = play("missile-defender-squad.json", |world| {
-        let core = world.core().unwrap();
+        let core = world.core();
         for (&id, m) in core.projectile_system().unwrap().missiles() {
             if m.tracking {
                 tracking.insert(id);
@@ -1194,7 +1011,7 @@ fn missile_defenders_track_vehicles_and_scatter_at_infantry_deterministically() 
 fn an_ambulance_heals_wounded_infantry_once_a_second_deterministically() {
     let mut health = vec![];
     let Some(run) = play("ambulance-healing.json", |world| {
-        let core = world.core().unwrap();
+        let core = world.core();
         health.push(core.object(3).map_or(0.0, |o| o.actor.health));
     }) else {
         return;
@@ -1229,7 +1046,7 @@ fn an_ambulance_heals_wounded_infantry_once_a_second_deterministically() {
 fn ambulance_riders_leave_the_world_regenerate_and_exit_deterministically() {
     let (mut inside_frames, mut regen) = (0, vec![]);
     let Some(run) = play("ambulance-transport.json", |world| {
-        let core = world.core().unwrap();
+        let core = world.core();
         if core.contained_by(2) == Some(1) {
             inside_frames += 1;
             // Out of the partition while riding.
@@ -1248,7 +1065,7 @@ fn ambulance_riders_leave_the_world_regenerate_and_exit_deterministically() {
             .windows(2)
             .all(|w| w[1] == w[0] || ((w[1] - w[0]) - 100.0 * 25.0 / 100.0 / 30.0).abs() < 1e-3)
     );
-    let core = run.world.core().unwrap();
+    let core = run.world.core();
     assert!(core.riders(1).is_empty());
     assert!(core.partition().unwrap().entry(2).is_some());
     let vfs = vfs().unwrap();
@@ -1397,7 +1214,7 @@ fn a_ranger_turns_to_face_its_victim_before_firing_deterministically() {
     // Ranger 1 starts facing east with its victim due west.
     let mut facing = None;
     let Some(run) = play("ranger-turn-to-aim.json", |world| {
-        let core = world.core().unwrap();
+        let core = world.core();
         if core.tick() == 17 {
             facing = core.partition().and_then(|p| p.entry(1)).map(|e| e.angle);
         }
@@ -1432,7 +1249,7 @@ fn raptors_take_parking_spaces_and_taxi_from_their_hangars_deterministically() {
     assert!(run.assertions);
     assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
     // Each Raptor holds its space, whose door the airfield keeps open.
-    let production = run.world.core().unwrap().production_report().unwrap();
+    let production = run.world.core().production_report().unwrap();
     let parking = &production.parking[&1];
     assert_eq!(&parking.spaces[..2], &[(3, false), (4, false)]);
     assert!(parking.spaces[2..].iter().all(|s| *s == (0, false)));
@@ -1454,7 +1271,7 @@ fn raptors_take_parking_spaces_and_taxi_from_their_hangars_deterministically() {
 fn a_raptor_takes_off_from_its_runway_deterministically() {
     let mut runway_held = false;
     let Some(run) = play("raptor-takeoff.json", |world| {
-        let p = &world.core().unwrap().production_report().unwrap().parking;
+        let p = &world.core().production_report().unwrap().parking;
         runway_held |= p.get(&1).is_some_and(|p| p.runways[0].0 == 3);
     }) else {
         return;
@@ -1463,13 +1280,7 @@ fn a_raptor_takes_off_from_its_runway_deterministically() {
     assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
     // The Raptor held runway 1 during takeoff and released it; it keeps its space.
     assert!(runway_held);
-    let parking = &run
-        .world
-        .core()
-        .unwrap()
-        .production_report()
-        .unwrap()
-        .parking[&1];
+    let parking = &run.world.core().production_report().unwrap().parking[&1];
     assert_eq!(parking.runways[0], (0, 0, false));
     assert_eq!(parking.spaces[0], (3, false));
     let vfs = vfs().unwrap();
@@ -1489,7 +1300,7 @@ fn crusaders_trade_shells_and_both_die_deterministically() {
     // Debris pieces and hulks exist after the wrecks blow apart, then vanish again.
     let mut pieces = (0, 0, 0);
     let Some(run) = play("crusader-duel.json", |world| {
-        let core = world.core().unwrap();
+        let core = world.core();
         let debris = core
             .objects()
             .filter(|o| o.debris_model().is_some())
@@ -1507,7 +1318,7 @@ fn crusaders_trade_shells_and_both_die_deterministically() {
         pieces.0 > 929 && pieces.1 >= 4 && pieces.2 > pieces.1,
         "{pieces:?}"
     );
-    let core = run.world.core().unwrap();
+    let core = run.world.core();
     assert_eq!(core.objects().filter(|o| o.actor.id > 20).count(), 0);
     assert!(run.assertions);
     assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
@@ -1553,7 +1364,7 @@ fn kills_promote_a_crusader_whose_shells_then_hit_harder_and_faster() {
         .filter(|e| e.tick < 1176 && e.source == 8)
         .collect();
     assert!(!early.is_empty() && early.iter().all(|e| e.damage == 60.0));
-    let world = run.world.core().unwrap();
+    let world = run.world.core();
     assert_eq!(world.veterancy_of(8), Some((250, 1)));
     assert_eq!(world.max_health_of(8), Some(480.0 * 1.2));
     let vfs = vfs().unwrap();
@@ -1573,7 +1384,7 @@ fn kills_promote_a_crusader_whose_shells_then_hit_harder_and_faster() {
 fn attack_move_engages_targets_on_the_way_then_resumes_deterministically() {
     let mut states = std::collections::BTreeSet::new();
     let Some(run) = play("crusader-attack-move.json", |world| {
-        let core = world.core().unwrap();
+        let core = world.core();
         if let Some(state) = core.object(6).and_then(|o| o.ai()).and_then(|a| a.state()) {
             states.insert(state);
         }
@@ -1612,7 +1423,7 @@ fn a_guarding_crusader_kills_the_intruder_in_its_circle_and_returns_deterministi
     let mut states = std::collections::BTreeSet::new();
     let mut farthest: f32 = 0.0;
     let Some(run) = play("crusader-guard.json", |world| {
-        let core = world.core().unwrap();
+        let core = world.core();
         if let Some(o) = core.object(6) {
             if let Some(state) = o.ai().and_then(|a| a.state()) {
                 states.insert(state);
@@ -1656,7 +1467,7 @@ fn losing_the_last_victory_building_defeats_a_player_and_kills_the_rest_determin
     // player, and the victory check kills those survivors in the same frame.
     let mut aftermath = None;
     let Some(run) = play("crusader-victory.json", |world| {
-        let core = world.core().unwrap();
+        let core = world.core();
         if core.tick() == 1372 {
             let debris = core
                 .objects()
@@ -1677,7 +1488,7 @@ fn losing_the_last_victory_building_defeats_a_player_and_kills_the_rest_determin
     assert_eq!(rangers, [(2, 0.0), (2, 0.0)]);
     assert!(run.assertions);
     assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
-    let report = run.world.core().unwrap().victory_report().unwrap();
+    let report = run.world.core().victory_report().unwrap();
     assert_eq!(report.defeated, [(2, 1370)]);
     assert_eq!(report.end_frame, Some(1370));
     assert_eq!(report.winners, [1]);
@@ -1705,7 +1516,7 @@ fn losing_the_last_victory_building_defeats_a_player_and_kills_the_rest_determin
 fn selling_a_plant_counts_down_refunds_half_and_frees_the_footprint_deterministically() {
     let mut sold_ticks = vec![];
     let Some(run) = play("dozer-sell.json", |w| {
-        let core = w.core().unwrap();
+        let core = w.core();
         if !core.selling().is_empty() {
             sold_ticks.push(w.tick());
         }
@@ -1720,7 +1531,7 @@ fn selling_a_plant_counts_down_refunds_half_and_frees_the_footprint_deterministi
     assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
     // Sold at 1201, destroyed at 1380: no death explosion, so no debris objects exist.
     assert_eq!((sold_ticks[0], *sold_ticks.last().unwrap()), (1202, 1380));
-    let core = run.world.core().unwrap();
+    let core = run.world.core();
     assert!(core.objects().all(|o| o.debris_model().is_none()));
     let vfs = vfs().unwrap();
     let prepared =
@@ -1750,7 +1561,6 @@ fn a_dozer_repairs_on_order_and_one_dozer_heals_a_building_at_a_time() {
     let mut w = rsage_scenario::load_with_vfs(vfs, &path).unwrap().initial;
     let queue = |w: &mut World, tick, message| {
         w.core_mut()
-            .unwrap()
             .queue_message(MessageRecord {
                 tick,
                 player: 1,
@@ -1772,7 +1582,7 @@ fn a_dozer_repairs_on_order_and_one_dozer_heals_a_building_at_a_time() {
             queue(&mut w, tick, Message::DoRepair { target: 2 });
         }
         w.step(|_| {});
-        let core = w.core().unwrap();
+        let core = w.core();
         if tick == 499 {
             assert_eq!(core.object(2).unwrap().actor.health, 715.0);
             assert!(core.construction_report().unwrap().tasks.is_empty());
@@ -1793,7 +1603,7 @@ fn composite_armor_research_upgrades_existing_and_new_crusaders_deterministicall
     };
     assert!(run.assertions);
     assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
-    let core = run.world.core().unwrap();
+    let core = run.world.core();
     let state = core.upgrades_of(1).unwrap();
     assert!(state.completed.contains("Upgrade_AmericaCompositeArmor"));
     assert!(state.in_production.is_empty());
@@ -1828,7 +1638,6 @@ fn a_cancelled_upgrade_is_refunded_and_can_be_queued_again() {
     let mut w = rsage_scenario::load_with_vfs(vfs, &path).unwrap().initial;
     let queue = |w: &mut World, tick, message| {
         w.core_mut()
-            .unwrap()
             .queue_message(MessageRecord {
                 tick,
                 player: 1,
@@ -1855,7 +1664,7 @@ fn a_cancelled_upgrade_is_refunded_and_can_be_queued_again() {
             );
         }
         w.step(|_| {});
-        let core = w.core().unwrap();
+        let core = w.core();
         let money = core.construction_report().unwrap().players[&1].money;
         let queued = core.production_report().unwrap().queues[&3].entries.len();
         match tick {
@@ -1885,7 +1694,7 @@ fn a_cancelled_upgrade_is_refunded_and_can_be_queued_again() {
         },
     );
     w.step(|_| {});
-    let core = w.core().unwrap();
+    let core = w.core();
     assert_eq!(core.construction_report().unwrap().players[&1].money, 2100);
     assert!(
         core.upgrades_of(1)

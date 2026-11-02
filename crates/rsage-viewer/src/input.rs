@@ -75,7 +75,7 @@ pub fn pick(view: &View, player: &Playback, cursor: [f32; 2]) -> Option<Pick> {
     }
     // March the ray in ~2-unit steps until it passes below the logical ground, then
     // bisect. View XYZ is game X, height, game Y.
-    let terrain = player.world.core()?.terrain()?;
+    let terrain = player.world.core().terrain()?;
     let above = |t: f32| {
         let q: [f32; 3] = std::array::from_fn(|i| eye[i] + dir[i] * t);
         terrain.sample(q[0], q[2]).ok().map(|s| q[1] - s.height)
@@ -122,7 +122,7 @@ pub fn press(
     pick: Option<Pick>,
 ) -> Result<Option<MessageRecord>, String> {
     let local = local_player(player).ok_or("no presented player")?;
-    let core = player.world.core().ok_or("input needs an object world")?;
+    let core = player.world.core();
     let owner = |id| core.object(id).map(|o| o.actor.player);
     let selected = !core.selection(local).is_empty();
     let message = match (button, pick) {
@@ -156,11 +156,7 @@ pub fn press(
         player: local,
         message,
     };
-    player
-        .world
-        .core_mut()
-        .unwrap()
-        .queue_message(record.clone())?;
+    player.world.core_mut().queue_message(record.clone())?;
     Ok(Some(record))
 }
 
@@ -169,7 +165,7 @@ pub fn press(
 pub fn script(view: &View, player: &mut Playback, entry: &Scripted) -> Result<(), String> {
     let pick = match entry.at {
         Some([x, y]) => {
-            let terrain = player.world.core().and_then(|c| c.terrain());
+            let terrain = player.world.core().terrain();
             let ground = terrain.ok_or("input needs terrain")?.sample(x, y)?.height;
             let cursor = view
                 .camera
@@ -186,7 +182,7 @@ pub fn script(view: &View, player: &mut Playback, entry: &Scripted) -> Result<()
 /// Write the source scenario with the session's full command list; `rsage sim run`
 /// replays it to the same checksums.
 pub fn export(source: &Path, player: &Playback, output: &Path) -> Result<PathBuf, String> {
-    let core = player.world.core().ok_or("export needs an object world")?;
+    let core = player.world.core();
     let bytes = std::fs::read(source).map_err(|e| e.to_string())?;
     let mut scenario: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;

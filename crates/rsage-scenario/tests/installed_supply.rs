@@ -52,15 +52,15 @@ fn every_deposit_pays_the_box_value_for_what_was_carried_and_the_pile_empties() 
         let m = money(&world);
         if m != previous {
             assert_eq!(m - previous, boxes_before * BOX_VALUE);
-            assert_eq!(world.core().unwrap().truck_boxes(3), Some(0));
+            assert_eq!(world.core().truck_boxes(3), Some(0));
             delivered += boxes_before;
         }
         previous = m;
-        boxes_before = world.core().unwrap().truck_boxes(3).unwrap() as u32;
+        boxes_before = world.core().truck_boxes(3).unwrap() as u32;
     }
     assert_eq!(delivered, 50);
     assert_eq!(money(&world), 1000 + 50 * BOX_VALUE);
-    let core = world.core().unwrap();
+    let core = world.core();
     assert!(core.object(2).is_none(), "DeleteWhenEmpty removes the pile");
     assert_eq!(core.object(3).unwrap().ai().unwrap().state(), Some(0));
 }
@@ -84,7 +84,7 @@ fn two_chinooks_share_a_boneless_dock_and_finish_the_pile() {
         clone.step(|_| {});
         assert_eq!(world.checksum(), clone.checksum());
     }
-    let core = world.core().unwrap();
+    let core = world.core();
     assert!(core.object(2).is_none());
     assert_eq!(money(&world), 1000 + 50 * BOX_VALUE);
     // Neither Chinook holds anything back.
@@ -106,20 +106,13 @@ fn a_player_stop_frees_the_dock_and_ends_autopilot() {
         world.step(|_| {});
     }
     assert_eq!(
-        world
-            .core()
-            .unwrap()
-            .object(3)
-            .unwrap()
-            .ai()
-            .unwrap()
-            .state(),
+        world.core().object(3).unwrap().ai().unwrap().state(),
         Some(rsage_sim::ai::AI_DOCK)
     );
     for _ in 140..2000 {
         world.step(|_| {});
     }
-    let core = world.core().unwrap();
+    let core = world.core();
     // Stopped by the player: idle, nothing loaded, the pile untouched, no autopilot.
     assert_eq!(core.object(3).unwrap().ai().unwrap().state(), Some(0));
     assert_eq!(core.truck_boxes(3), Some(0));
@@ -128,7 +121,7 @@ fn a_player_stop_frees_the_dock_and_ends_autopilot() {
 }
 
 fn state_of(world: &World, id: u32) -> Option<u32> {
-    world.core()?.object(id)?.ai()?.state()
+    world.core().object(id)?.ai()?.state()
 }
 
 #[test]
@@ -144,8 +137,8 @@ fn invalid_dock_targets_do_nothing() {
     run(&mut world, 200);
     // The dock command on a non-dock fails at once; the unknown target is dropped.
     assert_eq!(state_of(&world, 3), Some(0));
-    assert_eq!(world.core().unwrap().truck_boxes(3), Some(0));
-    assert_eq!(world.core().unwrap().warehouse_boxes(2), Some(50));
+    assert_eq!(world.core().truck_boxes(3), Some(0));
+    assert_eq!(world.core().warehouse_boxes(2), Some(50));
 }
 
 #[test]
@@ -155,9 +148,9 @@ fn a_destroyed_pile_ends_the_trip_and_the_truck_regroups_at_the_center() {
     };
     run(&mut world, 100);
     assert_eq!(state_of(&world, 3), Some(rsage_sim::ai::AI_DOCK));
-    world.core_mut().unwrap().destroy(2).unwrap();
+    world.core_mut().destroy(2).unwrap();
     run(&mut world, 1200);
-    let core = world.core().unwrap();
+    let core = world.core();
     assert_eq!(state_of(&world, 3), Some(0));
     assert_eq!(core.truck_boxes(3), Some(0));
     assert_eq!(money(&world), 1000);
@@ -190,10 +183,10 @@ fn a_destroyed_collector_releases_the_dock_for_the_next_one() {
     };
     // The first Chinook is loading when it is destroyed mid-dock.
     run(&mut world, 220);
-    assert!(world.core().unwrap().truck_boxes(3).unwrap() > 0);
-    world.core_mut().unwrap().destroy(3).unwrap();
+    assert!(world.core().truck_boxes(3).unwrap() > 0);
+    world.core_mut().destroy(3).unwrap();
     run(&mut world, 1100);
-    let core = world.core().unwrap();
+    let core = world.core();
     assert!(core.truck_boxes(3).is_none());
     // The second Chinook was not blocked by the dead one and delivered a trip.
     assert!(money(&world) > 1000, "{}", money(&world));

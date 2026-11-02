@@ -1,33 +1,8 @@
-# Fixed-position Ranger range probe
+# Weapon range geometry
 
-`positioned_weapon_range_probe_v1` adds two fixed authoritative XYZ positions and
-original 2D boundary-distance/range queries to the weapon/body test driver.
-It is **source-derived**, with stock-data integration, not stock-executable
-verification or complete original attack AI. Earlier weapon/body, attack-state
-and scheduler scopes/checksums remain unchanged.
-
-## Run headlessly
-
-```bash
-./target/release/rsage --json sim run --profile artifacts/stock.json \
-  scenarios/ranger-range-boundary.json --trace
-RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-scenario --test installed_scenarios
-python3 tools/reference/geometry.py --check
-```
-
-The supplied `ranger-range-inside`, `ranger-range-boundary` and
-`ranger-range-outside` scenarios differ only in the second actor's X coordinate
-and expected outcomes. Inside/boundary produce the weapon/body trace: 36 shots,
-target health zero at tick 303. Outside produces no shots and retains health 180.
-They deliberately do not use the aim/fire machine or sleepy scheduler: the fixture
-attempts weapon fire repeatedly, gated by the ported range predicate. Movement,
-approach/chase, LOS, normal commands, target legality and death callbacks are open.
-
-The stock projection reads Ranger `Geometry = CYLINDER`, `GeometryMajorRadius = 7`,
-`AttackRange = 100` and original default `MinimumAttackRange = 0`. Other shapes or
-unsupported weapon fields fail rather than silently approximating them. Radius
-comes from `GeometryInfo::calcBoundingStuff`'s cylinder assignment. No W3D bounds,
-terrain samples or viewer coordinates supply gameplay geometry.
+Attack range checks use the original 2D boundary-distance and range predicates
+below, for every object-world attacker ([PARTITION](PARTITION.md) owns positions).
+The schema-1 fixed-position range probes were removed (D33).
 
 ## Original semantics
 
@@ -45,18 +20,10 @@ query with a center-distance comparison. The weapon rejects values below minimum
 squared range and accepts values equal to maximum squared range.
 
 Thus the stock center-distance boundary is **111.5 = 97.5 + 7 + 7**. At the authored
-X origin 950, the target boundary is X 1061.5. Inside/outside use the adjacent
-representable f32 target coordinates (1061.4998779296875 / 1061.5001220703125).
+X origin 950, the target boundary is X 1061.5.
 The isolated oracle also tests smaller synthetic radii and minimum ranges.
 
-Scenario positions bind by actor ID, independent of list order. They are immutable
-within this scope and hashed as f32 bits into configuration identity. A new scope
-requires one unique position per actor and range definitions; older scopes reject
-these extensions. Coordinates must be finite and within +/-100000, with finite,
-nonnegative bounded radii/ranges and minimum <= maximum. These are explicit host
-constraints, not original malformed-input parity. Queries draw no random numbers.
-
-## Evidence and user visual check
+## Evidence
 
 The generator extracts five original methods/functions: the 2D distance routine,
 object/object distance wrapper, template maximum/minimum queries and object/object
@@ -66,16 +33,5 @@ include `AIPathfind.h`; 29 synthetic cases compare distance/vector f32 bits and
 range decisions, including overlap, diagonal vectors, elevation independence,
 minimum/maximum boundaries, signed zero, clamping and authored stock coordinates.
 
-Rust integration tests cover attempt gating, position identity, ID binding,
-unsupported inputs and unchanged RNG. Headless viewer preparation compares every
-tick and final positions/range reports against the CLI across all seven probes.
-New fractional report fields serialize directly as f32 rather than through a
-widening JSON value. These checks create no window or GPU device.
-
-The user accepted the fixed-position range view. These map-less probes are
-headless-only since D29:
-
-```bash
-target/release/rsage sim run --profile artifacts/stock.json scenarios/ranger-range-boundary.json
-target/release/rsage sim run --profile artifacts/stock.json scenarios/ranger-range-outside.json
-```
+`rsage-sim`'s `geometry` test compares those vectors; run
+`python3 tools/reference/geometry.py --check` to regenerate them.

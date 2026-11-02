@@ -21,7 +21,7 @@ fn the_scripted_opponent_is_deterministic_and_only_issues_ordinary_player_messag
         b.step(|_| {});
         assert_eq!(a.checksum(), b.checksum(), "tick {}", a.tick());
     }
-    let messages = a.core().unwrap().messages();
+    let messages = a.core().messages();
     let controller: Vec<_> = messages.iter().filter(|m| m.player == 2).collect();
     // The rally point, queue top-ups and at least one selected wave attack.
     assert!(controller.len() > 8);
@@ -39,7 +39,7 @@ fn recorded_controller_decisions_replay_without_the_controller() {
         return;
     };
     run(&mut live, 3600);
-    let recorded = live.core().unwrap().messages().to_vec();
+    let recorded = live.core().messages().to_vec();
     let mut replay_value = value.clone();
     replay_value.as_object_mut().unwrap().remove("controllers");
     replay_value["messages"] = serde_json::to_value(&recorded).unwrap();
@@ -96,14 +96,14 @@ fn rangers_destroy_a_barracks_and_its_footprint_leaves_the_pathfinder() {
         return;
     };
     let blocked = |world: &World| {
-        let finder = world.core().unwrap().pathfinder().unwrap();
+        let finder = world.core().pathfinder().unwrap();
         finder
             .cell_kind(110, 50)
             .is_some_and(|(kind, _)| kind == rsage_sim::pathfinding::CELL_OBSTACLE)
     };
     assert!(blocked(&world), "a standing barracks is an obstacle");
     run(&mut world, 1500);
-    let core = world.core().unwrap();
+    let core = world.core();
     assert!(core.object(3).is_none(), "the barracks is destroyed");
     assert!(core.object(5).unwrap().actor.shots > 0);
     assert!(

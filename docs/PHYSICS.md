@@ -8,21 +8,9 @@ stock-executable verification or completed move-command gameplay.
 
 ## Demo
 
-```bash
-cargo run --release -p rsage-viewer -- scenarios/ranger-physics-forces.json --paused
-```
-
-Space plays, Right steps, R restarts and C resets the camera. At roughly 2 seconds
-unit 2 receives an outward force; at 6 seconds a return force brings it back.
-Unit 1 moves diagonally at 10 seconds and receives a return force at 14 seconds.
-Recorded attack orders at 8 and 16 seconds restart fire after the units return
-to range. The HUD shows changing XY/Z, velocity and edge range. FORCE rows are
-explicit diagnostic inputs, separate from original GameMessages. There is no
-authored path, per-frame position track or constant-speed interpolation.
-
-Normal move orders, chase/approach, avoidance and walking-animation selection
-remain unported. Units can be idle while sliding; that reflects the independent
-physics state. User visual review is tracked only in [UAT](UAT.md).
+Every unit's movement goes through this path; watch any moving scenario, for example
+`cargo run --release -p rsage-viewer -- scenarios/ranger-move-route.json --paused`.
+The synthetic `rsage-sim` `objects` tests drive it with explicit diagnostic forces.
 
 ## Original behavior and boundaries
 

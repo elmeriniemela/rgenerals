@@ -112,7 +112,7 @@ impl Playback {
             let drawn = |a: &rsage_sim::Actor| {
                 crate::presentation::presented(map_objects, a)
                     && core
-                        .and_then(|c| c.object(a.id))
+                        .object(a.id)
                         .is_none_or(|o| o.template == rifle.template)
             };
             let keep: Vec<usize> = (0..conditions.len())
@@ -139,7 +139,7 @@ impl Playback {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsage_sim::{Definitions, SCHEDULED_SCOPE, World};
+    use rsage_sim::Definitions;
 
     /// Synthetic three-Ranger object world (no terrain): HUD and restart checks.
     const OBJECT_WORLD: &str = r#"{"schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
@@ -148,16 +148,14 @@ mod tests {
                      {"tick": 0, "player": 1, "message": {"type": "do_attack_object", "target": 7}}],
         "objects": [
           {"id": 91, "player": 1, "unit": "AmericaInfantryRanger", "position": [950.0, 1350.0, 0.0], "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}, "module_tags": ["ModuleTag_03", "ModuleTag_06"]},
-          {"id": 7, "player": 2, "unit": "AmericaInfantryRanger", "position": [1061.5, 1350.0, 0.0], "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}, "module_tags": ["ModuleTag_03", "ModuleTag_06"]},
+          {"id": 7, "player": 2, "unit": "AmericaInfantryRanger", "position": [1040.0, 1350.0, 0.0], "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}, "module_tags": ["ModuleTag_03", "ModuleTag_06"]},
           {"id": 42, "player": 2, "unit": "AmericaInfantryRanger", "position": [1200.0, 1350.0, 0.0], "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}, "module_tags": ["ModuleTag_03", "ModuleTag_06"]}]}"#;
 
-    fn playback() -> Playback {
-        let mut scenario: Scenario = serde_json::from_str(include_str!(
-            "../../../scenarios/ranger-scheduled-duel.json"
-        ))
-        .unwrap();
-        scenario.content_fingerprint = "synthetic".into();
-        assert_eq!(scenario.scope, SCHEDULED_SCOPE);
+    /// The synthetic object world with optional extra messages.
+    fn object_playback(extra: Vec<rsage_sim::objects::MessageRecord>) -> Playback {
+        use rsage_sim::{geometry::RangeDefinition, objects};
+        let mut source: objects::Scenario = serde_json::from_str(OBJECT_WORLD).unwrap();
+        source.messages.extend(extra);
         let definitions = Definitions {
             unit: "AmericaInfantryRanger".into(),
             weapon: "synthetic".into(),
@@ -179,46 +177,16 @@ mod tests {
             aim_delta: 0.0,
             return_to_base: false,
             extra_weapons: [None, None],
-            range: None,
+            range: Some(RangeDefinition {
+                attack_range: 100.0,
+                minimum_range: 0.0,
+                bounding_circle_radius: 7.0,
+            }),
             weapon_slots: None,
             projectile: None,
             bonus: None,
             anti: rsage_sim::weapon_set::ANTI_GROUND,
         };
-        let initial = World::new(&scenario, definitions, "synthetic").unwrap();
-        Playback::new(
-            Prepared {
-                scenario,
-                initial: initial.into(),
-                templates: vec![].into(),
-                fingerprint: "synthetic".into(),
-                map: None,
-                review: String::new(),
-                expect: vec![],
-                presented: vec![],
-                map_objects: 0,
-            },
-            true,
-        )
-    }
-    #[test]
-    fn object_hud_handles_paused_start_stop_and_restart_without_range_queries() {
-        use rsage_sim::{geometry::RangeDefinition, objects};
-        let mut source: objects::Scenario = serde_json::from_str(OBJECT_WORLD).unwrap();
-        source.content_fingerprint = "synthetic".into();
-        source.assertions.clear();
-        source.messages.push(objects::MessageRecord {
-            tick: 1,
-            player: 1,
-            message: objects::Message::DoStop,
-        });
-        let baseline = playback();
-        let mut definitions = baseline.world.definitions().unwrap().clone();
-        definitions.range = Some(RangeDefinition {
-            attack_range: 100.0,
-            minimum_range: 0.0,
-            bounding_circle_radius: 7.0,
-        });
         let module = |data, interfaces| objects::ModuleSpec {
             data,
             interfaces,
@@ -259,9 +227,20 @@ mod tests {
         }]
         .into();
         let core = objects::World::new(&source, templates.clone(), "synthetic").unwrap();
-        let mut player = Playback::new(
+        let scenario = Scenario {
+            schema_version: 2,
+            scope: "object_world_v1".into(),
+            rules: source.rules.clone(),
+            content_fingerprint: source.content_fingerprint.clone(),
+            seed: source.seed,
+            tick_limit: source.tick_limit,
+            actors: vec![],
+            assertions: vec![],
+            positions: None,
+        };
+        Playback::new(
             Prepared {
-                scenario: baseline.scenario,
+                scenario,
                 initial: core.into(),
                 templates,
                 fingerprint: "synthetic".into(),
@@ -272,7 +251,18 @@ mod tests {
                 map_objects: 0,
             },
             true,
-        );
+        )
+    }
+    fn playback() -> Playback {
+        object_playback(vec![])
+    }
+    #[test]
+    fn object_hud_handles_paused_start_stop_and_restart_without_range_queries() {
+        let mut player = object_playback(vec![rsage_sim::objects::MessageRecord {
+            tick: 1,
+            player: 1,
+            message: rsage_sim::objects::Message::DoStop,
+        }]);
         player.toggle_pause();
         let draw = |player: &Playback| {
             let checksum = player.world.checksum();
@@ -335,39 +325,8 @@ mod tests {
     #[test]
     fn combat_indicators_follow_events_and_restart_without_mutating_world() {
         let mut player = playback();
-        let mut scenario = player.scenario.clone();
-        for actor in &mut scenario.actors {
-            actor.id += 40;
-        }
-        for command in &mut scenario.commands {
-            command.actor += 40;
-            if let rsage_sim::Order::Engage { target } = &mut command.order {
-                *target += 40;
-            }
-        }
-        scenario.assertions.clear();
-        let initial = World::new(
-            &scenario,
-            player.world.definitions().unwrap().clone(),
-            "synthetic",
-        )
-        .unwrap();
-        player = Playback::new(
-            Prepared {
-                scenario,
-                initial: initial.into(),
-                templates: vec![].into(),
-                fingerprint: "synthetic".into(),
-                map: None,
-                review: String::new(),
-                expect: vec![],
-                presented: vec![],
-                map_objects: 0,
-            },
-            true,
-        );
         let start = crate::presentation::actors(&player);
-        assert_eq!(start.iter().map(|a| a.id).collect::<Vec<_>>(), [41, 42]);
+        assert_eq!(start.iter().map(|a| a.id).collect::<Vec<_>>(), [91, 7, 42]);
         assert!(start.iter().all(|a| !a.shot_flash && !a.hit_flash));
         let mut headless = player.world.clone();
         while player.recent.is_empty() {
@@ -409,47 +368,5 @@ mod tests {
         );
         player.restart();
         assert_eq!(crate::presentation::actors(&player), start);
-    }
-    #[test]
-    fn positioned_presentations_and_restart_retain_authoritative_geometry() {
-        let mut p = playback();
-        let mut scenario: Scenario =
-            serde_json::from_str(include_str!("../../../scenarios/ranger-range-outside.json"))
-                .unwrap();
-        scenario.content_fingerprint = "synthetic".into();
-        let mut d = p.world.definitions().unwrap().clone();
-        d.range = Some(rsage_sim::geometry::RangeDefinition {
-            attack_range: 100.0,
-            minimum_range: 0.0,
-            bounding_circle_radius: 7.0,
-        });
-        let initial = World::new(&scenario, d, "synthetic").unwrap();
-        p = Playback::new(
-            Prepared {
-                scenario,
-                initial: initial.into(),
-                templates: vec![].into(),
-                fingerprint: "synthetic".into(),
-                map: None,
-                review: String::new(),
-                expect: vec![],
-                presented: vec![],
-                map_objects: 0,
-            },
-            true,
-        );
-        let before = crate::presentation::actors(&p);
-        assert_eq!(before[0].position, Some([950.0, 1350.0, 0.0]));
-        assert_eq!(before[1].within_range, Some(false));
-        let checksum = p.world.checksum();
-        while !p.finished() {
-            p.single_step();
-            let _ = crate::scene::draw(&p, "synthetic");
-        }
-        assert!(p.passed());
-        assert!(p.world.actors().iter().all(|a| a.shots == 0));
-        p.restart();
-        assert_eq!(p.world.checksum(), checksum);
-        assert_eq!(crate::presentation::actors(&p), before);
     }
 }

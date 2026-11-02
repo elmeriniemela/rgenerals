@@ -7,12 +7,7 @@ use rsage_scenario::World;
 use serde_json::{Value, json};
 
 fn noted(world: &World, note: &str) -> bool {
-    world
-        .core()
-        .unwrap()
-        .boundaries()
-        .iter()
-        .any(|b| b.note == note)
+    world.core().boundaries().iter().any(|b| b.note == note)
 }
 fn message(tick: u32, body: Value) -> Value {
     json!({"tick": tick, "player": 1, "message": body})
@@ -30,7 +25,7 @@ fn a_supply_center_beside_a_supply_source_is_refused_without_charge() {
     run(&mut world, 700);
     assert!(noted(&world, "construction: too close to supplies"));
     assert_eq!(money(&world), 9000 - 600);
-    assert!(world.core().unwrap().object(5).is_none());
+    assert!(world.core().object(5).is_none());
 }
 
 #[test]
@@ -77,7 +72,7 @@ fn the_full_base_replays_identically_and_every_building_pays_off() {
         b.step(|_| {});
         assert_eq!(a.checksum(), b.checksum(), "tick {}", a.tick());
     }
-    let core = a.core().unwrap();
+    let core = a.core();
     let sites = &core.construction_report().unwrap().sites;
     assert!(
         [4, 5, 7]

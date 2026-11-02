@@ -1,22 +1,9 @@
-# Attack-state implementation checkpoint
+# Attack states
 
-`attack_state_probe_v1` adds the original non-turret aim/fire state sequence to the
-existing weapon/body fixture. It is a second milestone 2 precursor, not full-unit
-combat. Full-unit scenarios still fail validation.
-
-```bash
-./target/release/rsage sim run --profile artifacts/stock.json \
-  scenarios/ranger-attack-states.json
-./target/release/rsage --json sim run --profile artifacts/stock.json \
-  scenarios/ranger-attack-states.json --trace > artifacts/ranger-attack-trace.json
-./target/release/rsage --json sim bench --profile artifacts/stock.json \
-  scenarios/ranger-attack-states.json --warmup 2 --repeats 100
-```
-
-With the captured stock definition values, shots occur at 1, 5, 9, 31, 35, 39,
-and the 36th shot reduces target health to zero at tick 339. The lower-level
-weapon/body fixture remains at tick 303. These are different scoped workloads;
-the new timing does not replace the weapon-only regression expectation.
+The original non-turret aim/fire state sequence (`AIAttackAimAtTargetState`,
+`AIAttackFireWeaponState`) runs inside AI_ATTACK_OBJECT in the object world
+([OBJECTS](OBJECTS.md#message-and-frame-loop)); turreted vehicles add the turret AI
+below. The schema-1 attack-state probe was removed (D33).
 
 ## Original path and implemented boundary
 
@@ -44,8 +31,7 @@ resolves the victim and selected group, releases temporary weapon locks, and
 uses `CMD_FROM_PLAYER`. Group code handles membership/target ordering; private
 attack sets the goal/source, enters attack state, then sets max shot count.
 The object world now implements this command/group/outer-state subset; see
-[OBJECTS](OBJECTS.md#message-and-frame-loop). The frozen probe below still uses
-its privileged fixture commands.
+[OBJECTS](OBJECTS.md#message-and-frame-loop).
 
 The implementation covers the child state transitions and selected callbacks:
 
@@ -71,71 +57,16 @@ initialization flag. The machine allocates during construction, not tick updates
 Callbacks cannot reenter their machine; the original pointer-change branches and
 cross-machine global guard interaction are not claimed as supported yet.
 
-## Fixture assumptions and authoritative state
-
-The scenario still uses privileged, instantly loaded actors. `engage`/`stop` are
-fixture commands, not retail player messages. Each active actor is updated once
-per fixture tick in ascending stable ID order. The fixture supplies angle zero,
-aim delta zero, an alive victim, and no aim prevention; its range/legality predicates
-are explicitly held valid. No positions, terrain, LOS, turn simulation, turrets,
-weapon selection, auto-acquisition, or player selection/group state are fabricated.
-All excluded stock Behavior modules are still listed in the result.
-
-Actor flags/state are owned by `rsage-sim`; trace mode and host profiling remain
-outside it. Attack states extend the existing checksum layout with an ATT1 tag
-and current state/sleep/init/aim/fire fields. Different scenario scopes also enter
-the immutable configuration identity. World clones and recorded fixture commands
-reproduce the run. JSON results include final `attack_states`; `--trace` also buffers per-tick
-`tick_attack_states`, damage events and checksums. The CLI serializes the buffered
-snapshots after stepping; default runs and benchmarks do not collect them. The earlier scope has no attack-state
-extension and retains its existing checksum.
-
-The fixture wrapper cancels attacks when a victim dies or on Stop. That is not a
-port of normal AI_IDLE/AI_DEAD transitions, death module selection or object
-removal. Pre-attack status is a tested waiting input to the binding; generating
-and cancelling nonzero pre-attack delays in a full object remains unsupported.
-Health-zero still has none of the original death callback side effects.
-
-## Verification and remaining dependency order
+## Verification
 
 `tools/reference/state_machine.py` compiles entire original transition/update/
 entry/initialization methods with synthetic callbacks. `tools/reference/attack.py`
 combines those methods with original weapon methods and selected non-turret AI
 branches; it explicitly stubs movement, geometry, mood/team and audiovisual paths.
 Five cases compare every tick's state, aim/fire flags, shot indicator, ammo and
-ready frame, including strict angle equality and aim prevention. Source hashes
-and compiler flags accompany committed vectors. This is source-derived evidence,
-not stock executable verification. Run both generators with `--check`.
-
-The `installed_scenarios` test (with `RSAGE_PROFILE`) verifies both stock-data
-fixtures; synthetic CLI fixtures cover tracing/timing invariance and benchmark
-repeats without installation data.
-
-The next layer now implements the resident sleepy-update heap in a separate
-`scheduled_attack_probe_v1`; see [SCHEDULER.md](SCHEDULER.md). The older attack scope
-retains its fixed-ID fixture order. Full AI sleep providers and original module
-lifecycle integration remain open. The implemented source rules are: `GameLogic.cpp` processes commands before its update
-heap; priority is the packed `(frame << 2) | phase` value from `UpdateModule.h`.
-Equal priorities use the original heap's structure/rebalance behavior, not an
-invented actor-ID tie breaker. Registration replaces zero wake frames with frame
-1 during frame-zero setup. These rules can affect initial fire and mutual kills.
-The object world now binds fixed-position range and normal commands/outer states.
-Next implement gameplay terrain, movement and the remaining LOS providers.
-Keep the angle/range assumptions explicit until their real providers exist.
-
-Full death callbacks remain after the command-path subset.
-`SlowDeathBehavior::onDie` marks the AI dead (ported for SlowDeath stubs) and
-consumes an unported weighted selection draw. `beginSlowDeath` consumes sink and
-destruction variance draws even when each variance is zero, then a midpoint draw;
-phase-effect lists may consume more. A singleton random range still draws in this
-engine. Simply adding a corpse timer would lose authoritative RNG state. Port
-those dependencies with reference checks, plus kill/experience callbacks, before
-closing milestone 2. The live scenario viewer and terrain preview now proceed
-alongside this work; see [VIEWER.md](VIEWER.md).
-
-Local stock-data regression: 36 shots; target health reaches zero at tick 339.
-Seven whole-method state cases and five selected AI-branch
-cases are source-derived evidence, not retail runtime comparison.
+ready frame (`rsage-sim` `attack` test). Source hashes and compiler flags accompany
+committed vectors. Run both generators with `--check`. This is source-derived
+evidence; stock scenarios cover the integrated path.
 
 ## Approach and chase for ground movers
 

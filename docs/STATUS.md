@@ -7,7 +7,7 @@ are available; full two-unit gameplay is still incomplete.
 | Available capability | Canonical scope and evidence |
 |---|---|
 | Verified VFS/BIG/INI, RNG/numeric/CRC primitives | [FOUNDATION](FOUNDATION.md) |
-| Weapon/body, attack-state and scheduled attack/duel probes | [COMBAT](COMBAT.md), [ATTACK](ATTACK.md), [SCHEDULER](SCHEDULER.md) |
+| Weapons, attack states and the update scheduler | [COMBAT](COMBAT.md), [ATTACK](ATTACK.md), [SCHEDULER](SCHEDULER.md) |
 | All stock INI definitions via generated original tables | [DEFINITIONS](DEFINITIONS.md) |
 | Ranger normal-death timing, sinking and corpse removal | [OBJECTS](OBJECTS.md#infantry-death-lifecycle) |
 | Object factory for every stock template; module world with condition inputs | [OBJECTS](OBJECTS.md) |

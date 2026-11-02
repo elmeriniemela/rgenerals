@@ -3,7 +3,7 @@
 There is one way to look at progress: pick a scenario. The viewer renders that
 scenario's own map and units over the same authoritative `World` that
 `rsage sim run` steps, and shows the scenario's review text and expectations as
-they pass (D29). Scenarios without a map (the schema-1 probes) are headless-only.
+they pass (D29). Scenarios without a map are headless-only.
 
 ## User visual verification
 

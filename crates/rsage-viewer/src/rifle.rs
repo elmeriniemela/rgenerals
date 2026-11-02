@@ -27,9 +27,7 @@ pub struct Track {
 }
 /// Per-actor presentation inputs: MODELCONDITION_MOVING and physics speed (dist/frame).
 pub fn motion_inputs(world: &rsage_scenario::World) -> Vec<(bool, f32)> {
-    let Some(core) = world.core() else {
-        return vec![(false, 0.0); world.actors().len()];
-    };
+    let core = world.core();
     let speeds: std::collections::BTreeMap<u32, f32> = core
         .physics_report()
         .map(|r| {

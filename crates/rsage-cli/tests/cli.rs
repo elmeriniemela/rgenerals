@@ -32,7 +32,7 @@ fn unsupported_commands_are_not_reported_as_successful() {
 }
 
 #[test]
-fn synthetic_probe_cli_traces_timings_bench_and_failure_codes() {
+fn synthetic_scenario_cli_traces_timings_bench_and_failure_codes() {
     // Constructed diagnostic definitions, not extracted proprietary fixtures.
     use rsage_assets::profile;
     use std::fs;
@@ -53,129 +53,7 @@ fn synthetic_probe_cli_traces_timings_bench_and_failure_codes() {
     let profile_path = base.join("profile.json");
     fs::write(&profile_path, serde_json::to_vec(&audit.profile).unwrap()).unwrap();
     let scenario_path = base.join("scenario.json");
-    let mut scenario = serde_json::json!({"schema_version":1, "scope":rsage_sim::SCOPE,
-        "rules":rsage_sim::RULES, "content_fingerprint":audit.fingerprint, "seed":7,"tick_limit":10,
-        "actors":[{"id":1,"player":1,"unit":"AmericaInfantryRanger"},{"id":2,"player":2,"unit":"AmericaInfantryRanger"}],
-        "commands":[{"tick":0,"player":1,"actor":1,"order":{"action":"engage","target":2}}],
-        "assertions":[{"kind":"death_tick","actor":2,"tick":4}]});
-    fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
-    let invoke = |extra: &[&str], subcommand: &str| {
-        Command::new(env!("CARGO_BIN_EXE_rsage"))
-            .args(["--json", "sim", subcommand, "--profile"])
-            .arg(&profile_path)
-            .arg(&scenario_path)
-            .args(extra)
-            .output()
-            .unwrap()
-    };
-    let plain = invoke(&[], "run");
-    assert!(
-        plain.status.success(),
-        "{}",
-        String::from_utf8_lossy(&plain.stderr)
-    );
-    let traced = invoke(&["--trace"], "run");
-    let timed = invoke(&["--timings"], "run");
-    assert!(traced.status.success());
-    assert!(timed.status.success());
-    assert_eq!(plain.stdout, timed.stdout);
-    let plain: serde_json::Value = serde_json::from_slice(&plain.stdout).unwrap();
-    let traced: serde_json::Value = serde_json::from_slice(&traced.stdout).unwrap();
-    for key in ["checksum", "actors", "random", "commands"] {
-        assert_eq!(plain[key], traced[key]);
-    }
-    assert_eq!(traced["events"].as_array().unwrap().len(), 3);
-    assert_eq!(
-        traced["definitions"]["excluded_modules"][0],
-        "AIUpdateInterface Test"
-    );
-    let bench = invoke(&["--warmup", "1", "--repeats", "2"], "bench");
-    assert!(bench.status.success());
-    let bench: serde_json::Value = serde_json::from_slice(&bench.stdout).unwrap();
-    assert_eq!(bench["checksum"], plain["checksum"]);
-    scenario["scope"] = rsage_sim::ATTACK_SCOPE.into();
-    scenario["assertions"][0]["tick"] = 7.into();
-    fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
-    let attack = invoke(&["--trace"], "run");
-    assert!(
-        attack.status.success(),
-        "{}",
-        String::from_utf8_lossy(&attack.stderr)
-    );
-    let attack: serde_json::Value = serde_json::from_slice(&attack.stdout).unwrap();
-    let firing_ticks: Vec<_> = attack["events"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|e| e["tick"].as_u64().unwrap())
-        .collect();
-    assert_eq!(firing_ticks, [1, 3, 7]);
-    assert_eq!(attack["tick_attack_states"].as_array().unwrap().len(), 10);
-    assert_eq!(
-        attack["tick_attack_states"][0]["states"][0]["machine"]["current"],
-        rsage_sim::attack::FIRE
-    );
-    assert_eq!(
-        attack["tick_attack_states"][1]["states"][0]["machine"]["current"],
-        rsage_sim::attack::AIM
-    );
-    assert_ne!(attack["checksum"], plain["checksum"]);
-    assert!(attack["attack_states"][0]["machine"]["current"].is_null());
-    let attack_bench = invoke(&["--repeats", "2"], "bench");
-    assert!(attack_bench.status.success());
-    let attack_bench: serde_json::Value = serde_json::from_slice(&attack_bench.stdout).unwrap();
-    assert_eq!(attack_bench["checksum"], attack["checksum"]);
-    scenario["scope"] = rsage_sim::SCHEDULED_SCOPE.into();
-    scenario["assertions"][0]["tick"] = 8.into();
-    fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
-    let scheduled = invoke(&["--trace"], "run");
-    assert!(scheduled.status.success());
-    let scheduled: serde_json::Value = serde_json::from_slice(&scheduled.stdout).unwrap();
-    let scheduled_plain = invoke(&[], "run");
-    let scheduled_timed = invoke(&["--timings"], "run");
-    assert!(scheduled_plain.status.success() && scheduled_timed.status.success());
-    assert_eq!(scheduled_plain.stdout, scheduled_timed.stdout);
-    let scheduled_plain: serde_json::Value =
-        serde_json::from_slice(&scheduled_plain.stdout).unwrap();
-    for key in ["checksum", "actors", "random", "scheduler", "attack_states"] {
-        assert_eq!(scheduled[key], scheduled_plain[key]);
-    }
-    let scheduled_ticks: Vec<_> = scheduled["events"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|e| e["tick"].as_u64().unwrap())
-        .collect();
-    assert_eq!(scheduled_ticks, [2, 4, 8]);
-    assert_eq!(scheduled["tick_schedulers"].as_array().unwrap().len(), 10);
-    assert_eq!(
-        scheduled["tick_schedulers"][0]["scheduler"]["heap"],
-        serde_json::json!([0, 1])
-    );
-    assert_eq!(
-        scheduled["tick_schedulers"][1]["scheduler"]["heap"],
-        serde_json::json!([1, 0])
-    );
-    assert!(
-        scheduled_plain["tick_schedulers"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
-    let scheduled_bench = invoke(&["--repeats", "2"], "bench");
-    assert!(scheduled_bench.status.success());
-    let scheduled_bench: serde_json::Value =
-        serde_json::from_slice(&scheduled_bench.stdout).unwrap();
-    assert_eq!(scheduled_bench["checksum"], scheduled["checksum"]);
-    scenario["assertions"][0]["tick"] = 5.into();
-    fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
-    assert_eq!(invoke(&[], "run").status.code(), Some(1));
-    scenario["content_fingerprint"] = "mismatch".into();
-    fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
-    assert_eq!(invoke(&[], "run").status.code(), Some(2));
-    // Compact diagnostics share the checker formatter and never alter simulation.
-    let saved = scenario.clone();
-    scenario = serde_json::json!({
+    let mut scenario = serde_json::json!({
         "schema_version": 2, "rules": rsage_sim::RULES,
         "content_fingerprint": audit.fingerprint, "seed": 7, "tick_limit": 10,
         "objects": [{"id": 1, "player": 1, "unit": "AmericaInfantryRanger",
@@ -187,6 +65,15 @@ fn synthetic_probe_cli_traces_timings_bench_and_failure_codes() {
         ],
         "expect": [{"tick": 1, "object": 1, "see": "healthy", "health": 10}]
     });
+    let invoke = |extra: &[&str], subcommand: &str| {
+        Command::new(env!("CARGO_BIN_EXE_rsage"))
+            .args(["--json", "sim", subcommand, "--profile"])
+            .arg(&profile_path)
+            .arg(&scenario_path)
+            .args(extra)
+            .output()
+            .unwrap()
+    };
     fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
     let baseline = invoke(&[], "run");
     assert!(
@@ -194,6 +81,13 @@ fn synthetic_probe_cli_traces_timings_bench_and_failure_codes() {
         "{}",
         String::from_utf8_lossy(&baseline.stderr)
     );
+    // Traces, timings and benchmarks never alter simulation.
+    let traced = invoke(&["--trace"], "run");
+    let timed = invoke(&["--timings"], "run");
+    assert!(traced.status.success() && timed.status.success());
+    assert_eq!(baseline.stdout, timed.stdout);
+    let bench = invoke(&["--warmup", "1", "--repeats", "2"], "bench");
+    assert!(bench.status.success());
     let observed = invoke(
         &["--observe", "1,999@1,10", "--notes", "--only-fail"],
         "run",
@@ -201,6 +95,11 @@ fn synthetic_probe_cli_traces_timings_bench_and_failure_codes() {
     assert!(observed.status.success());
     let baseline: serde_json::Value = serde_json::from_slice(&baseline.stdout).unwrap();
     let observed: serde_json::Value = serde_json::from_slice(&observed.stdout).unwrap();
+    let traced: serde_json::Value = serde_json::from_slice(&traced.stdout).unwrap();
+    let bench: serde_json::Value = serde_json::from_slice(&bench.stdout).unwrap();
+    assert_eq!(traced["checksum"], baseline["checksum"]);
+    assert_eq!(bench["checksum"], baseline["checksum"]);
+    assert_eq!(traced["tick_checksums"].as_array().unwrap().len(), 10);
     for key in ["checksum", "actors", "random", "messages", "expectations"] {
         assert_eq!(baseline[key], observed[key]);
     }
@@ -247,26 +146,12 @@ fn synthetic_probe_cli_traces_timings_bench_and_failure_codes() {
         fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
         assert_eq!(invoke(&[], "run").status.code(), Some(2));
     }
-    scenario = saved;
+    scenario.as_object_mut().unwrap().remove("presented");
+    scenario["content_fingerprint"] = "mismatch".into();
     fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
-    // Unsupported gameplay fields must be rejected after a valid recapture too.
-    let weapon_path = zh.join("Data/INI/Weapon.ini");
-    let weapon = fs::read_to_string(&weapon_path)
-        .unwrap()
-        .replace("End\n", " SecondaryDamage = 1\nEnd\n");
-    fs::write(weapon_path, weapon).unwrap();
-    let recaptured = profile::audit(&generals, &zh, "synthetic".into()).unwrap();
-    fs::write(
-        &profile_path,
-        serde_json::to_vec(&recaptured.profile).unwrap(),
-    )
-    .unwrap();
-    scenario["content_fingerprint"] = recaptured.fingerprint.into();
+    assert_eq!(invoke(&[], "run").status.code(), Some(2));
+    scenario["schema_version"] = 1.into();
     fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
-    let rejected = invoke(&[], "run");
-    assert_eq!(rejected.status.code(), Some(2));
-    assert!(
-        String::from_utf8_lossy(&rejected.stderr).contains("unsupported nonzero SecondaryDamage")
-    );
+    assert_eq!(invoke(&[], "run").status.code(), Some(2));
     fs::remove_dir_all(base).unwrap();
 }

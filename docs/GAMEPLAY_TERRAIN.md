@@ -50,19 +50,16 @@ World clones share terrain allocations. Queries consume no RNG and do not snap
 positions, alter attacks or move objects. Movement and weapon LOS must bind this
 provider through their original source paths in the next subsystem task.
 
-`ranger-gameplay-terrain.json` attaches Tournament Desert to the command fixture.
-CLI and headless viewer emit matching `terrain` and `tick_terrain` reports:
-ground samples at object XY and terrain-only LOS between active attack targets.
-The z coordinates in this fixture remain its explicit setup values. Reports do
-not affect simulation checksums. Existing presentation still uses its own map
-preparation and diagnostic ground placement.
+CLI and headless viewer emit matching `terrain` and `tick_terrain` reports for every
+terrain scenario: ground samples at object XY and terrain-only LOS between active
+attack targets. Reports do not affect simulation checksums.
 
 ```bash
 target/release/rsage --json assets terrain --profile artifacts/stock.json \
   'maps/tournament desert/tournament desert.map' --point 950 1350 \
   --ray 950 1350 200 1061.5 1350 200
 target/release/rsage --json sim run --profile artifacts/stock.json \
-  scenarios/ranger-gameplay-terrain.json --trace
+  scenarios/ranger-move-attack.json --trace
 ```
 
 ## Evidence

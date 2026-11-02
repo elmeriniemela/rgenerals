@@ -75,9 +75,7 @@ pub fn positions(player: &Playback) -> Option<Vec<[f32; 3]>> {
 /// Object worlds tint the textured model by side (local player blue, others red)
 /// and brighten the local selection; probes keep the plain texture.
 pub fn tint(player: &Playback, actor: &ActorView) -> [f32; 3] {
-    let Some(core) = player.world.core() else {
-        return [1.0; 3];
-    };
+    let core = player.world.core();
     let local = actors(player).first().map(|a| a.player);
     let selected = local.is_some_and(|p| core.selection(p).contains(&actor.id));
     let base = if Some(actor.player) == local {
@@ -178,7 +176,7 @@ pub fn ai_label(player: &Playback, id: u32) -> Option<(String, Option<&'static s
                     p[0],
                     p[1]
                 ),
-                if player.world.core()?.object(id)?.ai()?.motion().is_some() {
+                if player.world.core().object(id)?.ai()?.motion().is_some() {
                     None
                 } else {
                     Some("HOLDING: MOVEMENT NOT PORTED")
@@ -194,7 +192,7 @@ pub fn ai_label(player: &Playback, id: u32) -> Option<(String, Option<&'static s
             None,
         ),
     };
-    if let Some(goal) = player.world.core()?.locomotor_probe_goal(id) {
+    if let Some(goal) = player.world.core().locomotor_probe_goal(id) {
         label.0 += if goal.is_some() {
             " / LOCO GOAL"
         } else {
@@ -211,9 +209,7 @@ pub fn selected(player: &Playback, id: u32) -> bool {
 }
 /// Distinct "not ported yet" notes reached so far, newest first.
 pub fn boundary_notes(player: &Playback, count: usize) -> Vec<String> {
-    let Some(core) = player.world.core() else {
-        return vec![];
-    };
+    let core = player.world.core();
     let mut out: Vec<String> = vec![];
     for b in core.boundaries().iter().rev() {
         let line = format!(

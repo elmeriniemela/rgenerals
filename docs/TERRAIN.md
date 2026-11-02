@@ -8,7 +8,7 @@ read-only VFS. CLI inspection and graphical viewing use the same production
 RUSTUP_TOOLCHAIN=stable cargo build --release --locked
 ./target/release/rsage --json assets map --profile artifacts/stock.json \
   'maps/tournament desert/tournament desert.map'
-cargo run --release -p rsage-viewer -- scenarios/tournament-desert-map.json --paused
+cargo run --release -p rsage-viewer -- scenarios/ranger-move-map.json --paused
 ```
 
 The CLI reports archive provenance, profile fingerprint, compression, dimensions,
@@ -122,7 +122,7 @@ GPU or stock-executable verification. User visual-review state: [UAT](UAT.md).
 ```bash
 python3 tools/reference/terrain_tiles.py --check
 RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-scenario --test installed_content
-cargo run --release -p rsage-viewer -- scenarios/tournament-desert-map.json --paused
+cargo run --release -p rsage-viewer -- scenarios/ranger-move-map.json --paused
 ```
 
 ## Primary blend overlays

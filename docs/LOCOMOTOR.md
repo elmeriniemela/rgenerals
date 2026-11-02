@@ -4,28 +4,22 @@ Original TWO_LEGS, FOUR_WHEELS and TREADS controllers drive authoritative ground
 through PhysicsBehavior. The supported configurations use zero minimum speed and
 NO_Z_MOTIVE_FORCE. Evidence is synthetic/source-derived plus stock-data integration;
 no stock executable has been used as an oracle. [MOVEMENT](MOVEMENT.md) owns the
-live GameMessage path; the older goal-provider demo remains available.
+live GameMessage path.
 
 ## Demo and input boundary
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/ranger-locomotor-goals.json --paused
+cargo run --release -p rsage-viewer -- scenarios/ranger-move-route.json --paused
+cargo run --release -p rsage-viewer -- scenarios/dozer-move-map.json --paused
 ```
 
-Unit 1 receives its first controller goal at 1 second, holds at 6 seconds, turns
-toward a second goal at 8 seconds, returns at 14 seconds and holds/fires at 20 seconds.
-The shared core owns position, orientation, velocity and terrain contact. The viewer
-uses actual controller orientation, with the game XY/Z to display XZ/Y axis swap;
-headless checks compare every prepared instance position and controller yaw.
-Idle/fire animation previews remain; walking-animation selection is not ported.
-User visual-review state is tracked only in [UAT](UAT.md).
-
-`locomotor_probes` are explicit diagnostic goal-provider inputs, not GameMessages.
-A nonnull goal follows AIUpdate's POSITION_EXPLICIT call convention: path distance
-zero and maximum healthy speed. Null invokes infantry maintain/stop. Live move orders use the shared pathfinder ([MOVEMENT](MOVEMENT.md)).
-No synthetic path or per-frame authored position is used. The original explicit
-braking correction directly moves XY after the first braking frame; this source
-behavior is retained rather than presented as ordinary path following.
+The shared core owns position, orientation, velocity and terrain contact; move orders
+reach the controllers through the pathfinder ([MOVEMENT](MOVEMENT.md)). The synthetic
+`rsage-sim` tests also feed explicit diagnostic goals (`locomotor_probes`): a nonnull
+goal follows AIUpdate's POSITION_EXPLICIT convention (path distance zero, maximum
+healthy speed) and null invokes infantry maintain/stop. The original explicit braking
+correction directly moves XY after the first braking frame; this source behavior is
+retained rather than presented as ordinary path following.
 
 ## Original controller behavior
 

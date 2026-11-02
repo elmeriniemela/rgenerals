@@ -1,4 +1,4 @@
-//! Deterministic core; frozen algorithm probes and the object/module foundation.
+//! Deterministic core: the object/module world and its original subsystems.
 pub mod ai;
 pub mod armor;
 pub mod attack;
@@ -28,5 +28,5 @@ pub mod veterancy;
 pub mod weapon_set;
 
 pub mod objects;
-mod probe;
-pub use probe::*;
+mod shared;
+pub use shared::*;

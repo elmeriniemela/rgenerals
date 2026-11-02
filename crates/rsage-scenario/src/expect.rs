@@ -117,7 +117,7 @@ impl Checker {
             .filter(|o| o.expectation.tick == tick)
         {
             let e = &o.expectation;
-            let object = world.core().and_then(|c| c.object(e.object));
+            let object = world.core().object(e.object);
             let Some(object) = object else {
                 o.passed = Some(e.removed == Some(true));
                 o.observed = "object missing".into();
@@ -128,19 +128,19 @@ impl Checker {
             let [x, y, z] = object.position;
             let altitude_above_ground = world
                 .core()
-                .and_then(|c| c.terrain())
+                .terrain()
                 .and_then(|t| t.sample(x, y).ok())
                 .map(|g| z - g.height);
             let distance = e
                 .near
                 .map(|[nx, ny]| ((x - nx).powi(2) + (y - ny).powi(2)).sqrt());
             let dead = actor.death_tick.is_some_and(|t| t <= tick);
-            let construction = world.core().and_then(|c| c.construction_report());
+            let construction = world.core().construction_report();
             let site = construction.and_then(|c| c.sites.get(&e.object));
             let player = construction.and_then(|c| c.players.get(&actor.player));
             let queue = world
                 .core()
-                .and_then(|c| c.production_report())
+                .production_report()
                 .and_then(|p| p.queues.get(&e.object));
             o.passed = Some(
                 e.construction
@@ -148,12 +148,10 @@ impl Checker {
                     && e.money.is_none_or(|m| player.is_some_and(|p| p.money == m))
                     && e.power
                         .is_none_or(|m| player.is_some_and(|p| p.production == m))
-                    && e.boxes.is_none_or(|b| {
-                        world.core().and_then(|c| c.truck_boxes(e.object)) == Some(b)
-                    })
-                    && e.stored.is_none_or(|b| {
-                        world.core().and_then(|c| c.warehouse_boxes(e.object)) == Some(b)
-                    })
+                    && e.boxes
+                        .is_none_or(|b| world.core().truck_boxes(e.object) == Some(b))
+                    && e.stored
+                        .is_none_or(|b| world.core().warehouse_boxes(e.object) == Some(b))
                     && e.queued
                         .is_none_or(|n| queue.is_some_and(|q| q.entries.len() == n as usize))
                     && e.progress.is_none_or(|p| {
@@ -162,13 +160,8 @@ impl Checker {
                             .is_some_and(|h| (h.percent - p).abs() <= 1.0)
                     })
                     && e.removed != Some(true)
-                    && e.inside.is_none_or(|c| {
-                        world
-                            .core()
-                            .and_then(|w| w.contained_by(e.object))
-                            .unwrap_or(0)
-                            == c
-                    })
+                    && e.inside
+                        .is_none_or(|c| world.core().contained_by(e.object).unwrap_or(0) == c)
                     && e.player.is_none_or(|p| actor.player == p)
                     && e.state.as_deref().is_none_or(|s| state == Some(s))
                     && distance.is_none_or(|d| d <= e.within.unwrap_or(20.0))
@@ -179,14 +172,10 @@ impl Checker {
                     && e.shots.is_none_or(|s| actor.shots == s)
                     && e.min_shots.is_none_or(|s| actor.shots >= s)
                     && e.dead.is_none_or(|d| dead == d)
-                    && e.defeated.is_none_or(|d| {
-                        world
-                            .core()
-                            .is_some_and(|c| c.player_defeated(actor.player))
-                            == d
-                    })
+                    && e.defeated
+                        .is_none_or(|d| world.core().player_defeated(actor.player) == d)
                     && {
-                        let veterancy = world.core().and_then(|c| c.veterancy_of(e.object));
+                        let veterancy = world.core().veterancy_of(e.object);
                         e.experience
                             .is_none_or(|x| veterancy.is_some_and(|(xp, _)| xp == x))
                             && e.level
@@ -236,9 +225,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 e.tick
             )));
         }
-        if world.core().and_then(|c| c.object(e.object)).is_none()
-            && world.core().and_then(|c| c.construction_report()).is_none()
-        {
+        if world.core().object(e.object).is_none() && world.core().construction_report().is_none() {
             return Err(crate::Error(format!(
                 "expectation object {} is not in the initial world",
                 e.object
@@ -250,7 +237,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
 
 /// Read-only compact observation shared by probes and expectation reports.
 pub fn describe(world: &World, id: u32) -> String {
-    let Some(object) = world.core().and_then(|c| c.object(id)) else {
+    let Some(object) = world.core().object(id) else {
         return "object missing".into();
     };
     let actor = &object.actor;
@@ -259,20 +246,18 @@ pub fn describe(world: &World, id: u32) -> String {
     let [x, y, z] = object.position;
     let altitude_above_ground = world
         .core()
-        .and_then(|c| c.terrain())
+        .terrain()
         .and_then(|t| t.sample(x, y).ok())
         .map(|g| z - g.height);
     let dead = actor.death_tick.is_some_and(|t| t <= world.tick());
-    let construction = world.core().and_then(|c| c.construction_report());
+    let construction = world.core().construction_report();
     let site = construction.and_then(|c| c.sites.get(&id));
     let player = construction.and_then(|c| c.players.get(&actor.player));
     let queue = world
         .core()
-        .and_then(|c| c.production_report())
+        .production_report()
         .and_then(|p| p.queues.get(&id));
-    let defeated = world
-        .core()
-        .is_some_and(|c| c.player_defeated(actor.player));
+    let defeated = world.core().player_defeated(actor.player);
     let mut observed = format!(
         "state {} at ({x:.0}, {y:.0}) health {} shots {}{}",
         state.unwrap_or("-"),
@@ -286,28 +271,22 @@ pub fn describe(world: &World, id: u32) -> String {
     if defeated {
         observed.push_str(" owner defeated");
     }
-    if let Some(c) = world.core().and_then(|c| c.contained_by(id)) {
+    if let Some(c) = world.core().contained_by(id) {
         observed.push_str(&format!(" inside {c}"));
     }
-    if world.core().is_some_and(|c| c.garrisonable(id)) {
+    if world.core().garrisonable(id) {
         observed.push_str(&format!(" player {}", actor.player));
     }
-    if let Some(core) = world.core()
-        && !core.riders(id).is_empty()
-    {
-        observed.push_str(&format!(" riders {:?}", core.riders(id)));
+    if !world.core().riders(id).is_empty() {
+        observed.push_str(&format!(" riders {:?}", world.core().riders(id)));
     }
-    if let Some((xp, level)) = world
-        .core()
-        .and_then(|c| c.veterancy_of(id))
-        .filter(|(xp, _)| *xp > 0)
-    {
+    if let Some((xp, level)) = world.core().veterancy_of(id).filter(|(xp, _)| *xp > 0) {
         observed.push_str(&format!(" experience {xp} level {level}"));
     }
-    if let Some(b) = world.core().and_then(|c| c.truck_boxes(id)) {
+    if let Some(b) = world.core().truck_boxes(id) {
         observed.push_str(&format!(" carrying {b}"));
     }
-    if let Some(b) = world.core().and_then(|c| c.warehouse_boxes(id)) {
+    if let Some(b) = world.core().warehouse_boxes(id) {
         observed.push_str(&format!(" stored {b}"));
     }
     if let Some(s) = site {

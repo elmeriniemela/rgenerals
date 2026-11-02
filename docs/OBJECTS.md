@@ -1,10 +1,7 @@
 # Object and module foundation
 
-The schema-2 object scenarios use `rsage_sim::objects::World`;
-`ranger-gameplay-terrain.json` exercises selection, attack, move and stop messages.
-Frozen schema-1 algorithm probes remain in `probe.rs`, with their existing APIs,
-traces and checksum dialects. New gameplay belongs on the object path; adding a
-probe scope is not a way to extend gameplay.
+Scenarios are schema-2 object worlds on `rsage_sim::objects::World`; the schema-1
+probe world was removed (D33).
 
 ## Object factory
 
@@ -114,7 +111,7 @@ original C++ routines. Evidence is synthetic/source-derived/local integration,
 **not stock-executable verification or full original AI/module/draw parity**.
 
 ```bash
-target/release/rsage --json sim run --profile artifacts/stock.json scenarios/ranger-gameplay-terrain.json --trace
+target/release/rsage --json sim run --profile artifacts/stock.json scenarios/ranger-move-attack.json --trace
 target/release/rsage --json sim bench --profile artifacts/stock.json scenarios/ranger-group-move.json --repeats 3
 ```
 
@@ -122,7 +119,7 @@ The checksum schema `rsage-object-world-state-v4` (spatial/physics/locomotor/mov
 variants v2) is a diagnostic binary word CRC, not retail snapshot compatibility.
 It covers configuration, module identities, scheduler, RNG, objects, messages,
 selections/group IDs, outer AI and slow-death runtime; presentation is excluded.
-Frozen schema-1 probes retain their original checksum dialects. Checks assert
+Checks assert
 fixture behavior, events, states and determinism, not checksum values.
 
 ## One world
@@ -177,11 +174,11 @@ declares relationship strings is rejected.
 
 ```bash
 target/release/rsage --json sim run --profile artifacts/stock.json \
-  scenarios/tournament-desert-map.json
+  scenarios/ranger-move-map.json
 ```
 
 Tournament Desert spawns 142 of 784 entries (138 civilian, 4 neutral) before the
-scenario Ranger (ID 143); 32 structures mark 1,329 obstacle cells. The viewer simulates
+scenario Rangers (IDs 143 and 144); 32 structures mark 1,329 obstacle cells. The viewer simulates
 map objects but presents only scenario-placed actors (players below 1000); map object
 presentation is not ported. The G overlay paints footprint cells magenta.
 

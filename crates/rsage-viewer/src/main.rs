@@ -310,10 +310,7 @@ fn prepare(
     // loadable templates draw as static bind poses, and the rest are noted, not drawn.
     let mut order: Vec<usize> = vec![];
     {
-        let core = prepared
-            .initial
-            .core()
-            .ok_or("the viewer needs a schema-2 object world")?;
+        let core = prepared.initial.core();
         for a in prepared
             .initial
             .actors()
@@ -352,7 +349,7 @@ fn prepare(
         });
     }
     let ids: Vec<(u32, usize)> = {
-        let core = prepared.initial.core().unwrap();
+        let core = prepared.initial.core();
         prepared
             .initial
             .actors()
@@ -363,7 +360,7 @@ fn prepare(
     };
     for &(id, t) in &ids {
         if undrawn.contains(&t) {
-            prepared.initial.core_mut().unwrap().record_boundary(
+            prepared.initial.core_mut().record_boundary(
                 id,
                 "viewer: this template's W3D model is not drawn (unsupported materials or draw type)",
             );
@@ -373,7 +370,7 @@ fn prepare(
     let draw = prepared.templates[primary_template].draw.clone().unwrap();
     let mut player = Playback::new(prepared, inspect);
     let presented: Vec<(u32, usize)> = ids;
-    let core = player.world.core().unwrap();
+    let core = player.world.core();
     let obstacles = core.pathfinder().map(|f| f.obstacles());
     let mut view = terrain::View::new(rsage_assets::map::load(vfs, &map)?, Some(model));
     for (t, model) in drawable {
@@ -389,7 +386,7 @@ fn prepare(
     // Structures placed and units produced during the run (recorded commands or a
     // scripted opponent) appear mid-run: every other loaded template draws as a static
     // model when its W3D model can be presented, else it stays simulated and noted.
-    for record in player.world.core().unwrap().messages() {
+    for record in player.world.core().messages() {
         if let rsage_sim::objects::Message::DozerConstruct { position, .. } = &record.message {
             focus.push(*position);
         }
@@ -414,12 +411,10 @@ fn prepare(
         )
         .ok();
         let Some(model) = loaded else {
-            if let Some(core) = player.world.core_mut() {
-                core.record_boundary(
-                    0,
-                    "viewer: a created template's model is not drawn (unsupported materials or draw type)",
-                );
-            }
+            player.world.core_mut().record_boundary(
+                0,
+                "viewer: a created template's model is not drawn (unsupported materials or draw type)",
+            );
             continue;
         };
         let plan = model::prepare(&model);
@@ -429,11 +424,7 @@ fn prepare(
             plan,
         });
     }
-    let debris: Vec<String> = player
-        .world
-        .core()
-        .map(|c| c.debris_models().into_iter().collect())
-        .unwrap_or_default();
+    let debris: Vec<String> = player.world.core().debris_models().into_iter().collect();
     for name in debris {
         let loaded =
             rsage_assets::w3d::load(vfs, &format!("art/w3d/{}.w3d", name.to_ascii_lowercase()))

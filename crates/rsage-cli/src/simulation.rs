@@ -126,11 +126,9 @@ pub fn run(
             ..
         } => {
             if let Some(o) = &observe
-                && (initial.core().is_none() || o.ticks.iter().any(|&t| t > scenario.tick_limit))
+                && o.ticks.iter().any(|&t| t > scenario.tick_limit)
             {
-                return Err(Error(
-                    "--observe requires a schema-2 world and ticks within tick_limit".into(),
-                ));
+                return Err(Error("--observe requires ticks within tick_limit".into()));
             }
             let mut world = initial;
             let mut events = vec![];
@@ -232,7 +230,7 @@ pub fn run(
                         "termination": "tick_limit", "ticks": world.tick(),
                         "checksum_schema": world.checksum_schema(), "checksum": world.checksum(),
                         "definitions": world.definitions(), "actors": world.actors(),
-                        "commands": world.commands(), "random": world.random(),
+                        "random": world.random(),
                         "attack_states": world.attack_states(),
                         "scheduler": world.scheduler(),
                         "shots": shots, "assertions": assertions, "passed": passed,
@@ -244,21 +242,18 @@ pub fn run(
                     module_refs: world.module_refs(),
                     conditions: world.conditions(),
                     tick_conditions: world.module_refs().map(|_| condition_trace),
-                    messages: world.core().map(|c| c.messages()),
+                    messages: Some(world.core().messages()),
                     ai: world.ai_views(),
-                    tick_ai: world.core().filter(|_| trace).map(|_| ai_trace),
-                    boundaries: world.core().map(|c| c.boundaries()),
+                    tick_ai: trace.then_some(ai_trace),
+                    boundaries: Some(world.core().boundaries()),
                     terrain: world.terrain_report(),
                     tick_terrain: terrain_trace,
                     partition: world.partition_report(),
                     tick_partition: partition_trace,
                     physics: world.physics_report(),
-                    construction: world.core().and_then(|c| c.construction_report()),
+                    construction: world.core().construction_report(),
                     tick_physics: physics_trace,
-                    obstacles: world
-                        .core()
-                        .and_then(|c| c.pathfinder())
-                        .map(|f| f.obstacles()),
+                    obstacles: world.core().pathfinder().map(|f| f.obstacles()),
                     positions: world.positions(),
                     range_queries: world.range_queries(),
                     review: &review,
@@ -284,8 +279,8 @@ pub fn run(
                 for row in &observations {
                     println!("tick {} object {}: {}", row.tick, row.object, row.observed);
                 }
-                if notes && let Some(core) = world.core() {
-                    for b in core.boundaries() {
+                if notes {
+                    for b in world.core().boundaries() {
                         println!("NOTE tick {} object {}: {}", b.tick, b.object, b.note);
                     }
                 }

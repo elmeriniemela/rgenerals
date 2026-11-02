@@ -239,3 +239,9 @@
   for its own replays and multiplayer. Supersedes D1's executable authority and the
   exactness requirements of D3, D4, D24 and D27; existing exact ports and vectors stay
   but need no extension. Milestone 6 follows the [PLAN](PLAN.md#milestone-6-sequence-d32) sequence.
+
+- **D33 — Probe world removed.** At the user's request the schema-1 probe world
+  (`rsage_sim::World`, its scopes and fixture commands) and its scenarios are deleted;
+  every scenario is a schema-2 object world, and the loader rejects schema 1. The
+  extracted C++ fragment tests for weapon/body arithmetic, attack branches and range
+  geometry stay. Supersedes the probe parts of D6 and D19.

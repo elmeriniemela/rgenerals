@@ -48,14 +48,9 @@ Terrain-backed scenarios use `rsage-object-world-spatial-v1`: configuration adds
 partition dimensions/cell size/template geometry, and state hashes positions,
 orientations, geometry, dirty order, coverage, center cells and per-cell list order.
 Last-update diagnostics are excluded from identity. This is a diagnostic checksum,
-not original XferCRC. Object worlds without partition keep v3; frozen schema-1
-probe and existing unattached object-world checksums remain unchanged.
+not original XferCRC. Object worlds without terrain keep v3.
 
 CLI and viewer read `partition` and every-tick `tick_partition` from the same core.
-`ranger-gameplay-terrain.json` exercises stock geometry/registration and unchanged
-command behavior; its identity intentionally changes when partition is attached.
-The viewer continues to render authoritative fixed positions. This step adds no
-visible demo behavior and requires no new visual approval.
 
 The single-result FASTER_GCO closest-object search now serves idle acquisition:
 source radius buckets, COI deduplication, strict boundary distance and first

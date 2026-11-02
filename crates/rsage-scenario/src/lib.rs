@@ -112,7 +112,10 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         }
     }
     let mut store = templates::Store::new(vfs)?;
-    if header.get("schema_version").and_then(|v| v.as_u64()) == Some(2) {
+    if header.get("schema_version").and_then(|v| v.as_u64()) != Some(2) {
+        return Err(Error("scenarios are schema-2 object worlds".into()));
+    }
+    {
         let mut source: rsage_sim::objects::Scenario = serde_json::from_value(header)?;
         // One world: every ported system runs wherever it applies. Only the
         // diagnostic force/locomotor probes run without the shared movement world.
@@ -408,8 +411,6 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                     })
                     .collect(),
             ),
-            // Object worlds record original GameMessages instead (World::messages).
-            commands: vec![],
             assertions: source.assertions,
         };
         let mut initial: World = initial.into();
@@ -418,11 +419,11 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             .map(controller::Controller::new)
             .collect();
         for c in &controllers {
-            c.validate(initial.core().unwrap()).map_err(Error)?;
+            c.validate(initial.core()).map_err(Error)?;
         }
         initial.set_controllers(controllers);
         expect::validate(&expectations, &initial, scenario.tick_limit)?;
-        return Ok(Prepared {
+        Ok(Prepared {
             scenario,
             initial,
             fingerprint: vfs.fingerprint.clone(),
@@ -432,32 +433,8 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             expect: expectations,
             presented,
             map_objects: map_count,
-        });
+        })
     }
-    if !expectations.is_empty() || !controller_configs.is_empty() || !presented.is_empty() {
-        return Err(Error(
-            "expectations, presented and controllers require a schema-2 object world".into(),
-        ));
-    }
-    let scenario: Scenario = serde_json::from_value(header)?;
-    let definitions = store.probe_definitions(
-        "AmericaInfantryRanger",
-        scenario.scope == rsage_sim::RANGE_SCOPE,
-    )?;
-    let mut template = store.load_unit("AmericaInfantryRanger")?.clone();
-    template.definitions = Some(definitions.clone());
-    let initial = rsage_sim::World::new(&scenario, definitions, &vfs.fingerprint).map_err(Error)?;
-    Ok(Prepared {
-        scenario,
-        initial: initial.into(),
-        fingerprint: vfs.fingerprint.clone(),
-        templates: vec![template].into(),
-        map: None,
-        review,
-        expect: vec![],
-        presented: vec![],
-        map_objects: 0,
-    })
 }
 
 /// Headless ThingFactory coverage: every stock template created in one world.

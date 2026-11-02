@@ -76,7 +76,7 @@ pub fn draw(player: &Playback, name: &str) -> Canvas {
             .collect();
         c.text(24.0, 72.0 + 16.0 * row as f32, 1.3, &line, color);
     }
-    if let Some(report) = player.world.core().and_then(|c| c.construction_report())
+    if let Some(report) = player.world.core().construction_report()
         && let Some((&id, p)) = report.players.iter().next()
     {
         c.text(
@@ -90,7 +90,7 @@ pub fn draw(player: &Playback, name: &str) -> Canvas {
             GOLD,
         );
     }
-    if let Some(report) = player.world.core().and_then(|c| c.victory_report()) {
+    if let Some(report) = player.world.core().victory_report() {
         let mut line: Vec<String> = report
             .defeated
             .iter()
@@ -145,7 +145,7 @@ pub fn draw(player: &Playback, name: &str) -> Canvas {
         if let Some(site) = player
             .world
             .core()
-            .and_then(|c| c.construction_report())
+            .construction_report()
             .and_then(|r| r.sites.get(&actor.id))
         {
             c.text(
@@ -169,7 +169,7 @@ pub fn draw(player: &Playback, name: &str) -> Canvas {
             let carrying = player
                 .world
                 .core()
-                .and_then(|core| core.truck_boxes(actor.id))
+                .truck_boxes(actor.id)
                 .map_or(String::new(), |b| format!(" / BOXES {b}"));
             c.text(x, 656.0, 1.3, &format!("{label}{selected}{carrying}"), GOLD);
         }
