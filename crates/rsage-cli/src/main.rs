@@ -18,7 +18,7 @@ use std::{
 #[command(
     name = "rsage",
     version,
-    about = "Zero Hour compatibility toolkit and headless combat probes"
+    about = "Zero Hour compatibility toolkit and headless simulation"
 )]
 struct Cli {
     #[arg(long, global = true, help = "Emit machine-readable JSON reports")]

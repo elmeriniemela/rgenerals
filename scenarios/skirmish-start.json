@@ -1,0 +1,257 @@
+{
+  "review": "A two-player Tournament Desert skirmish start with $10000 in the lobby. Each USA player (FactionAmerica) gets its PlayerTemplate's StartingBuilding, a Command Center, on its Player_N_Start waypoint (player 1 north at (1005, 584), player 2 south at (1011, 2103)) and its StartingUnit0, a dozer, placed by findPositionAround beside it (GameLogic placeNetworkBuildingsForPlayer); the PlayerTemplate's StartMoney is 0, so both start with the lobby's $10000. Player 1's dozer builds a power plant, the Command Center trains a second dozer that builds a barracks, and the barracks trains a Ranger; player 2's dozer builds a power plant. Map objects are simulated but not drawn; construction meshes, door animations and the Command Center's other modules (special powers, radar) are not ported.",
+  "expect": [
+    {
+      "tick": 1,
+      "object": 143,
+      "see": "Player 1's Command Center stands on its start waypoint",
+      "player": 1,
+      "near": [
+        1005,
+        584
+      ],
+      "within": 1,
+      "money": 10000
+    },
+    {
+      "tick": 1,
+      "object": 144,
+      "see": "Its dozer waits beside it",
+      "player": 1,
+      "state": "AI_IDLE",
+      "near": [
+        925,
+        545
+      ],
+      "within": 2
+    },
+    {
+      "tick": 1,
+      "object": 145,
+      "see": "Player 2's Command Center stands on its own start waypoint in the south",
+      "player": 2,
+      "near": [
+        1011,
+        2103
+      ],
+      "within": 1,
+      "money": 10000
+    },
+    {
+      "tick": 1,
+      "object": 146,
+      "see": "Its dozer waits beside it",
+      "player": 2,
+      "state": "AI_IDLE",
+      "near": [
+        1095,
+        2055
+      ],
+      "within": 2
+    },
+    {
+      "tick": 100,
+      "object": 143,
+      "see": "The Command Center trains a dozer ($1000) while the first plant is paid for ($800)",
+      "queued": 1,
+      "money": 8200
+    },
+    {
+      "tick": 950,
+      "object": 147,
+      "see": "Player 1's power plant is complete: five power",
+      "construction": -1,
+      "power": 5
+    },
+    {
+      "tick": 950,
+      "object": 148,
+      "see": "Player 2's power plant is complete",
+      "construction": -1,
+      "power": 5,
+      "money": 9200
+    },
+    {
+      "tick": 950,
+      "object": 150,
+      "see": "The second dozer has started the barracks ($600)",
+      "construction": 0,
+      "money": 7600
+    },
+    {
+      "tick": 1800,
+      "object": 150,
+      "see": "The barracks is complete",
+      "construction": -1
+    },
+    {
+      "tick": 2100,
+      "object": 151,
+      "see": "A Ranger ($225) has walked out of the barracks",
+      "state": "AI_IDLE",
+      "near": [
+        1195,
+        660
+      ],
+      "money": 7375
+    }
+  ],
+  "schema_version": 2,
+  "rules": "zero_hour_1_04_source_subset_v1",
+  "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
+  "seed": 1,
+  "tick_limit": 2100,
+  "terrain": {
+    "map": "maps/tournament desert/tournament desert.map",
+    "active_boundary": 0
+  },
+  "skirmish": {
+    "money": 10000,
+    "players": [
+      {
+        "player": 1,
+        "template": "FactionAmerica",
+        "start": 1
+      },
+      {
+        "player": 2,
+        "template": "FactionAmerica",
+        "start": 2
+      }
+    ]
+  },
+  "objects": [],
+  "messages": [
+    {
+      "tick": 30,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          144
+        ]
+      }
+    },
+    {
+      "tick": 31,
+      "player": 1,
+      "message": {
+        "type": "dozer_construct",
+        "unit": "AmericaPowerPlant",
+        "position": [
+          1120,
+          520,
+          0
+        ],
+        "angle": 0
+      }
+    },
+    {
+      "tick": 40,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          143
+        ]
+      }
+    },
+    {
+      "tick": 41,
+      "player": 1,
+      "message": {
+        "type": "queue_unit_create",
+        "unit": "AmericaVehicleDozer",
+        "production_id": 1
+      }
+    },
+    {
+      "tick": 50,
+      "player": 2,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          146
+        ]
+      }
+    },
+    {
+      "tick": 51,
+      "player": 2,
+      "message": {
+        "type": "dozer_construct",
+        "unit": "AmericaPowerPlant",
+        "position": [
+          1120,
+          2160,
+          0
+        ],
+        "angle": 0
+      }
+    },
+    {
+      "tick": 920,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          149
+        ]
+      }
+    },
+    {
+      "tick": 921,
+      "player": 1,
+      "message": {
+        "type": "dozer_construct",
+        "unit": "AmericaBarracks",
+        "position": [
+          1120,
+          660,
+          0
+        ],
+        "angle": 0
+      }
+    },
+    {
+      "tick": 1801,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          150
+        ]
+      }
+    },
+    {
+      "tick": 1802,
+      "player": 1,
+      "message": {
+        "type": "queue_unit_create",
+        "unit": "AmericaInfantryRanger",
+        "production_id": 2
+      }
+    }
+  ],
+  "assertions": [],
+  "map_objects": true,
+  "presented": [
+    {
+      "unit": "AmericaVehicleDozer",
+      "ids": [
+        149
+      ]
+    },
+    {
+      "unit": "AmericaInfantryRanger",
+      "ids": [
+        151
+      ]
+    }
+  ]
+}

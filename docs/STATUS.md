@@ -1,7 +1,7 @@
 # Current state highlevel overview
 
 Target: Zero Hour 1.04 gameplay that plays the same to a human player (D32),
-Rust/Linux first. Milestone 1's foundation and milestone 2's scoped combat probes
+Rust/Linux first. Milestone 1's foundation and milestone 2's scoped combat
 are available; full two-unit gameplay is still incomplete.
 
 | Available capability | Canonical scope and evidence |
@@ -18,6 +18,7 @@ are available; full two-unit gameplay is still incomplete.
 | Static ground classification, original route search, occupancy and structure obstacles | [PATHFINDING](PATHFINDING.md) |
 | Infantry/dozer move orders and attack approach along original routes | [MOVEMENT](MOVEMENT.md), [ATTACK](ATTACK.md) |
 | USA dozer → power plant placement, construction, money and power | [CONSTRUCTION](CONSTRUCTION.md) |
+| Skirmish start: PlayerTemplate building, units and lobby money at start waypoints | [OBJECTS](OBJECTS.md#skirmish-start) |
 | Chinook supply gathering: docks, `AI_DOCK`, truck autopilot, deposits | [SUPPLY](SUPPLY.md) |
 | Unit production: supply center, barracks and war factory queues, exits, doors, rally points | [PRODUCTION](PRODUCTION.md) |
 | Crusader tank gun: turret, Bezier shell flight, shell/object contact, splash damage | [PROJECTILE](PROJECTILE.md) |

@@ -263,3 +263,9 @@ Scenarios `scenarios/ranger-move-map.json`, `scenarios/ambulance-transport.json`
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/ranger-move-map.json --paused
 ```
+
+Scenario `scenarios/skirmish-start.json`. New: a two-player skirmish start. Each USA player's Command Center stands on its start waypoint (player 1 north, player 2 south) with its dozer beside it, both with the lobby's $10000. Player 1's dozer builds a power plant, the Command Center trains a second dozer (~tick 386) that builds a barracks (done by ~1800), and the barracks trains a Ranger; player 2's dozer builds a power plant. Known limits: map objects are not drawn, no construction meshes or door animations, the Command Center's other modules are not ported ([OBJECTS](OBJECTS.md#skirmish-start)); headless checks cover it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/skirmish-start.json --paused
+```

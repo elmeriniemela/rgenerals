@@ -111,3 +111,90 @@ fn rangers_destroy_a_barracks_and_its_footprint_leaves_the_pathfinder() {
         "its footprint is removed from the pathfinder"
     );
 }
+
+#[test]
+fn skirmish_start_places_each_template_on_its_waypoints_deterministically() {
+    let value = scenario_value("skirmish-start");
+    let (Some(mut a), Some(mut b)) = (load_value("start-a", &value), load_value("start-b", &value))
+    else {
+        return;
+    };
+    let vfs = vfs().unwrap();
+    let map = value["terrain"]["map"].as_str().unwrap();
+    let waypoints = rsage_scenario::map_objects::waypoints(vfs, map).unwrap();
+    let store = rsage_scenario::templates::Store::new(vfs).unwrap();
+    let sphere = store.bounding_sphere("AmericaCommandCenter").unwrap();
+    for (start, center, dozer) in [(1, 143, 144), (2, 145, 146)] {
+        let core = a.core();
+        let at = waypoints[&format!("Player_{start}_Start")];
+        let building = core.object(center).unwrap().position;
+        assert_eq!([building[0], building[1]], [at[0], at[1]]);
+        // findPositionAround the rally waypoint, else half a radius south of the
+        // building, within 0.7..1.3 of the building's bounding sphere (plus the
+        // pathfinder's destination adjustment, under a cell).
+        let around = waypoints
+            .get(&format!("Player_{start}_Rally"))
+            .map_or([at[0], at[1] - sphere / 2.0], |r| [r[0], r[1]]);
+        let p = core.object(dozer).unwrap().position;
+        let d = ((p[0] - around[0]).powi(2) + (p[1] - around[1]).powi(2)).sqrt();
+        assert!(
+            d >= sphere * 0.7 - 10.0 && d <= sphere * 1.3 + 10.0,
+            "{d} {sphere}"
+        );
+        assert_eq!(core.object(dozer).unwrap().actor.player, start);
+    }
+    for _ in 0..value["tick_limit"].as_u64().unwrap() {
+        a.step(|_| {});
+        b.step(|_| {});
+        assert_eq!(a.checksum(), b.checksum(), "tick {}", a.tick());
+    }
+}
+
+#[test]
+fn skirmish_start_money_template_and_waypoint_errors() {
+    let value = scenario_value("skirmish-start");
+    if vfs().is_none() {
+        return;
+    }
+    let fails = |name: &str, edit: &dyn Fn(&mut Value), want: &str| {
+        let mut v = value.clone();
+        edit(&mut v);
+        let dir = root().join("target/skirmish-tests");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("{name}.json"));
+        std::fs::write(&path, serde_json::to_vec(&v).unwrap()).unwrap();
+        let error = rsage_scenario::load_with_vfs(vfs().unwrap(), &path)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(error.contains(want), "{error}");
+    };
+    fails(
+        "template",
+        &|v| v["skirmish"]["players"][0]["template"] = json!("FactionNone"),
+        "missing player template",
+    );
+    fails(
+        "waypoint",
+        &|v| v["skirmish"]["players"][1]["start"] = json!(9),
+        "Player_9_Start",
+    );
+    fails(
+        "player",
+        &|v| v["skirmish"]["players"][1]["player"] = json!(1),
+        "invalid skirmish player",
+    );
+    fails(
+        "money",
+        &|v| {
+            v["construction"] =
+                json!({"players": [{"player": 1, "money": 5}], "shroud_disabled": true})
+        },
+        "sets the players' money",
+    );
+    // The lobby's starting cash reaches every player whose template has no StartMoney.
+    let mut rich = value.clone();
+    rich["skirmish"]["money"] = json!(50000);
+    let world = load_value("rich", &rich).unwrap();
+    assert_eq!(money(&world), 50000);
+}

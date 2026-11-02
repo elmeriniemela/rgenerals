@@ -27,6 +27,7 @@ mod ocl;
 mod production;
 mod projectile;
 mod sell;
+mod start;
 mod supply;
 mod targeting;
 mod upgrade;
@@ -34,6 +35,7 @@ mod veterancy;
 mod victory;
 pub use group::GroupConfig;
 pub use projectile::{ProjectileSpec, System as ProjectileSystem};
+pub use start::Start;
 
 pub const MODULEINTERFACE_UPDATE: u32 = 0x1;
 pub const MODULEINTERFACE_BODY: u32 = 0x20;

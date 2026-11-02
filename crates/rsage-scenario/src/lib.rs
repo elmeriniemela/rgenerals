@@ -62,6 +62,23 @@ pub struct Prepared {
     pub map_objects: u32,
 }
 
+/// A skirmish lobby (GameInfo): the starting cash and each slot's player, PlayerTemplate
+/// and start position. GameLogic::startNewGame places each slot's starting objects.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Skirmish {
+    pub money: u32,
+    pub players: Vec<Slot>,
+}
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Slot {
+    pub player: u32,
+    pub template: String,
+    /// 1-based: the `Player_N_Start` and `Player_N_Rally` waypoints.
+    pub start: u32,
+}
+
 /// The product template of a recorded MSG_QUEUE_UNIT_CREATE.
 fn queued_unit(m: &rsage_sim::objects::MessageRecord) -> Option<String> {
     match &m.message {
@@ -95,6 +112,11 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             Some(v) => serde_json::from_value(v)?,
             None => vec![],
         };
+    let skirmish: Option<Skirmish> = match header.as_object_mut().and_then(|o| o.remove("skirmish"))
+    {
+        Some(v) => Some(serde_json::from_value(v)?),
+        None => None,
+    };
     let presented: Vec<Presented> = match header.as_object_mut().and_then(|o| o.remove("presented"))
     {
         Some(v) => serde_json::from_value(v)?,
@@ -122,6 +144,43 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         let movement = source.terrain.is_some()
             && source.forces.is_empty()
             && source.locomotor_probes.is_empty();
+        if skirmish.is_some() && (!movement || source.construction.is_some()) {
+            return Err(Error(
+                "a skirmish needs terrain and sets the players' money itself".into(),
+            ));
+        }
+        // Player::init: the PlayerTemplate's StartMoney, else the lobby's starting cash.
+        let mut starts = vec![];
+        let mut start_money = vec![];
+        for slot in skirmish.iter().flat_map(|s| &s.players) {
+            let lobby = skirmish.as_ref().unwrap().money;
+            if slot.player == 0
+                || slot.player >= rsage_sim::objects::MAP_PLAYER_BASE
+                || start_money.iter().any(|&(p, _)| p == slot.player)
+            {
+                return Err(Error(format!("invalid skirmish player {}", slot.player)));
+            }
+            let (building, units, money) = store.player_template(&slot.template)?;
+            start_money.push((slot.player, if money == 0 { lobby } else { money }));
+            let map = &source.terrain.as_ref().unwrap().map;
+            let waypoints = map_objects::waypoints(vfs, map)?;
+            let at = |name: String| waypoints.get(&name).map(|p| [p[0], p[1]]);
+            let start = at(format!("Player_{}_Start", slot.start))
+                .ok_or_else(|| Error(format!("map has no Player_{}_Start", slot.start)))?;
+            let angle = |name: &str| {
+                store
+                    .placement_view_angle(name)
+                    .map(|a| (name.to_string(), a))
+            };
+            starts.push(rsage_sim::objects::Start {
+                player: slot.player,
+                sphere: store.bounding_sphere(&building)?,
+                building: angle(&building)?,
+                units: units.iter().map(|u| angle(u)).collect::<Result<_>>()?,
+                start,
+                rally: at(format!("Player_{}_Rally", slot.start)),
+            });
+        }
         if movement && source.construction.is_none() {
             // Scenario players without an explicit setup start with no money.
             let mut players: Vec<u32> = source
@@ -130,12 +189,19 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 .map(|o| o.player)
                 .filter(|&p| p < rsage_sim::objects::MAP_PLAYER_BASE)
                 .collect();
+            players.extend(start_money.iter().map(|&(p, _)| p));
             players.sort();
             players.dedup();
             source.construction = Some(rsage_sim::construction::Setup {
                 players: players
                     .into_iter()
-                    .map(|player| rsage_sim::construction::PlayerSetup { player, money: 0 })
+                    .map(|player| rsage_sim::construction::PlayerSetup {
+                        player,
+                        money: start_money
+                            .iter()
+                            .find(|&&(p, _)| p == player)
+                            .map_or(0, |&(_, m)| m),
+                    })
                     .collect(),
                 shroud_disabled: true,
             });
@@ -165,6 +231,10 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         let mut lists = std::collections::BTreeMap::new();
         let mut wanted: Vec<String> = source.objects.iter().map(|o| o.unit.clone()).collect();
         wanted.extend(controller_units);
+        for s in &starts {
+            wanted.push(s.building.0.clone());
+            wanted.extend(s.units.iter().map(|u| u.0.clone()));
+        }
         wanted.extend(source.messages.iter().filter_map(|m| match &m.message {
             rsage_sim::objects::Message::DozerConstruct { unit, .. } => Some(unit.clone()),
             _ => queued_unit(m),
@@ -332,6 +402,9 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 )
                 .map_err(Error)?;
         }
+        for start in &starts {
+            initial.place_start(start).map_err(Error)?;
+        }
         if movement {
             let docks = templates
                 .iter()
@@ -395,11 +468,15 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             // Identities come from the created world (setup or allocateObjectID).
             actors: initial
                 .objects()
-                .zip(&source.objects)
-                .map(|(o, setup)| rsage_sim::ActorSetup {
+                .enumerate()
+                .map(|(i, o)| rsage_sim::ActorSetup {
                     id: o.actor.id,
                     player: o.actor.player,
-                    unit: setup.unit.clone(),
+                    // Placed starting objects follow the scenario's own.
+                    unit: source
+                        .objects
+                        .get(i)
+                        .map_or_else(|| templates[o.template].name.clone(), |s| s.unit.clone()),
                 })
                 .collect(),
             positions: Some(

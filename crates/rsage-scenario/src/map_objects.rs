@@ -169,6 +169,18 @@ fn properties(d: &Dict, notes: &mut Vec<&'static str>) -> Result<()> {
     Ok(())
 }
 
+/// The map's named waypoints (TerrainLogic::findNamedWaypoint): name -> position.
+pub fn waypoints(vfs: &VirtualFileSystem, path: &str) -> Result<BTreeMap<String, [f32; 3]>> {
+    let (map, _) = map::decode(&vfs.read(path)?)?;
+    let mut found = BTreeMap::new();
+    for o in &map.world.objects {
+        if let Some(name) = o.properties.ascii("waypointName") {
+            found.entry(name.to_string()).or_insert(o.position);
+        }
+    }
+    Ok(found)
+}
+
 /// The ObjectsList pass of startNewGame (not loading a save, multiplayer settings:
 /// trees on and removable fluff forced to client-side props).
 pub fn spawn(

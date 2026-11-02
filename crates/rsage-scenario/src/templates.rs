@@ -617,6 +617,49 @@ impl Store {
     }
     /// GeometryInfo getMaxHeightAbovePosition and getZDeltaToCenterPosition
     /// (template default: sphere, radius/height 1).
+    /// PlayerTemplate StartingBuilding, the set StartingUnit0..9 and StartMoney.
+    pub fn player_template(&self, name: &str) -> Result<(String, Vec<String>, u32)> {
+        let blocks = self.catalog.definitions("PlayerTemplate", name);
+        if blocks.is_empty() {
+            return Err(Error(format!("missing player template {name}")));
+        }
+        let field = |token: &str| {
+            blocks
+                .iter()
+                .flat_map(|b| b.fields.iter())
+                .rev()
+                .find(|e| e.token == token)
+                .map(|e| &e.value)
+        };
+        let text = |token: &str| field(token).and_then(Value::str).unwrap_or_default();
+        let units = (0..10)
+            .map(|i| text(&format!("StartingUnit{i}")).to_string())
+            .filter(|u| !u.is_empty())
+            .collect();
+        // parseStartMoney: one unsigned amount.
+        let money = match field("StartMoney") {
+            None => 0,
+            Some(Value::Tokens(t)) if t.len() == 1 => t[0]
+                .parse()
+                .map_err(|_| Error(format!("invalid StartMoney {}", t[0])))?,
+            Some(v) => return Err(Error(format!("unsupported StartMoney {v:?}"))),
+        };
+        Ok((text("StartingBuilding").to_string(), units, money))
+    }
+    /// ThingTemplate PlacementViewAngle (radians).
+    pub fn placement_view_angle(&self, name: &str) -> Result<f32> {
+        Ok(self
+            .thing(name)?
+            .field("PlacementViewAngle")
+            .and_then(Value::real)
+            .unwrap_or(0.0))
+    }
+    /// getBoundingSphereRadius.
+    pub fn bounding_sphere(&self, name: &str) -> Result<f32> {
+        let g = self.geometry(name)?;
+        let [height, _] = self.geometry_heights(name)?;
+        Ok(rsage_sim::projectile::bounds(g.shape, g.major, g.minor, height).sphere)
+    }
     pub fn geometry_heights(&self, name: &str) -> Result<[f32; 2]> {
         use rsage_sim::partition::Shape;
         let g = self.geometry(name)?;

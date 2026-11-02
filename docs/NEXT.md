@@ -1,9 +1,10 @@
 # Next task: unified skirmish world
 
-Part 1 is done: scenarios carry no system switches and every terrain scenario runs
-every ported system ([OBJECTS](OBJECTS.md#one-world)). Still open: several ported
-modules are dispatched by matching stub names, so `rsage sim factory` reports them as
-stubs, and there is no skirmish start. Milestone 6 step 1
+Parts 1 and 2 are done: every terrain scenario runs every ported system
+([OBJECTS](OBJECTS.md#one-world)), and `scenarios/skirmish-start.json` places each
+player's PlayerTemplate start ([OBJECTS](OBJECTS.md#skirmish-start)). Still open:
+several ported modules are dispatched by matching stub names, so `rsage sim factory`
+reports them as stubs, and no opponent plays from a skirmish start. Milestone 6 step 1
 ([PLAN](PLAN.md#milestone-6-sequence-d32)).
 [STATUS](STATUS.md) indexes capabilities, [PARITY](PARITY.md) owns coverage and
 [UAT](UAT.md) owns pending visual review.
@@ -17,8 +18,6 @@ object it applies to. Deliver it as a stock-data scenario with expectations.
 
 ## Active contract
 
-- Part 2, skirmish start: `PlayerTemplate` starting building at `Player_N_Start`, starting
-  units through `findPositionAround` (rally waypoint or building), lobby start money.
 - Part 3: every ported module (physics, production, docks, lifetime, firing tracker, …)
   is a factory-built `ModuleData` variant with no stub-name dispatch, so `rsage sim
   factory` counts become the porting metric.
@@ -29,10 +28,9 @@ object it applies to. Deliver it as a stock-data scenario with expectations.
 
 ## First reads
 
-- `GameLogic.cpp` `placeNetworkBuildingsForPlayer` (548) and its `startNewGame` call
-  (1996); `Common/RTS/PlayerTemplate.cpp` field table.
-- `crates/rsage-scenario/src/lib.rs` `load` (the `enable_*` calls) and the `Stub`
-  update dispatch in `crates/rsage-sim/src/objects.rs`; [OBJECTS](OBJECTS.md).
+- The `Stub` update dispatch in `crates/rsage-sim/src/objects.rs`, `register_spawned`
+  in `objects/production.rs` and `crates/rsage-scenario/src/factory.rs`;
+  [OBJECTS](OBJECTS.md).
 
 ## Acceptance
 

@@ -133,6 +133,20 @@ force/locomotor probes run without movement; `victory` stays a game rule. Awake
 their place in the update order, so outcomes that depended on the old order were
 re-baselined.
 
+## Skirmish start
+
+A scenario's `skirmish` table is the lobby: starting cash and, per slot, a player, a
+PlayerTemplate and a 1-based start position. As `placeNetworkBuildingsForPlayer` /
+`placeObjectAtPosition` do, the StartingBuilding is created on `Player_N_Start` (ground
+height, PlacementViewAngle) and each set StartingUnit0..9 goes to `findPositionAround`
+the `Player_N_Rally` waypoint, else half the building's bounding-sphere radius south
+of it (0.7 to 1.3 radii); a mobile unit takes its adjusted pathfinder destination. A
+unit with no position is skipped. Money is the template's StartMoney, else the lobby
+cash (Player::init). Objects are placed after the map objects, once movement and
+construction exist; the building's power counts at once. onBuildComplete create
+modules, teams and player stats are boundaries. Tournament Desert has no rally
+waypoints. Demo: `scenarios/skirmish-start.json`.
+
 ## Message and frame loop
 
 Commands are recorded GameMessages, dispatched before the update heap at their
