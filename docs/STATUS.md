@@ -1,8 +1,8 @@
 # Current state highlevel overview
 
-Target: stock Zero Hour 1.04 behavior, Rust/Linux first. Milestone 1's foundation
-and milestone 2's scoped combat probes are available; full two-unit gameplay is
-still incomplete. No stock executable has been run as an oracle.
+Target: Zero Hour 1.04 gameplay that plays the same to a human player (D32),
+Rust/Linux first. Milestone 1's foundation and milestone 2's scoped combat probes
+are available; full two-unit gameplay is still incomplete.
 
 | Available capability | Canonical scope and evidence |
 |---|---|
@@ -49,7 +49,7 @@ full targeting/outer AI, module lifecycle/sleep calculation and
 broader death/experience callbacks. Full draw-state selection, broader materials,
 full death animation selection and map semantics remain open. See [PARITY](PARITY.md) for coverage.
 
-Priority (D22): gameplay breadth before presentation. Terrain/model polish is
+Priority (D22, D32): gameplay breadth before presentation. Terrain/model polish is
 parked; definitions, object creation and the command path are available.
 Step 5 closed: stock map objects spawn and their structures block routes. Milestone
 4's sandbox has click commands with replayable sessions; idle infantry acquire enemies and return fire; infantry group moves are ported. Ranger normal-death removal is ported. USA dozer move/stop is ported. First USA power-plant construction is ported. Resume/cancel/refund and replacement are ported. Chinook flight (hover locomotor, air paths), supply gathering and unit production (supply center, barracks, war factory) are ported. USA base expansion by dozer (barracks, supply center, war factory) is ported. A scripted opponent skirmish is ported. Stock Humvee turret gun attacks and the Crusader's projectile gun are ported. Shell contact with victims and structures is ported. Kill experience and veteran levels are ported. Idle units acquire any attackable enemy (tanks, structures when allowed). Vehicle wrecks blow apart into hulks and debris. Attack-move, guard, skirmish victory conditions, selling, dozer repair, player upgrades, Tomahawk missiles, the Patriot battery, Ambulance healing, transports, garrisons and Comanche production, flight, air attacks and helicopter deaths are ported. Next: see NEXT.

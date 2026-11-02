@@ -1,30 +1,43 @@
-# Next task: runway jets (Raptor sorties)
+# Next task: unified skirmish world
 
-Raptors park, take off and fly ([AIRCRAFT](AIRCRAFT.md#runway-jets-takeoff-and-flight)),
-but cannot attack, return to base or land.
+Ported systems only run when a scenario switches them on (`World::enable_*` from
+scenario flags), and several are dispatched by matching stub module names, so no world
+runs everything at once and `rsage sim factory` reports them as stubs. Milestone 6
+step 1 ([PLAN](PLAN.md#milestone-6-sequence-d32)).
 [STATUS](STATUS.md) indexes capabilities, [PARITY](PARITY.md) owns coverage and
 [UAT](UAT.md) owns pending visual review.
 
 ## Outcome
 
-A Raptor ordered to attack takes off, fires its four missiles in passes, returns to its
-airfield when out of ammunition, lands, taxis back to its space and reloads. Deliver a
-stock-data scenario with expectations.
+A Tournament Desert skirmish start: each player gets its `PlayerTemplate` starting
+building, starting units and money as `placeNetworkBuildingsForPlayer` places them, and
+the scripted opponent plays for 10 minutes with every ported system active for every
+object it applies to. Deliver it as a stock-data scenario with expectations.
 
 ## Active contract
 
-- Port the jet attack (WINGS approach, `SneakyOffsetWhenAttacking`, attack locomotor
-  sets), returning for landing, landing, taxi from landing, the out-of-ammo and
-  return-to-base triggers, parked healing and the dead-airfield states literally or as
-  explicit boundaries.
-- Evidence: stock-data scenario with replay determinism; unchanged earlier scenarios.
+- Every ported module (physics, production, docks, healing, transports, projectiles,
+  missiles, lifetime, firing tracker, …) is a factory-built `ModuleData` variant;
+  remove the scenario feature flags and stub-name dispatch, so `rsage sim factory`
+  counts become the porting metric.
+- Earlier scenarios keep their outcomes or are re-baselined with the reason recorded;
+  unported modules stay explicit stubs.
+- Evidence: the skirmish scenario with replay determinism and CLI/viewer agreement;
+  factory counts before and after in the commit.
 
 ## First reads
 
-- `JetAIUpdate.cpp` jet states, `ParkingPlaceBehavior.cpp`, `Locomotor.cpp` WINGS;
-  `AmericaJetRaptor` in `data/ini/object/americaair.ini`; [AIRCRAFT](AIRCRAFT.md).
+- `GameLogic.cpp` `placeNetworkBuildingsForPlayer` (548) and its `startNewGame` call
+  (1996); `Common/RTS/PlayerTemplate.cpp` field table.
+- `crates/rsage-scenario/src/lib.rs` `load` (the `enable_*` calls) and the `Stub`
+  update dispatch in `crates/rsage-sim/src/objects.rs`; [OBJECTS](OBJECTS.md).
 
 ## Acceptance
 
-- Replay determinism and a stock-data scenario; CLI/viewer agreement; record the changed
-  visual outcome and demo command in UAT and the commit.
+- Replay determinism and the stock-data skirmish scenario; CLI/viewer agreement;
+  record the changed visual outcome and demo command in UAT and the commit.
+
+## Parked
+
+- Runway jet sorties (attack passes, return to base, landing, reload, dead-airfield
+  states): open items in [AIRCRAFT](AIRCRAFT.md#runway-jets-takeoff-and-flight).

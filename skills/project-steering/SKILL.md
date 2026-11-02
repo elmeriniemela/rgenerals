@@ -13,8 +13,10 @@ description: >
 # Project steering review
 
 Act as a technical lead deciding where the next weeks of agent work should go.
-The goal is the compatibility release in `docs/PLAN.md`: the complete Zero Hour
-game with original behavior, verified against the stock game. Judge everything
+The goal is the complete release in `docs/PLAN.md`: the complete Zero Hour game
+that plays the same to a human player as the original (D32). Bit-for-bit
+agreement with the original executable is not a goal; do not recommend work whose
+only value is exactness. Judge everything
 by whether it shortens the path to that goal. A long list of shipped features is
 not progress if the hard, shared subsystems that every later milestone depends
 on are still missing.
@@ -42,8 +44,8 @@ CLI inventories.
      `docs/SOURCE_INDEX.md` and file sizes under
      `assets/CnC_Generals_Zero_Hour/GeneralsMD/Code` (for example
      `GameEngine/Source/GameLogic/{AI,Object,ScriptEngine,Map,System}`).
-   - Evidence level per capability in PARITY: synthetic, source-derived, local
-     integration or stock-executable.
+   - Evidence level per capability in PARITY, and which gameplay outcomes the
+     user has play-tested against the stock game.
    - Pending items in `docs/UAT.md` and verification time trends in
      `artifacts/timings.tsv`.
 
@@ -62,10 +64,10 @@ CLI inventories.
   break later, for example simplified update order, missing CRC/serialization of
   world state, stubs whose first real update changes random draw counts, or
   host-level code standing in for original systems (the scripted controller).
-- **Determinism and evidence risk**: how long the project has gone without a
-  stock-executable oracle; which arithmetic or random-draw paths are only
-  synthetic; what will be needed for replay and mixed multiplayer checks, and
-  whether that need should shape work now.
+- **Gameplay fidelity and determinism risk**: places where rsage departs from
+  the original in ways a player would notice (rules, timings, AI decisions,
+  balance), and anything that would break rsage's own determinism across runs,
+  builds and clients (needed for rsage replays and multiplayer).
 - **Rework risk**: ported code built around special cases that the general
   original system will replace; the cost of retrofitting now versus later.
 - **Throughput**: features per commit, commits per milestone, verification time
@@ -98,7 +100,7 @@ decision only with concrete evidence, and name the decision.
    rows):
    `Impact | Kind | Area | Evidence | Consequence if ignored | Mitigation`
    - **Impact**: `High`, `Medium` or `Low` by delay or rework risk to the goal.
-   - **Kind**: `Blocker`, `Rework`, `Determinism`, `Evidence`, `Scope` or `Plan`.
+   - **Kind**: `Blocker`, `Rework`, `Fidelity`, `Determinism`, `Scope` or `Plan`.
    - **Evidence**: paths, counts, commit hashes or source sizes.
 3. **Recommended direction**: the next three bounded tasks in order, each with
    its outcome, the milestone exit it advances and the risk it retires. Size

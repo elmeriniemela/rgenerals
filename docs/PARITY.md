@@ -25,7 +25,7 @@ add no gameplay coverage or stock-executable evidence.
 | Rotating-add CRC and XferCRC | Implemented primitives | Source-derived byte/call-boundary vectors; world serialization absent |
 | Selected float/integer conversions | Implemented subset | Source-derived x87/x86 vectors, including BaseType REAL_TO_INT_CEIL/FLOOR used by partition, pathfinder and terrain ports (D27); full math and Windows CRT remain open |
 | Profiling build and optional timings | Implemented | Optimized build; CLI output invariant tests |
-| Original executable version/runtime oracle | Unverified | Clean files supplied; no stock-executable comparison yet |
+| Original executable runtime oracle | Not a goal | Gameplay is compared by user play-testing against the stock game (D32); clean files supplied |
 | Weapon/body projection and scenario probe | Implemented subset | Six C++ fragment cases; generated damage types, full ordered default ArmorSet tables, typed victim lookup and armor bypass. Synthetic domain/death/replay checks and stock-data rifle/armor scenario; healing/subdual/status/pilot/garrison paths, weapon-set swaps and full modules excluded. Stock Humvee gun: turret AI (idle/aim/fire/hold/recenter), default weapon-slot selection and the produced-Humvee attack scenario ([ATTACK](ATTACK.md)); missile upgrades, passenger fire and projectiles remain open. [COMBAT](COMBAT.md#damage-type-integration) |
 | Exact-tick probe benchmark and optional traces | Implemented | Fresh-world repeats and tracing/timing invariance; toy workload only |
 | State transitions and attack-state fixture | Implemented subset | Seven original-method cases and five selected AI-branch cases; movers turn to aim (`AIAttackAimAtTargetState` angle goals, `AcceptableAimDelta`, `locoUpdate_moveTowardsAngle`; stock Ranger turn-to-aim scenario); targeting/outer AI remain open ([ATTACK](ATTACK.md#turning-to-aim)) |
@@ -74,6 +74,6 @@ add no gameplay coverage or stock-executable evidence.
 | Scripted opponent controller | Implemented subset | Host-level deterministic `rush` policy issuing ordinary GameMessages; recording/replay, determinism and ownership checks; Rangers fight structures (geometry radius, SMALL_ARMS armor). Explicitly not the stock AI. [CONTROLLER](CONTROLLER.md) |
 | Stock AI | Unavailable | Later gameplay milestones |
 | Campaigns and Generals Challenge | Unavailable | Later content milestones |
-| Original saves/replays and LAN/direct IP | Unavailable | Later interoperability milestone |
+| rsage saves/replays and LAN/direct IP | Unavailable | Milestone 9; original formats and mixed stock/rsage play are out of scope (D32) |
 
 No complete-game parity or playability is claimed by the toolkit or weapon/body probe.

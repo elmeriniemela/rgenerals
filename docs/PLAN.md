@@ -2,17 +2,17 @@
 
 ## Summary
 
-Build a new Rust implementation targeting **stock Zero Hour 1.04 on Linux x86_64 first**. Preserve original gameplay, balance, controls, content, and observable bugs until compatibility is achieved. Windows, macOS, standalone Generals, improvements, and bug fixes follow later.
+Build a new Rust implementation targeting **stock Zero Hour 1.04 on Linux x86_64 first**. Reproduce original gameplay, balance, controls, content and player-noticeable quirks so it plays the same to a human player. Exact executable-level agreement (random streams, CRCs, original replay/save formats, mixed stock/rsage play) is not a goal (D32). Windows, macOS, standalone Generals, improvements, and bug fixes follow later.
 
 The first milestone delivers a headless asset and compatibility toolkit. Bring forward a live Linux scenario viewer alongside the unfinished headless combat slice, then add original stock-map terrain and cumulative interactive demos leading to full feature parity.
 
 ## Architecture and compatibility policy
 
-- Use the original Zero Hour source as the implementation reference and a clean stock executable under Wine as the behavioral authority. Record discrepancies explicitly.
+- Use the original Zero Hour source as the implementation reference. The stock game is the reference for how the game looks and feels, compared by user play-testing, not an exact-state oracle. Record known gameplay differences explicitly.
 - Separate asset loading, deterministic simulation, and platform/presentation code. The eventual client uses [wgpu](https://wgpu.rs/) and [winit](https://docs.rs/winit/latest/winit/).
 - Expose simulation as a reusable Rust library shared by the graphical client and a headless scenario runner. Simulation must initialize and run without a window, GPU, audio device, or presentation assets. Keep gameplay data and logic dependencies explicit.
-- Preserve the original 30-tick simulation, random streams, object/update ordering, integer behavior, and checksum serialization. Keep simulation single-threaded initially and independent of rendering and wall-clock time.
-- Isolate compatibility-sensitive numeric operations. Verify floating-point behavior against the original precision and rounding rules rather than assuming ordinary Rust `f32` operations are sufficient.
+- Keep the original 30-tick simulation and object/update ordering. rsage must be deterministic with itself (same setup and commands give the same state across runs, builds and rsage clients) so rsage replays and rsage-only multiplayer work; matching the original's random streams, integer quirks and checksum format is not required. Keep simulation single-threaded initially and independent of rendering and wall-clock time.
+- Use ordinary Rust floating point unless a difference would be noticeable to players. Keep simulation math deterministic across supported platforms (no platform libm in authoritative state).
 - Make performance observable through optional instrumentation at subsystem boundaries and optimized builds usable by external profilers. Profiling must not affect simulation state, command order, random streams, or gameplay decisions.
 - Crate dependency direction: `rsage-cli` uses assets, compat, scenario and sim; `rsage-viewer` shares scenario and sim and alone links wgpu/winit, a window, GPU and playback clock. `rsage-sim` depends only on compat and Serde/JSON; no library below the hosts performs window, GPU, audio, clock or network work.
 
@@ -78,18 +78,18 @@ The first milestone delivers a headless asset and compatibility toolkit. Bring f
 
 ## Subsequent milestones and release gate
 
-2. **Headless combat slice (in progress):** users run a supplied two-unit scenario and inspect its outcome, trace, and benchmark report. Implement the minimum required stock game-definition readers, command processing, and deterministic combat with reference comparisons.
+2. **Headless combat slice (in progress):** users run a supplied two-unit scenario and inspect its outcome, trace, and benchmark report. Implement the minimum required stock game-definition readers, command processing, and deterministic combat with reference comparisons. It closes on stock-data scenarios whose firing cadence, damage and death follow the original data and rules; no executable oracle is required (D32).
 2a. **Live scenario preview (brought forward):** users watch the same CLI scenarios in a wgpu/winit window, pause, step, restart and change playback speed. Initially show diagnostic actor symbols, health, attacks and progress; preserve per-tick CLI/viewer checksum agreement. Keep this client available as simulation features grow.
 3. **Linux map explorer (alongside combat work):** users open a documented stock map and pan/zoom over its terrain. Extend the early client with original map loading before full headless combat acceptance. Start with terrain geometry; add textures, water, buildings, and props incrementally using production readers, without waiting for the full renderer.
-4. **Interactive combat sandbox:** users select stock units, issue movement and attack commands, and watch combat in a ready-made scenario. Add the required W3D/texture/animation support and terrain/pathfinding behavior. Run the same scenario headlessly to verify simulation agreement; introduce controller interfaces and batch evaluation as their dependencies become available.
-5. **Base-building sandbox:** users start with a construction unit, collect supplies, build a base, produce units, and fight a scripted opponent. Initially support USA with a documented subset of its stock tech tree. Add economy/construction scenarios and benchmark workloads; keep the scripted opponent explicitly distinct from stock AI.
+4. **Interactive combat sandbox (delivered for the documented USA subset):** users select stock units, issue movement and attack commands, and watch combat in a ready-made scenario. Add the required W3D/texture/animation support and terrain/pathfinding behavior. Run the same scenario headlessly to verify simulation agreement; introduce controller interfaces and batch evaluation as their dependencies become available.
+5. **Base-building sandbox (delivered for the documented USA subset):** users start with a construction unit, collect supplies, build a base, produce units, and fight a scripted opponent. Initially support USA with a documented subset of its stock tech tree. Add economy/construction scenarios and benchmark workloads; keep the scripted opponent explicitly distinct from stock AI.
 6. **First complete skirmish:** users play USA against the stock USA AI on a supported stock map, with fog of war, victory conditions, its complete stock tech tree, and the essential command bar. Validate original AI behavior and scripted systems; expand deterministic bot suites and stress benchmarks.
 7. **Full skirmish roster:** users play all factions and generals with complete tech trees, upgrades, powers, and stock skirmish maps. Progressively complete original visuals, effects, UI, audio, and animation behavior, tracking remaining presentation gaps explicitly.
 8. **Campaign and Challenge previews:** users first play one complete stock Zero Hour campaign mission, including objectives, scripts, briefings, and required audio/video. Expand to every Zero Hour campaign mission and Generals Challenge opponent, delivering runnable previews as each is validated.
-9. **Persistence and multiplayer:** users save/resume games, watch original replays, and play LAN/direct-IP matches. Complete original save/replay reading and writing and verify interoperability with stock games, including mixed stock/rsage multiplayer.
-10. **Compatibility release:** users play the complete supported Zero Hour game with original presentation and behavior. Require content coverage, replay/state comparisons, save round trips, controlled visual comparisons, and mixed stock/rsage multiplayer tests to pass, with all remaining parity gaps resolved.
+9. **Persistence and multiplayer:** users save/resume games, watch rsage replays, and play LAN/direct-IP matches between rsage clients. Original save/replay formats and mixed stock/rsage multiplayer are out of scope (D32).
+10. **Complete release:** users play the complete Zero Hour game with original presentation and gameplay. Require content coverage, rsage replay/save round trips, determinism across rsage clients, controlled visual comparisons and user play-testing against the stock game, with remaining gameplay differences resolved or documented.
 
-Historical online-service replacements, WorldBuilder, and external utilities are deferred. Full parity remains a release objective requiring executable evidence; passing the foundation tests alone does not establish it.
+Historical online-service replacements, WorldBuilder, and external utilities are deferred. The release goal is gameplay a human player cannot tell apart from the original, judged by play-testing alongside the stock game rather than executable state comparison; passing the foundation tests alone does not establish it.
 
 ## Gameplay-first sequence (D22)
 
@@ -110,3 +110,15 @@ subsystem task, not a single field:
 After that, milestone 4's sandbox. It pulls in the parked presentation work
 (terrain diagonals/edges/cliffs/water, draw-condition animation) only as far
 as the sandbox needs.
+
+## Milestone 6 sequence (D32)
+
+The D22 steps are closed. Milestone 6 follows this order; each step is a whole
+subsystem task:
+
+1. Unified skirmish world: `PlayerTemplate` starting buildings/units and money, every
+   ported module built by the factory and always running, no scenario feature flags.
+2. Player/Team and ScriptEngine core for the stock skirmish scripts.
+3. Fog of war and shroud.
+4. `AISkirmishPlayer` build lists and the USA stock AI.
+5. Remaining USA tech tree (including parked runway jet sorties) and the command set.

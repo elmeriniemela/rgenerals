@@ -228,3 +228,14 @@
   reviews. Checks that only viewer changes can break (the full viewer sweep) are
   `#[ignore]`d and run with `--include-ignored` after such changes. This supersedes
   D17's batch hosts and the per-run report folders.
+
+- **D32 — Same game to a player, not bit-for-bit.** At the user's request the goal is
+  gameplay a human player cannot tell apart from the original, not executable-level
+  agreement. Ports still follow the source closely (rules, formulas, timings, update
+  order, AI decisions), because that is the cheapest way to the same feel. Exact
+  random draw counts, x87 rounding, the original CRC/xfer format, original
+  replay/save formats and mixed stock/rsage multiplayer are not goals, and no
+  end-to-end executable oracle is built. rsage stays deterministic with itself
+  for its own replays and multiplayer. Supersedes D1's executable authority and the
+  exactness requirements of D3, D4, D24 and D27; existing exact ports and vectors stay
+  but need no extension. Milestone 6 follows the [PLAN](PLAN.md#milestone-6-sequence-d32) sequence.
