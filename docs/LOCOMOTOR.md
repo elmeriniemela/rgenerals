@@ -9,7 +9,7 @@ live GameMessage path.
 ## Demo and input boundary
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/ranger-move-route.json --paused
+cargo run --release -p rsage-viewer -- scenarios/ranger-group-move.json --paused
 cargo run --release -p rsage-viewer -- scenarios/dozer-move-map.json --paused
 ```
 
@@ -135,7 +135,7 @@ two-node `getAircraftPath` immediately (`canComputeQuickPath`), measure
 `computeFlightDistToGoal`, skip ground goal/occupancy bookkeeping and the ground
 arrival sanity check, and `checkForAdjust` assumes aircraft paths exist; a goal on a
 cliff cell still moves to the nearest legal cell like the original. The diagonal
-overshoot visible in `scenarios/chinook-flight.json` comes from the original
+overshoot visible in `scenarios/supply-gather.json` comes from the original
 `getForwardSpeed2D` product quirk (above), not from the port.
 
 The oracle gained 40 HOVER cases (sloped synthetic surface, damaged lift, hold,
@@ -144,5 +144,5 @@ Z damping/speed limit, airborne blocked input; 6,400 frames) that match bit for 
 ultra-accurate/precise-Z takeoff and landing, pitch/roll suspension,
 tall-building path jogs, aircraft goal cells, WINGS/THRUST and ChinookAIUpdate's
 passenger/airfield/combat-drop states remain unported. Sources: [SOURCE_INDEX](SOURCE_INDEX.md).
-Demo: `cargo run --release -p rsage-viewer -- scenarios/chinook-flight.json --paused`
+Demo: `cargo run --release -p rsage-viewer -- scenarios/supply-gather.json --paused`
 (static Chinook bind pose; rotor animation is unported).

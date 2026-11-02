@@ -9,8 +9,7 @@ stock executable comparison has run.
 ## Demo
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/ranger-move-route.json --paused
-cargo run --release -p rsage-viewer -- scenarios/ranger-move-route.json --paused  # G: pathfinder overlay
+cargo run --release -p rsage-viewer -- scenarios/ranger-group-move.json --paused  # G: pathfinder overlay
 ```
 
 On Tournament Desert, Ranger 1 starts at (1010, 649) and is ordered to (1899, 1597)

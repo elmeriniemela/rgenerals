@@ -113,7 +113,7 @@ fn terrain_worlds_own_stock_geometry_partition_and_physics() {
     // Source TWO_LEGS controller definition read from stock INI.
     let mut turned = false;
     let mut controller = Value::Null;
-    play("ranger-move-route.json", |w| {
+    play("ranger-group-move.json", |w| {
         let r = json(w.physics_report().unwrap());
         let ranger = r["locomotors"]["objects"]
             .as_array()
@@ -334,8 +334,10 @@ fn dozer_build_rejects_money_terrain_overlap_and_stop_freezes_progress() {
     let Some(vfs) = vfs() else {
         return;
     };
-    let source = root().join("scenarios/dozer-build-power.json");
-    let header: Value = serde_json::from_slice(&std::fs::read(&source).unwrap()).unwrap();
+    // dozer-sell up to its first plant: select the dozer, construct at tick 30.
+    let source = root().join("scenarios/dozer-sell.json");
+    let mut header: Value = serde_json::from_slice(&std::fs::read(&source).unwrap()).unwrap();
+    header["messages"].as_array_mut().unwrap().truncate(2);
     let load_variant = |name: &str, mut value: Value| {
         value["expect"] = json!([]);
         let dir = root().join("target/construction-tests");
@@ -514,10 +516,10 @@ fn construction_resume_cancel_refund_and_replacement_lifecycle() {
 fn group_resume_pending_handoff_uses_last_builder_and_rejects_busy_target() {
     use rsage_sim::objects::{Message, MessageRecord};
     let Some(vfs) = vfs() else { return };
-    let mut value: Value = serde_json::from_slice(
-        &std::fs::read(root().join("scenarios/dozer-build-power.json")).unwrap(),
-    )
-    .unwrap();
+    let mut value: Value =
+        serde_json::from_slice(&std::fs::read(root().join("scenarios/dozer-sell.json")).unwrap())
+            .unwrap();
+    value["messages"].as_array_mut().unwrap().truncate(2);
     let mut second = value["objects"][0].clone();
     second["position"] = json!([350, 600, 0]);
     value["objects"].as_array_mut().unwrap().push(second);
@@ -1008,45 +1010,15 @@ fn missile_defenders_track_vehicles_and_scatter_at_infantry_deterministically() 
 }
 
 #[test]
-fn an_ambulance_heals_wounded_infantry_once_a_second_deterministically() {
-    let mut health = vec![];
-    let Some(run) = play("ambulance-healing.json", |world| {
-        let core = world.core();
-        health.push(core.object(3).map_or(0.0, |o| o.actor.health));
-    }) else {
-        return;
-    };
-    assert!(run.assertions);
-    assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
-    // Every rise is one 4-point pulse (the last clamped at 100), at least 30 frames
-    // after the previous one.
-    let mut last = None;
-    for (tick, pair) in health.windows(2).enumerate() {
-        if pair[1] > pair[0] {
-            assert!(pair[1] - pair[0] == 4.0 || pair[1] == 100.0, "tick {tick}");
-            assert!(last.is_none_or(|l| tick - l >= 30), "tick {tick}");
-            last = Some(tick);
-        }
-    }
-    assert!(last.is_some());
-    let vfs = vfs().unwrap();
-    let prepared =
-        rsage_scenario::load_with_vfs(vfs, &root().join("scenarios/ambulance-healing.json"))
-            .unwrap();
-    let mut first = prepared.initial;
-    let mut replay = first.clone();
-    for tick in 0..prepared.scenario.tick_limit {
-        first.step(|_| {});
-        replay.step(|_| {});
-        assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
-    }
-}
-
-#[test]
-fn ambulance_riders_leave_the_world_regenerate_and_exit_deterministically() {
-    let (mut inside_frames, mut regen) = (0, vec![]);
+fn ambulance_heals_carries_and_unloads_infantry_deterministically() {
+    let (mut inside_frames, mut regen, mut outside) = (0, vec![], vec![]);
     let Some(run) = play("ambulance-transport.json", |world| {
         let core = world.core();
+        outside.push(
+            core.contained_by(2)
+                .is_none()
+                .then(|| core.object(2).unwrap().actor.health),
+        );
         if core.contained_by(2) == Some(1) {
             inside_frames += 1;
             // Out of the partition while riding.
@@ -1065,6 +1037,19 @@ fn ambulance_riders_leave_the_world_regenerate_and_exit_deterministically() {
             .windows(2)
             .all(|w| w[1] == w[0] || ((w[1] - w[0]) - 100.0 * 25.0 / 100.0 / 30.0).abs() < 1e-3)
     );
+    // Outside, every rise is one 4-point aura pulse (the last clamped at 100), at
+    // least 30 frames after the previous one.
+    let mut last = None;
+    for (tick, pair) in outside.windows(2).enumerate() {
+        if let [Some(a), Some(b)] = *pair
+            && b > a
+        {
+            assert!(b - a == 4.0 || b == 100.0, "tick {tick}");
+            assert!(last.is_none_or(|l| tick - l >= 30), "tick {tick}");
+            last = Some(tick);
+        }
+    }
+    assert!(last.is_some());
     let core = run.world.core();
     assert!(core.riders(1).is_empty());
     assert!(core.partition().unwrap().entry(2).is_some());
@@ -1242,33 +1227,7 @@ fn a_ranger_turns_to_face_its_victim_before_firing_deterministically() {
 }
 
 #[test]
-fn raptors_take_parking_spaces_and_taxi_from_their_hangars_deterministically() {
-    let Some(run) = play("raptor-airfield.json", |_| {}) else {
-        return;
-    };
-    assert!(run.assertions);
-    assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
-    // Each Raptor holds its space, whose door the airfield keeps open.
-    let production = run.world.core().production_report().unwrap();
-    let parking = &production.parking[&1];
-    assert_eq!(&parking.spaces[..2], &[(3, false), (4, false)]);
-    assert!(parking.spaces[2..].iter().all(|s| *s == (0, false)));
-    let doors = &production.queues[&1].doors;
-    assert!(doors[0].hold_open && doors[1].hold_open && !doors[2].hold_open);
-    let vfs = vfs().unwrap();
-    let prepared =
-        rsage_scenario::load_with_vfs(vfs, &root().join("scenarios/raptor-airfield.json")).unwrap();
-    let mut first = prepared.initial;
-    let mut replay = first.clone();
-    for tick in 0..prepared.scenario.tick_limit {
-        first.step(|_| {});
-        replay.step(|_| {});
-        assert_eq!(first.checksum(), replay.checksum(), "tick {tick}");
-    }
-}
-
-#[test]
-fn a_raptor_takes_off_from_its_runway_deterministically() {
+fn raptors_park_and_one_takes_off_from_its_runway_deterministically() {
     let mut runway_held = false;
     let Some(run) = play("raptor-takeoff.json", |world| {
         let p = &world.core().production_report().unwrap().parking;
@@ -1278,11 +1237,16 @@ fn a_raptor_takes_off_from_its_runway_deterministically() {
     };
     assert!(run.assertions);
     assert!(run.checker.outcomes.iter().all(|o| o.passed == Some(true)));
-    // The Raptor held runway 1 during takeoff and released it; it keeps its space.
+    // Raptor 3 held runway 1 during takeoff and released it; each Raptor keeps its
+    // space, whose door the airfield keeps open.
     assert!(runway_held);
-    let parking = &run.world.core().production_report().unwrap().parking[&1];
+    let production = run.world.core().production_report().unwrap();
+    let parking = &production.parking[&1];
     assert_eq!(parking.runways[0], (0, 0, false));
-    assert_eq!(parking.spaces[0], (3, false));
+    assert_eq!(&parking.spaces[..2], &[(3, false), (4, false)]);
+    assert!(parking.spaces[2..].iter().all(|s| *s == (0, false)));
+    let doors = &production.queues[&1].doors;
+    assert!(doors[0].hold_open && doors[1].hold_open && !doors[2].hold_open);
     let vfs = vfs().unwrap();
     let prepared =
         rsage_scenario::load_with_vfs(vfs, &root().join("scenarios/raptor-takeoff.json")).unwrap();

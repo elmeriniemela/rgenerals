@@ -82,7 +82,7 @@ target/release/rsage --json assets pathfinding --profile artifacts/stock.json \
   'maps/tournament desert/tournament desert.map' --point 950 1350
 target/release/rsage --json assets pathfinding --profile artifacts/stock.json \
   'maps/tournament desert/tournament desert.map' --route 1010 649 1899 1597
-cargo run --release -p rsage-viewer -- scenarios/ranger-move-route.json --paused  # press G
+cargo run --release -p rsage-viewer -- scenarios/ranger-group-move.json --paused  # press G
 ```
 
 Green is clear ground, red is original/expanded cliff, blue is polygon water and

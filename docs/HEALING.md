@@ -8,7 +8,7 @@ executable has been used as an oracle.
 ## Demo
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/ambulance-healing.json --paused
+cargo run --release -p rsage-viewer -- scenarios/ambulance-transport.json --paused
 ```
 
 A Missile Defender left at 10 health after a fight is healed back to 100 by a produced

@@ -7,8 +7,37 @@
       ]
     }
   ],
-  "review": "An Airfield builds a Raptor, which taxis from its hangar to parking space 1. At tick 781 it is ordered to fly east. A parked jet cannot fly yet, so JetAIUpdate stores the order and starts a takeoff: it reserves runway 1, taxis (ultra-accurate) through a turn point to the runway's prep and start points, faces down the runway and waits TakeoffPause (0.5 s), then switches to its WINGS locomotor and rolls down the runway while its lift grows with the distance covered, lifts off past the runway end and climbs to the approach point. Idle in the air, it runs the stored order, flies east at hover height 100 and then circles its destination (WINGS keep a minimum speed). Ten seconds later it would return to base, which is not ported yet. Static Raptor model; no afterburner effects, airfield model or doors.",
+  "review": "An Airfield queues two Raptors at ticks 5 and 6; each queue entry reserves a parking space (and its door) at queue time. When the first is built, its space's door opens for two seconds and the Raptor appears inside hangar 1 (Runway1Park1Han), then taxis forward on its taxiing locomotor (ultra-accurate) to parking space 1 and turns to the space's heading; the door stays open while it holds the space. At tick 781 it is ordered to fly east. A parked jet cannot fly yet, so JetAIUpdate stores the order and starts a takeoff: it reserves runway 1, taxis (ultra-accurate) through a turn point to the runway's prep and start points, faces down the runway and waits TakeoffPause (0.5 s), then switches to its WINGS locomotor and rolls down the runway while its lift grows with the distance covered, lifts off past the runway end and climbs to the approach point. Idle in the air, it runs the stored order, flies east at hover height 100 and then circles its destination (WINGS keep a minimum speed). Ten seconds later it would return to base, which is not ported yet. The second Raptor is built next and taxis from hangar 2 to the space beside it. Static Raptor models; no afterburner effects, airfield model or door animations.",
   "expect": [
+    {
+      "tick": 10,
+      "object": 1,
+      "see": "Two Raptors are queued ($1400 each)",
+      "money": 2200,
+      "queued": 2
+    },
+    {
+      "tick": 680,
+      "object": 3,
+      "see": "The first Raptor taxis out of its hangar",
+      "state": "TAXI_FROM_HANGAR",
+      "near": [
+        429,
+        540
+      ],
+      "within": 3
+    },
+    {
+      "tick": 700,
+      "object": 3,
+      "see": "It rests in parking space 1",
+      "state": "AI_IDLE",
+      "near": [
+        429,
+        524
+      ],
+      "within": 2
+    },
     {
       "tick": 782,
       "object": 3,
@@ -55,13 +84,35 @@
       ],
       "within": 40,
       "altitude": 100
+    },
+    {
+      "tick": 1340,
+      "object": 4,
+      "see": "The second Raptor taxis out of hangar 2",
+      "state": "TAXI_FROM_HANGAR",
+      "near": [
+        460,
+        551
+      ],
+      "within": 3
+    },
+    {
+      "tick": 1400,
+      "object": 4,
+      "see": "It rests in parking space 2",
+      "state": "AI_IDLE",
+      "near": [
+        460,
+        524
+      ],
+      "within": 2
     }
   ],
   "schema_version": 2,
   "rules": "zero_hour_1_04_source_subset_v1",
   "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
   "seed": 1,
-  "tick_limit": 1400,
+  "tick_limit": 1500,
   "terrain": {
     "map": "maps/tournament desert/tournament desert.map",
     "active_boundary": 0
@@ -117,6 +168,15 @@
         "type": "queue_unit_create",
         "unit": "AmericaJetRaptor",
         "production_id": 1
+      }
+    },
+    {
+      "tick": 6,
+      "player": 1,
+      "message": {
+        "type": "queue_unit_create",
+        "unit": "AmericaJetRaptor",
+        "production_id": 2
       }
     },
     {

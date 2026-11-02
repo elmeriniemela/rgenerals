@@ -244,4 +244,5 @@
   (`rsage_sim::World`, its scopes and fixture commands) and its scenarios are deleted;
   every scenario is a schema-2 object world, and the loader rejects schema 1. The
   extracted C++ fragment tests for weapon/body arithmetic, attack branches and range
-  geometry stay. Supersedes the probe parts of D6 and D19.
+  geometry stay. Supersedes the probe parts of D6 and D19. Scenarios another
+  scenario already covers are deleted too: one scenario per mechanic.

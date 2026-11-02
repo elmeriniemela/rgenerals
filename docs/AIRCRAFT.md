@@ -10,7 +10,6 @@ scenario; no stock executable has been used as an oracle.
 cargo run --release -p rsage-viewer -- scenarios/comanche-airfield.json --paused
 cargo run --release -p rsage-viewer -- scenarios/comanche-attack.json --paused
 cargo run --release -p rsage-viewer -- scenarios/patriot-comanche.json --paused
-cargo run --release -p rsage-viewer -- scenarios/raptor-airfield.json --paused
 cargo run --release -p rsage-viewer -- scenarios/raptor-takeoff.json --paused
 ```
 
@@ -64,7 +63,7 @@ JetAIStateMachine states.
 | Reload | `JetOrHeliReloadAmmoState`: the longest reload biased by emptiness, clips refilled in proportion | `jet_reload_update` |
 | Delete | `JetAIUpdate::onDelete` releases the space | `destroy` |
 
-`scenarios/raptor-airfield.json` shows two Raptors filling spaces 1 and 2. Weapons with
+`scenarios/raptor-takeoff.json` shows two Raptors filling spaces 1 and 2. Weapons with
 `AutoReloadsClip = RETURN_TO_BASE` stay OUT_OF_AMMO when empty.
 
 ## Runway jets: takeoff and flight

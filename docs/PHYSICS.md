@@ -9,7 +9,7 @@ stock-executable verification or completed move-command gameplay.
 ## Demo
 
 Every unit's movement goes through this path; watch any moving scenario, for example
-`cargo run --release -p rsage-viewer -- scenarios/ranger-move-route.json --paused`.
+`cargo run --release -p rsage-viewer -- scenarios/ranger-group-move.json --paused`.
 The synthetic `rsage-sim` `objects` tests drive it with explicit diagnostic forces.
 
 ## Original behavior and boundaries

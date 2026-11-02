@@ -37,7 +37,7 @@ cargo run --release -p rsage-viewer -- scenarios/humvee-turret-attack.json --pau
 
 ### Crusader tank production and tread movement
 
-Scenario `scenarios/crusader-production.json`. New: a war factory builds a Crusader ($900,
+Scenario `scenarios/crusader-duel.json` (until tick 451). New: a war factory builds a Crusader ($900,
 300 frames); it appears at tick 404, drives the exit path with the original tread
 controller (turns toward each goal, slows in sharp turns, brakes into the stop) and
 waits near the north-east rally point. Inspect that the tank body and turret are drawn
@@ -46,7 +46,7 @@ scroll, the turret does not aim), no weapon yet. Headless checks cover the contr
 (oracle), the scenario and CLI/viewer agreement; visual review is pending.
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/crusader-production.json --paused
+cargo run --release -p rsage-viewer -- scenarios/crusader-duel.json --paused
 ```
 
 ### Crusader shell gun
@@ -195,10 +195,10 @@ Scenario `scenarios/missile-defender-squad.json`. New: three barracks-trained Mi
 cargo run --release -p rsage-viewer -- scenarios/missile-defender-squad.json --paused
 ```
 
-Scenario `scenarios/ambulance-healing.json`. New: after three Missile Defenders kill an enemy Humvee (one dies, one is left at 10 health), a produced Ambulance parks beside them and heals the wounded one 4 health per second back to 100 by tick ~1170. Known limits: no heal icons/particles, no riding inside the Ambulance ([HEALING](HEALING.md)); headless checks cover it, visual review is pending.
+Scenario `scenarios/ambulance-transport.json`. New: after three Missile Defenders kill an enemy Humvee (one dies, one is left at 10 health), the Ambulance beside them heals the wounded one 4 health per second while it is outside. Known limits: no heal icons/particles ([HEALING](HEALING.md)); headless checks cover it, visual review is pending.
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/ambulance-healing.json --paused
+cargo run --release -p rsage-viewer -- scenarios/ambulance-transport.json --paused
 ```
 
 Scenarios `scenarios/scripted-rush.json`, `scenarios/ranger-sandbox.json`. Changed: `AutoFindHealingUpdate` now stays awake every frame for human players as in the original, which changes the sleepy-update order; it leaves the player 1 barracks in `scripted-rush.json` at 532.5 health and the sandbox session's last Ranger at 42. Headless checks cover it.
@@ -239,17 +239,17 @@ Scenario `scenarios/patriot-comanche.json`. New: an enemy Comanche attacking a p
 cargo run --release -p rsage-viewer -- scenarios/patriot-comanche.json --paused
 ```
 
-Scenario `scenarios/ranger-turn-to-aim.json`. New: a Ranger ordered to attack an enemy behind it turns around before its first shot (tick 17) while the enemy, already facing it, fires at once and wins the duel. Changed by turning to aim (re-baselined, headless checks cover them): `ranger-move-attack` (first shots ~tick 552, Ranger 1 ends at 30 health), `ranger-move-route` (the symmetric duel now goes to Ranger 1 with 10 health), `missile-defender-squad` (Rangers die at ~1100 and ~1710), `dozer-repair`, `ambulance-healing`, `ranger-sandbox` (survivor at 48) and `scripted-rush` (barracks at 507.5). Visual review is pending: units should visibly turn toward their targets.
+Scenario `scenarios/ranger-turn-to-aim.json`. New: a Ranger ordered to attack an enemy behind it turns around before its first shot (tick 17) while the enemy, already facing it, fires at once and wins the duel. Changed by turning to aim (re-baselined, headless checks cover them): `ranger-move-attack` (first shots ~tick 552, Ranger 1 ends at 30 health), `missile-defender-squad` (Rangers die at ~1100 and ~1710), `dozer-repair`, `ranger-sandbox` (survivor at 48) and `scripted-rush` (barracks at 507.5). Visual review is pending: units should visibly turn toward their targets.
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/ranger-turn-to-aim.json --paused
 cargo run --release -p rsage-viewer -- scenarios/comanche-attack.json --paused
 ```
 
-Scenario `scenarios/raptor-airfield.json`. New: an Airfield builds two Raptors; each appears in its hangar after its space's door opens and taxis forward to its parking space, turning to the space's heading (~tick 665 and ~1330). Known limits: static models, the airfield and its doors are not drawn, no takeoff yet ([AIRCRAFT](AIRCRAFT.md#runway-jets-parking)); headless checks cover it, visual review is pending.
+Scenario `scenarios/raptor-takeoff.json`. New: an Airfield builds two Raptors; each appears in its hangar after its space's door opens and taxis forward to its parking space, turning to the space's heading (~tick 665 and ~1330). Known limits: static models, the airfield and its doors are not drawn ([AIRCRAFT](AIRCRAFT.md#runway-jets-parking)); headless checks cover it, visual review is pending.
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/raptor-airfield.json --paused
+cargo run --release -p rsage-viewer -- scenarios/raptor-takeoff.json --paused
 ```
 
 Scenario `scenarios/raptor-takeoff.json`. New: a parked Raptor ordered east taxis to the runway start (via a turn point), pauses facing down the runway, rolls and lifts off (~tick 930), climbs past the runway end and flies to its destination, where it circles at hover height 100. Known limits: static model, no afterburner effects, the airfield is not drawn, no return to base ([AIRCRAFT](AIRCRAFT.md#runway-jets-takeoff-and-flight)); headless checks cover it, visual review is pending.

@@ -162,49 +162,6 @@ fn present_dozer(vfs: &VirtualFileSystem, path: &std::path::Path) -> String {
     classification
 }
 
-/// Static Chinook preparation: instance positions keep the authoritative altitude.
-fn present_chinook(vfs: &VirtualFileSystem, path: &std::path::Path) -> String {
-    let (mut player, mut view) = prepare(vfs, path, true).unwrap();
-    let mut plain = rsage_scenario::load_with_vfs(vfs, path).unwrap().initial;
-    assert!(player.rifle.is_none());
-    assert!(
-        view.model
-            .as_ref()
-            .unwrap()
-            .name
-            .eq_ignore_ascii_case("AVCHINOOK")
-    );
-    assert!(!view.model_plan.as_ref().unwrap().vertices.is_empty());
-    let classification = serde_json::to_value(&view.plan).unwrap()["classification_sha256"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let mut highest = 0.0_f32;
-    while !player.finished() {
-        player.single_step();
-        plain.step(|_| {});
-        assert_eq!(player.world.checksum(), plain.checksum());
-        view.update_actor_poses(&player).unwrap();
-        assert!(view.animated_vertices().is_none());
-        let _ = scene::draw(&player, "chinook-flight.json");
-        let core = player.world.core();
-        let o = core.object(1).unwrap();
-        let instances = view.instances(&player);
-        assert_eq!(instances.len(), 1);
-        let foot = terrain::FOOT;
-        assert_eq!(
-            instances[0].position,
-            [o.position[0], foot + o.position[2], o.position[1]]
-        );
-        highest = highest.max(o.position[2]);
-    }
-    assert!(highest > 100.0, "the Chinook climbs to its hover height");
-    assert!(player.passed());
-    player.restart();
-    assert_eq!(player.world.tick(), 0);
-    classification
-}
-
 /// Supply gathering: the Chinook is the shared static model; the supply center's
 /// W3D materials are unsupported, so it is simulated, noted and not drawn.
 fn present_supply(vfs: &VirtualFileSystem, path: &std::path::Path) -> String {
@@ -319,7 +276,7 @@ fn present(
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         if matches!(
             name.as_str(),
-            "dozer-build-power.json" | "dozer-build-lifecycle.json" | "dozer-sell.json"
+            "dozer-build-lifecycle.json" | "dozer-sell.json"
         ) {
             return (name, present_construction(vfs, &path));
         }
@@ -328,9 +285,6 @@ fn present(
         }
         if name == "dozer-move-map.json" {
             return (name, present_dozer(vfs, &path));
-        }
-        if name == "chinook-flight.json" {
-            return (name, present_chinook(vfs, &path));
         }
         if name == "supply-gather.json" {
             return (name, present_supply(vfs, &path));
@@ -573,7 +527,7 @@ fn every_map_scenario_presents_the_shared_world_tick_by_tick() {
     // Structure footprints repaint the static classification.
     assert_ne!(
         classification["ranger-move-map.json"],
-        classification["ranger-move-route.json"]
+        classification["ranger-group-move.json"]
     );
 }
 
@@ -581,7 +535,7 @@ fn every_map_scenario_presents_the_shared_world_tick_by_tick() {
 fn classification_overlay_paints_the_pathfinder_grid() {
     let Some(vfs) = vfs() else { return };
     // A scenario on Tournament Desert without structures: cells come straight from the grid.
-    let (_, view) = prepare(vfs, &root().join("scenarios/ranger-move-route.json"), true).unwrap();
+    let (_, view) = prepare(vfs, &root().join("scenarios/ranger-group-move.json"), true).unwrap();
     let grid = rsage_scenario::pathfinding::load(vfs, &view.map.path, 0).unwrap();
     let report =
         serde_json::to_value(rsage_scenario::pathfinding::inspect(&grid, &[], true, &[]).unwrap())
@@ -913,14 +867,12 @@ fn the_built_base_presents_its_produced_units_headlessly() {
 #[test]
 fn produced_rangers_humvee_and_crusader_present_at_their_shared_positions_headlessly() {
     let Some(vfs) = vfs() else { return };
-    let (barracks, factory, tank) = (
+    let (barracks, factory) = (
         root().join("scenarios/barracks-production.json"),
         root().join("scenarios/war-factory-production.json"),
-        root().join("scenarios/crusader-production.json"),
     );
     present_production(vfs, &barracks);
     present_production(vfs, &factory);
-    present_production(vfs, &tank);
     present_production(vfs, &root().join("scenarios/crusader-shell-attack.json"));
     present_production(
         vfs,
@@ -928,12 +880,6 @@ fn produced_rangers_humvee_and_crusader_present_at_their_shared_positions_headle
     );
     present_production(vfs, &root().join("scenarios/crusader-duel.json"));
     present_production(vfs, &root().join("scenarios/crusader-veterancy.json"));
-}
-
-#[test]
-fn chinook_static_model_presents_the_shared_flight_headlessly() {
-    let Some(vfs) = vfs() else { return };
-    present_chinook(vfs, &root().join("scenarios/chinook-flight.json"));
 }
 
 #[test]
@@ -969,7 +915,7 @@ fn present_construction(vfs: &VirtualFileSystem, path: &std::path::Path) -> Stri
             "dozer drawn {float} above the terrain mesh at tick {}",
             player.world.tick()
         );
-        let _ = scene::draw(&player, "dozer-build-power.json");
+        let _ = scene::draw(&player, "dozer-build-lifecycle.json");
         assert_eq!(view.instances(&player).len(), 1);
         let groups = view.static_instances(&player);
         let core = player.world.core();
@@ -1009,7 +955,6 @@ fn construction_presents_completed_stock_structure_and_shared_economy_headlessly
     let Some(vfs) = vfs() else {
         return;
     };
-    present_construction(vfs, &root().join("scenarios/dozer-build-power.json"));
     present_construction(vfs, &root().join("scenarios/dozer-build-lifecycle.json"));
 }
 
