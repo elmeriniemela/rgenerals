@@ -28,8 +28,8 @@ must be within `SupplyWarehouseScanDistance` and have boxes, centers must belong
 the same player and the truck must carry boxes. A player's stop turns autopilot off.
 Each center action pays `ValuePerSupplyBox` ($75 in stock GameData) per box.
 
-Schema-2 scenarios add `"supply": true` (needs movement and construction, whose
-player table holds the money). Expectations `boxes` (carried) and `stored`
+Docks and trucks run in every terrain scenario ([OBJECTS](OBJECTS.md#one-world)); the
+construction player table holds the money. Expectations `boxes` (carried) and `stored`
 (warehouse) join the existing fields. Run
 `cargo run --release -p rsage-viewer -- scenarios/supply-gather.json --paused`: the
 Chinook is drawn as a static model; the supply center's untextured W3D materials are

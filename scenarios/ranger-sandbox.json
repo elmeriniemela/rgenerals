@@ -51,7 +51,6 @@
     "map": "maps/tournament desert/tournament desert.map",
     "active_boundary": 0
   },
-  "movement": true,
   "tick_limit": 9000,
   "objects": [
     {

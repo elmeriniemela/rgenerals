@@ -68,8 +68,8 @@
     {
       "tick": 1200,
       "object": 1,
-      "see": "Ranger 1 survives with 30 health",
-      "health": 30.0,
+      "see": "Ranger 1 survives with 25 health",
+      "health": 25.0,
       "shots": 36
     }
   ],
@@ -81,7 +81,6 @@
     "map": "maps/tournament desert/tournament desert.map",
     "active_boundary": 0
   },
-  "movement": true,
   "tick_limit": 1200,
   "objects": [
     {

@@ -67,7 +67,6 @@
     "map": "maps/tournament desert/tournament desert.map",
     "active_boundary": 0
   },
-  "movement": true,
   "objects": [
     {
       "player": 1,
@@ -139,7 +138,6 @@
   ],
   "assertions": [],
   "map_objects": false,
-  "supply": true,
   "construction": {
     "players": [
       {
@@ -148,6 +146,5 @@
       }
     ],
     "shroud_disabled": true
-  },
-  "production": true
+  }
 }

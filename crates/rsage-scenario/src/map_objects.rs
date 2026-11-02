@@ -230,9 +230,6 @@ pub fn spawn(
             object_notes.push("map: unknown team falls back to the neutral default team");
         }
         properties(&o.properties, &mut object_notes)?;
-        if class.locomotor {
-            object_notes.push("map: unit locomotors and pathfinder occupancy not ported");
-        }
         object_notes.push("map: onBuildComplete and team activation not ported");
         let ground = terrain
             .sample(o.position[0], o.position[1])

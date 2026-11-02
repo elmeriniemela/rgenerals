@@ -419,17 +419,8 @@ pub struct Scenario {
     pub forces: Vec<crate::physics::ForceRecord>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub locomotor_probes: Vec<crate::locomotor::ProbeRecord>,
-    /// Ground movement: SET_NORMAL legs locomotors and the original Pathfinder.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub movement: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub construction: Option<crate::construction::Setup>,
-    /// Supply economy (docks, Chinook gathering); needs movement and construction.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub supply: bool,
-    /// Unit production (ProductionUpdate queues); needs movement and construction.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub production: bool,
     /// Multiplayer victory conditions (VICTORY_NOBUILDINGS) and player defeat.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub victory: bool,

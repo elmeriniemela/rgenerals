@@ -55,7 +55,6 @@ impl Store {
                 || thing.is_kind_of("WALK_ON_TOP_OF_WALL"),
             optimized_tree: thing.is_kind_of("OPTIMIZED_TREE"),
             prop: thing.is_kind_of("PROP"),
-            locomotor: !thing.locomotors.is_empty(),
             fluff: thing.is_kind_of("CLEARED_BY_BUILD") && fence == 0.0,
         }))
     }
@@ -1280,7 +1279,5 @@ pub struct SpawnClass {
     pub bridge_like: bool,
     pub optimized_tree: bool,
     pub prop: bool,
-    /// Any LocomotorSet (map units' movement and occupancy are not ported).
-    pub locomotor: bool,
     pub fluff: bool,
 }

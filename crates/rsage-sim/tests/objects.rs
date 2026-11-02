@@ -1017,7 +1017,6 @@ fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> Wo
         s.messages[0] = select(0, 1, &[91, 92, 93]);
     }
     s.tick_limit = 4000;
-    s.movement = true;
     s.terrain = Some(TerrainSetup {
         map: "synthetic.map".into(),
         active_boundary: 0,

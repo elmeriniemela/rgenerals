@@ -73,7 +73,6 @@
     "map": "maps/tournament desert/tournament desert.map",
     "active_boundary": 0
   },
-  "movement": true,
   "objects": [
     {
       "player": 1,

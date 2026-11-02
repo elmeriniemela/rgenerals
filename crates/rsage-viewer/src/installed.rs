@@ -524,13 +524,15 @@ fn present(
         }
         assert!(player.passed(), "{name}");
         assert!(player.checksums.as_ref().unwrap().len() == player.scenario.tick_limit as usize);
-        assert_eq!(
-            any_fire,
-            player
-                .world
-                .actors()
-                .iter()
-                .any(|a| presentation::presented(player.map_objects, a) && a.shots > 0),
+        // USING_WEAPON_A starts with the attack, so a unit can show its fire clip
+        // without completing a shot; every shot still shows it.
+        assert!(
+            any_fire
+                || !player
+                    .world
+                    .actors()
+                    .iter()
+                    .any(|a| presentation::presented(player.map_objects, a) && a.shots > 0),
             "{name}"
         );
         for (shown, actual) in presentation::actors(&player).iter().zip(

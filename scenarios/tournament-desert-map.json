@@ -1,7 +1,7 @@
 {
   "review": "Tournament Desert spawns its map objects (only the Ranger is drawn; building footprints show as magenta with G) next to one idle Ranger.",
   "expect": [
-    {"tick": 30, "object": 143, "see": "the scenario Ranger stands idle at its placement", "state": "AI_IDLE", "near": [1010, 649], "within": 1}
+    {"tick": 30, "object": 143, "see": "the scenario Ranger stands idle at its placement", "state": "AI_IDLE", "near": [1010, 649], "within": 2}
   ],
   "schema_version": 2,
   "rules": "zero_hour_1_04_source_subset_v1",

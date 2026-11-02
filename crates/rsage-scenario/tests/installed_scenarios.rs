@@ -268,7 +268,7 @@ fn terrain_worlds_own_stock_geometry_partition_and_physics() {
     }
     assert_eq!(
         run.world.positions().unwrap()[0],
-        [1061.5, 1350.0, 11.781249]
+        [1003.4098, 1339.984, 14.375]
     );
 
     // Source TWO_LEGS controller definition read from stock INI.
@@ -313,12 +313,13 @@ fn map_objects_spawn_and_structures_block_routes() {
         notes["map: onBuildComplete and team activation not ported"],
         142
     );
-    assert_eq!(
-        notes["map: unit locomotors and pathfinder occupancy not ported"],
-        4
-    );
+    // The four map vehicles move like any unit and occupy their pathfinder cells.
+    let finder = spawned.world.core().unwrap().pathfinder().unwrap();
+    let units: std::collections::BTreeSet<u32> =
+        finder.occupancy().iter().map(|o| o.pos_unit).collect();
+    assert!((117..=120).all(|id| units.contains(&id)));
 
-    // The route never enters building 137 and grazes one corner cell of 134.
+    // The route never enters building 137 and grazes corner cells of 134.
     let mut path = vec![];
     let routed = play("ranger-move-map.json", |w| {
         path.push(w.core().unwrap().object(143).unwrap().position)
@@ -345,7 +346,10 @@ fn map_objects_spawn_and_structures_block_routes() {
         .filter(|(_, p)| footprints.contains_key(&cell(**p)))
         .map(|(i, _)| i)
         .collect();
-    assert_eq!(inside, [451, 452, 453]);
+    assert_eq!(inside, [506, 507, 508, 509, 510, 511]);
+    let grazed: std::collections::BTreeSet<u32> =
+        inside.iter().map(|&i| footprints[&cell(path[i])]).collect();
+    assert_eq!(grazed, std::collections::BTreeSet::from([134]));
 }
 
 #[test]
@@ -452,7 +456,8 @@ fn stock_dozer_routes_stops_and_reverses_with_its_wheeled_controller() {
         let core = w.core().unwrap();
         let o = core.object(143).unwrap();
         let r = core.physics_report().unwrap();
-        let loco = &r.locomotors.as_ref().unwrap().objects[0];
+        let locomotors = &r.locomotors.as_ref().unwrap().objects;
+        let loco = locomotors.iter().find(|l| l.id == 143).unwrap();
         let wheels = loco.definition.wheels.as_ref().unwrap();
         assert_eq!(wheels.pivot, -0.5);
         assert!(wheels.can_reverse);
@@ -1302,7 +1307,7 @@ fn garrisoned_rangers_hold_a_bunker_deterministically() {
         .filter(|e| e.died && [2, 3, 4].contains(&e.source))
         .map(|e| e.target)
         .collect();
-    assert_eq!(killed, [5, 6, 7]);
+    assert_eq!(killed, [5, 7, 6]);
     assert!(run.events.iter().any(|e| e.target == 1 && e.source >= 5));
     let vfs = vfs().unwrap();
     let prepared =

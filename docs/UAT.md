@@ -257,3 +257,10 @@ Scenario `scenarios/raptor-takeoff.json`. New: a parked Raptor ordered east taxi
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/raptor-takeoff.json --paused
 ```
+
+Scenarios `scenarios/ranger-move-map.json`, `scenarios/ranger-gameplay-terrain.json`, `scenarios/ambulance-transport.json`. Changed: every terrain scenario now runs every ported system ([OBJECTS](OBJECTS.md#one-world)). Map units occupy the pathfinder, so Ranger 143 detours around a parked taxi and reaches its goal at ~tick 580; Ranger 144 turns on it as it passes but loses it before firing. In `ranger-gameplay-terrain.json` the Rangers now walk: Ranger 1 moves toward (900, 1300), stops, re-attacks and dies at ~tick 449. The Ambulance's riders leave in the other order (the unhurt one first). Known limits: as before; headless checks cover it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/ranger-move-map.json --paused
+cargo run --release -p rsage-viewer -- scenarios/ranger-gameplay-terrain.json --paused
+```

@@ -14,7 +14,7 @@
       ]
     }
   ],
-  "review": "Three USA Missile Defenders kill an enemy Humvee; one dies and one is left at 10 health. At tick 251 the two survivors are ordered into the Ambulance parked west of them. They walk to it (the Ambulance's healing aura already adds 4 per second on the way) and enter when they touch it: the unhurt one at ~tick 386, the wounded one at ~tick 405. Riders vanish from the map, cannot fire, and regenerate 25% of their maximum health per second inside. At tick 451 the Ambulance is evacuated: the riders leave 8 frames apart through two of its three exit paths (rear and side bones) and walk clear; the aura keeps healing the wounded one outside. The Ambulance and riders are static models; door animation and sounds are not presented.",
+  "review": "Three USA Missile Defenders kill an enemy Humvee; one dies and one is left at 10 health. At tick 251 the two survivors are ordered into the Ambulance parked west of them. They walk to it (the Ambulance's healing aura already adds 4 per second on the way) and enter when they touch it: the unhurt one at ~tick 386, the wounded one at ~tick 405. Riders vanish from the map, cannot fire, and regenerate 25% of their maximum health per second inside. At tick 451 the Ambulance is evacuated: the riders leave 8 frames apart (the unhurt one first) through two of its three exit paths (rear and side bones) and walk clear; the aura keeps healing the wounded one outside. The Ambulance and riders are static models; door animation and sounds are not presented.",
   "expect": [
     {
       "tick": 200,
@@ -57,15 +57,15 @@
     },
     {
       "tick": 460,
-      "object": 2,
-      "see": "The first rider leaves along an exit path",
+      "object": 4,
+      "see": "The first rider (the unhurt one) leaves along an exit path",
       "state": "AI_FOLLOW_PATH",
       "inside": 0
     },
     {
       "tick": 470,
-      "object": 4,
-      "see": "The second rider leaves 8 frames later",
+      "object": 2,
+      "see": "The wounded rider leaves 8 frames later",
       "state": "AI_FOLLOW_PATH",
       "inside": 0
     },
@@ -73,7 +73,7 @@
       "tick": 600,
       "object": 2,
       "see": "Outside, the aura keeps healing",
-      "health": 85.166626,
+      "health": 91.83331,
       "state": "AI_IDLE"
     }
   ],
@@ -86,7 +86,6 @@
     "map": "maps/tournament desert/tournament desert.map",
     "active_boundary": 0
   },
-  "movement": true,
   "objects": [
     {
       "player": 1,
@@ -207,7 +206,6 @@
   ],
   "assertions": [],
   "map_objects": false,
-  "supply": false,
   "construction": {
     "players": [
       {
@@ -216,6 +214,5 @@
       }
     ],
     "shroud_disabled": true
-  },
-  "production": false
+  }
 }

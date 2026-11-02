@@ -125,6 +125,17 @@ selections/group IDs, outer AI and slow-death runtime; presentation is excluded.
 Frozen schema-1 probes retain their original checksum dialects. Checks assert
 fixture behavior, events, states and determinism, not checksum values.
 
+## One world
+
+Scenarios carry no system switches. Every terrain scenario enables partition, physics,
+movement, construction, supply, veterancy, upgrades, production and (for projectile
+weapons or transports) collision for every loaded template, map units included.
+Players without a `construction` table start with no money. Only the diagnostic
+force/locomotor probes run without movement; `victory` stays a game rule. Awake
+`ProductionUpdate` modules on Rangers, Humvees and Ambulances (object upgrades) take
+their place in the update order, so outcomes that depended on the old order were
+re-baselined.
+
 ## Message and frame loop
 
 Commands are recorded GameMessages, dispatched before the update heap at their
@@ -156,12 +167,11 @@ fluff stay client-side, and every other entry is created in file order on
 `validateTeam(originalOwner)` at map XY with Z plus ground height and the normalized
 angle. Map sides become players 1000 + side index. The ported property subset is
 `objectInitialHealth` 100 and negative `objectMaxHPs` (no-ops); other values are
-rejected, and other property effects, onBuildComplete/team activation and map units'
-locomotors/pathfinder occupancy are recorded per object as boundaries. With
-`"movement": true` every created object goes through `addObjectToPathfindMap` in
+rejected, and other property effects and onBuildComplete/team activation are recorded
+per object as boundaries. Every created object goes through `addObjectToPathfindMap` in
 creation order, so immobile structures become Pathfinder obstacles
-([PATHFINDING](PATHFINDING.md#route-search)); destruction removes them. Movement specs
-cover scenario-placed units only. The map sides list no allies/enemies, so map players
+([PATHFINDING](PATHFINDING.md#route-search)); destruction removes them. Map units
+move and occupy pathfinder cells like scenario units. The map sides list no allies/enemies, so map players
 are NEUTRAL to every other player (scenario players stay mutual enemies); a map that
 declares relationship strings is rejected.
 

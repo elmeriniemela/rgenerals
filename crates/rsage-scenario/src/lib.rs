@@ -114,17 +114,36 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
     let mut store = templates::Store::new(vfs)?;
     if header.get("schema_version").and_then(|v| v.as_u64()) == Some(2) {
         let mut source: rsage_sim::objects::Scenario = serde_json::from_value(header)?;
+        // One world: every ported system runs wherever it applies. Only the
+        // diagnostic force/locomotor probes run without the shared movement world.
+        let movement = source.terrain.is_some()
+            && source.forces.is_empty()
+            && source.locomotor_probes.is_empty();
+        if movement && source.construction.is_none() {
+            // Scenario players without an explicit setup start with no money.
+            let mut players: Vec<u32> = source
+                .objects
+                .iter()
+                .map(|o| o.player)
+                .filter(|&p| p < rsage_sim::objects::MAP_PLAYER_BASE)
+                .collect();
+            players.sort();
+            players.dedup();
+            source.construction = Some(rsage_sim::construction::Setup {
+                players: players
+                    .into_iter()
+                    .map(|player| rsage_sim::construction::PlayerSetup { player, money: 0 })
+                    .collect(),
+                shroud_disabled: true,
+            });
+        }
         let mut map_notes = vec![];
-        // Movement specs cover scenario-placed units only (map units are boundaries).
-        let mut movers: Vec<String> = source.objects.iter().map(|o| o.unit.clone()).collect();
-        movers.extend(source.messages.iter().filter_map(queued_unit));
         let controller_units: Vec<String> = controller_configs
             .iter()
             .map(|c| match c {
                 controller::Config::Rush(r) => r.unit.clone(),
             })
             .collect();
-        movers.extend(controller_units.iter().cloned());
         let mut map_count = 0;
         if source.map_objects {
             let setup = source
@@ -267,16 +286,11 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                     .enable_locomotor_probes(&locomotors, &source.locomotor_probes)
                     .map_err(Error)?;
             }
-            if source.movement
-                && let Some(setup) = &source.terrain
-            {
+            if movement && let Some(setup) = &source.terrain {
                 let grid = pathfinding::with_terrain(vfs, &setup.map, terrain.clone().unwrap())?;
                 let specs = templates
                     .iter()
-                    .map(|t| match movers.contains(&t.name) {
-                        true => store.move_spec(&t.name),
-                        false => Ok(None),
-                    })
+                    .map(|t| store.move_spec(&t.name))
                     .collect::<Result<Vec<_>>>()?;
                 let heights = templates
                     .iter()
@@ -289,8 +303,6 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                     .enable_movement(&specs, &heights, &grid)
                     .map_err(Error)?;
             }
-        } else if source.movement {
-            return Err(Error("ground movement requires logical terrain".into()));
         } else if !source.forces.is_empty() || !source.locomotor_probes.is_empty() {
             return Err(Error(
                 "diagnostic force inputs require logical terrain".into(),
@@ -317,7 +329,7 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 )
                 .map_err(Error)?;
         }
-        if source.supply {
+        if movement {
             let docks = templates
                 .iter()
                 .map(|t| store.dock_spec(vfs, t))
@@ -346,9 +358,9 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             t.definitions.as_ref().is_some_and(|d| {
                 (0..3).any(|slot| d.slot(slot).is_some_and(|w| w.projectile.is_some()))
             })
-        }) || (transports && source.movement)
+        }) || (transports && movement)
         {
-            if !source.movement {
+            if !movement {
                 return Err(Error("projectile weapons require ground movement".into()));
             }
             let specs = templates
@@ -360,7 +372,7 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         initial
             .enable_upgrades(store.upgrade_templates())
             .map_err(Error)?;
-        if source.production {
+        if movement {
             let specs = templates
                 .iter()
                 .map(|t| store.production_spec(vfs, &t.name))

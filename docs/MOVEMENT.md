@@ -23,7 +23,7 @@ rate matched to its speed ([MODELS](MODELS.md#run-animation)).
 
 ## Ported path
 
-Scenarios opt in with `"movement": true` (requires terrain). The host builds the
+Every terrain scenario moves ([OBJECTS](OBJECTS.md#one-world)). The host builds the
 ground grid on the world's terrain and a per-template spec from SET_NORMAL ground
 locomotors (`CloseEnoughDist`, `Surfaces`, `GroupMovementPriority`, bounding circle
 radius). CrusherLevel > 0 supplies the original pathfinder crusher flag; crushing
