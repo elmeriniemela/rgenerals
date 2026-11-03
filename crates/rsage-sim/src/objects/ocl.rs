@@ -119,8 +119,10 @@ impl World {
     fn lifetime_handle(&self, id: u32) -> Option<Handle> {
         let o = self.object(id)?;
         o.handles.iter().copied().find(|&h| {
-            matches!(&o.modules[self.module_refs[h].slot],
-                ModuleData::Stub { name, .. } if name == "LifetimeUpdate")
+            matches!(
+                o.modules[self.module_refs[h].slot],
+                ModuleData::Lifetime { .. }
+            )
         })
     }
     #[allow(clippy::too_many_arguments)]

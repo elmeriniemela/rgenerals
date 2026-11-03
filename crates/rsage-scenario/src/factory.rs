@@ -591,9 +591,12 @@ fn helpers(thing: &Thing, catalog: &Catalog, globals: &Globals) -> Vec<ModuleSpe
         }];
         construct.extend(derived.map(|(phase, delay)| Wake { phase, delay }));
         ModuleSpec {
-            data: ModuleData::Stub {
-                tag: tag.into(),
-                name: name.into(),
+            data: match name {
+                "FiringTracker" => ModuleData::FiringTracker { tag: tag.into() },
+                _ => ModuleData::Stub {
+                    tag: tag.into(),
+                    name: name.into(),
+                },
             },
             interfaces: rsage_sim::objects::MODULEINTERFACE_UPDATE,
             phase: final_phase,
@@ -872,6 +875,21 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 tag,
                 mux: die_mux(fields)?,
             },
+            "PhysicsBehavior" => ModuleData::Physics { tag },
+            "ProductionUpdate" => ModuleData::Production { tag },
+            "SupplyCenterDockUpdate" => ModuleData::Dock {
+                tag,
+                dock: rsage_sim::supply::DockKind::Center,
+            },
+            "SupplyWarehouseDockUpdate" => ModuleData::Dock {
+                tag,
+                dock: rsage_sim::supply::DockKind::Warehouse,
+            },
+            "LifetimeUpdate" => ModuleData::Lifetime { tag },
+            "ParkingPlaceBehavior" => ModuleData::ParkingPlace { tag },
+            "AutoFindHealingUpdate" => ModuleData::AutoFindHealing { tag },
+            "InactiveBody" => ModuleData::InactiveBody { tag },
+            "AssistedTargetingUpdate" => ModuleData::AssistedTargeting { tag },
             "CreateCrateDie" => ModuleData::CrateDie {
                 tag,
                 mux: die_mux(fields)?,

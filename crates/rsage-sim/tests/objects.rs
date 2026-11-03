@@ -749,9 +749,8 @@ fn ground_world() -> World {
     });
     let mut templates = t.to_vec();
     templates[0].modules.push(spec(
-        ModuleData::Stub {
+        ModuleData::Physics {
             tag: "physics".into(),
-            name: "PhysicsBehavior".into(),
         },
         MODULEINTERFACE_UPDATE,
         Phase::Physics,
@@ -1024,9 +1023,8 @@ fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> Wo
     let mut templates = t.to_vec();
     templates[0].kind_of.push("INFANTRY".into());
     templates[0].modules.push(spec(
-        ModuleData::Stub {
+        ModuleData::Physics {
             tag: "physics".into(),
-            name: "PhysicsBehavior".into(),
         },
         MODULEINTERFACE_UPDATE,
         Phase::Physics,

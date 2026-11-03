@@ -50,12 +50,10 @@ impl World {
         Ok(())
     }
     /// The ProductionUpdate module of a producer, once production is prepared.
-    pub(super) fn is_production_module(&self, object: u32, slot: usize) -> bool {
+    pub(super) fn is_production_module(&self, object: u32) -> bool {
         self.production
             .as_ref()
             .is_some_and(|p| p.queues.contains_key(&object))
-            && matches!(&self.object(object).unwrap().modules[slot],
-                ModuleData::Stub { name, .. } if name == "ProductionUpdate")
     }
     /// Player::canBuildMoreOfType: living objects of the type plus, for mobile types,
     /// queued entries of every living producer of that player.
@@ -921,8 +919,10 @@ impl World {
         )?;
         let o = self.objects[index].as_ref().unwrap();
         let physics = o.handles.iter().copied().find(|&h| {
-            matches!(&o.modules[self.module_refs[h].slot],
-                ModuleData::Stub { name, .. } if name == "PhysicsBehavior")
+            matches!(
+                o.modules[self.module_refs[h].slot],
+                ModuleData::Physics { .. }
+            )
         });
         if let Some(handle) = physics {
             let d = self.retained.physics_defs[template]

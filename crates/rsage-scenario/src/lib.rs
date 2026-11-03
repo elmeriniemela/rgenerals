@@ -595,6 +595,19 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::AutoHeal { .. } => ("AutoHealBehavior", true),
                 ModuleData::Transport { .. } => ("TransportContain", true),
                 ModuleData::InstantDeath { .. } => ("InstantDeathBehavior", true),
+                ModuleData::Physics { .. } => ("PhysicsBehavior", true),
+                ModuleData::Production { .. } => ("ProductionUpdate", true),
+                ModuleData::Dock {
+                    dock: rsage_sim::supply::DockKind::Center,
+                    ..
+                } => ("SupplyCenterDockUpdate", true),
+                ModuleData::Dock { .. } => ("SupplyWarehouseDockUpdate", true),
+                ModuleData::Lifetime { .. } => ("LifetimeUpdate", true),
+                ModuleData::FiringTracker { .. } => ("FiringTracker", true),
+                ModuleData::ParkingPlace { .. } => ("ParkingPlaceBehavior", true),
+                ModuleData::AutoFindHealing { .. } => ("AutoFindHealingUpdate", true),
+                ModuleData::InactiveBody { .. } => ("InactiveBody", true),
+                ModuleData::AssistedTargeting { .. } => ("AssistedTargetingUpdate", true),
             };
             modules.entry(name.into()).or_default()[usize::from(!ported)] += 1;
         }

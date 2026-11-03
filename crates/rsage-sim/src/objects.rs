@@ -187,6 +187,43 @@ pub enum ModuleData {
         ocl: Vec<String>,
         weapons: u32,
     },
+    /// PhysicsBehavior: forces and motion from the template's physics definition.
+    Physics {
+        tag: String,
+    },
+    /// ProductionUpdate: the producer's queue, doors and exits.
+    Production {
+        tag: String,
+    },
+    /// SupplyCenterDockUpdate / SupplyWarehouseDockUpdate.
+    Dock {
+        tag: String,
+        dock: crate::supply::DockKind,
+    },
+    /// LifetimeUpdate: killed when its random lifetime wakes it.
+    Lifetime {
+        tag: String,
+    },
+    /// The FiringTracker helper: forced reloads.
+    FiringTracker {
+        tag: String,
+    },
+    /// ParkingPlaceBehavior: parking spaces and runways; its update stays awake.
+    ParkingPlace {
+        tag: String,
+    },
+    /// AutoFindHealingUpdate: returns at once for human players, staying awake.
+    AutoFindHealing {
+        tag: String,
+    },
+    /// InactiveBody: no damage, and a kill runs the die modules directly.
+    InactiveBody {
+        tag: String,
+    },
+    /// AssistedTargetingUpdate: marks the object as free to assist (Patriot).
+    AssistedTargeting {
+        tag: String,
+    },
     /// An original module that is not ported: constructed and registered, inert.
     Stub {
         tag: String,
@@ -210,6 +247,15 @@ impl ModuleData {
             | Self::AutoHeal { tag, .. }
             | Self::Transport { tag, .. }
             | Self::InstantDeath { tag, .. }
+            | Self::Physics { tag }
+            | Self::Production { tag }
+            | Self::Dock { tag, .. }
+            | Self::Lifetime { tag }
+            | Self::FiringTracker { tag }
+            | Self::ParkingPlace { tag }
+            | Self::AutoFindHealing { tag }
+            | Self::InactiveBody { tag }
+            | Self::AssistedTargeting { tag }
             | Self::Stub { tag, .. } => tag,
         }
     }
@@ -1489,8 +1535,7 @@ impl World {
         let mut modules = BTreeMap::new();
         for (handle, reference) in self.module_refs.iter().enumerate() {
             let o = self.object(reference.object).unwrap();
-            if matches!(&o.modules[reference.slot], ModuleData::Stub { name, .. } if name == "PhysicsBehavior")
-            {
+            if matches!(o.modules[reference.slot], ModuleData::Physics { .. }) {
                 let d = definitions[o.template]
                     .clone()
                     .ok_or("missing physics definition")?;
@@ -3305,41 +3350,39 @@ impl World {
                 ModuleData::Missile { .. } => self.update_missile(index, &mut emit),
                 ModuleData::AutoHeal { .. } => self.update_auto_heal(index, slot),
                 ModuleData::Transport { .. } => self.update_transport(index),
-                // Unported module: do nothing and sleep until something wakes it.
-                ModuleData::Stub { .. } => {
+                ModuleData::Physics { .. }
                     if self
                         .physics
                         .get(&reference.object)
-                        .is_some_and(|(h, _)| *h == handle)
-                    {
-                        self.update_physics(index, &mut emit)
-                    } else if matches!(&self.objects[index].as_ref().unwrap().modules[slot],
-                        ModuleData::Stub { name, .. } if name == "LifetimeUpdate")
-                    {
-                        // LifetimeUpdate::update: kill (not destroy) when time is up.
-                        let id = reference.object;
-                        self.kill_object(id);
-                        SLEEP_FOREVER
-                    } else if matches!(&self.objects[index].as_ref().unwrap().modules[slot],
-                        ModuleData::Stub { name, .. } if name == "AutoFindHealingUpdate" || name == "ParkingPlaceBehavior")
-                    {
-                        // ParkingPlaceBehavior::update runs every frame; its healing list
-                        // stays empty because no ported aircraft lands.
-                        // AutoFindHealingUpdate::update returns at once for human
-                        // players (every scenario player), staying awake.
-                        SLEEP_NONE
-                    } else if matches!(&self.objects[index].as_ref().unwrap().modules[slot],
-                        ModuleData::Stub { name, .. } if name == "FiringTracker")
-                    {
-                        self.update_firing_tracker(index)
-                    } else if self.is_dock_module(reference.object, handle) {
-                        self.update_dock(reference.object)
-                    } else if self.is_production_module(reference.object, slot) {
-                        self.update_production(index)
-                    } else {
-                        self.stub_updates += 1;
-                        SLEEP_FOREVER
-                    }
+                        .is_some_and(|(h, _)| *h == handle) =>
+                {
+                    self.update_physics(index, &mut emit)
+                }
+                // LifetimeUpdate::update: kill (not destroy) when time is up.
+                ModuleData::Lifetime { .. } => {
+                    self.kill_object(reference.object);
+                    SLEEP_FOREVER
+                }
+                // ParkingPlaceBehavior::update runs every frame; its healing list stays
+                // empty because no ported aircraft lands. AutoFindHealingUpdate::update
+                // returns at once for human players (every scenario player).
+                ModuleData::ParkingPlace { .. } | ModuleData::AutoFindHealing { .. } => SLEEP_NONE,
+                ModuleData::FiringTracker { .. } => self.update_firing_tracker(index),
+                ModuleData::Dock { .. } if self.is_dock_module(reference.object, handle) => {
+                    self.update_dock(reference.object)
+                }
+                ModuleData::Production { .. } if self.is_production_module(reference.object) => {
+                    self.update_production(index)
+                }
+                // An unported module, or a ported one whose system this world does not
+                // run: do nothing and sleep until something wakes it.
+                ModuleData::Physics { .. }
+                | ModuleData::Dock { .. }
+                | ModuleData::Production { .. }
+                | ModuleData::AssistedTargeting { .. }
+                | ModuleData::Stub { .. } => {
+                    self.stub_updates += 1;
+                    SLEEP_FOREVER
                 }
                 ModuleData::ActiveBody { .. }
                 | ModuleData::DestroyDie { .. }
@@ -3347,6 +3390,7 @@ impl World {
                 | ModuleData::CreateObjectDie { .. }
                 | ModuleData::Upgrade { .. }
                 | ModuleData::InstantDeath { .. }
+                | ModuleData::InactiveBody { .. }
                 | ModuleData::UnportedDie { .. } => {
                     unreachable!("non-update module")
                 }
@@ -3403,7 +3447,7 @@ impl World {
         let inactive = o
             .modules
             .iter()
-            .any(|m| matches!(m, ModuleData::Stub { name, .. } if name == "InactiveBody"));
+            .any(|m| matches!(m, ModuleData::InactiveBody { .. }));
         if inactive {
             if o.actor.death_tick.is_none() {
                 o.actor.death_tick = Some(self.tick);
@@ -3486,7 +3530,7 @@ impl World {
                 .unwrap()
                 .modules
                 .iter()
-                .any(|m| matches!(m, ModuleData::Stub { name, .. } if name == "InactiveBody"))
+                .any(|m| matches!(m, ModuleData::InactiveBody { .. }))
             {
                 self.boundary(id, "physics: ground-contact callbacks not ported");
             }
@@ -4116,9 +4160,9 @@ impl World {
                 dx * dx + dy * dy <= range * range
             })
             .filter(|o| {
-                o.modules.iter().any(
-                    |m| matches!(m, ModuleData::Stub { name, .. } if name == "AssistedTargetingUpdate"),
-                )
+                o.modules
+                    .iter()
+                    .any(|m| matches!(m, ModuleData::AssistedTargeting { .. }))
             })
             // isFreeToAssist: able to attack and the current weapon READY_TO_FIRE.
             .filter(|o| {
@@ -4262,7 +4306,7 @@ impl World {
         let Some(slot) = o
             .modules
             .iter()
-            .position(|m| matches!(m, ModuleData::Stub { name, .. } if name == "FiringTracker"))
+            .position(|m| matches!(m, ModuleData::FiringTracker { .. }))
         else {
             return;
         };
@@ -4778,6 +4822,15 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
                 .iter()
                 .all(|v| v.is_finite())
         }
+        ModuleData::InactiveBody { .. } => !update,
+        ModuleData::Physics { .. }
+        | ModuleData::Production { .. }
+        | ModuleData::Dock { .. }
+        | ModuleData::Lifetime { .. }
+        | ModuleData::FiringTracker { .. }
+        | ModuleData::ParkingPlace { .. }
+        | ModuleData::AutoFindHealing { .. }
+        | ModuleData::AssistedTargeting { .. } => update,
         ModuleData::Stub { name, .. } => !name.is_empty(),
     };
     let wakes = |steps: &[ConstructStep]| {

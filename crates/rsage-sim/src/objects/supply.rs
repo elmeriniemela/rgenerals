@@ -80,17 +80,13 @@ impl World {
     fn make_dock(&self, index: usize, spec: &Arc<DockSpec>) -> Result<(u32, Dock), String> {
         let o = self.objects[index].as_ref().unwrap();
         let id = o.actor.id;
-        let name = match spec.kind {
-            crate::supply::DockKind::Center => "SupplyCenterDockUpdate",
-            crate::supply::DockKind::Warehouse => "SupplyWarehouseDockUpdate",
-        };
         let handle = o
             .handles
             .iter()
             .copied()
             .find(|&h| {
-                matches!(&o.modules[self.module_refs[h].slot],
-                    ModuleData::Stub { name: n, .. } if n == name)
+                matches!(o.modules[self.module_refs[h].slot],
+                    ModuleData::Dock { dock, .. } if dock == spec.kind)
             })
             .ok_or("dock template without its dock update module")?;
         let angle = self.partition.as_ref().unwrap().entry(id).unwrap().angle;

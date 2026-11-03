@@ -1,10 +1,10 @@
 # Next task: unified skirmish world
 
-Parts 1 and 2 are done: every terrain scenario runs every ported system
-([OBJECTS](OBJECTS.md#one-world)), and `scenarios/skirmish-start.json` places each
-player's PlayerTemplate start ([OBJECTS](OBJECTS.md#skirmish-start)). Still open:
-several ported modules are dispatched by matching stub names, so `rsage sim factory`
-reports them as stubs, and no opponent plays from a skirmish start. Milestone 6 step 1
+Parts 1 to 3 are done: every terrain scenario runs every ported system
+([OBJECTS](OBJECTS.md#one-world)), `scenarios/skirmish-start.json` places each player's
+PlayerTemplate start ([OBJECTS](OBJECTS.md#skirmish-start)), and every ported module is
+a factory-built variant counted by `rsage sim factory`. Still open: no opponent plays
+from a skirmish start. Milestone 6 step 1
 ([PLAN](PLAN.md#milestone-6-sequence-d32)).
 [STATUS](STATUS.md) indexes capabilities, [PARITY](PARITY.md) owns coverage and
 [UAT](UAT.md) owns pending visual review.
@@ -18,19 +18,16 @@ object it applies to. Deliver it as a stock-data scenario with expectations.
 
 ## Active contract
 
-- Part 3: every ported module (physics, production, docks, lifetime, firing tracker, …)
-  is a factory-built `ModuleData` variant with no stub-name dispatch, so `rsage sim
-  factory` counts become the porting metric.
+- Part 4: the scripted opponent ([CONTROLLER](CONTROLLER.md)) plays 10 minutes from
+  `skirmish-start.json`'s player 2 start, with every ported system active.
 - Earlier scenarios keep their outcomes or are re-baselined with the reason recorded;
   unported modules stay explicit stubs.
-- Evidence: the skirmish scenario with replay determinism and CLI/viewer agreement;
-  factory counts before and after in the commit.
+- Evidence: the skirmish scenario with replay determinism and CLI/viewer agreement.
 
 ## First reads
 
-- The `Stub` update dispatch in `crates/rsage-sim/src/objects.rs`, `register_spawned`
-  in `objects/production.rs` and `crates/rsage-scenario/src/factory.rs`;
-  [OBJECTS](OBJECTS.md).
+- `crates/rsage-scenario/src/controller.rs`, [CONTROLLER](CONTROLLER.md) and the
+  skirmish start in `crates/rsage-sim/src/objects/start.rs`.
 
 ## Acceptance
 

@@ -150,7 +150,7 @@ impl World {
         if victim
             .modules
             .iter()
-            .any(|m| matches!(m, ModuleData::Stub { name, .. } if name == "InactiveBody"))
+            .any(|m| matches!(m, ModuleData::InactiveBody { .. }))
         {
             return 0.0;
         }

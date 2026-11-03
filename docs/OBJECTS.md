@@ -27,9 +27,13 @@ example, `FiringTracker` keeps NORMAL from `ObjectHelper` because its own
 FOREVER wake is a no-op. A unit test fails if a generated constructor class has
 no port.
 
-Ported modules are `ActiveBody` (health from its own data) and
-`AIUpdateInterface` (idle/move/attack/dead outer states). Attacks require the
-weapon/body projection; unsupported weapons record a boundary and return idle.
+Every ported module is its own factory-built `ModuleData` variant; the world dispatches
+on the variant, never on a module name. `ActiveBody` takes health from its own data and
+`AIUpdateInterface` runs the idle/move/attack/dead outer states. Attacks require the
+weapon/body projection; unsupported weapons record a boundary and return idle. Physics,
+production, dock, lifetime, firing-tracker, parking, healing-search, inactive-body and
+assisted-targeting variants carry only their tag. Their data still comes from host
+tables per template, and they idle like stubs in worlds without their system.
 Every other module is a `Stub`. A stub is constructed and registered like the
 original; when it updates, it does nothing and sleeps forever, so heap order
 matches the original only until the first stub update. AI creation enters idle
@@ -39,7 +43,8 @@ and consumes the original offset draw, including stub AI subclasses. Not ported:
 - upgrades given in constructors.
 
 `rsage sim factory --profile <p>` creates all 2,115 stock templates in one world
-and reports ported and stub counts per module type.
+and reports ported and stub counts per module type, the porting metric: 24 ported
+types (9,652 modules) and 161 stub types (16,020 modules).
 
 Objects have IDs with O(1) lookup, fixed positions, template references, module
 data and condition inputs. The scenario's creation order determines module
