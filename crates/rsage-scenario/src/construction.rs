@@ -113,24 +113,29 @@ impl Store {
     ) -> Result<(Vec<bool>, usize, i32)> {
         let (map, _) = map::decode(&vfs.read(path)?)?;
         let blend = map.blend.as_ref().unwrap();
-        let restricted = blend
-            .indices
+        // RestrictConstruction per texture class, resolved once rather than per cell.
+        let class_restricted: Vec<bool> = blend
+            .classes
             .iter()
-            .map(|i| {
-                let tile = (*i as u16 as usize) / 4;
-                let Some(class) = blend
-                    .classes
-                    .iter()
-                    .find(|c| tile >= c.first_tile && tile < c.first_tile + c.num_tiles)
-                else {
-                    return false;
-                };
+            .map(|class| {
                 self.catalog
                     .definitions("Terrain", &class.name)
                     .iter()
                     .flat_map(|b| &b.fields)
                     .rfind(|e| e.token == "RestrictConstruction")
                     .is_some_and(|e| matches!(e.value, Value::Bool(true)))
+            })
+            .collect();
+        let restricted = blend
+            .indices
+            .iter()
+            .map(|i| {
+                let tile = (*i as u16 as usize) / 4;
+                blend
+                    .classes
+                    .iter()
+                    .position(|c| tile >= c.first_tile && tile < c.first_tile + c.num_tiles)
+                    .is_some_and(|c| class_restricted[c])
             })
             .collect();
         Ok((restricted, map.width as usize, map.border as i32))

@@ -13,6 +13,34 @@ struct Run {
     checker: Checker,
 }
 
+/// `check` on every item, spread over the available cores; the failures in order.
+fn in_parallel<T: Sync>(items: &[T], check: impl Fn(&T) -> Option<String> + Sync) -> Vec<String> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let workers = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let mut found: Vec<(usize, String)> = std::thread::scope(|s| {
+        let handles: Vec<_> = (0..workers.min(items.len()))
+            .map(|_| {
+                s.spawn(|| {
+                    let mut found = vec![];
+                    loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(item) = items.get(i) else {
+                            break found;
+                        };
+                        found.extend(check(item).map(|f| (i, f)));
+                    }
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap())
+            .collect()
+    });
+    found.sort();
+    found.into_iter().map(|(_, f)| f).collect()
+}
+
 /// Step a shipped scenario to its tick limit, calling `each` after every tick.
 fn play(name: &str, mut each: impl FnMut(&World)) -> Option<Run> {
     let vfs = vfs()?;
@@ -47,11 +75,11 @@ fn every_scenario_meets_its_assertions_and_expectations() {
         .filter(|n| n.ends_with(".json"))
         .collect();
     names.sort();
-    let mut failures = vec![];
-    for name in names {
-        let Some(run) = play(&name, |_| {}) else {
-            return;
-        };
+    if vfs().is_none() {
+        return;
+    }
+    let failures = in_parallel(&names, |name| {
+        let run = play(name, |_| {}).unwrap();
         let failed: Vec<_> = run
             .checker
             .outcomes
@@ -64,10 +92,8 @@ fn every_scenario_meets_its_assertions_and_expectations() {
                 )
             })
             .collect();
-        if !run.assertions || !failed.is_empty() {
-            failures.push(format!("{name}: {failed:#?}"));
-        }
-    }
+        (!run.assertions || !failed.is_empty()).then(|| format!("{name}: {failed:#?}"))
+    });
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
@@ -665,19 +691,19 @@ fn stock_default_armor_and_humvee_weapon_slots_project_from_the_catalog() {
 #[test]
 fn map_scenarios_do_not_start_visible_ground_actors_below_terrain() {
     let Some(vfs) = vfs() else { return };
-    let mut failures = vec![];
     let mut paths: Vec<_> = std::fs::read_dir(root().join("scenarios"))
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .filter(|path| path.extension().is_some_and(|e| e == "json"))
         .collect();
     paths.sort();
-    for path in paths {
-        let header: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let failures = in_parallel(&paths, |path| {
+        let header: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
         if !header["terrain"].is_object() {
-            continue;
+            return None;
         }
-        let prepared = rsage_scenario::load_with_vfs(vfs, &path).unwrap();
+        let mut failures = vec![];
+        let prepared = rsage_scenario::load_with_vfs(vfs, path).unwrap();
         let core = prepared.initial.core();
         let terrain = core.terrain().unwrap();
         for object in core.objects() {
@@ -705,10 +731,11 @@ fn map_scenarios_do_not_start_visible_ground_actors_below_terrain() {
                 ));
             }
         }
-    }
+        (!failures.is_empty()).then(|| failures.join("\n"))
+    });
     assert!(
         failures.is_empty(),
-        "{} initial actors buried:\n{}",
+        "{} scenarios with initial actors buried:\n{}",
         failures.len(),
         failures.join("\n")
     );
