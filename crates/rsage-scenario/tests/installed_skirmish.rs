@@ -32,26 +32,63 @@ fn the_scripted_opponent_is_deterministic_and_only_issues_ordinary_player_messag
     )));
 }
 
-#[test]
-fn recorded_controller_decisions_replay_without_the_controller() {
-    let value = rush();
-    let Some(mut live) = load_value("replay-live", &value) else {
+/// The controller's recorded messages, replayed without it, reproduce every checksum.
+fn replays_without_the_controller(name: &str, value: &Value, ticks: u32) {
+    let Some(mut live) = load_value(&format!("{name}-live"), value) else {
         return;
     };
-    run(&mut live, 3600);
+    run(&mut live, ticks);
     let recorded = live.core().messages().to_vec();
     let mut replay_value = value.clone();
     replay_value.as_object_mut().unwrap().remove("controllers");
     replay_value["messages"] = serde_json::to_value(&recorded).unwrap();
-    let Some(mut replay) = load_value("replay-recorded", &replay_value) else {
-        return;
-    };
-    let mut live = load_value("replay-live2", &value).unwrap();
-    for _ in 0..3600 {
+    let mut replay = load_value(&format!("{name}-recorded"), &replay_value).unwrap();
+    let mut live = load_value(&format!("{name}-live2"), value).unwrap();
+    for _ in 0..ticks {
         live.step(|_| {});
         replay.step(|_| {});
         assert_eq!(live.checksum(), replay.checksum(), "tick {}", live.tick());
     }
+}
+
+#[test]
+fn recorded_controller_decisions_replay_without_the_controller() {
+    replays_without_the_controller("rush", &rush(), 3600);
+}
+
+#[test]
+fn the_skirmish_opponent_builds_its_base_and_replays_without_the_controller() {
+    let value = scenario_value("skirmish-start");
+    let Some(mut world) = load_value("opponent", &value) else {
+        return;
+    };
+    run(&mut world, 2400);
+    let core = world.core();
+    let built: Vec<&str> = [147, 150, 152]
+        .map(|id| {
+            core.templates()[core.object(id).unwrap().template]
+                .name
+                .as_str()
+        })
+        .to_vec();
+    assert_eq!(
+        built,
+        [
+            "AmericaPowerPlant",
+            "AmericaBarracks",
+            "AmericaSupplyCenter"
+        ]
+    );
+    let opponent: Vec<_> = core.messages().iter().filter(|m| m.player == 2).collect();
+    assert!(opponent.iter().any(|m| matches!(
+        &m.message,
+        rsage_sim::objects::Message::QueueUnitCreate { unit, .. } if unit == "AmericaVehicleChinook"
+    )));
+    replays_without_the_controller(
+        "opponent",
+        &value,
+        value["tick_limit"].as_u64().unwrap() as u32,
+    );
 }
 
 #[test]
@@ -191,6 +228,16 @@ fn skirmish_start_money_template_and_waypoint_errors() {
                 json!({"players": [{"player": 1, "money": 5}], "shroud_disabled": true})
         },
         "sets the players' money",
+    );
+    fails(
+        "producer",
+        &|v| v["controllers"][0]["producer"] = json!("AmericaWarFactory"),
+        "not in its build list",
+    );
+    fails(
+        "dozer",
+        &|v| v["controllers"][0]["player"] = json!(3),
+        "without a dozer",
     );
     // The lobby's starting cash reaches every player whose template has no StartMoney.
     let mut rich = value.clone();

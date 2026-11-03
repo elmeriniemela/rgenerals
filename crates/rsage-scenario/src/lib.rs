@@ -209,8 +209,11 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         let mut map_notes = vec![];
         let controller_units: Vec<String> = controller_configs
             .iter()
-            .map(|c| match c {
-                controller::Config::Rush(r) => r.unit.clone(),
+            .flat_map(|c| {
+                controller::Controller::new(c.clone())
+                    .templates()
+                    .map(String::from)
+                    .collect::<Vec<_>>()
             })
             .collect();
         let mut map_count = 0;

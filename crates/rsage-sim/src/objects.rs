@@ -736,7 +736,7 @@ pub struct MoveSpec {
 pub const MAP_PLAYER_BASE: u32 = 1000;
 /// Player relationships: the same player is ALLIES; distinct scenario players are
 /// ENEMIES; map players (whose sides list no allies/enemies) are NEUTRAL to all others.
-fn relationship_enemies(a: u32, b: u32) -> bool {
+pub fn relationship_enemies(a: u32, b: u32) -> bool {
     a != b && a < MAP_PLAYER_BASE && b < MAP_PLAYER_BASE
 }
 /// The pathfinder's object queries.

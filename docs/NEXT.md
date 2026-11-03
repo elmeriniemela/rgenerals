@@ -1,38 +1,38 @@
-# Next task: unified skirmish world
+# Next task: Player/Team and ScriptEngine core
 
-Parts 1 to 3 are done: every terrain scenario runs every ported system
-([OBJECTS](OBJECTS.md#one-world)), `scenarios/skirmish-start.json` places each player's
-PlayerTemplate start ([OBJECTS](OBJECTS.md#skirmish-start)), and every ported module is
-a factory-built variant counted by `rsage sim factory`. Still open: no opponent plays
-from a skirmish start. Milestone 6 step 1
-([PLAN](PLAN.md#milestone-6-sequence-d32)).
+Milestone 6 step 1 is done: `scenarios/skirmish-start.json` starts both players from
+their PlayerTemplates ([OBJECTS](OBJECTS.md#skirmish-start)), every ported module is a
+factory-built variant ([OBJECTS](OBJECTS.md#object-factory)), and the scripted opponent
+builds a base and plays ten minutes ([CONTROLLER](CONTROLLER.md)). Next is milestone 6
+step 2 ([PLAN](PLAN.md#milestone-6-sequence-d32)), the start of the stock-AI chain.
 [STATUS](STATUS.md) indexes capabilities, [PARITY](PARITY.md) owns coverage and
 [UAT](UAT.md) owns pending visual review.
 
 ## Outcome
 
-A Tournament Desert skirmish start: each player gets its `PlayerTemplate` starting
-building, starting units and money as `placeNetworkBuildingsForPlayer` places them, and
-the scripted opponent plays for 10 minutes with every ported system active for every
-object it applies to. Deliver it as a stock-data scenario with expectations.
+Load the stock skirmish scripts and run the condition/action subset that the USA
+`AISkirmishPlayer` start uses (build list, first structures), on Player/Team objects,
+with explicit boundaries for everything else. Deliver it as a stock-data scenario with
+expectations from a skirmish start.
 
 ## Active contract
 
-- Part 4: the scripted opponent ([CONTROLLER](CONTROLLER.md)) plays 10 minutes from
-  `skirmish-start.json`'s player 2 start, with every ported system active.
-- Earlier scenarios keep their outcomes or are re-baselined with the reason recorded;
-  unported modules stay explicit stubs.
-- Evidence: the skirmish scenario with replay determinism and CLI/viewer agreement.
+- Refine at task start: trace the skirmish script load and the first frames of the USA
+  AI player in the original source and record the lifecycle trace (WORKFLOW).
+- Player/Team state the scripts read; unported conditions and actions are explicit
+  boundaries, never silently true or false.
+- Evidence: the stock-data scenario with replay determinism and CLI/viewer agreement.
 
 ## First reads
 
-- `crates/rsage-scenario/src/controller.rs`, [CONTROLLER](CONTROLLER.md) and the
-  skirmish start in `crates/rsage-sim/src/objects/start.rs`.
+- `ScriptEngine.cpp`, `Player.cpp`, `Team.cpp`, `AIPlayer.cpp` and
+  `AISkirmishPlayer.cpp` in the original source; [VICTORY](VICTORY.md) for the ported
+  player/team subset.
 
 ## Acceptance
 
-- Replay determinism and the stock-data skirmish scenario; CLI/viewer agreement;
-  record the changed visual outcome and demo command in UAT and the commit.
+- Replay determinism and the stock-data scenario; CLI/viewer agreement; record any
+  changed visual outcome and demo command in UAT and the commit.
 
 ## Parked
 

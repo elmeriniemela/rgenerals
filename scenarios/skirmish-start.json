@@ -1,5 +1,5 @@
 {
-  "review": "A two-player Tournament Desert skirmish start with $10000 in the lobby. Each USA player (FactionAmerica) gets its PlayerTemplate's StartingBuilding, a Command Center, on its Player_N_Start waypoint (player 1 north at (1005, 584), player 2 south at (1011, 2103)) and its StartingUnit0, a dozer, placed by findPositionAround beside it (GameLogic placeNetworkBuildingsForPlayer); the PlayerTemplate's StartMoney is 0, so both start with the lobby's $10000. Player 1's dozer builds a power plant, the Command Center trains a second dozer that builds a barracks, and the barracks trains a Ranger; player 2's dozer builds a power plant. Map objects are simulated but not drawn; construction meshes, door animations and the Command Center's other modules (special powers, radar) are not ported.",
+  "review": "A two-player Tournament Desert skirmish from the PlayerTemplate starts, ten minutes long (18000 frames). Each USA player (FactionAmerica) gets a Command Center on its Player_N_Start waypoint (player 1 north at (1005, 584), player 2 south at (1011, 2103)), a dozer placed by findPositionAround beside it, and the lobby's $10000 (GameLogic placeNetworkBuildingsForPlayer). Player 1 follows recorded commands: its dozer builds a power plant, the Command Center trains a second dozer that builds a barracks, and the barracks trains one Ranger. Player 2 is the scripted opponent (not the stock AI): its dozer builds a power plant, a barracks and a supply center whose Chinook gathers from the south-east dock; the barracks keeps training Rangers, and every five idle Rangers at the rally point attack the closest enemy structure. Watch the first wave leave around tick 2340, the barracks fall at about 4950 and release its survivors, the Command Center fall at about 15240 and release ten Rangers, and the veteran survivors stop the waves at the power plant. Map objects are simulated but not drawn; construction meshes, door animations and the Command Center's other modules (special powers, radar) are not ported.",
   "expect": [
     {
       "tick": 1,
@@ -57,50 +57,125 @@
       "money": 8200
     },
     {
-      "tick": 950,
+      "tick": 720,
       "object": 147,
-      "see": "Player 1's power plant is complete: five power",
-      "construction": -1,
-      "power": 5
-    },
-    {
-      "tick": 950,
-      "object": 148,
-      "see": "Player 2's power plant is complete",
+      "see": "The opponent's dozer has built its power plant behind its Command Center",
+      "player": 2,
       "construction": -1,
       "power": 5,
       "money": 9200
     },
     {
       "tick": 950,
-      "object": 150,
-      "see": "The second dozer has started the barracks ($600)",
-      "construction": 0,
-      "money": 7600
+      "object": 148,
+      "see": "Player 1's power plant is complete: five power",
+      "player": 1,
+      "construction": -1,
+      "power": 5
     },
     {
-      "tick": 1800,
+      "tick": 1180,
       "object": 150,
-      "see": "The barracks is complete",
+      "see": "The opponent's barracks is complete, between its Command Center and the map centre",
+      "player": 2,
       "construction": -1
     },
     {
-      "tick": 2100,
+      "tick": 1800,
       "object": 151,
-      "see": "A Ranger ($225) has walked out of the barracks",
+      "see": "Player 1's barracks is complete",
+      "construction": -1
+    },
+    {
+      "tick": 2110,
+      "object": 152,
+      "see": "The opponent's supply center is complete near the south-east supply dock",
+      "player": 2,
+      "construction": -1
+    },
+    {
+      "tick": 2110,
+      "object": 158,
+      "see": "Player 1's Ranger ($225) has walked out of its barracks",
       "state": "AI_IDLE",
       "near": [
         1195,
         660
       ],
+      "within": 2,
       "money": 7375
+    },
+    {
+      "tick": 2340,
+      "object": 153,
+      "see": "Five idle Rangers leave the opponent's rally point as the first wave, against player 1's barracks",
+      "player": 2,
+      "state": "AI_ATTACK_OBJECT"
+    },
+    {
+      "tick": 4950,
+      "object": 151,
+      "see": "The waves have destroyed player 1's barracks",
+      "removed": true
+    },
+    {
+      "tick": 5000,
+      "object": 162,
+      "see": "The supply center's Chinook carries boxes from the dock",
+      "player": 2,
+      "state": "AI_DOCK",
+      "boxes": 5
+    },
+    {
+      "tick": 5000,
+      "object": 218,
+      "see": "Rangers that survived the barracks defend player 1's base",
+      "player": 1,
+      "state": "AI_IDLE",
+      "near": [
+        1106,
+        679
+      ],
+      "within": 2
+    },
+    {
+      "tick": 15300,
+      "object": 143,
+      "see": "Later waves, paid for with supply income, have destroyed player 1's Command Center",
+      "removed": true
+    },
+    {
+      "tick": 15300,
+      "object": 303,
+      "see": "Its survivors stand where it fell",
+      "player": 1,
+      "state": "AI_IDLE",
+      "near": [
+        993,
+        580
+      ],
+      "within": 2
+    },
+    {
+      "tick": 18000,
+      "object": 148,
+      "see": "After ten minutes player 1 still holds its power plant, so it is not defeated",
+      "player": 1,
+      "defeated": false
+    },
+    {
+      "tick": 18000,
+      "object": 218,
+      "see": "Its survivors have fought off every later wave: heroic veterans",
+      "level": 3,
+      "min_shots": 900
     }
   ],
   "schema_version": 2,
   "rules": "zero_hour_1_04_source_subset_v1",
   "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
   "seed": 1,
-  "tick_limit": 2100,
+  "tick_limit": 18000,
   "terrain": {
     "map": "maps/tournament desert/tournament desert.map",
     "active_boundary": 0
@@ -168,31 +243,6 @@
       }
     },
     {
-      "tick": 50,
-      "player": 2,
-      "message": {
-        "type": "create_selected_group",
-        "new_group": true,
-        "objects": [
-          146
-        ]
-      }
-    },
-    {
-      "tick": 51,
-      "player": 2,
-      "message": {
-        "type": "dozer_construct",
-        "unit": "AmericaPowerPlant",
-        "position": [
-          1120,
-          2160,
-          0
-        ],
-        "angle": 0
-      }
-    },
-    {
       "tick": 920,
       "player": 1,
       "message": {
@@ -224,7 +274,7 @@
         "type": "create_selected_group",
         "new_group": true,
         "objects": [
-          150
+          151
         ]
       }
     },
@@ -244,13 +294,67 @@
     {
       "unit": "AmericaVehicleDozer",
       "ids": [
+        146,
         149
       ]
     },
     {
       "unit": "AmericaInfantryRanger",
       "ids": [
-        151
+        153,
+        157,
+        158,
+        218,
+        303
+      ]
+    },
+    {
+      "unit": "AmericaVehicleChinook",
+      "ids": [
+        162
+      ]
+    }
+  ],
+  "controllers": [
+    {
+      "kind": "rush",
+      "player": 2,
+      "producer": "AmericaBarracks",
+      "unit": "AmericaInfantryRanger",
+      "rally": [
+        1100,
+        1900,
+        0
+      ],
+      "group_size": 5,
+      "period": 30,
+      "queue_target": 2,
+      "build": [
+        {
+          "unit": "AmericaPowerPlant",
+          "position": [
+            1120,
+            2160,
+            0
+          ]
+        },
+        {
+          "unit": "AmericaBarracks",
+          "position": [
+            1120,
+            2027,
+            0
+          ]
+        },
+        {
+          "unit": "AmericaSupplyCenter",
+          "position": [
+            1290,
+            2420,
+            0
+          ],
+          "queue": "AmericaVehicleChinook"
+        }
       ]
     }
   ]

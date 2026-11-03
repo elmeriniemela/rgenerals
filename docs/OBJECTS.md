@@ -150,7 +150,8 @@ unit with no position is skipped. Money is the template's StartMoney, else the l
 cash (Player::init). Objects are placed after the map objects, once movement and
 construction exist; the building's power counts at once. onBuildComplete create
 modules, teams and player stats are boundaries. Tournament Desert has no rally
-waypoints. Demo: `scenarios/skirmish-start.json`.
+waypoints. Demo: `scenarios/skirmish-start.json`, a ten-minute game against the scripted
+opponent ([CONTROLLER](CONTROLLER.md)).
 
 ## Message and frame loop
 
