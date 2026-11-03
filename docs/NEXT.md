@@ -17,17 +17,22 @@ expectations from a skirmish start.
 
 ## Active contract
 
-- Refine at task start: trace the skirmish script load and the first frames of the USA
-  AI player in the original source and record the lifecycle trace (WORKFLOW).
-- Player/Team state the scripts read; unported conditions and actions are explicit
-  boundaries, never silently true or false.
-- Evidence: the stock-data scenario with replay determinism and CLI/viewer agreement.
+- Part 1 is done: `SkirmishScripts.scb` decodes through the original readers and
+  `rsage assets scripts` reports the condition/action types each list uses
+  ([SCRIPTS](SCRIPTS.md)).
+- Part 2: Player/Team runtime objects from the map sides, the skirmish slots and the
+  script file's teams, with every object in its team; replaces the "team activation not
+  ported" boundary.
+- Then: the ScriptEngine frame loop with counters, flags and timers and the USA
+  opening's conditions/actions; then the AI player's build list. Unported conditions and
+  actions are explicit boundaries, never silently true or false.
+- Evidence: stock-data scenarios with replay determinism and CLI/viewer agreement.
 
 ## First reads
 
-- `ScriptEngine.cpp`, `Player.cpp`, `Team.cpp`, `AIPlayer.cpp` and
-  `AISkirmishPlayer.cpp` in the original source; [VICTORY](VICTORY.md) for the ported
-  player/team subset.
+- `Player.cpp`, `PlayerList.cpp`, `Team.cpp` and `SidesList.cpp` (`prepareForMP_or_Skirmish`)
+  in the original source; [SCRIPTS](SCRIPTS.md) and [VICTORY](VICTORY.md) for the
+  ported player/team subset.
 
 ## Acceptance
 

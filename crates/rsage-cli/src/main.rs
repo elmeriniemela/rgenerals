@@ -90,6 +90,17 @@ enum Assets {
         #[arg(long)]
         world: bool,
     },
+    /// Decode a script file (default: the skirmish AI scripts) and report each
+    /// player's scripts and the condition/action types they use.
+    Scripts {
+        #[arg(long)]
+        profile: PathBuf,
+        #[arg(default_value = "data/scripts/skirmishscripts.scb")]
+        path: String,
+        /// Emit the decoded scripts, groups, conditions, actions and teams.
+        #[arg(long)]
+        full: bool,
+    },
     /// Query original logical ground heights, normals, cliffs, extents and terrain LOS.
     Terrain {
         #[arg(long)]
@@ -302,6 +313,7 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                 | Assets::Ini { profile, .. }
                 | Assets::Definitions { profile, .. }
                 | Assets::Map { profile, .. }
+                | Assets::Scripts { profile, .. }
                 | Assets::Pathfinding { profile, .. }
                 | Assets::Terrain { profile, .. }
                 | Assets::Model { profile, .. }
@@ -509,6 +521,39 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                             "{} top-level chunks. Height samples decoded; other map systems remain unsupported.",
                             loaded.summary.chunks.len()
                         );
+                    }
+                }
+                Assets::Scripts { path, full, .. } => {
+                    use rsage_assets::map::scripts;
+                    let file = timed(cli.timings, "assets.scripts", || {
+                        scripts::decode(&vfs.read(&path)?)
+                    })?;
+                    if full {
+                        json(&file)?;
+                    } else {
+                        let report = scripts::Report::new(&file);
+                        if cli.json {
+                            json(&report)?;
+                        } else {
+                            for p in &report.players {
+                                println!(
+                                    "{}: {} scripts in {} groups, {} condition and {} action types",
+                                    p.name,
+                                    p.scripts,
+                                    p.groups,
+                                    p.conditions.len(),
+                                    p.actions.len()
+                                );
+                            }
+                            println!(
+                                "{} teams; all players use {} of {} condition and {} of {} action types. Scripts are decoded, not run.",
+                                file.teams.len(),
+                                report.conditions.len(),
+                                scripts::CONDITIONS.len(),
+                                report.actions.len(),
+                                scripts::ACTIONS.len()
+                            );
+                        }
                     }
                 }
                 Assets::Ini { path, .. } => {

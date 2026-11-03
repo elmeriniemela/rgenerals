@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 
 pub mod objects;
 pub mod polygons;
+pub mod scripts;
 pub mod tiles;
 
 pub const MAX_MAP_BYTES: usize = 64 * 1024 * 1024;
@@ -215,6 +216,30 @@ pub fn refpack(data: &[u8], expected: usize) -> Result<(Vec<u8>, usize)> {
     Ok((out, r.pos))
 }
 
+/// DataChunkInput's CkMp table of contents: symbol ID -> name.
+fn symbol_table(r: &mut Reader<'_>) -> Result<BTreeMap<u32, String>> {
+    if r.take(4)? != b"CkMp" {
+        return Err(Error("missing CkMp table".into()));
+    }
+    let count = r.i32()?;
+    if !(1..=4096).contains(&count) {
+        return Err(Error("invalid map symbol count".into()));
+    }
+    let mut symbols = BTreeMap::new();
+    for _ in 0..count {
+        let len = usize::from(r.byte()?);
+        let name = r
+            .take(len)?
+            .iter()
+            .map(|b| char::from(*b))
+            .collect::<String>();
+        let id = r.u32()?;
+        // Original prepends mappings and resolves the last matching ID first.
+        symbols.insert(id, name);
+    }
+    Ok(symbols)
+}
+
 pub fn decode(stored: &[u8]) -> Result<(HeightMap, MapSummary)> {
     if stored.len() > MAX_MAP_BYTES {
         return Err(Error("map exceeds stored size limit".into()));
@@ -257,25 +282,7 @@ pub fn decode(stored: &[u8]) -> Result<(HeightMap, MapSummary)> {
         return Err(Error("unsupported map compression/container".into()));
     };
     let mut r = Reader::new(&data);
-    if r.take(4)? != b"CkMp" {
-        return Err(Error("missing CkMp table".into()));
-    }
-    let count = r.i32()?;
-    if !(1..=4096).contains(&count) {
-        return Err(Error("invalid map symbol count".into()));
-    }
-    let mut symbols = BTreeMap::new();
-    for _ in 0..count {
-        let len = usize::from(r.byte()?);
-        let name = r
-            .take(len)?
-            .iter()
-            .map(|b| char::from(*b))
-            .collect::<String>();
-        let id = r.u32()?;
-        // Original prepends mappings and resolves the last matching ID first.
-        symbols.insert(id, name);
-    }
+    let symbols = symbol_table(&mut r)?;
     let mut chunks = vec![];
     let mut height = None;
     let mut blend = None;

@@ -134,17 +134,17 @@ const MAX_ENTRIES: usize = 1 << 20;
 /// MAX_PLAYER_COUNT in the original sides reader.
 const MAX_PLAYER_COUNT: i32 = 16;
 
-fn count(r: &mut Reader<'_>, what: &str) -> Result<usize> {
+pub(super) fn count(r: &mut Reader<'_>, what: &str) -> Result<usize> {
     let n = r.i32()?;
     if !(0..MAX_ENTRIES as i32).contains(&n) {
         return Err(Error(format!("invalid {what} count")));
     }
     Ok(n as usize)
 }
-fn real(r: &mut Reader<'_>) -> Result<f32> {
+pub(super) fn real(r: &mut Reader<'_>) -> Result<f32> {
     Ok(f32::from_bits(r.u32()?))
 }
-fn ascii(r: &mut Reader<'_>) -> Result<String> {
+pub(super) fn ascii(r: &mut Reader<'_>) -> Result<String> {
     let len = usize::from(r.u16()?);
     Ok(r.take(len)?.iter().map(|b| char::from(*b)).collect())
 }
@@ -160,7 +160,7 @@ fn unicode(r: &mut Reader<'_>) -> Result<String> {
     Ok(String::from_utf16_lossy(&units))
 }
 /// DataChunkInput::readDict.
-fn dict(r: &mut Reader<'_>, symbols: &BTreeMap<u32, String>) -> Result<Dict> {
+pub(super) fn dict(r: &mut Reader<'_>, symbols: &BTreeMap<u32, String>) -> Result<Dict> {
     let len = r.u16()?;
     let mut entries = Vec::with_capacity(usize::from(len));
     for _ in 0..len {
@@ -184,7 +184,7 @@ fn dict(r: &mut Reader<'_>, symbols: &BTreeMap<u32, String>) -> Result<Dict> {
     Ok(Dict(entries))
 }
 /// Nested chunks: (symbol name, version, payload).
-fn chunks<'a>(
+pub(super) fn chunks<'a>(
     data: &'a [u8],
     symbols: &BTreeMap<u32, String>,
 ) -> Result<Vec<(String, u16, &'a [u8])>> {
