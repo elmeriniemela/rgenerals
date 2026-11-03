@@ -45,6 +45,9 @@ pub struct Expectation {
     /// Team name (a skirmish's map objects, slot players and their AI teams).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<String>,
+    /// Whether this object's runtime Team instance has activated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team_active: Option<bool>,
     /// Thing template name (objects created during play).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit: Option<String>,
@@ -152,6 +155,8 @@ impl Checker {
                 e.construction
                     .is_none_or(|p| site.is_some_and(|s| s.percent == p))
                     && e.money.is_none_or(|m| player.is_some_and(|p| p.money == m))
+                    && e.team_active
+                        .is_none_or(|active| world.core().team_active(e.object) == Some(active))
                     && e.power
                         .is_none_or(|m| player.is_some_and(|p| p.production == m))
                     && e.boxes
@@ -227,6 +232,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.inside.is_some()
                 || e.player.is_some()
                 || e.team.is_some()
+                || e.team_active.is_some()
                 || e.unit.is_some())
         {
             return Err(crate::Error(
@@ -297,6 +303,9 @@ pub fn describe(world: &World, id: u32) -> String {
     }
     if let Some(t) = world.core().team_name(id) {
         observed.push_str(&format!(" team {t}"));
+        if let Some(active) = world.core().team_active(id) {
+            observed.push_str(if active { " active" } else { " inactive" });
+        }
     }
     if let Some(u) = unit_name(world, id) {
         observed.push_str(&format!(" unit {u}"));

@@ -724,6 +724,20 @@ impl Store {
         };
         Ok((rules, structures, gatherers))
     }
+    pub fn team_rules(&self) -> rsage_sim::teams::Rules {
+        let ai: Vec<Entry> = self
+            .catalog
+            .of_kind("AIData")
+            .flat_map(|b| b.fields.iter().cloned())
+            .collect();
+        rsage_sim::teams::Rules {
+            seconds: factory::real(&ai, "TeamSeconds", 10.0),
+            poor_rate: factory::real(&ai, "TeamsPoorRate", 1.0),
+            wealthy_rate: factory::real(&ai, "TeamsWealthyRate", 1.0),
+            resources_to_build: factory::real(&ai, "TeamResourcesToStart", 1.0),
+            max_recruit_distance: factory::real(&ai, "MaxRecruitRadius", 500.0),
+        }
+    }
     /// getBoundingSphereRadius.
     pub fn bounding_sphere(&self, name: &str) -> Result<f32> {
         let g = self.geometry(name)?;

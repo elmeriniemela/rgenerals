@@ -175,6 +175,7 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
         "ENABLE_SCRIPT" => Action::Enable { name: s(0) },
         "DISABLE_SCRIPT" => Action::Disable { name: s(0) },
         "CALL_SUBROUTINE" => Action::Call { name: s(0) },
+        "BUILD_TEAM" => Action::BuildTeam { team: s(0) },
         "OBJECTLIST_ADDOBJECTTYPE" => Action::AddObjectType {
             list: s(0),
             object: s(1),

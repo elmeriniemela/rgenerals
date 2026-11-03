@@ -454,19 +454,26 @@ fn material(
         } else {
             ids
         };
-        let uv = stage.one(0x4a)?.data;
-        if uv.len() != nv * 8 {
-            return Err(Error("W3D UV count mismatch".into()));
-        }
-        let mut r = Reader::new(uv);
-        // Stock UVs can be NaN (the Raptor's); such a coordinate draws as zero.
-        let mut coordinate = || -> Result<f32> {
-            let v = f32::from_bits(r.u32()?);
-            Ok(if v.is_finite() { v } else { 0.0 })
+        // read_texture_stage accepts a stage without a texcoord chunk. The static
+        // preview supplies zero coordinates when no stored UV array exists.
+        let uvs = if let Some(uv) = stage.children.iter().find(|c| c.id == 0x4a) {
+            let uv = uv.data;
+            if uv.len() != nv * 8 {
+                return Err(Error("W3D UV count mismatch".into()));
+            }
+            let mut r = Reader::new(uv);
+            // Stock UVs can be NaN (the Raptor's); such a coordinate draws as zero.
+            let mut coordinate = || -> Result<f32> {
+                let v = f32::from_bits(r.u32()?);
+                Ok(if v.is_finite() { v } else { 0.0 })
+            };
+            let uvs: Vec<[f32; 2]> = (0..nv)
+                .map(|_| Ok(texture_coordinate(coordinate()?, coordinate()?)))
+                .collect::<Result<_>>()?;
+            uvs
+        } else {
+            vec![[0.0; 2]; nv]
         };
-        let uvs: Vec<[f32; 2]> = (0..nv)
-            .map(|_| Ok(texture_coordinate(coordinate()?, coordinate()?)))
-            .collect::<Result<_>>()?;
         (triangle_texture_ids, uvs)
     };
     let uv_bytes: Vec<u8> = uvs.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
@@ -999,9 +1006,14 @@ pub fn load(vfs: &VirtualFileSystem, path: &str) -> Result<LoadedModel> {
             .iter()
             .find(|m| m.name.eq_ignore_ascii_case(&sub.name));
         let Some(mesh) = mesh else {
-            // Only known collision box records may be omitted.
-            let boxes = chunks_from_boxes(&files[0].document, &sub.name);
-            if !boxes {
+            // HLodClass::Init skips a missing local prototype when Create_Render_Obj
+            // returns NULL. Stock Pathfinder HLODs reference absent toe helpers.
+            // External prototypes still require on-demand loading, which is unported.
+            let local = sub
+                .name
+                .split_once('.')
+                .is_some_and(|(container, _)| container.eq_ignore_ascii_case(&hlod.name));
+            if !chunks_from_boxes(&files[0].document, &sub.name) && !local {
                 return Err(Error(format!("unresolved W3D subobject {}", sub.name)));
             }
             omitted_subobjects.push(sub.name.clone());

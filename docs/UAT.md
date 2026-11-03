@@ -321,3 +321,39 @@ cargo run --release -p rsage-viewer -- scenarios/base-expansion.json --paused
 cargo run --release -p rsage-viewer -- scenarios/supply-production.json --paused
 cargo run --release -p rsage-viewer -- scenarios/supply-gather.json --paused
 ```
+
+Scenario `scenarios/skirmish-start.json`. Changed: the stock BUILD_TEAM script now
+trains a reserve dozer early, and automatic production conditions build the first
+three-Ranger and three-Humvee teams, followed by later infantry and Comanche teams.
+Units exit on inactive instances and activate once the composition is ready; the
+expectations show that transition. Both AI dozers build the base. The free Chinook
+now waits for actual center completion, and the total gatherer count follows the
+stock Normal side setting. Inspect the team compositions, Ranger animations,
+factory exits and base expansion. Polygon guards, transport partitioning and
+sequential/generic attacks remain explicit boundaries, so teams wait at their exits.
+Headless expectations and CPU-only preparation pass; visual review is pending
+([SCRIPTS](SCRIPTS.md#authored-team-production-lifecycle)).
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/skirmish-start.json --paused
+```
+
+Scenario `scenarios/skirmish-ai-recovery.json`. Changed: the stock script pays for
+its reserve before the starting dozer dies; it leaves the Command Center on an
+inactive authored team, activates and resumes building once the Crusaders withdraw.
+Inspect that recovery and the completed center's free/paid Chinooks. The expectations
+and runtime presentation IDs now follow that source behavior. Headless checks pass;
+visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/skirmish-ai-recovery.json --paused
+```
+
+Scenario `scenarios/base-expansion.json`. Changed: the free Chinook waits until its
+supply center finishes construction. The Ranger therefore exits first; delivery
+and account timings have changed. Inspect the completed center's free exit and both
+Chinooks gathering. Headless expectations pass; visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/base-expansion.json --paused
+```

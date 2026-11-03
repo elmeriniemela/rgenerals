@@ -6,7 +6,7 @@
 //! bridge repair and rebuild holes remain boundaries.
 use super::*;
 use crate::construction::Stage;
-mod economy;
+pub(super) mod economy;
 
 const LOGICFRAMES_PER_SECOND: i32 = 30;
 const PATHFIND_CELL_SIZE: f32 = 10.0;
@@ -83,6 +83,8 @@ pub struct Player {
     pub can_build_base: bool,
     pub can_build_units: bool,
     pub team_delay: i32,
+    pub team_timer: i32,
+    pub team_ready: bool,
     pub build_queue: Vec<economy::Order>,
     pub ready_queue: Vec<economy::Order>,
     pub base_center: [f32; 2],
@@ -165,6 +167,8 @@ impl World {
                 can_build_base: true,
                 can_build_units: true,
                 team_delay: 0,
+                team_timer: 2,
+                team_ready: false,
                 build_queue: vec![],
                 ready_queue: vec![],
                 base_center: [0.0; 2],
@@ -189,13 +193,13 @@ impl World {
         }
         Ok(())
     }
-    fn ai(&mut self, i: usize) -> &mut Player {
+    pub(super) fn ai(&mut self, i: usize) -> &mut Player {
         &mut self.skirmish.as_mut().unwrap().players[i]
     }
-    fn ai_ref(&self, i: usize) -> &Player {
+    pub(super) fn ai_ref(&self, i: usize) -> &Player {
         &self.skirmish.as_ref().unwrap().players[i]
     }
-    fn ai_index(&self, player: u32) -> Option<usize> {
+    pub(super) fn ai_index(&self, player: u32) -> Option<usize> {
         self.skirmish
             .as_ref()?
             .players
@@ -206,7 +210,7 @@ impl World {
         let i = self.ai_index(player)?;
         self.skirmish.as_ref().unwrap().players[i].enemy
     }
-    fn template_index(&self, name: &str) -> Option<usize> {
+    pub(super) fn template_index(&self, name: &str) -> Option<usize> {
         self.templates.iter().position(|t| t.name == name)
     }
     fn ground(&self, x: f32, y: f32) -> f32 {
@@ -314,7 +318,7 @@ impl World {
         }
     }
     /// AIPlayer::computeCenterAndRadiusOfBase.
-    fn ai_compute_base_center(&mut self, i: usize) {
+    pub(super) fn ai_compute_base_center(&mut self, i: usize) {
         let entries: Vec<([f32; 3], usize)> = self
             .ai_ref(i)
             .build_list
@@ -460,7 +464,7 @@ impl World {
             .and_then(|c| c.report.players.get(&player))
             .is_none_or(|p| p.production >= p.consumption)
     }
-    fn money(&self, player: u32) -> u32 {
+    pub(super) fn money(&self, player: u32) -> u32 {
         self.construction
             .as_ref()
             .and_then(|c| c.report.players.get(&player))

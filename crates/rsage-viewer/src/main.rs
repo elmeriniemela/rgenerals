@@ -600,3 +600,53 @@ mod shader_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod installed_team_preparation {
+    /// Synthetic skirmish setup with stock data, not a shipped scenario (D34).
+    /// prepare() is CPU-only: no EventLoop, window, device or GPU.
+    #[test]
+    fn stock_team_catalog_prepares_without_changing_the_authoritative_world() {
+        let Some(profile) = std::env::var_os("RSAGE_PROFILE") else {
+            eprintln!("skipped: set RSAGE_PROFILE for installed-content checks");
+            return;
+        };
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&root.join(profile)).unwrap();
+        let path = root.join(format!(
+            "target/viewer-team-preparation-{}.json",
+            std::process::id()
+        ));
+        let fixture = serde_json::json!({
+            "schema_version":2,"rules":rsage_sim::RULES,"content_fingerprint":vfs.fingerprint,
+            "seed":7,"tick_limit":30,"objects":[],"messages":[],"assertions":[],"map_objects":true,
+            "terrain":{"map":"maps/tournament desert/tournament desert.map","active_boundary":0},
+            "skirmish":{"money":10000,"players":[{"player":1,"template":"FactionAmerica","start":1},{"player":2,"template":"FactionAmerica","start":2,"ai":true}]},
+            "review":"Synthetic installed-data team preparation contract","expect":[]
+        });
+        std::fs::write(&path, serde_json::to_vec(&fixture).unwrap()).unwrap();
+        let expected = rsage_scenario::load_with_vfs(vfs, &path).unwrap();
+        let (player, view) = super::prepare(vfs, &path, false).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(
+            expected.initial.core().checksum(),
+            player.world.core().checksum()
+        );
+        assert!(
+            view.static_models
+                .iter()
+                .any(|m| m.unit == "AmericaVehicleHumvee")
+        );
+        assert!(
+            player
+                .world
+                .core()
+                .team_system()
+                .unwrap()
+                .specs
+                .iter()
+                .any(|s| s.units.iter().any(|u| u.name == "AmericaInfantryRanger"))
+        );
+    }
+}

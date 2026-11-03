@@ -1,5 +1,5 @@
 {
-  "review": "Three USA Crusaders attack the skirmish AI starting dozer, then withdraw north at tick 450. The stock USA AI queues one replacement dozer at its Command Center, pays $1000 and resumes base construction. Its supply center later spawns a free Chinook and trains additional gatherers; they deliver supplies without scripted production orders. Inspect the replacement leaving the Command Center and the resumed build. Combat teams, construction meshes and effects remain unported.",
+  "review": "Three USA Crusaders kill the southern skirmish AI starting dozer, then withdraw north on individual orders at tick 450. The stock USA BUILD_TEAM script has trained a reserve dozer at the Command Center for $1000. It leaves on its inactive team, activates, then resumes base building once the site is safe. The completed supply center spawns its free Chinook and trains two additional gatherers through economy work orders. Inspect the reserve exit, activation and recovery. Construction meshes, effects, polygon guards and sequential team combat scripts remain unported.",
   "expect": [
     {
       "tick": 450,
@@ -10,31 +10,40 @@
     {
       "tick": 600,
       "object": 150,
-      "see": "The Command Center still stands; no replacement is bought until a safe build site can be considered",
+      "see": "The stock BUILD_TEAM script has already paid for and trained the reserve dozer",
       "unit": "AmericaCommandCenter",
       "queued": 0,
-      "money": 12200
+      "money": 11200
+    },
+    {
+      "tick": 600,
+      "object": 163,
+      "see": "The reserve dozer is still following its production exit path on an inactive team",
+      "unit": "AmericaVehicleDozer",
+      "team": "USA Replace Dozer1",
+      "team_active": false
     },
     {
       "tick": 900,
       "object": 150,
-      "see": "The AI has queued exactly one replacement dozer and paid $1000",
-      "queued": 1,
-      "money": 11200
-    },
-    {
-      "tick": 1200,
-      "object": 175,
-      "see": "The replacement leaves the Command Center on the AI default team; its first power plant is paid for",
-      "unit": "AmericaVehicleDozer",
-      "player": 2,
-      "team": "teamSkirmishAmerica1",
-      "health": 250,
+      "see": "The reserve dozer has started base building after the attackers withdraw",
+      "queued": 0,
       "money": 10400
     },
     {
+      "tick": 1200,
+      "object": 163,
+      "see": "The trained reserve dozer resumes base building on its authored team",
+      "unit": "AmericaVehicleDozer",
+      "player": 2,
+      "team": "USA Replace Dozer1",
+      "health": 250,
+      "money": 10400,
+      "team_active": true
+    },
+    {
       "tick": 3000,
-      "object": 176,
+      "object": 180,
       "see": "The replacement has completed the power plant and begun the supply center",
       "unit": "AmericaPowerPlant",
       "construction": -1,
@@ -42,15 +51,15 @@
     },
     {
       "tick": 6000,
-      "object": 177,
+      "object": 181,
       "see": "The supply center is complete and supply deposits have started funding expansion",
       "unit": "AmericaSupplyCenter",
       "construction": -1,
-      "money": 7400
+      "money": 7700
     },
     {
       "tick": 6000,
-      "object": 178,
+      "object": 182,
       "see": "The center free Chinook is gathering on its own",
       "unit": "AmericaVehicleChinook",
       "state": "AI_DOCK",
@@ -58,8 +67,8 @@
     },
     {
       "tick": 6000,
-      "object": 182,
-      "see": "Three more gatherers have been trained through paid work orders",
+      "object": 185,
+      "see": "The center has trained both paid gatherers in addition to its free Chinook",
       "unit": "AmericaVehicleChinook",
       "state": "AI_DOCK",
       "player": 2
@@ -241,16 +250,15 @@
     {
       "unit": "AmericaVehicleDozer",
       "ids": [
-        175
+        163
       ]
     },
     {
       "unit": "AmericaVehicleChinook",
       "ids": [
-        178,
-        180,
-        181,
-        182
+        182,
+        184,
+        185
       ]
     }
   ]

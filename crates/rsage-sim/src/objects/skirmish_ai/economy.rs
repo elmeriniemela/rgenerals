@@ -9,11 +9,21 @@ pub struct Order {
     pub gatherer: bool,
     pub completed: bool,
     pub started: u32,
+    pub instance: Option<u32>,
+    pub needed: i32,
+    pub done: i32,
+    pub required: bool,
+    pub priority: bool,
 }
 
 impl World {
     /// findFactory: first idle build-list factory, otherwise last busy if allowed.
-    fn ai_find_factory(&self, i: usize, template: usize, busy_ok: bool) -> Option<u32> {
+    pub(in crate::objects) fn ai_find_factory(
+        &self,
+        i: usize,
+        template: usize,
+        busy_ok: bool,
+    ) -> Option<u32> {
         let player = self.ai_ref(i).player;
         let c = self.construction.as_ref()?;
         let p = self.production.as_ref()?;
@@ -44,9 +54,11 @@ impl World {
         busy
     }
 
-    fn ai_start_training(&mut self, i: usize, k: usize) {
+    pub(in crate::objects) fn ai_start_training(&mut self, i: usize, k: usize) {
         let template = self.ai(i).build_queue[k].template;
-        let Some(factory) = self.ai_find_factory(i, template, true) else {
+        let Some(factory) =
+            self.ai_find_factory(i, template, self.ai_ref(i).build_queue[k].priority)
+        else {
             return;
         };
         let q = &self.production.as_ref().unwrap().queues[&factory];
@@ -79,6 +91,11 @@ impl World {
                 gatherer,
                 completed: false,
                 started,
+                instance: None,
+                needed: 1,
+                done: 0,
+                required: true,
+                priority: true,
             },
         );
         self.ai(i).team_delay = 0;
@@ -117,7 +134,9 @@ impl World {
             .position(|o| o.factory == Some(factory) && o.template == template && !o.completed);
         if let Some(k) = found {
             let gatherer = self.ai(i).build_queue[k].gatherer;
-            self.ai(i).build_queue[k].completed = true;
+            self.ai(i).build_queue[k].done += 1;
+            self.ai(i).build_queue[k].completed =
+                self.ai_ref(i).build_queue[k].done >= self.ai_ref(i).build_queue[k].needed;
             self.ai(i).build_queue[k].factory = None;
             let team = self
                 .players
@@ -128,6 +147,10 @@ impl World {
                 .default_team;
             let index = self.index(unit).unwrap();
             self.objects[index].as_mut().unwrap().team = Some(team);
+            if let Some(instance) = self.ai_ref(i).build_queue[k].instance {
+                self.assign_team_instance(unit, instance);
+                self.team_produced_home(unit, instance);
+            }
             if let Some(truck) = self.objects[index]
                 .as_mut()
                 .unwrap()
@@ -255,38 +278,18 @@ impl World {
         }
     }
 
-    pub(super) fn ai_update_economy(&mut self, i: usize) {
-        // checkReadyTeams precedes checkQueuedTeams. These teams are already-active
-        // default teams; readiness only releases their bookkeeping, with no OnCreate.
-        let player = self.ai_ref(i).player;
-        let all_idle = self
-            .objects()
-            .filter(|o| o.actor.player == player)
-            .all(|o| o.ai.as_ref().is_none_or(|a| a.state() == Some(ai::AI_IDLE)));
-        let now = self.tick;
-        self.ai(i)
-            .ready_queue
-            .retain(|o| !all_idle && o.started.saturating_add(1800) >= now);
-        let mut k = 0;
-        while k < self.ai_ref(i).build_queue.len() {
-            if self.ai_ref(i).build_queue[k].completed {
-                let o = self.ai(i).build_queue.remove(k);
-                self.ai(i).ready_queue.insert(0, o);
-            } else {
-                k += 1;
-            }
-        }
-        if !self.ai_ref(i).can_build_units {
-            return;
-        }
-        self.ai(i).team_delay -= 1;
-        if self.ai_ref(i).team_delay > 0 {
-            return;
-        }
+    pub(in crate::objects) fn pump_team_orders(&mut self, i: usize) {
         self.ai_queue_supply_truck(i);
+        let player = self.ai_ref(i).player;
         for k in 0..self.ai_ref(i).build_queue.len() {
+            if self.ai_ref(i).build_queue[k].completed {
+                continue;
+            }
             if self.ai_ref(i).build_queue[k].factory.is_none() {
-                self.ai_start_training(i, k);
+                self.recruit_for_order(i, k);
+                if !self.ai_ref(i).build_queue[k].completed {
+                    self.ai_start_training(i, k);
+                }
             } else {
                 let factory = self.ai_ref(i).build_queue[k].factory.unwrap();
                 if self
@@ -296,6 +299,43 @@ impl World {
                     self.ai(i).build_queue[k].factory = None;
                 }
             }
+        }
+    }
+    pub(super) fn ai_update_economy(&mut self, i: usize) {
+        self.check_authored_teams(i);
+        // checkReadyTeams precedes checkQueuedTeams. These teams are already-active
+        // default teams; readiness only releases their bookkeeping, with no OnCreate.
+        let player = self.ai_ref(i).player;
+        let all_idle = self
+            .objects()
+            .filter(|o| o.actor.player == player)
+            .all(|o| o.ai.as_ref().is_none_or(|a| a.state() == Some(ai::AI_IDLE)));
+        let now = self.tick;
+        self.ai(i).ready_queue.retain(|o| {
+            o.instance.is_some() || (!all_idle && o.started.saturating_add(1800) >= now)
+        });
+        let mut k = 0;
+        while k < self.ai_ref(i).build_queue.len() {
+            if self.ai_ref(i).build_queue[k].instance.is_none()
+                && self.ai_ref(i).build_queue[k].completed
+            {
+                let o = self.ai(i).build_queue.remove(k);
+                self.ai(i).ready_queue.insert(0, o);
+            } else {
+                k += 1;
+            }
+        }
+        if !self.ai_ref(i).can_build_units {
+            return;
+        }
+        self.team_production_timer(i);
+        self.ai(i).team_delay -= 1;
+        if self.ai_ref(i).team_delay > 0 {
+            return;
+        }
+        self.pump_team_orders(i);
+        if self.ai_ref(i).team_ready && self.select_authored_team(i) {
+            self.pump_team_orders(i);
         }
         self.ai(i).team_delay = 150;
     }

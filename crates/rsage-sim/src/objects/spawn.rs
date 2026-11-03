@@ -15,6 +15,15 @@ impl World {
         else {
             unreachable!()
         };
+        let under_construction = self
+            .construction
+            .as_ref()
+            .and_then(|c| {
+                c.report
+                    .sites
+                    .get(&self.objects[index].as_ref().unwrap().actor.id)
+            })
+            .is_some_and(|s| s.under_construction);
         let o = self.objects[index].as_mut().unwrap();
         let state = o.spawn_states.entry(slot).or_default();
         if self.tick < state.next_check {
@@ -24,7 +33,7 @@ impl World {
         // replacementTimes contains 0 (listIndex); compare strictly greater.
         if state.spawned.is_some()
             || self.tick == 0
-            || o.conditions.constructing
+            || under_construction
             || o.sold
             || o.actor.health <= 0.0
         {

@@ -35,6 +35,9 @@ fn pivot(text: &str, parent: u32, t: [f32; 3]) -> Vec<u8> {
     p
 }
 fn model(bone: u16, index: u32) -> Vec<u8> {
+    model_with_subobject(bone, index, None)
+}
+fn model_with_subobject(bone: u16, index: u32, missing: Option<&str>) -> Vec<u8> {
     let mut h = words(&[0x40002, 0x20000]);
     h.extend(name("BODY", 16));
     h.extend(name("SKN", 16));
@@ -60,12 +63,17 @@ fn model(bone: u16, index: u32) -> Vec<u8> {
     let mut header = words(&[0x10000, 1]);
     header.extend(name("SKN", 16));
     header.extend(name("SKL", 16));
-    let mut lodheader = words(&[1]);
+    let mut lodheader = words(&[if missing.is_some() { 2 } else { 1 }]);
     lodheader.extend(f32::MAX.to_le_bytes());
     let mut sub = words(&[0]);
     sub.extend(name("SKN.BODY", 32));
     let mut lod = chunk(0x703, &lodheader, false);
     lod.extend(chunk(0x704, &sub, false));
+    if let Some(missing) = missing {
+        let mut sub = words(&[0]);
+        sub.extend(name(missing, 32));
+        lod.extend(chunk(0x704, &sub, false));
+    }
     let mut hlod = chunk(0x701, &header, false);
     hlod.extend(chunk(0x702, &lod, true));
     let mut out = chunk(0, &mesh, true);
@@ -202,6 +210,16 @@ fn model_resolves_verified_external_hierarchy_and_rejects_missing_bones() {
         assert_eq!(pose.geometry_sha256, inspected.geometry_sha256);
         assert_eq!(pose.transforms_sha256, inspected.transforms_sha256);
     }
+    fs::write(
+        &path,
+        model_with_subobject(1, 2, Some("skn.missing_helper")),
+    )
+    .unwrap();
+    let local = w3d::load(&mount(), "art/w3d/skn.w3d").unwrap();
+    assert_eq!(local.meshes.len(), 1);
+    assert_eq!(local.omitted_subobjects, ["skn.missing_helper"]);
+    fs::write(&path, model_with_subobject(1, 2, Some("external.mesh"))).unwrap();
+    assert!(w3d::load(&mount(), "art/w3d/skn.w3d").is_err());
     fs::write(&path, self::model(2, 2)).unwrap();
     assert!(w3d::load(&mount(), "art/w3d/skn.w3d").is_err());
     fs::remove_file(zh.join("art/w3d/skl.w3d")).unwrap();
@@ -618,7 +636,7 @@ fn raw_animation_rejects_malformed_channels_and_retains_exporter_excess() {
 
 #[test]
 fn single_pass_material_shader_arrays_alpha_test_and_untextured_meshes() {
-    let make = |vertex_ids: &[u32], shader_id: u32, textured: bool| {
+    let make = |vertex_ids: &[u32], shader_id: u32, textured: bool, with_uv: bool| {
         let mut out = chunk(
             0x28,
             &words(&[1, 2, 2, if textured { 1 } else { 0 }]),
@@ -674,14 +692,16 @@ fn single_pass_material_shader_arrays_alpha_test_and_untextured_meshes() {
         pass.extend(chunk(0x3a, &words(&[shader_id]), false));
         if textured {
             let mut stage = chunk(0x49, &words(&[0]), false);
-            stage.extend(chunk(0x4a, &floats(&[0.0; 6]), false));
+            if with_uv {
+                stage.extend(chunk(0x4a, &floats(&[0.0; 6]), false));
+            }
             pass.extend(chunk(0x48, &stage, true));
         }
         out.extend(chunk(0x38, &pass, true));
         material_model(out)
     };
     for textured in [true, false] {
-        let decoded = w3d::decode(&make(&[1], 1, textured)).unwrap();
+        let decoded = w3d::decode(&make(&[1], 1, textured, true)).unwrap();
         let m = decoded.meshes[0].material.as_ref().unwrap();
         assert_eq!(m.styles.len(), 2);
         assert_eq!(m.styles[1].diffuse, [0, 128, 0]);
@@ -696,6 +716,11 @@ fn single_pass_material_shader_arrays_alpha_test_and_untextured_meshes() {
         }
     }
     for (ids, shader) in [(&[2][..], 0), (&[0, 1, 0][..], 0), (&[0][..], 2)] {
-        assert!(w3d::decode(&make(ids, shader, true)).is_err());
+        assert!(w3d::decode(&make(ids, shader, true, true)).is_err());
     }
+    let no_uv = w3d::decode(&make(&[1], 1, true, false)).unwrap();
+    assert_eq!(
+        no_uv.meshes[0].material.as_ref().unwrap().uvs,
+        [[0.0; 2]; 3]
+    );
 }

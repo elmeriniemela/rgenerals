@@ -149,6 +149,9 @@ pub enum Action {
         list: String,
         object: String,
     },
+    BuildTeam {
+        team: String,
+    },
     /// SKIRMISH_BUILD_BUILDING on the current player.
     BuildBuilding {
         template: String,
@@ -223,6 +226,7 @@ pub struct Counter {
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Engine {
     pub lists: Vec<List>,
+    pub calling_team: Option<u32>,
     pub counters: Vec<Counter>,
     pub flags: Vec<(String, bool)>,
     pub object_lists: Vec<(String, Vec<String>)>,

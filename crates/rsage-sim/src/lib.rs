@@ -32,3 +32,5 @@ pub mod weapon_set;
 pub mod objects;
 mod shared;
 pub use shared::*;
+
+pub mod teams;

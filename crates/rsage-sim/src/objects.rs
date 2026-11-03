@@ -33,6 +33,7 @@ mod spawn;
 mod start;
 mod supply;
 mod targeting;
+mod teams;
 mod upgrade;
 mod veterancy;
 mod victory;
@@ -519,6 +520,7 @@ pub struct Object {
     pub actor: Actor,
     /// Index into the player registry's teams (None without host players).
     pub team: Option<usize>,
+    pub team_instance: Option<u32>,
     pub position: [f32; 3],
     /// Setup orientation, used when the partition registers the object.
     angle: f32,
@@ -707,6 +709,7 @@ pub struct World {
     scripts: Option<Box<crate::scripts::Engine>>,
     /// The skirmish AI players once enabled.
     skirmish: Option<Box<skirmish_ai::System>>,
+    teams: Option<Box<crate::teams::System>>,
 }
 
 /// One victim's health change from `hit`.
@@ -1118,6 +1121,7 @@ impl World {
             boundaries: vec![],
             scripts: None,
             skirmish: None,
+            teams: None,
         };
         for setup in &s.objects {
             world.new_object(setup)?;
@@ -1316,6 +1320,7 @@ impl World {
         let index = self.objects.len() as u32;
         self.objects.push(Some(Object {
             team,
+            team_instance: team.filter(|_| self.teams.is_some()).map(|t| t as u32),
             actor: Actor {
                 id,
                 player: setup.player,
@@ -4634,6 +4639,7 @@ impl World {
                 u32::from(o.garrisoned),
                 opt(o.contained_by),
                 opt(o.team.map(|t| t as u32)),
+                opt(o.team_instance),
                 o.producer,
             ] {
                 word(v);
@@ -4771,6 +4777,10 @@ impl World {
                     ai.hash_supply(&mut crc);
                 }
             }
+        }
+        if let Some(t) = &self.teams {
+            crc.update(b"team-instances-v1");
+            crc.update(&serde_json::to_vec(t).expect("serializable teams"));
         }
         if let Some(s) = &self.skirmish {
             crc.update(b"skirmish-ai-state-v1");

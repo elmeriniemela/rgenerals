@@ -124,7 +124,8 @@ target/release/rsage --json sim bench --profile artifacts/stock.json scenarios/r
 The checksum schema `rsage-object-world-state-v4` (spatial/physics/locomotor/movement
 variants v2) is a diagnostic binary word CRC, not retail snapshot compatibility.
 It covers configuration, module identities, scheduler, RNG, objects, messages,
-selections/group IDs, outer AI, skirmish economy queues/timers, one-shot spawn state and slow-death
+selections/group IDs, outer AI, skirmish economy queues/timers, authored team instances/condition copies,
+one-shot spawn state and slow-death
 runtime; presentation is excluded.
 Checks assert
 fixture behavior, events, states and determinism, not checksum values.

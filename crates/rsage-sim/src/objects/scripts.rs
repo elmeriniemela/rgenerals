@@ -72,6 +72,7 @@ impl World {
                 }
             }
         }
+        self.update_authored_team_states(&mut engine);
         self.scripts = Some(engine);
     }
     fn execute_script(
@@ -97,6 +98,30 @@ impl World {
         // Script conditions naming teams iterate team instances; team conditions are
         // not ported, so every script evaluates once without a condition team.
         let script = engine.script(at).clone();
+        let Some(value) = self.evaluate_script_terms(engine, player, &script) else {
+            return;
+        };
+        if value {
+            if !script.actions.is_empty() {
+                engine.fired.push((self.tick, player, script.name.clone()));
+                self.execute_actions(engine, player, &script.actions);
+            }
+            if script.one_shot {
+                engine.script_mut(at).active = false;
+            }
+        } else if !script.false_actions.is_empty() {
+            self.execute_actions(engine, player, &script.false_actions);
+            if script.one_shot {
+                engine.script_mut(at).active = false;
+            }
+        }
+    }
+    fn evaluate_script_terms(
+        &mut self,
+        engine: &mut Engine,
+        player: u32,
+        script: &crate::scripts::Script,
+    ) -> Option<bool> {
         let mut value = false;
         for term in &script.conditions {
             if term.is_empty() {
@@ -116,7 +141,7 @@ impl World {
                             _ => "?",
                         };
                         self.script_boundary(engine, "condition", name);
-                        return;
+                        return None;
                     }
                 }
             }
@@ -125,20 +150,7 @@ impl World {
                 break;
             }
         }
-        if value {
-            if !script.actions.is_empty() {
-                engine.fired.push((self.tick, player, script.name.clone()));
-                self.execute_actions(engine, player, &script.actions);
-            }
-            if script.one_shot {
-                engine.script_mut(at).active = false;
-            }
-        } else if !script.false_actions.is_empty() {
-            self.execute_actions(engine, player, &script.false_actions);
-            if script.one_shot {
-                engine.script_mut(at).active = false;
-            }
-        }
+        Some(value)
     }
     fn script_boundary(&mut self, engine: &mut Engine, kind: &str, name: &str) {
         let note = format!("{kind} {name}");
@@ -154,8 +166,10 @@ impl World {
     fn script_player(&self, current: u32, side: &str) -> Option<u32> {
         let registry = self.players.as_ref()?;
         match side {
-            THIS_PLAYER => Some(current),
-            THIS_PLAYER_ENEMY => self.skirmish_enemy(current),
+            THIS_PLAYER => (current != 0).then_some(current),
+            THIS_PLAYER_ENEMY => (current != 0)
+                .then(|| self.skirmish_enemy(current))
+                .flatten(),
             name => registry
                 .players
                 .iter()
@@ -338,6 +352,14 @@ impl World {
                         types.push(object.clone());
                     }
                 }
+                Action::BuildTeam { team } => {
+                    // doBuildTeam resolves a prototype literally; <This Team> is
+                    // special only to getTeamNamed, which this action does not call.
+                    let prototype = self.players.as_ref().and_then(|r| r.team(team));
+                    if let Some(prototype) = prototype {
+                        self.build_authored_team(prototype, true, Some(engine));
+                    }
+                }
                 Action::BuildBuilding { template } => self.ai_build_specific(current, template),
                 Action::BuildSupplyCenter {
                     player,
@@ -387,5 +409,90 @@ impl World {
         {
             self.execute_script(engine, current, at);
         }
+    }
+    /// TeamPrototype keeps a private duplicate, independent of the ordinary script's
+    /// active/one-shot state. duplicate resets frameToEvaluate; first evaluation is immediate.
+    pub(super) fn evaluate_team_production(&mut self, prototype: usize, player: u32) -> bool {
+        let Some(mut engine) = self.scripts.take() else {
+            return false;
+        };
+        let cache = self.teams.as_ref().unwrap().conditions[prototype].clone();
+        let mut script = if cache.checked {
+            cache.script
+        } else {
+            let name = &self.teams.as_ref().unwrap().specs[prototype].condition;
+            engine
+                .find_script(name)
+                .map(|at| engine.script(at).clone())
+                .filter(|s| s.normal)
+                .map(|mut s| {
+                    s.frame_to_evaluate = 0;
+                    s
+                })
+        };
+        let mut result = false;
+        if let Some(s) = &mut script
+            && (!cache.checked || self.tick >= s.frame_to_evaluate)
+        {
+            if cache.checked && s.delay_seconds > 0 {
+                s.frame_to_evaluate = self.tick + s.delay_seconds as u32 * 30;
+            }
+            result = self
+                .evaluate_script_terms(&mut engine, player, s)
+                .unwrap_or(false);
+        }
+        self.teams.as_mut().unwrap().conditions[prototype] = crate::teams::ConditionCopy {
+            checked: true,
+            script,
+        };
+        self.scripts = Some(engine);
+        result
+    }
+    pub(super) fn team_script_has_actions(&self, name: &str) -> bool {
+        self.scripts
+            .as_ref()
+            .and_then(|e| {
+                e.find_script(name)
+                    .map(|at| !e.script(at).actions.is_empty())
+            })
+            .unwrap_or(false)
+    }
+    pub(super) fn team_script_actions(&mut self, player: u32, instance: Option<u32>, name: &str) {
+        let Some(mut engine) = self.scripts.take() else {
+            return;
+        };
+        self.team_script_actions_in(&mut engine, player, instance, name);
+        self.scripts = Some(engine);
+    }
+    pub(super) fn team_script_actions_in(
+        &mut self,
+        engine: &mut Engine,
+        player: u32,
+        instance: Option<u32>,
+        name: &str,
+    ) {
+        if let Some(at) = engine.find_script(name) {
+            let actions = engine.script(at).actions.clone();
+            let old = engine.calling_team;
+            engine.calling_team = instance;
+            self.execute_actions(
+                engine,
+                if instance.is_some() { player } else { 0 },
+                &actions,
+            );
+            engine.calling_team = old;
+        }
+    }
+    pub(super) fn run_team_creation_script(
+        &mut self,
+        engine: &mut Engine,
+        player: u32,
+        instance: u32,
+        name: &str,
+    ) {
+        let old = engine.calling_team;
+        engine.calling_team = Some(instance);
+        self.call_subroutine(engine, player, name);
+        engine.calling_team = old;
     }
 }

@@ -1,0 +1,531 @@
+//! TeamPrototype production and Team instance lifecycle (Team.cpp / AIPlayer.cpp).
+use super::*;
+use crate::teams::{ConditionCopy, Instance, Rules, Spec, System};
+use skirmish_ai::economy::Order;
+
+impl World {
+    pub fn enable_team_production(&mut self, specs: Vec<Spec>, rules: Rules) -> Result<(), String> {
+        let registry = self.players.as_ref().ok_or("teams require players")?;
+        if self.tick != 0
+            || self.teams.is_some()
+            || specs.len() != registry.teams.len()
+            || specs.iter().enumerate().any(|(i, s)| {
+                s.prototype != i || s.units.iter().any(|u| u.min < 0 || u.max < u.min)
+            })
+            || ![
+                rules.seconds,
+                rules.poor_rate,
+                rules.wealthy_rate,
+                rules.resources_to_build,
+                rules.max_recruit_distance,
+            ]
+            .iter()
+            .all(|v| v.is_finite() && *v > 0.0)
+        {
+            return Err("invalid fresh team production setup".into());
+        }
+        let instances = registry
+            .teams
+            .iter()
+            .enumerate()
+            .map(|(i, t)| Instance {
+                prototype: i,
+                active: t.singleton,
+                created: t.singleton,
+                removed: !t.singleton,
+            })
+            .collect();
+        self.teams = Some(Box::new(System {
+            conditions: vec![ConditionCopy::default(); specs.len()],
+            specs,
+            rules,
+            instances,
+        }));
+        for o in self.objects.iter_mut().flatten() {
+            if let Some(t) = o.team {
+                o.team_instance = Some(t as u32);
+                let instance = &mut self.teams.as_mut().unwrap().instances[t];
+                instance.created |= instance.removed;
+                instance.removed = false;
+                instance.active = true;
+            }
+        }
+        Ok(())
+    }
+    pub fn team_system(&self) -> Option<&System> {
+        self.teams.as_deref()
+    }
+    pub fn team_active(&self, id: u32) -> Option<bool> {
+        let i = self.object(id)?.team_instance? as usize;
+        self.teams
+            .as_ref()?
+            .instances
+            .get(i)
+            .map(|t| t.active && !t.removed)
+    }
+    pub(super) fn assign_team_instance(&mut self, id: u32, instance: u32) {
+        let prototype = self.teams.as_ref().unwrap().instances[instance as usize].prototype;
+        if let Some(index) = self.index(id) {
+            let o = self.objects[index].as_mut().unwrap();
+            o.team = Some(prototype);
+            o.team_instance = Some(instance);
+        }
+    }
+    fn team_members(&self, instance: u32) -> Vec<u32> {
+        self.objects()
+            .filter(|o| o.team_instance == Some(instance))
+            .map(|o| o.actor.id)
+            .collect()
+    }
+    pub(super) fn team_produced_home(&mut self, id: u32, instance: u32) {
+        let system = self.teams.as_ref().unwrap();
+        let spec = &system.specs[system.instances[instance as usize].prototype];
+        let Some(home) = spec.home else { return };
+        let Some(ai) = self.object(id).and_then(|o| o.ai.as_ref()) else {
+            return;
+        };
+        let path = vec![ai.goal_position(), home];
+        self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
+            ai.follow_exit_path(view, id, rng, effects, ctx, path, 0, true, true)
+        });
+    }
+    /// isPossibleToBuildTeam: integer compound cost additions each truncate, then
+    /// TeamResourcesToBuild; lack of cash is distinct from missing factories.
+    fn possible_team(&self, ai: usize, spec: &Spec, idle: bool) -> (bool, bool) {
+        if !spec.unavailable_products.is_empty() {
+            return (false, false);
+        }
+        let mut any_idle = false;
+        let mut cost = 0i32;
+        for u in &spec.units {
+            let Some(t) = self.template_index(&u.name) else {
+                continue;
+            };
+            if self.ai_find_factory(ai, t, true).is_none() {
+                return (false, false);
+            }
+            any_idle |= self.ai_find_factory(ai, t, false).is_some();
+            cost = (cost as f32
+                + self.construction.as_ref().unwrap().specs[t].cost as f32 * (u.max + u.min) as f32
+                    / 2.0) as i32;
+        }
+        cost = (cost as f32 * self.teams.as_ref().unwrap().rules.resources_to_build) as i32;
+        let poor = self.money(self.ai_ref(ai).player) < cost.max(0) as u32;
+        (!poor && (!idle || any_idle), poor)
+    }
+    pub(super) fn build_authored_team(
+        &mut self,
+        prototype: usize,
+        priority: bool,
+        mut engine: Option<&mut crate::scripts::Engine>,
+    ) {
+        let Some(system) = &self.teams else { return };
+        let Some(spec) = system.specs.get(prototype).cloned() else {
+            return;
+        };
+        let owner = self.players.as_ref().unwrap().teams[prototype].owner;
+        let Some(ai) = self.ai_index(owner) else {
+            return;
+        };
+        if !self.ai_ref(ai).can_build_units {
+            return;
+        }
+        let singleton = self.players.as_ref().unwrap().teams[prototype].singleton;
+        if priority && singleton && self.objects().any(|o| o.team == Some(prototype)) {
+            return;
+        }
+        if !spec.unavailable_products.is_empty() {
+            self.boundary(0, "team: requested product has unsupported movement");
+            return;
+        }
+        let (possible, money) = self.possible_team(ai, &spec, false);
+        if !possible && !money {
+            return;
+        }
+        let mut orders = vec![];
+        for required in [false, true] {
+            for u in &spec.units {
+                let Some(template) = self.template_index(&u.name) else {
+                    continue;
+                };
+                let needed = if required { u.min } else { u.max - u.min };
+                if !required && needed < 1 {
+                    continue;
+                }
+                orders.insert(
+                    0,
+                    Order {
+                        template,
+                        factory: None,
+                        gatherer: false,
+                        completed: needed == 0,
+                        started: self.tick,
+                        instance: None,
+                        needed,
+                        done: 0,
+                        required,
+                        priority,
+                    },
+                );
+            }
+        }
+        if orders.is_empty() {
+            return;
+        }
+        // createInactiveTeam executes production actions once without a team; the
+        // caller repeats them with the instance. Preserve both calls.
+        if spec.execute_actions {
+            if let Some(e) = engine.as_deref_mut() {
+                self.team_script_actions_in(e, owner, None, &spec.condition);
+            } else {
+                self.team_script_actions(owner, None, &spec.condition);
+            }
+        }
+        let instance = if singleton {
+            prototype as u32
+        } else {
+            let id = self.teams.as_ref().unwrap().instances.len() as u32;
+            self.teams.as_mut().unwrap().instances.push(Instance {
+                prototype,
+                active: false,
+                created: false,
+                removed: false,
+            });
+            id
+        };
+        self.teams.as_mut().unwrap().instances[instance as usize].removed = false;
+        for o in &mut orders {
+            o.instance = Some(instance);
+        }
+        if priority {
+            self.ai(ai).build_queue.splice(0..0, orders);
+        } else {
+            self.ai(ai).build_queue.extend(orders);
+        }
+        self.ai(ai).team_delay = 0;
+        if spec.execute_actions {
+            if let Some(e) = engine {
+                self.team_script_actions_in(e, owner, Some(instance), &spec.condition);
+            } else {
+                self.team_script_actions(owner, Some(instance), &spec.condition);
+            }
+        }
+    }
+    pub(super) fn team_production_timer(&mut self, ai: usize) {
+        if self.teams.is_none() {
+            return;
+        }
+        let p = self.ai(ai);
+        if !p.team_ready {
+            p.team_timer -= 1;
+            if p.team_timer <= 0 {
+                p.team_ready = true;
+                p.team_delay = 0;
+            }
+            p.team_timer = p.team_timer.min(90); // AISkirmishPlayer override
+        }
+    }
+    pub(super) fn select_authored_team(&mut self, ai: usize) -> bool {
+        let Some(system) = &self.teams else {
+            return false;
+        };
+        let owner = self.ai_ref(ai).player;
+        let prototypes: Vec<_> = system
+            .specs
+            .iter()
+            .filter(|s| self.players.as_ref().unwrap().teams[s.prototype].owner == owner)
+            .cloned()
+            .collect();
+        let mut best = -99999;
+        let mut candidates = vec![];
+        for spec in prototypes {
+            if !self.evaluate_team_production(spec.prototype, owner) {
+                continue;
+            }
+            if !spec.unavailable_products.is_empty() {
+                self.boundary(
+                    0,
+                    "team: production condition reached an unsupported product movement",
+                );
+                continue;
+            }
+            let system = self.teams.as_ref().unwrap();
+            let count = system
+                .instances
+                .iter()
+                .filter(|t| !t.removed && t.prototype == spec.prototype)
+                .count() as i32;
+            if count >= spec.max_instances
+                || self.ai_ref(ai).build_queue.iter().any(|o| {
+                    o.instance
+                        .is_some_and(|id| system.instances[id as usize].prototype == spec.prototype)
+                })
+                || !self.possible_team(ai, &spec, true).0
+            {
+                continue;
+            }
+            if spec.priority > best {
+                best = spec.priority;
+                candidates.clear();
+            }
+            if spec.priority == best {
+                candidates.push(spec.prototype);
+            }
+        }
+        if candidates.is_empty() {
+            return false;
+        }
+        let chosen = self.random.logic.int(0, candidates.len() as i32 - 1) as usize;
+        self.build_authored_team(candidates[chosen], false, None);
+        let r = self.teams.as_ref().unwrap().rules.clone();
+        let base = self.skirmish.as_ref().unwrap().rules.clone();
+        let money = self.money(owner);
+        let mut timer = (r.seconds * 30.0) as i32;
+        if (money as i64) < base.resources_poor as i64 {
+            timer = (timer as f32 / r.poor_rate) as i32;
+        } else if (money as i64) > base.resources_wealthy as i64 {
+            timer = (timer as f32 / r.wealthy_rate) as i32;
+        }
+        self.ai(ai).team_ready = false;
+        self.ai(ai).team_timer = timer;
+        true
+    }
+    /// tryToRecruit: nearest eligible lower-priority team member; the first
+    /// default-team candidate overrides the distance limit (the source quirk).
+    pub(super) fn recruit_for_order(&mut self, ai: usize, k: usize) {
+        let Some(instance) = self.ai_ref(ai).build_queue[k].instance else {
+            return;
+        };
+        let owner = self.ai_ref(ai).player;
+        let proto = self.teams.as_ref().unwrap().instances[instance as usize].prototype;
+        let spec = self.teams.as_ref().unwrap().specs[proto].clone();
+        let home = spec.home.unwrap_or([
+            self.ai_ref(ai).base_center[0],
+            self.ai_ref(ai).base_center[1],
+            0.0,
+        ]);
+        while !self.ai_ref(ai).build_queue[k].completed {
+            let template = self.ai_ref(ai).build_queue[k].template;
+            let default = self
+                .players
+                .as_ref()
+                .unwrap()
+                .player(owner)
+                .unwrap()
+                .default_team;
+            let mut limit = self
+                .teams
+                .as_ref()
+                .unwrap()
+                .rules
+                .max_recruit_distance
+                .powi(2);
+            let mut candidate = None;
+            // GameLogic prepends objects; scan newest first.
+            for o in self.objects.iter().rev().flatten() {
+                let Some(old) = o.team_instance else { continue };
+                let old = &self.teams.as_ref().unwrap().instances[old as usize];
+                let old_spec = &self.teams.as_ref().unwrap().specs[old.prototype];
+                if o.template != template
+                    || o.actor.player != owner
+                    || !old.active
+                    || old.removed
+                    || old_spec.priority >= spec.priority
+                    || (old.prototype != default && !old_spec.recruitable)
+                    || o.held
+                    || o.actor.health <= 0.0
+                {
+                    continue;
+                }
+                let d = (home[0] - o.position[0]).powi(2) + (home[1] - o.position[1]).powi(2);
+                if old.prototype == default && candidate.is_none() {
+                    candidate = Some(o.actor.id);
+                    limit = d;
+                }
+                if d <= limit {
+                    candidate = Some(o.actor.id);
+                    limit = d;
+                }
+            }
+            let Some(id) = candidate else { break };
+            self.assign_team_instance(id, instance);
+            self.ai(ai).build_queue[k].done += 1;
+            self.ai(ai).build_queue[k].completed =
+                self.ai_ref(ai).build_queue[k].done >= self.ai_ref(ai).build_queue[k].needed;
+            self.command(id, CommandSource::Ai, |a, v, r, e, _, ctx| {
+                a.move_to_position(v, id, r, e, ctx, home, true, false, CommandSource::Ai)
+            });
+        }
+    }
+    pub(super) fn check_authored_teams(&mut self, ai: usize) {
+        if self.teams.is_none() {
+            return;
+        }
+        let now = self.tick;
+        let mut ready: Vec<u32> = self
+            .ai_ref(ai)
+            .ready_queue
+            .iter()
+            .filter_map(|o| o.instance)
+            .collect();
+        ready.dedup();
+        for id in ready {
+            let members = self.team_members(id);
+            let system = self.teams.as_ref().unwrap();
+            let spec = &system.specs[system.instances[id as usize].prototype];
+            let all_idle = members.iter().all(|&u| {
+                let o = self.object(u).unwrap();
+                Self::effectively_dead(o)
+                    || o.ai.as_ref().is_none_or(|a| a.state() == Some(ai::AI_IDLE))
+            });
+            let any_idle = members.iter().any(|&u| {
+                self.object(u)
+                    .unwrap()
+                    .ai
+                    .as_ref()
+                    .is_some_and(|a| a.state() == Some(ai::AI_IDLE))
+            });
+            let start = self
+                .ai_ref(ai)
+                .ready_queue
+                .iter()
+                .find(|o| o.instance == Some(id))
+                .unwrap()
+                .started;
+            if all_idle
+                || (any_idle
+                    && spec.execute_actions
+                    && self.team_script_has_actions(&spec.condition))
+                || now > start.saturating_add(1800)
+            {
+                self.ai(ai).ready_queue.retain(|o| o.instance != Some(id));
+                self.activate_instance(id);
+            }
+        }
+        let mut queued: Vec<u32> = self
+            .ai_ref(ai)
+            .build_queue
+            .iter()
+            .filter_map(|o| o.instance)
+            .collect();
+        queued.dedup();
+        for id in queued {
+            let system = self.teams.as_ref().unwrap();
+            let spec = system.specs[system.instances[id as usize].prototype].clone();
+            let orders: Vec<_> = self
+                .ai_ref(ai)
+                .build_queue
+                .iter()
+                .filter(|o| o.instance == Some(id))
+                .cloned()
+                .collect();
+            let expired = spec.idle_frames > 0
+                && now > orders[0].started.saturating_add(spec.idle_frames as u32);
+            let minimum = orders
+                .iter()
+                .all(|o| !o.required || o.done + i32::from(o.factory.is_some()) >= o.needed);
+            let outstanding = orders.iter().any(|o| o.factory.is_some());
+            let complete = orders.iter().all(|o| o.completed);
+            if expired && !minimum {
+                let prototype = system.instances[id as usize].prototype;
+                self.ai(ai).build_queue.retain(|o| o.instance != Some(id));
+                let owner = self.players.as_ref().unwrap().teams[prototype].owner;
+                let default = self
+                    .players
+                    .as_ref()
+                    .unwrap()
+                    .player(owner)
+                    .unwrap()
+                    .default_team as u32;
+                for member in self.team_members(id) {
+                    self.assign_team_instance(member, default);
+                }
+                if !self.players.as_ref().unwrap().teams[prototype].singleton {
+                    self.teams.as_mut().unwrap().instances[id as usize].removed = true;
+                }
+                continue;
+            }
+            if complete || (expired && minimum && !outstanding) {
+                self.ai(ai).build_queue.retain(|o| o.instance != Some(id));
+                for order in orders.into_iter().rev() {
+                    self.ai(ai).ready_queue.insert(0, order);
+                }
+            } else if spec.execute_actions
+                && self.team_members(id).iter().any(|&u| {
+                    self.object(u)
+                        .unwrap()
+                        .ai
+                        .as_ref()
+                        .is_some_and(|a| a.state() == Some(ai::AI_IDLE))
+                })
+            {
+                let owner = self.ai_ref(ai).player;
+                self.team_script_actions(owner, Some(id), &spec.condition);
+            }
+        }
+    }
+    fn activate_instance(&mut self, id: u32) {
+        let t = &mut self.teams.as_mut().unwrap().instances[id as usize];
+        if !t.active {
+            t.active = true;
+            t.created = true;
+        }
+    }
+    /// ScriptEngine::updateTeamStates, after ordinary scripts. Empty active
+    /// non-singletons are removed; prototypes and identities remain stable.
+    pub(super) fn update_authored_team_states(&mut self, engine: &mut crate::scripts::Engine) {
+        if self.teams.is_none() {
+            return;
+        }
+        let registry = self.players.as_ref().unwrap();
+        let order: Vec<_> = registry
+            .players
+            .iter()
+            .flat_map(|p| {
+                registry
+                    .teams
+                    .iter()
+                    .enumerate()
+                    .filter(move |(_, t)| t.owner == p.id)
+                    .map(|(i, _)| i)
+            })
+            .collect();
+        let mut ids = vec![];
+        for prototype in order {
+            ids.extend(
+                self.teams
+                    .as_ref()
+                    .unwrap()
+                    .instances
+                    .iter()
+                    .enumerate()
+                    .rev()
+                    .filter(|(_, t)| t.prototype == prototype)
+                    .map(|(id, _)| id),
+            );
+        }
+        for id in ids {
+            let t = self.teams.as_ref().unwrap().instances[id].clone();
+            if t.removed || !t.active {
+                continue;
+            }
+            let spec = self.teams.as_ref().unwrap().specs[t.prototype].clone();
+            let owner = self.players.as_ref().unwrap().teams[t.prototype].owner;
+            if t.created {
+                self.teams.as_mut().unwrap().instances[id].created = false;
+                self.run_team_creation_script(engine, owner, id as u32, &spec.on_create);
+                if !spec.other_hooks.is_empty() || spec.reinforce {
+                    self.boundary(
+                        0,
+                        "team: generic/idle/death hooks and reinforcement behavior not ported",
+                    );
+                }
+            }
+            if self.team_members(id as u32).is_empty()
+                && !self.players.as_ref().unwrap().teams[t.prototype].singleton
+            {
+                self.teams.as_mut().unwrap().instances[id].removed = true;
+            }
+        }
+    }
+}

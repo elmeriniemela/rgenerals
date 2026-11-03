@@ -1,58 +1,57 @@
-# Next task: skirmish AI authored team production
+# Next task: stock team polygon guards
 
-Milestone 6 step 1 is done: skirmish starts use PlayerTemplates and factory-built
-modules. Step 2's stock-AI chain now builds the USA base and runs its economy
-([SCRIPTS](SCRIPTS.md#economy-production-lifecycle)). [STATUS](STATUS.md) indexes
-capabilities, [PARITY](PARITY.md) owns coverage and [UAT](UAT.md) owns visual review.
+Milestone 6 step 2's stock-AI chain now builds the USA base, runs its economy and
+trains/activates authored teams ([SCRIPTS](SCRIPTS.md#authored-team-production-lifecycle)).
+[STATUS](STATUS.md) indexes capabilities, [PARITY](PARITY.md) owns coverage and
+[UAT](UAT.md) owns visual review.
 
 ## Outcome
 
-The USA AI trains its first script-authored teams through TeamPrototype production
-conditions and the original required/optional work orders, gathers and activates
-them, shown in `scenarios/skirmish-start.json`. Unsupported team behavior stays
-explicit; economy production must keep working.
+The first Normal Ranger and Humvee teams leave their factory exits and guard the
+stock map's inner/outer perimeter polygons through TEAM_GUARD_AREA and the original
+AIGuardMachine. Show the behavior in `scenarios/skirmish-start.json`; preserve its
+production, economy and human recorded commands.
 
 ## Active contract
 
-- Parts 1–3 are done: script decoding, player/team qualification, ScriptEngine subset
-  and stock base building ([SCRIPTS](SCRIPTS.md)).
-- Part 4a is done: default-team economy work orders, factory recovery, unit callbacks,
-  supply assignment and free one-shot Chinook. Opening and dozer-loss recovery
-  scenarios cover the connected outcome ([SCRIPTS](SCRIPTS.md#economy-production-lifecycle)).
-- Part 4b (next): decode TeamTemplateInfo production fields from `.scb` team dicts;
-  qualify referenced scripts/templates; BUILD_TEAM, production-condition selection,
-  inactive team instances, required/optional orders and ready-team activation.
-- Dependencies: existing economy queue and production exits, instance-aware object
-  team membership, script evaluation with `<This Team>`, team OnCreate actions.
-  Recruitment, reinforcements and combat behavior need source audits before claiming
-  them; do not replace unavailable behavior with a custom opponent controller.
-- Source sizing: AIPlayer.cpp 3,855 lines, Team.cpp 2,755 and Team.h 760, plus the
-  `doBuildTeam` handler. Rough substeps: dict/qualification ~200 lines, instances and
-  multi-order queue ~400, selection/conditions ~300, activation/actions ~300. Audit
-  the reachable action dependencies before promising the entire team behavior path.
-- First unresolved question: which production fields and production/OnCreate
-  scripts the USA opening teams actually use, and whether BUILD_TEAM or automatic
-  selection requests each team.
-- Preserve detached one-shot spawn limits: no slave armies, recurring spawns,
-  budding or orphan reclamation. Other SpawnBehavior modes remain explicit stubs.
-- Evidence: stock-data scenario expectations via `rsage sim run`, outside tests (D34).
+- Parts 1–4b are done: qualified scripts/players/prototypes, stock base/economy
+  production, BUILD_TEAM, private production-condition copies, priority selection,
+  required/optional work orders, recruitment, timeout/disband and Team activation.
+  The free Chinook waits for the actual site's construction completion.
+- Part 4c (next): map trigger-area catalog in the host; skirmish inner/outer area
+  qualification; ScriptActions::doTeamGuardArea → AIGroup::groupGuardArea →
+  AIUpdate::privateGuardArea → AIGuardMachine's area branches.
+- Reuse the point-guard graph and polygon predicates; do not substitute a center
+  point for the polygon's target tests or random guard-position selection.
+- Source sizing: AIGuard.cpp 904 lines (point subset already ported), AIGroup.cpp
+  3,318 and AIUpdate.cpp 5,304 (read only guard dispatch), plus PolygonTrigger's
+  geometry helpers. Rough increment: host catalog/qualification ~150 lines,
+  core area branches ~300, dispatch ~100, acceptance scenarios/tests ~100.
+- First unresolved question: which named inner/outer perimeter polygons Tournament
+  Desert carries and how the area branches choose return/guard positions.
+- Keep boundaries explicit: transport partitioning, sequential/generic team attack
+  scripts, reinforcement selection and wider team callbacks remain separate work.
+  Movement-unsupported products remain named boundaries in the team specs.
+- Evidence: source-derived tests and stock-data expectations via `rsage sim run`,
+  outside the test suite (D34). No viewer mode or launch flag is needed.
 
 ## First reads
 
-- `Team.cpp` `TeamTemplateInfo` (617), `evaluateProductionCondition` (1128), team
-  creation/update; `Team.h` `setActive` (312).
-- `AIPlayer.cpp` `selectTeamToBuild` (1654), `buildSpecificAITeam` (2413), `queueUnits`
-  (2654), `checkReadyTeams` (2753), `checkQueuedTeams` (2834); `ScriptActions.cpp`
-  `doBuildTeam` (2308). Existing Rust queue: `objects/skirmish_ai/economy.rs`.
+- ScriptEngine.cpp `getQualifiedTriggerAreaByName` (5912), ScriptActions.cpp
+  `doTeamGuardArea` (1970), AIGroup.cpp `groupGuardArea` (2542).
+- AIUpdate.cpp `privateGuardArea`, AIGuard.cpp `m_areaToGuard` branches,
+  PolygonTrigger.cpp point/edge/random-position helpers.
+- [GUARD](GUARD.md) owns the point subset. Rust: `ai/guard.rs`, `objects/teams.rs`,
+  `objects/scripts.rs`; host trigger reader: `rsage-assets` map data.
 
 ## Acceptance
 
-- Stock team composition, build limits/conditions, priority, money and factory loss;
-  minimum/optional counts, timeout/disband, interruption, activation and removal.
-- Synthetic queue/instance/clone checks and stock-data scenario expectations pass;
-  add changed visual outcomes and user commands to UAT.
+- Inner/outer named polygons qualify by player start; missing names do nothing.
+- Guard return positions and inside/outside target tests follow source semantics;
+  interruption, competing orders, removed targets and clone/replay stay correct.
+- Headless opening expectations and affected crate checks pass; add changed visual
+  outcomes and user commands to UAT.
 
 ## Parked
 
-- Runway jet sorties (attack passes, return, landing, reload, dead-airfield states):
-  [AIRCRAFT](AIRCRAFT.md#runway-jets-takeoff-and-flight).
+- Runway jet sorties: [AIRCRAFT](AIRCRAFT.md#runway-jets-takeoff-and-flight).

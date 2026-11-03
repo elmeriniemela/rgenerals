@@ -78,7 +78,11 @@ positions, normals, triangles, single-bone vertex influences, hierarchy versions
 this static inspection. It resolves one referenced hierarchy by asset name;
 external subobject models are unsupported and fail explicitly. Normal and skinned
 mesh types are supported; hidden meshes and known collision-box subobjects are
-omitted and reported. Supported material chunks are decoded; unrelated chunks
+omitted and reported. Missing local HLOD prototypes (including the Pathfinder's
+absent toe helpers) are omitted as `HLodClass::Init` does when `Create_Render_Obj`
+returns NULL; external subobjects still fail. Texture stages without a stored UV
+chunk are accepted; the static preview supplies zero coordinates (no GPU-fidelity
+claim for those faces). Supported material chunks are decoded; unrelated chunks
 are inventoried/skipped, and unsupported prelit/material branches reject.
 
 Limits: 32 MiB per file, 16 nesting levels, 16,384 chunks, 500,000 vertices total

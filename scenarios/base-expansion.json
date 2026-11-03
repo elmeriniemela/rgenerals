@@ -3,13 +3,13 @@
     {
       "unit": "AmericaInfantryRanger",
       "ids": [
-        7
+        6
       ]
     },
     {
       "unit": "AmericaVehicleChinook",
       "ids": [
-        6,
+        7,
         9
       ]
     },
@@ -20,7 +20,7 @@
       ]
     }
   ],
-  "review": "A USA dozer, a power plant, a supply pile and $9000. The dozer builds a barracks (tick 30), is told to put a supply center right beside the pile at tick 600 (refused: SupplyBuildBorder keeps it away, nothing is charged) and then builds it at a legal spot. The finished barracks trains a Ranger; the supply center spawns a free Chinook, then trains another Chinook that flies to the pile on its own and delivers $600; the dozer then builds a war factory (it needs the supply center) which makes a Humvee after its door opens. Watch the HUD money, build progress and queues. Construction meshes and door animations are not drawn; supply piles draw as static full piles without depletion box hiding; see PRODUCTION and CONSTRUCTION.",
+  "review": "A USA dozer, a power plant, a supply pile and $9000. The dozer builds a barracks (tick 30), is told to put a supply center right beside the pile at tick 600 (refused: SupplyBuildBorder keeps it away, nothing is charged) and then builds it at a legal spot. The finished barracks trains a Ranger; after construction the supply center spawns a free Chinook, then trains another Chinook that flies to the pile on its own and delivers $600; the dozer then builds a war factory (it needs the supply center) which makes a Humvee after its door opens. Watch the HUD money, build progress and queues. Construction meshes and door animations are not drawn; supply piles draw as static full piles without depletion box hiding; see PRODUCTION and CONSTRUCTION.",
   "expect": [
     {
       "tick": 601,
@@ -37,7 +37,7 @@
     },
     {
       "tick": 1000,
-      "object": 7,
+      "object": 6,
       "see": "The barracks' Ranger waits at the natural rally point",
       "state": "AI_IDLE",
       "near": [
@@ -63,7 +63,7 @@
       "object": 8,
       "see": "The war factory site exists once the supply center prerequisite is met",
       "construction": 0,
-      "money": 3575
+      "money": 2975
     },
     {
       "tick": 2300,
@@ -80,8 +80,8 @@
     },
     {
       "tick": 2500,
-      "object": 6,
-      "see": "The free Chinook has delivered supplies; the paid Chinook is carrying its first load",
+      "object": 9,
+      "see": "The paid Chinook has delivered its load; the free one is loading again",
       "boxes": 0,
       "money": 3475
     },

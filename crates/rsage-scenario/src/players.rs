@@ -27,6 +27,7 @@ pub struct Skirmish {
     pub scripts: Vec<(u32, ScriptSource)>,
     /// The same lists, qualified for their players, as the sim runs them.
     pub lists: Vec<rsage_sim::scripts::List>,
+    pub production: Vec<rsage_sim::teams::Spec>,
 }
 
 #[derive(Debug, Clone)]
@@ -44,12 +45,54 @@ struct TeamInfo {
     name: String,
     owner: String,
     singleton: bool,
+    production: rsage_sim::teams::Spec,
+    home: String,
 }
 fn team_info(d: &Dict) -> TeamInfo {
     TeamInfo {
         name: d.ascii("teamName").unwrap_or_default().into(),
         owner: d.ascii("teamOwner").unwrap_or_default().into(),
         singleton: d.boolean("teamIsSingleton").unwrap_or(false),
+        production: production(d),
+        home: d.ascii("teamHome").unwrap_or_default().into(),
+    }
+}
+/// TeamTemplateInfo(Dict*): seven numbered unit slots in source order.
+fn production(d: &Dict) -> rsage_sim::teams::Spec {
+    let text = |key: &str| d.ascii(key).unwrap_or_default().to_string();
+    rsage_sim::teams::Spec {
+        units: (1..=7)
+            .filter_map(|i| {
+                let name = d.ascii(&format!("teamUnitType{i}"))?;
+                let max = d.int(&format!("teamUnitMaxCount{i}")).unwrap_or(0);
+                (max > 0).then(|| rsage_sim::teams::Unit {
+                    name: name.into(),
+                    min: d.int(&format!("teamUnitMinCount{i}")).unwrap_or(0),
+                    max,
+                })
+            })
+            .collect(),
+        priority: d.int("teamProductionPriority").unwrap_or(0),
+        max_instances: d.int("teamMaxInstances").unwrap_or(0),
+        idle_frames: d.int("teamInitialIdleFrames").unwrap_or(0),
+        condition: text("teamProductionCondition"),
+        execute_actions: d.boolean("teamExecutesActionsOnCreate").unwrap_or(false),
+        on_create: text("teamOnCreateScript"),
+        recruitable: d.boolean("teamIsAIRecruitable").unwrap_or(false),
+        reinforce: d.boolean("teamAutoReinforce").unwrap_or(false),
+        other_hooks: [
+            "teamOnIdleScript",
+            "teamOnUnitDestroyedScript",
+            "teamOnDestroyedScript",
+            "teamEnemySightedScript",
+            "teamAllClearScript",
+        ]
+        .into_iter()
+        .map(text)
+        .chain((0..16).map(|i| text(&format!("teamGenericScriptHook{i}"))))
+        .filter(|s| !s.is_empty())
+        .collect(),
+        ..Default::default()
     }
 }
 fn has_scripts(list: &ScriptList) -> bool {
@@ -144,6 +187,8 @@ pub fn skirmish(
             name: format!("team{owner}"),
             owner: owner.into(),
             singleton: true,
+            production: Default::default(),
+            home: String::new(),
         })
     };
     for (i, slot) in slots.iter().enumerate() {
@@ -280,6 +325,19 @@ pub fn skirmish(
                     name,
                     owner: s.name.clone(),
                     singleton: t.singleton,
+                    home: t.home.clone(),
+                    production: {
+                        let mut data = t.production.clone();
+                        for name in std::iter::once(&mut data.condition)
+                            .chain(std::iter::once(&mut data.on_create))
+                            .chain(data.other_hooks.iter_mut())
+                        {
+                            if !name.is_empty() {
+                                name.push_str(&start.to_string());
+                            }
+                        }
+                        data
+                    },
                 });
             }
         }
@@ -340,8 +398,20 @@ pub fn skirmish(
         });
         lists.push(crate::scripts::list(*id, list, qualify.as_ref()));
     }
+    let waypoints = crate::map_objects::waypoints(vfs, map_path)?;
+    let production = teams
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let mut data = t.production.clone();
+            data.prototype = i;
+            data.home = waypoints.get(&t.home).copied();
+            data
+        })
+        .collect();
     Ok(Skirmish {
         registry,
+        production,
         scripts: sources,
         lists,
     })

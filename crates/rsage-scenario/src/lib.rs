@@ -225,6 +225,7 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         let mut script_lists = vec![];
         let mut ai_setups = vec![];
         let mut ai_rules = None;
+        let mut team_specs = vec![];
         if let Some(lobby) = &skirmish {
             let map = &source.terrain.as_ref().unwrap().map;
             let game = players::skirmish(vfs, map, &store, &lobby.players)?;
@@ -237,6 +238,7 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                     gatherers,
                 });
             }
+            team_specs = game.production;
             source.players = Some(game.registry);
             script_lists = game.lists;
         }
@@ -259,6 +261,22 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         let mut lists = std::collections::BTreeMap::new();
         let mut wanted: Vec<String> = source.objects.iter().map(|o| o.unit.clone()).collect();
         wanted.extend(controller_units);
+        for spec in &mut team_specs {
+            for unit in &spec.units {
+                if !store.contains(&unit.name) {
+                    continue;
+                }
+                match store.move_spec(&unit.name) {
+                    Ok(Some(_)) => wanted.push(unit.name.clone()),
+                    Ok(None) => spec
+                        .unavailable_products
+                        .push((unit.name.clone(), "no supported movement".into())),
+                    Err(e) => spec
+                        .unavailable_products
+                        .push((unit.name.clone(), e.to_string())),
+                }
+            }
+        }
         for setup in &ai_setups {
             wanted.extend(
                 setup
@@ -460,6 +478,11 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 .collect::<Result<Vec<_>>>()?;
             initial
                 .enable_skirmish_ai(rules, ai_setups, angles)
+                .map_err(Error)?;
+        }
+        if !team_specs.is_empty() {
+            initial
+                .enable_team_production(team_specs, store.team_rules())
                 .map_err(Error)?;
         }
         if !script_lists.is_empty() {

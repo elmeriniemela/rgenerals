@@ -73,6 +73,7 @@ pub struct ContainState {
     pub original_player: Option<u32>,
     /// m_originalTeam, recorded with `original_player`.
     pub original_team: Option<usize>,
+    pub original_instance: Option<u32>,
 }
 
 impl World {
@@ -677,16 +678,19 @@ impl World {
         if state.original_player.is_none() {
             state.original_player = Some(c.actor.player);
             state.original_team = c.team;
+            state.original_instance = c.team_instance;
         }
         match owner {
             Some(player) => {
                 c.actor.player = player;
                 c.team = team;
+                c.team_instance = team.filter(|_| self.teams.is_some()).map(|t| t as u32);
             }
             None => {
                 if let Some(original) = state.original_player {
                     c.actor.player = original;
                     c.team = state.original_team;
+                    c.team_instance = state.original_instance;
                 }
             }
         }
@@ -704,6 +708,7 @@ impl World {
         {
             c.actor.player = original;
             c.team = state.original_team.take();
+            c.team_instance = state.original_instance.take();
         }
         self.recalc_garrison_owner(ci);
     }

@@ -209,6 +209,8 @@ fn world() -> World {
             can_build_base: false,
             can_build_units: true,
             team_delay: 0,
+            team_timer: 2,
+            team_ready: false,
             build_queue: vec![],
             ready_queue: vec![],
             base_center: [50.0; 2],
@@ -325,4 +327,383 @@ fn setup_builder() -> ObjectSetup {
         module_tags: None,
         team: None,
     }
+}
+
+fn authored_world(min: i32, max: i32, timeout: i32) -> World {
+    let mut w = world();
+    Arc::make_mut(w.players.as_mut().unwrap())
+        .teams
+        .push(crate::players::Team {
+            name: "authored".into(),
+            owner: 1,
+            singleton: false,
+        });
+    let specs = vec![
+        crate::teams::Spec {
+            prototype: 0,
+            ..Default::default()
+        },
+        crate::teams::Spec {
+            prototype: 1,
+            units: vec![crate::teams::Unit {
+                name: "builder".into(),
+                min,
+                max,
+            }],
+            priority: 100,
+            max_instances: 1,
+            idle_frames: timeout,
+            condition: "allow".into(),
+            on_create: "created".into(),
+            ..Default::default()
+        },
+    ];
+    w.enable_team_production(
+        specs,
+        crate::teams::Rules {
+            seconds: 10.0,
+            poor_rate: 1.0,
+            wealthy_rate: 1.0,
+            resources_to_build: 1.0,
+            max_recruit_distance: 10.0,
+        },
+    )
+    .unwrap();
+    let script = |name: &str, actions: Vec<crate::scripts::Action>| crate::scripts::Script {
+        name: name.into(),
+        active: true,
+        one_shot: false,
+        easy: false,
+        normal: true,
+        hard: false,
+        subroutine: true,
+        delay_seconds: 0,
+        conditions: vec![vec![crate::scripts::Condition::True]],
+        actions,
+        false_actions: vec![],
+        frame_to_evaluate: 0,
+    };
+    w.enable_scripts(vec![crate::scripts::List {
+        player: 1,
+        difficulty: crate::scripts::Difficulty::Normal,
+        scripts: vec![
+            script("allow", vec![]),
+            script(
+                "created",
+                vec![crate::scripts::Action::SetFlag {
+                    flag: "created".into(),
+                    value: true,
+                }],
+            ),
+        ],
+        groups: vec![],
+    }])
+    .unwrap();
+    w
+}
+fn finish_builder(w: &mut World, factory: u32) -> u32 {
+    w.production
+        .as_mut()
+        .unwrap()
+        .queues
+        .get_mut(&factory)
+        .unwrap()
+        .entries
+        .remove(0);
+    let id = w.new_object(&setup_builder()).unwrap();
+    w.ai_unit_produced(factory, id);
+    id
+}
+#[test]
+fn authored_team_counts_optional_work_activation_and_callback_phase() {
+    let mut w = authored_world(2, 3, 10);
+    w.build_authored_team(1, false, None);
+    let instance = w.ai_ref(0).build_queue[0].instance.unwrap();
+    assert_eq!(
+        w.ai_ref(0)
+            .build_queue
+            .iter()
+            .map(|o| (o.required, o.needed))
+            .collect::<Vec<_>>(),
+        [(true, 2), (false, 1)]
+    );
+    w.pump_team_orders(0);
+    assert_eq!(w.money(1), 800); // two independent work orders use two factories
+    let first = finish_builder(&mut w, 10);
+    assert_eq!(w.object(first).unwrap().team, Some(1));
+    assert_eq!(w.team_active(first), Some(false));
+    w.pump_team_orders(0);
+    w.tick = 11;
+    // The required order's second unit is now in flight, so minimum counts it.
+    w.check_authored_teams(0);
+    assert!(w.ai_ref(0).ready_queue.is_empty());
+    finish_builder(&mut w, 10);
+    finish_builder(&mut w, 20);
+    w.check_authored_teams(0);
+    assert!(w.ai_ref(0).build_queue.is_empty());
+    assert_eq!(w.team_active(first), Some(false));
+    w.check_authored_teams(0);
+    assert_eq!(w.team_active(first), Some(true));
+    assert!(!*w.scripts.as_mut().unwrap().flag("created"));
+    w.update_scripts();
+    assert!(*w.scripts.as_mut().unwrap().flag("created"));
+    assert!(!w.teams.as_ref().unwrap().instances[instance as usize].created);
+}
+#[test]
+fn authored_timeout_disbands_to_default_without_cancelling_inflight_production() {
+    let mut w = authored_world(3, 3, 10);
+    w.build_authored_team(1, false, None);
+    w.pump_team_orders(0);
+    let first = finish_builder(&mut w, 10);
+    w.tick = 11;
+    w.pump_team_orders(0); // second required unit in flight, still short of three
+    let money = w.money(1);
+    w.check_authored_teams(0);
+    assert!(w.ai_ref(0).build_queue.is_empty());
+    assert_eq!(w.object(first).unwrap().team, Some(0));
+    assert_eq!(
+        w.money(1),
+        money,
+        "disband does not refund a factory's queue"
+    );
+    let orphan = finish_builder(&mut w, 10);
+    assert_eq!(w.object(orphan).unwrap().team, Some(0));
+    assert_eq!(w.team_active(orphan), Some(true));
+}
+#[test]
+fn authored_selection_limits_condition_copy_and_empty_instance_cleanup() {
+    let mut w = authored_world(1, 1, 100);
+    w.scripts.as_mut().unwrap().lists[0].scripts[0].active = false;
+    w.scripts.as_mut().unwrap().lists[0].scripts[0].delay_seconds = 2;
+    assert!(
+        w.select_authored_team(0),
+        "production conditions ignore ordinary active state"
+    );
+    assert!(
+        !w.select_authored_team(0),
+        "instance limit and existing build suppress selection"
+    );
+    let copy = &w.teams.as_ref().unwrap().conditions[1]
+        .script
+        .as_ref()
+        .unwrap();
+    assert_eq!(copy.frame_to_evaluate, 60);
+    w.pump_team_orders(0);
+    let id = finish_builder(&mut w, 10);
+    w.check_authored_teams(0);
+    w.check_authored_teams(0);
+    w.update_scripts();
+    w.destroy(id).unwrap();
+    w.update_scripts();
+    assert!(w.teams.as_ref().unwrap().instances.last().unwrap().removed);
+    w.tick = 61;
+    assert!(w.select_authored_team(0));
+    let mut cloned = w.clone();
+    assert_eq!(w.checksum(), cloned.checksum());
+    cloned
+        .teams
+        .as_mut()
+        .unwrap()
+        .instances
+        .last_mut()
+        .unwrap()
+        .active = true;
+    assert_ne!(w.checksum(), cloned.checksum());
+}
+
+#[test]
+fn scripted_teams_reject_disabled_missing_factories_but_can_wait_for_money() {
+    let mut w = authored_world(1, 1, 100);
+    w.ai(0).can_build_units = false;
+    w.build_authored_team(1, true, None);
+    w.build_authored_team(999, true, None);
+    assert!(w.ai_ref(0).build_queue.is_empty());
+    w.ai(0).can_build_units = true;
+    w.construction
+        .as_mut()
+        .unwrap()
+        .report
+        .players
+        .get_mut(&1)
+        .unwrap()
+        .money = 0;
+    assert!(!w.select_authored_team(0));
+    w.build_authored_team(1, true, None);
+    assert_eq!(
+        w.ai_ref(0).build_queue.len(),
+        1,
+        "explicit script requests wait for cash"
+    );
+    w.pump_team_orders(0);
+    assert!(w.ai_ref(0).build_queue[0].factory.is_none());
+    assert_eq!(w.money(1), 0);
+    let mut missing = authored_world(1, 1, 100);
+    Arc::make_mut(&mut missing.construction.as_mut().unwrap().specs)[0]
+        .allowed
+        .clear();
+    missing.build_authored_team(1, true, None);
+    assert!(missing.ai_ref(0).build_queue.is_empty());
+}
+#[test]
+fn recruitment_preserves_default_team_distance_override_and_held_exclusion() {
+    let mut w = authored_world(1, 1, 100);
+    let mut setup = setup_builder();
+    setup.position = [1000.0, 1000.0, 0.0];
+    let existing = w.new_object(&setup).unwrap();
+    let index = w.index(existing).unwrap();
+    w.objects[index].as_mut().unwrap().held = true;
+    w.build_authored_team(1, false, None);
+    w.recruit_for_order(0, 0);
+    assert!(!w.ai_ref(0).build_queue[0].completed);
+    w.objects[index].as_mut().unwrap().held = false;
+    w.recruit_for_order(0, 0);
+    assert!(w.ai_ref(0).build_queue[0].completed);
+    assert_eq!(w.object(existing).unwrap().team, Some(1));
+    assert_eq!(
+        w.money(1),
+        1000,
+        "recruiting spends nothing despite distance beyond MaxRecruitRadius"
+    );
+}
+#[test]
+fn construction_status_blocks_free_spawn_before_any_exit_side_effect() {
+    let mut w = world();
+    w.objects[0]
+        .as_mut()
+        .unwrap()
+        .modules
+        .push(ModuleData::OneShotSpawn {
+            tag: "spawn".into(),
+            unit: "builder".into(),
+        });
+    w.construction.as_mut().unwrap().report.sites.insert(
+        10,
+        c::Site {
+            producer: 20,
+            builder: 20,
+            percent: 0.0,
+            under_construction: true,
+            awaiting: true,
+            active: false,
+            partial: false,
+            complete_frame: None,
+        },
+    );
+    w.tick = 1;
+    let before = w.boundaries.len();
+    w.update_one_shot_spawn(0, 1);
+    assert_eq!(w.boundaries.len(), before);
+    w.construction
+        .as_mut()
+        .unwrap()
+        .report
+        .sites
+        .get_mut(&10)
+        .unwrap()
+        .under_construction = false;
+    w.tick = 16;
+    w.update_one_shot_spawn(0, 1);
+    assert_eq!(
+        w.boundaries.last().unwrap().note,
+        "spawn: only the supply center exit is ported"
+    );
+}
+
+#[test]
+fn production_actions_run_twice_with_player_context_only_on_instance_call() {
+    let mut w = authored_world(1, 1, 100);
+    w.teams.as_mut().unwrap().specs[1].execute_actions = true;
+    w.scripts.as_mut().unwrap().lists[0].scripts[0].actions = vec![
+        crate::scripts::Action::AddCounter {
+            counter: "calls".into(),
+            value: 1,
+        },
+        crate::scripts::Action::GiveMoney {
+            player: "<This Player>".into(),
+            amount: 50,
+        },
+    ];
+    w.build_authored_team(1, false, None);
+    assert_eq!(w.scripts.as_mut().unwrap().counter("calls").value, 2);
+    assert_eq!(w.money(1), 1050);
+    assert_eq!(w.scripts.as_ref().unwrap().calling_team, None);
+}
+
+#[test]
+fn highest_priority_is_selected_before_lower_priority_and_caps_block_duplicates() {
+    let mut w = authored_world(1, 1, 100);
+    Arc::make_mut(w.players.as_mut().unwrap())
+        .teams
+        .push(crate::players::Team {
+            name: "higher".into(),
+            owner: 1,
+            singleton: false,
+        });
+    let mut spec = w.teams.as_ref().unwrap().specs[1].clone();
+    spec.prototype = 2;
+    spec.priority = 200;
+    let system = w.teams.as_mut().unwrap();
+    system.specs.push(spec);
+    system.conditions.push(Default::default());
+    system.instances.push(crate::teams::Instance {
+        prototype: 2,
+        active: false,
+        created: false,
+        removed: true,
+    });
+    assert!(w.select_authored_team(0));
+    let id = w.ai_ref(0).build_queue[0].instance.unwrap();
+    assert_eq!(
+        w.teams.as_ref().unwrap().instances[id as usize].prototype,
+        2
+    );
+    assert!(w.select_authored_team(0));
+    let id = w.ai_ref(0).build_queue[1].instance.unwrap();
+    assert_eq!(
+        w.teams.as_ref().unwrap().instances[id as usize].prototype,
+        1
+    );
+    assert!(!w.select_authored_team(0));
+}
+#[test]
+fn unsupported_product_cannot_silently_drop_out_of_the_required_composition() {
+    let mut w = authored_world(1, 1, 100);
+    w.teams.as_mut().unwrap().specs[1]
+        .unavailable_products
+        .push(("unported".into(), "unsupported locomotor".into()));
+    assert!(!w.select_authored_team(0));
+    w.build_authored_team(1, true, None);
+    assert!(w.ai_ref(0).build_queue.is_empty());
+    assert_eq!(w.money(1), 1000);
+    assert!(
+        w.boundaries
+            .iter()
+            .any(|b| b.note.contains("unsupported movement"))
+    );
+}
+
+#[test]
+fn timeout_keeps_the_required_minimum_when_optional_units_cannot_be_afforded() {
+    let mut w = authored_world(1, 2, 10);
+    w.construction
+        .as_mut()
+        .unwrap()
+        .report
+        .players
+        .get_mut(&1)
+        .unwrap()
+        .money = 100;
+    w.build_authored_team(1, true, None);
+    w.pump_team_orders(0);
+    assert_eq!(w.money(1), 0);
+    let id = finish_builder(&mut w, 10);
+    assert!(!w.ai_ref(0).build_queue[1].completed);
+    assert!(w.ai_ref(0).build_queue[1].factory.is_none());
+    w.tick = 11;
+    w.check_authored_teams(0);
+    assert!(w.ai_ref(0).build_queue.is_empty());
+    w.check_authored_teams(0);
+    assert_eq!(w.team_active(id), Some(true));
+    assert_eq!(w.object(id).unwrap().team, Some(1));
+    assert_eq!(w.money(1), 0);
 }

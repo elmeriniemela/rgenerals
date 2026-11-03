@@ -231,4 +231,24 @@ fn a_skirmish_builds_players_and_teams_from_the_slots_map_and_skirmish_scripts()
     assert!(!names.contains(&"teamplayer1"));
     assert!(names.contains(&"USA E 1ST Wave1"));
     assert_eq!(r.teams.iter().filter(|t| t.owner == 2).count(), 103);
+    let prototype = r.team("USA N 1ST Wave Rangers1").unwrap();
+    let spec = &game.production[prototype];
+    assert_eq!(
+        (spec.priority, spec.max_instances, spec.idle_frames),
+        (100, 1, 1000)
+    );
+    assert_eq!(spec.condition, "_USA_1ST_WAVE_N1");
+    assert_eq!(spec.on_create, "USA Guard Base1");
+    assert_eq!(
+        spec.units,
+        [rsage_sim::teams::Unit {
+            name: "AmericaInfantryRanger".into(),
+            min: 3,
+            max: 3
+        }]
+    );
+    assert!(
+        spec.other_hooks
+            .contains(&"USA Attack Sequence Center1".to_string())
+    );
 }

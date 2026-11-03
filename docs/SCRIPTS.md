@@ -3,7 +3,7 @@
 The stock skirmish AI is mostly scripts: `Data/Scripts/SkirmishScripts.scb` holds one
 script list per AI player, and `SidesList::prepareForMP_or_Skirmish` loads it when a
 skirmish map carries no scripts of its own. Scripts are decoded and reported, and the
-sim's ScriptEngine runs the subset the USA AI's base building and economy need. Evidence is
+sim's ScriptEngine runs the subset the USA AI's base building, economy and team production need. Evidence is
 source-derived readers and stock-data scenario expectations.
 
 ## Decoding
@@ -60,8 +60,10 @@ take its skirmish side's name, list and teams qualified with its start index, re
 and a garrisoned building takes its first rider's default team and reverts when empty.
 Tournament Desert with a human and a USA AI: players neutral, `PlyrCivilian`, `player0`,
 `SkirmishAmerica1` and `ReplayObserver`; the AI owns `teamSkirmishAmerica1` and 102 more
-`.scb` teams. Script names, team dict fields other than name/owner/singleton, lobby teams
-(all slots stay mutual enemies) and skirmish difficulty are not ported.
+`.scb` teams. TeamTemplateInfo production data and script hooks are retained; script
+references receive the start qualifier. Lobby alliances (all slots stay mutual
+enemies) and skirmish difficulty remain unported. Runtime objects keep both a
+prototype and a stable instance identity, including garrison ownership restoration.
 
 ## Engine
 
@@ -79,7 +81,8 @@ PLAYER_HAS_CREDITS (reversed operands), START_POSITION_IS, SKIRMISH_PLAYER_FACTI
 the three power checks. Ported actions: NO_OP, flags, counters, the two timers,
 STOP/RESTART_TIMER, ENABLE/DISABLE_SCRIPT, CALL_SUBROUTINE, OBJECTLIST_ADDOBJECTTYPE,
 PLAYER_GIVE_MONEY, base/unit construction switches, SKIRMISH_BUILD_BUILDING and
-AI_PLAYER_BUILD_SUPPLY_CENTER. Reaching another condition skips that script for the
+AI_PLAYER_BUILD_SUPPLY_CENTER. BUILD_TEAM dispatches by qualified prototype name to the original priority queue.
+Reaching another condition skips that script for the
 frame (neither branch runs); another action is skipped; each records one boundary per
 name. Team conditions evaluate once, without a condition team.
 
@@ -100,24 +103,25 @@ isLocationSafe, acquireEnemy and checkForSupplyCenter are ported. Tournament Des
 AI builds a power plant, supply center, barracks, airfield, war factory, strategy
 center and a second power plant (`scenarios/skirmish-start.json`).
 
-Not ported: map-embedded player scripts' own behavior beyond the subset, authored team
-production (BUILD_TEAM), team activation, rebuild holes, an unreachable
+Not ported: map-embedded player scripts' own behavior beyond the subset, team combat
+behavior, rebuild holes, an unreachable
 build site's dozer teleport, upgrades, base defenses and attacks.
 
 ## Economy production lifecycle
 
 The connected economy slice precedes authored combat teams: AIPlayer's queue and
 production callbacks require the supply center's one-shot SpawnBehavior free unit.
-Other SpawnBehavior modes and combat team instances remain explicit boundaries.
+Other SpawnBehavior modes remain explicit boundaries. Authored instances now share
+the queue through the lifecycle below.
 Economy orders use the already-active default team; completed orders pass through the
 ready queue without new OnCreate actions. Polling follows ready → queued → production,
 with five-second retries shortcut by structure/unit completion. Cancellation retains
 the work order while its factory exists, as `validateFactory` does in the source.
 Missing/captured factories clear on validation and retry on the following poll.
 
-`scenarios/skirmish-start.json` covers the free Chinook, three paid gatherers and
+`scenarios/skirmish-start.json` covers the free Chinook, paid gatherers and
 supply-funded expansion. `scenarios/skirmish-ai-recovery.json` kills the first dozer,
-withdraws the attackers, then verifies one paid replacement resumes base building and
+withdraws the attackers, then verifies the script-trained reserve resumes base building and
 supply gathering. Synthetic tests cover rejection, queue/accounting, producer death,
 disabled building and clone agreement. Computer trucks double the warehouse scan
 radius. Evidence is source-derived and stock-data, not stock-executable verified.
@@ -130,3 +134,50 @@ radius. Evidence is source-derived and stock-data, not stock-executable verified
 | Free one-shot spawn waits for construction, exits through the supply center | SpawnBehavior.cpp `update`, `shouldTryToSpawn`, `createSpawn` |
 | Produced unit completes the first matching factory/type order and gets its dock | AIPlayer.cpp `onUnitProduced` |
 | Completed orders leave the build queue; missing/captured factories retry | AIPlayer.cpp `checkQueuedTeams`, `checkReadyTeams`, `queueUnits`, `WorkOrder::validateFactory` |
+
+## Authored team production lifecycle
+
+The first Normal wave is selected automatically from `_USA_1ST_WAVE_N`; the dozer
+replacement script also reaches BUILD_TEAM. TeamTemplateInfo supplies composition,
+priority, limits, timeouts and qualified production/OnCreate script names.
+
+| Stage | Source |
+|---|---|
+| Validate factories/cost; scripted singleton rejects existing members | AIPlayer `isPossibleToBuildTeam`, `buildSpecificAITeam` |
+| Select highest priority candidates after production condition/limit/queue checks | AIPlayer `isAGoodIdeaToBuildTeam`, `selectTeamToBuild`; TeamPrototype `evaluateProductionCondition` |
+| Create inactive instance; prepend optional then required work orders | TeamFactory `createInactiveTeam`; AIPlayer `buildSpecificAITeam` |
+| Recruit or train; callback moves unit to that instance, clears its factory | AIPlayer `queueUnits`, `onUnitProduced`; Team `tryToRecruit` |
+| Timeout tests required counts including in-flight work; disband or wait for builds | AIPlayer `checkQueuedTeams`; TeamInQueue predicates/`disband` |
+| Ready on idle/60-second timeout; mark active, run OnCreate next ScriptEngine update | AIPlayer `checkReadyTeams`; Team `setActive`/`updateState` |
+
+Polygon guard areas, sequential team scripts, reinforcement selection and team combat
+behavior require their own original state machines; preserve explicit boundaries
+where creation scripts reach them rather than substitute a point guard or controller.
+
+
+Production is enabled for the host's qualified team catalog (`rsage_sim::teams` and
+`objects/teams.rs`). Conditions use private copies with the source's first-evaluation
+and delay behavior; active/one-shot state of the ordinary script does not gate them.
+Selection checks instance limits, existing builds, factories, average composition
+cost, idle factories and highest priority, then randomly chooses among ties.
+Work orders preserve required/optional prepend order and priority busy-factory rules;
+callbacks count completions independently of live casualties. Recruitment uses the
+lower-priority/recruitable/held checks and first-default-member distance override.
+Timeouts count in-flight required units, wait for outstanding production, or disband
+to the default team without cancelling the factory queue. Empty active non-singletons
+are removed in prototype/instance order. Creation runs after ordinary scripts on the
+next ScriptEngine update; production actions run twice, first without player/team
+context, then with the created instance, as the source does.
+
+The Normal opening trains its reserve dozer, Ranger/Humvee teams and later teams in
+`scenarios/skirmish-start.json`; `team_active` expectations cover staging and activation.
+The free-spawn construction check now uses the site's under-construction status,
+not the builder's CONSTRUCTING condition, so supply orders receive their free unit
+after completion. Host-prepared products whose movement is unsupported stay named
+capability boundaries and cannot silently disappear from a team's required counts.
+Synthetic tests cover priorities/limits, money/factory rejection, recruitment,
+required/optional completion, timeout/disband, callback timing and clone identity;
+installed checks cover qualified composition and CPU-only viewer preparation of a
+synthetic stock skirmish. This is source-derived/stock-data evidence, not executable
+verification. Guard areas, transport partitioning, sequential/generic hooks and
+reinforcement selection remain open; trained teams currently wait at their exits.
