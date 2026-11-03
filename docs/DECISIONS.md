@@ -203,8 +203,7 @@
 - **D29 — One viewer; the scenario is the review contract.** At the user's request,
   the viewer has a single world view chosen only by the scenario: its own map, its
   units' model and condition-driven clips. Scenario `review` text and tick-anchored
-  `expect` entries are checked by `rsage sim run`, the installed tests and the viewer
-  HUD alike. This supersedes D9's diagram, D12's display-only placement and the
+  `expect` entries are checked by `rsage sim run` and the viewer HUD alike (D34). This supersedes D9's diagram, D12's display-only placement and the
   standalone terrain/model inspections and launch flags of D12/D16 (the idle clip
   stays explicit). Scenarios without a map are headless-only; `tools/demo.py` is gone.
   [VIEWER](VIEWER.md) owns the controls and checks.
@@ -226,8 +225,7 @@
   debug assertions and overflow checks on). `tools/check.sh` adds fmt/clippy, runs only the crates
   selected with `-p` (no whole-workspace run, at the user's request) and appends
   per-step and per-test-binary durations to `artifacts/timings.tsv` for process
-  reviews. Checks that only viewer changes can break (the full viewer sweep) are
-  `#[ignore]`d and run with `--include-ignored` after such changes. This supersedes
+  reviews. This supersedes
   D17's batch hosts and the per-run report folders.
 
 - **D32 — Same game to a player, not bit-for-bit.** At the user's request the goal is
@@ -247,3 +245,10 @@
   extracted C++ fragment tests for weapon/body arithmetic, attack branches and range
   geometry stay. Supersedes the probe parts of D6 and D19. Scenarios another
   scenario already covers are deleted too: one scenario per mechanic.
+- **D34 — Scenarios are outside the test suite.** At the user's request no test loads
+  `scenarios/*.json`: the every-scenario run, the per-scenario detail and variant
+  tests and the viewer's installed presentation tests are deleted. Scenarios are
+  separate headless (`rsage sim run`, one file per run) and visual (viewer) checks.
+  Gameplay evidence for a change is its scenario's expectations run that way; feature
+  docs that cite stock-data or viewer installed tests describe checks made before
+  this decision (git history keeps them).

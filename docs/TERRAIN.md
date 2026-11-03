@@ -45,7 +45,7 @@ is involved.
 
 ```bash
 python3 tools/reference/terrain.py --check
-RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-scenario --test installed_content
+RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-scenario --test installed content::
 ```
 
 The integration command requires installation content and a release CLI,
@@ -121,7 +121,7 @@ GPU or stock-executable verification. User visual-review state: [UAT](UAT.md).
 
 ```bash
 python3 tools/reference/terrain_tiles.py --check
-RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-scenario --test installed_content
+RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-scenario --test installed content::
 cargo run --release -p rsage-viewer -- scenarios/ranger-move-map.json --paused
 ```
 

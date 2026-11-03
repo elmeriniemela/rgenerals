@@ -30,7 +30,7 @@ timing. The idle clip uses the original animation data below.
 ```bash
 python3 tools/reference/w3d.py --check
 python3 tools/reference/materials.py --check
-RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-scenario --test installed_content
+RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-scenario --test installed content::
 ```
 
 The CLI reports both asset sources/hashes, recursive chunk inventory, mesh counts,
@@ -194,7 +194,7 @@ and reselection are not claimed. It is not an original attack or death pose.
 ./target/release/rsage --json assets animation --profile artifacts/stock.json \
   --frame 0 --frame 30 --frame 83.5 art/w3d/airngr_sta.w3d
 python3 tools/reference/animation.py --check
-RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-scenario --test installed_content
+RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-scenario --test installed content::
 ```
 
 `Animatable3DObjClass::Anim_Update` dispatches raw clips to the specialized

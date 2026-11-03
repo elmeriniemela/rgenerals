@@ -1,0 +1,185 @@
+//! Stock definitions, models and the skirmish setup loaded without running a scenario.
+//! Skips without RSAGE_PROFILE.
+use crate::common::*;
+
+#[test]
+fn stock_default_armor_and_humvee_weapon_slots_project_from_the_catalog() {
+    use rsage_sim::damage_types::DamageType as D;
+    let Some(vfs) = vfs() else { return };
+    let mut store = rsage_scenario::templates::Store::new(vfs).unwrap();
+    let ranger = store
+        .probe_definitions("AmericaInfantryRanger", true)
+        .unwrap();
+    assert_eq!(ranger.damage_type, D::SmallArms);
+    assert_eq!(ranger.armor_table.0.len(), D::ALL.len());
+    assert_eq!(ranger.armor_table.0[D::SmallArms as usize], 1.0);
+    for (unit, kind, coefficient) in [
+        ("AmericaVehicleDozer", D::SmallArms, 0.25),
+        ("AmericaVehicleDozer", D::LandMine, 0.0),
+        ("AmericaVehicleDozer", D::ArmorPiercing, 1.0),
+        ("AmericaPowerPlant", D::SmallArms, 0.5),
+        ("AmericaPowerPlant", D::ParticleBeam, 2.0),
+        ("AmericaPowerPlant", D::ComancheVulcan, 0.5),
+    ] {
+        let t = store.load_unit(unit).unwrap();
+        let a = t.default_armor.as_ref().unwrap();
+        assert_eq!(a.0.len(), D::ALL.len());
+        assert_eq!(a.0[kind as usize], coefficient, "{unit} {kind:?}");
+    }
+    let humvee = store.load_unit("AmericaVehicleHumvee").unwrap();
+    let gun = humvee
+        .definitions
+        .as_ref()
+        .expect("stock Humvee default gun must project");
+    assert_eq!(gun.weapon, "HumveeGun");
+    assert_eq!(gun.damage_type, D::ComancheVulcan);
+    assert_eq!(
+        (gun.damage, gun.range.as_ref().unwrap().attack_range),
+        (10.0, 150.0)
+    );
+    let slots = gun.weapon_slots.as_ref().unwrap();
+    let ranger_armor = &ranger.armor_table;
+    assert_eq!(
+        rsage_sim::weapon_set::choose(
+            slots,
+            rsage_sim::weapon_set::Target::Ground,
+            ranger_armor,
+            [true, true, true],
+            rsage_sim::weapon_set::FROM_AI,
+            &[],
+        ),
+        Some(0)
+    );
+    assert_eq!(
+        rsage_sim::weapon_set::choose(
+            slots,
+            rsage_sim::weapon_set::Target::Air,
+            ranger_armor,
+            [true, true, true],
+            rsage_sim::weapon_set::FROM_AI,
+            &[],
+        ),
+        Some(1)
+    );
+    assert!(humvee.modules.iter().any(|m| matches!(
+        &m.data,
+        rsage_sim::objects::ModuleData::AiUpdate {
+            turret: Some(_),
+            ..
+        }
+    )));
+    let mut catalog = rsage_assets::data::Catalog::load(vfs).unwrap();
+    // Synthetic actor wrapper around stock HumveeGun and DozerArmor exercises
+    // the independent normal definition projection.
+    catalog.load_file(b"Object ArmorTest\nBody = ActiveBody body\nMaxHealth = 250\nInitialHealth = 250\nEnd\nWeaponSet\nConditions = None\nWeapon = PRIMARY HumveeGun\nEnd\nArmorSet\nConditions = None\nArmor = DozerArmor\nEnd\nGeometry = CYLINDER\nGeometryMajorRadius = 7\nEnd\n", "synthetic-armor.ini").unwrap();
+    let store = rsage_scenario::templates::Store::from_catalog(catalog).unwrap();
+    let d = store.probe_definitions("ArmorTest", true).unwrap();
+    assert_eq!(d.damage_type, D::ComancheVulcan);
+    assert_eq!(d.armor_table.adjust_damage(d.damage_type, d.damage), 2.5);
+}
+
+#[test]
+fn every_stock_template_constructs() {
+    let Some(vfs) = vfs() else { return };
+    let factory = rsage_scenario::factory_report(vfs, 0).unwrap();
+    assert!(
+        factory.failures.is_empty()
+            && factory.objects == factory.templates
+            && factory.objects > 2000
+    );
+    // Short-lived effect objects (LifetimeUpdate) are gone after 30 frames.
+    let later = rsage_scenario::factory_report(vfs, 30).unwrap();
+    assert!(later.failures.is_empty() && later.objects <= later.templates && later.objects > 2000);
+    assert_eq!(factory.modules["ActiveBody"][1], 0);
+    assert_eq!(factory.modules["ObjectSMCHelper"], [0, factory.objects]);
+}
+
+#[test]
+fn stock_dock_models_have_the_bones_the_specs_assume() {
+    let Some(vfs) = vfs() else { return };
+    let bones = |model: &str| {
+        rsage_assets::w3d::pristine_bones(vfs, &format!("art/w3d/{model}.w3d")).unwrap()
+    };
+    // The supply center's nine waiting spots and its enter/dock/exit bones.
+    let center = bones("absupplyct");
+    for name in ["dockstart", "dockaction", "dockend"] {
+        assert!(center.iter().any(|(n, _)| n == name), "{name}");
+    }
+    assert_eq!(
+        (1..=9)
+            .filter(|i| center
+                .iter()
+                .any(|(n, _)| *n == format!("dockwaiting{i:02}")))
+            .count(),
+        9
+    );
+    // Boneless piles and docks: the host passes no bones for them.
+    for model in ["zbsmalpile", "zbsupplydk", "zbsupplydk_b", "zbsupplywh_b"] {
+        assert!(
+            bones(model).iter().all(|(n, _)| !n.starts_with("dock")),
+            "{model}"
+        );
+    }
+}
+
+#[test]
+fn a_skirmish_builds_players_and_teams_from_the_slots_map_and_skirmish_scripts() {
+    let Some(vfs) = vfs() else {
+        return;
+    };
+    let store = rsage_scenario::templates::Store::new(vfs).unwrap();
+    let slot = |player, start, ai| rsage_scenario::Slot {
+        player,
+        template: "FactionAmerica".into(),
+        start,
+        ai,
+    };
+    let lobby = [slot(1, 1, false), slot(2, 2, true)];
+    let map = "maps/tournament desert/tournament desert.map";
+    let game = rsage_scenario::players::skirmish(vfs, map, &store, &lobby).unwrap();
+    let r = &game.registry;
+    let players: Vec<_> = r
+        .players
+        .iter()
+        .map(|p| (p.id, p.name.as_str(), p.kind, p.skirmish))
+        .collect();
+    use rsage_sim::players::Kind::*;
+    // Only the civilian map side survives prepareForMP_or_Skirmish; validateSides
+    // re-adds the neutral side; the AI slot takes its skirmish side's qualified name.
+    assert_eq!(
+        players,
+        [
+            (1000, "", Computer, false),
+            (1001, "PlyrCivilian", Computer, false),
+            (1, "player0", Human, false),
+            (2, "SkirmishAmerica1", Computer, true),
+            (1014, "ReplayObserver", Human, false),
+        ]
+    );
+    use rsage_scenario::players::ScriptSource::*;
+    // The map's skirmish sides have no scripts, so SkirmishScripts.scb supplies them;
+    // the human takes the civilian skirmish side's list.
+    assert_eq!(
+        game.scripts,
+        [
+            (1001, Map(1)),
+            (1, Skirmish("PlyrCivilian".into())),
+            (2, Skirmish("SkirmishAmerica".into())),
+        ]
+    );
+    let names: Vec<&str> = r.teams.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(
+        names[..5],
+        [
+            "teamplayer0",
+            "teamReplayObserver",
+            "team",
+            "teamPlyrCivilian",
+            "teamSkirmishAmerica1"
+        ]
+    );
+    // teamplayer1 gives way to the 103 SkirmishAmerica teams, qualified with start 1.
+    assert!(!names.contains(&"teamplayer1"));
+    assert!(names.contains(&"USA E 1ST Wave1"));
+    assert_eq!(r.teams.iter().filter(|t| t.owner == 2).count(), 103);
+}

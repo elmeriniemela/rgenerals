@@ -1,9 +1,0 @@
-[
-  {"tick": 30, "button": "select", "at": [1010.5, 650.5]},
-  {"tick": 31, "button": "command", "at": [1100.0, 760.0]},
-  {"tick": 60, "button": "select", "at": [1040.5, 662.5]},
-  {"tick": 61, "button": "command", "at": [1250.5, 1050.5]},
-  {"tick": 300, "button": "select", "at": [1100.0, 750.0]},
-  {"tick": 320, "button": "stop"},
-  {"tick": 330, "button": "command", "at": [1290.5, 1030.5]}
-]

@@ -309,18 +309,6 @@ impl View {
         view.reset_camera();
         view
     }
-    /// Mean height of the uploaded terrain mesh vertices near a world point.
-    #[cfg(test)]
-    pub fn mesh_height(&self, x: f32, y: f32) -> Option<f32> {
-        let near: Vec<f32> = self
-            .plan
-            .vertices
-            .iter()
-            .filter(|v| (v.position[0] - x).abs() <= 10.0 && (v.position[2] - y).abs() <= 10.0)
-            .map(|v| v.position[1])
-            .collect();
-        (!near.is_empty()).then(|| near.iter().sum::<f32>() / near.len() as f32)
-    }
     pub fn enable_pathfind_grid(&mut self) -> Result<(), rsage_assets::Error> {
         let grid = rsage_scenario::pathfinding::from_map(&self.map.terrain, 0)?;
         let map = &self.map.terrain;

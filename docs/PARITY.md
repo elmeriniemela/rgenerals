@@ -11,6 +11,10 @@ vectors; this does not add stock-executable evidence.
 acceptance matrices and recovery handoffs, and the selector-only context helper,
 add no gameplay coverage or stock-executable evidence.
 
+Scenario tests left the suite (D34): rows citing stock-data tests or headless viewer
+agreement describe checks made before then; scenario expectations now run only with
+`rsage sim run`.
+
 | Capability | Status | Evidence / limitation |
 |---|---|---|
 | Linux CLI and JSON reports | Implemented | CLI regression tests and local runs |

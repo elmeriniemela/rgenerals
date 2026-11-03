@@ -44,11 +44,9 @@ the power plant.
 
 ## Evidence
 
-Stock-data tests (`installed` test, `skirmish` module): the skirmish opponent builds its three structures, queues
-its Chinook and replays without the controller for 6000 ticks; two fresh worlds stay in lockstep for 3600 ticks; the
-controller's messages are ordinary player-2 messages including a wave attack; replaying the recorded
-messages without the controller reproduces every checksum; a controller bound to the wrong player is
-refused. The headless viewer agrees with the CLI every tick. Demo:
+`scenarios/scripted-rush.json` and `scenarios/skirmish-start.json` carry the expectations,
+run with `rsage sim run` (D34); before D34, stock-data tests also replayed the recorded
+controller messages without the controller to the same checksums. Demo:
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/scripted-rush.json --paused

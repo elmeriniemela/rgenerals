@@ -26,7 +26,7 @@ expectations from a skirmish start.
 - Part 3: the ScriptEngine frame loop with counters, flags and timers and the USA
   opening's conditions/actions; then the AI player's build list. Unported conditions and
   actions are explicit boundaries, never silently true or false.
-- Evidence: stock-data scenarios with replay determinism and CLI/viewer agreement.
+- Evidence: stock-data scenario expectations run with `rsage sim run` (D34).
 
 ## First reads
 
@@ -36,7 +36,7 @@ expectations from a skirmish start.
 
 ## Acceptance
 
-- Replay determinism and the stock-data scenario; CLI/viewer agreement; record any
+- The stock-data scenario's expectations pass under `rsage sim run`; record any
   changed visual outcome and demo command in UAT and the commit.
 
 ## Parked

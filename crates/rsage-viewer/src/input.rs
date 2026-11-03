@@ -28,18 +28,6 @@ pub enum Button {
     /// Stop key.
     Stop,
 }
-/// Test input script entry, applied before frame `tick` runs. Clicks name a game
-/// XY point; its ground point is projected through the camera and picked like a mouse
-/// click, so scripts exercise the same projection, picking and message path.
-#[cfg(test)]
-#[derive(Debug, Clone, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Scripted {
-    pub tick: u32,
-    pub button: Button,
-    #[serde(default)]
-    pub at: Option<[f32; 2]>,
-}
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Pick {
     Actor(u32),
@@ -158,25 +146,6 @@ pub fn press(
     };
     player.world.core_mut().queue_message(record.clone())?;
     Ok(Some(record))
-}
-
-/// Apply a scripted entry: project its ground point, pick and press.
-#[cfg(test)]
-pub fn script(view: &View, player: &mut Playback, entry: &Scripted) -> Result<(), String> {
-    let pick = match entry.at {
-        Some([x, y]) => {
-            let terrain = player.world.core().terrain();
-            let ground = terrain.ok_or("input needs terrain")?.sample(x, y)?.height;
-            let cursor = view
-                .camera
-                .project([x, ground, y])
-                .ok_or("scripted point is behind the camera")?;
-            pick(view, player, cursor)
-        }
-        None => None,
-    };
-    press(player, entry.button, pick)?;
-    Ok(())
 }
 
 /// Write the source scenario with the session's full command list; `rsage sim run`

@@ -17,9 +17,9 @@ screenshots or visual interaction.
 bash tools/check.sh -p rsage-sim                        # iterate: fmt, clippy, one crate's tests
 # Before commit: installed content, the changed crates and the crates testing them.
 RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh -p rsage-sim -p rsage-scenario
-cargo test --profile checked -p rsage-scenario --test installed scenarios::  # one module of a test binary
-# After changing viewer or presentation code, also run the full viewer sweep:
-RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-viewer -- --include-ignored
+cargo test --profile checked -p rsage-scenario --test installed content::  # one module of a test binary
+# Scenarios are not tests (D34): run the affected one headlessly, one file per run.
+target/release/rsage sim run --profile artifacts/stock.json scenarios/<name>.json --only-fail
 ```
 
 Tests that need installed game content skip unless `RSAGE_PROFILE` names a local
@@ -86,8 +86,7 @@ A minimal headless object-world template (replace the fingerprint and unit):
 
 Optional host-only `presented` entries, for example
 `[{"unit":"AmericaVehicleChinook","ids":[4]}]`, declare runtime-created objects
-for the headless viewer sweep. It checks template identity, instance position,
-every-tick shared-core checksums, and that every declared ID was seen. Empty
+for the viewer. Empty
 ID groups, zero/duplicate IDs and unknown fields are rejected. This metadata
 never enters simulation state. Tests reuse `tests/common/mod.rs` fixture helpers;
 retained geometry/physics/movement/supply catalogs live in `World::retained`.
@@ -123,8 +122,8 @@ viewable scenario names a map, its units and commands, a `review` text and
 tick-anchored `expect` entries (`tick`, `object`, `see`, plus any of `state`,
 `near`/`within`, `health`, `shots`, `min_shots`, `dead`). Agents run
 `target/release/rsage sim run --profile artifacts/stock.json <scenario>`, which
-prints expectations with PASS/FAIL and the observed state (`--only-fail` hides passes), and the installed
-scenario tests require all of them. The user opens the same file:
+prints expectations with PASS/FAIL and the observed state (`--only-fail` hides passes).
+No test runs scenarios (D34). The user opens the same file:
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/<name>.json --paused

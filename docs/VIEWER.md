@@ -56,9 +56,7 @@ world validation and the expectation checker between hosts. Playback schedules e
 authoritative state. Stalls slow playback instead of skipping ticks; restart clones
 the initial world. Animation advances from observed ticks, independent of redraws.
 Map scenarios specify absolute world Z for initial actors. Authors can obtain it
-with `rsage assets terrain --profile artifacts/stock.json --point X Y`. The
-installed-scenario test rejects visible ground actors that start below the sampled
-terrain. The viewer keeps the authoritative Z instead of silently adjusting a
+with `rsage assets terrain --profile artifacts/stock.json --point X Y`. The viewer keeps the authoritative Z instead of silently adjusting a
 misplaced actor.
 
 ## Sandbox input
@@ -73,10 +71,6 @@ Each input becomes an original GameMessage queued with `World::queue_message` on
 current frame (D26). Sessions drop the source's review and expectations; replay one with
 `target/release/rsage sim run --profile artifacts/stock.json artifacts/sessions/session.json`.
 
-The viewer's installed tests script clicks at game XY points through the same
-projection and picking (`scenarios/inputs/*.json`), export the sessions and replay them
-headlessly, requiring identical per-tick checksums and messages.
-
 ## Automated headless verification
 
 AI agents run only automated headless tests and scenarios; they never open a window.
@@ -84,18 +78,10 @@ Visual verification belongs to the user; [UAT](UAT.md) owns its current state.
 
 ```bash
 target/release/rsage sim run --profile artifacts/stock.json scenarios/ranger-group-move.json
-RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-viewer -- --include-ignored
 ```
 
 `sim run` prints the review text and every expectation with PASS/FAIL and the observed
-state. The default run checks one short map scenario; `--include-ignored` adds every
-map scenario and the scripted sandbox sessions (run it after viewer or presentation
-changes). For each scenario, the viewer's installed test steps the real
-playback and presentation path and requires the plain world's checksum at every
-tick, the scenario's expectations, the model draw plan against original texture
-runs, per-unit idle/fire/run pose hashes from the asset sampler, and instance
-positions/yaw from the authoritative world; the classification overlay must equal
-the pathfinder grid. HUD, instances, camera and poses are prepared each tick without
-an event loop, window or GPU. Both WGSL shaders validate through Naga. This
-establishes shared-core and asset agreement, not
-GPU execution, visual fidelity or stock-executable compatibility.
+state. No test runs scenarios (D34). The viewer's own tests prepare HUD, playback,
+poses and draw data without an event loop, window or GPU, and both WGSL shaders
+validate through Naga; this is not GPU execution, visual fidelity or
+stock-executable compatibility.

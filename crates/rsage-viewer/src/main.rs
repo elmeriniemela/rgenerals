@@ -1,7 +1,5 @@
 mod font;
 mod input;
-#[cfg(test)]
-mod installed;
 mod model;
 mod playback;
 mod presentation;
