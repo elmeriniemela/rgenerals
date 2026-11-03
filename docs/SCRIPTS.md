@@ -2,8 +2,9 @@
 
 The stock skirmish AI is mostly scripts: `Data/Scripts/SkirmishScripts.scb` holds one
 script list per AI player, and `SidesList::prepareForMP_or_Skirmish` loads it when a
-skirmish map carries no scripts of its own. Scripts are decoded and reported; the
-ScriptEngine does not run them yet. Evidence is source-derived readers plus stock data.
+skirmish map carries no scripts of its own. Scripts are decoded and reported, and the
+sim's ScriptEngine runs the subset the USA AI's base building needs. Evidence is
+source-derived readers and stock-data scenario expectations.
 
 ## Decoding
 
@@ -62,5 +63,43 @@ Tournament Desert with a human and a USA AI: players neutral, `PlyrCivilian`, `p
 `.scb` teams. Script names, team dict fields other than name/owner/singleton, lobby teams
 (all slots stay mutual enemies) and skirmish difficulty are not ported.
 
-Not ported: map-embedded player scripts, script evaluation, team activation and members
-beyond membership, and the AI players' build lists.
+## Engine
+
+The host converts each player's list (`rsage_scenario::scripts`): a lobby player's copy
+is qualified (`duplicateAndQualify`: script/group names and COUNTER, FLAG, SCRIPT,
+SCRIPT_SUBROUTINE and TEAM other than `<This Team>` parameters get the start index; a
+SIDE naming the qualified skirmish side becomes the player's name). The sim
+(`rsage_sim::scripts`, `World::enable_scripts`) gives each delayed script a random first
+frame (newMap's `checkConditionsForTeamNames`), then runs `ScriptEngine::update` first
+in every frame: countdown timers, then per list its top-level scripts and active
+non-subroutine groups, with difficulty (Normal), delay, one-shot, false actions and
+subroutines as `executeScript`. Ported conditions: CONDITION_TRUE/FALSE, FLAG, COUNTER,
+TIMER_EXPIRED, PLAYER_HAS_OBJECT_COMPARISON (object-type lists), BUILT_BY_PLAYER,
+PLAYER_HAS_CREDITS (reversed operands), START_POSITION_IS, SKIRMISH_PLAYER_FACTION and
+the three power checks. Ported actions: NO_OP, flags, counters, the two timers,
+STOP/RESTART_TIMER, ENABLE/DISABLE_SCRIPT, CALL_SUBROUTINE, OBJECTLIST_ADDOBJECTTYPE,
+PLAYER_GIVE_MONEY, base/unit construction switches, SKIRMISH_BUILD_BUILDING and
+AI_PLAYER_BUILD_SUPPLY_CENTER. Reaching another condition skips that script for the
+frame (neither branch runs); another action is skipped; each records one boundary per
+name. Team conditions evaluate once, without a condition team.
+
+## Skirmish AI base building
+
+`World::enable_skirmish_ai` takes AIData (structure timer, Poor/Wealthy rates,
+RebuildDelayTimeSeconds, SupplyCenterSafeRadius, RotateSkirmishBases) and the side's last
+`SkirmishBuildList` after the start buildings. `AISkirmishPlayer::newMap` destroys the
+start Command Center and rebuilds it from the list turned onto it (3π/4; the loop tests
+the list head, so every entry turns). Each frame after the pathfind queue,
+`doBaseBuilding`'s timers run `processBaseBuilding`: the first safe priority entry (the
+scripts' SKIRMISH_BUILD_BUILDING marks them), the power override and the source's
+`canMakeUnit(bldgPlan)` quirk for automatic entries, then `buildStructureWithDozer`
+(enemy-overlap and legality checks, the skirmish ring search) and the structure timer.
+`buildBySupplies` picks the warehouse nearest the base worth the cash (halving), not
+nearer the enemy's structures, and prepends a priority entry beside it; findDozer,
+isLocationSafe, acquireEnemy and checkForSupplyCenter are ported. Tournament Desert: the
+AI builds a power plant, supply center, barracks, airfield, war factory, strategy
+center and a second power plant (`scenarios/skirmish-start.json`).
+
+Not ported: map-embedded player scripts' own behavior beyond the subset, team building
+(BUILD_TEAM, queueDozer, supply trucks), team activation, rebuild holes, an unreachable
+build site's dozer teleport, upgrades, base defenses and attacks.

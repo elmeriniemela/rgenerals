@@ -1,19 +1,17 @@
-# Next task: Player/Team and ScriptEngine core
+# Next task: skirmish AI team building
 
 Milestone 6 step 1 is done: `scenarios/skirmish-start.json` starts both players from
-their PlayerTemplates ([OBJECTS](OBJECTS.md#skirmish-start)), every ported module is a
-factory-built variant ([OBJECTS](OBJECTS.md#object-factory)), and the scripted opponent
-builds a base and plays ten minutes ([CONTROLLER](CONTROLLER.md)). Next is milestone 6
-step 2 ([PLAN](PLAN.md#milestone-6-sequence-d32)), the start of the stock-AI chain.
-[STATUS](STATUS.md) indexes capabilities, [PARITY](PARITY.md) owns coverage and
-[UAT](UAT.md) owns pending visual review.
+their PlayerTemplates ([OBJECTS](OBJECTS.md#skirmish-start)) and every ported module is
+a factory-built variant ([OBJECTS](OBJECTS.md#object-factory)). Milestone 6 step 2
+([PLAN](PLAN.md#milestone-6-sequence-d32)), the stock-AI chain, is under way: the stock
+USA scripts now build the AI's base. [STATUS](STATUS.md) indexes capabilities,
+[PARITY](PARITY.md) owns coverage and [UAT](UAT.md) owns pending visual review.
 
 ## Outcome
 
-Load the stock skirmish scripts and run the condition/action subset that the USA
-`AISkirmishPlayer` start uses (build list, first structures), on Player/Team objects,
-with explicit boundaries for everything else. Deliver it as a stock-data scenario with
-expectations from a skirmish start.
+The stock USA skirmish AI trains what its scripts and base building ask for (its supply
+Chinook, a replacement dozer, its first teams) through the original team build queue,
+with explicit boundaries for everything else, shown in `scenarios/skirmish-start.json`.
 
 ## Active contract
 
@@ -23,16 +21,22 @@ expectations from a skirmish start.
 - Part 2 is done: skirmish players and teams come from the map sides, the lobby slots
   and the script file's teams, and every object is in a team
   ([SCRIPTS](SCRIPTS.md#players-and-teams)).
-- Part 3: the ScriptEngine frame loop with counters, flags and timers and the USA
-  opening's conditions/actions; then the AI player's build list. Unported conditions and
-  actions are explicit boundaries, never silently true or false.
+- Part 3 is done: the stock USA scripts run on the ScriptEngine subset and build the
+  AI's base from its SkirmishBuildList in `scenarios/skirmish-start.json`
+  ([SCRIPTS](SCRIPTS.md#engine)).
+- Part 4 (next): AI team building, so the AI trains its supply Chinook, replacement
+  dozers and the scripts' teams: BUILD_TEAM, TeamPrototype production data from the
+  `.scb` teams, the team build queue (`queueDozer`, `queueSupplyTruck`,
+  `checkQueuedTeams`/`checkReadyTeams`) and team activation.
+- First unresolved question: which `.scb` team dict fields (production priority,
+  units, conditions) the USA opening teams use.
 - Evidence: stock-data scenario expectations run with `rsage sim run` (D34).
 
 ## First reads
 
-- `Player.cpp`, `PlayerList.cpp`, `Team.cpp` and `SidesList.cpp` (`prepareForMP_or_Skirmish`)
-  in the original source; [SCRIPTS](SCRIPTS.md) and [VICTORY](VICTORY.md) for the
-  ported player/team subset.
+- `AIPlayer.cpp` (`queueDozer`, `checkQueuedTeams`, `buildSpecificAITeam`, `startTraining`),
+  `Team.cpp` and `ScriptActions.cpp` `doBuildTeam`; [SCRIPTS](SCRIPTS.md) for the ported
+  engine and base building.
 
 ## Acceptance
 

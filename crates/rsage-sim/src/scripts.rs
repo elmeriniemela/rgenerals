@@ -1,0 +1,301 @@
+//! Script lists as the ScriptEngine runs them (ScriptEngine::update/executeScript):
+//! one qualified list per player, its counters, flags, timers and object-type lists.
+//! The host translates decoded scripts into these calls; a condition or action the
+//! sim does not port keeps its internal name and becomes a boundary when reached.
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Difficulty {
+    Easy,
+    Normal,
+    Hard,
+}
+/// Parameter::LESS_THAN .. NOT_EQUAL.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Comparison {
+    Less,
+    LessEqual,
+    Equal,
+    GreaterEqual,
+    Greater,
+    NotEqual,
+}
+impl Comparison {
+    pub fn from_index(i: i32) -> Option<Self> {
+        use Comparison::*;
+        [Less, LessEqual, Equal, GreaterEqual, Greater, NotEqual]
+            .get(usize::try_from(i).ok()?)
+            .copied()
+    }
+    pub fn test<T: PartialOrd>(self, a: T, b: T) -> bool {
+        match self {
+            Comparison::Less => a < b,
+            Comparison::LessEqual => a <= b,
+            Comparison::Equal => a == b,
+            Comparison::GreaterEqual => a >= b,
+            Comparison::Greater => a > b,
+            Comparison::NotEqual => a != b,
+        }
+    }
+}
+
+/// A SIDE parameter: `<This Player>`, `<This Player's Enemy>` or a player name key.
+pub type Side = String;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Condition {
+    True,
+    False,
+    Flag {
+        flag: String,
+        value: bool,
+    },
+    Counter {
+        counter: String,
+        comparison: Comparison,
+        value: i32,
+    },
+    TimerExpired {
+        counter: String,
+    },
+    /// PLAYER_HAS_OBJECT_COMPARISON: finished objects of a type or object-type list.
+    PlayerHasObjects {
+        player: Side,
+        comparison: Comparison,
+        count: i32,
+        types: String,
+    },
+    /// BUILT_BY_PLAYER: the type must name a template.
+    BuiltByPlayer {
+        types: String,
+        player: Side,
+    },
+    /// PLAYER_HAS_CREDITS, with the original's reversed operands (credits OP money).
+    Credits {
+        credits: i32,
+        comparison: Comparison,
+        player: Side,
+    },
+    StartPosition {
+        player: Side,
+        start: i32,
+    },
+    Faction {
+        player: Side,
+        side: String,
+    },
+    /// PLAYER_HAS_POWER (true) / PLAYER_HAS_NO_POWER (false).
+    Power {
+        player: Side,
+        sufficient: bool,
+    },
+    PowerPercent {
+        player: Side,
+        comparison: Comparison,
+        percent: i32,
+    },
+    /// Any other condition: its internal name.
+    Unported {
+        name: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Action {
+    NoOp,
+    SetFlag {
+        flag: String,
+        value: bool,
+    },
+    SetCounter {
+        counter: String,
+        value: i32,
+    },
+    /// INCREMENT_COUNTER (positive) / DECREMENT_COUNTER (negative).
+    AddCounter {
+        counter: String,
+        value: i32,
+    },
+    /// SET_TIMER: frames.
+    SetTimer {
+        counter: String,
+        frames: i32,
+    },
+    /// SET_MILLISECOND_TIMER: seconds, rounded up to frames.
+    SetSecondsTimer {
+        counter: String,
+        seconds: f32,
+    },
+    StopTimer {
+        counter: String,
+    },
+    RestartTimer {
+        counter: String,
+    },
+    Enable {
+        name: String,
+    },
+    Disable {
+        name: String,
+    },
+    Call {
+        name: String,
+    },
+    AddObjectType {
+        list: String,
+        object: String,
+    },
+    /// SKIRMISH_BUILD_BUILDING on the current player.
+    BuildBuilding {
+        template: String,
+    },
+    /// PLAYER_GIVE_MONEY: a deposit, or a withdrawal of at most the player's money.
+    GiveMoney {
+        player: Side,
+        amount: i32,
+    },
+    /// AI_PLAYER_BUILD_SUPPLY_CENTER.
+    BuildSupplyCenter {
+        player: Side,
+        template: String,
+        cash: i32,
+    },
+    /// PLAYER_ENABLE_BASE_CONSTRUCTION / PLAYER_DISABLE_BASE_CONSTRUCTION.
+    BaseConstruction {
+        player: Side,
+        enabled: bool,
+    },
+    /// PLAYER_ENABLE_UNIT_CONSTRUCTION / PLAYER_DISABLE_UNIT_CONSTRUCTION.
+    UnitConstruction {
+        player: Side,
+        enabled: bool,
+    },
+    Unported {
+        name: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Script {
+    pub name: String,
+    pub active: bool,
+    pub one_shot: bool,
+    pub easy: bool,
+    pub normal: bool,
+    pub hard: bool,
+    pub subroutine: bool,
+    pub delay_seconds: i32,
+    /// OR of AND terms.
+    pub conditions: Vec<Vec<Condition>>,
+    pub actions: Vec<Action>,
+    pub false_actions: Vec<Action>,
+    /// Script::m_frameToEvaluate.
+    #[serde(default)]
+    pub frame_to_evaluate: u32,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Group {
+    pub name: String,
+    pub active: bool,
+    pub subroutine: bool,
+    pub scripts: Vec<Script>,
+}
+/// One side's (qualified) ScriptList, in SidesList order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct List {
+    pub player: u32,
+    pub difficulty: Difficulty,
+    pub scripts: Vec<Script>,
+    pub groups: Vec<Group>,
+}
+
+/// TCounter: a counter or (with `timer`) a countdown timer.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Counter {
+    pub name: String,
+    pub value: i32,
+    pub timer: bool,
+}
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Engine {
+    pub lists: Vec<List>,
+    pub counters: Vec<Counter>,
+    pub flags: Vec<(String, bool)>,
+    pub object_lists: Vec<(String, Vec<String>)>,
+    /// (frame, player, script) of every script whose actions ran.
+    pub fired: Vec<(u32, u32, String)>,
+    /// Each unported condition/action reached, with the first frame it was reached.
+    pub unported: Vec<(String, u32)>,
+}
+impl Engine {
+    pub fn counter(&mut self, name: &str) -> &mut Counter {
+        let i = match self.counters.iter().position(|c| c.name == name) {
+            Some(i) => i,
+            None => {
+                self.counters.push(Counter {
+                    name: name.into(),
+                    value: 0,
+                    timer: false,
+                });
+                self.counters.len() - 1
+            }
+        };
+        &mut self.counters[i]
+    }
+    pub fn flag(&mut self, name: &str) -> &mut bool {
+        let i = match self.flags.iter().position(|f| f.0 == name) {
+            Some(i) => i,
+            None => {
+                self.flags.push((name.into(), false));
+                self.flags.len() - 1
+            }
+        };
+        &mut self.flags[i].1
+    }
+    /// getObjectTypes, else the single named type (objectTypesFromParam).
+    pub fn types(&self, name: &str) -> Vec<String> {
+        match self.object_lists.iter().find(|l| l.0 == name) {
+            Some(l) => l.1.clone(),
+            None if name.is_empty() => vec![],
+            None => vec![name.to_string()],
+        }
+    }
+    /// The (list, group, script) path of a script or group name, searching every list.
+    pub fn find_group(&self, name: &str) -> Option<(usize, usize)> {
+        self.lists.iter().enumerate().find_map(|(l, list)| {
+            list.groups
+                .iter()
+                .position(|g| g.name == name)
+                .map(|g| (l, g))
+        })
+    }
+    pub fn find_script(&self, name: &str) -> Option<(usize, Option<usize>, usize)> {
+        for (l, list) in self.lists.iter().enumerate() {
+            if let Some(s) = list.scripts.iter().position(|s| s.name == name) {
+                return Some((l, None, s));
+            }
+            for (g, group) in list.groups.iter().enumerate() {
+                if let Some(s) = group.scripts.iter().position(|s| s.name == name) {
+                    return Some((l, Some(g), s));
+                }
+            }
+        }
+        None
+    }
+    pub fn script(&self, at: (usize, Option<usize>, usize)) -> &Script {
+        match at.1 {
+            None => &self.lists[at.0].scripts[at.2],
+            Some(g) => &self.lists[at.0].groups[g].scripts[at.2],
+        }
+    }
+    pub fn script_mut(&mut self, at: (usize, Option<usize>, usize)) -> &mut Script {
+        match at.1 {
+            None => &mut self.lists[at.0].scripts[at.2],
+            Some(g) => &mut self.lists[at.0].groups[g].scripts[at.2],
+        }
+    }
+}

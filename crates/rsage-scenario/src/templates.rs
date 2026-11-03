@@ -664,6 +664,66 @@ impl Store {
             .and_then(Value::real)
             .unwrap_or(0.0))
     }
+    /// AIData's base-building values, `side`'s SkirmishBuildList and its
+    /// ResourceGatherersNormal (TAiData: a later list or SideInfo of a side replaces
+    /// the earlier one).
+    pub fn skirmish_ai(
+        &self,
+        side: &str,
+    ) -> Result<(
+        rsage_sim::objects::skirmish_ai::Rules,
+        Vec<rsage_sim::objects::skirmish_ai::Structure>,
+        i32,
+    )> {
+        use factory::{boolean, int, real};
+        let ai: Vec<Entry> = self
+            .catalog
+            .of_kind("AIData")
+            .flat_map(|b| b.fields.iter().cloned())
+            .collect();
+        let block = |token: &str| {
+            ai.iter().rev().find_map(|e| match &e.value {
+                Value::Block { args, fields }
+                    if e.token == token && args.first().is_some_and(|a| a == side) =>
+                {
+                    Some(fields.clone())
+                }
+                _ => None,
+            })
+        };
+        let list = block("SkirmishBuildList")
+            .ok_or_else(|| Error(format!("no SkirmishBuildList for side {side}")))?;
+        let mut structures = vec![];
+        for e in &list {
+            let Value::Block { args, fields } = &e.value else {
+                return Err(Error("unsupported SkirmishBuildList entry".into()));
+            };
+            let location = match factory::last(fields, "Location") {
+                Some(Value::Reals(v)) if v.len() == 2 => [v[0], v[1]],
+                _ => [0.0; 2],
+            };
+            structures.push(rsage_sim::objects::skirmish_ai::Structure {
+                template: args.first().cloned().unwrap_or_default(),
+                location,
+                rebuilds: int(fields, "Rebuilds", 0) as u32,
+                angle: real(fields, "Angle", 0.0),
+                initially_built: boolean(fields, "InitiallyBuilt", false),
+                automatic: boolean(fields, "AutomaticallyBuild", true),
+            });
+        }
+        let gatherers = block("SideInfo").map_or(0, |f| int(&f, "ResourceGatherersNormal", 0));
+        let rules = rsage_sim::objects::skirmish_ai::Rules {
+            structure_seconds: real(&ai, "StructureSeconds", 0.0),
+            resources_poor: int(&ai, "Poor", 0),
+            resources_wealthy: int(&ai, "Wealthy", 0),
+            structures_poor_mod: real(&ai, "StructuresPoorRate", 0.0),
+            structures_wealthy_mod: real(&ai, "StructuresWealthyRate", 0.0),
+            rebuild_delay_seconds: int(&ai, "RebuildDelayTimeSeconds", 10),
+            supply_center_safe_radius: real(&ai, "SupplyCenterSafeRadius", 250.0),
+            rotate_skirmish_bases: boolean(&ai, "RotateSkirmishBases", false),
+        };
+        Ok((rules, structures, gatherers))
+    }
     /// getBoundingSphereRadius.
     pub fn bounding_sphere(&self, name: &str) -> Result<f32> {
         let g = self.geometry(name)?;

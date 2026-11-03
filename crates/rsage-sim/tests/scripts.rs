@@ -1,0 +1,195 @@
+use rsage_sim::{
+    RULES,
+    objects::{AimInputs, Scenario, Setup, ThingTemplate, World},
+    players::{Kind, Player, Registry, Team},
+    scripts::{Action, Comparison, Condition, Difficulty, Engine, List, Script},
+};
+
+fn script(name: &str, conditions: Vec<Condition>, actions: Vec<Action>) -> Script {
+    Script {
+        name: name.into(),
+        active: true,
+        one_shot: false,
+        easy: true,
+        normal: true,
+        hard: true,
+        subroutine: false,
+        delay_seconds: 0,
+        conditions: vec![conditions],
+        actions,
+        false_actions: vec![],
+        frame_to_evaluate: 0,
+    }
+}
+fn world() -> World {
+    let player = |id, name: &str, default_team| Player {
+        id,
+        name: name.into(),
+        key: name.into(),
+        faction: String::new(),
+        side: String::new(),
+        kind: Kind::Computer,
+        skirmish: false,
+        start_index: Some(0),
+        default_team,
+    };
+    let team = |name: &str, owner| Team {
+        name: name.into(),
+        owner,
+        singleton: true,
+    };
+    let s = Scenario {
+        schema_version: 2,
+        rules: RULES.into(),
+        content_fingerprint: "synthetic".into(),
+        seed: 7,
+        tick_limit: 10,
+        objects: vec![Setup {
+            id: Some(1),
+            player: 1,
+            unit: "Rock".into(),
+            position: [0.0; 3],
+            angle: 0.0,
+            aim_inputs: AimInputs {
+                relative_angle: 0.0,
+                aim_delta: 0.0,
+                preventing_aim: false,
+            },
+            module_tags: None,
+            team: None,
+        }],
+        players: Some(Registry {
+            players: vec![player(1000, "", 0), player(1, "player0", 1)],
+            teams: vec![team("team", 1000), team("teamplayer0", 1)],
+        }),
+        ..Default::default()
+    };
+    let rock = ThingTemplate {
+        name: "Rock".into(),
+        ..Default::default()
+    };
+    World::new(&s, vec![rock].into(), "synthetic").unwrap()
+}
+fn counter(e: &Engine, name: &str) -> i32 {
+    e.counters
+        .iter()
+        .find(|c| c.name == name)
+        .map_or(0, |c| c.value)
+}
+fn flag(e: &Engine, name: &str) -> bool {
+    e.flags.iter().any(|f| f.0 == name && f.1)
+}
+
+#[test]
+fn script_engine_runs_timers_counters_flags_subroutines_and_reports_unported() {
+    let name = |s: &str| s.to_string();
+    let mut timer = script(
+        "timer",
+        vec![Condition::True],
+        vec![Action::SetTimer {
+            counter: name("t"),
+            frames: 3,
+        }],
+    );
+    timer.one_shot = true;
+    let expire = script(
+        "expire",
+        vec![Condition::TimerExpired { counter: name("t") }],
+        vec![Action::AddCounter {
+            counter: name("c"),
+            value: 1,
+        }],
+    );
+    let mut disabler = script(
+        "disabler",
+        vec![Condition::Counter {
+            counter: name("c"),
+            comparison: Comparison::GreaterEqual,
+            value: 1,
+        }],
+        vec![Action::Disable {
+            name: name("expire"),
+        }],
+    );
+    disabler.one_shot = true;
+    let mut flagger = script(
+        "flagger",
+        vec![Condition::Flag {
+            flag: name("f"),
+            value: false,
+        }],
+        vec![Action::SetFlag {
+            flag: name("f"),
+            value: true,
+        }],
+    );
+    flagger.false_actions = vec![Action::Call { name: name("sub") }];
+    let mut sub = script(
+        "sub",
+        vec![Condition::True],
+        vec![Action::AddCounter {
+            counter: name("s"),
+            value: 1,
+        }],
+    );
+    sub.subroutine = true;
+    let unported = script(
+        "unported",
+        vec![Condition::Unported {
+            name: name("TEAM_INSIDE_AREA_PARTIALLY"),
+        }],
+        vec![Action::SetFlag {
+            flag: name("u"),
+            value: true,
+        }],
+    );
+    let mut hard = script(
+        "hard",
+        vec![Condition::True],
+        vec![Action::SetFlag {
+            flag: name("h"),
+            value: true,
+        }],
+    );
+    hard.normal = false;
+    let mut delayed = script(
+        "delayed",
+        vec![Condition::True],
+        vec![Action::AddCounter {
+            counter: name("d"),
+            value: 1,
+        }],
+    );
+    delayed.delay_seconds = 1;
+
+    let mut w = world();
+    w.enable_scripts(vec![List {
+        player: 1,
+        difficulty: Difficulty::Normal,
+        scripts: vec![
+            timer, expire, disabler, flagger, sub, unported, hard, delayed,
+        ],
+        groups: vec![],
+    }])
+    .unwrap();
+    let first = w.script_engine().unwrap().lists[0].scripts[7].frame_to_evaluate;
+    assert!(first <= 60);
+    for _ in 0..6 {
+        w.step(|_| {});
+    }
+    let e = w.script_engine().unwrap();
+    // The timer counts down 3, 2, 1, 0 and expires on frame 3; the disabler then
+    // stops the counting script after its one increment.
+    assert_eq!(counter(e, "t"), -1);
+    assert_eq!(counter(e, "c"), 1);
+    assert!(!e.lists[0].scripts[0].active && !e.lists[0].scripts[1].active);
+    // Frame 0 sets the flag; frames 1..=5 run the false branch's subroutine.
+    assert!(flag(e, "f"));
+    assert_eq!(counter(e, "s"), 5);
+    assert!(!flag(e, "u") && !flag(e, "h"));
+    assert_eq!(
+        e.unported,
+        vec![("condition TEAM_INSIDE_AREA_PARTIALLY".to_string(), 0)]
+    );
+    assert_eq!(counter(e, "d"), i32::from(first <= 5));
+}

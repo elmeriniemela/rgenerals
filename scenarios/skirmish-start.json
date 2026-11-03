@@ -1,5 +1,5 @@
 {
-  "review": "A two-player Tournament Desert skirmish from the PlayerTemplate starts, ten minutes long (18000 frames). Each USA player (FactionAmerica) gets a Command Center on its Player_N_Start waypoint (player 1 north at (1005, 584), player 2 south at (1011, 2103)), a dozer placed by findPositionAround beside it, and the lobby's $10000 (GameLogic placeNetworkBuildingsForPlayer). Player 1 follows recorded commands: its dozer builds a power plant, the Command Center trains a second dozer that builds a barracks, and the barracks trains one Ranger. Player 2 is a skirmish AI slot (named SkirmishAmerica1, on the SkirmishScripts.scb teams) driven by the scripted opponent, not the stock AI scripts: its dozer builds a power plant, a barracks and a supply center whose Chinook gathers from the south-east dock; the barracks keeps training Rangers, and every five idle Rangers at the rally point attack the closest enemy structure. Watch the first wave leave around tick 2340, the barracks fall at about 4950 and release its survivors, the Command Center fall at about 15240 and release ten Rangers, and the veteran survivors stop the waves at the power plant. Map objects are simulated but not drawn; construction meshes, door animations and the Command Center's other modules (special powers, radar) are not ported.",
+  "review": "A two-player Tournament Desert skirmish from the PlayerTemplate starts, ten minutes long (18000 frames). Each USA player (FactionAmerica) gets a Command Center on its Player_N_Start waypoint (player 1 north at (1005, 584), player 2 south at (1011, 2103)), a dozer placed by findPositionAround beside it, and the lobby's $10000 (GameLogic placeNetworkBuildingsForPlayer). Player 1 follows recorded commands: its dozer builds a power plant, the Command Center trains a second dozer that builds a barracks, and the barracks trains one Ranger. Player 2 is a skirmish AI (SkirmishAmerica1) run by the stock SkirmishScripts.scb USA scripts on Normal and its AIData SkirmishBuildList: its start Command Center is rebuilt from the list turned onto its start, the scripts give it $2200, and its dozer builds, in script order, a power plant west of the Command Center, a supply center by the south-east warehouse, a barracks toward the map centre, an airfield, a war factory, a strategy center and a second power plant. Team building is not ported, so the AI trains no units, its supply center gets no Chinook and nobody attacks. Map objects are simulated but not drawn; construction meshes, door animations and the Command Center's other modules (special powers, radar) are not ported.",
   "expect": [
     {
       "tick": 1,
@@ -29,14 +29,21 @@
     {
       "tick": 1,
       "object": 145,
-      "see": "Player 2's Command Center stands on its own start waypoint in the south, on the AI's qualified skirmish team",
+      "see": "Player 2's placed start Command Center is gone (AISkirmishPlayer::adjustBuildList)",
+      "removed": true
+    },
+    {
+      "tick": 1,
+      "object": 147,
+      "see": "The AI rebuilt it from its build list on the same waypoint, on its qualified skirmish team, and the 'cover bug' script gave it $2200",
       "player": 2,
+      "unit": "AmericaCommandCenter",
       "near": [
         1011,
         2103
       ],
       "within": 1,
-      "money": 10000,
+      "money": 12200,
       "team": "teamSkirmishAmerica1"
     },
     {
@@ -52,53 +59,67 @@
       "within": 2
     },
     {
+      "tick": 2,
+      "object": 148,
+      "see": "The '1st Power Plant' script queued the list's first power plant; the dozer placed it at once at its rotated spot west of the Command Center ($800)",
+      "player": 2,
+      "unit": "AmericaPowerPlant",
+      "near": [
+        692,
+        2165
+      ],
+      "within": 1,
+      "construction": 0,
+      "money": 11400
+    },
+    {
       "tick": 100,
       "object": 143,
-      "see": "The Command Center trains a dozer ($1000) while the first plant is paid for ($800)",
+      "see": "Player 1's Command Center trains a dozer ($1000) while the first plant is paid for ($800)",
       "queued": 1,
       "money": 8200
     },
     {
-      "tick": 720,
-      "object": 147,
-      "see": "The opponent's dozer has built its power plant behind its Command Center",
-      "player": 2,
-      "construction": -1,
-      "power": 5,
-      "money": 9200
-    },
-    {
       "tick": 950,
-      "object": 148,
+      "object": 149,
       "see": "Player 1's power plant is complete: five power",
       "player": 1,
+      "unit": "AmericaPowerPlant",
       "construction": -1,
       "power": 5
     },
     {
-      "tick": 1180,
-      "object": 150,
-      "see": "The opponent's barracks is complete, between its Command Center and the map centre",
+      "tick": 1200,
+      "object": 148,
+      "see": "The AI's power plant is complete",
+      "construction": -1,
+      "power": 5
+    },
+    {
+      "tick": 1200,
+      "object": 152,
+      "see": "BUILT_BY_PLAYER fired 'Supply Center': buildBySupplies put a supply center by the south-east warehouse ($2000)",
       "player": 2,
-      "construction": -1
+      "unit": "AmericaSupplyCenter",
+      "near": [
+        1318,
+        2455
+      ],
+      "within": 1,
+      "money": 9400
     },
     {
       "tick": 1800,
       "object": 151,
       "see": "Player 1's barracks is complete",
+      "unit": "AmericaBarracks",
       "construction": -1
     },
     {
       "tick": 2110,
-      "object": 152,
-      "see": "The opponent's supply center is complete near the south-east supply dock",
-      "player": 2,
-      "construction": -1
-    },
-    {
-      "tick": 2110,
-      "object": 158,
+      "object": 154,
       "see": "Player 1's Ranger ($225) has walked out of its barracks",
+      "unit": "AmericaInfantryRanger",
       "state": "AI_IDLE",
       "near": [
         1195,
@@ -108,69 +129,91 @@
       "money": 7375
     },
     {
-      "tick": 2340,
+      "tick": 2110,
+      "object": 152,
+      "see": "The AI's supply center is complete",
+      "construction": -1
+    },
+    {
+      "tick": 3000,
       "object": 153,
-      "see": "Five idle Rangers leave the opponent's rally point as the first wave, against player 1's barracks",
+      "see": "The AI's barracks is complete, between its Command Center and the map centre",
       "player": 2,
-      "state": "AI_ATTACK_OBJECT"
+      "unit": "AmericaBarracks",
+      "near": [
+        1057,
+        1790
+      ],
+      "within": 1,
+      "construction": -1,
+      "money": 7800
     },
     {
-      "tick": 4950,
+      "tick": 4500,
+      "object": 155,
+      "see": "Then its airfield",
+      "player": 2,
+      "unit": "AmericaAirfield",
+      "near": [
+        943,
+        2411
+      ],
+      "within": 1,
+      "construction": -1
+    },
+    {
+      "tick": 5300,
+      "object": 156,
+      "see": "Then its war factory",
+      "player": 2,
+      "unit": "AmericaWarFactory",
+      "near": [
+        695,
+        1998
+      ],
+      "within": 1,
+      "construction": -1,
+      "money": 5800
+    },
+    {
+      "tick": 10900,
+      "object": 157,
+      "see": "Then its strategy center",
+      "player": 2,
+      "unit": "AmericaStrategyCenter",
+      "near": [
+        1018,
+        1945
+      ],
+      "within": 1,
+      "construction": -1
+    },
+    {
+      "tick": 18000,
+      "object": 158,
+      "see": "And a second power plant; without supply income the AI ends with $2500",
+      "player": 2,
+      "unit": "AmericaPowerPlant",
+      "near": [
+        821,
+        2279
+      ],
+      "within": 1,
+      "construction": -1,
+      "power": 10,
+      "money": 2500
+    },
+    {
+      "tick": 18000,
+      "object": 149,
+      "see": "After ten minutes player 1's power plant still stands: nobody attacked",
+      "health": 800
+    },
+    {
+      "tick": 18000,
       "object": 151,
-      "see": "The waves have destroyed player 1's barracks",
-      "removed": true
-    },
-    {
-      "tick": 5000,
-      "object": 162,
-      "see": "The supply center's Chinook carries boxes from the dock",
-      "player": 2,
-      "state": "AI_DOCK",
-      "boxes": 5
-    },
-    {
-      "tick": 5000,
-      "object": 218,
-      "see": "Rangers that survived the barracks defend player 1's base",
-      "player": 1,
-      "state": "AI_IDLE",
-      "near": [
-        1106,
-        679
-      ],
-      "within": 2
-    },
-    {
-      "tick": 15300,
-      "object": 143,
-      "see": "Later waves, paid for with supply income, have destroyed player 1's Command Center",
-      "removed": true
-    },
-    {
-      "tick": 15300,
-      "object": 303,
-      "see": "Its survivors stand where it fell",
-      "player": 1,
-      "state": "AI_IDLE",
-      "near": [
-        993,
-        580
-      ],
-      "within": 2
-    },
-    {
-      "tick": 18000,
-      "object": 148,
-      "see": "After ten minutes player 1 still holds its power plant, so it is not defeated",
-      "player": 1,
-      "defeated": false
-    },
-    {
-      "tick": 18000,
-      "object": 218,
-      "see": "Its survivors have fought off every later wave: heroic veterans",
-      "level": 3,
-      "min_shots": 900
+      "see": "Player 1's barracks still stands",
+      "health": 1000
     }
   ],
   "schema_version": 2,
@@ -252,7 +295,7 @@
         "type": "create_selected_group",
         "new_group": true,
         "objects": [
-          149
+          150
         ]
       }
     },
@@ -298,66 +341,13 @@
       "unit": "AmericaVehicleDozer",
       "ids": [
         146,
-        149
+        150
       ]
     },
     {
       "unit": "AmericaInfantryRanger",
       "ids": [
-        153,
-        157,
-        158,
-        218,
-        303
-      ]
-    },
-    {
-      "unit": "AmericaVehicleChinook",
-      "ids": [
-        162
-      ]
-    }
-  ],
-  "controllers": [
-    {
-      "kind": "rush",
-      "player": 2,
-      "producer": "AmericaBarracks",
-      "unit": "AmericaInfantryRanger",
-      "rally": [
-        1100,
-        1900,
-        0
-      ],
-      "group_size": 5,
-      "period": 30,
-      "queue_target": 2,
-      "build": [
-        {
-          "unit": "AmericaPowerPlant",
-          "position": [
-            1120,
-            2160,
-            0
-          ]
-        },
-        {
-          "unit": "AmericaBarracks",
-          "position": [
-            1120,
-            2027,
-            0
-          ]
-        },
-        {
-          "unit": "AmericaSupplyCenter",
-          "position": [
-            1290,
-            2420,
-            0
-          ],
-          "queue": "AmericaVehicleChinook"
-        }
+        154
       ]
     }
   ]

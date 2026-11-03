@@ -45,6 +45,9 @@ pub struct Expectation {
     /// Team name (a skirmish's map objects, slot players and their AI teams).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<String>,
+    /// Thing template name (objects created during play).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub construction: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -169,6 +172,9 @@ impl Checker {
                     && e.team
                         .as_deref()
                         .is_none_or(|t| world.core().team_name(e.object) == Some(t))
+                    && e.unit
+                        .as_deref()
+                        .is_none_or(|u| unit_name(world, e.object) == Some(u))
                     && e.state.as_deref().is_none_or(|s| state == Some(s))
                     && distance.is_none_or(|d| d <= e.within.unwrap_or(20.0))
                     && e.altitude.is_none_or(|a| {
@@ -220,7 +226,8 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.defeated.is_some()
                 || e.inside.is_some()
                 || e.player.is_some()
-                || e.team.is_some())
+                || e.team.is_some()
+                || e.unit.is_some())
         {
             return Err(crate::Error(
                 "removed expectation cannot assert live object fields".into(),
@@ -243,6 +250,10 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
 }
 
 /// Read-only compact observation shared by probes and expectation reports.
+fn unit_name(world: &World, id: u32) -> Option<&str> {
+    let o = world.core().object(id)?;
+    Some(world.core().templates()[o.template].name.as_str())
+}
 pub fn describe(world: &World, id: u32) -> String {
     let Some(object) = world.core().object(id) else {
         return "object missing".into();
@@ -286,6 +297,9 @@ pub fn describe(world: &World, id: u32) -> String {
     }
     if let Some(t) = world.core().team_name(id) {
         observed.push_str(&format!(" team {t}"));
+    }
+    if let Some(u) = unit_name(world, id) {
+        observed.push_str(&format!(" unit {u}"));
     }
     if !world.core().riders(id).is_empty() {
         observed.push_str(&format!(" riders {:?}", world.core().riders(id)));

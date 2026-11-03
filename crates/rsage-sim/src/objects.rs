@@ -26,7 +26,9 @@ mod missile;
 mod ocl;
 mod production;
 mod projectile;
+mod scripts;
 mod sell;
+pub mod skirmish_ai;
 mod start;
 mod supply;
 mod targeting;
@@ -693,6 +695,10 @@ pub struct World {
     /// emitted at the end of the frame in order.
     deferred_events: Vec<Event>,
     boundaries: Vec<Boundary>,
+    /// TheScriptEngine's lists, counters and flags once enabled.
+    scripts: Option<Box<crate::scripts::Engine>>,
+    /// The skirmish AI players once enabled.
+    skirmish: Option<Box<skirmish_ai::System>>,
 }
 
 /// One victim's health change from `hit`.
@@ -1096,6 +1102,8 @@ impl World {
             stub_updates: 0,
             deferred_events: vec![],
             boundaries: vec![],
+            scripts: None,
+            skirmish: None,
         };
         for setup in &s.objects {
             world.new_object(setup)?;
@@ -3277,6 +3285,8 @@ impl World {
     /// partition position coverage, frame increment. Scripts, players, radar and victory
     /// updates are not ported.
     pub fn step(&mut self, mut emit: impl FnMut(Event)) {
+        // GameLogic::update: TheScriptEngine->UPDATE() before the command list.
+        self.update_scripts();
         while let Some(record) = self
             .messages
             .get(self.next_message)
@@ -3445,6 +3455,8 @@ impl World {
             self.scheduler.finish_update(self.tick, sleep as i32);
         }
         self.process_pathfind_queue();
+        // AI::update: ThePlayerList->UPDATE() after the pathfind queue.
+        self.update_skirmish_ai();
         // TheBuildAssistant->UPDATE(), after the AI update and before the partition.
         self.update_sell();
         let contacts = self

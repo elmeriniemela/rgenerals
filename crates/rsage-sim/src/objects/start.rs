@@ -58,7 +58,7 @@ impl World {
     }
     /// placeObjectAtPosition: created facing its PlacementViewAngle, added to the
     /// pathfind map, and a mobile unit moved to its adjusted destination.
-    fn place_at(
+    pub(super) fn place_at(
         &mut self,
         player: u32,
         (unit, angle): &(String, f32),

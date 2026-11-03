@@ -123,16 +123,18 @@ impl World {
         let height = self.construction.as_ref().unwrap().specs[other.template].height;
         build::collides(p, g, h, a, other.position, e.geometry, height, e.angle)
     }
-    fn legal_build(
+    /// isLocationLegalToBuild(CLEAR_PATH | TERRAIN_RESTRICTIONS | NO_OBJECT_OVERLAP)
+    /// for `player`; the path test needs a builder.
+    pub(super) fn legal_build(
         &self,
-        builder: u32,
+        player: u32,
+        builder: Option<u32>,
         template: usize,
         p: [f32; 3],
         a: f32,
     ) -> Result<(), &'static str> {
         let c = self.construction.as_ref().unwrap();
         let spec = &c.specs[template];
-        let o = self.object(builder).unwrap();
         let terrain = self.terrain.as_ref().unwrap();
         let info = terrain.info();
         let extent = info.maximum_pathfind_extent;
@@ -153,7 +155,7 @@ impl World {
                 if Self::effectively_dead(other) {
                     continue;
                 }
-                if t.is_kind_of("IMMOBILE") || other.actor.player != o.actor.player {
+                if t.is_kind_of("IMMOBILE") || other.actor.player != player {
                     return Err("construction: objects in the way");
                 }
                 return Err("construction: moving friendly objects out of footprint not ported");
@@ -295,12 +297,15 @@ impl World {
                 }
             }
         }
-        let mover = self
-            .mover(self.index(builder).unwrap())
-            .ok_or("construction: no ground mover")?;
         let finder = self.pathfinder.as_ref().unwrap();
-        if !finder.quick_does_path_exist(mover.surfaces, o.position, p) {
-            return Err("construction: no clear path");
+        if let Some(builder) = builder {
+            let o = self.object(builder).unwrap();
+            let mover = self
+                .mover(self.index(builder).unwrap())
+                .ok_or("construction: no ground mover")?;
+            if !finder.quick_does_path_exist(mover.surfaces, o.position, p) {
+                return Err("construction: no clear path");
+            }
         }
         let mut high = info.extent.lo[2];
         let mut low = info.extent.hi[2];
@@ -344,30 +349,35 @@ impl World {
         }
         Ok(())
     }
-    pub(super) fn construct(&mut self, id: u32, unit: &str, p: [f32; 3], angle: f32) {
+    /// Returns the new construction site.
+    pub(super) fn construct(
+        &mut self,
+        id: u32,
+        unit: &str,
+        p: [f32; 3],
+        angle: f32,
+    ) -> Option<u32> {
         let Some(c) = &self.construction else {
             self.boundary(id, "construction: player/placement setup unavailable");
-            return;
+            return None;
         };
-        let Some(o) = self.object(id) else {
-            return;
-        };
+        let o = self.object(id)?;
         let builder = o.template;
         let player = o.actor.player;
         if o.actor.health <= 0.0
             || o.dozer_idle_since.is_none()
             || !c.report.players.contains_key(&player)
         {
-            return;
+            return None;
         }
         let Some(template) = self.templates.iter().position(|t| t.name == unit) else {
             self.boundary(id, "construction: template unavailable");
-            return;
+            return None;
         };
         let spec = &c.specs[template];
         if !c.specs[builder].allowed.iter().any(|n| n == unit) || !spec.buildable {
             self.boundary(id, "construction: cannot make template");
-            return;
+            return None;
         }
         if !self.templates[template].is_kind_of("STRUCTURE")
             || spec.geometry.shape != Shape::Box
@@ -382,11 +392,11 @@ impl World {
             || spec.geometry.minor <= 0.0
         {
             self.boundary(id, "construction: unsupported construction template");
-            return;
+            return None;
         }
         if !self.prerequisites_met(player, template) {
             self.boundary(id, "construction: prerequisite missing");
-            return;
+            return None;
         }
         if spec.maximum > 0
             && self
@@ -396,7 +406,7 @@ impl World {
                 >= spec.maximum as usize
         {
             self.boundary(id, "construction: maximum simultaneous count");
-            return;
+            return None;
         }
         // BuildAssistant idles the dozer before construct's money/location checks.
         self.build_idle(id);
@@ -404,18 +414,18 @@ impl World {
         let cost = c.specs[template].cost as u32;
         if cost > c.report.players[&player].money {
             self.boundary(id, "construction: insufficient money");
-            return;
+            return None;
         }
         if p.iter().any(|v| !v.is_finite() || v.abs() > 100000.0)
             || !angle.is_finite()
             || angle.abs() > 100.0
         {
             self.boundary(id, "construction: invalid transform");
-            return;
+            return None;
         }
-        if let Err(note) = self.legal_build(id, template, p, angle) {
+        if let Err(note) = self.legal_build(player, Some(id), template, p, angle) {
             self.boundary(id, note);
-            return;
+            return None;
         }
         let spec = self.construction.as_ref().unwrap().specs[template].clone();
         // BuildAssistant::clearRemovableForConstruction: dead things in the footprint go.
@@ -509,6 +519,7 @@ impl World {
             site,
             "construction: create-complete upgrade/script/audio callbacks not ported",
         );
+        Some(site)
     }
     /// ProductionPrerequisite::isSatisfied for every object prerequisite: a living,
     /// finished object of the player's for each group.
@@ -887,6 +898,7 @@ impl World {
                             self.power_brown_out(player, brown_out);
                         }
                         self.supply_build_complete(task.target);
+                        self.ai_structure_produced(task.target);
                         // The completed structure runs its upgrade modules now.
                         self.update_upgrade_modules(target_index);
                         let fp = self.footprint(target_index).unwrap();

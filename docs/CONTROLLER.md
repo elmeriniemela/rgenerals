@@ -37,14 +37,12 @@ Every `period` frames, while nothing of the player is under construction and its
 idle, the dozer is ordered to build the first missing entry. Each finished structure of an entry with
 `queue` gets that unit queued once. The producer is the player's lowest-ID finished structure of the
 template; its rally point is set when it appears. Loading rejects a producer template outside the
-build list and a build list without a dozer. `scenarios/skirmish-start.json` plays ten minutes this
-way: the opponent builds a plant, a barracks and a supply center whose Chinook gathers income, and its
-waves destroy player 1's barracks and Command Center; the stock death OCLs' survivor Rangers then hold
-the power plant.
+build list and a build list without a dozer. A skirmish start's AI now runs the stock scripts
+instead ([SCRIPTS](SCRIPTS.md#skirmish-ai-base-building)).
 
 ## Evidence
 
-`scenarios/scripted-rush.json` and `scenarios/skirmish-start.json` carry the expectations,
+`scenarios/scripted-rush.json` carries the expectations,
 run with `rsage sim run` (D34); before D34, stock-data tests also replayed the recorded
 controller messages without the controller to the same checksums. Demo:
 

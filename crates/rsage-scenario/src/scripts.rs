@@ -1,0 +1,298 @@
+//! A player's decoded script list as the sim's ScriptEngine runs it:
+//! ScriptList::duplicateAndQualify for a skirmish player's copy (Parameter::qualify),
+//! and the conditions/actions the sim ports by their parameters; every other one
+//! keeps its name and becomes a boundary when the engine reaches it.
+use rsage_assets::map::scripts::{ACTIONS, CONDITIONS, Call, Parameter, ScriptList};
+use rsage_sim::scripts::{Action, Comparison, Condition, Difficulty, Group, List, Script};
+
+/// Scripts.h THIS_TEAM.
+const THIS_TEAM: &str = "<This Team>";
+
+/// duplicateAndQualify's arguments: the start index, the skirmish side's name with
+/// it, and the player's own name.
+pub struct Qualify {
+    pub qualifier: String,
+    pub template: String,
+    pub player: String,
+}
+
+pub fn list(player: u32, source: &ScriptList, qualify: Option<&Qualify>) -> List {
+    let name = |n: &str| match qualify {
+        Some(q) => format!("{n}{}", q.qualifier),
+        None => n.to_string(),
+    };
+    let script = |s: &rsage_assets::map::scripts::Script| Script {
+        name: name(&s.name),
+        active: s.active,
+        one_shot: s.one_shot,
+        easy: s.easy,
+        normal: s.normal,
+        hard: s.hard,
+        subroutine: s.subroutine,
+        delay_seconds: s.delay_seconds,
+        conditions: s
+            .conditions
+            .iter()
+            .map(|term| term.iter().map(|c| condition(c, qualify)).collect())
+            .collect(),
+        actions: s.actions.iter().map(|a| action(a, qualify)).collect(),
+        false_actions: s.false_actions.iter().map(|a| action(a, qualify)).collect(),
+        frame_to_evaluate: 0,
+    };
+    List {
+        player,
+        // Player::getPlayerDifficulty: the global (lobby) difficulty.
+        difficulty: Difficulty::Normal,
+        scripts: source.scripts.iter().map(script).collect(),
+        groups: source
+            .groups
+            .iter()
+            .map(|g| Group {
+                name: name(&g.name),
+                active: g.active,
+                subroutine: g.subroutine,
+                scripts: g.scripts.iter().map(script).collect(),
+            })
+            .collect(),
+    }
+}
+
+/// Parameter::qualify.
+fn string(p: &Parameter, qualify: Option<&Qualify>) -> String {
+    let Some(q) = qualify else {
+        return p.string.clone();
+    };
+    match p.kind.name() {
+        "SIDE" if format!("{}{}", p.string, q.qualifier) == q.template => q.player.clone(),
+        "TEAM" if p.string == THIS_TEAM => p.string.clone(),
+        "TEAM" | "SCRIPT" | "COUNTER" | "FLAG" | "SCRIPT_SUBROUTINE" => {
+            format!("{}{}", p.string, q.qualifier)
+        }
+        _ => p.string.clone(),
+    }
+}
+
+fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
+    let s = |i: usize| string(&c.parameters[i], qualify);
+    let int = |i: usize| c.parameters[i].int;
+    let comparison = |i: usize| Comparison::from_index(int(i));
+    match CONDITIONS[c.kind].value {
+        "CONDITION_TRUE" => Condition::True,
+        "CONDITION_FALSE" => Condition::False,
+        "FLAG" => Condition::Flag {
+            flag: s(0),
+            value: int(1) != 0,
+        },
+        "COUNTER" => match comparison(1) {
+            Some(comparison) => Condition::Counter {
+                counter: s(0),
+                comparison,
+                value: int(2),
+            },
+            None => Condition::False,
+        },
+        "TIMER_EXPIRED" => Condition::TimerExpired { counter: s(0) },
+        "PLAYER_HAS_OBJECT_COMPARISON" => match comparison(1) {
+            Some(comparison) => Condition::PlayerHasObjects {
+                player: s(0),
+                comparison,
+                count: int(2),
+                types: s(3),
+            },
+            None => Condition::False,
+        },
+        "BUILT_BY_PLAYER" => Condition::BuiltByPlayer {
+            types: s(0),
+            player: s(1),
+        },
+        "PLAYER_HAS_CREDITS" => match comparison(1) {
+            Some(comparison) => Condition::Credits {
+                credits: int(0),
+                comparison,
+                player: s(2),
+            },
+            None => Condition::False,
+        },
+        "START_POSITION_IS" => Condition::StartPosition {
+            player: s(0),
+            start: int(1),
+        },
+        "SKIRMISH_PLAYER_FACTION" => Condition::Faction {
+            player: s(0),
+            side: s(1),
+        },
+        "PLAYER_HAS_POWER" => Condition::Power {
+            player: s(0),
+            sufficient: true,
+        },
+        "PLAYER_HAS_NO_POWER" => Condition::Power {
+            player: s(0),
+            sufficient: false,
+        },
+        "PLAYER_POWER_COMPARE_PERCENT" => match comparison(1) {
+            Some(comparison) => Condition::PowerPercent {
+                player: s(0),
+                comparison,
+                percent: int(2),
+            },
+            None => Condition::False,
+        },
+        name => Condition::Unported { name: name.into() },
+    }
+}
+
+fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
+    let s = |i: usize| string(&a.parameters[i], qualify);
+    let int = |i: usize| a.parameters[i].int;
+    match ACTIONS[a.kind].value {
+        "NO_OP" => Action::NoOp,
+        "SET_FLAG" => Action::SetFlag {
+            flag: s(0),
+            value: int(1) != 0,
+        },
+        "SET_COUNTER" => Action::SetCounter {
+            counter: s(0),
+            value: int(1),
+        },
+        "INCREMENT_COUNTER" => Action::AddCounter {
+            counter: s(1),
+            value: int(0),
+        },
+        "DECREMENT_COUNTER" => Action::AddCounter {
+            counter: s(1),
+            value: -int(0),
+        },
+        "SET_TIMER" => Action::SetTimer {
+            counter: s(0),
+            frames: int(1),
+        },
+        "SET_MILLISECOND_TIMER" => Action::SetSecondsTimer {
+            counter: s(0),
+            seconds: a.parameters[1].real,
+        },
+        "STOP_TIMER" => Action::StopTimer { counter: s(0) },
+        "RESTART_TIMER" => Action::RestartTimer { counter: s(0) },
+        "ENABLE_SCRIPT" => Action::Enable { name: s(0) },
+        "DISABLE_SCRIPT" => Action::Disable { name: s(0) },
+        "CALL_SUBROUTINE" => Action::Call { name: s(0) },
+        "OBJECTLIST_ADDOBJECTTYPE" => Action::AddObjectType {
+            list: s(0),
+            object: s(1),
+        },
+        "PLAYER_GIVE_MONEY" => Action::GiveMoney {
+            player: s(0),
+            amount: int(1),
+        },
+        "SKIRMISH_BUILD_BUILDING" => Action::BuildBuilding { template: s(0) },
+        "AI_PLAYER_BUILD_SUPPLY_CENTER" => Action::BuildSupplyCenter {
+            player: s(0),
+            template: s(1),
+            cash: int(2),
+        },
+        "PLAYER_ENABLE_BASE_CONSTRUCTION" | "PLAYER_DISABLE_BASE_CONSTRUCTION" => {
+            Action::BaseConstruction {
+                player: s(0),
+                enabled: !ACTIONS[a.kind].value.contains("DISABLE"),
+            }
+        }
+        "PLAYER_ENABLE_UNIT_CONSTRUCTION" | "PLAYER_DISABLE_UNIT_CONSTRUCTION" => {
+            Action::UnitConstruction {
+                player: s(0),
+                enabled: !ACTIONS[a.kind].value.contains("DISABLE"),
+            }
+        }
+        name => Action::Unported { name: name.into() },
+    }
+}
+
+/// Template names the ported actions and conditions may create or count.
+pub fn templates(lists: &[List]) -> Vec<String> {
+    let mut names = vec![];
+    for l in lists {
+        let groups = l.groups.iter().flat_map(|g| &g.scripts);
+        for s in l.scripts.iter().chain(groups) {
+            for a in s.actions.iter().chain(&s.false_actions) {
+                match a {
+                    Action::BuildBuilding { template }
+                    | Action::BuildSupplyCenter { template, .. } => names.push(template.clone()),
+                    _ => {}
+                }
+            }
+        }
+    }
+    names
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rsage_assets::map::scripts::{PARAMETER_TYPES, ParameterType, index};
+
+    fn parameter(kind: &str, string: &str) -> Parameter {
+        Parameter {
+            kind: ParameterType(PARAMETER_TYPES.iter().position(|t| *t == kind).unwrap() as u8),
+            int: 0,
+            real: 0.0,
+            string: string.into(),
+            coord: None,
+        }
+    }
+    #[test]
+    fn qualify_appends_the_start_to_names_and_renames_the_template_side() {
+        let q = Qualify {
+            qualifier: "1".into(),
+            template: "SkirmishAmerica1".into(),
+            player: "player1".into(),
+        };
+        let call = |name: &str, parameters| Call {
+            kind: index(ACTIONS, name),
+            parameters,
+            invalid: false,
+        };
+        assert_eq!(
+            action(
+                &call(
+                    "AI_PLAYER_BUILD_SUPPLY_CENTER",
+                    vec![
+                        parameter("SIDE", "SkirmishAmerica"),
+                        parameter("OBJECT_TYPE", "AmericaSupplyCenter"),
+                        Parameter {
+                            int: 10000,
+                            ..parameter("INT", "")
+                        },
+                    ],
+                ),
+                Some(&q)
+            ),
+            Action::BuildSupplyCenter {
+                player: "player1".into(),
+                template: "AmericaSupplyCenter".into(),
+                cash: 10000,
+            }
+        );
+        assert_eq!(
+            action(
+                &call(
+                    "SET_FLAG",
+                    vec![parameter("FLAG", "_Ready"), parameter("BOOLEAN", "")]
+                ),
+                Some(&q)
+            ),
+            Action::SetFlag {
+                flag: "_Ready1".into(),
+                value: false,
+            }
+        );
+        assert_eq!(string(&parameter("TEAM", THIS_TEAM), Some(&q)), THIS_TEAM);
+        assert_eq!(
+            string(&parameter("SIDE", "<This Player>"), Some(&q)),
+            "<This Player>"
+        );
+        assert_eq!(
+            action(&call("TEAM_GUARD_AREA", vec![]), None),
+            Action::Unported {
+                name: "TEAM_GUARD_AREA".into()
+            }
+        );
+    }
+}

@@ -19,6 +19,7 @@ pub mod production;
 pub mod projectile;
 pub mod route;
 pub mod scheduler;
+pub mod scripts;
 pub mod state_machine;
 pub mod supply;
 pub mod terrain;

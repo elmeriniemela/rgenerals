@@ -19,6 +19,7 @@ are available; full two-unit gameplay is still incomplete.
 | Infantry/dozer move orders and attack approach along original routes | [MOVEMENT](MOVEMENT.md), [ATTACK](ATTACK.md) |
 | USA dozer → power plant placement, construction, money and power | [CONSTRUCTION](CONSTRUCTION.md) |
 | Skirmish start: PlayerTemplate building, units and lobby money at start waypoints | [OBJECTS](OBJECTS.md#skirmish-start) |
+| Skirmish AI: stock scripts (engine subset) build the USA base from its SkirmishBuildList | [SCRIPTS](SCRIPTS.md#skirmish-ai-base-building) |
 | Chinook supply gathering: docks, `AI_DOCK`, truck autopilot, deposits | [SUPPLY](SUPPLY.md) |
 | Unit production: supply center, barracks and war factory queues, exits, doors, rally points | [PRODUCTION](PRODUCTION.md) |
 | Crusader tank gun: turret, Bezier shell flight, shell/object contact, splash damage | [PROJECTILE](PROJECTILE.md) |

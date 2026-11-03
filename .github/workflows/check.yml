@@ -18,5 +18,9 @@ jobs:
       # Dependencies dominate the build; reuse them while Cargo.lock and the toolchain match.
       - name: Cache dependency builds
         uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Headless tests of every crate
-        run: bash tools/check.sh -p rsage-compat -p rsage-assets -p rsage-sim -p rsage-scenario -p rsage-cli -p rsage-viewer
+        run: cargo test --workspace --profile checked --locked

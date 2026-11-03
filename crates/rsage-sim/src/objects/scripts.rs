@@ -1,0 +1,391 @@
+//! ScriptEngine::newMap/update/executeScript/evaluateConditions/executeActions over
+//! the world: a condition this subset does not port stops that script for the frame
+//! (neither branch runs) and is reported; an unported action is reported and skipped.
+use super::*;
+use crate::scripts::{Action, Condition, Difficulty, Engine, List};
+
+const LOGICFRAMES_PER_SECOND: u32 = 30;
+
+const THIS_PLAYER: &str = "<This Player>";
+const THIS_PLAYER_ENEMY: &str = "<This Player's Enemy>";
+
+enum Eval {
+    Value(bool),
+    Unported,
+}
+
+impl World {
+    /// ScriptEngine::newMap: checkConditionsForTeamNames gives every delayed script a
+    /// random first frame within two seconds, in side order.
+    pub fn enable_scripts(&mut self, lists: Vec<List>) -> Result<(), String> {
+        let registry = self.players.clone().ok_or("scripts need players")?;
+        let mut engine = Engine {
+            lists,
+            ..Default::default()
+        };
+        for list in &mut engine.lists {
+            if registry.player(list.player).is_none() {
+                return Err(format!("script list for unknown player {}", list.player));
+            }
+            let groups = list.groups.iter_mut().flat_map(|g| g.scripts.iter_mut());
+            for script in list.scripts.iter_mut().chain(groups) {
+                script.frame_to_evaluate = if script.delay_seconds > 0 {
+                    self.random.logic.int(0, 2 * LOGICFRAMES_PER_SECOND as i32) as u32
+                } else {
+                    0
+                };
+            }
+        }
+        self.scripts = Some(Box::new(engine));
+        Ok(())
+    }
+    pub fn script_engine(&self) -> Option<&Engine> {
+        self.scripts.as_deref()
+    }
+    /// ScriptEngine::update: countdown timers, then each side's scripts and active,
+    /// non-subroutine groups.
+    pub(super) fn update_scripts(&mut self) {
+        let Some(mut engine) = self.scripts.take() else {
+            return;
+        };
+        for c in engine.counters.iter_mut().filter(|c| c.timer) {
+            if c.value >= 0 {
+                c.value -= 1;
+            }
+        }
+        for l in 0..engine.lists.len() {
+            let player = engine.lists[l].player;
+            for s in 0..engine.lists[l].scripts.len() {
+                if !engine.lists[l].scripts[s].subroutine {
+                    self.execute_script(&mut engine, player, (l, None, s));
+                }
+            }
+            for g in 0..engine.lists[l].groups.len() {
+                let group = &engine.lists[l].groups[g];
+                if !group.active || group.subroutine {
+                    continue;
+                }
+                for s in 0..engine.lists[l].groups[g].scripts.len() {
+                    if !engine.lists[l].groups[g].scripts[s].subroutine {
+                        self.execute_script(&mut engine, player, (l, Some(g), s));
+                    }
+                }
+            }
+        }
+        self.scripts = Some(engine);
+    }
+    fn execute_script(
+        &mut self,
+        engine: &mut Engine,
+        player: u32,
+        at: (usize, Option<usize>, usize),
+    ) {
+        let difficulty = engine.lists[at.0].difficulty;
+        let script = engine.script(at);
+        let allowed = match difficulty {
+            Difficulty::Easy => script.easy,
+            Difficulty::Normal => script.normal,
+            Difficulty::Hard => script.hard,
+        };
+        if !script.active || !allowed || self.tick < script.frame_to_evaluate {
+            return;
+        }
+        if script.delay_seconds > 0 {
+            let frame = self.tick + script.delay_seconds as u32 * LOGICFRAMES_PER_SECOND;
+            engine.script_mut(at).frame_to_evaluate = frame;
+        }
+        // Script conditions naming teams iterate team instances; team conditions are
+        // not ported, so every script evaluates once without a condition team.
+        let script = engine.script(at).clone();
+        let mut value = false;
+        for term in &script.conditions {
+            if term.is_empty() {
+                continue;
+            }
+            let mut and = true;
+            for c in term {
+                match self.evaluate_condition(engine, player, c) {
+                    Eval::Value(true) => {}
+                    Eval::Value(false) => {
+                        and = false;
+                        break;
+                    }
+                    Eval::Unported => {
+                        let name = match c {
+                            Condition::Unported { name } => name.as_str(),
+                            _ => "?",
+                        };
+                        self.script_boundary(engine, "condition", name);
+                        return;
+                    }
+                }
+            }
+            if and {
+                value = true;
+                break;
+            }
+        }
+        if value {
+            if !script.actions.is_empty() {
+                engine.fired.push((self.tick, player, script.name.clone()));
+                self.execute_actions(engine, player, &script.actions);
+            }
+            if script.one_shot {
+                engine.script_mut(at).active = false;
+            }
+        } else if !script.false_actions.is_empty() {
+            self.execute_actions(engine, player, &script.false_actions);
+            if script.one_shot {
+                engine.script_mut(at).active = false;
+            }
+        }
+    }
+    fn script_boundary(&mut self, engine: &mut Engine, kind: &str, name: &str) {
+        let note = format!("{kind} {name}");
+        if !engine.unported.iter().any(|(n, _)| *n == note) {
+            engine.unported.push((note, self.tick));
+            self.boundary(
+                0,
+                "script: unported condition or action reached (once per name)",
+            );
+        }
+    }
+    /// getPlayerFromAsciiString.
+    fn script_player(&self, current: u32, side: &str) -> Option<u32> {
+        let registry = self.players.as_ref()?;
+        match side {
+            THIS_PLAYER => Some(current),
+            THIS_PLAYER_ENEMY => self.skirmish_enemy(current),
+            name => registry
+                .players
+                .iter()
+                .find(|p| p.key == name)
+                .map(|p| p.id),
+        }
+    }
+    /// ScriptEngine::getSkirmishEnemyPlayer: the AI's current enemy, else the first
+    /// human player.
+    pub(super) fn skirmish_enemy(&self, current: u32) -> Option<u32> {
+        if let Some(enemy) = self.ai_enemy(current) {
+            return Some(enemy);
+        }
+        let registry = self.players.as_ref()?;
+        registry
+            .players
+            .iter()
+            .find(|p| p.kind == crate::players::Kind::Human)
+            .map(|p| p.id)
+    }
+    /// Player::countObjectsByThingTemplate (dead included, under construction not).
+    pub(super) fn count_player_objects(&self, player: u32, types: &[String]) -> i32 {
+        let sites = self.construction.as_ref().map(|c| &c.report.sites);
+        self.objects()
+            .filter(|o| o.actor.player == player)
+            .filter(|o| types.iter().any(|t| *t == self.templates[o.template].name))
+            .filter(|o| {
+                !sites
+                    .and_then(|s| s.get(&o.actor.id))
+                    .is_some_and(|s| s.under_construction)
+            })
+            .count() as i32
+    }
+    fn player_energy(&self, player: u32) -> (i32, i32) {
+        self.construction
+            .as_ref()
+            .and_then(|c| c.report.players.get(&player))
+            .map_or((0, 0), |p| (p.production, p.consumption))
+    }
+    fn evaluate_condition(&self, engine: &mut Engine, current: u32, c: &Condition) -> Eval {
+        let player = |side: &str| self.script_player(current, side);
+        let registry = self.players.as_ref();
+        Eval::Value(match c {
+            Condition::True => true,
+            Condition::False => false,
+            Condition::Flag { flag, value } => *engine.flag(flag) == *value,
+            Condition::Counter {
+                counter,
+                comparison,
+                value,
+            } => comparison.test(engine.counter(counter).value, *value),
+            Condition::TimerExpired { counter } => {
+                let c = engine.counter(counter);
+                c.timer && c.value < 1
+            }
+            Condition::PlayerHasObjects {
+                player: side,
+                comparison,
+                count,
+                types,
+            } => player(side).is_some_and(|p| {
+                comparison.test(self.count_player_objects(p, &engine.types(types)), *count)
+            }),
+            Condition::BuiltByPlayer {
+                types,
+                player: side,
+            } => player(side).is_some_and(|p| {
+                self.templates.iter().any(|t| t.name == *types)
+                    && self.count_player_objects(p, &engine.types(types)) != 0
+            }),
+            Condition::Credits {
+                credits,
+                comparison,
+                player: side,
+            } => player(side).is_some_and(|p| {
+                let money = self
+                    .construction
+                    .as_ref()
+                    .and_then(|c| c.report.players.get(&p))
+                    .map_or(0, |p| p.money as i64);
+                comparison.test(*credits as i64, money)
+            }),
+            Condition::StartPosition {
+                player: side,
+                start,
+            } => player(side).is_some_and(|p| {
+                registry
+                    .and_then(|r| r.player(p))
+                    .and_then(|p| p.start_index)
+                    .is_some_and(|s| s as i32 == start - 1)
+            }),
+            Condition::Faction {
+                player: side,
+                side: name,
+            } => player(side).is_some_and(|p| {
+                registry
+                    .and_then(|r| r.player(p))
+                    .is_some_and(|p| p.side == *name)
+            }),
+            Condition::Power {
+                player: side,
+                sufficient,
+            } => match player(side) {
+                Some(p) => {
+                    let (production, consumption) = self.player_energy(p);
+                    (production >= consumption) == *sufficient
+                }
+                // evaluatePlayerHasPower is false without a player; NO_POWER negates it.
+                None => !*sufficient,
+            },
+            Condition::PowerPercent {
+                player: side,
+                comparison,
+                percent,
+            } => player(side).is_some_and(|p| {
+                let (production, consumption) = self.player_energy(p);
+                let ratio = if consumption == 0 {
+                    production as f32
+                } else {
+                    production as f32 / consumption as f32
+                };
+                comparison.test(ratio, *percent as f32 / 100.0)
+            }),
+            Condition::Unported { .. } => return Eval::Unported,
+        })
+    }
+    fn execute_actions(&mut self, engine: &mut Engine, current: u32, actions: &[Action]) {
+        for a in actions {
+            match a {
+                Action::NoOp => {}
+                Action::SetFlag { flag, value } => *engine.flag(flag) = *value,
+                Action::SetCounter { counter, value } => engine.counter(counter).value = *value,
+                Action::AddCounter { counter, value } => engine.counter(counter).value += value,
+                Action::SetTimer { counter, frames } => {
+                    let c = engine.counter(counter);
+                    c.value = *frames;
+                    c.timer = true;
+                }
+                Action::SetSecondsTimer { counter, seconds } => {
+                    // ConvertDurationFromMsecsToFrames(value*1000), rounded up.
+                    let frames = seconds * 1000.0 * LOGICFRAMES_PER_SECOND as f32 / 1000.0;
+                    let c = engine.counter(counter);
+                    c.value = frames.ceil() as i32;
+                    c.timer = true;
+                }
+                Action::StopTimer { counter } => engine.counter(counter).timer = false,
+                Action::RestartTimer { counter } => {
+                    let c = engine.counter(counter);
+                    if c.value > 0 {
+                        c.timer = true;
+                    }
+                }
+                Action::Enable { name } => {
+                    if let Some((l, g)) = engine.find_group(name) {
+                        engine.lists[l].groups[g].active = true;
+                    }
+                    if let Some(at) = engine.find_script(name) {
+                        engine.script_mut(at).active = true;
+                    }
+                }
+                Action::Disable { name } => {
+                    if let Some(at) = engine.find_script(name) {
+                        engine.script_mut(at).active = false;
+                    }
+                    if let Some((l, g)) = engine.find_group(name) {
+                        engine.lists[l].groups[g].active = false;
+                    }
+                }
+                Action::Call { name } => self.call_subroutine(engine, current, name),
+                Action::AddObjectType { list, object } => {
+                    let i = match engine.object_lists.iter().position(|l| l.0 == *list) {
+                        Some(i) => i,
+                        None => {
+                            engine.object_lists.push((list.clone(), vec![]));
+                            engine.object_lists.len() - 1
+                        }
+                    };
+                    let types = &mut engine.object_lists[i].1;
+                    if !types.contains(object) {
+                        types.push(object.clone());
+                    }
+                }
+                Action::BuildBuilding { template } => self.ai_build_specific(current, template),
+                Action::BuildSupplyCenter {
+                    player,
+                    template,
+                    cash,
+                } => {
+                    if let Some(p) = self.script_player(current, player) {
+                        self.ai_build_by_supplies(p, *cash, template);
+                    }
+                }
+                Action::GiveMoney { player, amount } => {
+                    if let Some(p) = self.script_player(current, player)
+                        && let Some(c) = self.construction.as_mut()
+                        && let Some(m) = c.report.players.get_mut(&p)
+                    {
+                        m.money = m.money.saturating_add_signed(*amount);
+                    }
+                }
+                Action::BaseConstruction { player, enabled } => {
+                    if let Some(p) = self.script_player(current, player) {
+                        self.ai_set_can_build(p, Some(*enabled), None);
+                    }
+                }
+                Action::UnitConstruction { player, enabled } => {
+                    if let Some(p) = self.script_player(current, player) {
+                        self.ai_set_can_build(p, None, Some(*enabled));
+                    }
+                }
+                Action::Unported { name } => self.script_boundary(engine, "action", name),
+            }
+        }
+    }
+    /// ScriptEngine::callSubroutine: an active subroutine group's scripts, else a
+    /// subroutine script; other names do nothing.
+    fn call_subroutine(&mut self, engine: &mut Engine, current: u32, name: &str) {
+        if let Some((l, g)) = engine.find_group(name) {
+            let group = &engine.lists[l].groups[g];
+            if group.subroutine && group.active {
+                for s in 0..group.scripts.len() {
+                    if !engine.lists[l].groups[g].scripts[s].subroutine {
+                        self.execute_script(engine, current, (l, Some(g), s));
+                    }
+                }
+            }
+        } else if let Some(at) = engine.find_script(name)
+            && engine.script(at).subroutine
+        {
+            self.execute_script(engine, current, at);
+        }
+    }
+}

@@ -25,6 +25,8 @@ pub struct Skirmish {
     pub registry: Registry,
     /// Per player ID: its script list's source.
     pub scripts: Vec<(u32, ScriptSource)>,
+    /// The same lists, qualified for their players, as the sim runs them.
+    pub lists: Vec<rsage_sim::scripts::List>,
 }
 
 #[derive(Debug, Clone)]
@@ -114,6 +116,7 @@ pub fn skirmish(
         .iter()
         .filter(|s| s.faction != "FactionCivilian")
         .any(|s| map_list(s).is_some_and(has_scripts));
+    let mut skirmish_file = None;
     if !got_scripts {
         let file = scripts::decode(&vfs.read("data/scripts/skirmishscripts.scb")?)?;
         skirmish_teams = file
@@ -130,6 +133,7 @@ pub fn skirmish(
                 side.list = Some(ScriptSource::Skirmish(name.clone()));
             }
         }
+        skirmish_file = Some(file);
     }
 
     // startNewGame: a side and singleton default team per occupied slot, then the
@@ -309,8 +313,36 @@ pub fn skirmish(
         teams: registry_teams,
     };
     registry.validate().map_err(Error)?;
+    // Player::initFromDict: a skirmish list is copied with duplicateAndQualify.
+    let mut lists = vec![];
+    for (id, source) in &sources {
+        let player = registry.player(*id).unwrap();
+        let (name, list) = match source {
+            ScriptSource::Map(i) => (
+                sides_list.sides[*i]
+                    .properties
+                    .ascii("playerName")
+                    .unwrap_or_default()
+                    .to_string(),
+                &sides_list.scripts[*i],
+            ),
+            ScriptSource::Skirmish(name) => {
+                let file = skirmish_file.as_ref().unwrap();
+                let i = file.players.iter().position(|p| p == name).unwrap();
+                (name.clone(), &file.lists[i])
+            }
+        };
+        // Only lobby players copy a skirmish side's list; map sides keep their own.
+        let qualify = player.start_index.map(|start| crate::scripts::Qualify {
+            qualifier: start.to_string(),
+            template: format!("{name}{start}"),
+            player: player.key.clone(),
+        });
+        lists.push(crate::scripts::list(*id, list, qualify.as_ref()));
+    }
     Ok(Skirmish {
         registry,
         scripts: sources,
+        lists,
     })
 }

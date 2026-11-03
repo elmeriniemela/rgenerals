@@ -9,6 +9,7 @@ pub mod map_objects;
 pub mod ocl;
 pub mod pathfinding;
 pub mod players;
+mod scripts;
 pub mod templates;
 pub mod terrain;
 
@@ -220,9 +221,24 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                     .collect::<Vec<_>>()
             })
             .collect();
+        // The skirmish AI players' build lists and every list's scripts.
+        let mut script_lists = vec![];
+        let mut ai_setups = vec![];
+        let mut ai_rules = None;
         if let Some(lobby) = &skirmish {
             let map = &source.terrain.as_ref().unwrap().map;
-            source.players = Some(players::skirmish(vfs, map, &store, &lobby.players)?.registry);
+            let game = players::skirmish(vfs, map, &store, &lobby.players)?;
+            for p in game.registry.players.iter().filter(|p| p.skirmish) {
+                let (rules, build_list, gatherers) = store.skirmish_ai(&p.side)?;
+                ai_rules = Some(rules);
+                ai_setups.push(rsage_sim::objects::skirmish_ai::Setup {
+                    player: p.id,
+                    build_list,
+                    gatherers,
+                });
+            }
+            source.players = Some(game.registry);
+            script_lists = game.lists;
         }
         let mut map_count = 0;
         if source.map_objects {
@@ -243,6 +259,20 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         let mut lists = std::collections::BTreeMap::new();
         let mut wanted: Vec<String> = source.objects.iter().map(|o| o.unit.clone()).collect();
         wanted.extend(controller_units);
+        for setup in &ai_setups {
+            wanted.extend(
+                setup
+                    .build_list
+                    .iter()
+                    .map(|s| s.template.clone())
+                    .filter(|t| store.contains(t)),
+            );
+        }
+        wanted.extend(
+            scripts::templates(&script_lists)
+                .into_iter()
+                .filter(|t| store.contains(t)),
+        );
         for s in &starts {
             wanted.push(s.building.0.clone());
             wanted.extend(s.units.iter().map(|u| u.0.clone()));
@@ -416,6 +446,19 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         }
         for start in &starts {
             initial.place_start(start).map_err(Error)?;
+        }
+        // ThePlayerList->newMap: the skirmish AIs rebuild their start from their lists.
+        if let Some(rules) = ai_rules {
+            let angles = templates
+                .iter()
+                .map(|t| store.placement_view_angle(&t.name))
+                .collect::<Result<Vec<_>>>()?;
+            initial
+                .enable_skirmish_ai(rules, ai_setups, angles)
+                .map_err(Error)?;
+        }
+        if !script_lists.is_empty() {
+            initial.enable_scripts(script_lists).map_err(Error)?;
         }
         if movement {
             let docks = templates
