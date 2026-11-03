@@ -112,8 +112,8 @@ impl Store {
         }
         let approach_positions = int("NumberApproachPositions", 0);
         let ignore_docking_bones = thing.is_kind_of("IGNORE_DOCKING_BONES");
-        // Piles draw with W3DSupplyDraw only; their models (ZBSmalPile, ...) carry
-        // no dock bones, which the installed supply test checks.
+        // Pile models (W3DSupplyDraw: ZBSmalPile, ...) carry no dock bones, which
+        // the installed supply test checks.
         let bones = match &template.draw {
             Some(draw) => rsage_assets::w3d::pristine_bones(
                 vfs,
@@ -1212,12 +1212,17 @@ fn token(value: &Value) -> Option<&str> {
         _ => None,
     }
 }
-/// Default model and the USING_WEAPON_A animation of the first W3DModelDraw/W3DTruckDraw/W3DTankDraw.
+/// Default model and the USING_WEAPON_A animation of the first W3DModelDraw (or
+/// subclass: truck, tank, Overlord, supply pile; the pile's box hiding is not ported).
 pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData>> {
     let Some(module) = thing.draws.iter().find(|m| {
         matches!(
             m.module.name.as_str(),
-            "W3DModelDraw" | "W3DTruckDraw" | "W3DTankDraw" | "W3DOverlordTankDraw"
+            "W3DModelDraw"
+                | "W3DTruckDraw"
+                | "W3DTankDraw"
+                | "W3DOverlordTankDraw"
+                | "W3DSupplyDraw"
         )
     }) else {
         return Ok(None);

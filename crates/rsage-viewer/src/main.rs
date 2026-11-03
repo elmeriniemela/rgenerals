@@ -297,7 +297,7 @@ fn prepare(
     path: &std::path::Path,
     inspect: bool,
 ) -> Result<(Playback, terrain::View), Box<dyn Error>> {
-    let mut prepared = rsage_scenario::load_with_vfs(vfs, path)?;
+    let prepared = rsage_scenario::load_with_vfs(vfs, path)?;
     let map = prepared.map.clone().ok_or_else(|| {
         format!(
             "{} has no map and is headless-only; run it with `rsage sim run`",
@@ -306,8 +306,8 @@ fn prepare(
     })?;
     // The shared model is the Ranger skin when any loaded template animates with it
     // (also one created only during play), else the first presented template whose W3D
-    // model loads; other loadable templates draw as static bind poses, and the rest
-    // are noted, not drawn.
+    // model loads; other templates draw as static bind poses. A presented template
+    // without a draw, or any template whose model fails to load, stops the viewer.
     let mut order: Vec<usize> = vec![];
     {
         let core = prepared.initial.core();
@@ -329,29 +329,18 @@ fn prepare(
         order.insert(0, first);
     }
     let mut drawable = vec![];
-    let mut undrawn = vec![];
-    let mut first_error = None;
     for &t in &order {
-        let Some(draw) = &prepared.templates[t].draw else {
-            undrawn.push(t);
-            continue;
-        };
-        match rsage_assets::w3d::load(
-            vfs,
-            &format!("art/w3d/{}.w3d", draw.model.to_ascii_lowercase()),
-        ) {
-            Ok(model) => drawable.push((t, model)),
-            Err(error) => {
-                first_error.get_or_insert(error);
-                undrawn.push(t);
-            }
-        }
+        let template = &prepared.templates[t];
+        let draw = template.draw.as_ref().ok_or_else(|| {
+            format!(
+                "{} has no supported draw module (W3DModelDraw family)",
+                template.name
+            )
+        })?;
+        drawable.push((t, load_model(vfs, template, draw)?));
     }
     if drawable.is_empty() {
-        return Err(match first_error {
-            Some(error) => error.into(),
-            None => "the scenario presents no unit with a W3D draw".into(),
-        });
+        return Err("the scenario presents no unit".into());
     }
     let ids: Vec<(u32, usize)> = {
         let core = prepared.initial.core();
@@ -363,14 +352,6 @@ fn prepare(
             .map(|a| (a.id, core.object(a.id).unwrap().template))
             .collect()
     };
-    for &(id, t) in &ids {
-        if undrawn.contains(&t) {
-            prepared.initial.core_mut().record_boundary(
-                id,
-                "viewer: this template's W3D model is not drawn (unsupported materials or draw type)",
-            );
-        }
-    }
     let (primary_template, model) = drawable.remove(0);
     if animated.first() != Some(&primary_template) {
         animated = vec![primary_template];
@@ -398,8 +379,8 @@ fn prepare(
     );
     let mut focus = presentation::positions(&player).unwrap_or_default();
     // Structures placed and units produced during the run (recorded commands or a
-    // scripted opponent) appear mid-run: every other loaded template draws as a static
-    // model when its W3D model can be presented, else it stays simulated and noted.
+    // scripted opponent) appear mid-run: every other loaded template with a draw is a
+    // static model.
     for record in player.world.core().messages() {
         if let rsage_sim::objects::Message::DozerConstruct { position, .. } = &record.message {
             focus.push(*position);
@@ -408,7 +389,6 @@ fn prepare(
     let pending: Vec<usize> = (0..player.templates.len())
         .filter(|&t| {
             !animated.contains(&t)
-                && !undrawn.contains(&t)
                 && !view
                     .static_models
                     .iter()
@@ -419,18 +399,7 @@ fn prepare(
     for t in pending {
         let template = &player.templates[t];
         let draw = template.draw.as_ref().unwrap();
-        let loaded = rsage_assets::w3d::load(
-            vfs,
-            &format!("art/w3d/{}.w3d", draw.model.to_ascii_lowercase()),
-        )
-        .ok();
-        let Some(model) = loaded else {
-            player.world.core_mut().record_boundary(
-                0,
-                "viewer: a created template's model is not drawn (unsupported materials or draw type)",
-            );
-            continue;
-        };
+        let model = load_model(vfs, template, draw)?;
         let plan = model::prepare(&model);
         view.static_models.push(terrain::StaticModel {
             unit: template.name.clone(),
@@ -512,6 +481,18 @@ fn prepare(
     Ok((player, view))
 }
 
+/// A template's W3D model; a failure names the template and model.
+fn load_model(
+    vfs: &rsage_assets::vfs::VirtualFileSystem,
+    template: &rsage_sim::objects::ThingTemplate,
+    draw: &rsage_sim::objects::DrawData,
+) -> Result<rsage_assets::w3d::LoadedModel, String> {
+    rsage_assets::w3d::load(
+        vfs,
+        &format!("art/w3d/{}.w3d", draw.model.to_ascii_lowercase()),
+    )
+    .map_err(|e| format!("{}: model {} does not load: {e}", template.name, draw.model))
+}
 /// The Ranger skin's templates: the first presented one drawing `AIRngr_SKN` with an
 /// animation (else the first loaded one), then every loaded template with the same
 /// draw data, since they share its model and clips.
