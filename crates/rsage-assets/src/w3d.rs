@@ -242,8 +242,11 @@ pub fn texture_coordinate(u: f32, v: f32) -> [f32; 2] {
     [u, 1.0f32 - v]
 }
 fn only(chunk: &Chunk<'_>, allowed: &[u32]) -> Result<()> {
-    if chunk.children.iter().any(|c| !allowed.contains(&c.id)) {
-        return Err(Error("unsupported W3D child chunk".into()));
+    if let Some(c) = chunk.children.iter().find(|c| !allowed.contains(&c.id)) {
+        return Err(Error(format!(
+            "unsupported W3D child chunk {:#x} in {:#x}",
+            c.id, chunk.id
+        )));
     }
     Ok(())
 }
@@ -395,8 +398,9 @@ fn material(
     if let Some(textures) = chunk.children.iter().find(|c| c.id == 0x30) {
         only(textures, &[0x31])?;
         for t in &textures.children {
-            // Ranger has no texture-info/animation/clamp overrides.
-            only(t, &[0x32])?;
+            // W3D_CHUNK_TEXTURE_INFO (TextureClass mip count and colormap/bumpmap
+            // type) changes no static-pose texel; it is read past.
+            only(t, &[0x32, 0x33])?;
             let bytes = t.one(0x32)?.data;
             texture_names.push(Reader::new(bytes).name(bytes.len())?);
         }
@@ -429,16 +433,21 @@ fn material(
         if ![4, nt * 4].contains(&bytes.len()) {
             return Err(Error("W3D texture ID count mismatch".into()));
         }
+        // MeshModelClass::read_texture_ids: 0xffffffff leaves a face untextured.
         let ids: Vec<usize> = bytes
             .as_chunks::<4>()
             .0
             .iter()
-            .map(|b| u32::from_le_bytes(*b) as usize)
+            .map(|b| match u32::from_le_bytes(*b) {
+                0xffff_ffff => usize::MAX,
+                id => id as usize,
+            })
             .collect();
-        if ids.iter().any(|i| *i >= texture_names.len()) {
-            return Err(Error(
-                "W3D texture ID out of range/untextured sentinel unsupported".into(),
-            ));
+        if ids
+            .iter()
+            .any(|i| *i != usize::MAX && *i >= texture_names.len())
+        {
+            return Err(Error("W3D texture ID out of range".into()));
         }
         let triangle_texture_ids = if ids.len() == 1 {
             vec![ids[0]; nt]

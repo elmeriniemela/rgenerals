@@ -316,6 +316,15 @@ fn tga_dx8_orientation_channels_alpha_and_bounds() {
     }
 }
 fn materials(texture_ids: &[u32], uv: &[f32], shader: [u8; 16]) -> Vec<u8> {
+    materials_with(texture_ids, uv, shader, chunk(0x32, b"a.tga\0", false))
+}
+/// `first_texture`: the first W3D_CHUNK_TEXTURE's children.
+fn materials_with(
+    texture_ids: &[u32],
+    uv: &[f32],
+    shader: [u8; 16],
+    first_texture: Vec<u8>,
+) -> Vec<u8> {
     let mut out = chunk(0x28, &words(&[1, 1, 1, 2]), false);
     out.extend(chunk(0x29, &shader, false));
     let mut mat = chunk(0x2c, b"test\0", false);
@@ -324,7 +333,7 @@ fn materials(texture_ids: &[u32], uv: &[f32], shader: [u8; 16]) -> Vec<u8> {
     info.extend(floats(&[0.0, 1.0, 0.0]));
     mat.extend(chunk(0x2d, &info, false));
     out.extend(chunk(0x2a, &chunk(0x2b, &mat, true), true));
-    let mut textures = chunk(0x31, &chunk(0x32, b"a.tga\0", false), true);
+    let mut textures = chunk(0x31, &first_texture, true);
     textures.extend(chunk(0x31, &chunk(0x32, b"b.tga\0", false), true));
     out.extend(chunk(0x30, &textures, true));
     let mut pass = chunk(0x39, &words(&[0]), false);
@@ -363,9 +372,25 @@ fn material_binding_indices_counts_and_unsupported_branches() {
     assert_eq!(mat.uvs, [[0.0, 1.0], [1.0, 0.0], [0.5, 0.75]]);
     assert!(!mat.additive());
     assert!(mat.depth_write());
-    for ids in [&[][..], &[2][..], &[u32::MAX][..], &[0, 1][..]] {
+    for ids in [&[][..], &[2][..], &[0, 1][..]] {
         assert!(w3d::decode(&textured_model(ids, &uv, shader)).is_err());
     }
+    // MeshModelClass::read_texture_ids: 0xffffffff leaves the face untextured.
+    let decoded = w3d::decode(&textured_model(&[u32::MAX], &uv, shader)).unwrap();
+    let mat = decoded.meshes[0].material.as_ref().unwrap();
+    assert_eq!(mat.triangle_texture_ids, [usize::MAX]);
+    // W3D_CHUNK_TEXTURE_INFO (attributes, animation type, frame count, rate) is read past.
+    let mut texture = chunk(0x32, b"a.tga\0", false);
+    let mut info = vec![1, 0, 0, 0];
+    info.extend(words(&[0]));
+    info.extend(floats(&[0.0]));
+    texture.extend(chunk(0x33, &info, false));
+    let model = material_model(materials_with(&[0], &uv, shader, texture));
+    let mat = w3d::decode(&model).unwrap().meshes[0]
+        .material
+        .clone()
+        .unwrap();
+    assert_eq!(mat.texture_names, ["a.tga", "b.tga"]);
     assert!(w3d::decode(&textured_model(&[0], &uv[..4], shader)).is_err());
     // A NaN coordinate (the stock Raptor has one) decodes as zero.
     let mut baduv = uv;

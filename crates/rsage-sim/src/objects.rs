@@ -307,7 +307,7 @@ pub struct ModuleSpec {
     #[serde(default)]
     pub helper: bool,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DrawData {
     pub model: String,

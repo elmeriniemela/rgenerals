@@ -113,7 +113,7 @@ impl Playback {
                 crate::presentation::presented(map_objects, a)
                     && core
                         .object(a.id)
-                        .is_none_or(|o| o.template == rifle.template)
+                        .is_none_or(|o| rifle.templates.contains(&o.template))
             };
             let keep: Vec<usize> = (0..conditions.len())
                 .filter(|&i| drawn(&self.world.actors()[i]))

@@ -255,7 +255,8 @@ pub struct StaticModel {
 }
 pub struct View {
     pub static_models: Vec<StaticModel>,
-    pub(crate) primary_unit: Option<String>,
+    /// Templates drawn with the shared (animated) model; None draws every actor.
+    pub(crate) primary_units: Option<Vec<String>>,
     terrain_identity: Option<u32>,
     construction_sites: usize,
     terrain_revision: u32,
@@ -286,7 +287,7 @@ impl View {
         let plan = prepare(&map);
         let mut view = Self {
             static_models: vec![],
-            primary_unit: None,
+            primary_units: None,
             terrain_identity: None,
             construction_sites: 0,
             terrain_revision: 0,
@@ -476,13 +477,13 @@ impl View {
             self.camera.distance = (spread + 50.0).max(100.0) * 1.4;
         }
     }
-    pub fn set_primary_unit(&mut self, unit: String) {
-        self.primary_unit = Some(unit);
+    pub fn set_primary_units(&mut self, units: Vec<String>) {
+        self.primary_units = Some(units);
     }
     pub fn static_instances(&self, player: &crate::playback::Playback) -> Vec<Vec<Instance>> {
         self.static_models
             .iter()
-            .map(|m| self.instances_for(player, Some(&m.unit)))
+            .map(|m| self.instances_for(player, Some(std::slice::from_ref(&m.unit))))
             .collect()
     }
     pub fn frame<'a>(
@@ -510,12 +511,12 @@ impl View {
         if self.model.is_none() {
             return vec![];
         }
-        self.instances_for(player, self.primary_unit.as_deref())
+        self.instances_for(player, self.primary_units.as_deref())
     }
     fn instances_for(
         &self,
         player: &crate::playback::Playback,
-        unit: Option<&str>,
+        units: Option<&[String]>,
     ) -> Vec<Instance> {
         // Authoritative XY/Z; only the model-foot offset is presentation.
         let foot = FOOT;
@@ -526,7 +527,7 @@ impl View {
                 {
                     let core = player.world.core();
                     let o = core.object(actor.id)?;
-                    if unit.is_some_and(|unit| model_key(player, o) != unit) {
+                    if units.is_some_and(|units| !units.contains(&model_key(player, o))) {
                         return None;
                     }
                     if core
@@ -562,8 +563,10 @@ impl View {
                         crate::presentation::tint(player, actor)
                     },
                     effect_visible: if actor.shot_flash
-                        || unit.is_some_and(|u| self.static_models.iter().any(|m| m.unit == u))
-                    {
+                        || units.is_some_and(|u| {
+                            u.iter()
+                                .any(|u| self.static_models.iter().any(|m| m.unit == *u))
+                        }) {
                         1.0
                     } else {
                         0.0

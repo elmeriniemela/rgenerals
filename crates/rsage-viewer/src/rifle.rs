@@ -57,9 +57,9 @@ pub struct Binding {
     pub tracks: Vec<Track>,
     config: Config,
     initial_ids: Vec<u32>,
-    /// Only actors of this template are drawn with the animated model, so only they
+    /// Only actors of these templates are drawn with the animated model, so only they
     /// get tracks (instance N uses track N).
-    pub template: usize,
+    pub templates: Vec<usize>,
 }
 impl Binding {
     pub fn new(ids: impl Iterator<Item = u32>, config: Config) -> Self {
@@ -79,13 +79,13 @@ impl Binding {
                 .collect(),
             config,
             initial_ids,
-            template: 0,
+            templates: vec![],
         }
     }
     pub fn reset(&mut self) {
-        let template = self.template;
+        let templates = std::mem::take(&mut self.templates);
         *self = Self::new(self.initial_ids.iter().copied(), self.config);
-        self.template = template;
+        self.templates = templates;
     }
     /// Tracks follow presented actors; `actors` gives each condition's actor and
     /// `motion` its (MOVING, speed) inputs. DYING wins, then USING_WEAPON_A, then MOVING.
@@ -275,9 +275,9 @@ mod tests {
         binding.step_conditions(&actors[1..], std::slice::from_ref(&idle), &[(false, 0.0)]);
         assert_eq!(binding.tracks.len(), 1);
         assert_eq!((binding.tracks[0].id, binding.tracks[0].frame), (2, 11.0));
-        binding.template = 3;
+        binding.templates = vec![3];
         binding.reset();
-        assert_eq!(binding.template, 3);
+        assert_eq!(binding.templates, [3]);
         assert_eq!(
             binding.tracks.iter().map(|t| t.id).collect::<Vec<_>>(),
             vec![1, 2]

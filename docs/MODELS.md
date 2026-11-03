@@ -120,14 +120,16 @@ The supported W3D path draws the first pass and UV stage per mesh (later passes 
 skipped; stage-0 environment mapping uses the stored UVs; a non-finite UV, as in the
 stock Raptor, draws as zero), with bounded vertex
 material/shader arrays. Material/shader IDs may be single or per-vertex/per-face;
-triangles with mixed vertex materials reject. Untextured meshes use white texels. Texture IDs may be single or per-triangle, preserving face indexing and
+triangles with mixed vertex materials reject. Untextured meshes use white texels. Texture IDs may be single or per-triangle (0xffffffff,
+as in the stock supply center, leaves a face untextured), preserving face indexing and
 contiguous binding runs. UVs use original `U, 1.0f - V` arithmetic. The body uses
 white ambient/diffuse, zero emissive, opacity one, ONE/ZERO blending and depth
 writes. The muzzle uses zero diffuse, white emissive, opacity zero, ONE/ONE blending
 and no depth writes. Both use LEQUAL. Opacity zero does not hide additive RGB.
 Alpha test retains the original 0x60 GREATEREQUAL reference. Other
-shader/mapping/color-array/detail/prelit branches reject, as do
-texture animation/clamp info and per-face UV remapping. Geometry-only synthetic
+shader/mapping/color-array/detail/prelit branches reject, as does per-face UV remapping;
+a texture's info chunk (mip levels, colormap/bumpmap type, as on the stock airfield) is
+read past. Geometry-only synthetic
 models retain the diagnostic white fallback.
 
 TGA support is uncompressed 24/32-bit truecolor, no palette/interleave; it converts

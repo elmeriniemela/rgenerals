@@ -43,8 +43,9 @@ Units are the scenario templates' W3D model at authoritative positions and facin
 Each unit's clip follows its object conditions: rifle fire while using its primary
 weapon, the run clip while MOVING (speed-matched), otherwise the explicit raw idle
 clip `airngr_sta` (D16; original idle selection is not ported). Gray means health
-zero, gold a hit; the muzzle mesh shows on shots. All units must share one model;
-mixed templates need per-template draw groups (not ported). Map ObjectsList objects
+zero, gold a hit; the muzzle mesh shows on shots. Only the Ranger skin
+(`AIRngr_SKN`) animates: every loaded template with the Ranger's draw data, including
+units first produced during play. Other templates draw as static bind poses. Map ObjectsList objects
 are simulated but not drawn (scenario-placed neutral objects are); their structures
 appear in the G overlay.
 

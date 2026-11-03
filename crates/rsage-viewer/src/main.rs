@@ -304,8 +304,10 @@ fn prepare(
             path.display()
         )
     })?;
-    // The first presented template whose W3D model loads is the shared model; other
-    // loadable templates draw as static bind poses, and the rest are noted, not drawn.
+    // The shared model is the Ranger skin when any loaded template animates with it
+    // (also one created only during play), else the first presented template whose W3D
+    // model loads; other loadable templates draw as static bind poses, and the rest
+    // are noted, not drawn.
     let mut order: Vec<usize> = vec![];
     {
         let core = prepared.initial.core();
@@ -320,6 +322,11 @@ fn prepare(
                 order.push(t);
             }
         }
+    }
+    let mut animated = animated_templates(&prepared.templates, &order);
+    if let Some(&first) = animated.first() {
+        order.retain(|&t| t != first);
+        order.insert(0, first);
     }
     let mut drawable = vec![];
     let mut undrawn = vec![];
@@ -365,6 +372,10 @@ fn prepare(
         }
     }
     let (primary_template, model) = drawable.remove(0);
+    if animated.first() != Some(&primary_template) {
+        animated = vec![primary_template];
+    }
+    drawable.retain(|(t, _)| !animated.contains(t));
     let draw = prepared.templates[primary_template].draw.clone().unwrap();
     let mut player = Playback::new(prepared, inspect);
     let presented: Vec<(u32, usize)> = ids;
@@ -379,7 +390,12 @@ fn prepare(
             plan,
         });
     }
-    view.set_primary_unit(player.templates[primary_template].name.clone());
+    view.set_primary_units(
+        animated
+            .iter()
+            .map(|&t| player.templates[t].name.clone())
+            .collect(),
+    );
     let mut focus = presentation::positions(&player).unwrap_or_default();
     // Structures placed and units produced during the run (recorded commands or a
     // scripted opponent) appear mid-run: every other loaded template draws as a static
@@ -391,7 +407,7 @@ fn prepare(
     }
     let pending: Vec<usize> = (0..player.templates.len())
         .filter(|&t| {
-            t != primary_template
+            !animated.contains(&t)
                 && !undrawn.contains(&t)
                 && !view
                     .static_models
@@ -472,7 +488,7 @@ fn prepare(
     player.rifle = Some(rifle::Binding::new(
         presented
             .iter()
-            .filter(|&&(_, t)| t == primary_template)
+            .filter(|&&(_, t)| animated.contains(&t))
             .map(|&(id, _)| id),
         rifle::Config {
             idle_fps: idle.frame_rate,
@@ -487,13 +503,43 @@ fn prepare(
                 .map(|(r, d)| (r.clip.frame_rate, r.clip.frame_count, *d)),
         },
     ));
-    player.rifle.as_mut().unwrap().template = primary_template;
+    player.rifle.as_mut().unwrap().templates = animated;
     view.dying_clip = dying;
     view.rifle_clip = Some(fire);
     view.run_clip = run.map(|(r, _)| r);
     view.update_actor_poses(&player)?;
     view.focus_positions(&focus);
     Ok((player, view))
+}
+
+/// The Ranger skin's templates: the first presented one drawing `AIRngr_SKN` with an
+/// animation (else the first loaded one), then every loaded template with the same
+/// draw data, since they share its model and clips.
+fn animated_templates(
+    templates: &[rsage_sim::objects::ThingTemplate],
+    order: &[usize],
+) -> Vec<usize> {
+    let ranger = |t: usize| {
+        templates[t].draw.as_ref().is_some_and(|d| {
+            d.model.eq_ignore_ascii_case("AIRngr_SKN")
+                && (d.primary_animation.is_some()
+                    || d.moving_animation.is_some()
+                    || d.dying_animation.is_some())
+        })
+    };
+    let Some(first) = order
+        .iter()
+        .copied()
+        .chain(0..templates.len())
+        .find(|&t| ranger(t))
+    else {
+        return vec![];
+    };
+    let mut animated = vec![first];
+    animated.extend(
+        (0..templates.len()).filter(|&t| t != first && templates[t].draw == templates[first].draw),
+    );
+    animated
 }
 
 fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<dyn Error>> {
@@ -524,6 +570,38 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         return Err(error.into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod animated_tests {
+    use rsage_sim::objects::{DrawData, ThingTemplate};
+    #[test]
+    fn every_template_sharing_the_ranger_draw_animates_presented_first() {
+        let draw = |model: &str, animation: Option<&str>| DrawData {
+            model: model.into(),
+            primary_animation: animation.map(Into::into),
+            primary_mode: Some("LOOP".into()),
+            moving_animation: None,
+            dying_animation: None,
+        };
+        let template = |name: &str, d: Option<DrawData>| ThingTemplate {
+            name: name.into(),
+            draw: d,
+            ..Default::default()
+        };
+        let ranger = draw("AIRngr_SKN", Some("AIRngr_SKL.AIRngr_ATA"));
+        let templates = [
+            template("AmericaCommandCenter", Some(draw("ABBarracks", None))),
+            template("AmericaInfantryRanger", Some(ranger.clone())),
+            template("AmericaVehicleDozer", Some(draw("AVDozer", None))),
+            template("RangerCopy", Some(ranger)),
+            template("StaticRanger", Some(draw("AIRngr_SKN", None))),
+        ];
+        // No Ranger at load (a skirmish start): the produced ones still animate.
+        assert_eq!(super::animated_templates(&templates, &[0, 2]), [1, 3]);
+        assert_eq!(super::animated_templates(&templates, &[3, 0]), [3, 1]);
+        assert!(super::animated_templates(&templates[..1], &[0]).is_empty());
+    }
 }
 
 #[cfg(test)]
