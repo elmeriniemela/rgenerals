@@ -66,4 +66,28 @@ To run the same scenario without a desktop or GPU:
 ./target/release/rsage sim run --profile artifacts/stock.json scenarios/supply-production.json
 ```
 
+## Run the tests
+
+The game-data tests compare against original C++ routines built from the reference
+source (`assets/CnC_Generals_Zero_Hour`) into `target/reference/`; build them once,
+and again after deleting `target/`:
+
+```bash
+for t in animation gameplay_terrain materials pathfinding terrain terrain_tiles; do
+  python3 tools/reference/$t.py --check
+done
+```
+
+`tools/check.sh` formats, lints and tests the crates you name with `-p`. Tests that
+need game data skip unless `RSAGE_PROFILE` names your profile:
+
+```bash
+bash tools/check.sh -p rsage-sim                     # one crate, no game data
+RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh \
+  -p rsage-compat -p rsage-assets -p rsage-sim -p rsage-scenario -p rsage-cli -p rsage-viewer
+```
+
+Scenarios are not part of the tests; check one headlessly with `rsage sim run` as above
+(add `--only-fail` to list only failing expectations), or watch it in the viewer.
+
 Source and licensing: [NOTICE](NOTICE.md), [LICENSE](LICENSE.md).

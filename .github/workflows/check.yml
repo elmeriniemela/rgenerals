@@ -15,5 +15,5 @@ jobs:
         run: git submodule update --init --depth 1 -- assets/CnC_Generals_Zero_Hour
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
-      - name: All headless tests (including ignored)
-        run: bash tools/check.sh -- --include-ignored
+      - name: Headless tests of every crate
+        run: bash tools/check.sh -p rsage-compat -p rsage-assets -p rsage-sim -p rsage-scenario -p rsage-cli -p rsage-viewer

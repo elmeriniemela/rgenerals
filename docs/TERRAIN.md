@@ -5,7 +5,7 @@ read-only VFS. CLI inspection and graphical viewing use the same production
 `rsage-assets::map` reader. Build from the repository root:
 
 ```bash
-RUSTUP_TOOLCHAIN=stable cargo build --release --locked
+cargo build --release --locked
 ./target/release/rsage --json assets map --profile artifacts/stock.json \
   'maps/tournament desert/tournament desert.map'
 cargo run --release -p rsage-viewer -- scenarios/ranger-move-map.json --paused

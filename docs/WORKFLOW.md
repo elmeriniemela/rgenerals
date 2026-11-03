@@ -1,8 +1,7 @@
 # Development, verification and visual checkpoints
 
 Run commands from the repository root. Nothing installs dependencies or modifies
-game files. The toolchain is pinned in `rust-toolchain.toml`; if the installed
-`stable` toolchain is exactly that version, `RUSTUP_TOOLCHAIN=stable` reuses it.
+game files. The toolchain is pinned in `rust-toolchain.toml`.
 
 ## Verification
 
