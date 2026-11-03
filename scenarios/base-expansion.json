@@ -1,6 +1,26 @@
 {
-  "presented": [{"unit": "AmericaInfantryRanger", "ids": [6]}, {"unit": "AmericaVehicleChinook", "ids": [8]}, {"unit": "AmericaVehicleHumvee", "ids": [9]}],
-  "review": "A USA dozer, a power plant, a supply pile and $9000. The dozer builds a barracks (tick 30), is told to put a supply center right beside the pile at tick 600 (refused: SupplyBuildBorder keeps it away, nothing is charged) and then builds it at a legal spot. The finished barracks trains a Ranger; the finished supply center trains a Chinook that flies to the pile on its own and delivers $600; the dozer then builds a war factory (it needs the supply center) which makes a Humvee after its door opens. Watch the HUD money, build progress and queues. Construction meshes and door animations are not drawn; supply piles draw as static full piles without depletion box hiding; see PRODUCTION and CONSTRUCTION.",
+  "presented": [
+    {
+      "unit": "AmericaInfantryRanger",
+      "ids": [
+        7
+      ]
+    },
+    {
+      "unit": "AmericaVehicleChinook",
+      "ids": [
+        6,
+        9
+      ]
+    },
+    {
+      "unit": "AmericaVehicleHumvee",
+      "ids": [
+        10
+      ]
+    }
+  ],
+  "review": "A USA dozer, a power plant, a supply pile and $9000. The dozer builds a barracks (tick 30), is told to put a supply center right beside the pile at tick 600 (refused: SupplyBuildBorder keeps it away, nothing is charged) and then builds it at a legal spot. The finished barracks trains a Ranger; the supply center spawns a free Chinook, then trains another Chinook that flies to the pile on its own and delivers $600; the dozer then builds a war factory (it needs the supply center) which makes a Humvee after its door opens. Watch the HUD money, build progress and queues. Construction meshes and door animations are not drawn; supply piles draw as static full piles without depletion box hiding; see PRODUCTION and CONSTRUCTION.",
   "expect": [
     {
       "tick": 601,
@@ -17,7 +37,7 @@
     },
     {
       "tick": 1000,
-      "object": 6,
+      "object": 7,
       "see": "The barracks' Ranger waits at the natural rally point",
       "state": "AI_IDLE",
       "near": [
@@ -34,46 +54,46 @@
     },
     {
       "tick": 1700,
-      "object": 8,
+      "object": 9,
       "see": "The Chinook from the new center flies to the pile by itself",
       "state": "AI_DOCK"
     },
     {
       "tick": 1700,
-      "object": 7,
+      "object": 8,
       "see": "The war factory site exists once the supply center prerequisite is met",
       "construction": 0,
-      "money": 2975
+      "money": 3575
     },
     {
       "tick": 2300,
-      "object": 7,
+      "object": 8,
       "see": "The war factory is complete",
       "construction": -1
     },
     {
       "tick": 2312,
-      "object": 7,
+      "object": 8,
       "see": "The Humvee is queued and $700 is gone",
       "queued": 1,
-      "money": 2275
-    },
-    {
-      "tick": 2500,
-      "object": 8,
-      "see": "The first delivery from the new center paid $600",
-      "boxes": 0,
       "money": 2875
     },
     {
+      "tick": 2500,
+      "object": 6,
+      "see": "The free Chinook has delivered supplies; the paid Chinook is carrying its first load",
+      "boxes": 0,
+      "money": 3475
+    },
+    {
       "tick": 2720,
-      "object": 9,
+      "object": 10,
       "see": "The Humvee leaves the new factory",
       "state": "AI_FOLLOW_EXITPRODUCTION_PATH"
     },
     {
       "tick": 2800,
-      "object": 9,
+      "object": 10,
       "see": "The Humvee parks at the factory's natural rally point",
       "state": "AI_IDLE",
       "near": [
@@ -265,7 +285,7 @@
         "type": "create_selected_group",
         "new_group": true,
         "objects": [
-          7
+          8
         ]
       }
     },

@@ -32,7 +32,8 @@ on the variant, never on a module name. `ActiveBody` takes health from its own d
 `AIUpdateInterface` runs the idle/move/attack/dead outer states. Attacks require the
 weapon/body projection; unsupported weapons record a boundary and return idle. Physics,
 production, dock, lifetime, firing-tracker, parking, healing-search, inactive-body and
-assisted-targeting variants carry only their tag. Their data still comes from host
+assisted-targeting variants carry only their tag. Detached one-shot SpawnBehavior
+carries its spawn template and uses the supply center exit ([PRODUCTION](PRODUCTION.md)). Their data still comes from host
 tables per template, and they idle like stubs in worlds without their system.
 Every other module is a `Stub`. A stub is constructed and registered like the
 original; when it updates, it does nothing and sleeps forever, so heap order
@@ -43,8 +44,8 @@ and consumes the original offset draw, including stub AI subclasses. Not ported:
 - upgrades given in constructors.
 
 `rsage sim factory --profile <p>` creates all 2,115 stock templates in one world
-and reports ported and stub counts per module type, the porting metric: 24 ported
-types (9,652 modules) and 161 stub types (16,020 modules).
+and reports ported and stub counts per module type. SpawnBehavior has a ported
+detached one-shot subset and explicit stubs for its other modes.
 
 Objects have IDs with O(1) lookup, fixed positions, template references, module
 data and condition inputs. The scenario's creation order determines module
@@ -123,7 +124,8 @@ target/release/rsage --json sim bench --profile artifacts/stock.json scenarios/r
 The checksum schema `rsage-object-world-state-v4` (spatial/physics/locomotor/movement
 variants v2) is a diagnostic binary word CRC, not retail snapshot compatibility.
 It covers configuration, module identities, scheduler, RNG, objects, messages,
-selections/group IDs, outer AI and slow-death runtime; presentation is excluded.
+selections/group IDs, outer AI, skirmish economy queues/timers, one-shot spawn state and slow-death
+runtime; presentation is excluded.
 Checks assert
 fixture behavior, events, states and determinism, not checksum values.
 

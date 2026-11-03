@@ -4,7 +4,7 @@
 //! Electronic Arts; see docs/LICENSE.md and docs/NOTICE.md.
 //!
 //! Explicit boundaries: the depleted-supplies voice, WorkerAIUpdate's idle hook and
-//! the computer player's doubled scan distance (scenario players are human).
+//! slave army behavior. Computer players use the original doubled scan radius.
 use super::{AI_DOCK, AI_IDLE, Ai, CommandSource, Effects, World};
 use crate::geometry::boundary_distance;
 use crate::motion;
@@ -147,7 +147,15 @@ fn find_best<W: World>(
         return Some(preferred);
     }
     let max_distance_squared = match kind {
-        DockKind::Warehouse => truck.spec.scan_distance * truck.spec.scan_distance,
+        DockKind::Warehouse => {
+            let distance = truck.spec.scan_distance
+                * if world.computer_controlled(query) {
+                    2.0
+                } else {
+                    1.0
+                };
+            distance * distance
+        }
         DockKind::Center => 100_000.0,
     };
     let list = match kind {
@@ -342,6 +350,12 @@ impl Ai {
     }
     pub fn truck(&self) -> Option<&Truck> {
         self.s.truck.as_ref()
+    }
+    /// SupplyTruckAIUpdate::isCurrentlyFerryingSupplies.
+    pub fn ferrying_supplies(&self) -> bool {
+        self.supply
+            .as_ref()
+            .is_some_and(|m| matches!(m.snapshot().current, Some(ST_WANTING | ST_DOCKING)))
     }
     pub fn truck_mut(&mut self) -> Option<&mut Truck> {
         self.s.truck.as_mut()

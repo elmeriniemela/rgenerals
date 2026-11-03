@@ -283,3 +283,41 @@ cargo run --release -p rsage-viewer -- scenarios/base-expansion.json --paused
 cargo run --release -p rsage-viewer -- scenarios/supply-gather.json --paused
 cargo run --release -p rsage-viewer -- scenarios/supply-production.json --paused
 ```
+
+Scenario `scenarios/skirmish-start.json`. Changed: the completed AI supply center now
+spawns a free Chinook and trains three paid gatherers through original economy work
+orders. Watch their deposits fund further base expansion (including a supply drop
+zone and another plant). Player 1's produced Ranger now has ID 155 and still animates.
+Combat-team production/attacks and the drop zone's own income behavior remain
+unported ([SCRIPTS](SCRIPTS.md#economy-production-lifecycle)). Headless expectations
+pass; visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/skirmish-start.json --paused
+```
+
+Scenario `scenarios/skirmish-ai-recovery.json`. New: three Crusaders kill the AI's
+starting dozer, then withdraw north on individual move orders. Once the build site
+is safe, its Command Center buys exactly one replacement dozer; it leaves the
+building, constructs power and a supply center, then Chinooks gather without any
+recorded production orders for the AI. Inspect the replacement and resumed base
+building. Static tank/Chinook models and missing construction/effects remain as
+before. Headless expectations pass; visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/skirmish-ai-recovery.json --paused
+```
+
+Scenarios `scenarios/base-expansion.json`, `scenarios/supply-production.json`,
+`scenarios/supply-gather.json`. Changed: each supply center now spawns its free
+one-shot Chinook through its normal exit; paid production still charges normally.
+The base expansion and supply production demos have an extra gatherer, shifted
+runtime IDs and updated money/queue expectations; inspect the free exit, paid exit
+and deposits. The gathering demo also has the additional free Chinook. Headless
+expectations pass; visual review is pending ([PRODUCTION](PRODUCTION.md)).
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/base-expansion.json --paused
+cargo run --release -p rsage-viewer -- scenarios/supply-production.json --paused
+cargo run --release -p rsage-viewer -- scenarios/supply-gather.json --paused
+```

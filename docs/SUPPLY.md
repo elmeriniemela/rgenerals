@@ -44,11 +44,11 @@ deposit equals $75 per carried box, that 50 boxes pay $3750 exactly, two Chinook
 sharing a pile, and a stop freeing the dock; fresh worlds run in lockstep and the
 headless viewer matches the CLI every tick. No stock executable was run.
 
-Producing Chinooks is in [PRODUCTION](PRODUCTION.md). Not ported: the center's free
-`SpawnBehavior` Chinook, supply-center construction near supplies, takeoff/landing, the
+Producing Chinooks, including the center's free one-shot spawn, is in
+[PRODUCTION](PRODUCTION.md); AI gatherer assignment and replacements are in
+[SCRIPTS](SCRIPTS.md#economy-production-lifecycle). Not ported: takeoff/landing, the
 supply-lines upgrade boost, stealth grants, the depleted-supplies voice, drawable
 stock displays, dock crippling and sabotage, captured or destroyed centers (their
-manager cleanup in the original is undefined), the computer player's doubled scan
-distance, `findClosestByKindOf` order ties and temporary move states. Aircraft
+manager cleanup in the original is undefined), `findClosestByKindOf` order ties and temporary move states. Aircraft
 goal cells do not exist, so several flyers can share a spot. `ImmortalBody` loads
 as the ported body; its damage floor is unported. Sources: [SOURCE_INDEX](SOURCE_INDEX.md).

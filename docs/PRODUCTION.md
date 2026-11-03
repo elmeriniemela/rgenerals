@@ -59,11 +59,17 @@ lockstep replay; the barracks scenario's Rangers reach the rally point and kill 
 on a player order, an unreachable rally point is ignored, and the factory door delays the
 Humvee until the calculated frame; the headless viewer matches the CLI every tick.
 
+Detached, free-willed one-shot `SpawnBehavior` now spawns the supply center's free
+Chinook through its normal exit, polling every 15 frames after construction. It
+notifies the AI before exiting; paid production notifies after exiting. The spawn
+costs nothing and survives its parent's death; other SpawnBehavior modes remain
+stubs. Economy work orders and scenarios: [SCRIPTS](SCRIPTS.md#economy-production-lifecycle).
+
 Not ported: the `Queue`/`SpawnPoint` exit modules, door
 model conditions and `UseSpawnRallyPoint`, a produced Crusader drives (tread locomotor) and fires
-its shell gun ([PROJECTILE](PROJECTILE.md)), upgrades in the queue, `SpawnBehavior`'s free Chinook, sold/disabled/special-power producers,
+its shell gun ([PROJECTILE](PROJECTILE.md)), upgrades in the queue, sold/disabled/special-power producers,
 `MaxSimultaneousLinkKey`, handicap and faction cost/time modifiers, `onUnitCreated`
-score/script/AI callbacks, create-module `onBuildComplete`, veterancy/stealth grants
+score/script callbacks (AI economy notifications are ported), create-module `onBuildComplete`, veterancy/stealth grants
 and audio. Producer-death refunds follow the source but have no scenario that kills a
 producer. Locomotor construction draws after the AI's creation draws, as for setup
 objects. Sources: [SOURCE_INDEX](SOURCE_INDEX.md); coverage: [PARITY](PARITY.md).

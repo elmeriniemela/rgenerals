@@ -1,6 +1,14 @@
 {
-  "presented": [{"unit": "AmericaVehicleChinook", "ids": [4]}],
-  "review": "The USA player has a supply center, a power plant and a small supply pile 400 units away. At tick 10 the player queues an AmericaVehicleChinook: $1200 leaves the account at once and the center's queue fills at 100/300 percent per second. After 300 frames a Chinook appears at the center, lifts to the center's rally point (AI_FOLLOW_EXITPRODUCTION_PATH) and then, without any order, flies to the pile, loads eight boxes and delivers them for $600. Queue UI and door animation are not ported; supply piles draw as static full piles without depletion box hiding (see SUPPLY).",
+  "presented": [
+    {
+      "unit": "AmericaVehicleChinook",
+      "ids": [
+        4,
+        5
+      ]
+    }
+  ],
+  "review": "The USA player has a supply center, a power plant and a small supply pile 400 units away. At tick 10 the player queues an AmericaVehicleChinook: $1200 leaves the account at once and the center's queue fills at 100/300 percent per second. The center also spawns its free Chinook on its first update (no charge). After 300 frames the paid Chinook appears at the center, lifts to the center's rally point (AI_FOLLOW_EXITPRODUCTION_PATH) and then, without any order, flies to the pile, loads eight boxes and delivers them for $600. Queue UI and door animation are not ported; supply piles draw as static full piles without depletion box hiding (see SUPPLY).",
   "expect": [
     {
       "tick": 11,
@@ -9,6 +17,14 @@
       "money": 800,
       "queued": 1,
       "progress": 0.3
+    },
+    {
+      "tick": 16,
+      "object": 4,
+      "see": "A free one-shot Chinook leaves the supply center without another charge",
+      "unit": "AmericaVehicleChinook",
+      "player": 1,
+      "money": 800
     },
     {
       "tick": 160,
@@ -25,7 +41,7 @@
     },
     {
       "tick": 312,
-      "object": 4,
+      "object": 5,
       "see": "A new Chinook stands at the center and starts its exit path",
       "state": "AI_FOLLOW_EXITPRODUCTION_PATH",
       "near": [
@@ -36,7 +52,7 @@
     },
     {
       "tick": 400,
-      "object": 4,
+      "object": 5,
       "see": "The Chinook is airborne and heads for the pile on its own",
       "state": "AI_DOCK",
       "altitude": 100,
@@ -44,18 +60,24 @@
     },
     {
       "tick": 900,
-      "object": 4,
-      "see": "Full load of eight boxes at the pile",
+      "object": 5,
+      "see": "The paid Chinook loads at the pile behind the free one; the first free delivery has paid $600",
       "state": "AI_DOCK",
-      "boxes": 8,
-      "money": 800
+      "boxes": 7,
+      "money": 1400
     },
     {
       "tick": 1200,
-      "object": 4,
-      "see": "First delivery paid $600; the Chinook is already on its way back",
-      "boxes": 0,
+      "object": 5,
+      "see": "The paid Chinook is bringing its full load home",
+      "boxes": 8,
       "money": 1400
+    },
+    {
+      "tick": 1500,
+      "object": 1,
+      "see": "The paid Chinook has also delivered eight boxes: another $600 in the account",
+      "money": 2000
     }
   ],
   "schema_version": 2,

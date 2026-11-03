@@ -1,6 +1,14 @@
 {
-  "review": "USA Chinook is ordered to a small supply pile (50 boxes). It loads 8 boxes at 36 frames each, flies to the supply center, unloads for $75 per box, and repeats on its own until the pile is gone; the last two boxes are delivered, then it hovers over the center. Supply piles draw as static full piles without depletion box hiding; audio and drawable stock displays are not ported.",
+  "review": "A supply center also spawns its free Chinook. The initially placed USA Chinook is ordered to a small supply pile (50 boxes). It loads 8 boxes at 36 frames each, flies to the supply center, unloads for $75 per box, and repeats on its own until the pile is gone; the last two boxes are delivered, then it hovers over the center. Supply piles draw as static full piles without depletion box hiding; audio and drawable stock displays are not ported.",
   "expect": [
+    {
+      "tick": 16,
+      "object": 4,
+      "see": "The center has spawned its free Chinook, without charging the player",
+      "unit": "AmericaVehicleChinook",
+      "player": 1,
+      "money": 1000
+    },
     {
       "tick": 100,
       "object": 3,

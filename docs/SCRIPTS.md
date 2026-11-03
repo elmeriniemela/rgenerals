@@ -3,7 +3,7 @@
 The stock skirmish AI is mostly scripts: `Data/Scripts/SkirmishScripts.scb` holds one
 script list per AI player, and `SidesList::prepareForMP_or_Skirmish` loads it when a
 skirmish map carries no scripts of its own. Scripts are decoded and reported, and the
-sim's ScriptEngine runs the subset the USA AI's base building needs. Evidence is
+sim's ScriptEngine runs the subset the USA AI's base building and economy need. Evidence is
 source-derived readers and stock-data scenario expectations.
 
 ## Decoding
@@ -100,6 +100,33 @@ isLocationSafe, acquireEnemy and checkForSupplyCenter are ported. Tournament Des
 AI builds a power plant, supply center, barracks, airfield, war factory, strategy
 center and a second power plant (`scenarios/skirmish-start.json`).
 
-Not ported: map-embedded player scripts' own behavior beyond the subset, team building
-(BUILD_TEAM, queueDozer, supply trucks), team activation, rebuild holes, an unreachable
+Not ported: map-embedded player scripts' own behavior beyond the subset, authored team
+production (BUILD_TEAM), team activation, rebuild holes, an unreachable
 build site's dozer teleport, upgrades, base defenses and attacks.
+
+## Economy production lifecycle
+
+The connected economy slice precedes authored combat teams: AIPlayer's queue and
+production callbacks require the supply center's one-shot SpawnBehavior free unit.
+Other SpawnBehavior modes and combat team instances remain explicit boundaries.
+Economy orders use the already-active default team; completed orders pass through the
+ready queue without new OnCreate actions. Polling follows ready → queued → production,
+with five-second retries shortcut by structure/unit completion. Cancellation retains
+the work order while its factory exists, as `validateFactory` does in the source.
+Missing/captured factories clear on validation and retry on the following poll.
+
+`scenarios/skirmish-start.json` covers the free Chinook, three paid gatherers and
+supply-funded expansion. `scenarios/skirmish-ai-recovery.json` kills the first dozer,
+withdraws the attackers, then verifies one paid replacement resumes base building and
+supply gathering. Synthetic tests cover rejection, queue/accounting, producer death,
+disabled building and clone agreement. Computer trucks double the warehouse scan
+radius. Evidence is source-derived and stock-data, not stock-executable verified.
+
+| Stage | Original source |
+|---|---|
+| Missing builder queues one required default-team order, temporarily enabling units | AIPlayer.cpp `queueDozer`, `dozerInQueue`, `findDozer` |
+| Supply demand queues one gatherer; current=-1 awaits the free spawn without payment | AIPlayer.cpp `checkForSupplyCenter`, `queueSupplyTruck` |
+| Find idle factory first, optionally last busy one; deduct cost only on successful production | AIPlayer.cpp `findFactory`, `startTraining`; ProductionUpdate.cpp `queueCreateUnit` |
+| Free one-shot spawn waits for construction, exits through the supply center | SpawnBehavior.cpp `update`, `shouldTryToSpawn`, `createSpawn` |
+| Produced unit completes the first matching factory/type order and gets its dock | AIPlayer.cpp `onUnitProduced` |
+| Completed orders leave the build queue; missing/captured factories retry | AIPlayer.cpp `checkQueuedTeams`, `checkReadyTeams`, `queueUnits`, `WorkOrder::validateFactory` |

@@ -1,5 +1,5 @@
 {
-  "review": "A two-player Tournament Desert skirmish from the PlayerTemplate starts, ten minutes long (18000 frames). Each USA player (FactionAmerica) gets a Command Center on its Player_N_Start waypoint (player 1 north at (1005, 584), player 2 south at (1011, 2103)), a dozer placed by findPositionAround beside it, and the lobby's $10000 (GameLogic placeNetworkBuildingsForPlayer). Player 1 follows recorded commands: its dozer builds a power plant, the Command Center trains a second dozer that builds a barracks, and the barracks trains one Ranger. Player 2 is a skirmish AI (SkirmishAmerica1) run by the stock SkirmishScripts.scb USA scripts on Normal and its AIData SkirmishBuildList: its start Command Center is rebuilt from the list turned onto its start, the scripts give it $2200, and its dozer builds, in script order, a power plant west of the Command Center, a supply center by the south-east warehouse, a barracks toward the map centre, an airfield, a war factory, a strategy center and a second power plant. Team building is not ported, so the AI trains no units, its supply center gets no Chinook and nobody attacks. Map objects are simulated but not drawn; construction meshes, door animations and the Command Center's other modules (special powers, radar) are not ported.",
+  "review": "A two-player Tournament Desert skirmish from the PlayerTemplate starts, ten minutes long (18000 frames). Each USA player (FactionAmerica) gets a Command Center on its Player_N_Start waypoint (player 1 north at (1005, 584), player 2 south at (1011, 2103)), a dozer placed by findPositionAround beside it, and the lobby's $10000 (GameLogic placeNetworkBuildingsForPlayer). Player 1 follows recorded commands: its dozer builds a power plant, the Command Center trains a second dozer that builds a barracks, and the barracks trains one Ranger. Player 2 is a skirmish AI (SkirmishAmerica1) run by the stock SkirmishScripts.scb USA scripts on Normal and its AIData SkirmishBuildList: its start Command Center is rebuilt from the list turned onto its start, the scripts give it $2200, and its dozer builds, in script order, a power plant west of the Command Center, a supply center by the south-east warehouse, a barracks toward the map centre, an airfield, a war factory, a strategy center and a second power plant. Its supply center spawns a free Chinook, then the AI trains three additional gatherers; their deposits fund further expansion including a supply drop zone and another plant. Combat teams and attacks remain unported. Map objects are simulated but not drawn; construction meshes, door animations and the Command Center's other modules (special powers, radar) are not ported.",
   "expect": [
     {
       "tick": 1,
@@ -116,8 +116,20 @@
       "construction": -1
     },
     {
+      "tick": 2050,
+      "object": 153,
+      "see": "The completed supply center has spawned its free Chinook without charging for it; it is bringing its first load home",
+      "unit": "AmericaVehicleChinook",
+      "player": 2,
+      "team": "teamSkirmishAmerica1",
+      "state": "AI_DOCK",
+      "altitude": 100,
+      "boxes": 8,
+      "money": 8800
+    },
+    {
       "tick": 2110,
-      "object": 154,
+      "object": 155,
       "see": "Player 1's Ranger ($225) has walked out of its barracks",
       "unit": "AmericaInfantryRanger",
       "state": "AI_IDLE",
@@ -135,8 +147,16 @@
       "construction": -1
     },
     {
+      "tick": 2110,
+      "object": 152,
+      "see": "After the first $600 deposit, the AI has paid $1200 for its next gatherer",
+      "unit": "AmericaSupplyCenter",
+      "queued": 1,
+      "money": 8200
+    },
+    {
       "tick": 3000,
-      "object": 153,
+      "object": 154,
       "see": "The AI's barracks is complete, between its Command Center and the map centre",
       "player": 2,
       "unit": "AmericaBarracks",
@@ -146,11 +166,19 @@
       ],
       "within": 1,
       "construction": -1,
-      "money": 7800
+      "money": 5400
+    },
+    {
+      "tick": 3000,
+      "object": 159,
+      "see": "The fourth Chinook leaves the supply center: the Normal side wants three paid gatherers plus its free one",
+      "unit": "AmericaVehicleChinook",
+      "player": 2,
+      "state": "AI_DOCK"
     },
     {
       "tick": 4500,
-      "object": 155,
+      "object": 158,
       "see": "Then its airfield",
       "player": 2,
       "unit": "AmericaAirfield",
@@ -163,7 +191,7 @@
     },
     {
       "tick": 5300,
-      "object": 156,
+      "object": 160,
       "see": "Then its war factory",
       "player": 2,
       "unit": "AmericaWarFactory",
@@ -173,11 +201,11 @@
       ],
       "within": 1,
       "construction": -1,
-      "money": 5800
+      "money": 6400
     },
     {
       "tick": 10900,
-      "object": 157,
+      "object": 161,
       "see": "Then its strategy center",
       "player": 2,
       "unit": "AmericaStrategyCenter",
@@ -190,8 +218,8 @@
     },
     {
       "tick": 18000,
-      "object": 158,
-      "see": "And a second power plant; without supply income the AI ends with $2500",
+      "object": 162,
+      "see": "The second list power plant is complete; supply income funds continued expansion",
       "player": 2,
       "unit": "AmericaPowerPlant",
       "near": [
@@ -200,8 +228,8 @@
       ],
       "within": 1,
       "construction": -1,
-      "power": 10,
-      "money": 2500
+      "power": 15,
+      "money": 17200
     },
     {
       "tick": 18000,
@@ -214,6 +242,14 @@
       "object": 151,
       "see": "Player 1's barracks still stands",
       "health": 1000
+    },
+    {
+      "tick": 18000,
+      "object": 163,
+      "see": "Supply income also funds the scripts supply drop zone (its own cash-drop behavior remains unported)",
+      "unit": "AmericaSupplyDropZone",
+      "construction": -1,
+      "player": 2
     }
   ],
   "schema_version": 2,
@@ -347,7 +383,7 @@
     {
       "unit": "AmericaInfantryRanger",
       "ids": [
-        154
+        155
       ]
     }
   ]

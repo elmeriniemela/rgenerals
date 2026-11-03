@@ -150,6 +150,12 @@ fn supported_gameplay_models_load_with_supply_piles() {
         "SupplyPileSmall",
     ] {
         let template = store.load_unit(unit).unwrap();
+        if unit == "AmericaSupplyCenter" {
+            assert!(template.modules.iter().any(|m| matches!(
+                &m.data, rsage_sim::objects::ModuleData::OneShotSpawn { unit, .. }
+                    if unit == "AmericaVehicleChinook"
+            )));
+        }
         let draw = template
             .draw
             .as_ref()

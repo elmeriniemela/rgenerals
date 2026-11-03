@@ -1,51 +1,58 @@
-# Next task: skirmish AI team building
+# Next task: skirmish AI authored team production
 
-Milestone 6 step 1 is done: `scenarios/skirmish-start.json` starts both players from
-their PlayerTemplates ([OBJECTS](OBJECTS.md#skirmish-start)) and every ported module is
-a factory-built variant ([OBJECTS](OBJECTS.md#object-factory)). Milestone 6 step 2
-([PLAN](PLAN.md#milestone-6-sequence-d32)), the stock-AI chain, is under way: the stock
-USA scripts now build the AI's base. [STATUS](STATUS.md) indexes capabilities,
-[PARITY](PARITY.md) owns coverage and [UAT](UAT.md) owns pending visual review.
+Milestone 6 step 1 is done: skirmish starts use PlayerTemplates and factory-built
+modules. Step 2's stock-AI chain now builds the USA base and runs its economy
+([SCRIPTS](SCRIPTS.md#economy-production-lifecycle)). [STATUS](STATUS.md) indexes
+capabilities, [PARITY](PARITY.md) owns coverage and [UAT](UAT.md) owns visual review.
 
 ## Outcome
 
-The stock USA skirmish AI trains what its scripts and base building ask for (its supply
-Chinook, a replacement dozer, its first teams) through the original team build queue,
-with explicit boundaries for everything else, shown in `scenarios/skirmish-start.json`.
+The USA AI trains its first script-authored teams through TeamPrototype production
+conditions and the original required/optional work orders, gathers and activates
+them, shown in `scenarios/skirmish-start.json`. Unsupported team behavior stays
+explicit; economy production must keep working.
 
 ## Active contract
 
-- Part 1 is done: `SkirmishScripts.scb` decodes through the original readers and
-  `rsage assets scripts` reports the condition/action types each list uses
-  ([SCRIPTS](SCRIPTS.md)).
-- Part 2 is done: skirmish players and teams come from the map sides, the lobby slots
-  and the script file's teams, and every object is in a team
-  ([SCRIPTS](SCRIPTS.md#players-and-teams)).
-- Part 3 is done: the stock USA scripts run on the ScriptEngine subset and build the
-  AI's base from its SkirmishBuildList in `scenarios/skirmish-start.json`
-  ([SCRIPTS](SCRIPTS.md#engine)).
-- Viewer WIP is complete: strict preparation errors and static supply piles;
-  [VIEWER](VIEWER.md) owns scope and [UAT](UAT.md) the review queue.
-- Part 4 (next): AI team building, so the AI trains its supply Chinook, replacement
-  dozers and the scripts' teams: BUILD_TEAM, TeamPrototype production data from the
-  `.scb` teams, the team build queue (`queueDozer`, `queueSupplyTruck`,
-  `checkQueuedTeams`/`checkReadyTeams`) and team activation.
-- First unresolved question: which `.scb` team dict fields (production priority,
-  units, conditions) the USA opening teams use.
-- Evidence: stock-data scenario expectations run with `rsage sim run` (D34).
+- Parts 1–3 are done: script decoding, player/team qualification, ScriptEngine subset
+  and stock base building ([SCRIPTS](SCRIPTS.md)).
+- Part 4a is done: default-team economy work orders, factory recovery, unit callbacks,
+  supply assignment and free one-shot Chinook. Opening and dozer-loss recovery
+  scenarios cover the connected outcome ([SCRIPTS](SCRIPTS.md#economy-production-lifecycle)).
+- Part 4b (next): decode TeamTemplateInfo production fields from `.scb` team dicts;
+  qualify referenced scripts/templates; BUILD_TEAM, production-condition selection,
+  inactive team instances, required/optional orders and ready-team activation.
+- Dependencies: existing economy queue and production exits, instance-aware object
+  team membership, script evaluation with `<This Team>`, team OnCreate actions.
+  Recruitment, reinforcements and combat behavior need source audits before claiming
+  them; do not replace unavailable behavior with a custom opponent controller.
+- Source sizing: AIPlayer.cpp 3,855 lines, Team.cpp 2,755 and Team.h 760, plus the
+  `doBuildTeam` handler. Rough substeps: dict/qualification ~200 lines, instances and
+  multi-order queue ~400, selection/conditions ~300, activation/actions ~300. Audit
+  the reachable action dependencies before promising the entire team behavior path.
+- First unresolved question: which production fields and production/OnCreate
+  scripts the USA opening teams actually use, and whether BUILD_TEAM or automatic
+  selection requests each team.
+- Preserve detached one-shot spawn limits: no slave armies, recurring spawns,
+  budding or orphan reclamation. Other SpawnBehavior modes remain explicit stubs.
+- Evidence: stock-data scenario expectations via `rsage sim run`, outside tests (D34).
 
 ## First reads
 
-- `AIPlayer.cpp` (`queueDozer`, `checkQueuedTeams`, `buildSpecificAITeam`, `startTraining`),
-  `Team.cpp` and `ScriptActions.cpp` `doBuildTeam`; [SCRIPTS](SCRIPTS.md) for the ported
-  engine and base building.
+- `Team.cpp` `TeamTemplateInfo` (617), `evaluateProductionCondition` (1128), team
+  creation/update; `Team.h` `setActive` (312).
+- `AIPlayer.cpp` `selectTeamToBuild` (1654), `buildSpecificAITeam` (2413), `queueUnits`
+  (2654), `checkReadyTeams` (2753), `checkQueuedTeams` (2834); `ScriptActions.cpp`
+  `doBuildTeam` (2308). Existing Rust queue: `objects/skirmish_ai/economy.rs`.
 
 ## Acceptance
 
-- The stock-data scenario's expectations pass under `rsage sim run`; record any
-  changed visual outcome and demo command in UAT and the commit.
+- Stock team composition, build limits/conditions, priority, money and factory loss;
+  minimum/optional counts, timeout/disband, interruption, activation and removal.
+- Synthetic queue/instance/clone checks and stock-data scenario expectations pass;
+  add changed visual outcomes and user commands to UAT.
 
 ## Parked
 
-- Runway jet sorties (attack passes, return to base, landing, reload, dead-airfield
-  states): open items in [AIRCRAFT](AIRCRAFT.md#runway-jets-takeoff-and-flight).
+- Runway jet sorties (attack passes, return, landing, reload, dead-airfield states):
+  [AIRCRAFT](AIRCRAFT.md#runway-jets-takeoff-and-flight).

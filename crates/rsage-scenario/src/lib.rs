@@ -286,6 +286,11 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 continue;
             }
             let template = store.load_unit(&name)?.clone();
+            for module in &template.modules {
+                if let rsage_sim::objects::ModuleData::OneShotSpawn { unit, .. } = &module.data {
+                    wanted.push(unit.clone());
+                }
+            }
             // A projectile weapon's shell is created when it fires.
             wanted.extend(
                 template
@@ -664,6 +669,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::AutoFindHealing { .. } => ("AutoFindHealingUpdate", true),
                 ModuleData::InactiveBody { .. } => ("InactiveBody", true),
                 ModuleData::AssistedTargeting { .. } => ("AssistedTargetingUpdate", true),
+                ModuleData::OneShotSpawn { .. } => ("SpawnBehavior", true),
             };
             modules.entry(name.into()).or_default()[usize::from(!ported)] += 1;
         }

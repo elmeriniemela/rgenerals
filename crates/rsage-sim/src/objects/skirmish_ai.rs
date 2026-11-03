@@ -2,10 +2,11 @@
 //! rotated SkirmishBuildList and replaced command center, doBaseBuilding's timers,
 //! processBaseBuilding, buildStructureWithDozer's placement search, findDozer,
 //! isLocationSafe, buildSpecificAIBuilding, buildBySupplies and acquireEnemy.
-//! Team building, upgrades, bridge repair, queueDozer and rebuild holes are
-//! boundaries.
+//! Economy work orders run through production; authored combat teams, upgrades,
+//! bridge repair and rebuild holes remain boundaries.
 use super::*;
 use crate::construction::Stage;
+mod economy;
 
 const LOGICFRAMES_PER_SECOND: i32 = 30;
 const PATHFIND_CELL_SIZE: f32 = 10.0;
@@ -64,6 +65,7 @@ pub struct Entry {
     pub under_construction: bool,
     /// checkForSupplyCenter's desired gatherers (supply centers only).
     pub gatherers: Option<i32>,
+    pub current_gatherers: i32,
 }
 impl Entry {
     fn buildable(&self) -> bool {
@@ -80,6 +82,9 @@ pub struct Player {
     pub ready: bool,
     pub can_build_base: bool,
     pub can_build_units: bool,
+    pub team_delay: i32,
+    pub build_queue: Vec<economy::Order>,
+    pub ready_queue: Vec<economy::Order>,
     pub base_center: [f32; 2],
     pub base_radius: f32,
     pub enemy: Option<u32>,
@@ -151,6 +156,7 @@ impl World {
                         timestamp: 0,
                         under_construction: false,
                         gatherers: None,
+                        current_gatherers: 0,
                     })
                     .collect(),
                 structure_timer: 2,
@@ -158,6 +164,9 @@ impl World {
                 ready: false,
                 can_build_base: true,
                 can_build_units: true,
+                team_delay: 0,
+                build_queue: vec![],
+                ready_queue: vec![],
                 base_center: [0.0; 2],
                 base_radius: 0.0,
                 enemy: None,
@@ -360,6 +369,7 @@ impl World {
         if center {
             let gatherers = self.ai(i).gatherers;
             self.ai(i).build_list[k].gatherers = Some(gatherers + 1);
+            self.ai(i).build_list[k].current_gatherers = -1;
         }
     }
     /// Player::onStructureConstructionComplete -> AIPlayer::onStructureProduced.
@@ -371,6 +381,7 @@ impl World {
             return;
         };
         self.ai(i).build_delay = 0;
+        self.ai(i).team_delay = 0;
         if let Some(k) = self
             .ai(i)
             .build_list
@@ -400,13 +411,14 @@ impl World {
         }
     }
     /// Player::update -> AISkirmishPlayer::update, in player order, after the
-    /// pathfind queue. Only base building is ported.
+    /// pathfind queue. Base building, ready/build queues, then team production.
     pub(super) fn update_skirmish_ai(&mut self) {
         let Some(count) = self.skirmish.as_ref().map(|s| s.players.len()) else {
             return;
         };
         for i in 0..count {
             self.ai_do_base_building(i);
+            self.ai_update_economy(i);
         }
     }
     /// AISkirmishPlayer::doBaseBuilding.
@@ -615,10 +627,6 @@ impl World {
             && spec.buildable
             && self.prerequisites_met(o.actor.player, template)
             && spec.cost.max(0) as u32 <= self.money(o.actor.player)
-    }
-    /// AIPlayer::queueDozer: a dozer through the team build queue.
-    fn ai_queue_dozer(&mut self, _i: usize) {
-        self.boundary(0, "skirmish AI: queueDozer (team build queue) not ported");
     }
     /// AIPlayer::findDozer: the closest idle dozer, else a busy one not building.
     fn ai_find_dozer(&mut self, i: usize, at: [f32; 3]) -> Option<u32> {
@@ -1049,6 +1057,7 @@ impl World {
                 timestamp: 0,
                 under_construction: false,
                 gatherers: None,
+                current_gatherers: 0,
             },
         );
         ai.warehouse = Some(best);

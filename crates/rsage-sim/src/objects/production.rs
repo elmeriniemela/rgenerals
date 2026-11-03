@@ -415,15 +415,28 @@ impl World {
     /// newObject + the exit module's exitObjectViaDoor (SupplyCenter or Default) + the
     /// producer-side callbacks of ProductionUpdate::update.
     fn exit_unit(&mut self, producer: u32, template: usize, spec: &prod::Spec, door: i32) {
+        self.exit_unit_notified(producer, template, spec, door, false);
+    }
+    /// SpawnBehavior notifies the player before exit; ProductionUpdate does so after.
+    pub(super) fn exit_unit_notified(
+        &mut self,
+        producer: u32,
+        template: usize,
+        spec: &prod::Spec,
+        door: i32,
+        before_exit: bool,
+    ) -> Option<u32> {
         if let prod::Exit::Parking(p) = &spec.exit {
             if door == prod::DOOR_NONE_NEEDED {
                 let Some((bone, rotation)) = p.heli_park else {
                     self.boundary(producer, "production: airfield without a HeliPark01 bone");
-                    return;
+                    return None;
                 };
-                return self.exit_helipad(producer, template, bone, rotation);
+                self.exit_helipad(producer, template, bone, rotation);
+                return None;
             }
-            return self.exit_parking(producer, template, door);
+            self.exit_parking(producer, template, door);
+            return None;
         }
         let o = self.object(producer).unwrap();
         let (position, player) = (o.position, o.actor.player);
@@ -454,13 +467,23 @@ impl World {
                 preventing_aim: false,
             },
             module_tags: None,
-            team: None,
+            team: if before_exit {
+                o.team
+                    .and_then(|t| self.players.as_ref().map(|r| r.teams[t].name.clone()))
+            } else {
+                None
+            },
         };
         let id = self
             .new_object(&setup)
             .expect("validated production template");
         self.register_spawned(id)
             .expect("validated production registration");
+        let created_index = self.index(id).unwrap();
+        self.objects[created_index].as_mut().unwrap().producer = producer;
+        if before_exit {
+            self.ai_unit_produced(producer, id);
+        }
         // The natural rally point, then the player's rally point when set.
         let mut natural = spec.natural_rally;
         if spec.exit == prod::Exit::Default {
@@ -518,10 +541,14 @@ impl World {
         {
             truck.force_wanting = true;
         }
+        if !before_exit {
+            self.ai_unit_produced(producer, id);
+        }
         self.boundary(
             id,
             "production: upgrade/script/stat/audio/create-module callbacks not ported",
         );
+        Some(id)
     }
     /// The parking spec of an airfield producer.
     fn parking_spec(&self, producer: u32) -> Option<&prod::ParkingSpec> {
@@ -845,6 +872,7 @@ impl World {
         self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
             ai.jet_taxi_from_hangar(view, id, rng, effects, ctx, producer, goal)
         });
+        self.ai_unit_produced(producer, id);
         self.boundary(
             id,
             "production: upgrade/script/stat/audio/create-module callbacks not ported",
@@ -901,6 +929,7 @@ impl World {
                 CommandSource::Ai,
             )
         });
+        self.ai_unit_produced(producer, id);
         self.boundary(
             id,
             "production: upgrade/script/stat/audio/create-module callbacks not ported",

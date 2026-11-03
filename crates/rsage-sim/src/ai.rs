@@ -175,6 +175,10 @@ pub trait World {
     fn locomotor_set(&self, _id: u32, _taxi: bool) -> Option<jet::LocoSet> {
         None
     }
+    /// Computer-controlled trucks double their warehouse scan radius.
+    fn computer_controlled(&self, _id: u32) -> bool {
+        false
+    }
     /// The object's controlling player (its team for AIAttackState::m_victimTeam).
     fn player(&self, _id: u32) -> Option<u32> {
         None

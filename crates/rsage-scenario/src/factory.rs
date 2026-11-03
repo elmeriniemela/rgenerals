@@ -50,6 +50,49 @@ pub(crate) fn boolean(fields: &[Entry], token: &str, default: bool) -> bool {
     }
 }
 
+/// The detached one-shot mode used by stock supply centers. Other modes retain
+/// their explicit inert stub, including slave armies, replacement and budding.
+fn one_shot_spawn(fields: &[Entry]) -> Option<String> {
+    if int(fields, "SpawnNumber", 0) != 1
+        || !boolean(fields, "OneShot", false)
+        || !boolean(fields, "SlavesHaveFreeWill", false)
+        || boolean(fields, "CanReclaimOrphans", false)
+        || boolean(fields, "AggregateHealth", false)
+        || boolean(fields, "ExitByBudding", false)
+        || boolean(fields, "SpawnedRequireSpawner", false)
+        || int(fields, "InitialBurst", 0) != 0
+        || fields.iter().any(|e| {
+            ![
+                "SpawnNumber",
+                "SpawnReplaceDelay",
+                "SpawnTemplateName",
+                "OneShot",
+                "SlavesHaveFreeWill",
+                "CanReclaimOrphans",
+                "AggregateHealth",
+                "ExitByBudding",
+                "SpawnedRequireSpawner",
+                "InitialBurst",
+            ]
+            .contains(&e.token.as_str())
+        })
+    {
+        return None;
+    }
+    let names: Vec<_> = fields
+        .iter()
+        .filter(|e| e.token == "SpawnTemplateName")
+        .flat_map(|e| match &e.value {
+            Value::Strings(v) => v.clone(),
+            _ => vec![],
+        })
+        .collect();
+    match names.as_slice() {
+        [name] => Some(name.clone()),
+        _ => None,
+    }
+}
+
 /// (idle acquisition, may attack buildings) of AutoAcquireEnemiesWhenIdle.
 fn auto_acquire_idle(fields: &[Entry]) -> (bool, bool) {
     let names = table::names("TheAutoAcquireEnemiesNames").expect("generated auto-acquire names");
@@ -877,6 +920,10 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             },
             "PhysicsBehavior" => ModuleData::Physics { tag },
             "ProductionUpdate" => ModuleData::Production { tag },
+            "SpawnBehavior" if one_shot_spawn(fields).is_some() => ModuleData::OneShotSpawn {
+                tag,
+                unit: one_shot_spawn(fields).unwrap(),
+            },
             "SupplyCenterDockUpdate" => ModuleData::Dock {
                 tag,
                 dock: rsage_sim::supply::DockKind::Center,

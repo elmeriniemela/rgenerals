@@ -29,6 +29,7 @@ mod projectile;
 mod scripts;
 mod sell;
 pub mod skirmish_ai;
+mod spawn;
 mod start;
 mod supply;
 mod targeting;
@@ -197,6 +198,11 @@ pub enum ModuleData {
     Production {
         tag: String,
     },
+    /// Detached, free-willed one-shot SpawnBehavior (one unit through an exit).
+    OneShotSpawn {
+        tag: String,
+        unit: String,
+    },
     /// SupplyCenterDockUpdate / SupplyWarehouseDockUpdate.
     Dock {
         tag: String,
@@ -250,6 +256,7 @@ impl ModuleData {
             | Self::Transport { tag, .. }
             | Self::InstantDeath { tag, .. }
             | Self::Physics { tag }
+            | Self::OneShotSpawn { tag, .. }
             | Self::Production { tag }
             | Self::Dock { tag, .. }
             | Self::Lifetime { tag }
@@ -554,6 +561,7 @@ pub struct Object {
     underpowered: bool,
     /// AutoHealBehavior `m_soonestHealFrame` by module slot.
     heal_soonest: BTreeMap<usize, u32>,
+    spawn_states: BTreeMap<usize, spawn::State>,
     /// DISABLED_HELD and `m_containedBy` (a transport rider), `m_containedByFrame`,
     /// and WEAPONBONUSCONDITION_GARRISONED.
     held: bool,
@@ -884,6 +892,12 @@ impl ai::World for View<'_> {
             (Some(a), Some(b)) => relationship_enemies(a.actor.player, b.actor.player),
             _ => false,
         }
+    }
+    fn computer_controlled(&self, id: u32) -> bool {
+        self.0
+            .object(id)
+            .and_then(|o| self.0.players.as_ref()?.player(o.actor.player))
+            .is_some_and(|p| p.kind == crate::players::Kind::Computer)
     }
     fn player(&self, id: u32) -> Option<u32> {
         self.0.object(id).map(|o| o.actor.player)
@@ -1354,6 +1368,7 @@ impl World {
             pre_attack_until: 0,
             underpowered: false,
             heal_soonest: BTreeMap::new(),
+            spawn_states: BTreeMap::new(),
             held: false,
             contained_by: None,
             contained_frame: 0,
@@ -3405,6 +3420,7 @@ impl World {
                 }
                 ModuleData::Projectile { .. } => self.update_projectile(index, &mut emit),
                 ModuleData::Missile { .. } => self.update_missile(index, &mut emit),
+                ModuleData::OneShotSpawn { .. } => self.update_one_shot_spawn(index, slot),
                 ModuleData::AutoHeal { .. } => self.update_auto_heal(index, slot),
                 ModuleData::Transport { .. } => self.update_transport(index),
                 ModuleData::Physics { .. }
@@ -3711,6 +3727,7 @@ impl World {
         for module in modules {
             let status = self.death_status(id);
             match module {
+                ModuleData::OneShotSpawn { .. } => self.orphan_one_shot_spawns(index),
                 ModuleData::DestroyDie { mux, .. } if mux.applicable(death, level, &status) => {
                     self.queue_destroy(id);
                     handled = true;
@@ -4617,6 +4634,7 @@ impl World {
                 u32::from(o.garrisoned),
                 opt(o.contained_by),
                 opt(o.team.map(|t| t as u32)),
+                o.producer,
             ] {
                 word(v);
             }
@@ -4752,6 +4770,16 @@ impl World {
                 if let Some(ai) = &o.ai {
                     ai.hash_supply(&mut crc);
                 }
+            }
+        }
+        if let Some(s) = &self.skirmish {
+            crc.update(b"skirmish-ai-state-v1");
+            crc.update(&serde_json::to_vec(s).expect("serializable AI state"));
+        }
+        for o in self.objects() {
+            if !o.spawn_states.is_empty() {
+                crc.update(&o.actor.id.to_le_bytes());
+                crc.update(&serde_json::to_vec(&o.spawn_states).expect("serializable spawn state"));
             }
         }
         if let Some(p) = &self.production {
@@ -4892,6 +4920,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::ParkingPlace { .. }
         | ModuleData::AutoFindHealing { .. }
         | ModuleData::AssistedTargeting { .. } => update,
+        ModuleData::OneShotSpawn { unit, .. } => update && !unit.is_empty(),
         ModuleData::Stub { name, .. } => !name.is_empty(),
     };
     let wakes = |steps: &[ConstructStep]| {
