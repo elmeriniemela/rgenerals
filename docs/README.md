@@ -73,6 +73,7 @@ source (`assets/CnC_Generals_Zero_Hour`) into `target/reference/`; build them on
 and again after deleting `target/`:
 
 ```bash
+git submodule update --init --depth 1 -- assets/CnC_Generals_Zero_Hour
 for t in animation gameplay_terrain materials pathfinding terrain terrain_tiles; do
   python3 tools/reference/$t.py --check
 done
@@ -83,8 +84,7 @@ need game data skip unless `RSAGE_PROFILE` names your profile:
 
 ```bash
 bash tools/check.sh -p rsage-sim                     # one crate, no game data
-RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh \
-  -p rsage-compat -p rsage-assets -p rsage-sim -p rsage-scenario -p rsage-cli -p rsage-viewer
+RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh -p rsage-compat -p rsage-assets -p rsage-sim -p rsage-scenario -p rsage-cli -p rsage-viewer
 ```
 
 Scenarios are not part of the tests; check one headlessly with `rsage sim run` as above
