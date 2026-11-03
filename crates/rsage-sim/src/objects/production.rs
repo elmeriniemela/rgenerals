@@ -454,6 +454,7 @@ impl World {
                 preventing_aim: false,
             },
             module_tags: None,
+            team: None,
         };
         let id = self
             .new_object(&setup)
@@ -819,6 +820,7 @@ impl World {
                 preventing_aim: false,
             },
             module_tags: None,
+            team: None,
         };
         let id = self
             .new_object(&setup)
@@ -875,6 +877,7 @@ impl World {
                 preventing_aim: false,
             },
             module_tags: None,
+            team: None,
         };
         let id = self
             .new_object(&setup)

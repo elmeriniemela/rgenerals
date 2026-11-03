@@ -85,8 +85,11 @@ pub struct Sides {
     pub version: u16,
     pub sides: Vec<Side>,
     pub teams: Vec<Dict>,
-    /// Bytes of the nested PlayerScriptsList chunk (scripts are not loaded).
+    /// Bytes of the nested PlayerScriptsList chunk.
     pub script_bytes: usize,
+    /// Its script lists; list i belongs to side i.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub scripts: Vec<super::scripts::ScriptList>,
 }
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct World {
@@ -315,16 +318,19 @@ pub fn sides(data: &[u8], version: u16, symbols: &BTreeMap<u32, String>) -> Resu
         }
     }
     let rest = &data[r_pos(&r)..];
-    let script_bytes = chunks(rest, symbols)?
-        .iter()
-        .filter(|(name, _, _)| name == "PlayerScriptsList")
-        .map(|(_, _, p)| p.len())
-        .sum();
+    let (mut script_bytes, mut scripts) = (0, vec![]);
+    for (name, _, payload) in chunks(rest, symbols)? {
+        if name == "PlayerScriptsList" {
+            script_bytes += payload.len();
+            scripts = super::scripts::player_scripts(payload, symbols)?;
+        }
+    }
     Ok(Sides {
         version,
         sides,
         teams,
         script_bytes,
+        scripts,
     })
 }
 fn r_pos(r: &Reader<'_>) -> usize {
@@ -491,7 +497,8 @@ mod tests {
         data.extend([0, 1, 1]);
         data.extend(1i32.to_le_bytes());
         data.extend(dict_bytes(&[(3, 3, ascii_bytes("teamThePlayer"))]));
-        data.extend(chunk(6, 1, &[0; 12]));
+        // A PlayerScriptsList holding one skipped (non-ScriptList) chunk.
+        data.extend(chunk(6, 1, &chunk(7, 1, &[0; 2])));
         let sides = sides(&data, 3, &symbols()).unwrap();
         assert_eq!(
             sides.sides[0].properties.ascii("originalOwner"),
@@ -507,7 +514,7 @@ mod tests {
             (80, false, true, true)
         );
         assert_eq!(sides.teams[0].ascii("objectName"), Some("teamThePlayer"));
-        assert_eq!(sides.script_bytes, 12);
+        assert_eq!((sides.script_bytes, sides.scripts.len()), (12, 0));
         let mut too_many = 17i32.to_le_bytes().to_vec();
         too_many.extend([0; 8]);
         assert!(super::sides(&too_many, 3, &symbols()).is_err());

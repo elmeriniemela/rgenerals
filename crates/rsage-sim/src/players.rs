@@ -1,0 +1,128 @@
+//! Player and Team records as a skirmish start builds them (PlayerList::newGame,
+//! Player::initFromDict, TeamFactory::initFromSides). The host derives them from the
+//! map sides, the lobby slots and the skirmish script file; the world places every
+//! object in a team. Team behavior (activation, scripts, production) is not ported.
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Human,
+    Computer,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Player {
+    /// The world's player ID (scenario slot number, or MAP_PLAYER_BASE + map side).
+    pub id: u32,
+    /// Player::m_playerName: the side's `playerName`, qualified for a skirmish AI
+    /// (its skirmish side's name plus the start index).
+    pub name: String,
+    /// The side's `playerName` (Player::m_playerNameKey).
+    pub key: String,
+    pub faction: String,
+    /// PlayerTemplate Side.
+    pub side: String,
+    pub kind: Kind,
+    /// A skirmish AI (setPlayerType(PLAYER_COMPUTER, true)).
+    #[serde(default)]
+    pub skirmish: bool,
+    /// Lobby start position (0-based, `multiplayerStartIndex`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_index: Option<u32>,
+    /// Index into `Registry::teams` of "team" + `name`.
+    pub default_team: usize,
+}
+/// A TeamPrototype; singleton prototypes have their one team from the start.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Team {
+    pub name: String,
+    /// Owning player ID.
+    pub owner: u32,
+    pub singleton: bool,
+}
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Registry {
+    /// In PlayerList order: neutral first, then each named side.
+    pub players: Vec<Player>,
+    /// In TeamFactory::initFromSides order.
+    pub teams: Vec<Team>,
+}
+impl Registry {
+    pub fn player(&self, id: u32) -> Option<&Player> {
+        self.players.iter().find(|p| p.id == id)
+    }
+    pub fn team(&self, name: &str) -> Option<usize> {
+        self.teams.iter().position(|t| t.name == name)
+    }
+    /// Every player's default team exists, is a singleton and is owned by it;
+    /// every team owner is a player; names are unique.
+    pub fn validate(&self) -> Result<(), String> {
+        for (i, t) in self.teams.iter().enumerate() {
+            if self.teams[..i].iter().any(|u| u.name == t.name) {
+                return Err(format!("duplicate team {}", t.name));
+            }
+            if self.player(t.owner).is_none() {
+                return Err(format!("team {} has no owner", t.name));
+            }
+        }
+        for (i, p) in self.players.iter().enumerate() {
+            if self.players[..i].iter().any(|q| q.id == p.id) {
+                return Err(format!("duplicate player {}", p.id));
+            }
+            let t = self
+                .teams
+                .get(p.default_team)
+                .ok_or_else(|| format!("player {} has no default team", p.name))?;
+            if t.owner != p.id || !t.singleton || t.name != format!("team{}", p.name) {
+                return Err(format!("invalid default team for player {}", p.name));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn registry() -> Registry {
+        let player = |id, name: &str, default_team| Player {
+            id,
+            name: name.into(),
+            key: name.into(),
+            faction: String::new(),
+            side: String::new(),
+            kind: Kind::Computer,
+            skirmish: false,
+            start_index: None,
+            default_team,
+        };
+        let team = |name: &str, owner| Team {
+            name: name.into(),
+            owner,
+            singleton: true,
+        };
+        Registry {
+            players: vec![player(1000, "", 0), player(1, "player0", 1)],
+            teams: vec![team("team", 1000), team("teamplayer0", 1)],
+        }
+    }
+    #[test]
+    fn validate_requires_owned_singleton_default_teams() {
+        assert_eq!(registry().validate(), Ok(()));
+        let mut r = registry();
+        r.teams[1].owner = 1000;
+        assert!(r.validate().is_err());
+        let mut r = registry();
+        r.teams[1].singleton = false;
+        assert!(r.validate().is_err());
+        let mut r = registry();
+        r.teams[1].owner = 7;
+        assert_eq!(r.validate(), Err("team teamplayer0 has no owner".into()));
+        let mut r = registry();
+        r.teams.push(r.teams[0].clone());
+        assert_eq!(r.validate(), Err("duplicate team team".into()));
+    }
+}

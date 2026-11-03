@@ -88,7 +88,7 @@ and per-tick physics reports.
 
 ```bash
 python3 tools/reference/locomotor.py --check
-RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh
+RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh -p rsage-sim -p rsage-scenario
 ```
 
 Full headless acceptance passed at that checkpoint (2026-10-11), including after

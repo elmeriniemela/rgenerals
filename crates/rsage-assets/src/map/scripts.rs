@@ -130,16 +130,7 @@ pub fn decode(data: &[u8]) -> Result<ScriptFile> {
     let mut file = ScriptFile::default();
     for (name, version, payload) in chunks(&data[r.pos..], &symbols)? {
         match name.as_str() {
-            "PlayerScriptsList" => {
-                for (name, _, payload) in chunks(payload, &symbols)? {
-                    if name == "ScriptList" {
-                        if file.lists.len() >= MAX_PLAYERS {
-                            return Err(Error("too many script lists".into()));
-                        }
-                        file.lists.push(script_list(payload, &symbols)?);
-                    }
-                }
-            }
+            "PlayerScriptsList" => file.lists = player_scripts(payload, &symbols)?,
             "ScriptsPlayers" => file.players = players(payload, version, &symbols)?,
             // ParseTeamsDataChunk keeps only teams whose owner is a skirmish side;
             // that filter belongs to the host that knows the sides.
@@ -153,6 +144,23 @@ pub fn decode(data: &[u8]) -> Result<ScriptFile> {
         }
     }
     Ok(file)
+}
+
+/// ScriptList::ParseScriptsDataChunk: the lists, one per side in side order.
+pub(super) fn player_scripts(
+    data: &[u8],
+    symbols: &BTreeMap<u32, String>,
+) -> Result<Vec<ScriptList>> {
+    let mut lists = vec![];
+    for (name, _, payload) in chunks(data, symbols)? {
+        if name == "ScriptList" {
+            if lists.len() >= MAX_PLAYERS {
+                return Err(Error("too many script lists".into()));
+            }
+            lists.push(script_list(payload, symbols)?);
+        }
+    }
+    Ok(lists)
 }
 
 /// ParsePlayersDataChunk: player names (and unused dicts from version 2).

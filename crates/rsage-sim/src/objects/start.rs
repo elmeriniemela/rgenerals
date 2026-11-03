@@ -76,6 +76,7 @@ impl World {
                 preventing_aim: false,
             },
             module_tags: None,
+            team: None,
         })?;
         self.register_spawned(id)?;
         let index = self.index(id).unwrap();

@@ -42,6 +42,7 @@ Read the listed symbols first rather than scanning entire source trees.
 | Victory | `VictoryConditions.cpp` (`update`, `hasSinglePlayerBeenDefeated`); `Player.cpp`: `killPlayer`, `hasAnyBuildings`, `isPlayerActive`; `Team.cpp`: `killTeam`, `hasAnyBuildings`; `GameLogic.cpp`: update order | Stock scenario; [VICTORY](VICTORY.md) |
 | Skirmish start | `GameLogic.cpp`: `placeNetworkBuildingsForPlayer` (548), `placeObjectAtPosition` (498), `startNewGame` call (1996); `Player.cpp` `init` money (453); `PlayerTemplate.cpp` field table; `PartitionManager.cpp` `tryPosition` (3709) | Stock scenario and loader-error tests; [OBJECTS](OBJECTS.md#skirmish-start) |
 | Skirmish scripts | `SidesList.cpp` `prepareForMP_or_Skirmish` (478), `ParsePlayersDataChunk`/`ParseTeamsDataChunk`; `Scripts.cpp` readers (`ParseScriptsDataChunk` 531 … `Parameter::ReadParameter` 2142, `ScriptAction::ParseAction` 2449); `ScriptEngine.cpp` `init` templates (532); `Scripts.h` enums | Generated tables, stock decode; [SCRIPTS](SCRIPTS.md) |
+| Skirmish players and teams | `GameLogic::startNewGame` slot sides; `SidesList::validateSides` (725); `PlayerList::newGame` (129); `Player::initFromDict` (808); `TeamFactory::initFromSides` (222) | `rsage-scenario` `players`; [SCRIPTS](SCRIPTS.md#players-and-teams) |
 | Selling | `GameLogicDispatch.cpp` `MSG_SELL`; `AIGroup.cpp` `groupSell`; `BuildAssistant.cpp` `sellObject`, `update`; `ProductionUpdate.cpp` sold check; GameData `SellPercentage` | Stock scenario; [SELL](SELL.md) |
 | Repair | `GameLogicDispatch.cpp` `MSG_DO_REPAIR`; `AIGroup.cpp` `groupRepair`; `DozerAIUpdate.cpp` `privateRepair`, `newTask`, `findGoodBuildOrRepairPosition`, `findObjectToRepair`, `DozerActionDoActionState` (repair); `ActionManager.cpp` `canRepairObject`; `Object.cpp` `attemptHealingFromSoleBenefactor`; `ActiveBody.cpp` `attemptHealing` | Stock scenario; [REPAIR](REPAIR.md) |
 | Upgrades | `Upgrade.cpp` (`UpgradeTemplate`, `UpgradeCenter::canAffordUpgrade`); `UpgradeModule.cpp` (`UpgradeMux`); `MaxHealthUpgrade.cpp`, `ExperienceScalarUpgrade.cpp`; `ProductionUpdate.cpp`: `queueUpgrade`, `cancelUpgrade`, upgrade branch of `update`; `AIGroup.cpp` `queueUpgrade`; `Object.cpp`: `updateUpgradeModules`, `canProduceUpgrade`; `Player.cpp`: `addUpgrade`, `onUpgradeCompleted`; `ActiveBody.cpp` `setMaxHealth` | Stock scenario; [UPGRADES](UPGRADES.md) |
@@ -173,7 +174,7 @@ Original `WorldHeightMap.cpp`: `ParseBlendTileData`, `readTexClass`, `countTiles
 `TileData.h`/`TerrainTex.h`: tile/atlas constants;
 `GameEngine/Source/Common/INI/INITerrain.cpp`: `parseTerrainDefinition`.
 `tools/reference/terrain_tiles.py` builds headless original-method oracles;
-the `installed_content` test compares installed class/UV/atlas identities;
+the `installed` test's `content` module compares installed class/UV/atlas identities;
 the viewer's installed test checks actual upload UVs. [TERRAIN](TERRAIN.md) owns limits.
 
 Primary blend overlays: `map/tiles.rs`: `primary_blend`, `upload_order`;

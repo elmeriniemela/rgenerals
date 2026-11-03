@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Format, lint and every test. Set RSAGE_PROFILE (for example artifacts/stock.json)
-# to include installed-content tests. Tests use the `checked` profile (release
-# speed, debug assertions and overflow checks on). Extra arguments go to `cargo test`, e.g.
-# `bash tools/check.sh -p rsage-sim`. Each passing run appends step and test-binary
-# durations to artifacts/timings.tsv for later process reviews.
+# Format, then lint and test the selected crates: `bash tools/check.sh -p rsage-sim
+# [-p rsage-scenario ...] [cargo test args]`. There is no whole-workspace run; select the
+# crates a change affects. Set RSAGE_PROFILE (for example artifacts/stock.json) to
+# include installed-content tests. Tests use the `checked` profile (release speed,
+# debug assertions and overflow checks on). Each passing run appends step and
+# test-binary durations to artifacts/timings.tsv for later process reviews.
 set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
 mkdir -p artifacts target
@@ -11,20 +12,22 @@ log=artifacts/timings.tsv
 stamp=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 mode=${RSAGE_PROFILE:+installed}
 mode=${mode:-synthetic}
-# Narrow lint along with tests when selecting a package. Other test arguments stay
-# with cargo test (clippy does not accept test filters).
+# Lint the selected packages too. Other test arguments stay with cargo test (clippy
+# does not accept test filters).
 packages=()
-workspace=(--workspace)
 args=("$@")
 for ((i=0; i<${#args[@]}; i++)); do
     case "${args[i]}" in
         -p|--package)
             packages+=("${args[i]}" "${args[i+1]}")
-            workspace=()
             i=$((i+1)) ;;
-        --package=*) packages+=("${args[i]}"); workspace=() ;;
+        --package=*) packages+=("${args[i]}") ;;
     esac
 done
+if [ ${#packages[@]} = 0 ]; then
+    echo "select the affected crates: bash tools/check.sh -p <crate> [-p <crate> ...]" >&2
+    exit 2
+fi
 run_stage() {
     local name=$1 output=$2
     shift 2
@@ -44,10 +47,10 @@ run_stage() {
 }
 start=$SECONDS
 run_stage fmt target/fmt.log cargo fmt --all --check
-run_stage clippy target/clippy.log cargo clippy "${workspace[@]}" "${packages[@]}" --all-targets --locked -- -D warnings
+run_stage clippy target/clippy.log cargo clippy "${packages[@]}" --all-targets --locked -- -D warnings
 lint=$((SECONDS - start))
 start=$SECONDS
-run_stage tests target/test.log cargo test "${workspace[@]}" --profile checked --locked "$@"
+run_stage tests target/test.log cargo test --profile checked --locked "$@"
 tests=$((SECONDS - start))
 printf '%s\t%s\tstep\tfmt+clippy\t%ss\n%s\t%s\tstep\tcargo test %s\t%ss\n' \
     "$stamp" "$mode" "$lint" "$stamp" "$mode" "$*" "$tests" >> "$log"

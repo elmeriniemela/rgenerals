@@ -223,7 +223,8 @@
   libraries in-process and run extracted original routines from
   `target/reference/`. Python remains only for generating source-derived vectors
   and building those routines. Tests run in the `checked` profile (release speed,
-  debug assertions and overflow checks on). `tools/check.sh` adds fmt/clippy and appends
+  debug assertions and overflow checks on). `tools/check.sh` adds fmt/clippy, runs only the crates
+  selected with `-p` (no whole-workspace run, at the user's request) and appends
   per-step and per-test-binary durations to `artifacts/timings.tsv` for process
   reviews. Checks that only viewer changes can break (the full viewer sweep) are
   `#[ignore]`d and run with `--include-ignored` after such changes. This supersedes

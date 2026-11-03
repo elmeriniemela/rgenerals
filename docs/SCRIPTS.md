@@ -45,5 +45,22 @@ invalidated calls. Stock data: 14 lists (an empty one, 12 AI players, `PlyrCivil
 condition and 45 action types; all players together use 33 condition and 56 action
 types. `--full` emits the decoded file.
 
-Not ported: map-embedded player scripts, script evaluation, Player/Team runtime objects
-and the AI players' build lists.
+## Players and teams
+
+A skirmish scenario's players and teams follow startNewGame
+(`rsage_scenario::players::skirmish`): `prepareForMP_or_Skirmish` keeps only the
+civilian map side and loads the `.scb` when no skirmish side has scripts; each lobby slot
+adds side `player<i>` with singleton team `teamplayer<i>`, then the replay observer;
+`validateSides` re-adds the neutral side and every default team; `Player::initFromDict`
+makes a human slot take the civilian skirmish side's list and an AI slot (`"ai": true`)
+take its skirmish side's name, list and teams qualified with its start index, replacing
+`teamplayer<i>`. The world holds the registry (`rsage_sim::players`): map objects join
+`validateTeam(originalOwner)`, everything created later joins its player's default team,
+and a garrisoned building takes its first rider's default team and reverts when empty.
+Tournament Desert with a human and a USA AI: players neutral, `PlyrCivilian`, `player0`,
+`SkirmishAmerica1` and `ReplayObserver`; the AI owns `teamSkirmishAmerica1` and 102 more
+`.scb` teams. Script names, team dict fields other than name/owner/singleton, lobby teams
+(all slots stay mutual enemies) and skirmish difficulty are not ported.
+
+Not ported: map-embedded player scripts, script evaluation, team activation and members
+beyond membership, and the AI players' build lists.

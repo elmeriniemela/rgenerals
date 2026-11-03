@@ -51,7 +51,7 @@ fn context_ranges_and_symbol_lengths_are_bounded_and_hashed() {
 
 #[test]
 #[cfg(unix)]
-fn check_script_is_quiet_keeps_logs_and_narrows_packages() {
+fn check_script_is_quiet_keeps_logs_and_requires_packages() {
     use std::os::unix::fs::PermissionsExt;
     let base = root().join(format!("target/check-contract/{}", std::process::id()));
     fs::create_dir_all(base.join("tools")).unwrap();
@@ -73,10 +73,10 @@ if [ "$1" = test ]; then echo 'test result: ok. 1 passed; finished in 0.01s'; fi
     )
     .unwrap();
     fs::set_permissions(&cargo, fs::Permissions::from_mode(0o755)).unwrap();
-    let run = |fail: &str| {
+    let run_with = |packages: &[&str], fail: &str| {
         Command::new("bash")
             .arg(base.join("tools/check.sh"))
-            .args(["-p", "rsage-cli"])
+            .args(packages)
             .env("FAIL_STAGE", fail)
             .env(
                 "PATH",
@@ -91,6 +91,11 @@ if [ "$1" = test ]; then echo 'test result: ok. 1 passed; finished in 0.01s'; fi
             .output()
             .unwrap()
     };
+    let run = |fail: &str| run_with(&["-p", "rsage-cli"], fail);
+    // There is no whole-workspace run.
+    let unselected = run_with(&[], "");
+    assert_eq!(unselected.status.code(), Some(2));
+    assert!(!base.join("calls").exists());
     let passed = run("");
     assert!(passed.status.success());
     assert!(!String::from_utf8_lossy(&passed.stdout).contains("boilerplate"));

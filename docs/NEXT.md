@@ -20,10 +20,10 @@ expectations from a skirmish start.
 - Part 1 is done: `SkirmishScripts.scb` decodes through the original readers and
   `rsage assets scripts` reports the condition/action types each list uses
   ([SCRIPTS](SCRIPTS.md)).
-- Part 2: Player/Team runtime objects from the map sides, the skirmish slots and the
-  script file's teams, with every object in its team; replaces the "team activation not
-  ported" boundary.
-- Then: the ScriptEngine frame loop with counters, flags and timers and the USA
+- Part 2 is done: skirmish players and teams come from the map sides, the lobby slots
+  and the script file's teams, and every object is in a team
+  ([SCRIPTS](SCRIPTS.md#players-and-teams)).
+- Part 3: the ScriptEngine frame loop with counters, flags and timers and the USA
   opening's conditions/actions; then the AI player's build list. Unported conditions and
   actions are explicit boundaries, never silently true or false.
 - Evidence: stock-data scenarios with replay determinism and CLI/viewer agreement.

@@ -383,6 +383,10 @@ pub struct Setup {
     /// None means all template modules; a subset is privileged diagnostic setup.
     /// Object helpers are always created.
     pub module_tags: Option<Vec<String>>,
+    /// The team to join (a map object's validated owner team); None joins the
+    /// player's default team. Requires host players.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<String>,
 }
 fn is_zero(v: &f32) -> bool {
     *v == 0.0
@@ -479,6 +483,9 @@ pub struct Scenario {
     pub messages: Vec<MessageRecord>,
     #[serde(default)]
     pub assertions: Vec<Assertion>,
+    /// Players and teams the host derived for a skirmish (never read from JSON).
+    #[serde(skip)]
+    pub players: Option<crate::players::Registry>,
 }
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Conditions {
@@ -501,6 +508,8 @@ pub struct Boundary {
 #[derive(Debug, Clone)]
 pub struct Object {
     pub actor: Actor,
+    /// Index into the player registry's teams (None without host players).
+    pub team: Option<usize>,
     pub position: [f32; 3],
     /// Setup orientation, used when the partition registers the object.
     angle: f32,
@@ -623,6 +632,8 @@ impl Object {
 }
 #[derive(Debug, Clone)]
 pub struct World {
+    /// Host-derived players and teams (skirmish worlds).
+    players: Option<Arc<crate::players::Registry>>,
     objects: Vec<Option<Object>>,
     /// GameLogic::m_objVector: object ID -> index into `objects`.
     lookup: Vec<Option<u32>>,
@@ -1034,7 +1045,13 @@ impl World {
             config.update(b"logical-terrain-v1");
             config.update(&t.identity().to_le_bytes());
         }
+        if let Some(r) = &s.players {
+            r.validate()?;
+            config.update(b"players-v1");
+            config.update(&serde_json::to_vec(r).map_err(|e| e.to_string())?);
+        }
         let mut world = Self {
+            players: s.players.clone().map(Arc::new),
             objects: vec![],
             lookup: vec![],
             next_object_id: 1,
@@ -1254,8 +1271,29 @@ impl World {
                 handles.push(handle);
             }
         }
+        let team = match &self.players {
+            None if setup.team.is_some() => return Err("object team without players".into()),
+            None => None,
+            Some(r) => {
+                let player = r
+                    .player(setup.player)
+                    .ok_or_else(|| format!("object player {} is not registered", setup.player))?;
+                let team = match &setup.team {
+                    Some(name) => r.team(name).ok_or_else(|| format!("unknown team {name}"))?,
+                    None => player.default_team,
+                };
+                if r.teams[team].owner != setup.player {
+                    return Err(format!(
+                        "team {} belongs to another player",
+                        r.teams[team].name
+                    ));
+                }
+                Some(team)
+            }
+        };
         let index = self.objects.len() as u32;
         self.objects.push(Some(Object {
+            team,
             actor: Actor {
                 id,
                 player: setup.player,
@@ -1410,6 +1448,15 @@ impl World {
     }
     pub fn random(&self) -> &RandomStreams {
         &self.random
+    }
+    /// Host-derived players and teams (skirmish worlds).
+    pub fn players(&self) -> Option<&crate::players::Registry> {
+        self.players.as_deref()
+    }
+    /// The name of an object's team.
+    pub fn team_name(&self, id: u32) -> Option<&str> {
+        let team = self.object(id)?.team?;
+        Some(&self.players.as_ref()?.teams[team].name)
     }
     pub fn messages(&self) -> &[MessageRecord] {
         &self.messages
@@ -4002,6 +4049,7 @@ impl World {
                 preventing_aim: false,
             },
             module_tags: None,
+            team: None,
         };
         let rubble = self.new_object(&setup).expect("validated rubble template");
         self.register_spawned(rubble)
@@ -4556,6 +4604,7 @@ impl World {
                 u32::from(o.held),
                 u32::from(o.garrisoned),
                 opt(o.contained_by),
+                opt(o.team.map(|t| t as u32)),
             ] {
                 word(v);
             }

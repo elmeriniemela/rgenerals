@@ -6,6 +6,7 @@ use crate::templates::Store;
 use rsage_assets::map::objects::{Dict, MapObject, Value};
 use rsage_assets::{Error, Result, map, vfs::VirtualFileSystem};
 use rsage_sim::objects::{AimInputs, Setup};
+use rsage_sim::players::Registry;
 use rsage_sim::terrain::Terrain;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -188,6 +189,7 @@ pub fn spawn(
     path: &str,
     terrain: &Terrain,
     store: &Store,
+    registry: Option<&Registry>,
 ) -> Result<Spawn> {
     let (map, _) = map::decode(&vfs.read(path)?)?;
     let world = &map.world;
@@ -236,7 +238,21 @@ pub fn spawn(
             Some(Value::Ascii(s)) => s.as_str(),
             _ => return Err(Error(format!("map object {name} has no original owner"))),
         };
-        let (side, found) = teams.validate(owner);
+        // A skirmish validates against its own teams (the map's were replaced).
+        let (player, team, found) = match registry {
+            Some(r) => match r.team(owner) {
+                Some(t) => (r.teams[t].owner, Some(owner.to_string()), true),
+                None => {
+                    let neutral = &r.players[0];
+                    let team = r.teams[neutral.default_team].name.clone();
+                    (neutral.id, Some(team), false)
+                }
+            },
+            None => {
+                let (side, found) = teams.validate(owner);
+                (MAP_PLAYER_BASE + side as u32, None, found)
+            }
+        };
         let mut object_notes = vec![];
         if !found {
             object_notes.push("map: unknown team falls back to the neutral default team");
@@ -249,7 +265,7 @@ pub fn spawn(
             .height;
         setups.push(Setup {
             id: None,
-            player: MAP_PLAYER_BASE + side as u32,
+            player,
             unit: name.to_string(),
             position: [o.position[0], o.position[1], o.position[2] + ground],
             angle: normalize_angle(o.angle),
@@ -259,6 +275,7 @@ pub fn spawn(
                 preventing_aim: false,
             },
             module_tags: None,
+            team,
         });
         for n in &object_notes {
             *report.boundaries.entry(n).or_insert(0) += 1;

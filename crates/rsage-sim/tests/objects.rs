@@ -130,6 +130,7 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
             position: [x, 0.0, 0.0],
             angle: 0.0,
             module_tags: None,
+            team: None,
             aim_inputs: AimInputs {
                 relative_angle: 0.0,
                 aim_delta: 0.0,

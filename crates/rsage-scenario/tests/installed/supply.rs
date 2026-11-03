@@ -1,8 +1,7 @@
 //! Supply gathering on stock definitions, models and map terrain: synthetic orders and
 //! setup over the shipped scenario; no stock-executable oracle. Skips without
 //! RSAGE_PROFILE.
-mod common;
-use common::*;
+use crate::common::*;
 use rsage_scenario::World;
 use serde_json::json;
 

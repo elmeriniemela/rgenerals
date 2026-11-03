@@ -867,19 +867,19 @@ fn the_built_base_presents_its_produced_units_headlessly() {
 #[test]
 fn produced_rangers_humvee_and_crusader_present_at_their_shared_positions_headlessly() {
     let Some(vfs) = vfs() else { return };
-    let (barracks, factory) = (
-        root().join("scenarios/barracks-production.json"),
-        root().join("scenarios/war-factory-production.json"),
-    );
-    present_production(vfs, &barracks);
-    present_production(vfs, &factory);
-    present_production(vfs, &root().join("scenarios/crusader-shell-attack.json"));
-    present_production(
-        vfs,
-        &root().join("scenarios/crusader-structure-attack.json"),
-    );
-    present_production(vfs, &root().join("scenarios/crusader-duel.json"));
-    present_production(vfs, &root().join("scenarios/crusader-veterancy.json"));
+    std::thread::scope(|scope| {
+        for name in [
+            "barracks-production",
+            "war-factory-production",
+            "crusader-shell-attack",
+            "crusader-structure-attack",
+            "crusader-duel",
+            "crusader-veterancy",
+        ] {
+            let path = root().join(format!("scenarios/{name}.json"));
+            scope.spawn(move || present_production(vfs, &path));
+        }
+    });
 }
 
 #[test]

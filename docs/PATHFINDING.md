@@ -128,7 +128,7 @@ integer intersection overflow. All 1,024 type/mask/override predicate combinatio
 match. Reader tests cover versions, order/discard rules, Latin-1, truncation, malformed
 counts and trailing data. Headless shader/layout tests cover the extra vertex input.
 
-The `installed_content` test sends installed compressed map bytes through the existing
+The `installed` test's `content` module sends installed compressed map bytes through the existing
 original decoder/height/cliff routines, retains stock bytes only in memory, and
 compares all grid cells and water samples against original routines. Tournament
 Desert has 55,080 classified cells and 189 water samples; Tournament Island has

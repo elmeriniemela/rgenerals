@@ -67,7 +67,7 @@ force-driven displacement, leaving/returning to range, re-attack and shared repo
 
 ```bash
 python3 tools/reference/physics.py --check
-RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh
+RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh -p rsage-sim -p rsage-scenario
 ```
 
 Full headless acceptance, including installed suites, passed at that checkpoint

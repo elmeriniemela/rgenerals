@@ -1,8 +1,7 @@
 //! USA base expansion on stock definitions: dozer-built barracks, supply center and
 //! war factory feeding production and supply; synthetic orders over the shipped
 //! scenario, no stock-executable oracle. Skips without RSAGE_PROFILE.
-mod common;
-use common::*;
+use crate::common::*;
 use rsage_scenario::World;
 use serde_json::{Value, json};
 

@@ -1,7 +1,6 @@
 //! Installed content against extracted original routines (source-derived, local
 //! integration; never stock-executable verification). Skips without RSAGE_PROFILE.
-mod common;
-use common::*;
+use crate::common::*;
 use serde_json::{Value, json};
 
 const MAP: &str = "maps/tournament desert/tournament desert.map";

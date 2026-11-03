@@ -71,6 +71,8 @@ pub struct ContainState {
     /// structure's original owner.
     pub points: Vec<Option<(u32, Option<u32>)>>,
     pub original_player: Option<u32>,
+    /// m_originalTeam, recorded with `original_player`.
+    pub original_team: Option<usize>,
 }
 
 impl World {
@@ -668,16 +670,23 @@ impl World {
             .as_ref()
             .and_then(|s| s.riders.first().copied());
         let owner = first.and_then(|r| self.object(r)).map(|o| o.actor.player);
+        // setTeam(controller's default team) while occupied, else m_originalTeam.
+        let team = owner.and_then(|p| self.players.as_ref()?.player(p).map(|p| p.default_team));
         let c = self.objects[ci].as_mut().unwrap();
         let state = c.contain.get_or_insert_with(Default::default);
         if state.original_player.is_none() {
             state.original_player = Some(c.actor.player);
+            state.original_team = c.team;
         }
         match owner {
-            Some(player) => c.actor.player = player,
+            Some(player) => {
+                c.actor.player = player;
+                c.team = team;
+            }
             None => {
                 if let Some(original) = state.original_player {
                     c.actor.player = original;
+                    c.team = state.original_team;
                 }
             }
         }
@@ -694,6 +703,7 @@ impl World {
             && let Some(original) = state.original_player.take()
         {
             c.actor.player = original;
+            c.team = state.original_team.take();
         }
         self.recalc_garrison_owner(ci);
     }

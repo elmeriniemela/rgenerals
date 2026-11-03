@@ -1,7 +1,6 @@
 //! Shipped scenarios on installed content: every assertion and tick-anchored
 //! expectation, and structure a viewer cannot show. Skips without RSAGE_PROFILE.
-mod common;
-use common::*;
+use crate::common::*;
 use rsage_scenario::{World, expect::Checker};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;

@@ -1,0 +1,316 @@
+//! Players and teams of a skirmish game, in startNewGame's order:
+//! SidesList::prepareForMP_or_Skirmish (keep the civilian side, load
+//! SkirmishScripts.scb when no skirmish side has scripts), one side and default team
+//! per lobby slot plus the replay observer, SidesList::validateSides,
+//! PlayerList::newGame / Player::initFromDict (a skirmish AI takes its skirmish side's
+//! qualified name and teams) and TeamFactory::initFromSides.
+use crate::{Slot, templates::Store};
+use rsage_assets::map::objects::Dict;
+use rsage_assets::map::scripts::{self, ScriptList};
+use rsage_assets::{Error, Result, map, vfs::VirtualFileSystem};
+use rsage_sim::objects::MAP_PLAYER_BASE;
+use rsage_sim::players::{Kind, Player, Registry, Team};
+use serde::Serialize;
+
+/// Where a player's script list comes from (not yet qualified or run).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub enum ScriptSource {
+    /// The map's list for this side index.
+    Map(usize),
+    /// SkirmishScripts.scb's list of this skirmish player name.
+    Skirmish(String),
+}
+#[derive(Debug, Clone, Serialize)]
+pub struct Skirmish {
+    pub registry: Registry,
+    /// Per player ID: its script list's source.
+    pub scripts: Vec<(u32, ScriptSource)>,
+}
+
+#[derive(Debug, Clone)]
+struct Side {
+    id: u32,
+    name: String,
+    faction: String,
+    human: bool,
+    skirmish: bool,
+    start: Option<u32>,
+    list: Option<ScriptSource>,
+}
+#[derive(Debug, Clone)]
+struct TeamInfo {
+    name: String,
+    owner: String,
+    singleton: bool,
+}
+fn team_info(d: &Dict) -> TeamInfo {
+    TeamInfo {
+        name: d.ascii("teamName").unwrap_or_default().into(),
+        owner: d.ascii("teamOwner").unwrap_or_default().into(),
+        singleton: d.boolean("teamIsSingleton").unwrap_or(false),
+    }
+}
+fn has_scripts(list: &ScriptList) -> bool {
+    !list.scripts.is_empty() || !list.groups.is_empty()
+}
+
+pub fn skirmish(
+    vfs: &VirtualFileSystem,
+    map_path: &str,
+    store: &Store,
+    slots: &[Slot],
+) -> Result<Skirmish> {
+    let (map, _) = map::decode(&vfs.read(map_path)?)?;
+    let sides_list = map
+        .world
+        .sides
+        .ok_or_else(|| Error("a skirmish map needs a SidesList".into()))?;
+    let map_side = |i: usize, d: &Dict| Side {
+        id: MAP_PLAYER_BASE + i as u32,
+        name: d.ascii("playerName").unwrap_or_default().into(),
+        faction: d.ascii("playerFaction").unwrap_or_default().into(),
+        human: d.boolean("playerIsHuman").unwrap_or(false),
+        skirmish: false,
+        start: None,
+        list: (i < sides_list.scripts.len()).then_some(ScriptSource::Map(i)),
+    };
+    let map_list = |s: &Side| match &s.list {
+        Some(ScriptSource::Map(i)) => sides_list.scripts.get(*i),
+        _ => None,
+    };
+    let neutral_id = sides_list
+        .sides
+        .iter()
+        .position(|s| {
+            s.properties
+                .ascii("playerName")
+                .unwrap_or_default()
+                .is_empty()
+        })
+        .map(|i| MAP_PLAYER_BASE + i as u32)
+        .ok_or_else(|| Error("map SidesList has no neutral side".into()))?;
+
+    // prepareForMP_or_Skirmish: every side is a skirmish side; only civilian sides stay.
+    let mut sides: Vec<Side> = sides_list
+        .sides
+        .iter()
+        .enumerate()
+        .map(|(i, s)| map_side(i, &s.properties))
+        .collect();
+    let mut skirmish_sides = sides.clone();
+    let mut i = 0;
+    while i < sides.len() {
+        if sides[i].faction == "FactionCivilian" {
+            i += 1;
+            continue;
+        }
+        if sides.len() == 1 {
+            break;
+        }
+        sides.remove(i);
+    }
+    let mut skirmish_teams: Vec<TeamInfo> = sides_list.teams.iter().map(team_info).collect();
+    let got_scripts = skirmish_sides
+        .iter()
+        .filter(|s| s.faction != "FactionCivilian")
+        .any(|s| map_list(s).is_some_and(has_scripts));
+    if !got_scripts {
+        let file = scripts::decode(&vfs.read("data/scripts/skirmishscripts.scb")?)?;
+        skirmish_teams = file
+            .teams
+            .iter()
+            .map(team_info)
+            .filter(|t| skirmish_sides.iter().any(|s| s.name == t.owner))
+            .collect();
+        for (i, _) in file.lists.iter().enumerate() {
+            let Some(name) = file.players.get(i) else {
+                continue;
+            };
+            if let Some(side) = skirmish_sides.iter_mut().find(|s| &s.name == name) {
+                side.list = Some(ScriptSource::Skirmish(name.clone()));
+            }
+        }
+    }
+
+    // startNewGame: a side and singleton default team per occupied slot, then the
+    // replay observer. The map's own teams were cleared.
+    let mut teams: Vec<TeamInfo> = vec![];
+    let add_team = |teams: &mut Vec<TeamInfo>, owner: &str| {
+        teams.push(TeamInfo {
+            name: format!("team{owner}"),
+            owner: owner.into(),
+            singleton: true,
+        })
+    };
+    for (i, slot) in slots.iter().enumerate() {
+        let name = format!("player{i}");
+        sides.push(Side {
+            id: slot.player,
+            name: name.clone(),
+            faction: slot.template.clone(),
+            human: !slot.ai,
+            skirmish: true,
+            start: Some(slot.start - 1),
+            list: None,
+        });
+        add_team(&mut teams, &name);
+    }
+    let observer_id = MAP_PLAYER_BASE + sides_list.sides.len() as u32;
+    sides.push(Side {
+        id: observer_id,
+        name: "ReplayObserver".into(),
+        faction: "FactionObserver".into(),
+        human: true,
+        skirmish: false,
+        start: Some(0),
+        list: None,
+    });
+    add_team(&mut teams, "ReplayObserver");
+
+    // validateSides: a neutral side, a default team per side, no team named like a
+    // player, and teams of unknown owners reparented to neutral.
+    if !sides.iter().any(|s| s.name.is_empty()) {
+        sides.push(Side {
+            id: neutral_id,
+            name: String::new(),
+            faction: String::new(),
+            human: false,
+            skirmish: false,
+            start: None,
+            list: None,
+        });
+        add_team(&mut teams, "");
+    }
+    for s in &sides {
+        let name = format!("team{}", s.name);
+        match teams.iter_mut().find(|t| t.name == name) {
+            Some(t) => {
+                t.owner = s.name.clone();
+                t.singleton = true;
+            }
+            None => add_team(&mut teams, &s.name),
+        }
+    }
+    teams.retain(|t| !sides.iter().any(|s| s.name == t.name));
+    for t in &mut teams {
+        if !sides.iter().any(|s| s.name == t.owner) || t.owner == t.name {
+            t.owner = String::new();
+        }
+    }
+
+    // PlayerList::newGame: the neutral player, then each named side in order.
+    let side_of = |faction: &str| -> Result<String> {
+        if faction.is_empty() {
+            return Ok(String::new());
+        }
+        store.player_side(faction)
+    };
+    let mut players = vec![Player {
+        id: neutral_id,
+        name: String::new(),
+        key: String::new(),
+        faction: String::new(),
+        side: String::new(),
+        kind: Kind::Computer,
+        skirmish: false,
+        start_index: None,
+        default_team: 0,
+    }];
+    let mut sources = vec![];
+    if let Some(s) = sides.iter().find(|s| s.name.is_empty())
+        && let Some(list) = &s.list
+    {
+        sources.push((neutral_id, list.clone()));
+    }
+    for s in sides.iter().filter(|s| !s.name.is_empty()) {
+        let side = side_of(&s.faction)?;
+        let mut skirmish = false;
+        let mut force_human = false;
+        if s.skirmish {
+            skirmish = skirmish_sides
+                .iter()
+                .any(|k| side_of(&k.faction).is_ok_and(|k| k == side));
+            force_human = !skirmish;
+        }
+        let mut player = Player {
+            id: s.id,
+            name: s.name.clone(),
+            key: s.name.clone(),
+            faction: s.faction.clone(),
+            side: side.clone(),
+            kind: Kind::Computer,
+            skirmish: false,
+            start_index: s.start,
+            default_team: 0,
+        };
+        let mut list = s.list.clone();
+        let matching = |sides: &[Side], wanted: &str| {
+            sides
+                .iter()
+                .position(|k| side_of(&k.faction).is_ok_and(|k| k == wanted))
+        };
+        if s.human || force_human {
+            player.kind = Kind::Human;
+            // A human player takes the civilian skirmish side's scripts (the first
+            // human only: the skirmish side's list is consumed).
+            if let Some(k) = matching(&skirmish_sides, "Civilian")
+                && let Some(taken) = skirmish_sides[k].list.take()
+            {
+                list = Some(taken);
+            }
+            skirmish = false;
+        }
+        if skirmish && let Some(k) = matching(&skirmish_sides, &side) {
+            let k = &skirmish_sides[k];
+            let start = s.start.unwrap_or(0);
+            player.skirmish = true;
+            player.name = format!("{}{start}", k.name);
+            list = k.list.clone();
+            teams.retain(|t| t.owner != s.name);
+            for t in skirmish_teams.iter().filter(|t| t.owner == k.name) {
+                let name = format!("{}{start}", t.name);
+                if teams.iter().any(|u| u.name == name) {
+                    continue;
+                }
+                teams.push(TeamInfo {
+                    name,
+                    owner: s.name.clone(),
+                    singleton: t.singleton,
+                });
+            }
+        }
+        if let Some(list) = list {
+            sources.push((s.id, list));
+        }
+        players.push(player);
+    }
+
+    // TeamFactory::initFromSides; unknown owners belong to the neutral player.
+    let registry_teams: Vec<Team> = teams
+        .iter()
+        .map(|t| Team {
+            name: t.name.clone(),
+            owner: players
+                .iter()
+                .find(|p| p.key == t.owner)
+                .map_or(neutral_id, |p| p.id),
+            singleton: t.singleton,
+        })
+        .collect();
+    for p in &mut players {
+        let name = format!("team{}", p.name);
+        p.default_team = registry_teams
+            .iter()
+            .position(|t| t.name == name)
+            .ok_or_else(|| Error(format!("player {} has no default team {name}", p.key)))?;
+    }
+    let registry = Registry {
+        players,
+        teams: registry_teams,
+    };
+    registry.validate().map_err(Error)?;
+    Ok(Skirmish {
+        registry,
+        scripts: sources,
+    })
+}

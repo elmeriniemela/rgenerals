@@ -617,20 +617,30 @@ impl Store {
     }
     /// GeometryInfo getMaxHeightAbovePosition and getZDeltaToCenterPosition
     /// (template default: sphere, radius/height 1).
-    /// PlayerTemplate StartingBuilding, the set StartingUnit0..9 and StartMoney.
-    pub fn player_template(&self, name: &str) -> Result<(String, Vec<String>, u32)> {
+    fn player_field(&self, name: &str, token: &str) -> Result<Option<&Value>> {
         let blocks = self.catalog.definitions("PlayerTemplate", name);
         if blocks.is_empty() {
             return Err(Error(format!("missing player template {name}")));
         }
-        let field = |token: &str| {
-            blocks
-                .iter()
-                .flat_map(|b| b.fields.iter())
-                .rev()
-                .find(|e| e.token == token)
-                .map(|e| &e.value)
-        };
+        Ok(blocks
+            .iter()
+            .flat_map(|b| b.fields.iter())
+            .rev()
+            .find(|e| e.token == token)
+            .map(|e| &e.value))
+    }
+    /// PlayerTemplate Side.
+    pub fn player_side(&self, name: &str) -> Result<String> {
+        Ok(self
+            .player_field(name, "Side")?
+            .and_then(Value::str)
+            .unwrap_or_default()
+            .to_string())
+    }
+    /// PlayerTemplate StartingBuilding, the set StartingUnit0..9 and StartMoney.
+    pub fn player_template(&self, name: &str) -> Result<(String, Vec<String>, u32)> {
+        self.player_field(name, "Side")?;
+        let field = |token: &str| self.player_field(name, token).ok().flatten();
         let text = |token: &str| field(token).and_then(Value::str).unwrap_or_default();
         let units = (0..10)
             .map(|i| text(&format!("StartingUnit{i}")).to_string())

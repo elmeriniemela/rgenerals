@@ -14,10 +14,10 @@ were skipped; a passing run without it is not pre-commit acceptance. All verific
 screenshots or visual interaction.
 
 ```bash
-bash tools/check.sh -p rsage-sim                        # iterate: one crate's tests
-bash tools/check.sh                                     # fmt, clippy, every test
-RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh  # + installed content, before commit
-cargo test --profile checked -p rsage-scenario --test installed_scenarios  # any single test binary
+bash tools/check.sh -p rsage-sim                        # iterate: fmt, clippy, one crate's tests
+# Before commit: installed content, the changed crates and the crates testing them.
+RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh -p rsage-sim -p rsage-scenario
+cargo test --profile checked -p rsage-scenario --test installed scenarios::  # one module of a test binary
 # After changing viewer or presentation code, also run the full viewer sweep:
 RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-viewer -- --include-ignored
 ```
@@ -164,8 +164,9 @@ keep entries pending until the user reports review or removes them. Controls: [V
    tests report the first differing tick/field/random state. New behaviour gets a
    Rust test or a scenario expectation, never a separate script. Scratch logs go
    under `target/`; `artifacts/` holds profiles, sessions and `timings.tsv`.
-4. Run `RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh` once substantive
-   changes settle and before committing. Before this run, finish the acceptance
+4. Run `RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh -p <crate> ...` for the
+   changed crates and their testing dependents once substantive changes settle and
+   before committing (`check.sh` has no whole-workspace run). Before this run, finish the acceptance
    matrix and focused checks: success, invalid commands/targets, interruption,
    competing orders, removal and accounting where applicable. Repeat only checks affected
    by a new change, failure or unresolved concern; packaging-only/doc edits do not

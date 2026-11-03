@@ -182,7 +182,8 @@ without a ThingTemplate are skipped, `handleNameChange` renames apply, bridges a
 wall pieces are rejected as unported, optimized trees, PROP and CLEARED_BY_BUILD
 fluff stay client-side, and every other entry is created in file order on
 `validateTeam(originalOwner)` at map XY with Z plus ground height and the normalized
-angle. Map sides become players 1000 + side index. The ported property subset is
+angle. Map sides become players 1000 + side index; a skirmish validates against its own
+teams ([SCRIPTS](SCRIPTS.md#players-and-teams)). The ported property subset is
 `objectInitialHealth` 100 and negative `objectMaxHPs` (no-ops); other values are
 rejected, and other property effects and onBuildComplete/team activation are recorded
 per object as boundaries. Every created object goes through `addObjectToPathfindMap` in

@@ -1,7 +1,6 @@
 //! Scripted opponent and structure combat on stock definitions: synthetic setup over the
 //! shipped scenario; no stock-executable oracle. Skips without RSAGE_PROFILE.
-mod common;
-use common::*;
+use crate::common::*;
 use rsage_scenario::World;
 use serde_json::{Value, json};
 
@@ -32,63 +31,71 @@ fn the_scripted_opponent_is_deterministic_and_only_issues_ordinary_player_messag
     )));
 }
 
-/// The controller's recorded messages, replayed without it, reproduce every checksum.
-fn replays_without_the_controller(name: &str, value: &Value, ticks: u32) {
+/// The controller's recorded messages, replayed without it, reproduce every checksum
+/// (so two separate worlds agree tick by tick). `check` sees the live world at `at`.
+fn replays_without_the_controller(
+    name: &str,
+    value: &Value,
+    ticks: u32,
+    at: u32,
+    check: &dyn Fn(&World),
+) {
     let Some(mut live) = load_value(&format!("{name}-live"), value) else {
         return;
     };
-    run(&mut live, ticks);
+    let mut checksums = vec![];
+    for _ in 0..ticks {
+        live.step(|_| {});
+        checksums.push(live.checksum());
+        if live.tick() == at {
+            check(&live);
+        }
+    }
     let recorded = live.core().messages().to_vec();
     let mut replay_value = value.clone();
     replay_value.as_object_mut().unwrap().remove("controllers");
     replay_value["messages"] = serde_json::to_value(&recorded).unwrap();
     let mut replay = load_value(&format!("{name}-recorded"), &replay_value).unwrap();
-    let mut live = load_value(&format!("{name}-live2"), value).unwrap();
-    for _ in 0..ticks {
-        live.step(|_| {});
+    for checksum in checksums {
         replay.step(|_| {});
-        assert_eq!(live.checksum(), replay.checksum(), "tick {}", live.tick());
+        assert_eq!(replay.checksum(), checksum, "tick {}", replay.tick());
     }
 }
 
 #[test]
 fn recorded_controller_decisions_replay_without_the_controller() {
-    replays_without_the_controller("rush", &rush(), 3600);
+    replays_without_the_controller("rush", &rush(), 3600, 0, &|_| {});
 }
 
 #[test]
 fn the_skirmish_opponent_builds_its_base_and_replays_without_the_controller() {
     let value = scenario_value("skirmish-start");
-    let Some(mut world) = load_value("opponent", &value) else {
-        return;
+    let check = |world: &World| {
+        let core = world.core();
+        let built: Vec<&str> = [147, 150, 152]
+            .map(|id| {
+                core.templates()[core.object(id).unwrap().template]
+                    .name
+                    .as_str()
+            })
+            .to_vec();
+        assert_eq!(
+            built,
+            [
+                "AmericaPowerPlant",
+                "AmericaBarracks",
+                "AmericaSupplyCenter"
+            ]
+        );
+        let opponent: Vec<_> = core.messages().iter().filter(|m| m.player == 2).collect();
+        assert!(opponent.iter().any(|m| matches!(
+            &m.message,
+            rsage_sim::objects::Message::QueueUnitCreate { unit, .. } if unit == "AmericaVehicleChinook"
+        )));
     };
-    run(&mut world, 2400);
-    let core = world.core();
-    let built: Vec<&str> = [147, 150, 152]
-        .map(|id| {
-            core.templates()[core.object(id).unwrap().template]
-                .name
-                .as_str()
-        })
-        .to_vec();
-    assert_eq!(
-        built,
-        [
-            "AmericaPowerPlant",
-            "AmericaBarracks",
-            "AmericaSupplyCenter"
-        ]
-    );
-    let opponent: Vec<_> = core.messages().iter().filter(|m| m.player == 2).collect();
-    assert!(opponent.iter().any(|m| matches!(
-        &m.message,
-        rsage_sim::objects::Message::QueueUnitCreate { unit, .. } if unit == "AmericaVehicleChinook"
-    )));
-    replays_without_the_controller(
-        "opponent",
-        &value,
-        value["tick_limit"].as_u64().unwrap() as u32,
-    );
+    // Past the first wave and the fall of player 1's barracks (~4950); the full ten
+    // minutes run with expectations in the every-scenario test.
+    replays_without_the_controller("opponent", &value, 6000, 2400, &check);
 }
 
 #[test]
@@ -150,10 +157,9 @@ fn rangers_destroy_a_barracks_and_its_footprint_leaves_the_pathfinder() {
 }
 
 #[test]
-fn skirmish_start_places_each_template_on_its_waypoints_deterministically() {
+fn skirmish_start_places_each_template_on_its_waypoints() {
     let value = scenario_value("skirmish-start");
-    let (Some(mut a), Some(mut b)) = (load_value("start-a", &value), load_value("start-b", &value))
-    else {
+    let Some(a) = load_value("start", &value) else {
         return;
     };
     let vfs = vfs().unwrap();
@@ -180,11 +186,7 @@ fn skirmish_start_places_each_template_on_its_waypoints_deterministically() {
         );
         assert_eq!(core.object(dozer).unwrap().actor.player, start);
     }
-    for _ in 0..value["tick_limit"].as_u64().unwrap() {
-        a.step(|_| {});
-        b.step(|_| {});
-        assert_eq!(a.checksum(), b.checksum(), "tick {}", a.tick());
-    }
+    // Ten-minute determinism: the opponent replay test compares two worlds every tick.
 }
 
 #[test]
@@ -244,4 +246,102 @@ fn skirmish_start_money_template_and_waypoint_errors() {
     rich["skirmish"]["money"] = json!(50000);
     let world = load_value("rich", &rich).unwrap();
     assert_eq!(money(&world), 50000);
+}
+
+#[test]
+fn a_skirmish_builds_players_and_teams_from_the_slots_map_and_skirmish_scripts() {
+    let value = scenario_value("skirmish-start");
+    let Some(vfs) = vfs() else {
+        return;
+    };
+    let store = rsage_scenario::templates::Store::new(vfs).unwrap();
+    let lobby: rsage_scenario::Skirmish =
+        serde_json::from_value(value["skirmish"].clone()).unwrap();
+    let map = value["terrain"]["map"].as_str().unwrap();
+    let game = rsage_scenario::players::skirmish(vfs, map, &store, &lobby.players).unwrap();
+    let r = &game.registry;
+    let players: Vec<_> = r
+        .players
+        .iter()
+        .map(|p| (p.id, p.name.as_str(), p.kind, p.skirmish))
+        .collect();
+    use rsage_sim::players::Kind::*;
+    // Only the civilian map side survives prepareForMP_or_Skirmish; validateSides
+    // re-adds the neutral side; the AI slot takes its skirmish side's qualified name.
+    assert_eq!(
+        players,
+        [
+            (1000, "", Computer, false),
+            (1001, "PlyrCivilian", Computer, false),
+            (1, "player0", Human, false),
+            (2, "SkirmishAmerica1", Computer, true),
+            (1014, "ReplayObserver", Human, false),
+        ]
+    );
+    use rsage_scenario::players::ScriptSource::*;
+    // The map's skirmish sides have no scripts, so SkirmishScripts.scb supplies them;
+    // the human takes the civilian skirmish side's list.
+    assert_eq!(
+        game.scripts,
+        [
+            (1001, Map(1)),
+            (1, Skirmish("PlyrCivilian".into())),
+            (2, Skirmish("SkirmishAmerica".into())),
+        ]
+    );
+    let names: Vec<&str> = r.teams.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(
+        names[..5],
+        [
+            "teamplayer0",
+            "teamReplayObserver",
+            "team",
+            "teamPlyrCivilian",
+            "teamSkirmishAmerica1"
+        ]
+    );
+    // teamplayer1 gives way to the 103 SkirmishAmerica teams, qualified with start 1.
+    assert!(!names.contains(&"teamplayer1"));
+    assert!(names.contains(&"USA E 1ST Wave1"));
+    assert_eq!(r.teams.iter().filter(|t| t.owner == 2).count(), 103);
+    let Some(mut world) = load_value("teams", &value) else {
+        return;
+    };
+    let core = world.core();
+    for (id, team) in [
+        (1, "teamPlyrCivilian"),
+        (143, "teamplayer0"),
+        (145, "teamSkirmishAmerica1"),
+    ] {
+        assert_eq!(core.team_name(id), Some(team));
+    }
+    // Every map object is on a team of its player.
+    assert!((1..=142).all(|id| {
+        let o = core.object(id).unwrap();
+        r.teams[o.team.unwrap()].owner == o.actor.player
+    }));
+    // Built and produced objects join their player's default team.
+    run(&mut world, 2400);
+    for id in [147, 150, 152] {
+        assert_eq!(world.core().team_name(id), Some("teamSkirmishAmerica1"));
+    }
+}
+
+#[test]
+fn a_garrisoned_building_joins_its_riders_team_and_reverts_when_empty() {
+    let mut value = scenario_value("garrison-bunker");
+    value.as_object_mut().unwrap().remove("construction");
+    value["skirmish"] = json!({"money": 0, "players": [
+        {"player": 1, "template": "FactionAmerica", "start": 2},
+        {"player": 2, "template": "FactionAmerica", "start": 1, "ai": true}
+    ]});
+    let Some(mut world) = load_value("garrison-team", &value) else {
+        return;
+    };
+    assert_eq!(world.core().team_name(1), Some("team"));
+    run(&mut world, 170);
+    assert_eq!(world.core().team_name(1), Some("teamplayer0"));
+    run(&mut world, 1120 - 170);
+    assert_eq!(world.core().object(1).unwrap().actor.player, 1000);
+    assert_eq!(world.core().team_name(1), Some("team"));
 }

@@ -42,6 +42,9 @@ pub struct Expectation {
     /// Controlling player (a garrisoned building takes its occupants' player).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player: Option<u32>,
+    /// Team name (a skirmish's map objects, slot players and their AI teams).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub construction: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -163,6 +166,9 @@ impl Checker {
                     && e.inside
                         .is_none_or(|c| world.core().contained_by(e.object).unwrap_or(0) == c)
                     && e.player.is_none_or(|p| actor.player == p)
+                    && e.team
+                        .as_deref()
+                        .is_none_or(|t| world.core().team_name(e.object) == Some(t))
                     && e.state.as_deref().is_none_or(|s| state == Some(s))
                     && distance.is_none_or(|d| d <= e.within.unwrap_or(20.0))
                     && e.altitude.is_none_or(|a| {
@@ -213,7 +219,8 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.level.is_some()
                 || e.defeated.is_some()
                 || e.inside.is_some()
-                || e.player.is_some())
+                || e.player.is_some()
+                || e.team.is_some())
         {
             return Err(crate::Error(
                 "removed expectation cannot assert live object fields".into(),
@@ -276,6 +283,9 @@ pub fn describe(world: &World, id: u32) -> String {
     }
     if world.core().garrisonable(id) {
         observed.push_str(&format!(" player {}", actor.player));
+    }
+    if let Some(t) = world.core().team_name(id) {
+        observed.push_str(&format!(" team {t}"));
     }
     if !world.core().riders(id).is_empty() {
         observed.push_str(&format!(" riders {:?}", world.core().riders(id)));

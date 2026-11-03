@@ -44,8 +44,8 @@ the power plant.
 
 ## Evidence
 
-Stock-data tests (`installed_skirmish`): the skirmish opponent builds its three structures, queues
-its Chinook and replays without the controller for all 18000 ticks; two fresh worlds stay in lockstep for 3600 ticks; the
+Stock-data tests (`installed` test, `skirmish` module): the skirmish opponent builds its three structures, queues
+its Chinook and replays without the controller for 6000 ticks; two fresh worlds stay in lockstep for 3600 ticks; the
 controller's messages are ordinary player-2 messages including a wave attack; replaying the recorded
 messages without the controller reproduces every checksum; a controller bound to the wrong player is
 refused. The headless viewer agrees with the CLI every tick. Demo:

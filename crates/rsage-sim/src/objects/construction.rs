@@ -444,6 +444,7 @@ impl World {
                 preventing_aim: false,
             },
             module_tags: None,
+            team: None,
         };
         let site = self
             .new_object(&setup)

@@ -14,6 +14,7 @@ pub mod ocl;
 pub mod partition;
 pub mod pathfinding;
 pub mod physics;
+pub mod players;
 pub mod production;
 pub mod projectile;
 pub mod route;

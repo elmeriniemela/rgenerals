@@ -159,7 +159,7 @@ cover TGA channels/alpha/all origins, malformed lengths/dimensions/mips, VFS DDS
 preference/fallback, material counts/IDs and unsupported branches. Source file
 hashes and compiler flags accompany vectors; no stock pixels enter fixtures.
 
-The `installed_content` test independently walks installed material records and feeds
+The `installed` test's `content` module independently walks installed material records and feeds
 actual UV/DDS bytes to the original C++ oracle in memory, comparing decoded hashes;
 it independently traverses TGA rows/channels. The viewer's installed test compares the
 headless draw batches against the installed bindings and retains every scenario

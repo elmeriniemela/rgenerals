@@ -221,7 +221,10 @@ pub fn load_value(name: &str, value: &serde_json::Value) -> Option<rsage_scenari
     let vfs = vfs()?;
     let dir = root().join("target/scenario-tests");
     std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join(format!("{name}.json"));
+    // Unique per call: tests in one binary run in parallel and may reuse names.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = dir.join(format!("{name}-{n}.json"));
     std::fs::write(&path, serde_json::to_vec(value).unwrap()).unwrap();
     Some(rsage_scenario::load_with_vfs(vfs, &path).unwrap().initial)
 }

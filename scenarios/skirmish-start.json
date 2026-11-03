@@ -1,5 +1,5 @@
 {
-  "review": "A two-player Tournament Desert skirmish from the PlayerTemplate starts, ten minutes long (18000 frames). Each USA player (FactionAmerica) gets a Command Center on its Player_N_Start waypoint (player 1 north at (1005, 584), player 2 south at (1011, 2103)), a dozer placed by findPositionAround beside it, and the lobby's $10000 (GameLogic placeNetworkBuildingsForPlayer). Player 1 follows recorded commands: its dozer builds a power plant, the Command Center trains a second dozer that builds a barracks, and the barracks trains one Ranger. Player 2 is the scripted opponent (not the stock AI): its dozer builds a power plant, a barracks and a supply center whose Chinook gathers from the south-east dock; the barracks keeps training Rangers, and every five idle Rangers at the rally point attack the closest enemy structure. Watch the first wave leave around tick 2340, the barracks fall at about 4950 and release its survivors, the Command Center fall at about 15240 and release ten Rangers, and the veteran survivors stop the waves at the power plant. Map objects are simulated but not drawn; construction meshes, door animations and the Command Center's other modules (special powers, radar) are not ported.",
+  "review": "A two-player Tournament Desert skirmish from the PlayerTemplate starts, ten minutes long (18000 frames). Each USA player (FactionAmerica) gets a Command Center on its Player_N_Start waypoint (player 1 north at (1005, 584), player 2 south at (1011, 2103)), a dozer placed by findPositionAround beside it, and the lobby's $10000 (GameLogic placeNetworkBuildingsForPlayer). Player 1 follows recorded commands: its dozer builds a power plant, the Command Center trains a second dozer that builds a barracks, and the barracks trains one Ranger. Player 2 is a skirmish AI slot (named SkirmishAmerica1, on the SkirmishScripts.scb teams) driven by the scripted opponent, not the stock AI scripts: its dozer builds a power plant, a barracks and a supply center whose Chinook gathers from the south-east dock; the barracks keeps training Rangers, and every five idle Rangers at the rally point attack the closest enemy structure. Watch the first wave leave around tick 2340, the barracks fall at about 4950 and release its survivors, the Command Center fall at about 15240 and release ten Rangers, and the veteran survivors stop the waves at the power plant. Map objects are simulated but not drawn; construction meshes, door animations and the Command Center's other modules (special powers, radar) are not ported.",
   "expect": [
     {
       "tick": 1,
@@ -11,7 +11,8 @@
         584
       ],
       "within": 1,
-      "money": 10000
+      "money": 10000,
+      "team": "teamplayer0"
     },
     {
       "tick": 1,
@@ -28,14 +29,15 @@
     {
       "tick": 1,
       "object": 145,
-      "see": "Player 2's Command Center stands on its own start waypoint in the south",
+      "see": "Player 2's Command Center stands on its own start waypoint in the south, on the AI's qualified skirmish team",
       "player": 2,
       "near": [
         1011,
         2103
       ],
       "within": 1,
-      "money": 10000
+      "money": 10000,
+      "team": "teamSkirmishAmerica1"
     },
     {
       "tick": 1,
@@ -191,7 +193,8 @@
       {
         "player": 2,
         "template": "FactionAmerica",
-        "start": 2
+        "start": 2,
+        "ai": true
       }
     ]
   },

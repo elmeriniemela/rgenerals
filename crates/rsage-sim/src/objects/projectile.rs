@@ -254,6 +254,7 @@ impl World {
                 preventing_aim: false,
             },
             module_tags: None,
+            team: None,
         };
         let pid = self.new_object(&setup).expect("validated projectile");
         self.register_spawned(pid)

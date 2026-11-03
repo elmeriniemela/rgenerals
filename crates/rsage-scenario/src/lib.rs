@@ -8,6 +8,7 @@ pub mod factory;
 pub mod map_objects;
 pub mod ocl;
 pub mod pathfinding;
+pub mod players;
 pub mod templates;
 pub mod terrain;
 
@@ -77,6 +78,9 @@ pub struct Slot {
     pub template: String,
     /// 1-based: the `Player_N_Start` and `Player_N_Rally` waypoints.
     pub start: u32,
+    /// A computer (skirmish AI) slot; otherwise human.
+    #[serde(default)]
+    pub ai: bool,
 }
 
 /// The product template of a recorded MSG_QUEUE_UNIT_CREATE.
@@ -216,6 +220,10 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                     .collect::<Vec<_>>()
             })
             .collect();
+        if let Some(lobby) = &skirmish {
+            let map = &source.terrain.as_ref().unwrap().map;
+            source.players = Some(players::skirmish(vfs, map, &store, &lobby.players)?.registry);
+        }
         let mut map_count = 0;
         if source.map_objects {
             let setup = source
@@ -223,7 +231,8 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 .as_ref()
                 .ok_or_else(|| Error("map objects require terrain".into()))?;
             let logical = terrain::load(vfs, &setup.map, setup.active_boundary)?;
-            let spawn = map_objects::spawn(vfs, &setup.map, &logical, &store)?;
+            let spawn =
+                map_objects::spawn(vfs, &setup.map, &logical, &store, source.players.as_ref())?;
             map_notes = spawn.notes;
             map_count = spawn.setups.len() as u32;
             let own = std::mem::take(&mut source.objects);
@@ -556,6 +565,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 preventing_aim: false,
             },
             module_tags: None,
+            team: None,
         })
         .collect();
     let scenario = Objects {
