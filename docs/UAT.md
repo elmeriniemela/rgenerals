@@ -269,3 +269,17 @@ Scenario `scenarios/skirmish-start.json`. Changed: a ten-minute two-player skirm
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/skirmish-start.json --paused
 ```
+
+Scenarios `scenarios/base-expansion.json`, `scenarios/supply-gather.json`,
+`scenarios/supply-production.json`. Changed: SupplyPileSmall now draws its static
+W3DSupplyDraw full pile instead of being skipped. Check that piles appear at their
+scenario positions while Chinooks gather; individual boxes do not hide as supplies
+deplete. Viewer preparation now stops with a named error for unsupported presented
+draws or failed model loads. Installed model checks and headless scenario expectations
+pass; visual review is pending ([VIEWER](VIEWER.md)).
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/base-expansion.json --paused
+cargo run --release -p rsage-viewer -- scenarios/supply-gather.json --paused
+cargo run --release -p rsage-viewer -- scenarios/supply-production.json --paused
+```

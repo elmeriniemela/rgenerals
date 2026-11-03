@@ -122,6 +122,49 @@ fn stock_dock_models_have_the_bones_the_specs_assume() {
     }
 }
 
+/// Supported gameplay models, independent of scenario files (D34). Exercise the
+/// complete loader, including materials/textures; bone-only reads miss regressions.
+#[test]
+fn supported_gameplay_models_load_with_supply_piles() {
+    let Some(vfs) = vfs() else { return };
+    let mut store = rsage_scenario::templates::Store::new(vfs).unwrap();
+    for unit in [
+        "AmericaInfantryRanger",
+        "AmericaInfantryMissileDefender",
+        "AmericaVehicleDozer",
+        "AmericaVehicleChinook",
+        "AmericaVehicleHumvee",
+        "AmericaVehicleMedic",
+        "AmericaTankCrusader",
+        "AmericaVehicleTomahawk",
+        "AmericaVehicleComanche",
+        "AmericaJetRaptor",
+        "AmericaCommandCenter",
+        "AmericaPowerPlant",
+        "AmericaSupplyCenter",
+        "AmericaBarracks",
+        "AmericaWarFactory",
+        "AmericaAirfield",
+        "AmericaStrategyCenter",
+        "AmericaPatriotBattery",
+        "SupplyPileSmall",
+    ] {
+        let template = store.load_unit(unit).unwrap();
+        let draw = template
+            .draw
+            .as_ref()
+            .unwrap_or_else(|| panic!("{unit}: no draw"));
+        if unit == "SupplyPileSmall" {
+            assert_eq!(draw.model.to_ascii_lowercase(), "zbsmalpile");
+        }
+        rsage_assets::w3d::load(
+            vfs,
+            &format!("art/w3d/{}.w3d", draw.model.to_ascii_lowercase()),
+        )
+        .unwrap_or_else(|e| panic!("{unit}: {}: {e}", draw.model));
+    }
+}
+
 #[test]
 fn a_skirmish_builds_players_and_teams_from_the_slots_map_and_skirmish_scripts() {
     let Some(vfs) = vfs() else {

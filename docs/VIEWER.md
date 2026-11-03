@@ -45,7 +45,10 @@ weapon, the run clip while MOVING (speed-matched), otherwise the explicit raw id
 clip `airngr_sta` (D16; original idle selection is not ported). Gray means health
 zero, gold a hit; the muzzle mesh shows on shots. Only the Ranger skin
 (`AIRngr_SKN`) animates: every loaded template with the Ranger's draw data, including
-units first produced during play. Other templates draw as static bind poses. Map ObjectsList objects
+units first produced during play. Other templates draw as static bind poses. Presented templates without a supported
+draw module, and loaded templates whose model fails to load, stop preparation with
+an error naming the template (and model for load failures). Supply piles use
+W3DSupplyDraw as a static full pile; depletion box hiding is not ported. Map ObjectsList objects
 are simulated but not drawn (scenario-placed neutral objects are); their structures
 appear in the G overlay.
 

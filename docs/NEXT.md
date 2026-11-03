@@ -24,6 +24,8 @@ with explicit boundaries for everything else, shown in `scenarios/skirmish-start
 - Part 3 is done: the stock USA scripts run on the ScriptEngine subset and build the
   AI's base from its SkirmishBuildList in `scenarios/skirmish-start.json`
   ([SCRIPTS](SCRIPTS.md#engine)).
+- Viewer WIP is complete: strict preparation errors and static supply piles;
+  [VIEWER](VIEWER.md) owns scope and [UAT](UAT.md) the review queue.
 - Part 4 (next): AI team building, so the AI trains its supply Chinook, replacement
   dozers and the scripts' teams: BUILD_TEAM, TeamPrototype production data from the
   `.scb` teams, the team build queue (`queueDozer`, `queueSupplyTruck`,
