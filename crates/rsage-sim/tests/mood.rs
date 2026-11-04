@@ -55,6 +55,9 @@ fn idle_scan_waits_for_force_idle_draws_once_and_enters_attack_from_ai() {
         attack_buildings: false,
         check_rate: 60,
         vision_range: 150.0,
+        ai_vision_range: 0.0,
+        alert: 0.0,
+        aggressive: 0.0,
         guard: Default::default(),
     }));
     ai.on_object_created(&view, 1, &mut rng);
@@ -97,6 +100,9 @@ fn disabled_auto_acquire_gate_preserves_random_draw_and_timer() {
         attack_buildings: false,
         check_rate: 60,
         vision_range: 150.0,
+        ai_vision_range: 0.0,
+        alert: 0.0,
+        aggressive: 0.0,
         guard: Default::default(),
     }));
     ai.on_object_created(&view, 1, &mut rng);

@@ -40,6 +40,7 @@ fn world() -> World {
             name: "teamai".into(),
             owner: 1,
             singleton: true,
+            attitude: 0,
         }],
     };
     let scenario = Scenario {
@@ -337,6 +338,7 @@ fn authored_world(min: i32, max: i32, timeout: i32) -> World {
             name: "authored".into(),
             owner: 1,
             singleton: false,
+            attitude: 0,
         });
     let specs = vec![
         crate::teams::Spec {
@@ -638,6 +640,7 @@ fn highest_priority_is_selected_before_lower_priority_and_caps_block_duplicates(
             name: "higher".into(),
             owner: 1,
             singleton: false,
+            attitude: 0,
         });
     let mut spec = w.teams.as_ref().unwrap().specs[1].clone();
     spec.prototype = 2;

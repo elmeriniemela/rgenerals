@@ -34,6 +34,7 @@ mod start;
 mod supply;
 mod targeting;
 mod teams;
+mod triggers;
 mod upgrade;
 mod veterancy;
 mod victory;
@@ -522,6 +523,8 @@ pub struct Object {
     pub team: Option<usize>,
     pub team_instance: Option<u32>,
     pub position: [f32; 3],
+    /// Entered/exited trigger areas once the world has them.
+    triggers: crate::triggers::Flags,
     /// Setup orientation, used when the partition registers the object.
     angle: f32,
     pub template: usize,
@@ -710,6 +713,10 @@ pub struct World {
     /// The skirmish AI players once enabled.
     skirmish: Option<Box<skirmish_ai::System>>,
     teams: Option<Box<crate::teams::System>>,
+    /// ThePolygonTriggerListPtr once enabled, and
+    /// GameLogic::m_frameObjectsChangedTriggerAreas.
+    trigger_areas: Option<Arc<[crate::triggers::TriggerArea]>>,
+    triggers_changed: u32,
 }
 
 /// One victim's health change from `hit`.
@@ -830,8 +837,18 @@ impl ai::World for View<'_> {
         center: [f32; 3],
         range: f32,
         flying_only: bool,
+        area: Option<usize>,
     ) -> Option<u32> {
-        self.0.guard_target(id, center, range, flying_only)
+        self.0.guard_target(id, center, range, flying_only, area)
+    }
+    fn ai_controlled(&self, id: u32) -> bool {
+        self.0.ai_controlled(id)
+    }
+    fn trigger_area(&self, area: usize) -> Option<([f32; 3], f32)> {
+        self.0.trigger_area_shape(area)
+    }
+    fn triggers_changed(&self) -> u32 {
+        self.0.triggers_changed()
     }
     fn attacker_to_return_fire(&self, id: u32) -> Option<u32> {
         self.0.attacker_to_return_fire(id)
@@ -1122,6 +1139,8 @@ impl World {
             scripts: None,
             skirmish: None,
             teams: None,
+            trigger_areas: None,
+            triggers_changed: 0,
         };
         for setup in &s.objects {
             world.new_object(setup)?;
@@ -1332,6 +1351,7 @@ impl World {
                 death_tick: None,
             },
             position: setup.position,
+            triggers: Default::default(),
             angle: setup.angle,
             template,
             modules: specs.iter().map(|m| m.data.clone()).collect(),
@@ -1405,11 +1425,18 @@ impl World {
             self.lookup.resize(id as usize + 1, None);
         }
         self.lookup[id as usize] = Some(index);
+        // The constructor's unit-count notice, then the placement's position change.
+        self.trigger_object_changed(index as usize);
+        self.trigger_moved(index as usize);
         // onObjectCreated in behavior order: the ported AI builds its state machine
         // and enters AIIdleState; stubs apply their recorded effects.
         for spec in &specs {
             if matches!(spec.data, ModuleData::AiUpdate { .. }) {
                 let mut module = ai.take().unwrap();
+                // The constructor's setAttitude from the team prototype.
+                if let Some(t) = team {
+                    module.set_attitude(self.players.as_ref().unwrap().teams[t].attitude);
+                }
                 let mut rng = self.random.logic.clone();
                 module.on_object_created(&View(self), id, &mut rng);
                 self.random.logic = rng;
@@ -1476,6 +1503,15 @@ impl World {
     }
     pub fn random(&self) -> &RandomStreams {
         &self.random
+    }
+    /// Whether a non-human player controls the object (no registry: human).
+    fn ai_controlled(&self, id: u32) -> bool {
+        let player = self.object(id).map(|o| o.actor.player);
+        self.players
+            .as_ref()
+            .zip(player)
+            .and_then(|(r, p)| r.player(p))
+            .is_some_and(|p| p.kind != crate::players::Kind::Human)
     }
     /// Host-derived players and teams (skirmish worlds).
     pub fn players(&self) -> Option<&crate::players::Registry> {
@@ -2466,6 +2502,7 @@ impl World {
         }
         self.objects[index].as_mut().unwrap().position = position;
         self.container_moved(id);
+        self.trigger_moved(index);
         // setTriggerAreaFlagsForChangeInPosition -> Pathfinder::updatePos.
         if let Some(mover) = self.mover(index)
             && let Some(finder) = &mut self.pathfinder
@@ -2788,6 +2825,7 @@ impl World {
             p.parking.remove(&id);
         }
         self.pending_destroy.retain(|&pending| pending != id);
+        self.trigger_object_changed(index);
         // Object::~Object -> removeObjectFromPathfindMap -> removeUnitFromPathfindMap.
         if let Some(mover) = self.mover(index)
             && let Some(finder) = &mut self.pathfinder
@@ -4778,6 +4816,7 @@ impl World {
                 }
             }
         }
+        self.hash_triggers(&mut crc);
         if let Some(t) = &self.teams {
             crc.update(b"team-instances-v1");
             crc.update(&serde_json::to_vec(t).expect("serializable teams"));

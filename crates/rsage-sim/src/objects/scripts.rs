@@ -361,6 +361,9 @@ impl World {
                     }
                 }
                 Action::BuildBuilding { template } => self.ai_build_specific(current, template),
+                Action::TeamGuardArea { team, area } => {
+                    self.team_guard_area(engine, current, team, area)
+                }
                 Action::BuildSupplyCenter {
                     player,
                     template,

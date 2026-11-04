@@ -20,38 +20,47 @@ pub struct WaterPolygon {
 }
 impl WaterPolygon {
     fn contains(&self, point: [i32; 2]) -> bool {
-        let mut lo = [0x7ffff0; 2];
-        let mut hi = [-0x7ffff0; 2];
-        for p in &self.points {
-            for i in 0..2 {
-                lo[i] = lo[i].min(p[i]);
-                hi[i] = hi[i].max(p[i]);
-            }
-        }
-        if (0..2).any(|i| point[i] < lo[i] || point[i] > hi[i]) {
-            return false;
-        }
-        let mut inside = false;
-        for i in 0..self.points.len() {
-            let p = self.points[i];
-            let q = self.points[(i + 1) % self.points.len()];
-            if p[1] == q[1]
-                || (p[1] < point[1] && q[1] < point[1])
-                || (p[1] >= point[1] && q[1] >= point[1])
-                || (p[0] < point[0] && q[0] < point[0])
-            {
-                continue;
-            }
-            let dy = q[1].wrapping_sub(p[1]);
-            let dx = q[0].wrapping_sub(p[0]);
-            let numerator = dx.wrapping_mul(point[1].wrapping_sub(p[1]));
-            let intersection = p[0] as f32 + numerator as f32 / dy as f32;
-            if intersection >= point[0] as f32 {
-                inside = !inside;
-            }
-        }
-        inside
+        point_in_trigger(&self.points, point)
     }
+}
+/// PolygonTrigger::updateBounds's integer bounds (lo, hi).
+pub(crate) fn trigger_bounds(points: &[[i32; 3]]) -> ([i32; 2], [i32; 2]) {
+    let mut lo = [0x7ffff0; 2];
+    let mut hi = [-0x7ffff0; 2];
+    for p in points {
+        for i in 0..2 {
+            lo[i] = lo[i].min(p[i]);
+            hi[i] = hi[i].max(p[i]);
+        }
+    }
+    (lo, hi)
+}
+/// PolygonTrigger::pointInTrigger: bounds test, then a ray crossing count.
+pub(crate) fn point_in_trigger(points: &[[i32; 3]], point: [i32; 2]) -> bool {
+    let (lo, hi) = trigger_bounds(points);
+    if (0..2).any(|i| point[i] < lo[i] || point[i] > hi[i]) {
+        return false;
+    }
+    let mut inside = false;
+    for i in 0..points.len() {
+        let p = points[i];
+        let q = points[(i + 1) % points.len()];
+        if p[1] == q[1]
+            || (p[1] < point[1] && q[1] < point[1])
+            || (p[1] >= point[1] && q[1] >= point[1])
+            || (p[0] < point[0] && q[0] < point[0])
+        {
+            continue;
+        }
+        let dy = q[1].wrapping_sub(p[1]);
+        let dx = q[0].wrapping_sub(p[0]);
+        let numerator = dx.wrapping_mul(point[1].wrapping_sub(p[1]));
+        let intersection = p[0] as f32 + numerator as f32 / dy as f32;
+        if intersection >= point[0] as f32 {
+            inside = !inside;
+        }
+    }
+    inside
 }
 #[derive(Debug, Clone, Default)]
 pub struct Water {

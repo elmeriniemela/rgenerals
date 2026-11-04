@@ -226,6 +226,7 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         let mut ai_setups = vec![];
         let mut ai_rules = None;
         let mut team_specs = vec![];
+        let mut triggers = None;
         if let Some(lobby) = &skirmish {
             let map = &source.terrain.as_ref().unwrap().map;
             let game = players::skirmish(vfs, map, &store, &lobby.players)?;
@@ -239,6 +240,7 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 });
             }
             team_specs = game.production;
+            triggers = Some(game.triggers);
             source.players = Some(game.registry);
             script_lists = game.lists;
         }
@@ -484,6 +486,9 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             initial
                 .enable_team_production(team_specs, store.team_rules())
                 .map_err(Error)?;
+        }
+        if let Some(areas) = triggers {
+            initial.enable_trigger_areas(areas).map_err(Error)?;
         }
         if !script_lists.is_empty() {
             initial.enable_scripts(script_lists).map_err(Error)?;

@@ -28,6 +28,9 @@ pub struct Skirmish {
     /// The same lists, qualified for their players, as the sim runs them.
     pub lists: Vec<rsage_sim::scripts::List>,
     pub production: Vec<rsage_sim::teams::Spec>,
+    /// The map's polygon triggers in ThePolygonTriggerListPtr order: the reader
+    /// prepends each one it keeps.
+    pub triggers: Vec<rsage_sim::triggers::TriggerArea>,
 }
 
 #[derive(Debug, Clone)]
@@ -45,6 +48,7 @@ struct TeamInfo {
     name: String,
     owner: String,
     singleton: bool,
+    attitude: i8,
     production: rsage_sim::teams::Spec,
     home: String,
 }
@@ -53,6 +57,7 @@ fn team_info(d: &Dict) -> TeamInfo {
         name: d.ascii("teamName").unwrap_or_default().into(),
         owner: d.ascii("teamOwner").unwrap_or_default().into(),
         singleton: d.boolean("teamIsSingleton").unwrap_or(false),
+        attitude: d.int("teamAggressiveness").unwrap_or(0) as i8,
         production: production(d),
         home: d.ascii("teamHome").unwrap_or_default().into(),
     }
@@ -187,6 +192,7 @@ pub fn skirmish(
             name: format!("team{owner}"),
             owner: owner.into(),
             singleton: true,
+            attitude: 0,
             production: Default::default(),
             home: String::new(),
         })
@@ -325,6 +331,7 @@ pub fn skirmish(
                     name,
                     owner: s.name.clone(),
                     singleton: t.singleton,
+                    attitude: t.attitude,
                     home: t.home.clone(),
                     production: {
                         let mut data = t.production.clone();
@@ -357,6 +364,7 @@ pub fn skirmish(
                 .find(|p| p.key == t.owner)
                 .map_or(neutral_id, |p| p.id),
             singleton: t.singleton,
+            attitude: t.attitude,
         })
         .collect();
     for p in &mut players {
@@ -409,10 +417,20 @@ pub fn skirmish(
             data
         })
         .collect();
+    let triggers = map
+        .polygons
+        .iter()
+        .flat_map(|p| p.triggers.iter().rev())
+        .map(|t| rsage_sim::triggers::TriggerArea {
+            name: t.name.clone(),
+            points: t.points.clone(),
+        })
+        .collect();
     Ok(Skirmish {
         registry,
         production,
         scripts: sources,
         lists,
+        triggers,
     })
 }

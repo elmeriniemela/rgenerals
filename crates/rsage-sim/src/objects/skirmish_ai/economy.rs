@@ -146,7 +146,7 @@ impl World {
                 .unwrap()
                 .default_team;
             let index = self.index(unit).unwrap();
-            self.objects[index].as_mut().unwrap().team = Some(team);
+            self.join_team(index, team);
             if let Some(instance) = self.ai_ref(i).build_queue[k].instance {
                 self.assign_team_instance(unit, instance);
                 self.team_produced_home(unit, instance);

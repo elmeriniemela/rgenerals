@@ -19,7 +19,7 @@ are available; full two-unit gameplay is still incomplete.
 | Infantry/dozer move orders and attack approach along original routes | [MOVEMENT](MOVEMENT.md), [ATTACK](ATTACK.md) |
 | USA dozer → power plant placement, construction, money and power | [CONSTRUCTION](CONSTRUCTION.md) |
 | Skirmish start: PlayerTemplate building, units and lobby money at start waypoints | [OBJECTS](OBJECTS.md#skirmish-start) |
-| Skirmish AI: stock scripts (engine subset) build the USA base, train supply gatherers, reserve dozers and authored teams | [SCRIPTS](SCRIPTS.md#skirmish-ai-base-building) |
+| Skirmish AI: stock scripts (engine subset) build the USA base, train supply gatherers, reserve dozers and authored teams that guard perimeter polygons | [SCRIPTS](SCRIPTS.md#skirmish-ai-base-building) |
 | Chinook supply gathering: docks, `AI_DOCK`, truck autopilot, deposits | [SUPPLY](SUPPLY.md) |
 | Unit production: supply center, barracks and war factory queues, exits, doors, rally points | [PRODUCTION](PRODUCTION.md) |
 | Crusader tank gun: turret, Bezier shell flight, shell/object contact, splash damage | [PROJECTILE](PROJECTILE.md) |
@@ -34,7 +34,7 @@ are available; full two-unit gameplay is still incomplete.
 | Turning to aim: body angle goals before firing | [ATTACK](ATTACK.md#turning-to-aim) |
 | Vehicle death effects: slow-death phases, object creation lists, tumbling debris physics | [OCL](OCL.md) |
 | Attack-move orders: nested attack-move machine, mood scans, Ctrl-click in the sandbox | [ATTACK_MOVE](ATTACK_MOVE.md) |
-| Guard orders: guard machine, inner/outer scans, retaliation, Alt-click in the sandbox | [GUARD](GUARD.md) |
+| Guard orders: guard machine, inner/outer scans, retaliation, Alt-click in the sandbox; script trigger-area guards | [GUARD](GUARD.md) |
 | Skirmish victory: building-based defeat, killPlayer, winner report | [VICTORY](VICTORY.md) |
 | Selling structures: sale countdown, refund, removal, Delete key in the sandbox | [SELL](SELL.md) |
 | Dozer repair: ordered and bored repair, sole-healer rule, right click in the sandbox | [REPAIR](REPAIR.md) |
@@ -55,7 +55,7 @@ full death animation selection and map semantics remain open. See [PARITY](PARIT
 Priority (D22, D32): gameplay breadth before presentation. Terrain/model polish is
 parked; definitions, object creation and the command path are available.
 Step 5 closed: stock map objects spawn and their structures block routes. Milestone
-4's sandbox has click commands with replayable sessions; idle infantry acquire enemies and return fire; infantry group moves are ported. Ranger normal-death removal is ported. USA dozer move/stop is ported. First USA power-plant construction is ported. Resume/cancel/refund and replacement are ported. Chinook flight (hover locomotor, air paths), supply gathering and unit production (supply center, barracks, war factory) are ported. USA base expansion by dozer (barracks, supply center, war factory) is ported. A scripted opponent skirmish is ported. Stock Humvee turret gun attacks and the Crusader's projectile gun are ported. Shell contact with victims and structures is ported. Kill experience and veteran levels are ported. Idle units acquire any attackable enemy (tanks, structures when allowed). Vehicle wrecks blow apart into hulks and debris. Attack-move, guard, skirmish victory conditions, selling, dozer repair, player upgrades, Tomahawk missiles, the Patriot battery, Ambulance healing, transports, garrisons and Comanche production, flight, air attacks and helicopter deaths are ported. Next: see NEXT.
+4's sandbox has click commands with replayable sessions; idle infantry acquire enemies and return fire; infantry group moves are ported. Ranger normal-death removal is ported. USA dozer move/stop is ported. First USA power-plant construction is ported. Resume/cancel/refund and replacement are ported. Chinook flight (hover locomotor, air paths), supply gathering and unit production (supply center, barracks, war factory) are ported. USA base expansion by dozer (barracks, supply center, war factory) is ported. A scripted opponent skirmish is ported. Stock Humvee turret gun attacks and the Crusader's projectile gun are ported. Shell contact with victims and structures is ported. Kill experience and veteran levels are ported. Idle units acquire any attackable enemy (tanks, structures when allowed). Vehicle wrecks blow apart into hulks and debris. Stock AI teams guard their perimeter polygons. Attack-move, guard, skirmish victory conditions, selling, dozer repair, player upgrades, Tomahawk missiles, the Patriot battery, Ambulance healing, transports, garrisons and Comanche production, flight, air attacks and helicopter deaths are ported. Next: see NEXT.
 
 Next: [bounded task](NEXT.md). User review: [UAT](UAT.md).
 Start with `python3 tools/context.py`; [PARITY](PARITY.md) owns coverage and

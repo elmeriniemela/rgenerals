@@ -422,6 +422,10 @@ pub struct Globals {
     force_idle_frames: u32,
     guard_outer_human: f32,
     guard_inner_human: f32,
+    guard_outer_ai: f32,
+    guard_inner_ai: f32,
+    alert_range_modifier: f32,
+    aggressive_range_modifier: f32,
     guard_scan_rate: u32,
     guard_return_scan_rate: u32,
     guard_chase_frames: u32,
@@ -457,6 +461,10 @@ impl Globals {
             force_idle_frames: uint(&ai, "ForceIdleMSEC", 1),
             guard_outer_human: real(&ai, "GuardOuterModifierHuman", 0.0),
             guard_inner_human: real(&ai, "GuardInnerModifierHuman", 0.0),
+            guard_outer_ai: real(&ai, "GuardOuterModifierAI", 0.0),
+            guard_inner_ai: real(&ai, "GuardInnerModifierAI", 0.0),
+            alert_range_modifier: real(&ai, "AlertRangeModifier", 0.0),
+            aggressive_range_modifier: real(&ai, "AggressiveRangeModifier", 0.0),
             guard_scan_rate: uint(&ai, "GuardEnemyScanRate", 0),
             guard_return_scan_rate: uint(&ai, "GuardEnemyReturnScanRate", 0),
             guard_chase_frames: uint(&ai, "GuardChaseUnitsDuration", 0),
@@ -725,6 +733,10 @@ fn ai_update(
     globals: &Globals,
     jet: bool,
 ) -> Result<ModuleData> {
+    let vision = thing
+        .field("VisionRange")
+        .and_then(Value::real)
+        .unwrap_or(0.0);
     Ok(ModuleData::AiUpdate {
         tag: m.module.tag.clone(),
         dozer_bored_frames: (m.module.name == "DozerAIUpdate")
@@ -740,17 +752,13 @@ fn ai_update(
             idle: auto_acquire_idle(fields).0,
             attack_buildings: auto_acquire_idle(fields).1,
             check_rate: uint(fields, "MoodAttackCheckRate", 60),
-            vision_range: thing
-                .field("VisionRange")
-                .and_then(Value::real)
-                .unwrap_or(0.0)
-                * globals.guard_outer_human,
+            vision_range: vision * globals.guard_outer_human,
+            ai_vision_range: vision * globals.guard_outer_ai,
+            alert: globals.alert_range_modifier,
+            aggressive: globals.aggressive_range_modifier,
             guard: rsage_sim::ai::GuardData {
-                inner_range: thing
-                    .field("VisionRange")
-                    .and_then(Value::real)
-                    .unwrap_or(0.0)
-                    * globals.guard_inner_human,
+                inner_range: vision * globals.guard_inner_human,
+                ai_inner_range: vision * globals.guard_inner_ai,
                 scan_rate: globals.guard_scan_rate,
                 return_scan_rate: globals.guard_return_scan_rate,
                 chase_frames: globals.guard_chase_frames,
@@ -1239,6 +1247,10 @@ mod tests {
             force_idle_frames: 1,
             guard_outer_human: 0.0,
             guard_inner_human: 0.0,
+            guard_outer_ai: 0.0,
+            guard_inner_ai: 0.0,
+            alert_range_modifier: 0.0,
+            aggressive_range_modifier: 0.0,
             guard_scan_rate: 0,
             guard_return_scan_rate: 0,
             guard_chase_frames: 0,

@@ -1370,6 +1370,9 @@ fn idle_enemies_acquire_and_return_fire_without_messages() {
                 attack_buildings: false,
                 check_rate: 60,
                 vision_range: 150.0,
+                ai_vision_range: 0.0,
+                alert: 0.0,
+                aggressive: 0.0,
                 guard: Default::default(),
             });
         }

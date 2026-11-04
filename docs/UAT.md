@@ -329,10 +329,11 @@ Units exit on inactive instances and activate once the composition is ready; the
 expectations show that transition. Both AI dozers build the base. The free Chinook
 now waits for actual center completion, and the total gatherer count follows the
 stock Normal side setting. Inspect the team compositions, Ranger animations,
-factory exits and base expansion. Polygon guards, transport partitioning and
-sequential/generic attacks remain explicit boundaries, so teams wait at their exits.
-Headless expectations and CPU-only preparation pass; visual review is pending
-([SCRIPTS](SCRIPTS.md#authored-team-production-lifecycle)).
+factory exits and base expansion. Activated Ranger and Humvee teams now drive from
+their exits to the AI's inner and outer perimeter polygon centers, beside the Command
+Center, and guard them. Transport partitioning and sequential/generic attacks remain
+explicit boundaries. Headless expectations and CPU-only preparation pass; visual review is pending
+([SCRIPTS](SCRIPTS.md#authored-team-production-lifecycle), [GUARD](GUARD.md#trigger-area-guards)).
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/skirmish-start.json --paused
@@ -356,4 +357,16 @@ Chinooks gathering. Headless expectations pass; visual review is pending.
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/base-expansion.json --paused
+```
+
+Scenario `scenarios/skirmish-guard-area.json`. New: the stock skirmish with one
+player-1 Ranger walking into the AI's outer perimeter polygon at tick 4200. Inspect
+that the Humvees stay posted until the Ranger enters `OuterPerimeter2` (around tick
+6100). Then they chase it, kill it with their turret guns and drive back to the area
+center. The inner-perimeter Rangers never fire. Known limits: TEAM_LOAD_TRANSPORTS,
+team target sharing and team attack scripts are not ported. Headless expectations
+pass; visual review is pending ([GUARD](GUARD.md#trigger-area-guards)).
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/skirmish-guard-area.json --paused
 ```

@@ -1,5 +1,5 @@
 {
-  "review": "A ten-minute Tournament Desert skirmish from stock PlayerTemplates. Player 1 recorded commands build power, a barracks and one Ranger in the north. The southern USA AI runs its stock Normal scripts: BUILD_TEAM trains a second dozer, both builders expand the base, the completed supply center spawns its free Chinook and trains two paid gatherers. Automatic production conditions select the first three-Ranger and three-Humvee teams and later Missile Defender, Comanche and other teams. Watch units exit their factories, complete the authored compositions and activate. Rangers animate even though none exists at load. Units currently wait near their exits: polygon guard areas, transport partitioning, generic/sequential attack scripts and broader team behavior remain explicit boundaries. Map objects, construction meshes, door animations and effects are not drawn.",
+  "review": "A ten-minute Tournament Desert skirmish from stock PlayerTemplates. Player 1 recorded commands build power, a barracks and one Ranger in the north. The southern USA AI runs its stock Normal scripts: BUILD_TEAM trains a second dozer, both builders expand the base, the completed supply center spawns its free Chinook and trains two paid gatherers. Automatic production conditions select the first three-Ranger and three-Humvee teams and later Missile Defender, Comanche and other teams. Watch units exit their factories, complete the authored compositions and activate. Rangers animate even though none exists at load. Activated Ranger and Humvee teams drive to the AI's inner and outer perimeter polygon centers and guard them (TEAM_GUARD_AREA); transport partitioning, generic/sequential attack scripts and broader team behavior remain explicit boundaries. Map objects, construction meshes, door animations and effects are not drawn.",
   "expect": [
     {
       "tick": 1,
@@ -266,6 +266,28 @@
       "unit": "AmericaVehicleHumvee",
       "team": "USA N 1ST Wave Humvees1",
       "team_active": true
+    },
+    {
+      "tick": 6000,
+      "object": 164,
+      "see": "The Humvee team's OnCreate script sends it to guard the outer perimeter polygon",
+      "state": "AI_GUARD",
+      "near": [
+        1009,
+        2181
+      ],
+      "within": 60
+    },
+    {
+      "tick": 6000,
+      "object": 157,
+      "see": "The activated Ranger team guards its inner perimeter polygon's center",
+      "state": "AI_GUARD",
+      "near": [
+        1024,
+        2180
+      ],
+      "within": 40
     },
     {
       "tick": 10900,

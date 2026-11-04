@@ -152,6 +152,11 @@ pub enum Action {
     BuildTeam {
         team: String,
     },
+    /// TEAM_GUARD_AREA: the team guards a (skirmish-qualified) trigger area.
+    TeamGuardArea {
+        team: String,
+        area: String,
+    },
     /// SKIRMISH_BUILD_BUILDING on the current player.
     BuildBuilding {
         template: String,

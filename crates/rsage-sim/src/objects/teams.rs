@@ -66,12 +66,20 @@ impl World {
     pub(super) fn assign_team_instance(&mut self, id: u32, instance: u32) {
         let prototype = self.teams.as_ref().unwrap().instances[instance as usize].prototype;
         if let Some(index) = self.index(id) {
-            let o = self.objects[index].as_mut().unwrap();
-            o.team = Some(prototype);
-            o.team_instance = Some(instance);
+            self.join_team(index, prototype);
+            self.objects[index].as_mut().unwrap().team_instance = Some(instance);
         }
     }
-    fn team_members(&self, instance: u32) -> Vec<u32> {
+    /// Object::setTeam: the unit takes the team prototype's initial attitude.
+    pub(super) fn join_team(&mut self, index: usize, prototype: usize) {
+        let attitude = self.players.as_ref().unwrap().teams[prototype].attitude;
+        let o = self.objects[index].as_mut().unwrap();
+        o.team = Some(prototype);
+        if let Some(ai) = o.ai.as_mut() {
+            ai.set_attitude(attitude);
+        }
+    }
+    pub(super) fn team_members(&self, instance: u32) -> Vec<u32> {
         self.objects()
             .filter(|o| o.team_instance == Some(instance))
             .map(|o| o.actor.id)

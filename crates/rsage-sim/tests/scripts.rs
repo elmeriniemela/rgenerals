@@ -37,6 +37,7 @@ fn world() -> World {
         name: name.into(),
         owner,
         singleton: true,
+        attitude: 0,
     };
     let s = Scenario {
         schema_version: 2,

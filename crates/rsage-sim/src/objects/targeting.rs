@@ -170,14 +170,19 @@ impl World {
     }
     /// `AIGuardMachine::lookForInnerTarget`'s closest-object query: enemies the weapon
     /// can attack (new target), by 2D center distance from `center`, no range,
-    /// sight or building filters.
+    /// sight or building filters; PartitionFilterPolygonTrigger when guarding `area`.
     pub(super) fn guard_target(
         &self,
         id: u32,
         center: [f32; 3],
         range: f32,
         flying_only: bool,
+        area: Option<usize>,
     ) -> Option<u32> {
+        let area = match area {
+            Some(a) => Some(self.trigger_areas()?.get(a)?),
+            None => None,
+        };
         let me = self.object(id)?;
         if !self.is_able_to_attack(me) {
             return None;
@@ -199,6 +204,9 @@ impl World {
                     return false;
                 };
                 (!flying_only || self.templates[target.template].is_kind_of("AIRCRAFT"))
+                    && area.is_none_or(|a| {
+                        a.contains([target.position[0] as i32, target.position[1] as i32])
+                    })
                     && relationship_enemies(me.actor.player, target.actor.player)
                     && self.able_to_attack(me, target, false, false).possible()
             },

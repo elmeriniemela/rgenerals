@@ -34,6 +34,11 @@ pub const AI_ENTER: u32 = 15;
 pub const AI_EXIT: u32 = 37;
 pub const AI_GUARD: u32 = 16;
 pub const AI_ATTACK_MOVE_TO: u32 = 30;
+/// AttitudeType (TeamTemplateInfo m_initialTeamAttitude, `teamAggressiveness`).
+pub const AI_SLEEP: i8 = -2;
+pub const AI_NORMAL: i8 = 0;
+pub const AI_ALERT: i8 = 1;
+pub const AI_AGGRESSIVE: i8 = 2;
 /// AIStates.h ATTACK_RETRY_COUNT / ATTACK_CLOSE_ENOUGH_CELLS.
 const ATTACK_RETRY_COUNT: i32 = 5;
 const ATTACK_CLOSE_ENOUGH_CELLS: f32 = 8.0;
@@ -51,6 +56,14 @@ pub struct Mood {
     pub attack_buildings: bool,
     pub check_rate: u32,
     pub vision_range: f32,
+    /// VisionRange × GuardOuterModifierAI, for units an AI player controls.
+    #[serde(default)]
+    pub ai_vision_range: f32,
+    /// AIData AlertRangeModifier and AggressiveRangeModifier (AI units only).
+    #[serde(default)]
+    pub alert: f32,
+    #[serde(default)]
+    pub aggressive: f32,
     #[serde(default)]
     pub guard: GuardData,
 }
@@ -60,6 +73,9 @@ pub struct Mood {
 #[serde(deny_unknown_fields)]
 pub struct GuardData {
     pub inner_range: f32,
+    /// VisionRange × GuardInnerModifierAI.
+    #[serde(default)]
+    pub ai_inner_range: f32,
     pub scan_rate: u32,
     pub return_scan_rate: u32,
     pub chase_frames: u32,
@@ -87,15 +103,29 @@ pub trait World {
     ) -> Option<u32> {
         None
     }
-    /// `AIGuardMachine::lookForInnerTarget`'s closest-object query.
+    /// `AIGuardMachine::lookForInnerTarget`'s closest-object query, inside trigger
+    /// area `area` when guarding one.
     fn guard_target(
         &self,
         _id: u32,
         _center: [f32; 3],
         _range: f32,
         _flying_only: bool,
+        _area: Option<usize>,
     ) -> Option<u32> {
         None
+    }
+    /// getMoodMatrixValue's MM_Controller_AI: the controlling player is not human.
+    fn ai_controlled(&self, _id: u32) -> bool {
+        false
+    }
+    /// Trigger area `area`'s getCenterPoint and getRadius.
+    fn trigger_area(&self, _area: usize) -> Option<([f32; 3], f32)> {
+        None
+    }
+    /// GameLogic::getFrameObjectsChangedTriggerAreas.
+    fn triggers_changed(&self) -> u32 {
+        0
     }
     /// `hasAttackedMeAndICanReturnFire` (consumes the clearable last attacker).
     fn attacker_to_return_fire(&self, _id: u32) -> Option<u32> {
@@ -329,8 +359,9 @@ struct AiState {
     // AIIdleState
     idle_inited: bool,
     idle_sleep_offset: u16,
-    // AIUpdateInterface mood timing
+    // AIUpdateInterface mood timing and m_attitude
     next_mood_check: u32,
+    attitude: i8,
     randomly_offset_mood: bool,
     mood: Option<Mood>,
     // AIAttackState status/condition
@@ -404,7 +435,8 @@ fn mobile<'x, 'c, W: World>(
         motion: motion?,
         ctx: ctx?,
         target,
-        from_ai: last_source == Some(CommandSource::Ai),
+        // Only a human player's auto-acquired attack refuses to chase.
+        from_ai: last_source == Some(CommandSource::Ai) && !world.ai_controlled(id),
     })
 }
 
@@ -449,8 +481,31 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             .and_then(|m| m.snapshot().current)
             == Some(AI_IDLE)
     }
-    /// `AIUpdateInterface::getNextMoodTarget` (human-controlled player, no team
-    /// target, passive mood, stealth or container).
+    /// `AI::getAdjustedVisionRangeForObject` with OWNERTYPE | MOOD, plus GUARDINNER
+    /// when `inner` (an uncontained unit).
+    fn adjusted_vision_range(&self, inner: bool) -> f32 {
+        let Some(m) = self.ai.mood else { return 0.0 };
+        if !self.world.ai_controlled(self.id) {
+            return if inner {
+                m.guard.inner_range
+            } else {
+                m.vision_range
+            };
+        }
+        let range = if inner {
+            m.guard.ai_inner_range
+        } else {
+            m.ai_vision_range
+        };
+        match self.ai.attitude {
+            AI_SLEEP => 0.0,
+            AI_ALERT => range * m.alert,
+            AI_AGGRESSIVE => range * m.aggressive,
+            _ => range,
+        }
+    }
+    /// `AIUpdateInterface::getNextMoodTarget` (no team target, passive mood, stealth
+    /// or container).
     fn next_mood_target(&mut self, called_by_ai: bool, during_idle: bool) -> Option<u32> {
         let now = self.world.now();
         let mood = self.ai.mood?;
@@ -471,15 +526,12 @@ impl<'c, W: World> Bound<'_, 'c, W> {
                 self.ai.randomly_offset_mood = false;
             }
         }
-        if mood.vision_range <= 0.0 {
+        let range = self.adjusted_vision_range(false);
+        if range <= 0.0 {
             return None;
         }
-        self.world.closest_enemy(
-            self.id,
-            mood.vision_range,
-            mood.attack_buildings,
-            self.ctx.as_deref(),
-        )
+        self.world
+            .closest_enemy(self.id, range, mood.attack_buildings, self.ctx.as_deref())
     }
     /// `AIAttackMoveToState::update`.
     fn update_attack_move(&mut self) -> i32 {
@@ -1040,6 +1092,7 @@ impl Ai {
                 idle_inited: false,
                 idle_sleep_offset: 0,
                 next_mood_check: 0,
+                attitude: AI_NORMAL,
                 randomly_offset_mood: false,
                 mood: None,
                 attacking: false,
@@ -1148,10 +1201,17 @@ impl Ai {
     pub fn set_mood(&mut self, mood: Option<Mood>) {
         self.s.mood = mood;
     }
+    /// setAttitude (a team's initial attitude when the object joins it).
+    pub fn set_attitude(&mut self, attitude: i8) {
+        self.s.attitude = attitude;
+    }
     pub fn hash_mood(&self, crc: &mut rsage_compat::checksum::Crc) {
         if self.s.mood.is_some() {
             crc.update(b"mood-v1");
             crc.update(&u32::from(self.s.randomly_offset_mood).to_le_bytes());
+            if self.s.attitude != AI_NORMAL {
+                crc.update(&[self.s.attitude as u8]);
+            }
         }
     }
     /// Give this AI a ground locomotor set (chooseLocomotorSet(SET_NORMAL)).
@@ -1593,11 +1653,45 @@ impl Ai {
         if !self.allowed(world.effectively_dead(id), forbid_player, source) || !mobile {
             return false;
         }
+        self.s.guard.set_target(guard::TARGET_LOCATION);
+        self.s.guard.location = position;
+        self.s.guard.mode = mode;
         self.command(world, id, rng, effects, ctx, source, AI_GUARD, |s| {
             s.goal_position = position;
-            s.guard.position = position;
-            s.guard.mode = mode;
         });
+        true
+    }
+    /// privateGuardArea from a script; `center` is the area's getCenterPoint.
+    #[allow(clippy::too_many_arguments)]
+    pub fn guard_area<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        area: usize,
+        center: [f32; 3],
+        mode: u8,
+        mobile: bool,
+    ) -> bool {
+        if !self.allowed(world.effectively_dead(id), false, CommandSource::Ai) || !mobile {
+            return false;
+        }
+        self.s.guard.set_target(guard::TARGET_AREA);
+        self.s.guard.area = Some(area);
+        self.s.guard.mode = mode;
+        self.s.guard.location = center;
+        self.command(
+            world,
+            id,
+            rng,
+            effects,
+            ctx,
+            CommandSource::Ai,
+            AI_GUARD,
+            |_| {},
+        );
         true
     }
     /// privateAttackMoveToPosition (player/script branch; no shot limit).

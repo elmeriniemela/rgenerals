@@ -82,6 +82,7 @@ the three power checks. Ported actions: NO_OP, flags, counters, the two timers,
 STOP/RESTART_TIMER, ENABLE/DISABLE_SCRIPT, CALL_SUBROUTINE, OBJECTLIST_ADDOBJECTTYPE,
 PLAYER_GIVE_MONEY, base/unit construction switches, SKIRMISH_BUILD_BUILDING and
 AI_PLAYER_BUILD_SUPPLY_CENTER. BUILD_TEAM dispatches by qualified prototype name to the original priority queue.
+TEAM_GUARD_AREA guards a qualified map trigger area ([GUARD](GUARD.md#trigger-area-guards)).
 Reaching another condition skips that script for the
 frame (neither branch runs); another action is skipped; each records one boundary per
 name. Team conditions evaluate once, without a condition team.
@@ -150,9 +151,10 @@ priority, limits, timeouts and qualified production/OnCreate script names.
 | Timeout tests required counts including in-flight work; disband or wait for builds | AIPlayer `checkQueuedTeams`; TeamInQueue predicates/`disband` |
 | Ready on idle/60-second timeout; mark active, run OnCreate next ScriptEngine update | AIPlayer `checkReadyTeams`; Team `setActive`/`updateState` |
 
-Polygon guard areas, sequential team scripts, reinforcement selection and team combat
-behavior require their own original state machines; preserve explicit boundaries
-where creation scripts reach them rather than substitute a point guard or controller.
+Activated teams' OnCreate guards run TEAM_GUARD_AREA on the original polygon guard
+machine. Sequential team scripts, transport loading, reinforcement selection and
+team combat behavior require their own original state machines; preserve explicit
+boundaries where creation scripts reach them rather than substitute a controller.
 
 
 Production is enabled for the host's qualified team catalog (`rsage_sim::teams` and
@@ -179,5 +181,5 @@ Synthetic tests cover priorities/limits, money/factory rejection, recruitment,
 required/optional completion, timeout/disband, callback timing and clone identity;
 installed checks cover qualified composition and CPU-only viewer preparation of a
 synthetic stock skirmish. This is source-derived/stock-data evidence, not executable
-verification. Guard areas, transport partitioning, sequential/generic hooks and
-reinforcement selection remain open; trained teams currently wait at their exits.
+verification. Transport partitioning, sequential/generic hooks and reinforcement
+selection remain open; trained teams guard their perimeter polygons.

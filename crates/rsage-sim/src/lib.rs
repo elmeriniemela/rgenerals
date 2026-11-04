@@ -24,6 +24,7 @@ pub mod state_machine;
 pub mod supply;
 pub mod terrain;
 pub mod thrust;
+pub mod triggers;
 pub mod turret;
 pub mod upgrade;
 pub mod veterancy;

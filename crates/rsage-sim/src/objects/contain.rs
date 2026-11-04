@@ -276,6 +276,7 @@ impl World {
             let o = self.objects[ri].as_mut().unwrap();
             o.garrisoned = true;
             o.position = position;
+            self.trigger_moved(ri);
             self.recalc_garrison_owner(ci);
         }
         self.redeploy_occupants(container);
@@ -539,6 +540,7 @@ impl World {
             };
             if let Some(ri) = self.index(rider) {
                 self.objects[ri].as_mut().unwrap().position = at;
+                self.trigger_moved(ri);
             }
         }
     }
@@ -729,6 +731,7 @@ impl World {
         state.points[i] = None;
         if let Some(ri) = self.index(rider) {
             self.objects[ri].as_mut().unwrap().position = position;
+            self.trigger_moved(ri);
         }
     }
     /// The world position of garrison point `i` for the structure's damage state.
@@ -780,6 +783,7 @@ impl World {
         state.points[i] = Some((rider, target));
         if let Some(ri) = self.index(rider) {
             self.objects[ri].as_mut().unwrap().position = at;
+            self.trigger_moved(ri);
         }
     }
     /// `matchObjectsToGarrisonPoints` (enclosing): drop riders that stopped

@@ -41,6 +41,9 @@ pub struct Team {
     /// Owning player ID.
     pub owner: u32,
     pub singleton: bool,
+    /// TeamTemplateInfo m_initialTeamAttitude (`teamAggressiveness`, AI_NORMAL 0).
+    #[serde(default)]
+    pub attitude: i8,
 }
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -103,6 +106,7 @@ mod tests {
             name: name.into(),
             owner,
             singleton: true,
+            attitude: 0,
         };
         Registry {
             players: vec![player(1000, "", 0), player(1, "player0", 1)],

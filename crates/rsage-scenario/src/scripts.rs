@@ -176,6 +176,10 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
         "DISABLE_SCRIPT" => Action::Disable { name: s(0) },
         "CALL_SUBROUTINE" => Action::Call { name: s(0) },
         "BUILD_TEAM" => Action::BuildTeam { team: s(0) },
+        "TEAM_GUARD_AREA" => Action::TeamGuardArea {
+            team: s(0),
+            area: s(1),
+        },
         "OBJECTLIST_ADDOBJECTTYPE" => Action::AddObjectType {
             list: s(0),
             object: s(1),
@@ -290,9 +294,25 @@ mod tests {
             "<This Player>"
         );
         assert_eq!(
-            action(&call("TEAM_GUARD_AREA", vec![]), None),
+            action(
+                &call(
+                    "TEAM_GUARD_AREA",
+                    vec![
+                        parameter("TEAM", THIS_TEAM),
+                        parameter("TRIGGER_AREA", "[Skirmish]MyOuterPerimeter"),
+                    ],
+                ),
+                Some(&q)
+            ),
+            Action::TeamGuardArea {
+                team: THIS_TEAM.into(),
+                area: "[Skirmish]MyOuterPerimeter".into(),
+            }
+        );
+        assert_eq!(
+            action(&call("TEAM_LOAD_TRANSPORTS", vec![]), None),
             Action::Unported {
-                name: "TEAM_GUARD_AREA".into()
+                name: "TEAM_LOAD_TRANSPORTS".into()
             }
         );
     }
