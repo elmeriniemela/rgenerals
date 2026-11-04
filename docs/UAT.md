@@ -331,9 +331,15 @@ now waits for actual center completion, and the total gatherer count follows the
 stock Normal side setting. Inspect the team compositions, Ranger animations,
 factory exits and base expansion. Activated Ranger and Humvee teams now drive from
 their exits to the AI's inner and outer perimeter polygon centers, beside the Command
-Center, and guard them. Transport partitioning and sequential/generic attacks remain
-explicit boundaries. Headless expectations and CPU-only preparation pass; visual review is pending
-([SCRIPTS](SCRIPTS.md#authored-team-production-lifecycle), [GUARD](GUARD.md#trigger-area-guards)).
+Center, and guard them. Newly, at tick 5403 the first attack wave launches: the
+Rangers leave in columns and walk north to the Center1 approach-path waypoint
+(about 990, 1511), then wait there; the Humvees stop guarding and stay where they
+were. The aggressive replacement dozer attack-moves to its build sites, so the
+build order now runs barracks, war factory (~2700), airfield (~6100), and the center
+trains three paid Chinooks. Known limits: the three-Humvee formation move, path
+following, TEAM_HUNT and transport partitioning are not ported. Headless expectations
+and CPU-only preparation pass; visual review is pending
+([SCRIPTS](SCRIPTS.md#team-hooks-and-sequential-scripts), [GUARD](GUARD.md#trigger-area-guards)).
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/skirmish-start.json --paused
@@ -360,11 +366,12 @@ cargo run --release -p rsage-viewer -- scenarios/base-expansion.json --paused
 ```
 
 Scenario `scenarios/skirmish-guard-area.json`. New: the stock skirmish with one
-player-1 Ranger walking into the AI's outer perimeter polygon at tick 4200. Inspect
+player-1 Ranger walking into the AI's outer perimeter polygon, now sent at tick 2600
+so the fight ends before the 5403 attack launch (the run stops at 5400). Inspect
 that the Humvees stay posted until the Ranger enters `OuterPerimeter2` (around tick
-6100). Then they chase it, kill it with their turret guns and drive back to the area
-center. The inner-perimeter Rangers never fire. Known limits: TEAM_LOAD_TRANSPORTS,
-team target sharing and team attack scripts are not ported. Headless expectations
+4600). Then they chase it, kill it with their turret guns and drive back to the area
+center. The inner-perimeter Rangers never fire. Known limit: team target sharing is
+not ported. Headless expectations
 pass; visual review is pending ([GUARD](GUARD.md#trigger-area-guards)).
 
 ```bash

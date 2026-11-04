@@ -33,6 +33,7 @@ mod spawn;
 mod start;
 mod supply;
 mod targeting;
+mod team_scripts;
 mod teams;
 mod triggers;
 mod upgrade;
@@ -717,6 +718,7 @@ pub struct World {
     /// GameLogic::m_frameObjectsChangedTriggerAreas.
     trigger_areas: Option<Arc<[crate::triggers::TriggerArea]>>,
     triggers_changed: u32,
+    waypoints: Arc<[crate::triggers::Waypoint]>,
 }
 
 /// One victim's health change from `hit`.
@@ -843,6 +845,13 @@ impl ai::World for View<'_> {
     }
     fn ai_controlled(&self, id: u32) -> bool {
         self.0.ai_controlled(id)
+    }
+    fn mood_adjusts(&self, id: u32) -> bool {
+        let Some(o) = self.0.object(id) else {
+            return false;
+        };
+        let t = &self.0.templates[o.template];
+        self.0.ai_controlled(id) && !(t.is_kind_of("INFANTRY") && t.is_kind_of("IGNORED_IN_GUI"))
     }
     fn trigger_area(&self, area: usize) -> Option<([f32; 3], f32)> {
         self.0.trigger_area_shape(area)
@@ -1141,6 +1150,7 @@ impl World {
             teams: None,
             trigger_areas: None,
             triggers_changed: 0,
+            waypoints: Arc::new([]),
         };
         for setup in &s.objects {
             world.new_object(setup)?;
@@ -3122,43 +3132,7 @@ impl World {
             }
             Message::DoMoveTo { position } => {
                 let Some(members) = group else { return };
-                if self.movement_enabled {
-                    self.group_move_to_position(&members, position);
-                    return;
-                }
-                // groupMoveToPosition's formation, gather and pathfinder placement are
-                // not ported: every mobile member receives the clicked destination.
-                for id in members {
-                    let o = self.object(id).unwrap();
-                    let mobile = !self.templates[o.template].is_kind_of("IMMOBILE");
-                    self.command(
-                        id,
-                        CommandSource::Player,
-                        |ai, view, rng, effects, data, ctx| {
-                            let ModuleData::AiUpdate {
-                                forbid_player_commands,
-                                ..
-                            } = *data
-                            else {
-                                unreachable!()
-                            };
-                            ai.move_to_position(
-                                view,
-                                id,
-                                rng,
-                                effects,
-                                ctx,
-                                position,
-                                mobile,
-                                forbid_player_commands,
-                                CommandSource::Player,
-                            )
-                        },
-                    );
-                }
-                if let Some(&first) = self.selection(player).first() {
-                    self.boundary(first, "move: group formation/pathfinding not ported");
-                }
+                self.group_move_to_position(&members, position, CommandSource::Player);
             }
             Message::DoAttackMoveTo { position } => {
                 // groupAttackMoveToPosition: every member gets the clicked destination;
@@ -3515,7 +3489,7 @@ impl World {
         }
         self.process_pathfind_queue();
         // AI::update: ThePlayerList->UPDATE() after the pathfind queue.
-        self.update_skirmish_ai();
+        self.update_players();
         // TheBuildAssistant->UPDATE(), after the AI update and before the partition.
         self.update_sell();
         let contacts = self
@@ -4820,6 +4794,11 @@ impl World {
         if let Some(t) = &self.teams {
             crc.update(b"team-instances-v1");
             crc.update(&serde_json::to_vec(t).expect("serializable teams"));
+        }
+        if let Some(e) = &self.scripts {
+            crc.update(b"script-state-v1");
+            let state = (&e.counters, &e.flags, &e.sequential, e.condition_team);
+            crc.update(&serde_json::to_vec(&state).expect("serializable script state"));
         }
         if let Some(s) = &self.skirmish {
             crc.update(b"skirmish-ai-state-v1");

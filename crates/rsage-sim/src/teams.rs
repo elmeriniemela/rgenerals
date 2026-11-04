@@ -23,8 +23,11 @@ pub struct Spec {
     pub home: Option<[f32; 3]>,
     pub recruitable: bool,
     pub reinforce: bool,
-    /// Hooks decoded but not executed by the production subset.
+    /// Idle/destroyed/sighted hooks, decoded but not executed.
     pub other_hooks: Vec<String>,
+    /// teamGenericScriptHook0..15 (empty names included).
+    #[serde(default)]
+    pub generic_hooks: Vec<String>,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct Rules {
@@ -40,6 +43,8 @@ pub struct Instance {
     pub active: bool,
     pub created: bool,
     pub removed: bool,
+    /// m_shouldAttemptGenericScript.
+    pub generic: [bool; 16],
 }
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct ConditionCopy {

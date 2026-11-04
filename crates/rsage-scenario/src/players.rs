@@ -31,6 +31,8 @@ pub struct Skirmish {
     /// The map's polygon triggers in ThePolygonTriggerListPtr order: the reader
     /// prepends each one it keeps.
     pub triggers: Vec<rsage_sim::triggers::TriggerArea>,
+    /// The map's waypoints in TerrainLogic's list order.
+    pub waypoints: Vec<rsage_sim::triggers::Waypoint>,
 }
 
 #[derive(Debug, Clone)]
@@ -94,9 +96,11 @@ fn production(d: &Dict) -> rsage_sim::teams::Spec {
         ]
         .into_iter()
         .map(text)
-        .chain((0..16).map(|i| text(&format!("teamGenericScriptHook{i}"))))
         .filter(|s| !s.is_empty())
         .collect(),
+        generic_hooks: (0..16)
+            .map(|i| text(&format!("teamGenericScriptHook{i}")))
+            .collect(),
         ..Default::default()
     }
 }
@@ -338,6 +342,7 @@ pub fn skirmish(
                         for name in std::iter::once(&mut data.condition)
                             .chain(std::iter::once(&mut data.on_create))
                             .chain(data.other_hooks.iter_mut())
+                            .chain(data.generic_hooks.iter_mut())
                         {
                             if !name.is_empty() {
                                 name.push_str(&start.to_string());
@@ -426,11 +431,27 @@ pub fn skirmish(
             points: t.points.clone(),
         })
         .collect();
+    // MapUtil marks objects with an integer waypointID; addWaypoint prepends each.
+    let waypoints = map
+        .world
+        .objects
+        .iter()
+        .rev()
+        .filter(|o| o.properties.int("waypointID").is_some())
+        .map(|o| rsage_sim::triggers::Waypoint {
+            position: [o.position[0], o.position[1]],
+            labels: [1, 2, 3].map(|i| {
+                let key = format!("waypointPathLabel{i}");
+                o.properties.ascii(&key).unwrap_or_default().to_string()
+            }),
+        })
+        .collect();
     Ok(Skirmish {
         registry,
         production,
         scripts: sources,
         lists,
         triggers,
+        waypoints,
     })
 }

@@ -1,4 +1,4 @@
-//! Map trigger areas (PolygonTrigger.cpp) and an object's entered/exited bookkeeping
+//! Map trigger areas (PolygonTrigger.cpp), waypoints and an object's entered/exited bookkeeping
 //! (Object::setTriggerAreaFlagsForChangeInPosition, updateTriggerAreaFlags). Original
 //! source copyright Electronic Arts; see docs/LICENSE.md and docs/NOTICE.md.
 //!
@@ -34,6 +34,14 @@ impl TriggerArea {
         let half_height = (hi[1] + lo[1]) as f32 / 2.0;
         (half_height * half_height + half_width * half_width).sqrt()
     }
+}
+
+/// One map Waypoint, in TerrainLogic's list order; newMap snaps it to the ground.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Waypoint {
+    pub position: [f32; 2],
+    pub labels: [String; 3],
 }
 
 /// Object's m_iPos, m_enteredOrExitedFrame and m_triggerInfo (area index, isInside).
@@ -77,6 +85,10 @@ impl Flags {
             }
         }
         changed
+    }
+    /// Object::isInside.
+    pub fn inside(&self, area: usize) -> bool {
+        self.infos.iter().any(|&(a, inside)| inside && a == area)
     }
     /// updateTriggerAreaFlags exactly as written: compaction stops at the first
     /// area the object has left, dropping it and every later one.

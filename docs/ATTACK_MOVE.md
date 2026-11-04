@@ -31,6 +31,9 @@ Construction: the three nested attack-move machines of an `AIStateMachine` each 
 offset when the object is created ([OBJECTS](OBJECTS.md)). Leaving the state re-enters the
 nested idle (one more draw).
 
-Not ported: crate pick-up, jets, mood-matrix action adjustments, team targets, passive
+`AIMoveToState::update` converts an alert or aggressive AI unit's plain move into this
+state (`MM_Action_Move`, `MAA_Action_To_AttackMove`; not for angry-mob infantry).
+
+Not ported: crate pick-up, jets, other mood-matrix action adjustments, team targets, passive
 mood, stealth, containers, waypoint attack-follow, shot limits, map-edge clipping of the
 goal.

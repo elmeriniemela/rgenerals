@@ -77,15 +77,15 @@ in every frame: countdown timers, then per list its top-level scripts and active
 non-subroutine groups, with difficulty (Normal), delay, one-shot, false actions and
 subroutines as `executeScript`. Ported conditions: CONDITION_TRUE/FALSE, FLAG, COUNTER,
 TIMER_EXPIRED, PLAYER_HAS_OBJECT_COMPARISON (object-type lists), BUILT_BY_PLAYER,
-PLAYER_HAS_CREDITS (reversed operands), START_POSITION_IS, SKIRMISH_PLAYER_FACTION and
-the three power checks. Ported actions: NO_OP, flags, counters, the two timers,
+PLAYER_HAS_CREDITS (reversed operands), START_POSITION_IS, SKIRMISH_PLAYER_FACTION,
+the three power checks and TEAM_INSIDE_AREA_PARTIALLY. Ported actions: NO_OP, flags, counters, the two timers,
 STOP/RESTART_TIMER, ENABLE/DISABLE_SCRIPT, CALL_SUBROUTINE, OBJECTLIST_ADDOBJECTTYPE,
 PLAYER_GIVE_MONEY, base/unit construction switches, SKIRMISH_BUILD_BUILDING and
 AI_PLAYER_BUILD_SUPPLY_CENTER. BUILD_TEAM dispatches by qualified prototype name to the original priority queue.
-TEAM_GUARD_AREA guards a qualified map trigger area ([GUARD](GUARD.md#trigger-area-guards)).
-Reaching another condition skips that script for the
+TEAM_GUARD_AREA guards a qualified map trigger area ([GUARD](GUARD.md#trigger-area-guards));
+team hooks and sequences are below. Reaching another condition skips that script for the
 frame (neither branch runs); another action is skipped; each records one boundary per
-name. Team conditions evaluate once, without a condition team.
+name. Scripts whose conditions name a team evaluate once, without a condition team.
 
 ## Skirmish AI base building
 
@@ -152,9 +152,9 @@ priority, limits, timeouts and qualified production/OnCreate script names.
 | Ready on idle/60-second timeout; mark active, run OnCreate next ScriptEngine update | AIPlayer `checkReadyTeams`; Team `setActive`/`updateState` |
 
 Activated teams' OnCreate guards run TEAM_GUARD_AREA on the original polygon guard
-machine. Sequential team scripts, transport loading, reinforcement selection and
-team combat behavior require their own original state machines; preserve explicit
-boundaries where creation scripts reach them rather than substitute a controller.
+machine. Transport loading, reinforcement selection and team combat behavior require
+their own original state machines; preserve explicit boundaries where scripts reach
+them rather than substitute a controller.
 
 
 Production is enabled for the host's qualified team catalog (`rsage_sim::teams` and
@@ -181,5 +181,27 @@ Synthetic tests cover priorities/limits, money/factory rejection, recruitment,
 required/optional completion, timeout/disband, callback timing and clone identity;
 installed checks cover qualified composition and CPU-only viewer preparation of a
 synthetic stock skirmish. This is source-derived/stock-data evidence, not executable
-verification. Transport partitioning, sequential/generic hooks and reinforcement
-selection remain open; trained teams guard their perimeter polygons.
+verification. Transport partitioning and reinforcement selection remain open; trained
+teams guard their perimeter polygons and launch their attack sequences.
+
+## Team hooks and sequential scripts
+
+`objects/team_scripts.rs` ports Team::updateGenericScripts: after each player's
+AISkirmishPlayer update, every non-removed instance of the player's prototypes (newest
+first) evaluates its teamGenericScriptHook0..15 conditions with the team as calling
+team and no active, difficulty or delay check; a missing script disables its slot
+and a one-shot hook stops after firing. TEAM_INSIDE_AREA_PARTIALLY is true when any
+considered member (live, not inert, locomotor surfaces matching; no AI counts as
+ground) is inside the area. TEAM_EXECUTE_SEQUENTIAL_SCRIPT(_LOOPING) idles the team and
+chains the script behind its running sequence. After `updateTeamStates`, each step runs
+when the team group is idle, further steps run in the same frame while it stays idle
+(spin limit 20), a dead group drops its chain and a finished script loops or ends.
+Wait/timer actions are not ported, so steps never wait for frames. Ported sequence
+actions: TEAM_LOAD_TRANSPORTS without both passengers and transports (otherwise a
+boundary) and SKIRMISH_MOVE_TO_APPROACH_PATH (closest waypoint labeled with the
+enemy's start, groupMoveToPosition from script). The stock `_LAUNCH_ATTACK` wave at
+5403 moves the first Rangers in columns to the Center1 waypoint; three Humvees reach
+MinVehiclesForGroup, whose vehicle formation is a boundary, and following the path
+and TEAM_HUNT are unported (`scenarios/skirmish-start.json`). An alert or aggressive AI
+unit's plain AI_MOVE_TO becomes an attack move (getMoodMatrixActionAdjustment), so the
+aggressive replacement-dozer team attack-moves to its build sites.

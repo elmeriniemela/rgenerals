@@ -1,5 +1,5 @@
 {
-  "review": "Player 1 sends one Ranger into the southern USA AI base after its first Normal wave activated. The OnCreate scripts order the Ranger team to guard the AI's inner perimeter polygon and the Humvee team its outer perimeter (TEAM_GUARD_AREA, [Skirmish]My*Perimeter qualified by start index). Watch the guards drive to the polygon centers beside the Command Center and wait; when the intruder crosses into the outer polygon the Humvees attack it. The Rangers ignore it: it never enters the inner polygon. TEAM_LOAD_TRANSPORTS, team target sharing and generic attack scripts remain boundaries.",
+  "review": "Player 1 sends one Ranger into the southern USA AI base while its first Normal wave trains. The OnCreate scripts order the Ranger team to guard the AI's inner perimeter polygon and the Humvee team its outer perimeter (TEAM_GUARD_AREA, [Skirmish]My*Perimeter qualified by start index). Watch the guards drive to the polygon centers beside the Command Center and wait; when the intruder crosses into the outer polygon the Humvees attack it. The Rangers ignore it: it never enters the inner polygon. The run ends just before the first attack wave launches at 5403 (skirmish-start covers it); team target sharing remains a boundary.",
   "expect": [
     {
       "tick": 4200,
@@ -28,7 +28,7 @@
       "within": 60
     },
     {
-      "tick": 6000,
+      "tick": 4400,
       "object": 164,
       "see": "The intruder still walks through the combat zone, outside the outer polygon: the Humvees stay",
       "state": "AI_GUARD",
@@ -40,7 +40,7 @@
       "shots": 0
     },
     {
-      "tick": 6400,
+      "tick": 4800,
       "object": 164,
       "see": "It crossed into OuterPerimeter2; the next guard scan finds it inside the polygon and the Humvees chase",
       "state": "AI_GUARD",
@@ -51,19 +51,19 @@
       "within": 80
     },
     {
-      "tick": 6600,
+      "tick": 5000,
       "object": 158,
       "see": "The Humvees kill the intruding Ranger",
       "dead": true
     },
     {
-      "tick": 6600,
+      "tick": 5000,
       "object": 164,
       "see": "The lead Humvee fired its turret gun",
       "min_shots": 1
     },
     {
-      "tick": 6600,
+      "tick": 5000,
       "object": 157,
       "see": "The inner-perimeter Rangers never fire: the intruder never entered InnerPerimeter2",
       "state": "AI_GUARD",
@@ -75,7 +75,7 @@
       "shots": 0
     },
     {
-      "tick": 7500,
+      "tick": 5400,
       "object": 164,
       "see": "With no enemy left the Humvee returns to the area center and guards again",
       "state": "AI_GUARD",
@@ -90,7 +90,7 @@
   "rules": "zero_hour_1_04_source_subset_v1",
   "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
   "seed": 1,
-  "tick_limit": 7500,
+  "tick_limit": 5400,
   "terrain": {
     "map": "maps/tournament desert/tournament desert.map",
     "active_boundary": 0
@@ -204,7 +204,7 @@
       }
     },
     {
-      "tick": 4200,
+      "tick": 2600,
       "player": 1,
       "message": {
         "type": "create_selected_group",
@@ -215,7 +215,7 @@
       }
     },
     {
-      "tick": 4201,
+      "tick": 2601,
       "player": 1,
       "message": {
         "type": "do_move_to",

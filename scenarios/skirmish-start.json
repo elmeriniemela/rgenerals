@@ -1,5 +1,5 @@
 {
-  "review": "A ten-minute Tournament Desert skirmish from stock PlayerTemplates. Player 1 recorded commands build power, a barracks and one Ranger in the north. The southern USA AI runs its stock Normal scripts: BUILD_TEAM trains a second dozer, both builders expand the base, the completed supply center spawns its free Chinook and trains two paid gatherers. Automatic production conditions select the first three-Ranger and three-Humvee teams and later Missile Defender, Comanche and other teams. Watch units exit their factories, complete the authored compositions and activate. Rangers animate even though none exists at load. Activated Ranger and Humvee teams drive to the AI's inner and outer perimeter polygon centers and guard them (TEAM_GUARD_AREA); transport partitioning, generic/sequential attack scripts and broader team behavior remain explicit boundaries. Map objects, construction meshes, door animations and effects are not drawn.",
+  "review": "A ten-minute Tournament Desert skirmish from stock PlayerTemplates. Player 1 recorded commands build power, a barracks and one Ranger in the north. The southern USA AI runs its stock Normal scripts: BUILD_TEAM trains a second dozer (its aggressive team turns its build moves into attack moves), both builders expand the base, the completed supply center spawns its free Chinook and trains three paid gatherers. Automatic production conditions select the first three-Ranger and three-Humvee teams and later Missile Defender, Comanche and other teams. Watch units exit their factories, complete the authored compositions and activate. Rangers animate even though none exists at load. Activated Ranger and Humvee teams drive to the AI's inner and outer perimeter polygon centers and guard them (TEAM_GUARD_AREA). At about three minutes the first attack wave launches: the teams' generic hook starts the sequential attack script, the Rangers walk north in columns to the closest Center1 approach-path waypoint and wait there; the Humvees stop guarding and stay (three-vehicle formation moves are not ported). Following the approach path, TEAM_HUNT, transport partitioning and broader team behavior remain explicit boundaries. Map objects, construction meshes, door animations and effects are not drawn.",
   "expect": [
     {
       "tick": 1,
@@ -120,7 +120,7 @@
     },
     {
       "tick": 1200,
-      "object": 156,
+      "object": 155,
       "see": "The center has not completed construction and its free Chinook has not spawned",
       "removed": true
     },
@@ -146,21 +146,21 @@
     },
     {
       "tick": 2110,
-      "object": 156,
-      "see": "The free Chinook has spawned after completion and is loading supplies",
-      "unit": "AmericaVehicleChinook",
-      "player": 2,
-      "state": "AI_DOCK",
-      "boxes": 4,
-      "altitude": 100
-    },
-    {
-      "tick": 2110,
       "object": 157,
       "see": "The first Ranger belongs to an inactive team while the remaining required members train",
       "unit": "AmericaInfantryRanger",
       "team": "USA N 1ST Wave Rangers1",
       "team_active": false
+    },
+    {
+      "tick": 2400,
+      "object": 155,
+      "see": "The free Chinook has spawned after completion and is loading supplies",
+      "unit": "AmericaVehicleChinook",
+      "player": 2,
+      "state": "AI_DOCK",
+      "boxes": 5,
+      "altitude": 100
     },
     {
       "tick": 2500,
@@ -169,6 +169,19 @@
       "unit": "AmericaInfantryRanger",
       "team": "USA N 1ST Wave Rangers1",
       "team_active": true
+    },
+    {
+      "tick": 2750,
+      "object": 156,
+      "see": "Then its war factory",
+      "player": 2,
+      "unit": "AmericaWarFactory",
+      "near": [
+        695,
+        1998
+      ],
+      "within": 1,
+      "construction": -1
     },
     {
       "tick": 3000,
@@ -182,7 +195,7 @@
       ],
       "within": 1,
       "construction": -1,
-      "money": 925
+      "money": 725
     },
     {
       "tick": 3000,
@@ -194,43 +207,16 @@
     },
     {
       "tick": 3000,
-      "object": 161,
+      "object": 160,
       "see": "The third required Ranger completes the authored composition",
       "unit": "AmericaInfantryRanger",
       "team": "USA N 1ST Wave Rangers1",
       "team_active": true
     },
     {
-      "tick": 4500,
-      "object": 163,
-      "see": "Then its airfield",
-      "player": 2,
-      "unit": "AmericaAirfield",
-      "near": [
-        943,
-        2411
-      ],
-      "within": 1,
-      "construction": -1
-    },
-    {
-      "tick": 5300,
-      "object": 155,
-      "see": "Then its war factory",
-      "player": 2,
-      "unit": "AmericaWarFactory",
-      "near": [
-        695,
-        1998
-      ],
-      "within": 1,
-      "construction": -1,
-      "money": 3825
-    },
-    {
       "tick": 6000,
-      "object": 160,
-      "see": "The center has trained its additional gatherers through economy work orders",
+      "object": 161,
+      "see": "The center trains its paid gatherers through economy work orders",
       "unit": "AmericaVehicleChinook",
       "team": "teamSkirmishAmerica1",
       "altitude": 100
@@ -238,7 +224,15 @@
     {
       "tick": 6000,
       "object": 162,
-      "see": "The second paid gatherer serves the same center: the stock Normal total is three including the free one",
+      "see": "A second paid gatherer serves the same center",
+      "unit": "AmericaVehicleChinook",
+      "team": "teamSkirmishAmerica1",
+      "altitude": 100
+    },
+    {
+      "tick": 6000,
+      "object": 163,
+      "see": "A third paid gatherer too: the free Chinook (no preferred dock, force-wanting) was counted by queueSupplyTruck's loose-truck branch, not the free-spawn order, so the stock Normal total of three excludes it",
       "unit": "AmericaVehicleChinook",
       "team": "teamSkirmishAmerica1",
       "altitude": 100
@@ -270,28 +264,47 @@
     {
       "tick": 6000,
       "object": 164,
-      "see": "The Humvee team's OnCreate script sends it to guard the outer perimeter polygon",
-      "state": "AI_GUARD",
+      "see": "The Humvees guarded the outer perimeter until the 5403 attack launch idled the team for its sequence; a three-Humvee group reaches MinVehiclesForGroup 3, whose vehicle formation move is not ported, so it stays put",
+      "state": "AI_IDLE",
       "near": [
-        1009,
-        2181
+        984,
+        2204
       ],
-      "within": 60
+      "within": 5
     },
     {
       "tick": 6000,
       "object": 157,
-      "see": "The activated Ranger team guards its inner perimeter polygon's center",
-      "state": "AI_GUARD",
+      "see": "At the launch the Ranger team's sequence (USA Attack Enemy Base Center) moves it in columns toward the closest Center1 approach-path waypoint",
+      "state": "AI_FOLLOW_PATH"
+    },
+    {
+      "tick": 6100,
+      "object": 167,
+      "see": "Then its airfield",
+      "player": 2,
+      "unit": "AmericaAirfield",
       "near": [
-        1024,
-        2180
+        943,
+        2411
       ],
-      "within": 40
+      "within": 1,
+      "construction": -1
+    },
+    {
+      "tick": 6600,
+      "object": 157,
+      "see": "The Rangers wait at that waypoint: following the approach path and TEAM_HUNT remain boundaries",
+      "state": "AI_IDLE",
+      "near": [
+        990,
+        1511
+      ],
+      "within": 30
     },
     {
       "tick": 10900,
-      "object": 174,
+      "object": 175,
       "see": "Then its strategy center",
       "player": 2,
       "unit": "AmericaStrategyCenter",
@@ -304,7 +317,7 @@
     },
     {
       "tick": 18000,
-      "object": 175,
+      "object": 176,
       "see": "The second list power plant is complete; supply income funds continued expansion",
       "player": 2,
       "unit": "AmericaPowerPlant",
@@ -315,7 +328,7 @@
       "within": 1,
       "construction": -1,
       "power": 15,
-      "money": 2425
+      "money": 1225
     },
     {
       "tick": 18000,
@@ -331,7 +344,7 @@
     },
     {
       "tick": 18000,
-      "object": 176,
+      "object": 177,
       "see": "Supply income also funds the scripts supply drop zone (its own cash-drop behavior remains unported)",
       "unit": "AmericaSupplyDropZone",
       "construction": -1,
@@ -339,7 +352,7 @@
     },
     {
       "tick": 18000,
-      "object": 171,
+      "object": 174,
       "see": "Later production conditions also train an airfield Comanche team",
       "unit": "AmericaVehicleComanche",
       "team": "USA N 3W Comanche Guards1",

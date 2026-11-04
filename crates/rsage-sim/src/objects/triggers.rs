@@ -3,7 +3,7 @@
 //! qualification and the TEAM_GUARD_AREA command path.
 use super::*;
 use crate::scripts::Engine;
-use crate::triggers::TriggerArea;
+use crate::triggers::{TriggerArea, Waypoint};
 
 /// Scripts.h skirmish perimeter names.
 const MY_INNER_PERIMETER: &str = "[Skirmish]MyInnerPerimeter";
@@ -32,6 +32,29 @@ impl World {
             self.trigger_moved(index);
         }
         Ok(())
+    }
+    /// The map's waypoints in TerrainLogic's list order.
+    pub fn enable_waypoints(&mut self, waypoints: Vec<Waypoint>) {
+        self.waypoints = waypoints.into();
+    }
+    /// TerrainLogic::getClosestWaypointOnPath: labels compare without case; the
+    /// first of equally close waypoints wins. Returns the snapped location.
+    pub(super) fn closest_waypoint_on_path(&self, pos: [f32; 3], label: &str) -> Option<[f32; 3]> {
+        if label.is_empty() {
+            return None;
+        }
+        let mut closest: Option<([f32; 2], f32)> = None;
+        for w in self.waypoints.iter() {
+            if !w.labels.iter().any(|l| l.eq_ignore_ascii_case(label)) {
+                continue;
+            }
+            let [x, y] = w.position;
+            let d = (x - pos[0]) * (x - pos[0]) + (y - pos[1]) * (y - pos[1]);
+            if closest.is_none_or(|(_, best)| d < best) {
+                closest = Some((w.position, d));
+            }
+        }
+        closest.map(|([x, y], _)| [x, y, self.ground_height(x, y)])
     }
     pub fn trigger_areas(&self) -> Option<&[TriggerArea]> {
         self.trigger_areas.as_deref()
@@ -83,7 +106,7 @@ impl World {
         self.triggers_changed
     }
     /// ScriptEngine::getQualifiedTriggerAreaByName, then TerrainLogic's first match.
-    fn qualified_trigger_area(&self, current: u32, name: &str) -> Option<usize> {
+    pub(super) fn qualified_trigger_area(&self, current: u32, name: &str) -> Option<usize> {
         let start = |player: u32| {
             self.players
                 .as_ref()
@@ -123,17 +146,20 @@ impl World {
             .iter()
             .position(|a| a.name == name)
     }
-    /// ScriptEngine::getTeamNamed for the ported contexts (no condition team).
-    fn script_team(&self, engine: &Engine, name: &str) -> Option<u32> {
+    /// ScriptEngine::getTeamNamed: the calling team, then the condition team.
+    pub(super) fn script_team(&self, engine: &Engine, name: &str) -> Option<u32> {
         if name == THIS_TEAM {
-            return engine.calling_team;
+            return engine.calling_team.or(engine.condition_team);
         }
         let registry = self.players.as_ref()?;
         let system = self.teams.as_ref()?;
-        if let Some(calling) = engine.calling_team {
-            let prototype = system.instances[calling as usize].prototype;
+        for team in [engine.calling_team, engine.condition_team]
+            .into_iter()
+            .flatten()
+        {
+            let prototype = system.instances[team as usize].prototype;
             if registry.teams[prototype].name == name {
-                return Some(calling);
+                return Some(team);
             }
         }
         let prototype = registry.team(name)?;

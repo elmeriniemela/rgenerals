@@ -248,7 +248,7 @@ fn a_skirmish_builds_players_and_teams_from_the_slots_map_and_skirmish_scripts()
         }]
     );
     assert!(
-        spec.other_hooks
+        spec.generic_hooks
             .contains(&"USA Attack Sequence Center1".to_string())
     );
 }

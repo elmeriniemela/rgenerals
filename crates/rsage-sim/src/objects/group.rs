@@ -1,4 +1,5 @@
-//! AIGroup.cpp player infantry orders and single-vehicle individual fallback.
+//! AIGroup.cpp infantry columns and the individual fallback for groups with fewer
+//! vehicles than MinVehiclesForGroup (friend_moveVehicleToPos then declines).
 use super::*;
 const CELL: f32 = crate::pathfinding::CELL_SIZE;
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -71,30 +72,32 @@ impl World {
         self.config_crc = crc.value();
         Ok(())
     }
-    fn group_ai_command(&mut self, id: u32, path: Vec<[f32; 3]>, tighten: bool) {
-        self.command(
-            id,
-            CommandSource::Player,
-            |ai, view, rng, effects, data, ctx| {
-                let ModuleData::AiUpdate {
-                    forbid_player_commands,
-                    ..
-                } = *data
-                else {
-                    unreachable!()
-                };
-                ai.group_move(
-                    view,
-                    id,
-                    rng,
-                    effects,
-                    ctx,
-                    path,
-                    tighten,
-                    forbid_player_commands,
-                )
-            },
-        );
+    fn group_ai_command(
+        &mut self,
+        id: u32,
+        path: Vec<[f32; 3]>,
+        tighten: bool,
+        source: CommandSource,
+    ) {
+        self.command(id, source, |ai, view, rng, effects, data, ctx| {
+            let ModuleData::AiUpdate {
+                forbid_player_commands,
+                ..
+            } = *data
+            else {
+                unreachable!()
+            };
+            ai.group_move(
+                view,
+                id,
+                rng,
+                effects,
+                ctx,
+                path,
+                tighten,
+                forbid_player_commands,
+            )
+        });
     }
     fn adjust_group_destination(
         &mut self,
@@ -167,12 +170,21 @@ impl World {
         self.pathfinder = Some(finder);
         result
     }
-    pub(super) fn group_move_to_position(&mut self, ids: &[u32], position: [f32; 3]) {
+    pub(super) fn group_move_to_position(
+        &mut self,
+        ids: &[u32],
+        position: [f32; 3],
+        source: CommandSource,
+    ) {
+        if !self.movement_enabled {
+            self.group_move_unpathed(ids, position, source);
+            return;
+        }
         // A parked jet stores the order and takes off first (JetAIUpdate::aiDoCommand).
         let ids: Vec<u32> = ids
             .iter()
             .copied()
-            .filter(|&id| !self.jet_gate(id, CommandSource::Player, JetCommand::MoveTo(position)))
+            .filter(|&id| !self.jet_gate(id, source, JetCommand::MoveTo(position)))
             .collect();
         let ids = ids.as_slice();
         if ids.is_empty() {
@@ -192,12 +204,13 @@ impl World {
                 })
             })
             .collect();
+        let vehicles = members.iter().filter(|m| m.mover.vehicle).count();
         if members.len() != ids.len()
             || members
                 .iter()
                 .any(|m| !m.mover.infantry && !m.mover.vehicle)
-            || (members.iter().any(|m| m.mover.vehicle)
-                && (members.len() != 1 || self.group_config.min_vehicles <= 1))
+            || (vehicles > 0
+                && (vehicles != members.len() || vehicles as i32 >= self.group_config.min_vehicles))
         {
             self.boundary(
                 ids[0],
@@ -221,13 +234,14 @@ impl World {
             *v /= members.len() as f32;
         }
         let path = self.group_ground_path(&members, position, center, min, max);
-        let did_infantry = path
-            .as_ref()
-            .is_some_and(|p| self.group_columns(&members, p, position, center));
+        let did_infantry = vehicles == 0
+            && path
+                .as_ref()
+                .is_some_and(|p| self.group_columns(&members, p, position, center, source));
         let terrain = self.terrain.clone().unwrap();
         let e = terrain.info().extent;
         let factor = self.group_config.click_to_gather;
-        let mut gather = factor > 0.0;
+        let mut gather = source == CommandSource::Player && factor > 0.0;
         for i in 0..2 {
             let delta = (max[i] - min[i]) * (factor - 1.0) * 0.5;
             min[i] -= delta;
@@ -251,7 +265,7 @@ impl World {
             for m in &members {
                 let mut clipped = goal;
                 clamp(&mut clipped, e.lo, e.hi, self.partition_cell_size * 0.5);
-                self.group_ai_command(m.mover.id, vec![clipped], true);
+                self.group_ai_command(m.mover.id, vec![clipped], true, source);
             }
             for m in &members {
                 self.pathfinder
@@ -281,30 +295,57 @@ impl World {
             self.adjust_group_destination(&m, &mut dest, Some(goal));
             clamp(&mut dest, e.lo, e.hi, self.partition_cell_size * 0.5);
             let id = m.mover.id;
-            self.command(
-                id,
-                CommandSource::Player,
-                |ai, view, rng, effects, data, ctx| {
-                    let ModuleData::AiUpdate {
-                        forbid_player_commands,
-                        ..
-                    } = *data
-                    else {
-                        unreachable!()
-                    };
-                    ai.move_to_position(
-                        view,
-                        id,
-                        rng,
-                        effects,
-                        ctx,
-                        dest,
-                        true,
-                        forbid_player_commands,
-                        CommandSource::Player,
-                    )
-                },
-            );
+            self.command(id, source, |ai, view, rng, effects, data, ctx| {
+                let ModuleData::AiUpdate {
+                    forbid_player_commands,
+                    ..
+                } = *data
+                else {
+                    unreachable!()
+                };
+                ai.move_to_position(
+                    view,
+                    id,
+                    rng,
+                    effects,
+                    ctx,
+                    dest,
+                    true,
+                    forbid_player_commands,
+                    source,
+                )
+            });
+        }
+    }
+    /// Without movement services groupMoveToPosition's formation, gather and
+    /// pathfinder placement are not ported: every mobile member gets the destination.
+    fn group_move_unpathed(&mut self, ids: &[u32], position: [f32; 3], source: CommandSource) {
+        for &id in ids {
+            let o = self.object(id).unwrap();
+            let mobile = !self.templates[o.template].is_kind_of("IMMOBILE");
+            self.command(id, source, |ai, view, rng, effects, data, ctx| {
+                let ModuleData::AiUpdate {
+                    forbid_player_commands,
+                    ..
+                } = *data
+                else {
+                    unreachable!()
+                };
+                ai.move_to_position(
+                    view,
+                    id,
+                    rng,
+                    effects,
+                    ctx,
+                    position,
+                    mobile,
+                    forbid_player_commands,
+                    source,
+                )
+            });
+        }
+        if let Some(&first) = ids.first() {
+            self.boundary(first, "move: group formation/pathfinding not ported");
         }
     }
     /// friend_moveInfantryToPos, with occupancy/commands applied in sorted order.
@@ -314,8 +355,13 @@ impl World {
         path: &crate::route::Path,
         pos: [f32; 3],
         center: [f32; 3],
+        source: CommandSource,
     ) -> bool {
         let terrain = self.terrain.clone().unwrap();
+        // clampToMap: an AI player's units stay inside the maximum pathfind extent.
+        let computer = members
+            .last()
+            .is_some_and(|m| self.ai_controlled(m.mover.id));
         let Some(plans) = infantry_columns(
             members,
             path,
@@ -323,6 +369,7 @@ impl World {
             center,
             self.group_config.min_infantry,
             &terrain,
+            computer,
         ) else {
             return false;
         };
@@ -331,7 +378,7 @@ impl World {
         }
         for (m, mut waypoints) in plans {
             self.adjust_group_destination(&m, waypoints.last_mut().unwrap(), None);
-            self.group_ai_command(m.mover.id, waypoints, false);
+            self.group_ai_command(m.mover.id, waypoints, false, source);
         }
         true
     }
@@ -344,6 +391,7 @@ fn infantry_columns(
     center: [f32; 3],
     min_infantry: i32,
     terrain: &crate::terrain::Terrain,
+    computer: bool,
 ) -> Option<Vec<(Member, Vec<[f32; 3]>)>> {
     let mut nodes = vec![0];
     while let Some(n) = path.nodes[*nodes.last().unwrap()].next_optimized {
@@ -424,7 +472,11 @@ fn infantry_columns(
         }
     }
     let mut factors = [0; 5];
-    let e = terrain.info().extent;
+    let e = if computer {
+        terrain.info().maximum_pathfind_extent
+    } else {
+        terrain.info().extent
+    };
     let mut plans = vec![];
     for m in sorted {
         let factor = factors[(m.five + 2) as usize];
@@ -573,6 +625,7 @@ mod tests {
                 center,
                 3,
                 &terrain,
+                false,
             );
             assert_eq!(
                 result.is_some(),

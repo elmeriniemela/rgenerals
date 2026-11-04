@@ -240,7 +240,7 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 });
             }
             team_specs = game.production;
-            triggers = Some(game.triggers);
+            triggers = Some((game.triggers, game.waypoints));
             source.players = Some(game.registry);
             script_lists = game.lists;
         }
@@ -487,8 +487,9 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 .enable_team_production(team_specs, store.team_rules())
                 .map_err(Error)?;
         }
-        if let Some(areas) = triggers {
+        if let Some((areas, waypoints)) = triggers {
             initial.enable_trigger_areas(areas).map_err(Error)?;
+            initial.enable_waypoints(waypoints);
         }
         if !script_lists.is_empty() {
             initial.enable_scripts(script_lists).map_err(Error)?;

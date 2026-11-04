@@ -119,6 +119,11 @@ pub trait World {
     fn ai_controlled(&self, _id: u32) -> bool {
         false
     }
+    /// getMoodMatrixActionAdjustment applies: AI-controlled and not an angry-mob
+    /// member (INFANTRY with IGNORED_IN_GUI).
+    fn mood_adjusts(&self, _id: u32) -> bool {
+        false
+    }
     /// Trigger area `area`'s getCenterPoint and getRadius.
     fn trigger_area(&self, _area: usize) -> Option<([f32; 3], f32)> {
         None
@@ -296,6 +301,8 @@ pub struct Effects {
     /// The turret FIRE state's `preFireCurrentWeapon` / pre-attack reset, in order.
     pub weapon_calls: Vec<turret::Fire>,
     mood_target: Option<u32>,
+    /// AIMoveToState::update's mood conversion: aiAttackMoveToPosition(CMD_FROM_AI).
+    attack_move: Option<[f32; 3]>,
     /// doLocomotor's command and sleep for a ground mover.
     pub loco: Option<(motion::LocoCommand, u32)>,
     /// Diagnostic boundary notes (not authoritative state).
@@ -976,10 +983,21 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 (Some(m), Some(c)) => self.ai.tighten.update(m, c),
                 _ => sm::FAILURE,
             },
-            AI_MOVE_TO => match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
-                (Some(m), Some(c)) => m.update_move_to(&mut self.ai.move_to, c),
-                _ => sm::CONTINUE,
-            },
+            AI_MOVE_TO => {
+                // MM_Action_Move: an alert or aggressive AI unit's move becomes an
+                // attack move (MAA_Action_To_AttackMove).
+                if self.nest == Nest::None
+                    && matches!(self.ai.attitude, AI_ALERT | AI_AGGRESSIVE)
+                    && self.world.mood_adjusts(self.id)
+                {
+                    self.effects.attack_move = Some(self.ai.goal_position);
+                    return sm::CONTINUE;
+                }
+                match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
+                    (Some(m), Some(c)) => m.update_move_to(&mut self.ai.move_to, c),
+                    _ => sm::CONTINUE,
+                }
+            }
             AI_ATTACK_MOVE_TO => self.update_attack_move(),
             // AIDeadState::update: no locomotor goal, stays effectively dead.
             AI_DEAD => {
@@ -1204,6 +1222,13 @@ impl Ai {
     /// setAttitude (a team's initial attitude when the object joins it).
     pub fn set_attitude(&mut self, attitude: i8) {
         self.s.attitude = attitude;
+    }
+    pub fn attitude(&self) -> i8 {
+        self.s.attitude
+    }
+    /// AIUpdateInterface::isIdle for the plain AIUpdate; a stateless machine is idle.
+    pub fn is_idle(&self) -> bool {
+        self.state().is_none_or(|s| s == AI_IDLE)
     }
     pub fn hash_mood(&self, crc: &mut rsage_compat::checksum::Crc) {
         if self.s.mood.is_some() {
@@ -1476,6 +1501,19 @@ impl Ai {
         } else {
             None
         };
+        if let Some(goal) = effects.attack_move.take() {
+            self.attack_move_to_position(
+                world,
+                id,
+                rng,
+                effects,
+                ctx.as_deref_mut(),
+                goal,
+                true,
+                false,
+                CommandSource::Ai,
+            );
+        }
         if let Some(victim) = effects.mood_target.take() {
             self.attack_object(
                 world,

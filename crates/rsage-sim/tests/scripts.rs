@@ -137,7 +137,7 @@ fn script_engine_runs_timers_counters_flags_subroutines_and_reports_unported() {
     let unported = script(
         "unported",
         vec![Condition::Unported {
-            name: name("TEAM_INSIDE_AREA_PARTIALLY"),
+            name: name("NAMED_INSIDE_AREA"),
         }],
         vec![Action::SetFlag {
             flag: name("u"),
@@ -190,7 +190,7 @@ fn script_engine_runs_timers_counters_flags_subroutines_and_reports_unported() {
     assert!(!flag(e, "u") && !flag(e, "h"));
     assert_eq!(
         e.unported,
-        vec![("condition TEAM_INSIDE_AREA_PARTIALLY".to_string(), 0)]
+        vec![("condition NAMED_INSIDE_AREA".to_string(), 0)]
     );
     assert_eq!(counter(e, "d"), i32::from(first <= 5));
 }

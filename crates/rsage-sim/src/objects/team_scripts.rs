@@ -1,0 +1,593 @@
+//! Team-run scripts: Team::updateGenericScripts, the sequential-script queue
+//! (ScriptEngine::evaluateAndProgressAllSequentialScripts) and the team conditions
+//! and actions the stock attack sequences reach.
+use super::*;
+use crate::scripts::{Engine, Sequential};
+
+/// ScriptEngine.cpp MAX_SPIN_COUNT.
+const MAX_SPIN_COUNT: u32 = 20;
+
+impl World {
+    /// Team::getControllingPlayer.
+    fn team_owner(&self, instance: u32) -> u32 {
+        let prototype = self.teams.as_ref().unwrap().instances[instance as usize].prototype;
+        self.players.as_ref().unwrap().teams[prototype].owner
+    }
+    /// Team::getTeamAsAIGroup: members with an AI, structures and always-selectables.
+    fn team_group(&self, instance: u32) -> Vec<u32> {
+        self.team_members(instance)
+            .into_iter()
+            .filter(|&id| {
+                let o = self.object(id).unwrap();
+                let t = &self.templates[o.template];
+                o.ai.is_some() || t.is_kind_of("STRUCTURE") || t.is_kind_of("ALWAYS_SELECTABLE")
+            })
+            .collect()
+    }
+    /// AIGroup::isIdle: every member with an AI is idle or effectively dead.
+    fn group_idle(&self, group: &[u32]) -> bool {
+        group.iter().all(|&id| {
+            let o = self.object(id).unwrap();
+            o.ai.as_ref().is_none_or(|ai| ai.is_idle()) || World::effectively_dead(o)
+        })
+    }
+    /// AIGroup::isGroupAiDead (an empty group is dead).
+    fn group_dead(&self, group: &[u32]) -> bool {
+        group
+            .iter()
+            .all(|&id| World::effectively_dead(self.object(id).unwrap()))
+    }
+    /// Player::update's Team::updateGenericScripts for each of the player's team
+    /// instances, prototypes in order and newest instance first. A hook evaluates its
+    /// conditions without the active, difficulty or delay checks; a missing script
+    /// is never tried again and a one-shot hook stops after it fires.
+    pub(super) fn update_generic_team_scripts(&mut self, player: u32) {
+        let (Some(registry), Some(system)) = (self.players.as_ref(), self.teams.as_ref()) else {
+            return;
+        };
+        let instances: Vec<u32> = (0..registry.teams.len())
+            .filter(|&p| registry.teams[p].owner == player)
+            .flat_map(|p| {
+                system
+                    .instances
+                    .iter()
+                    .enumerate()
+                    .rev()
+                    .filter(move |(_, t)| t.prototype == p && !t.removed)
+                    .map(|(i, _)| i as u32)
+            })
+            .collect();
+        let Some(mut engine) = self.scripts.take() else {
+            return;
+        };
+        for instance in instances {
+            let prototype = self.teams.as_ref().unwrap().instances[instance as usize].prototype;
+            let hooks = self.teams.as_ref().unwrap().specs[prototype]
+                .generic_hooks
+                .clone();
+            for (slot, name) in hooks.iter().enumerate().take(16) {
+                let team = &self.teams.as_ref().unwrap().instances[instance as usize];
+                if !team.generic[slot] {
+                    continue;
+                }
+                let script = (!name.is_empty())
+                    .then(|| engine.find_script(name))
+                    .flatten()
+                    .map(|at| engine.script(at).clone());
+                let Some(script) = script else {
+                    self.teams.as_mut().unwrap().instances[instance as usize].generic[slot] = false;
+                    continue;
+                };
+                let saved = engine.calling_team.replace(instance);
+                let value = self.evaluate_script_terms(&mut engine, player, &script);
+                if value == Some(true) {
+                    if script.one_shot {
+                        self.teams.as_mut().unwrap().instances[instance as usize].generic[slot] =
+                            false;
+                    }
+                    engine.fired.push((self.tick, player, script.name.clone()));
+                    self.execute_actions(&mut engine, player, &script.actions);
+                }
+                engine.calling_team = saved;
+            }
+        }
+        self.scripts = Some(engine);
+    }
+    /// evaluateAndProgressAllSequentialScripts for team sequences: a step runs when
+    /// the team's group is idle, and further steps run in the same frame while the
+    /// group stays idle (up to the spin limit). A finished script loops or ends.
+    pub(super) fn update_sequential_scripts(&mut self, engine: &mut Engine) {
+        let mut i = 0;
+        let mut last = usize::MAX;
+        let mut spin = 0;
+        while i < engine.sequential.len() {
+            spin = if i == last { spin + 1 } else { 0 };
+            if spin > MAX_SPIN_COUNT {
+                i += 1;
+                continue;
+            }
+            last = i;
+            let team = engine.sequential[i][0].team;
+            let owner = self.team_owner(team);
+            let current = if self.ai_index(owner).is_some() {
+                owner
+            } else {
+                0
+            };
+            if !self.group_idle(&self.team_group(team)) {
+                i += 1;
+                continue;
+            }
+            let seq = &mut engine.sequential[i][0];
+            seq.current += 1;
+            let (at, step) = (seq.script, seq.current as usize);
+            let action = engine.script(at).actions.get(step).cloned();
+            let Some(action) = action else {
+                // The loop's copy joins this chain before its head is cleaned up.
+                let finished = engine.sequential[i][0].clone();
+                if finished.loops != 0 {
+                    let loops = if finished.loops == -1 {
+                        -1
+                    } else {
+                        finished.loops - 1
+                    };
+                    engine.append_sequential(Sequential { loops, ..finished });
+                }
+                engine.sequential[i].remove(0);
+                if engine.sequential[i].is_empty() {
+                    engine.sequential.remove(i);
+                }
+                continue;
+            };
+            engine.condition_team = Some(team);
+            self.execute_actions(engine, current, std::slice::from_ref(&action));
+            // The group is rebuilt: the action may have changed its members.
+            let group = self.team_group(team);
+            if !self.group_idle(&group) {
+                i += 1;
+            } else if self.group_dead(&group) {
+                engine.sequential.remove(i);
+            }
+        }
+    }
+    /// ScriptEngine::notifyOfTeamDestruction.
+    pub(super) fn team_scripts_destroyed(&mut self, engine: &mut Engine, instance: u32) {
+        engine.sequential.retain(|c| c[0].team != instance);
+        if engine.calling_team == Some(instance) {
+            engine.calling_team = None;
+        }
+        if engine.condition_team == Some(instance) {
+            engine.condition_team = None;
+        }
+    }
+    /// evaluateTeamInsideAreaPartially: someInsideSomeOutside || allInside, so some
+    /// considered member is inside. Dead and inert members and members whose
+    /// locomotor surfaces miss `surfaces` are not considered.
+    pub(super) fn team_inside_area(
+        &self,
+        engine: &Engine,
+        current: u32,
+        team: &str,
+        area: &str,
+        surfaces: i32,
+    ) -> bool {
+        let Some(area) = self.qualified_trigger_area(current, area) else {
+            return false;
+        };
+        let Some(instance) = self.script_team(engine, team) else {
+            return false;
+        };
+        // locoSetMatches: bit 1 is ground, bit 2 becomes LOCOMOTORSURFACE_AIR.
+        let wanted = (surfaces as u32 & 1) | ((surfaces as u32 & 2) << 2);
+        self.team_members(instance).into_iter().any(|id| {
+            let o = self.object(id).unwrap();
+            let valid = match &o.ai {
+                Some(ai) => ai.motion().map_or(0, |m| m.mover.surfaces),
+                None => crate::pathfinding::LOCOMOTORSURFACE_GROUND,
+            };
+            valid & wanted != 0
+                && !World::effectively_dead(o)
+                && !self.templates[o.template].is_kind_of("INERT")
+                && o.triggers.inside(area)
+        })
+    }
+    /// doTeamStartSequentialScript: the team idles so the sequence can start.
+    pub(super) fn team_start_sequential(
+        &mut self,
+        engine: &mut Engine,
+        team: &str,
+        script: &str,
+        loops: i32,
+    ) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        let Some(at) = engine.find_script(script) else {
+            return;
+        };
+        for id in self.team_group(instance) {
+            let o = self.object(id).unwrap();
+            if o.ai.is_none() {
+                continue;
+            }
+            let projectile = self.templates[o.template].is_kind_of("PROJECTILE");
+            self.command(
+                id,
+                CommandSource::Ai,
+                |ai, view, rng, effects, data, ctx| {
+                    let ModuleData::AiUpdate {
+                        forbid_player_commands,
+                        ..
+                    } = *data
+                    else {
+                        unreachable!()
+                    };
+                    ai.idle(
+                        view,
+                        id,
+                        rng,
+                        effects,
+                        ctx,
+                        projectile,
+                        forbid_player_commands,
+                        CommandSource::Ai,
+                    )
+                },
+            );
+        }
+        engine.append_sequential(Sequential {
+            team: instance,
+            script: at,
+            loops,
+            current: -1,
+        });
+    }
+    /// doLoadAllTransports: without both passengers and transports the partition
+    /// has no solution and nothing happens.
+    pub(super) fn team_load_transports(&mut self, engine: &Engine, team: &str) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        let (transports, units): (Vec<u32>, Vec<u32>) =
+            self.team_members(instance).into_iter().partition(|&id| {
+                let o = self.object(id).unwrap();
+                self.templates[o.template].is_kind_of("TRANSPORT")
+            });
+        if !transports.is_empty() && !units.is_empty() {
+            self.boundary(
+                units[0],
+                "script: TEAM_LOAD_TRANSPORTS partition not ported",
+            );
+        }
+    }
+    /// doTeamMoveToSkirmishApproachPath: the waypoint of `path` + enemy start closest
+    /// to the team's average position, then groupMoveToPosition(CMD_FROM_SCRIPT).
+    pub(super) fn team_move_to_approach_path(
+        &mut self,
+        engine: &Engine,
+        current: u32,
+        team: &str,
+        path: &str,
+    ) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        let members = self.team_members(instance);
+        if members.is_empty() {
+            return;
+        }
+        let mut pos = [0.0; 3];
+        for &id in &members {
+            let p = self.object(id).unwrap().position;
+            for (v, p) in pos.iter_mut().zip(p) {
+                *v += p;
+            }
+        }
+        for v in &mut pos {
+            *v /= members.len() as f32;
+        }
+        let Some(enemy) = (current != 0)
+            .then(|| self.skirmish_enemy(current))
+            .flatten()
+        else {
+            return;
+        };
+        let start = self
+            .players
+            .as_ref()
+            .and_then(|r| r.player(enemy))
+            .map_or(0, |p| p.start_index.unwrap_or(0) as i32 + 1);
+        let Some(goal) = self.closest_waypoint_on_path(pos, &format!("{path}{start}")) else {
+            return;
+        };
+        // groupMoveToPosition skips immobile members and those without an AI.
+        let group: Vec<u32> = self
+            .team_group(instance)
+            .into_iter()
+            .filter(|&id| {
+                let o = self.object(id).unwrap();
+                o.ai.is_some() && !self.templates[o.template].is_kind_of("IMMOBILE")
+            })
+            .collect();
+        if !group.is_empty() {
+            self.group_move_to_position(&group, goal, CommandSource::Ai);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::players::{Kind, Player, Registry, Team};
+    use crate::scripts::{Action, Condition, Difficulty, List, Script};
+    use crate::triggers::{TriggerArea, Waypoint};
+
+    const THIS_TEAM: &str = "<This Team>";
+    fn script(name: &str, conditions: Vec<Condition>, actions: Vec<Action>) -> Script {
+        Script {
+            name: name.into(),
+            active: true,
+            one_shot: false,
+            easy: true,
+            normal: true,
+            hard: true,
+            subroutine: false,
+            delay_seconds: 0,
+            conditions: vec![conditions],
+            actions,
+            false_actions: vec![],
+            frame_to_evaluate: 0,
+        }
+    }
+    fn add(value: i32) -> Action {
+        Action::AddCounter {
+            counter: "c".into(),
+            value,
+        }
+    }
+    fn inside(surfaces: i32) -> Condition {
+        Condition::TeamInsideAreaPartially {
+            team: THIS_TEAM.into(),
+            area: "zone".into(),
+            surfaces,
+        }
+    }
+    /// Player 2 owns the singleton team "attackers" (prototype 2): AI unit 1 without a
+    /// locomotor at the zone, and rock 3 (no AI, so a ground unit) outside it.
+    fn world(scripts: Vec<Script>, hooks: &[&str]) -> World {
+        let player = |id, name: &str, default_team| Player {
+            id,
+            name: name.into(),
+            key: name.into(),
+            faction: String::new(),
+            side: String::new(),
+            kind: Kind::Computer,
+            skirmish: false,
+            start_index: Some(0),
+            default_team,
+        };
+        let team = |name: &str, owner| Team {
+            name: name.into(),
+            owner,
+            singleton: true,
+            attitude: 0,
+        };
+        let setup = |id, unit: &str, at: f32| Setup {
+            id: Some(id),
+            player: 2,
+            unit: unit.into(),
+            position: [at, at, 0.0],
+            angle: 0.0,
+            aim_inputs: AimInputs {
+                relative_angle: 0.0,
+                aim_delta: 0.0,
+                preventing_aim: false,
+            },
+            module_tags: None,
+            team: None,
+        };
+        let s = Scenario {
+            schema_version: 2,
+            rules: RULES.into(),
+            content_fingerprint: "synthetic".into(),
+            seed: 7,
+            tick_limit: 10,
+            objects: vec![setup(1, "Unit", 5.5), setup(3, "Rock", 50.5)],
+            players: Some(Registry {
+                players: vec![player(1000, "", 0), player(2, "ai", 1)],
+                teams: vec![team("team", 1000), team("teamai", 2), team("attackers", 2)],
+            }),
+            ..Default::default()
+        };
+        let ai = ModuleSpec {
+            data: ModuleData::AiUpdate {
+                tag: "ai".into(),
+                dozer_bored_frames: None,
+                dozer: None,
+                forbid_player_commands: false,
+                locomotor_sleep: crate::scheduler::SLEEP_FOREVER,
+                force_idle_frames: 1,
+                mood: None,
+                turret: None,
+                jet: None,
+            },
+            interfaces: MODULEINTERFACE_UPDATE,
+            phase: Phase::Initial,
+            construct: vec![],
+            created: vec![],
+            helper: false,
+        };
+        let templates = vec![
+            ThingTemplate {
+                name: "Unit".into(),
+                kind_of: vec!["VEHICLE".into()],
+                modules: vec![ai],
+                ..Default::default()
+            },
+            ThingTemplate {
+                name: "Rock".into(),
+                ..Default::default()
+            },
+        ];
+        let mut w = World::new(&s, templates.into(), "synthetic").unwrap();
+        let area = TriggerArea {
+            name: "zone".into(),
+            points: vec![[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0]],
+        };
+        w.enable_trigger_areas(vec![area]).unwrap();
+        let spec = |prototype| crate::teams::Spec {
+            prototype,
+            ..Default::default()
+        };
+        let mut attackers = spec(2);
+        attackers.generic_hooks = hooks.iter().map(|h| h.to_string()).collect();
+        let rules = crate::teams::Rules {
+            seconds: 10.0,
+            poor_rate: 1.0,
+            wealthy_rate: 1.0,
+            resources_to_build: 1.0,
+            max_recruit_distance: 10.0,
+        };
+        w.enable_team_production(vec![spec(0), spec(1), attackers], rules)
+            .unwrap();
+        w.assign_team_instance(1, 2);
+        w.assign_team_instance(3, 2);
+        w.enable_scripts(vec![List {
+            player: 2,
+            difficulty: Difficulty::Normal,
+            scripts,
+            groups: vec![],
+        }])
+        .unwrap();
+        w
+    }
+    fn counter(w: &World) -> i32 {
+        let e = w.script_engine().unwrap();
+        e.counters
+            .iter()
+            .find(|c| c.name == "c")
+            .map_or(0, |c| c.value)
+    }
+    fn set_state(w: &mut World, moving: bool) {
+        w.command(
+            1,
+            CommandSource::Player,
+            |ai, view, rng, effects, _, ctx| {
+                if moving {
+                    let to = [90.0, 90.0, 0.0];
+                    ai.move_to_position(
+                        view,
+                        1,
+                        rng,
+                        effects,
+                        ctx,
+                        to,
+                        true,
+                        false,
+                        CommandSource::Player,
+                    )
+                } else {
+                    ai.idle(
+                        view,
+                        1,
+                        rng,
+                        effects,
+                        ctx,
+                        false,
+                        false,
+                        CommandSource::Player,
+                    )
+                }
+            },
+        );
+    }
+
+    #[test]
+    fn hooks_start_a_looping_sequence_that_waits_for_an_idle_team() {
+        let mut launch = script(
+            "launch",
+            vec![inside(1)],
+            vec![Action::TeamSequentialScript {
+                team: THIS_TEAM.into(),
+                script: "seq".into(),
+                loops: 1,
+            }],
+        );
+        launch.one_shot = true;
+        let mut seq = script("seq", vec![], vec![add(1), add(10)]);
+        seq.subroutine = true;
+        let mut w = world(vec![launch, seq], &["", "missing", "launch"]);
+        // The AI unit has no locomotor surfaces and the rock is outside: not inside.
+        w.step(|_| {});
+        assert!(w.script_engine().unwrap().fired.is_empty());
+        let team = &w.teams.as_ref().unwrap().instances[2];
+        assert_eq!(team.generic[..4], [false, false, true, true]);
+        w.set_position(3, [5.5, 5.5, 0.0]).unwrap();
+        w.step(|_| {});
+        let e = w.script_engine().unwrap();
+        assert_eq!(e.fired, [(1, 2, "launch".to_string())]);
+        assert_eq!(e.sequential.len(), 1);
+        assert!(!w.teams.as_ref().unwrap().instances[2].generic[2]);
+        // A busy member holds the step; once idle, both passes run in one frame.
+        set_state(&mut w, true);
+        w.step(|_| {});
+        w.step(|_| {});
+        assert_eq!(counter(&w), 0);
+        set_state(&mut w, false);
+        w.step(|_| {});
+        assert_eq!(counter(&w), 22);
+        let e = w.script_engine().unwrap();
+        assert!(e.sequential.is_empty());
+        assert_eq!(e.condition_team, Some(2));
+        // The one-shot hook never fires again.
+        w.step(|_| {});
+        assert_eq!(w.script_engine().unwrap().fired.len(), 1);
+    }
+
+    #[test]
+    fn team_area_conditions_filter_surfaces_and_sequences_follow_their_team() {
+        let mut w = world(vec![script("seq", vec![], vec![add(1)])], &[]);
+        let mut engine = w.scripts.take().unwrap();
+        engine.calling_team = Some(2);
+        assert!(!w.team_inside_area(&engine, 2, THIS_TEAM, "zone", 3));
+        w.set_position(3, [5.5, 5.5, 0.0]).unwrap();
+        assert!(w.team_inside_area(&engine, 2, THIS_TEAM, "zone", 1));
+        assert!(!w.team_inside_area(&engine, 2, THIS_TEAM, "zone", 2));
+        assert!(!w.team_inside_area(&engine, 2, THIS_TEAM, "missing", 3));
+        assert!(!w.team_inside_area(&engine, 2, "nobody", "zone", 3));
+        // A second sequence on the team waits behind the first; destruction drops both.
+        w.team_start_sequential(&mut engine, THIS_TEAM, "seq", 0);
+        w.team_start_sequential(&mut engine, "attackers", "seq", 0);
+        w.team_start_sequential(&mut engine, THIS_TEAM, "missing", 0);
+        assert_eq!(engine.sequential.len(), 1);
+        assert_eq!(engine.sequential[0].len(), 2);
+        w.team_scripts_destroyed(&mut engine, 2);
+        assert!(engine.sequential.is_empty() && engine.calling_team.is_none());
+        // A team whose members are all dead stops after its first step.
+        engine.condition_team = Some(2);
+        w.team_start_sequential(&mut engine, THIS_TEAM, "seq", -1);
+        w.destroy(1).unwrap();
+        w.destroy(3).unwrap();
+        w.update_sequential_scripts(&mut engine);
+        assert!(engine.sequential.is_empty());
+        assert_eq!(engine.counter("c").value, 1);
+    }
+
+    #[test]
+    fn closest_waypoint_matches_labels_without_case_and_keeps_the_first_tie() {
+        let mut w = world(vec![], &[]);
+        let waypoint = |x: f32, label: &str| Waypoint {
+            position: [x, 0.0],
+            labels: [String::new(), label.into(), String::new()],
+        };
+        w.enable_waypoints(vec![
+            waypoint(10.0, "center1"),
+            waypoint(-10.0, "Center1"),
+            waypoint(1.0, "Center2"),
+        ]);
+        let at = |label| w.closest_waypoint_on_path([0.0; 3], label);
+        assert_eq!(at("CENTER1"), Some([10.0, 0.0, 0.0]));
+        assert_eq!(at("Center3"), None);
+        assert_eq!(at(""), None);
+    }
+}

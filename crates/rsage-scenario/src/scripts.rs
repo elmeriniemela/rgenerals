@@ -137,6 +137,11 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
             },
             None => Condition::False,
         },
+        "TEAM_INSIDE_AREA_PARTIALLY" => Condition::TeamInsideAreaPartially {
+            team: s(0),
+            area: s(1),
+            surfaces: int(2),
+        },
         name => Condition::Unported { name: name.into() },
     }
 }
@@ -179,6 +184,21 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
         "TEAM_GUARD_AREA" => Action::TeamGuardArea {
             team: s(0),
             area: s(1),
+        },
+        "TEAM_EXECUTE_SEQUENTIAL_SCRIPT" => Action::TeamSequentialScript {
+            team: s(0),
+            script: s(1),
+            loops: 0,
+        },
+        "TEAM_EXECUTE_SEQUENTIAL_SCRIPT_LOOPING" => Action::TeamSequentialScript {
+            team: s(0),
+            script: s(1),
+            loops: int(2) - 1,
+        },
+        "TEAM_LOAD_TRANSPORTS" => Action::TeamLoadTransports { team: s(0) },
+        "SKIRMISH_MOVE_TO_APPROACH_PATH" => Action::MoveToApproachPath {
+            team: s(0),
+            path: s(1),
         },
         "OBJECTLIST_ADDOBJECTTYPE" => Action::AddObjectType {
             list: s(0),
@@ -310,9 +330,26 @@ mod tests {
             }
         );
         assert_eq!(
-            action(&call("TEAM_LOAD_TRANSPORTS", vec![]), None),
+            action(
+                &call(
+                    "TEAM_EXECUTE_SEQUENTIAL_SCRIPT",
+                    vec![
+                        parameter("TEAM", THIS_TEAM),
+                        parameter("SCRIPT", "USA Attack Enemy Base Center"),
+                    ],
+                ),
+                Some(&q)
+            ),
+            Action::TeamSequentialScript {
+                team: THIS_TEAM.into(),
+                script: "USA Attack Enemy Base Center1".into(),
+                loops: 0,
+            }
+        );
+        assert_eq!(
+            action(&call("TEAM_HUNT", vec![]), None),
             Action::Unported {
-                name: "TEAM_LOAD_TRANSPORTS".into()
+                name: "TEAM_HUNT".into()
             }
         );
     }

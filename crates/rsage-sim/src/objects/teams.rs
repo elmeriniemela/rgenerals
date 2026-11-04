@@ -33,6 +33,7 @@ impl World {
                 active: t.singleton,
                 created: t.singleton,
                 removed: !t.singleton,
+                generic: [true; 16],
             })
             .collect();
         self.teams = Some(Box::new(System {
@@ -198,6 +199,7 @@ impl World {
                 active: false,
                 created: false,
                 removed: false,
+                generic: [true; 16],
             });
             id
         };
@@ -525,7 +527,7 @@ impl World {
                 if !spec.other_hooks.is_empty() || spec.reinforce {
                     self.boundary(
                         0,
-                        "team: generic/idle/death hooks and reinforcement behavior not ported",
+                        "team: idle/destroyed/sighted hooks and reinforcement behavior not ported",
                     );
                 }
             }
@@ -533,6 +535,7 @@ impl World {
                 && !self.players.as_ref().unwrap().teams[t.prototype].singleton
             {
                 self.teams.as_mut().unwrap().instances[id].removed = true;
+                self.team_scripts_destroyed(engine, id as u32);
             }
         }
     }

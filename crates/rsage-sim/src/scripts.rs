@@ -97,6 +97,13 @@ pub enum Condition {
         comparison: Comparison,
         percent: i32,
     },
+    /// TEAM_INSIDE_AREA_PARTIALLY: some considered member is inside the area
+    /// (someInsideSomeOutside || allInside). `surfaces`: 1 ground, 2 air.
+    TeamInsideAreaPartially {
+        team: String,
+        area: String,
+        surfaces: i32,
+    },
     /// Any other condition: its internal name.
     Unported {
         name: String,
@@ -156,6 +163,22 @@ pub enum Action {
     TeamGuardArea {
         team: String,
         area: String,
+    },
+    /// TEAM_EXECUTE_SEQUENTIAL_SCRIPT (loops 0) / _LOOPING (count - 1; -1 forever).
+    TeamSequentialScript {
+        team: String,
+        script: String,
+        loops: i32,
+    },
+    /// TEAM_LOAD_TRANSPORTS: only a team without passengers or transports is ported.
+    TeamLoadTransports {
+        team: String,
+    },
+    /// SKIRMISH_MOVE_TO_APPROACH_PATH: the closest waypoint labeled `path` plus the
+    /// enemy's start (1-based).
+    MoveToApproachPath {
+        team: String,
+        path: String,
     },
     /// SKIRMISH_BUILD_BUILDING on the current player.
     BuildBuilding {
@@ -228,10 +251,24 @@ pub struct Counter {
     pub value: i32,
     pub timer: bool,
 }
+/// One SequentialScript on a team. A frame wait and "don't advance" belong to
+/// wait actions this subset does not port, so a step waits only for an idle team.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Sequential {
+    pub team: u32,
+    pub script: (usize, Option<usize>, usize),
+    pub loops: i32,
+    /// m_currentInstruction, starting at -1.
+    pub current: i32,
+}
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Engine {
     pub lists: Vec<List>,
     pub calling_team: Option<u32>,
+    /// m_conditionTeam: the team a sequential step runs on.
+    pub condition_team: Option<u32>,
+    /// m_sequentialScripts: each entry heads a chain (m_nextScriptInSequence).
+    pub sequential: Vec<Vec<Sequential>>,
     pub counters: Vec<Counter>,
     pub flags: Vec<(String, bool)>,
     pub object_lists: Vec<(String, Vec<String>)>,
@@ -241,6 +278,14 @@ pub struct Engine {
     pub unported: Vec<(String, u32)>,
 }
 impl Engine {
+    /// appendSequentialScript: behind the team's running chain, else a new chain.
+    pub fn append_sequential(&mut self, mut s: Sequential) {
+        s.current = -1;
+        match self.sequential.iter_mut().find(|c| c[0].team == s.team) {
+            Some(chain) => chain.push(s),
+            None => self.sequential.push(vec![s]),
+        }
+    }
     pub fn counter(&mut self, name: &str) -> &mut Counter {
         let i = match self.counters.iter().position(|c| c.name == name) {
             Some(i) => i,

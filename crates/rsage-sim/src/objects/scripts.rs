@@ -73,6 +73,7 @@ impl World {
             }
         }
         self.update_authored_team_states(&mut engine);
+        self.update_sequential_scripts(&mut engine);
         self.scripts = Some(engine);
     }
     fn execute_script(
@@ -95,28 +96,29 @@ impl World {
             let frame = self.tick + script.delay_seconds as u32 * LOGICFRAMES_PER_SECOND;
             engine.script_mut(at).frame_to_evaluate = frame;
         }
-        // Script conditions naming teams iterate team instances; team conditions are
-        // not ported, so every script evaluates once without a condition team.
+        // A script whose conditions name a team iterates its instances; that is not
+        // ported, so every script evaluates once without a condition team.
         let script = engine.script(at).clone();
-        let Some(value) = self.evaluate_script_terms(engine, player, &script) else {
-            return;
-        };
-        if value {
-            if !script.actions.is_empty() {
-                engine.fired.push((self.tick, player, script.name.clone()));
-                self.execute_actions(engine, player, &script.actions);
-            }
-            if script.one_shot {
-                engine.script_mut(at).active = false;
-            }
-        } else if !script.false_actions.is_empty() {
-            self.execute_actions(engine, player, &script.false_actions);
-            if script.one_shot {
-                engine.script_mut(at).active = false;
+        let saved = engine.condition_team.take();
+        if let Some(value) = self.evaluate_script_terms(engine, player, &script) {
+            if value {
+                if !script.actions.is_empty() {
+                    engine.fired.push((self.tick, player, script.name.clone()));
+                    self.execute_actions(engine, player, &script.actions);
+                }
+                if script.one_shot {
+                    engine.script_mut(at).active = false;
+                }
+            } else if !script.false_actions.is_empty() {
+                self.execute_actions(engine, player, &script.false_actions);
+                if script.one_shot {
+                    engine.script_mut(at).active = false;
+                }
             }
         }
+        engine.condition_team = saved;
     }
-    fn evaluate_script_terms(
+    pub(super) fn evaluate_script_terms(
         &mut self,
         engine: &mut Engine,
         player: u32,
@@ -293,10 +295,20 @@ impl World {
                 };
                 comparison.test(ratio, *percent as f32 / 100.0)
             }),
+            Condition::TeamInsideAreaPartially {
+                team,
+                area,
+                surfaces,
+            } => self.team_inside_area(engine, current, team, area, *surfaces),
             Condition::Unported { .. } => return Eval::Unported,
         })
     }
-    fn execute_actions(&mut self, engine: &mut Engine, current: u32, actions: &[Action]) {
+    pub(super) fn execute_actions(
+        &mut self,
+        engine: &mut Engine,
+        current: u32,
+        actions: &[Action],
+    ) {
         for a in actions {
             match a {
                 Action::NoOp => {}
@@ -363,6 +375,15 @@ impl World {
                 Action::BuildBuilding { template } => self.ai_build_specific(current, template),
                 Action::TeamGuardArea { team, area } => {
                     self.team_guard_area(engine, current, team, area)
+                }
+                Action::TeamSequentialScript {
+                    team,
+                    script,
+                    loops,
+                } => self.team_start_sequential(engine, team, script, *loops),
+                Action::TeamLoadTransports { team } => self.team_load_transports(engine, team),
+                Action::MoveToApproachPath { team, path } => {
+                    self.team_move_to_approach_path(engine, current, team, path)
                 }
                 Action::BuildSupplyCenter {
                     player,

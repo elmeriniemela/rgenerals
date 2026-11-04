@@ -414,15 +414,23 @@ impl World {
             ai.can_build_units = u;
         }
     }
-    /// Player::update -> AISkirmishPlayer::update, in player order, after the
-    /// pathfind queue. Base building, ready/build queues, then team production.
-    pub(super) fn update_skirmish_ai(&mut self) {
-        let Some(count) = self.skirmish.as_ref().map(|s| s.players.len()) else {
+    /// Player::update in player order, after the pathfind queue:
+    /// AISkirmishPlayer::update (base building, ready/build queues, team
+    /// production), then the player's teams' generic scripts.
+    pub(super) fn update_players(&mut self) {
+        let Some(players) = self
+            .players
+            .as_ref()
+            .map(|r| r.players.iter().map(|p| p.id).collect::<Vec<_>>())
+        else {
             return;
         };
-        for i in 0..count {
-            self.ai_do_base_building(i);
-            self.ai_update_economy(i);
+        for player in players {
+            if let Some(i) = self.ai_index(player) {
+                self.ai_do_base_building(i);
+                self.ai_update_economy(i);
+            }
+            self.update_generic_team_scripts(player);
         }
     }
     /// AISkirmishPlayer::doBaseBuilding.
