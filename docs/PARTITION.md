@@ -75,4 +75,4 @@ collision-only updates, immobile objects, out-of-map transitions, duplicate
 registration, unregister-before-update and cloning. Object tests change positions
 headlessly and verify immediate range changes, deferred membership, checksum
 identity, orientation, destruction and RNG isolation.
-[Physics](PHYSICS.md) now extends the partition fixture.
+[Physics](LOCOMOTOR.md#ground-force-and-translation-physics) now extends the partition fixture.

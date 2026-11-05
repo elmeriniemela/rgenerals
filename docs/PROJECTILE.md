@@ -74,3 +74,89 @@ streams, lasers, the damaged `AVLeopard_D` model's bones, other tanks' condition
 weapon sets and their upgrade switches, draw-side recoil and the turret pitch bone, airfield parking
 reservations and sneaky-target offsets in `shouldProjectileCollideWith`. Shell and
 turret animation and shell pitch are not presented.
+
+## Guided missiles: Tomahawk
+
+The stock USA Tomahawk launcher's `TomahawkMissileWeapon` launches `TomahawkMissile`
+objects driven by `MissileAIUpdate` and the THRUST locomotor. Evidence is
+source-derived (ported routines, extracted collision vectors) plus a stock-data
+scenario; no stock executable has been used as an oracle.
+
+### Demo
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/tomahawk-structure-attack.json --paused
+```
+
+A produced Tomahawk launcher destroys an enemy power plant with six missiles from about
+400 units away. Missiles are drawn as the static `AVTomahawk_M` model (yaw only); read
+the HUD altitude, health and shot expectations.
+
+Infantry launch them too: `scenarios/missile-defender-squad.json` has three Missile
+Defenders track a Humvee and scatter shots at Rangers. A scattered (non-tracking) shot
+that locks re-enters AI_MOVE_TO as `AIStateMachine::setTemporaryState` (the same state,
+20-second limit, the main state updating in the frame it ends).
+
+### Lifecycle
+
+| Step | Source | Rust |
+|---|---|---|
+| Aim | `TurretAIAimTurretState::update` pitch branch, `friend_turnTowardsPitch`; recenter/idle-scan pitch | `turret.rs` (`Pitch`, FirePitch only) |
+| Pre-attack | `AIAttackFireWeaponState::onEnter/update/onExit`, `Weapon::preFireWeapon`, `getPreAttackDelay` (PER_SHOT, PER_CLIP), `getStatus` | `turret::Fire`, `World::weapon_call` |
+| Launch | `fireWeaponTemplate` projectile branch, `positionProjectileForLaunch` (pitched launch transform, velocity transfer) | `launch_projectile` |
+| Fire | `projectileFireAtObjectOrPosition`: z factor, initial motive force, `buildTransformMatrix`, `aiMoveToObject`/`aiMoveToPosition` | `missile_fire`, `missile_move_to` |
+| States | `update`: no-turn distance, PRELAUNCH, LAUNCH, IGNITION, ATTACK(_NOTURN) lock/dive, KILL (BRAKING cheat), KILL_SELF, DEAD | `update_missile` and helpers |
+| Move | `AIMoveToState` projectile goal (half height, climb, lead), `AIInternalMoveToState` per-frame quick repath, `getLocomotorDistanceToGoal` (3D), idle entry draw | `missile_update_move`, `missile::quick_path` |
+| Locomotor | `doLocomotor`, `locoUpdate_moveTowardsPosition` (projectile braking cheat), `moveTowardsPositionThrust`, `calcDirectionToApplyThrust`, `tryToRotateVector3D`, `locoUpdate_maintainCurrentPosition` | `locomotor.rs` `step_thrust`/`maintain_thrust`, `thrust.rs` |
+| Collide | `projectileHandleCollision` (armed, ground rule, `shouldProjectileCollideWith`), `collideTest_*` non-sphere pairs | `missile_collide`, `projectile::collides` |
+| Detonate | `detonate`, `handleProjectileDetonation`, `dealDamageInternal` with SELF and NOT_SIMILAR | `missile_detonate`, `blast_damage` |
+
+The missile is created like a shell (next object ID, partition, physics) and its AI
+state machine draws its idle offsets on creation; the THRUST locomotor's three
+constructor draws follow (the original draws them first; the values are unused by
+THRUST, so the generator state matches). Damage uses the weapon's `DeathType`, which
+die modules now receive (`InstantDeathBehavior` is ported: FX/OCL/weapon choice draws,
+OCL creation, destroy). The Tomahawk's own blast skips the missile (NOT_SIMILAR).
+
+### Not ported
+
+Countermeasure diversion, jamming scatter, garrison hit kills (noted when reached),
+bridge layers, water surface
+heights, `MissileCallsOnDie`, PER_ATTACK
+pre-attack, ignition/exhaust/detonation FX, missile pitch and turret drawing. The
+thrust and missile arithmetic follows the source but is not yet bit-checked against an
+extracted oracle; the moving-target lead uses the target's yaw (ground units).
+
+## Base defenses: Patriot battery
+
+The stock USA `AmericaPatriotBattery` guards a base with `PatriotMissileWeapon`
+through the ported turret, idle acquisition and missile paths ([MISSILE](#guided-missiles-tomahawk)).
+Evidence is source-derived plus a stock-data scenario; no stock executable has been
+used as an oracle.
+
+### Demo
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/patriot-base-defense.json --paused
+```
+
+A powered Patriot destroys an attack-moving Crusader with clips of four missiles; once
+its power plant is sold it goes dark and a second Crusader destroys it.
+
+### Implemented
+
+| Behavior | Source | Rust |
+|---|---|---|
+| Weapon choice | `WeaponSet::chooseBestWeaponForTarget`: AutoChooseSources (the DEFAULT_SWITCH_WEAPON test is the FROM_AI bit), PreferredAgainst, anti masks; the chosen slot fires when its weapon is in the ported subset ([AIRCRAFT](AIRCRAFT.md#air-attacks)) | `weapon_set::choose`, `definitions` slot candidates |
+| Turret pitch | `TurretAIAimTurretState::update`: target pitch `ASin`, `MinPhysicalPitch`, `GroundUnitPitch` scaled by distance over range; idle scan intervals/angles | `turret::desired_pitch` |
+| Power | `Energy::addProduction/addConsumption` -> `Player::onPowerBrownOutChange` -> DISABLED_UNDERPOWERED on POWERED objects | `power_brown_out` |
+| Disabled updates | `GameLogic::update`: a disabled object's module runs only if `getDisabledTypesToProcess` intersects (Physics, SlowDeath: all; AI: HELD) | the scheduler loop |
+| Assistance | `Weapon::processRequestAssistance`, `AssistedTargetingUpdate::isFreeToAssist` | `request_assistance` (an assist is a boundary note) |
+| Body | `StructureBody` and `HiveStructureBody` (Fire Base) as `ActiveBody`; a hive hit by a `PropagateDamageTypesToSlavesWhenExisting` type is a boundary note (no pass-through to slaves or riders) | definitions, `World::hit` |
+
+### Not ported
+
+`assistAttack` (locking the SECONDARY assist weapon for a clip) and its feedback lasers,
+firing non-PRIMARY slots (air targets choose TERTIARY and record a boundary), shared
+reload times, radar loss on brown-out, power sabotage, other disabled types,
+`StealthDetectorUpdate`, `BaseRegenerateUpdate`, flame and damage effects.

@@ -137,3 +137,213 @@ CLI/viewer checks; visual review is recorded only in [UAT](UAT.md).
 
 Full headless stock-profile acceptance passed:
 `artifacts/verify-acquire-accepted/summary.json` (including session replay).
+
+## Weapons, armor and damage
+
+Weapon cadence (inter-shot delay, clip size, reload replacing the delay), armor
+coefficients, overkill clipping and NORMAL death run in the object world through
+the attack states (ATTACK) and the scheduler ([SCHEDULER](OBJECTS.md#sleepy-update-scheduler)).
+Stock scenarios such as `crusader-duel.json` and `ranger-move-attack.json` exercise
+them. `tools/reference/combat.py` extracts the original Weapon.cpp, Armor.cpp and
+ActiveBody.cpp methods for the attack oracle. Every unported Behavior module of
+a template is a stub ([OBJECTS](OBJECTS.md)).
+
+### Damage-type integration
+
+| Lifecycle | Original source | Shared path |
+|---|---|---|
+| Select weapon damage type | `WeaponTemplate` constructor / DamageType field | Catalog → `Definitions` |
+| Load ordered coefficients | `ArmorTemplate::clear`, `parseArmorCoefficients` | Default ArmorSet → full table |
+| Adjust and subtract health | `ArmorTemplate::adjustDamage`, `ActiveBody::attemptDamage` | `World::fire` → victim body |
+| Death and cleanup | `Object::kill`, ActiveBody onDie / die modules | Existing `on_die`, deferred destruction |
+
+Acceptance covers ordered defaults/overrides, negative coefficient clamping,
+armor bypass, different victim tables, unsupported special body paths, unchanged
+Ranger arithmetic/timing vectors, death/removal, replay and shared-client agreement.
+Healing, subdual, pilot/garrison kills and status damage require separate body
+behavior and reject; turret/weapon-set swaps, projectiles and area damage remain open.
+
+The generated `DamageType` bindings and ordered `ArmorTable` replace the scalar
+SMALL_ARMS projection. Damage is selected by the shooter's type and the victim's
+default armor; missing/unrepresentable armor records a boundary instead of assuming
+100%. Target-only tables now participate in the diagnostic configuration CRC, so
+old checksum identities change while Ranger event/timing vectors stay unchanged.
+Installed tests
+also wrap stock HumveeGun/DozerArmor in a synthetic actor to check COMANCHE_VULCAN;
+positioned turret weapons still reject. These are synthetic/source-derived and
+stock-data integration checks, with no stock-executable evidence.
+
+| Acceptance case | Automated evidence |
+|---|---|
+| Defaults, overrides, all type bindings and stock values | Armor/projection tests; installed armor-table spot checks |
+| Typed victim lookup, immunity, bypass and normal kill/removal | Synthetic object-world damage/death tests |
+| Unknown/special types, bad tables and numeric overflow | Catalog/projection and object-world rejection tests |
+| Stop/reengage, competing orders, invalid targets | Existing command/attack regressions; stock armor scenario stop |
+| Ranger arithmetic and draws; fresh replay | Unchanged source vectors, object replay and installed scenarios |
+| CLI/viewer agreement and review contract | Headless map-scenario presentation sweep; UAT pending |
+
+## Weapon range geometry
+
+Attack range checks use the original 2D boundary-distance and range predicates
+below, for every object-world attacker ([PARTITION](PARTITION.md) owns positions).
+
+### Original semantics
+
+`Weapon.cpp` defines both `ATTACK_RANGE_IS_2D` and `RATIONALIZE_ATTACK_RANGE`.
+The latter subtracts one quarter of a 10-unit pathfind cell from maximum and
+minimum ranges, then clamps negative results to zero. RANGE bonuses are explicitly
+neutral. The effective stock maximum is 97.5, minimum zero.
+
+`PartitionManager::distCalcProc_BoundaryAndBoundary_2D` subtracts XY positions,
+forms the squared center distance, takes `sqrtf`, subtracts the sum of bounding
+circle radii and clamps overlapping edges to distance zero. It also scales the
+XY direction by the edge-to-center distance ratio; Z is zero even when positions
+have different elevations. Preserve those operations instead of replacing the
+query with a center-distance comparison. The weapon rejects values below minimum
+squared range and accepts values equal to maximum squared range.
+
+Thus the stock center-distance boundary is **111.5 = 97.5 + 7 + 7**. At the authored
+X origin 950, the target boundary is X 1061.5.
+The isolated oracle also tests smaller synthetic radii and minimum ranges.
+
+### Evidence
+
+The generator extracts five original methods/functions: the 2D distance routine,
+object/object distance wrapper, template maximum/minimum queries and object/object
+Weapon predicate. Harness objects supply explicit radii and neutral bonuses;
+bridge/contact/structure paths are excluded and abort if called. Source hashes
+include `AIPathfind.h`; 29 synthetic cases compare distance/vector f32 bits and
+range decisions, including overlap, diagonal vectors, elevation independence,
+minimum/maximum boundaries, signed zero, clamping and authored stock coordinates.
+
+`rsage-sim`'s `geometry` test compares those vectors; run
+`python3 tools/reference/geometry.py --check` to regenerate them.
+
+## Targeting
+
+Idle units choose targets with `AI::findClosestEnemy` and its partition filters, so
+tanks, vehicles and (when the mood allows) structures are acquired like infantry
+were. Evidence is source-derived logic plus stock-data scenarios; no stock executable
+was used.
+
+### Demo
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/crusader-veterancy.json --paused
+```
+
+The enemy Humvee now acquires the Crusader and shoots back until it dies (the tank
+ends at 415 of 480 health); `crusader-veterancy.json` shows the same return fire.
+
+### Original path and implemented subset
+
+| Step | Source | Rust |
+|---|---|---|
+| Closest enemy | `AI::findClosestEnemy`, `PartitionManager::getClosestObject` | `objects/targeting.rs::find_closest_enemy` |
+| Filters | live map enemies, reject buildings unless `ATTACK_BUILDINGS` or a computer player's unit (base defenses pass), within attack range (human players' AI scans), line of sight (mood scans), possible to attack; AIHuntState asks for none of the optional filters | same order |
+| Possible to attack | `WeaponSet::getAbleToAttackSpecificObject`, `getAbleToUseWeaponAgainstTarget`, `getVictimAntiMask`, `Weapon::estimateWeaponDamage` | `able_to_attack`, `victim_anti_mask`, `estimate_weapon_damage` |
+| Weapon masks | `Anti*` weapon fields, `m_totalAntiMask` | `weapon_set::ANTI_*`, `Definitions.anti` |
+
+Not ported: fog/shroud, stealth detection (stealth-capable victims are never
+acquired), containers and garrisons, the insignificant-building filter,
+team common targets and airborne target statuses.
+
+With a non-default `AttackPriorityInfo`, findClosestEnemy walks the in-range
+candidates near to far: priority 0 is skipped, a container takes its riders' highest
+priority, and each candidate's priority drops by distance / AttackPriorityDistanceModifier
+(at least 1); the highest wins and a tie goes to the higher unmodified priority.
+
+## Attack-move
+
+`MSG_DO_ATTACKMOVETO` sends every selected unit that can attack to the clicked point in
+`AI_ATTACK_MOVE_TO`; units that cannot attack plainly move. While marching, a unit
+scans for targets with its mood (`AIUpdateInterface::getNextMoodTarget`), stops to kill
+what it finds in a nested `AIAttackMoveStateMachine`, then resumes toward the goal.
+Evidence is source-derived logic plus a stock-data scenario with replay; no stock
+executable was used.
+
+### Demo
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/crusader-attack-move.json --paused
+```
+
+A produced Crusader attack-moves past two enemy Humvees and a power plant: it stops
+twice to destroy the Humvees (the HUD stays in `AI ATTACK MOVE TO`), keeps going,
+idles at the destination and never shoots the structure. In the sandbox, Ctrl plus
+right click on the ground issues the command.
+
+### Original path and implemented subset
+
+| Step | Source | Rust |
+|---|---|---|
+| Command | `GameLogicDispatch.cpp` `MSG_DO_ATTACKMOVETO`, `AIGroup::groupAttackMoveToPosition`, `privateAttackMoveToPosition` | `Message::DoAttackMoveTo`, `Ai::attack_move_to_position` |
+| State | `AIAttackMoveToState::onEnter/update/onExit` over `AIMoveToState` (forced repath, retry rule: 5 retries, 8 cells, 3 s sleep) | `Bound::update_attack_move`, `AI_ATTACK_MOVE_TO` |
+| Nested machine | `AIAttackMoveStateMachine`: idle that does not scan, `AI_ATTACK_OBJECT` | `AttackMove.machine`, `Bound::nested_run` |
+| Targeting | `getNextMoodTarget(calledByAI, calledDuringIdle)` | `Bound::next_mood_target` (shared with idle acquisition) |
+
+Construction: the three nested attack-move machines of an `AIStateMachine` each draw their idle
+offset when the object is created ([OBJECTS](OBJECTS.md)). Leaving the state re-enters the
+nested idle (one more draw).
+
+`AIMoveToState::update` converts an alert or aggressive AI unit's plain move into this
+state (`MM_Action_Move`, `MAA_Action_To_AttackMove`; not for angry-mob infantry).
+
+Not ported: crate pick-up, jets, other mood-matrix action adjustments, team targets, passive
+mood, stealth, containers, waypoint attack-follow, shot limits, map-edge clipping of the
+goal.
+
+## Guard
+
+`MSG_DO_GUARD_POSITION` makes every selected unit guard the clicked point in `AI_GUARD`.
+The unit returns to the point, scans for enemies within its inner guard range, attacks
+what it finds, chases for a limited time, hits back at attackers and returns again.
+Evidence is source-derived logic plus a stock-data scenario with replay; no stock
+executable was used.
+
+### Demo
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/crusader-guard.json --paused
+```
+
+A produced Crusader guards (600, 520): it shoots the Humvee 215 units away (inside the
+270-unit inner circle, outside weapon range), drives back to its post and ignores a
+second Humvee 445 units away. In the sandbox, Alt plus right click on the ground guards it.
+
+### Original path and implemented subset
+
+| Step | Source | Rust |
+|---|---|---|
+| Command | `MSG_DO_GUARD_POSITION`, `AIGroup::groupGuardPosition`, `privateGuardPosition` | `Message::DoGuardPosition`, `Ai::guard_position` |
+| State | `AIGuardState::onEnter/update/onExit`: build the machine, `initDefaultState`, then `setState(AI_GUARD_RETURN)` (the return state therefore enters twice) | `Bound::guard_enter/update/exit` |
+| Machine | `AIGuardMachine` graph, `AIGuardInner/Outer/Return/Idle/PickUpCrate/AttackAggressorState` | `ai/guard.rs` |
+| Scan | `lookForInnerTarget`: closest enemy by 2D center distance from the guard point | `World::guard_target` |
+| Retaliation | `hasAttackedMeAndICanReturnFire`, `ActiveBody` last-damage bookkeeping | `World::attacker_to_return_fire`, `record_damage` |
+| Attack | `AIAttackState` with `ExitConditions` (outside radius, give-up timer, no unit) | `Bound::attack_enter/update` with `guard::Exit` |
+| Settings | AIData `GuardInnerModifierHuman` (1.8), `GuardOuterModifierHuman` (2.2), scan, return-scan and chase times | `ai::GuardData` |
+
+### Trigger-area guards
+
+A stock team's TEAM_GUARD_AREA reaches `doTeamGuardArea` → `groupGuardArea` →
+`privateGuardArea` for every member with an AI (`objects/triggers.rs`). Source quirks
+kept, each with a synthetic test or the `skirmish-guard-area` scenario:
+
+| Behavior | Source |
+|---|---|
+| `[Skirmish]My*Perimeter` becomes `Inner/OuterPerimeter<start+1>`; enemy names use the current enemy's index or -1; no match does nothing | `getQualifiedTriggerAreaByName`, `TerrainLogic::getTriggerAreaByName` |
+| The first guard command fills `m_guardTargetType[1]`; later ones fill slot 0, and the state reads slot 1 | `privateGuardPosition/Area`, `AIGuardState::onEnter` |
+| An area guard returns to the bounding-box center; the machine's guard position stays zero, so the inner attack exits at once and the outer state chases | `AIGuardReturn/Inner/OuterState::onEnter` |
+| Scan: closest enemy inside the polygon within `getRadius` (its half height adds the y bounds), only within GuardEnemyScanRate of the last area change | `lookForInnerTarget`, `PolygonTrigger::updateBounds` |
+| Area changes: object creation/destruction and integer-position moves across polygons, testing exits at the previous position, with the compaction loop as written | `Object::setTriggerAreaFlagsForChangeInPosition`, `updateTriggerAreaFlags` |
+| AI-owned ranges use `GuardInner/OuterModifierAI` and the team's attitude (alert 1.1, aggressive 1.5, sleep 0); only human units refuse AI-sourced chases | `getAdjustedVisionRangeForObject`, `AIAttackApproachTargetState::onEnter` |
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/skirmish-guard-area.json --paused
+```
+
+Not ported: guarding an object, enter/hijack guards, team targets (`teamAttackCommonTarget`),
+crates (the crate state ends at once), the machine lock, the `follow` variant of the
+aggressor attack, map-edge clipping of the guard point, flying-only prefilters beyond the
+AIRCRAFT kind, contained units' weapon-range vision, sleeping AI command refusal, the
+passive AI mood scan and CMD_FROM_SCRIPT as its own source (scripts command as AI).

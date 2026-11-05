@@ -97,7 +97,7 @@ fn status_and_next_stay_brief_and_linked() {
         );
     }
     let status = std::fs::read_to_string(docs.join("STATUS.md")).unwrap();
-    for link in ["NEXT.md", "PARITY.md", "WORKFLOW.md"] {
+    for link in ["NEXT.md", "UAT.md", "WORKFLOW.md"] {
         assert!(status.contains(link), "STATUS.md must link to {link}");
     }
     let next = std::fs::read_to_string(docs.join("NEXT.md")).unwrap();

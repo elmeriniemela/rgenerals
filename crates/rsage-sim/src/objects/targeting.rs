@@ -1,6 +1,6 @@
 //! Target selection: `AI::findClosestEnemy` with its partition filters and
 //! `WeaponSet::getAbleToAttackSpecificObject` / `getAbleToUseWeaponAgainstTarget`.
-//! See docs/TARGETING.md.
+//! See docs/ATTACK.md.
 use super::*;
 use crate::weapon_set as w;
 

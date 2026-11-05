@@ -1,6 +1,6 @@
 //! `TransportContain` and `GarrisonContain` on `OpenContain`: entering by collision,
 //! riding (held, out of the world), firing, and leaving. See docs/TRANSPORT.md and
-//! docs/GARRISON.md.
+//! docs/TRANSPORT.md.
 use super::*;
 
 /// `TransportContainModuleData` with its `OpenContainModuleData` base.

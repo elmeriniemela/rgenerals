@@ -27,7 +27,7 @@ The first milestone delivers a headless asset and compatibility toolkit. Bring f
 
 ## User-facing progress and demo releases
 
-- Each milestone ships a runnable Linux build that reads the user's installation (never bundled content), ready-made scenarios and a supported/partial/unavailable list in [PARITY](PARITY.md). Demos use production loaders and the shared simulation; the viewer is a live host checked per tick against the CLI, not a separate implementation.
+- Each milestone ships a runnable Linux build that reads the user's installation (never bundled content), ready-made scenarios and a supported/partial/unavailable list in [STATUS](STATUS.md). Demos use production loaders and the shared simulation; the viewer is a live host checked per tick against the CLI, not a separate implementation.
 
 ## Milestone 1: compatibility foundation
 

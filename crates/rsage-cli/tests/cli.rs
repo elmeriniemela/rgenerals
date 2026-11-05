@@ -122,7 +122,10 @@ fn synthetic_scenario_cli_traces_timings_bench_and_failure_codes() {
     };
     let quiet = text(&["--only-fail"]);
     assert!(quiet.status.success());
-    assert!(!String::from_utf8_lossy(&quiet.stdout).contains("PASS tick"));
+    let quiet = String::from_utf8_lossy(&quiet.stdout);
+    assert!(
+        !quiet.contains("PASS tick") && !quiet.contains("Actor ") && !quiet.contains("Review:")
+    );
     let notes = text(&["--notes", "--observe", "1,999@1"]);
     assert!(notes.status.success());
     let notes = String::from_utf8_lossy(&notes.stdout);

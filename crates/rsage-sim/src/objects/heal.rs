@@ -1,5 +1,5 @@
 //! `AutoHealBehavior`: self, radius and whole-player healing pulses. Activation is an
-//! UpgradeMux (`StartsActive` or a completed trigger upgrade). See docs/HEALING.md.
+//! UpgradeMux (`StartsActive` or a completed trigger upgrade). See docs/TRANSPORT.md.
 use super::*;
 
 /// `AutoHealBehaviorModuleData`.

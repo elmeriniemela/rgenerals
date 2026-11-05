@@ -1,6 +1,6 @@
 //! Zero Hour's resident sleepy-update heap, translated from GameLogic.cpp and
 //! UpdateModule.h/.cpp. Equal priorities deliberately have no stable tie breaker.
-//! See docs/LICENSE.md, docs/NOTICE.md and docs/SCHEDULER.md.
+//! See docs/LICENSE.md, docs/NOTICE.md and docs/OBJECTS.md.
 use serde::{Deserialize, Serialize};
 
 pub const SLEEP_NONE: u32 = 1;

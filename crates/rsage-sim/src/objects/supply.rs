@@ -1,6 +1,6 @@
 //! World integration of the supply economy: dock modules, manager registration,
 //! the MSG_DOCK command, PartitionManager::findPositionAround and money deposits.
-//! See docs/SUPPLY.md.
+//! See docs/PRODUCTION.md.
 use super::*;
 use crate::partition::{Geometry, Shape};
 use crate::supply::{Dock, DockSpec, FindOptions, TruckSpec};

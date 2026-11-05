@@ -4,7 +4,7 @@ This is the shared queue for manual visual review. Agents append new scenario
 entries to the bottom after headless checks; users review from the top and remove
 entries after reviewing them. Agents update existing entries in place.
 Removal means reviewed within the stated scope, not complete original-game parity.
-Keep known implementation limitations in feature docs and [PARITY](PARITY.md).
+Keep known implementation limitations in feature docs.
 
 Agents: include the scenario path, what changed and what to inspect, plus relevant
 known limits. Use the scenario's `review`/`expect` contract; avoid duplicate entries.
@@ -70,7 +70,7 @@ Scenario `scenarios/crusader-veterancy.json`. New: a Crusader kills five Humvees
 is promoted at 200 experience (tick 1176): 576 health, 66-damage shells every 50 frames
 instead of 60-damage every 60. Inspect the HUD experience, level, health and shot
 expectations. Known limits: no promotion icon or sound; other bonus conditions are not
-ported ([VETERANCY](VETERANCY.md)). Earlier scenarios changed because their kills now
+ported ([VETERANCY](UPGRADES.md#veterancy)). Earlier scenarios changed because their kills now
 promote units (`ranger-sandbox.json`: last Ranger 36 health, the scripted sandbox click session: survivor 24 health);
 headless checks cover all of it, visual review is pending.
 
@@ -78,13 +78,13 @@ headless checks cover all of it, visual review is pending.
 cargo run --release -p rsage-viewer -- scenarios/crusader-veterancy.json --paused
 ```
 
-Scenario `scenarios/crusader-veterancy.json`. Changed: idle enemy Humvees now acquire the Crusader (any attackable unit, not only infantry) and shoot back, so the tank takes damage (37.5 of 576 at the end of the veterancy fight). Kill ticks and veterancy are unchanged. Inspect the HUD health expectations. Known limits: no stealth, fog or attack priorities ([TARGETING](TARGETING.md)); headless checks cover it, visual review is pending.
+Scenario `scenarios/crusader-veterancy.json`. Changed: idle enemy Humvees now acquire the Crusader (any attackable unit, not only infantry) and shoot back, so the tank takes damage (37.5 of 576 at the end of the veterancy fight). Kill ticks and veterancy are unchanged. Inspect the HUD health expectations. Known limits: no stealth, fog or attack priorities ([TARGETING](ATTACK.md#targeting)); headless checks cover it, visual review is pending.
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/crusader-veterancy.json --paused
 ```
 
-Scenario `scenarios/crusader-duel.json`. New: destroyed Crusaders (ticks 929/930) now run their slow death: about 60 frames later each wreck is removed and a hulk plus debris pieces (turret, panels) appear, sink and vanish by tick ~1250. Inspect that the wrecks disappear and pieces appear around where the tanks stood. Known limits: pieces are drawn yaw-only (no tumble), no FX, sound or pilots ([OCL](OCL.md)) and the other Crusader scenarios behave the same. Headless checks cover it; visual review is pending.
+Scenario `scenarios/crusader-duel.json`. New: destroyed Crusaders (ticks 929/930) now run their slow death: about 60 frames later each wreck is removed and a hulk plus debris pieces (turret, panels) appear, sink and vanish by tick ~1250. Inspect that the wrecks disappear and pieces appear around where the tanks stood. Known limits: pieces are drawn yaw-only (no tumble), no FX, sound or pilots ([OCL](OBJECTS.md#death-effects-and-objectcreationlists)) and the other Crusader scenarios behave the same. Headless checks cover it; visual review is pending.
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/crusader-duel.json --paused
@@ -96,25 +96,25 @@ Scenarios `ranger-sandbox.json`, `crusader-veterancy.json`. Changed: every AI ob
 cargo run --release -p rsage-viewer -- scenarios/ranger-sandbox.json --paused
 ```
 
-Scenario `scenarios/crusader-attack-move.json`. New: a Crusader ordered to attack-move to (900, 700) stops to kill two enemy Humvees on the way (it stays in AI ATTACK MOVE TO on the HUD), keeps marching, idles at the destination and does not shoot the power plant it passes. In the sandbox, Ctrl plus right click attack-moves the selection. Known limits: no crates, formations or waypoint paths ([ATTACK_MOVE](ATTACK_MOVE.md)); headless checks cover it, visual review is pending.
+Scenario `scenarios/crusader-attack-move.json`. New: a Crusader ordered to attack-move to (900, 700) stops to kill two enemy Humvees on the way (it stays in AI ATTACK MOVE TO on the HUD), keeps marching, idles at the destination and does not shoot the power plant it passes. In the sandbox, Ctrl plus right click attack-moves the selection. Known limits: no crates, formations or waypoint paths ([ATTACK_MOVE](ATTACK.md#attack-move)); headless checks cover it, visual review is pending.
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/crusader-attack-move.json --paused
 ```
 
-Scenario `scenarios/crusader-guard.json`. New: a Crusader ordered to guard (600, 520) drives to the point, leaves it to kill an enemy Humvee 215 units away (inside the guard circle), drives back and ignores a second Humvee 445 units away. In the sandbox, Alt plus right click guards a point. Known limits: no object/area guards, crates or follow attacks ([GUARD](GUARD.md)); headless checks cover it, visual review is pending.
+Scenario `scenarios/crusader-guard.json`. New: a Crusader ordered to guard (600, 520) drives to the point, leaves it to kill an enemy Humvee 215 units away (inside the guard circle), drives back and ignores a second Humvee 445 units away. In the sandbox, Alt plus right click guards a point. Known limits: no object/area guards, crates or follow attacks ([GUARD](ATTACK.md#guard)); headless checks cover it, visual review is pending.
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/crusader-guard.json --paused
 ```
 
-Scenario `scenarios/crusader-victory.json`. New: when the Crusader destroys the enemy's last building (tick 1370) player 2 is defeated at the end of that frame, its Humvee is killed and the HUD line `PLAYER 2 DEFEATED T1370 / WINNER 1` appears. Known limits: observers, alliances and tech buildings are not ported ([VICTORY](VICTORY.md)); headless checks cover it, visual review is pending.
+Scenario `scenarios/crusader-victory.json`. New: when the Crusader destroys the enemy's last building (tick 1370) player 2 is defeated at the end of that frame, its Humvee is killed and the HUD line `PLAYER 2 DEFEATED T1370 / WINNER 1` appears. Known limits: observers, alliances and tech buildings are not ported ([VICTORY](SCRIPTS.md#victory-conditions)); headless checks cover it, visual review is pending.
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/crusader-victory.json --paused
 ```
 
-Scenarios `scenarios/crusader-victory.json`, `scenarios/dozer-structures.json`. New: a destroyed or cancelled power plant now spreads debris pieces (39 for a cancelled site; about 40 plus two Ranger survivors for a destroyed one, which the victory check kills when the owner is defeated); dead debris in a footprint is cleared when a building is placed, so the cancel-and-replace replacement plant is object 45. Known limits: debris drawn yaw-only, no FX or sounds ([OCL](OCL.md)); headless checks cover it, visual review is pending.
+Scenarios `scenarios/crusader-victory.json`, `scenarios/dozer-structures.json`. New: a destroyed or cancelled power plant now spreads debris pieces (39 for a cancelled site; about 40 plus two Ranger survivors for a destroyed one, which the victory check kills when the owner is defeated); dead debris in a footprint is cleared when a building is placed, so the cancel-and-replace replacement plant is object 45. Known limits: debris drawn yaw-only, no FX or sounds ([OCL](OBJECTS.md#death-effects-and-objectcreationlists)); headless checks cover it, visual review is pending.
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/crusader-victory.json --paused
@@ -127,7 +127,7 @@ $400 refunded and its five power gone); then an enemy Ranger attacks the replace
 the idle dozer repairs it on its own, even under fire, back to 800 by tick 3330. In the
 sandbox, Delete sells the selected structure and right click with a dozer repairs a
 damaged friendly one. Known limits: no construction meshes or scaffold model, contain,
-parking, mines, bridges or repair-while-building ([SELL](SELL.md), [REPAIR](REPAIR.md));
+parking, mines, bridges or repair-while-building ([SELL](CONSTRUCTION.md#selling-structures), [REPAIR](CONSTRUCTION.md#dozer-repair));
 headless checks cover it, visual review is pending.
 
 ```bash
@@ -146,25 +146,25 @@ Scenario `scenarios/overlord-scorpion-battle.json`. New: a Chinese Overlord and 
 cargo run --release -p rsage-viewer -- scenarios/overlord-scorpion-battle.json --paused
 ```
 
-Scenario `scenarios/tomahawk-structure-attack.json`. New: a produced Tomahawk launcher, ordered at tick 801 to attack an enemy power plant ~400 units east, pitches its turret up and launches a missile every ~7.2 s; each missile climbs steeply from the rear rack to ~120 above the desert, cruises, dives within 100 of the plant and vanishes in the hit (150 damage); the sixth destroys the plant. Known limits: missiles and launcher are static models (yaw only, no turret/missile pitch, no exhaust or explosion effects) ([MISSILE](MISSILE.md)); headless checks cover it, visual review is pending.
+Scenario `scenarios/tomahawk-structure-attack.json`. New: a produced Tomahawk launcher, ordered at tick 801 to attack an enemy power plant ~400 units east, pitches its turret up and launches a missile every ~7.2 s; each missile climbs steeply from the rear rack to ~120 above the desert, cruises, dives within 100 of the plant and vanishes in the hit (150 damage); the sixth destroys the plant. Known limits: missiles and launcher are static models (yaw only, no turret/missile pitch, no exhaust or explosion effects) ([MISSILE](PROJECTILE.md#guided-missiles-tomahawk)); headless checks cover it, visual review is pending.
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/tomahawk-structure-attack.json --paused
 ```
 
-Scenario `scenarios/patriot-base-defense.json`. New: a powered Patriot battery acquires an attack-moving enemy Crusader, turns and pitches toward it and fires clips of four missiles (sixteen hits kill it at tick 444); after its power plant is sold (removed ~tick 785) the Patriot stops responding and the second Crusader destroys it near tick 1950. Known limits: static missile/turret models, no effects, no assist volleys ([BASE_DEFENSE](BASE_DEFENSE.md)); headless checks cover it, visual review is pending.
+Scenario `scenarios/patriot-base-defense.json`. New: a powered Patriot battery acquires an attack-moving enemy Crusader, turns and pitches toward it and fires clips of four missiles (sixteen hits kill it at tick 444); after its power plant is sold (removed ~tick 785) the Patriot stops responding and the second Crusader destroys it near tick 1950. Known limits: static missile/turret models, no effects, no assist volleys ([BASE_DEFENSE](PROJECTILE.md#base-defenses-patriot-battery)); headless checks cover it, visual review is pending.
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/patriot-base-defense.json --paused
 ```
 
-Scenario `scenarios/missile-defender-squad.json`. New: three barracks-trained Missile Defenders walk into range of an enemy Humvee and kill it with tracking missiles (tick 711), then engage two Rangers whose missiles scatter around them (deaths at ticks 1070 and 1555). Known limits: no laser-guided ability, static missile models, no effects ([MISSILE](MISSILE.md)); headless checks cover it, visual review is pending.
+Scenario `scenarios/missile-defender-squad.json`. New: three barracks-trained Missile Defenders walk into range of an enemy Humvee and kill it with tracking missiles (tick 711), then engage two Rangers whose missiles scatter around them (deaths at ticks 1070 and 1555). Known limits: no laser-guided ability, static missile models, no effects ([MISSILE](PROJECTILE.md#guided-missiles-tomahawk)); headless checks cover it, visual review is pending.
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/missile-defender-squad.json --paused
 ```
 
-Scenario `scenarios/ambulance-transport.json`. New: after three Missile Defenders kill an enemy Humvee (one dies, one is left at 10 health), the Ambulance beside them heals the wounded one 4 health per second while it is outside. Known limits: no heal icons/particles ([HEALING](HEALING.md)); headless checks cover it, visual review is pending.
+Scenario `scenarios/ambulance-transport.json`. New: after three Missile Defenders kill an enemy Humvee (one dies, one is left at 10 health), the Ambulance beside them heals the wounded one 4 health per second while it is outside. Known limits: no heal icons/particles ([HEALING](TRANSPORT.md#healing-ambulance-and-autohealbehavior)); headless checks cover it, visual review is pending.
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/ambulance-transport.json --paused
@@ -184,7 +184,7 @@ Scenario `scenarios/humvee-passengers.json`. New: two Rangers board a Humvee (hi
 cargo run --release -p rsage-viewer -- scenarios/humvee-passengers.json --paused
 ```
 
-Scenario `scenarios/garrison-bunker.json`. New: three Rangers walk into a neutral civilian bunker and vanish inside (~ticks 165-195); the bunker becomes theirs. Three enemy Rangers attack-move past, shoot at the bunker and are killed from inside (by tick ~842). At tick 1051 the bunker is evacuated: the Rangers burst out from its center and walk clear, and the bunker reverts to neutral. Known limits: static models, no garrison flags or indicator colors ([GARRISON](GARRISON.md)); headless checks cover it, visual review is pending.
+Scenario `scenarios/garrison-bunker.json`. New: three Rangers walk into a neutral civilian bunker and vanish inside (~ticks 165-195); the bunker becomes theirs. Three enemy Rangers attack-move past, shoot at the bunker and are killed from inside (by tick ~842). At tick 1051 the bunker is evacuated: the Rangers burst out from its center and walk clear, and the bunker reverts to neutral. Known limits: static models, no garrison flags or indicator colors ([GARRISON](TRANSPORT.md#garrisons-occupying-civilian-buildings)); headless checks cover it, visual review is pending.
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/garrison-bunker.json --paused
@@ -313,7 +313,7 @@ their buildings and the bunker team climbs the plateau. Known limits: transport
 partitioning, the Fire Base's sniper-damage pass-through
 to its riders and the TOW weapon swap are not ported. Headless expectations
 and CPU-only preparation pass; visual review is pending
-([SCRIPTS](SCRIPTS.md#team-hooks-and-sequential-scripts), [GUARD](GUARD.md#trigger-area-guards)).
+([SCRIPTS](SCRIPTS.md#team-hooks-and-sequential-scripts), [GUARD](ATTACK.md#trigger-area-guards)).
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/skirmish-start.json --paused
@@ -352,7 +352,7 @@ that the Humvees stay posted until the Ranger enters `OuterPerimeter2` (around t
 center (newly the two trailing Humvees fire the kill shots by ~5100 while the lead
 Humvee turns back). The inner-perimeter Rangers never fire. Known limit: team target sharing is
 not ported. Headless expectations
-pass; visual review is pending ([GUARD](GUARD.md#trigger-area-guards)).
+pass; visual review is pending ([GUARD](ATTACK.md#trigger-area-guards)).
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/skirmish-guard-area.json --paused

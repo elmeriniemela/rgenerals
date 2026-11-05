@@ -150,7 +150,7 @@
   bit-truncate. Under setFPMode (PC_24, RC_NEAR) exact integers n ≥ 1 ceil to n + 1
   and exact negative integers floor to n − 1. Oracles use the extracted functions
   (asm helpers translated) and `rsage-compat::numeric` ports them; ported code never
-  substitutes `ceilf`/`floorf`. [FOUNDATION](FOUNDATION.md) owns the vectors.
+  substitutes `ceilf`/`floorf`. [FOUNDATION](DEFINITIONS.md#compatibility-foundation-evidence) owns the vectors.
 
 - **D28 — Checks assert behavior, not checksum values.** Without a stock-executable
   oracle a pinned checksum proves only "nothing changed" and fails on harmless state
@@ -170,7 +170,7 @@
   earlier state's write). The supply hub therefore uses interior mutability, borrowed
   briefly and never across another AI callback; money and destruction requests leave
   through `Effects` and apply after the update, as the original defers
-  `destroyObject`. [SUPPLY](SUPPLY.md)
+  `destroyObject`. [SUPPLY](PRODUCTION.md#usa-supply-gathering)
 
 - **D30 — `cargo test` is the only verification harness.** At the user's request,
   the Python runner, check scripts and host batch modes are gone. Installed-content

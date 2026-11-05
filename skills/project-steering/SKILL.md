@@ -29,7 +29,7 @@ CLI inventories.
 ## Preparation
 
 1. Read `docs/STATUS.md`, `docs/NEXT.md`, `docs/PLAN.md` (milestones and the
-   D22 sequence), `docs/PARITY.md` and the relevant decisions in
+   D22 sequence), and the relevant decisions in
    `docs/DECISIONS.md`.
 2. If a previous review exists in `docs/STEERING.md`, re-check each finding and
    recommendation against the current tree. Note which recommendations were
@@ -44,7 +44,7 @@ CLI inventories.
      `docs/SOURCE_INDEX.md` and file sizes under
      `assets/CnC_Generals_Zero_Hour/GeneralsMD/Code` (for example
      `GameEngine/Source/GameLogic/{AI,Object,ScriptEngine,Map,System}`).
-   - Evidence level per capability in PARITY, and which gameplay outcomes the
+   - Evidence level per capability in STATUS, and which gameplay outcomes the
      user has play-tested against the stock game.
    - Pending items in `docs/UAT.md` and verification time trends in
      `artifacts/timings.tsv`.

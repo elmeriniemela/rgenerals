@@ -1,6 +1,6 @@
 //! Weapon/body definitions and the host report types shared by scenarios and clients.
 //! Timing/damage translations derive from EA's Weapon.cpp, Armor.cpp and ActiveBody.cpp.
-//! See docs/LICENSE.md, docs/NOTICE.md and docs/COMBAT.md for scope and attribution.
+//! See docs/LICENSE.md, docs/NOTICE.md and docs/ATTACK.md for scope and attribution.
 use crate::geometry;
 use serde::{Deserialize, Serialize};
 

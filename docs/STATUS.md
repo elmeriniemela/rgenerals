@@ -1,56 +1,56 @@
-# Current state highlevel overview
+# Status: capabilities and coverage
 
 Target: Zero Hour 1.04 gameplay that plays the same to a human player (D32),
-Rust/Linux first. Milestone 1's foundation and milestone 2's scoped combat
-are available; full two-unit gameplay is still incomplete.
+Rust/Linux first. Milestone 1's foundation and milestone 2's scoped combat are
+available; full two-unit gameplay is still incomplete. Next: [NEXT](NEXT.md).
+User review queue: [UAT](UAT.md). Build and checks: [WORKFLOW](WORKFLOW.md).
 
-| Available capability | Canonical scope and evidence |
-|---|---|
-| Verified VFS/BIG/INI, RNG/numeric/CRC primitives | [FOUNDATION](FOUNDATION.md) |
-| Weapons, attack states and the update scheduler | [COMBAT](COMBAT.md), [ATTACK](ATTACK.md), [SCHEDULER](SCHEDULER.md) |
-| All stock INI definitions via generated original tables | [DEFINITIONS](DEFINITIONS.md) |
-| Ranger normal-death timing, sinking and corpse removal | [OBJECTS](OBJECTS.md#infantry-death-lifecycle) |
-| Object factory for every stock template; module world with condition inputs | [OBJECTS](OBJECTS.md) |
-| GameMessages, selections and idle/move/attack/dead AI subset | [OBJECTS](OBJECTS.md), [ATTACK](ATTACK.md) |
-| Authoritative positions, partition coverage and original 2D Ranger range queries | [PARTITION](PARTITION.md), [GEOMETRY](GEOMETRY.md) |
-| Ground force/friction/translation physics | [PHYSICS](PHYSICS.md) |
-| Infantry/wheel turning, reverse, acceleration/braking and airborne Chinook hover controllers | [LOCOMOTOR](LOCOMOTOR.md) |
-| Static ground classification, original route search, occupancy and structure obstacles | [PATHFINDING](PATHFINDING.md) |
-| Infantry/dozer move orders and attack approach along original routes | [MOVEMENT](MOVEMENT.md), [ATTACK](ATTACK.md) |
-| USA dozer → power plant placement, construction, money and power | [CONSTRUCTION](CONSTRUCTION.md) |
-| Skirmish start: PlayerTemplate building, units and lobby money at start waypoints | [OBJECTS](OBJECTS.md#skirmish-start) |
-| Skirmish AI: stock scripts (engine subset) build the USA base, train supply gatherers, reserve dozers and authored teams that guard perimeter polygons and launch attack sequences; scripted base defenses and upgrade research; attack priority sets, base expansion and garrisons | [SCRIPTS](SCRIPTS.md#skirmish-ai-base-building) |
-| Chinook supply gathering: docks, `AI_DOCK`, truck autopilot, deposits | [SUPPLY](SUPPLY.md) |
-| Unit production: supply center, barracks and war factory queues, exits, doors, rally points | [PRODUCTION](PRODUCTION.md) |
-| Crusader tank gun: turret, Bezier shell flight, shell/object contact, splash damage | [PROJECTILE](PROJECTILE.md) |
-| Tomahawk and Missile Defender missiles: turret pitch, pre-attack, MissileAIUpdate, THRUST | [MISSILE](MISSILE.md) |
-| Patriot base defense: weapon-set choice, target pitch, power brown-out disabling | [BASE_DEFENSE](BASE_DEFENSE.md) |
-| Ambulance healing: AutoHealBehavior pulses, sole-healer rule | [HEALING](HEALING.md) |
-| Transports: enter, ride and regenerate, evacuate through exit paths | [TRANSPORT](TRANSPORT.md) |
-| Garrisons: occupy buildings, take ownership, fire from garrison points | [GARRISON](GARRISON.md) |
-| Helicopters: Airfield helipad production, flight, air attacks with per-slot weapons, shot down in a death spiral (Comanche) | [AIRCRAFT](AIRCRAFT.md) |
-| Runway jets: parking spaces, hangar exit, taxi, takeoff and WINGS flight (Raptor) | [AIRCRAFT](AIRCRAFT.md#runway-jets-parking) |
-| Target acquisition: `findClosestEnemy`, anti masks, structure filter | [TARGETING](TARGETING.md) |
-| Turning to aim: body angle goals before firing | [ATTACK](ATTACK.md#turning-to-aim) |
-| Vehicle death effects: slow-death phases, object creation lists, tumbling debris physics | [OCL](OCL.md) |
-| Attack-move orders: nested attack-move machine, mood scans, Ctrl-click in the sandbox | [ATTACK_MOVE](ATTACK_MOVE.md) |
-| Guard orders: guard machine, inner/outer scans, retaliation, Alt-click in the sandbox; script trigger-area guards | [GUARD](GUARD.md) |
-| Skirmish victory: building-based defeat, killPlayer, winner report | [VICTORY](VICTORY.md) |
-| Selling structures: sale countdown, refund, removal, Delete key in the sandbox | [SELL](SELL.md) |
-| Dozer repair: ordered and bored repair, sole-healer rule, right click in the sandbox | [REPAIR](REPAIR.md) |
-| Player upgrades: research queue, completion, MaxHealth/ExperienceScalar modules | [UPGRADES](UPGRADES.md) |
-| Veterancy: kill experience, levels, health and weapon bonuses | [VETERANCY](VETERANCY.md) |
-| Stock skirmish scripts decoded, with generated condition/action templates | [SCRIPTS](SCRIPTS.md) |
-| Live shared-core scenarios; Ranger combat view; sandbox click commands | [VIEWER](VIEWER.md) |
-| Logical ground height/normal/cliff/extent and terrain LOS provider | [GAMEPLAY_TERRAIN](GAMEPLAY_TERRAIN.md) |
-| Stock map heights, base tiles, primary blends and camera | [TERRAIN](TERRAIN.md) |
-| Stock Ranger animated previews and static USA dozer/power plant with alpha materials | [MODELS](MODELS.md) |
+Evidence: **S** synthetic fixtures, **D** source-derived (extracted original routines),
+**L** local integration with supplied game data. No row has stock-executable evidence;
+an executable oracle is not a goal (D32). Feature docs own scope, limits and evidence.
 
-Remaining gameplay dependencies: collision response, grid water,
-full targeting/outer AI, module lifecycle/sleep calculation and
-broader death/experience callbacks. Full draw-state selection, broader materials,
-full death animation selection and map semantics remain open. See [PARITY](PARITY.md) for coverage.
+| Capability | Status | Evidence | Doc |
+|---|---|---|---|
+| CLI, JSON reports, coarse timings, exact-tick bench | Done | S, L | [README](README.md) |
+| Profiles, SHA-256 change detection, BIG indexing, VFS precedence | Done | S, L | [DEFINITIONS](DEFINITIONS.md#compatibility-foundation-evidence) |
+| INI lines/tokens, RNG streams, CRC/XferCRC, selected x87 conversions | Subset | D | [DEFINITIONS](DEFINITIONS.md#compatibility-foundation-evidence) |
+| All stock INI definitions via generated original tables | Subset | D, L | [DEFINITIONS](DEFINITIONS.md) |
+| Object factory for all 2,115 templates; ported modules, others stubbed | Subset | S, L | [OBJECTS](OBJECTS.md) |
+| Frame loop, GameMessages, selections, outer AI subset | Subset | D, S | [OBJECTS](OBJECTS.md) |
+| Sleepy-update heap | Subset | D | [OBJECTS](OBJECTS.md#sleepy-update-scheduler) |
+| Positions and partition cells, range queries | Subset | D, L | [PARTITION](PARTITION.md) |
+| Weapons, armor, damage types, range predicates | Subset | D, L | [ATTACK](ATTACK.md#weapons-armor-and-damage) |
+| Attack states, turning to aim, idle acquisition | Subset | D, S | [ATTACK](ATTACK.md) |
+| Target acquisition (`findClosestEnemy`, attack priorities) | Subset | D | [ATTACK](ATTACK.md#targeting) |
+| Attack-move and guard orders, trigger-area guards | Subset | D | [ATTACK](ATTACK.md#attack-move) |
+| Logical ground terrain, LOS | Subset | D, L | [TERRAIN](TERRAIN.md#logical-ground-terrain-provider) |
+| Ground classification and original route search | Subset | D, L | [PATHFINDING](PATHFINDING.md) |
+| PhysicsBehavior translation, tumbling, bounce | Subset | D | [LOCOMOTOR](LOCOMOTOR.md#ground-force-and-translation-physics) |
+| Legs, wheels, treads, hover, wings and thrust locomotors | Subset | D | [LOCOMOTOR](LOCOMOTOR.md) |
+| Infantry/vehicle move and group orders | Subset | D, S | [MOVEMENT](MOVEMENT.md) |
+| Dozer construction, cancel/resume, selling, repair | Subset | S, L | [CONSTRUCTION](CONSTRUCTION.md) |
+| Supply gathering (Chinook) | Subset | S, L | [PRODUCTION](PRODUCTION.md#usa-supply-gathering) |
+| Unit production, exits, doors, rally points | Subset | S, L | [PRODUCTION](PRODUCTION.md) |
+| Infantry death lifecycle | Subset | D | [OBJECTS](OBJECTS.md#infantry-death-lifecycle) |
+| Vehicle/structure death effects and debris | Subset | D | [OBJECTS](OBJECTS.md#death-effects-and-objectcreationlists) |
+| Crusader shells, contact and splash | Subset | D | [PROJECTILE](PROJECTILE.md) |
+| Tomahawk and Missile Defender missiles | Subset | D | [PROJECTILE](PROJECTILE.md#guided-missiles-tomahawk) |
+| Patriot base defense, power brown-out | Subset | D | [PROJECTILE](PROJECTILE.md#base-defenses-patriot-battery) |
+| Transports, garrisons, Ambulance healing | Subset | D | [TRANSPORT](TRANSPORT.md) |
+| Helicopters (Comanche) | Subset | D | [AIRCRAFT](AIRCRAFT.md) |
+| Runway jets (Raptor): parking, taxi, takeoff | Partial | D | [AIRCRAFT](AIRCRAFT.md#runway-jets-parking) |
+| Player upgrades and veterancy | Subset | D | [UPGRADES](UPGRADES.md) |
+| Skirmish start from PlayerTemplates | Subset | L | [OBJECTS](OBJECTS.md#skirmish-start) |
+| Map objects, sides, waypoints, triggers | Reader | S, L | [TERRAIN](TERRAIN.md#map-world-chunks) |
+| Skirmish scripts and the stock USA AI opening | Subset | D, L | [SCRIPTS](SCRIPTS.md) |
+| Skirmish victory conditions | Subset | D | [SCRIPTS](SCRIPTS.md#victory-conditions) |
+| Live scenario viewer and sandbox commands | Preview | S | [VIEWER](VIEWER.md) |
+| Stock map heights, base tiles, primary blends | Preview | D, L | [TERRAIN](TERRAIN.md) |
+| W3D models, Ranger materials and animation | Preview | D, L | [MODELS](MODELS.md) |
+| Full rendering, combat/death animation selection | Not started | – | [MODELS](MODELS.md) |
+| Other factions' full rosters and AI | Not started | – | [PLAN](PLAN.md) |
+| Campaigns, Generals Challenge | Not started | – | [PLAN](PLAN.md) |
+| rsage saves/replays, LAN/direct IP | Not started | – | [PLAN](PLAN.md) |
 
-Next: [bounded task](NEXT.md). User review: [UAT](UAT.md).
-Start by reading this file and NEXT; [PARITY](PARITY.md) owns coverage and
-[WORKFLOW](WORKFLOW.md) owns build, verification and demo commands.
+Remaining gameplay dependencies: collision response, grid water, full targeting/outer
+AI, module lifecycle/sleep calculation and broader death/experience callbacks.

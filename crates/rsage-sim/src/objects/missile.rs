@@ -1,6 +1,6 @@
 //! World integration of `MissileAIUpdate`: launch (`projectileFireAtObjectOrPosition`),
 //! the per-frame missile states, the projectile's AI_MOVE_TO/AI_IDLE machine and
-//! `doLocomotor`, collisions and detonation. See docs/MISSILE.md.
+//! `doLocomotor`, collisions and detonation. See docs/PROJECTILE.md.
 use super::projectile::Blast;
 use super::*;
 use crate::missile::{AiState, BIGNUM, Missile, NEVER, State};

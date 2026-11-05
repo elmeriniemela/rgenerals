@@ -173,7 +173,7 @@ enum Sim {
         /// Object IDs @ completed ticks, for example 1,3,5@100,200,400.
         #[arg(long, value_parser = simulation::parse_observe)]
         observe: Option<simulation::Observation>,
-        /// Suppress successful expectation rows.
+        /// Print only the summary, failures, observations and notes.
         #[arg(long)]
         only_fail: bool,
         /// Print refusal/unsupported boundary notes with tick and object.

@@ -1,7 +1,7 @@
 //! `MissileAIUpdate` state: the module data, the missile's state machine fields and
 //! the slice of `AIUpdateInterface` a projectile uses (AI_IDLE / AI_MOVE_TO with an
 //! object or position goal, quick straight paths and `doLocomotor`). World
-//! integration lives in `objects/missile.rs`. See docs/MISSILE.md.
+//! integration lives in `objects/missile.rs`. See docs/PROJECTILE.md.
 use crate::route::Path;
 use rsage_compat::checksum::Crc;
 use serde::{Deserialize, Serialize};

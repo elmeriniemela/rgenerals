@@ -1,5 +1,5 @@
 //! Selling structures: `MSG_SELL` -> `AIGroup::groupSell` -> `BuildAssistant::sellObject`
-//! and the per-frame `BuildAssistant::update` countdown. See docs/SELL.md.
+//! and the per-frame `BuildAssistant::update` countdown. See docs/CONSTRUCTION.md.
 use super::*;
 
 /// BuildAssistant.cpp: FRAMES_TO_ALLOW_SCAFFOLD and TOTAL_FRAMES_TO_SELL_OBJECT.

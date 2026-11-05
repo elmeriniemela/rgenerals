@@ -267,10 +267,15 @@ pub fn run(
                     world.tick(),
                     world.checksum()
                 );
-                if !review.is_empty() {
+                // --only-fail keeps a passing run to its summary lines.
+                if !review.is_empty() && !only_fail {
                     println!("Review: {review}");
                 }
-                for a in world.actors().iter().filter(|a| a.player < 1000) {
+                for a in world
+                    .actors()
+                    .iter()
+                    .filter(|a| a.player < 1000 && !only_fail)
+                {
                     println!(
                         "Actor {}: health {}, shots {}, death tick {:?}",
                         a.id, a.health, a.shots, a.death_tick

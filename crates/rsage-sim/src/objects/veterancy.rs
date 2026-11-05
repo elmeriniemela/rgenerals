@@ -1,7 +1,7 @@
 //! World integration of veterancy: `Object::scoreTheKill` experience credit,
 //! `ExperienceTracker::addExperiencePoints`, `Object::onVeterancyLevelChanged`
 //! (health scaling, weapon bonus conditions, `Weapon::onWeaponBonusChange`).
-//! See docs/VETERANCY.md.
+//! See docs/UPGRADES.md.
 use super::*;
 use crate::veterancy::{self as vet, Bonus, Rules};
 use rsage_compat::numeric::real_to_int_floor;

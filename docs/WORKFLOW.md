@@ -122,7 +122,7 @@ keep entries pending until the user reports review or removes them. Controls: [V
    state transitions, callbacks, accounting and cleanup. NEXT records the outcome,
    unsupported boundaries, acceptance cases and the first unresolved source question.
    When ordering matters, keep a short lifecycle table with source references in the
-   owning feature document.
+   owning feature document. Reuse the extracted oracle harnesses.
 2. Check affected interface/schema/vertex-layout contracts first, then iterate with
    `bash tools/check.sh -p <crate>` or one test module. New behaviour gets a Rust test
    or a scenario expectation, never a separate script. Scratch logs go under
@@ -132,35 +132,28 @@ keep entries pending until the user reports review or removes them. Controls: [V
    check and the affected scenario once (see Verification); repeat only checks a
    later change or failure affects. Give the user the scenario to open in the viewer
    and add it to [UAT](UAT.md).
-4. Update NEXT, the PARITY row and the one owning feature document. Touch other
-   documents only for a new durable fact. Do not restate values the checks
-   already assert (checksums, shot counts, ticks) in prose.
-
-## Repository documents
-
-Markdown and legal documents live in `docs/`; only `AGENTS.md` stays at the root.
-Commands run from the repository root. Use repository-relative paths in tools and
-relative links within docs. Linux packages retain this `docs/` layout, including
-LICENSE and NOTICE. The `docs` test checks root placement and local links.
+4. Update the documents as the ownership table below says. Do not restate values the
+   checks already assert (checksums, shot counts, ticks) in prose.
 
 ## Documentation ownership
 
-| Document | Owns | Update when |
-|---|---|---|
-| NEXT | Active outcome, first reads, acceptance, link to UAT | Task changes |
-| UAT | Pending user visual reviews | Agents add changed outcomes; user removes reviewed entries |
-| STATUS | Compact capability/link index | Available capabilities change |
-| PLAN | Milestones and long-term architecture requirements | Roadmap changes |
-| Feature docs | Detailed supported behavior, limitations and evidence | That feature changes |
-| PARITY | Coverage status and evidence links | Coverage changes |
-| SOURCE_INDEX | Original/Rust entry points and verification links | Source mapping changes |
-| DECISIONS | Durable choices and their tradeoffs | A new choice is settled |
-| README | Setup and entry points | Setup/entry points change |
+Each fact has one owner. The feature doc describes behavior, limits and evidence, and the
+scenario's `expect` entries prove it; every other document holds at most one line and a
+link. Markdown and legal documents live in `docs/` (packages keep that layout); only
+`AGENTS.md` stays at the root. The `docs` test checks placement, local links and the
+STATUS/NEXT budgets.
 
-Do not copy the current task, visual-review state, or verification journal across
-these documents. Preserve historical evidence with its original scope/date.
-The `docs` test enforces brief budgets and required links/headings; it does
-not attempt to infer semantic duplication from prose.
+| Document | Owns | A task changes it |
+|---|---|---|
+| NEXT | The next part's outcome, first reads, acceptance | Rewrite it for the next part; done parts get one line |
+| STATUS | One row per capability: status, evidence, owning doc | Only when a capability or its status changes |
+| Feature docs | Supported behavior, boundaries, lifecycle tables, evidence | When that feature changes |
+| UAT | Pending user reviews: scenario, change, what to look at (≤ 6 lines) | Add one entry per changed visual outcome; the user removes it |
+| Scenario `review` | What to watch, ≤ 5 lines; details link to the feature doc | When the visible outcome changes |
+| SOURCE_INDEX | One row per subsystem: original files, Rust modules, doc | When a subsystem is added |
+| DECISIONS | Durable choices and their tradeoffs | When a new choice is settled |
+| PLAN | Milestones and long-term requirements | When the roadmap changes |
+| README | Setup and entry points | When setup changes |
 
 Default `rg` excludes assets/reference trees through `.rgignore`; explicitly use
 `rg --no-ignore <pattern> assets/<tree>/<path>` for targeted original-source reads.

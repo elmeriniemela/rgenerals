@@ -1,6 +1,6 @@
 //! `ObjectCreationList::create` for the generic `CreateObject`/`CreateDebris` nuggets
 //! (`GenericObjectCreationNugget::reallyCreate` / `doStuffToObj`), with the original
-//! logic random draw order. See docs/OCL.md.
+//! logic random draw order. See docs/OBJECTS.md.
 use super::*;
 use crate::matrix::{IDENTITY, Matrix};
 use crate::ocl::{self as data, Generic, Nugget};

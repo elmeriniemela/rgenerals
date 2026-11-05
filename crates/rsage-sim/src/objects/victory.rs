@@ -1,5 +1,5 @@
 //! Multiplayer victory conditions: `VictoryConditions::update` with the skirmish rule
-//! VICTORY_NOBUILDINGS, and `Player::killPlayer`. See docs/VICTORY.md.
+//! VICTORY_NOBUILDINGS, and `Player::killPlayer`. See docs/SCRIPTS.md.
 use super::*;
 
 /// The `VictoryConditions` singleton's state once enabled.

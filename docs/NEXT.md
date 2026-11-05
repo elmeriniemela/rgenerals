@@ -5,8 +5,7 @@ runs its economy, researches upgrades, trains authored teams, guards their
 perimeters, orders targets by attack priority, garrisons named buildings and sends
 attack waves along the approach paths that destroy player 1's base
 ([SCRIPTS](SCRIPTS.md#attack-priorities-and-reached-conditions)). [STATUS](STATUS.md)
-indexes capabilities, [PARITY](PARITY.md) owns coverage and [UAT](UAT.md) owns visual
-review.
+owns capabilities and coverage; [UAT](UAT.md) owns visual review.
 
 ## Outcome
 
