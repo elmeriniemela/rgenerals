@@ -41,10 +41,10 @@ The profile records local paths and file hashes; your game files stay unchanged.
 The output must be a new file. If you later change the game files, capture a new
 profile and use its path with `--profile`.
 
-Launch the supply-production scenario:
+Launch the base-expansion scenario:
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/supply-production.json --paused
+cargo run --release -p rsage-viewer -- scenarios/base-expansion.json --paused
 ```
 
 Press **Space** to play or pause, **Right arrow** to advance one tick, and **R**
@@ -56,14 +56,14 @@ in the repository root and have created `artifacts/stock.json`. To use a profile
 stored elsewhere:
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/supply-production.json --paused \
+cargo run --release -p rsage-viewer -- scenarios/base-expansion.json --paused \
   --profile /path/to/stock.json
 ```
 
 To run the same scenario without a desktop or GPU:
 
 ```bash
-./target/release/rsage sim run --profile artifacts/stock.json scenarios/supply-production.json
+./target/release/rsage sim run --profile artifacts/stock.json scenarios/base-expansion.json
 ```
 
 ## Run the tests

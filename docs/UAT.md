@@ -10,7 +10,7 @@ Agents: include the scenario path, what changed and what to inspect, plus releva
 known limits. Use the scenario's `review`/`expect` contract; avoid duplicate entries.
 Preserve user edits and keep entries pending until the user reports review or
 removes them. Read this file when adding or handling reviews, not in every task's
-initial context packet. Controls and review procedure: [VIEWER](VIEWER.md),
+initial reads. Controls and review procedure: [VIEWER](VIEWER.md),
 [WORKFLOW](WORKFLOW.md#visual-checkpoints-user-only).
 
 User launch command (agents must never run it):
@@ -47,22 +47,6 @@ scroll, the turret does not aim), no weapon yet. Headless checks cover the contr
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/crusader-duel.json --paused
-```
-
-### Crusader shell gun
-
-Scenario `scenarios/crusader-shell-attack.json`. New: the produced Crusader's turret
-gun fires `GenericTankShell` projectiles at four Rangers (each shell is a simulated
-object with a 10-frame arc and a ground burst up to 10 units from its aim point).
-Inspect the HUD expectations: first shot at tick 520 with the shell at ~16 units
-altitude, removal by 530, the aimed Ranger down to 78 health after 17 shots and its
-neighbors at 144. Known limits: shells are drawn as a static yaw-only model and the turret is not animated
-([PROJECTILE](PROJECTILE.md)).
-Headless checks cover bit-level flight/launch arithmetic, the scenario and replay;
-visual review is pending.
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/crusader-shell-attack.json --paused
 ```
 
 ### Crusader shells hit vehicles and structures
@@ -109,7 +93,7 @@ headless checks cover all of it, visual review is pending.
 cargo run --release -p rsage-viewer -- scenarios/crusader-veterancy.json --paused
 ```
 
-Scenarios `scenarios/crusader-structure-attack.json`, `scenarios/crusader-veterancy.json`. Changed: idle enemy Humvees now acquire the Crusader (any attackable unit, not only infantry) and shoot back, so the tank takes damage (415 of 480 health after the Humvee duel; 37.5 of 576 at the end of the veterancy fight). Kill ticks and veterancy are unchanged; in `ranger-armor-targets.json` the stopped Ranger re-acquires the dozer. Inspect the HUD health expectations. Known limits: no stealth, fog or attack priorities ([TARGETING](TARGETING.md)); headless checks cover it, visual review is pending.
+Scenarios `scenarios/crusader-structure-attack.json`, `scenarios/crusader-veterancy.json`. Changed: idle enemy Humvees now acquire the Crusader (any attackable unit, not only infantry) and shoot back, so the tank takes damage (415 of 480 health after the Humvee duel; 37.5 of 576 at the end of the veterancy fight). Kill ticks and veterancy are unchanged. Inspect the HUD health expectations. Known limits: no stealth, fog or attack priorities ([TARGETING](TARGETING.md)); headless checks cover it, visual review is pending.
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/crusader-veterancy.json --paused
@@ -121,7 +105,7 @@ Scenario `scenarios/crusader-duel.json`. New: destroyed Crusaders (ticks 929/930
 cargo run --release -p rsage-viewer -- scenarios/crusader-duel.json --paused
 ```
 
-Scenarios `ranger-sandbox.json`, `scripted-rush.json`, `crusader-veterancy.json`, `crusader-shell-attack.json`. Changed: every AI object's state-machine construction now draws the three nested attack-move machines' idle offsets (`AIAttackMoveToState` and the two `AIAttackFollowWaypointPathState` constructors, then the main machine), which shifts the logic random stream. Outcomes that depended on it changed: the sandbox's last Ranger ends with 42 health; the barracks in `scripted-rush.json` ends at 525. Headless checks cover it, visual review is pending.
+Scenarios `ranger-sandbox.json`, `scripted-rush.json`, `crusader-veterancy.json`. Changed: every AI object's state-machine construction now draws the three nested attack-move machines' idle offsets (`AIAttackMoveToState` and the two `AIAttackFollowWaypointPathState` constructors, then the main machine), which shifts the logic random stream. Outcomes that depended on it changed: the sandbox's last Ranger ends with 42 health; the barracks in `scripted-rush.json` ends at 525. Headless checks cover it, visual review is pending.
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/ranger-sandbox.json --paused
@@ -239,10 +223,10 @@ Scenario `scenarios/patriot-comanche.json`. New: an enemy Comanche attacking a p
 cargo run --release -p rsage-viewer -- scenarios/patriot-comanche.json --paused
 ```
 
-Scenario `scenarios/ranger-turn-to-aim.json`. New: a Ranger ordered to attack an enemy behind it turns around before its first shot (tick 17) while the enemy, already facing it, fires at once and wins the duel. Changed by turning to aim (re-baselined, headless checks cover them): `ranger-move-attack` (first shots ~tick 552, Ranger 1 ends at 30 health), `missile-defender-squad` (Rangers die at ~1100 and ~1710), `dozer-repair`, `ranger-sandbox` (survivor at 48) and `scripted-rush` (barracks at 507.5). Visual review is pending: units should visibly turn toward their targets.
+Scenario `scenarios/ranger-move-attack.json`. Changed by turning to aim (re-baselined, headless checks cover them): `ranger-move-attack` (first shots ~tick 552, Ranger 1 ends at 30 health), `missile-defender-squad` (Rangers die at ~1100 and ~1710), `dozer-repair`, `ranger-sandbox` (survivor at 48) and `scripted-rush` (barracks at 507.5). Visual review is pending: units should visibly turn toward their targets.
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/ranger-turn-to-aim.json --paused
+cargo run --release -p rsage-viewer -- scenarios/ranger-move-attack.json --paused
 cargo run --release -p rsage-viewer -- scenarios/comanche-attack.json --paused
 ```
 
@@ -270,8 +254,8 @@ Scenario `scenarios/skirmish-start.json`. Changed: a ten-minute two-player skirm
 cargo run --release -p rsage-viewer -- scenarios/skirmish-start.json --paused
 ```
 
-Scenarios `scenarios/base-expansion.json`, `scenarios/supply-gather.json`,
-`scenarios/supply-production.json`. Changed: SupplyPileSmall now draws its static
+Scenarios `scenarios/base-expansion.json`, `scenarios/supply-gather.json`. Changed:
+SupplyPileSmall now draws its static
 W3DSupplyDraw full pile instead of being skipped. Check that piles appear at their
 scenario positions while Chinooks gather; individual boxes do not hide as supplies
 deplete. Viewer preparation now stops with a named error for unsupported presented
@@ -281,7 +265,6 @@ pass; visual review is pending ([VIEWER](VIEWER.md)).
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/base-expansion.json --paused
 cargo run --release -p rsage-viewer -- scenarios/supply-gather.json --paused
-cargo run --release -p rsage-viewer -- scenarios/supply-production.json --paused
 ```
 
 Scenario `scenarios/skirmish-start.json`. Changed: the completed AI supply center now
@@ -308,17 +291,15 @@ before. Headless expectations pass; visual review is pending.
 cargo run --release -p rsage-viewer -- scenarios/skirmish-ai-recovery.json --paused
 ```
 
-Scenarios `scenarios/base-expansion.json`, `scenarios/supply-production.json`,
-`scenarios/supply-gather.json`. Changed: each supply center now spawns its free
+Scenarios `scenarios/base-expansion.json`, `scenarios/supply-gather.json`. Changed: each supply center now spawns its free
 one-shot Chinook through its normal exit; paid production still charges normally.
-The base expansion and supply production demos have an extra gatherer, shifted
+The base expansion demo has an extra gatherer, shifted
 runtime IDs and updated money/queue expectations; inspect the free exit, paid exit
 and deposits. The gathering demo also has the additional free Chinook. Headless
 expectations pass; visual review is pending ([PRODUCTION](PRODUCTION.md)).
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/base-expansion.json --paused
-cargo run --release -p rsage-viewer -- scenarios/supply-production.json --paused
 cargo run --release -p rsage-viewer -- scenarios/supply-gather.json --paused
 ```
 

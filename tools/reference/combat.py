@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Generate weapon/body vectors from original C++ fragments, never retail evidence."""
-import argparse
+"""Build the original weapon/body C++ fragments for the attack oracle (attack.py)."""
 import hashlib
 import json
 from pathlib import Path
@@ -11,7 +10,6 @@ import basetype  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / 'assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/GameEngine/Source/GameLogic/Object'
-OUT = ROOT / 'tools/reference/combat_vectors.json'
 
 def function(text, signature):
     start = text.index(signature)
@@ -129,15 +127,3 @@ int main() {
         'cases': [dict(zip(['health','damage','coefficient','clip','delay','reload','ticks'], c), **v)
                   for c,v in zip(cases,values)],
     }
-
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--check', action='store_true')
-    args = parser.parse_args()
-    data = generate()
-    if args.check:
-        if data != json.loads(OUT.read_text()): raise SystemExit('combat source vectors differ')
-        print('Combat source vectors match (6 cases).')
-    else:
-        OUT.write_text(json.dumps(data, indent=2) + '\n')
-        print(f'Wrote {OUT.relative_to(ROOT)}')

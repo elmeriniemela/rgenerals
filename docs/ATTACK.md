@@ -103,7 +103,7 @@ locomotor turns in place) and `onExit` clears the goal it set. `doLocomotor`'s A
 runs `locoUpdate_moveTowardsAngle`: `rotateObjAroundLocoPivot` toward a point 1000
 units along the angle at the turn rate, then `handleBehaviorZ`. Objects without a
 locomotor in the world (structures, transport riders) keep the scenario's explicit
-angle inputs. `scenarios/ranger-turn-to-aim.json` shows a Ranger turning around
+angle inputs. `scenarios/ranger-move-attack.json` shows a Ranger turning to face its target
 before its first shot.
 
 ## Idle acquisition and return fire

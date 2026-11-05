@@ -28,7 +28,7 @@ CLI inventories.
 
 ## Preparation
 
-1. Run `python3 tools/context.py` and read `docs/PLAN.md` (milestones and the
+1. Read `docs/STATUS.md`, `docs/NEXT.md`, `docs/PLAN.md` (milestones and the
    D22 sequence), `docs/PARITY.md` and the relevant decisions in
    `docs/DECISIONS.md`.
 2. If a previous review exists in `docs/STEERING.md`, re-check each finding and

@@ -40,9 +40,8 @@ orders to passengers and answer exit checks, and nothing can be contained yet.
 ## Demos
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/supply-production.json --paused
-cargo run --release -p rsage-viewer -- scenarios/barracks-production.json --paused
-cargo run --release -p rsage-viewer -- scenarios/war-factory-production.json --paused
+cargo run --release -p rsage-viewer -- scenarios/base-expansion.json --paused
+cargo run --release -p rsage-viewer -- scenarios/humvee-turret-attack.json --paused
 ```
 
 The HUD shows money and each expectation. The supply center model is not drawn (its

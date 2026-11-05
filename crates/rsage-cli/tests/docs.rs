@@ -86,7 +86,7 @@ fn documents_live_in_docs_and_local_links_resolve() {
 #[test]
 fn status_and_next_stay_brief_and_linked() {
     let docs = root().join("docs");
-    for (name, limit) in [("STATUS.md", 65), ("NEXT.md", 100)] {
+    for (name, limit) in [("STATUS.md", 60), ("NEXT.md", 100)] {
         let lines = std::fs::read_to_string(docs.join(name))
             .unwrap()
             .lines()

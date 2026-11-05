@@ -114,53 +114,27 @@ or update the scenario's expectations, then add the scenario to [UAT](UAT.md)
 with the change and what to inspect. The user removes reviewed entries; agents
 keep entries pending until the user reports review or removes them. Controls: [VIEWER](VIEWER.md).
 
-## Work cadence and context budget
+## Work cadence
 
-1. Start with `python3 tools/context.py`. Retrieve the listed Rust/original symbols with `rg`
-   and bounded reads; consult only relevant PLAN/source-index/decision sections.
-   After that packet, retrieve only missing context or changed diffs. Batch independent
-   reads with bounded output; narrow truncated queries instead of repeating broad reads.
-2. Implement one coherent end-to-end increment with explicit parity boundaries.
-   Prefer a usable gameplay command/outcome; include its necessary prerequisites.
-   An isolated provider or diagnostic view is not the default stopping point. If a
-   dependency prevents integration, record the exact boundary and next connection.
-   Before choosing NEXT, count the relevant original files and search module dependencies.
-   Record rough sub-step sizes; split a task whose first read exposes a 1000+ line
-   dependency before promising the whole outcome. Before editing, trace the complete command lifecycle: validation, state transitions,
-   callbacks, accounting and cleanup. Identify required dependencies and unresolved
-   source questions; audit prerequisites early and include them in the usable outcome.
-   NEXT records the outcome, dependencies/unsupported boundaries, acceptance cases and
-   first unresolved source question. When ordering matters, keep a short lifecycle
-   table with source references in the owning feature document, not a task journal.
-   Expose the outcome through a scenario with expectations, not a new viewer mode
-   or flag; defer new overlays and presentation work unless necessary. Preserve original semantics without shortcuts.
-   Reuse extracted oracle harnesses and generate repetitive bindings mechanically;
-   reuse proven small helpers when duplication is evident, without new frameworks.
-3. Check affected interface/schema/vertex-layout contracts first, then iterate with
+1. Size the task: count the relevant original files and module dependencies; split
+   a task whose first read exposes a 1000+ line dependency before promising the
+   whole outcome. Before editing, trace the complete command lifecycle: validation,
+   state transitions, callbacks, accounting and cleanup. NEXT records the outcome,
+   unsupported boundaries, acceptance cases and the first unresolved source question.
+   When ordering matters, keep a short lifecycle table with source references in the
+   owning feature document.
+2. Check affected interface/schema/vertex-layout contracts first, then iterate with
    `bash tools/check.sh -p <crate>` or one test module. New behaviour gets a Rust test
    or a scenario expectation, never a separate script. Scratch logs go under
    `target/`; `artifacts/` holds profiles, sessions and `timings.tsv`.
-4. Acceptance matrix: cover success, invalid commands/targets, interruption,
+3. Acceptance matrix: cover success, invalid commands/targets, interruption,
    competing orders, removal and accounting where they apply. Then run the pre-commit
    check and the affected scenario once (see Verification); repeat only checks a
    later change or failure affects. Give the user the scenario to open in the viewer
    and add it to [UAT](UAT.md).
-5. Update NEXT, the PARITY row and the one owning feature document. Touch other
+4. Update NEXT, the PARITY row and the one owning feature document. Touch other
    documents only for a new durable fact. Do not restate values the checks
    already assert (checksums, shot counts, ticks) in prose.
-
-A compact recovery handoff needs the active outcome, changed files/relevant symbols,
-remaining boundaries, completed checks (command, result and log path), exact live
-process/session handles and the next unresolved question/action. Verify a handle is
-still live before waiting; an observation timeout alone is not a reason to restart.
-Keep the recovery handoff in session context; NEXT owns the
-active contract; refresh it at task completion. Keep detailed evidence in feature
-docs/artifacts and include acceptance commands only where needed to resume.
-Do not copy investigation transcripts, temporary commands or all historical
-checksums into every document. Avoid dumping generated vectors or stock byte
-arrays into context; summarize hashes/counts and retrieve only failing cases.
-Keep commentary focused on findings, uncertainty and the next verification.
-Neither token cost nor verification time justifies weakening compatibility checks.
 
 ## Repository documents
 
@@ -188,27 +162,5 @@ these documents. Preserve historical evidence with its original scope/date.
 The `docs` test enforces brief budgets and required links/headings; it does
 not attempt to infer semantic duplication from prose.
 
-## Bounded task context
-
-```bash
-python3 tools/context.py
-python3 tools/context.py --section docs/WORKFLOW.md 'Documentation ownership'
-python3 tools/context.py --symbol crates/rsage-scenario/src/lib.rs load_with_vfs
-python3 tools/context.py --symbol crates/rsage-scenario/src/lib.rs load_with_vfs --lines 35
-python3 tools/context.py --range crates/rsage-scenario/src/lib.rs 41 60
-python3 tools/context.py --output target/context/current.md
-```
-
-Without selectors, the packet contains STATUS/NEXT; UAT stays outside the packet.
-Read UAT only when adding or handling reviews. With `--section`, `--symbol` or `--range`,
-only the requested excerpts are included; the initial brief is not repeated.
-Packets include current file SHA-256 and numbered lines. Requested sections end at
-the next sibling heading; symbol searches show at most three anchors with three
-preceding lines and `--lines N` lines starting at each match (default 16).
-`--range PATH A B` selects inclusive numbered lines and rejects invalid bounds. Missing
-anchors fail instead of silently using stale line numbers. Default budgets are 260
-lines/24,000 characters; truncation is explicit. Original source is opt-in via an
-exact file/symbol, never copied into committed task fixtures. Output files stay in
-`target/`. Rebuild packets after relevant edits; they are context, not parity proof.
 Default `rg` excludes assets/reference trees through `.rgignore`; explicitly use
 `rg --no-ignore <pattern> assets/<tree>/<path>` for targeted original-source reads.

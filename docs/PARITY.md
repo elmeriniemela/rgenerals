@@ -7,14 +7,6 @@ published routines; **local integration** = supplied game data; **stock-executab
 CI initializes the pinned original-source submodule to reproduce source-derived
 vectors; this does not add stock-executable evidence.
 
-[Workflow gates](WORKFLOW.md#work-cadence-and-context-budget) for lifecycle tracing,
-acceptance matrices and recovery handoffs, and the selector-only context helper,
-add no gameplay coverage or stock-executable evidence.
-
-Scenario tests left the suite (D34): rows citing stock-data tests or headless viewer
-agreement describe checks made before then; scenario expectations now run only with
-`rsage sim run`.
-
 | Capability | Status | Evidence / limitation |
 |---|---|---|
 | Linux CLI and JSON reports | Implemented | CLI regression tests and local runs |
@@ -22,7 +14,6 @@ agreement describe checks made before then; scenario expectations now run only w
 | VFS precedence and provenance | Implemented | Synthetic source-order tests; local GameData lookup |
 | Stock definition catalog | Implemented subset | All 132 stock INI files through generated original FieldParse/block/module tables; ThingTemplate default/override/reskin rules. Synthetic and installed spot-value tests; module-specific line parsers keep tokens, overrides/CRC/name resolution open. [DEFINITIONS](DEFINITIONS.md) |
 | Object/template/module foundation | Implemented subset | Factory creates all 2,115 stock templates: original helper/behavior order, BuildVariations, allocated IDs, literal constructor wake/phase/random effects, registerObject. Ported modules are factory-built variants dispatched by type (25 types); other modules are reported inert stubs. Binary v3 checksum; synthetic and per-tick installed CLI/viewer tests. AI onObjectCreated draws included; every terrain scenario runs every ported system ([OBJECTS](OBJECTS.md#one-world)); indirect constructor effects, general onCreate, Drawables and module behavior remain. [OBJECTS](OBJECTS.md) |
-| Headless verification batches | Implemented tooling | Run-local verified mounts and shared read-only CLI baselines; fresh worlds, independent source oracles, no persistent pass cache; [WORKFLOW](WORKFLOW.md) |
 | Explicit profiles and change detection | Implemented | SHA-256 tests; supplied installation capture |
 | INI line/token/scalar layer | Implemented subset | Source-derived normal decimal/line vectors; exotic CRT numeric forms rejected |
 | RNG, seed states, independent streams | Implemented | Source-derived integer/finite-real vectors and stream isolation |

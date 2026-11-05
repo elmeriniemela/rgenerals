@@ -4,9 +4,8 @@ Weapon cadence (inter-shot delay, clip size, reload replacing the delay), armor
 coefficients, overkill clipping and NORMAL death run in the object world through
 the attack states ([ATTACK](ATTACK.md)) and the scheduler ([SCHEDULER](SCHEDULER.md)).
 Stock scenarios such as `crusader-duel.json` and `ranger-move-attack.json` exercise
-them. The schema-1 weapon/body probe that first isolated this arithmetic was removed
-(D33); `tools/reference/combat.py` still extracts the original Weapon.cpp, Armor.cpp
-and ActiveBody.cpp methods for the attack oracle. Every unported Behavior module of
+them. `tools/reference/combat.py` extracts the original Weapon.cpp, Armor.cpp and
+ActiveBody.cpp methods for the attack oracle. Every unported Behavior module of
 a template is a stub ([OBJECTS](OBJECTS.md)).
 
 ## Damage-type integration
@@ -29,8 +28,7 @@ SMALL_ARMS projection. Damage is selected by the shooter's type and the victim's
 default armor; missing/unrepresentable armor records a boundary instead of assuming
 100%. Target-only tables now participate in the diagnostic configuration CRC, so
 old checksum identities change while Ranger event/timing vectors stay unchanged.
-`ranger-armor-targets.json` compares rifle damage against stock DozerArmor and
-StructureArmor with normal initial reload and attack/stop messages. Installed tests
+Installed tests
 also wrap stock HumveeGun/DozerArmor in a synthetic actor to check COMANCHE_VULCAN;
 positioned turret weapons still reject. These are synthetic/source-derived and
 stock-data integration checks, with no stock-executable evidence.

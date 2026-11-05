@@ -7,7 +7,7 @@ routines) plus stock-data scenarios; no stock executable has been used as an ora
 ## Demo
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/crusader-shell-attack.json --paused
+cargo run --release -p rsage-viewer -- scenarios/crusader-duel.json --paused
 ```
 
 A produced Crusader attacks a group of four Rangers; the second scenario has it destroy
@@ -51,8 +51,8 @@ callback, the terrain-extreme cell walk and the whole `DumbProjectileBehavior`
 curves, 24 launch transforms, 48 flights over cached synthetic terrain, 6 bounds,
 48 distances, 48 pitch cases, 24 terrain walks and 480 narrow-phase collision pairs bit for bit. D3DX8 `Vec4Transform`
 and `Vec4Dot` are bound by their documented expressions because the DLL is not
-available. Stock-data tests run `scenarios/crusader-shell-attack.json` and
-`scenarios/crusader-structure-attack.json` and `scenarios/crusader-duel.json`
+available. Stock-data tests ran `scenarios/crusader-structure-attack.json` and
+`scenarios/crusader-duel.json`
 (expectations, hit counts, shell lifecycle, replay determinism).
 
 ## Collisions
