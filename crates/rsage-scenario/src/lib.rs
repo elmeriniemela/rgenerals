@@ -138,11 +138,8 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
     }
     {
         let mut source: rsage_sim::objects::Scenario = serde_json::from_value(header)?;
-        // One world: every ported system runs wherever it applies. Only the
-        // diagnostic force/locomotor probes run without the shared movement world.
-        let movement = source.terrain.is_some()
-            && source.forces.is_empty()
-            && source.locomotor_probes.is_empty();
+        // One world: every ported system runs wherever it applies.
+        let movement = source.terrain.is_some();
         if skirmish.is_some() && (!movement || source.construction.is_some()) {
             return Err(Error(
                 "a skirmish needs terrain and sets the players' money itself".into(),
@@ -392,32 +389,7 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 .iter()
                 .map(|t| store.physics(&t.name))
                 .collect::<Result<Vec<_>>>()?;
-            if source.forces.iter().any(|f| f.tick >= source.tick_limit) {
-                return Err(Error("force tick exceeds scenario limit".into()));
-            }
-            initial
-                .enable_physics(&physics, &source.forces)
-                .map_err(Error)?;
-            if !source.locomotor_probes.is_empty() {
-                if source
-                    .locomotor_probes
-                    .iter()
-                    .any(|p| p.tick >= source.tick_limit)
-                {
-                    return Err(Error("locomotor probe tick exceeds scenario limit".into()));
-                }
-                let mut locomotors = vec![None; templates.len()];
-                for p in &source.locomotor_probes {
-                    let o = initial
-                        .object(p.object)
-                        .ok_or_else(|| Error("missing locomotor probe object".into()))?;
-                    locomotors[o.template] =
-                        Some(store.ground_locomotor(&templates[o.template].name)?);
-                }
-                initial
-                    .enable_locomotor_probes(&locomotors, &source.locomotor_probes)
-                    .map_err(Error)?;
-            }
+            initial.enable_physics(&physics).map_err(Error)?;
             if movement && let Some(setup) = &source.terrain {
                 let grid = pathfinding::with_terrain(vfs, &setup.map, terrain.clone().unwrap())?;
                 let specs = templates
@@ -435,10 +407,6 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                     .enable_movement(&specs, &heights, &grid)
                     .map_err(Error)?;
             }
-        } else if !source.forces.is_empty() || !source.locomotor_probes.is_empty() {
-            return Err(Error(
-                "diagnostic force inputs require logical terrain".into(),
-            ));
         }
         if let Some(setup) = &source.construction {
             let specs = templates

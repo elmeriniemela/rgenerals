@@ -147,7 +147,7 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
 /// AI state label for an object world actor, or None for legacy probes.
 pub fn ai_label(player: &Playback, id: u32) -> Option<(String, Option<&'static str>)> {
     let view = player.world.ai_views()?.into_iter().find(|v| v.id == id)?;
-    let mut label = match view.state {
+    let label = match view.state {
         None => ("AI NOT PORTED".into(), None),
         Some("AI_ATTACK_OBJECT") => (
             format!("AI ATTACK > {}", view.goal_object.unwrap_or(0)),
@@ -192,13 +192,6 @@ pub fn ai_label(player: &Playback, id: u32) -> Option<(String, Option<&'static s
             None,
         ),
     };
-    if let Some(goal) = player.world.core().locomotor_probe_goal(id) {
-        label.0 += if goal.is_some() {
-            " / LOCO GOAL"
-        } else {
-            " / LOCO HOLD"
-        };
-    }
     Some(label)
 }
 pub fn selected(player: &Playback, id: u32) -> bool {

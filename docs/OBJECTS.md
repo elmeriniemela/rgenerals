@@ -132,8 +132,8 @@ fixture behavior, events, states and determinism, not checksum values.
 Scenarios carry no system switches. Every terrain scenario enables partition, physics,
 movement, construction, supply, veterancy, upgrades, production and (for projectile
 weapons or transports) collision for every loaded template, map units included.
-Players without a `construction` table start with no money. Only the diagnostic
-force/locomotor probes run without movement; `victory` stays a game rule. Awake
+Players without a `construction` table start with no money. `victory` stays a
+game rule. Awake
 `ProductionUpdate` modules on Rangers, Humvees and Ambulances (object upgrades) take
 their place in the update order, so outcomes that depended on the old order were
 re-baselined.

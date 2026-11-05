@@ -36,7 +36,7 @@ impl World {
         if let Some(t) = self
             .locomotors
             .get_mut(&id)
-            .and_then(|(l, _)| l.thrust_state_mut())
+            .and_then(|l| l.thrust_state_mut())
         {
             t.max_accel = accel;
             t.max_turn_rate = turn;
@@ -65,7 +65,7 @@ impl World {
             .expect("validated missile locomotor");
         let locomotor = crate::locomotor::Locomotor::new(locomotor, &mut self.random.logic)
             .expect("validated missile locomotor");
-        self.locomotors.insert(id, (locomotor, None));
+        self.locomotors.insert(id, locomotor);
         let mut missile = Missile::new(data.clone(), now, [0.0; 3]);
         missile.launcher = launcher;
         missile.weapon = Some(blast.weapon.clone());
@@ -83,7 +83,7 @@ impl World {
             if let Some(t) = self
                 .locomotors
                 .get_mut(&id)
-                .and_then(|(l, _)| l.thrust_state_mut())
+                .and_then(|l| l.thrust_state_mut())
             {
                 t.max_speed = speed;
                 t.max_accel = speed;
@@ -110,7 +110,7 @@ impl World {
                 .apply_motive_force(force, [yaw.cos(), yaw.sin()], now)
                 .expect("bounded launch force");
         }
-        let yaw = self.locomotors.get_mut(&id).unwrap().0.set_heading(dir);
+        let yaw = self.locomotors.get_mut(&id).unwrap().set_heading(dir);
         self.set_orientation(id, yaw).expect("launch orientation");
         missile.switch_to(State::Launch, now);
         missile.tracking = false;
@@ -316,7 +316,7 @@ impl World {
         let preferred = self
             .locomotors
             .get(&id)
-            .and_then(|(l, _)| l.definition().thrust.as_ref())
+            .and_then(|l| l.definition().thrust.as_ref())
             .map_or(0.0, |t| t.preferred_height);
         if preferred > 0.0 {
             let goal = self.missile(id).unwrap().ai.goal_position;
@@ -326,7 +326,7 @@ impl World {
                 && let Some(t) = self
                     .locomotors
                     .get_mut(&id)
-                    .and_then(|(l, _)| l.thrust_state_mut())
+                    .and_then(|l| l.thrust_state_mut())
             {
                 t.precise_z = true;
             }
@@ -370,7 +370,7 @@ impl World {
                     let close = self
                         .locomotors
                         .get(&id)
-                        .map_or(1.0, |(l, _)| l.thrust_max_speed(false));
+                        .map_or(1.0, |l| l.thrust_max_speed(false));
                     if self.sphere_distance_squared(id, goal) < close * close {
                         let at = self.object(goal).unwrap().position;
                         self.set_position(id, at).expect("bounded goal position");
@@ -548,7 +548,7 @@ impl World {
         } else {
             None
         };
-        let (locomotor, _) = self.locomotors.get_mut(&id).unwrap();
+        let locomotor = self.locomotors.get_mut(&id).unwrap();
         let (_, physics) = self.physics.get_mut(&id).unwrap();
         let result = match command {
             Some((goal, path_distance, desired)) => {

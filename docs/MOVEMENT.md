@@ -27,7 +27,7 @@ ground grid on the world's terrain and a per-template spec from SET_NORMAL groun
 locomotors (`CloseEnoughDist`, `Surfaces`, `GroupMovementPriority`, bounding circle
 radius). CrusherLevel > 0 supplies the original pathfinder crusher flag; crushing
 collisions remain unported. CloseEnoughDist3D is rejected. Locomotors are created after objects in
-object-ID order (three constructor draws each), as for the diagnostic probes, and
+object-ID order (three constructor draws each), and
 each mover's position is registered in the pathfinder.
 
 - `AIGroup::groupMoveToPosition` for player infantry: goal removal, group search,

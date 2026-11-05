@@ -73,15 +73,6 @@ impl Definition {
             && self.center_of_mass_offset.is_finite()
     }
 }
-/// Explicit external force inputs for diagnostic scenarios, not GameMessages or
-/// a substitute for move orders. Values are forces applied once at the given tick.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ForceRecord {
-    pub tick: u32,
-    pub object: u32,
-    pub force: [f32; 3],
-}
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct Snapshot {
     pub velocity: [f32; 3],
@@ -143,7 +134,6 @@ pub struct ObjectReport {
 #[derive(Debug, Clone, Serialize)]
 pub struct Report {
     pub objects: Vec<ObjectReport>,
-    pub forces: Vec<ForceRecord>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub locomotors: Option<crate::locomotor::Report>,
 }

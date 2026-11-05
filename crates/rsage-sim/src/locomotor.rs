@@ -146,16 +146,6 @@ impl Definition {
                 .all(|v| v.is_finite() && (0.000001..=99_999.0).contains(v))
     }
 }
-/// Diagnostic goal-provider input; separate from original GameMessages.
-/// A null goal invokes maintainCurrentPosition. Position goals use the original
-/// POSITION_EXPLICIT distance (zero), including its braking-position correction.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProbeRecord {
-    pub tick: u32,
-    pub object: u32,
-    pub goal: Option<[f32; 3]>,
-}
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Snapshot {
     pub wheels: Option<WheelState>,
@@ -244,13 +234,11 @@ pub struct ObjectReport {
     pub id: u32,
     pub definition: Definition,
     pub state: Snapshot,
-    pub goal: Option<[f32; 3]>,
     pub object_braking: bool,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct Report {
     pub objects: Vec<ObjectReport>,
-    pub probes: Vec<ProbeRecord>,
 }
 fn is_zero(v: &f32) -> bool {
     *v == 0.0

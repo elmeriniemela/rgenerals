@@ -77,7 +77,7 @@ impl World {
             if self.templates[o.template].is_kind_of("IMMOBILE") || o.held || o.ai.is_none() {
                 continue;
             }
-            if let Some((loco, _)) = self.locomotors.get(&member) {
+            if let Some(loco) = self.locomotors.get(&member) {
                 speed = speed.min(loco.max_speed(false));
             }
         }

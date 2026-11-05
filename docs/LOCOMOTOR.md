@@ -14,12 +14,10 @@ cargo run --release -p rsage-viewer -- scenarios/dozer-move-map.json --paused
 ```
 
 The shared core owns position, orientation, velocity and terrain contact; move orders
-reach the controllers through the pathfinder ([MOVEMENT](MOVEMENT.md)). The synthetic
-`rsage-sim` tests also feed explicit diagnostic goals (`locomotor_probes`): a nonnull
-goal follows AIUpdate's POSITION_EXPLICIT convention (path distance zero, maximum
-healthy speed) and null invokes infantry maintain/stop. The original explicit braking
+reach the controllers through the pathfinder ([MOVEMENT](MOVEMENT.md)); an AIUpdate
+frame without a locomotor command invokes maintain/stop. The original explicit braking
 correction directly moves XY after the first braking frame; this source behavior is
-retained rather than presented as ordinary path following.
+retained.
 
 ## Original controller behavior
 
@@ -45,18 +43,15 @@ The original wrapper marks even zero motive force, distinguishes locomotor braki
 from the object's previous BRAKING status, and preserves the one-frame delay before
 explicit XY correction. Maintain clears locomotor braking and scrubs XY only while
 motive is active; object BRAKING status persists until another move update sets it.
-The AI update runs the controller before the physics phase. Probe inputs wake AI
-through the original wake-delay rule; physics is awakened by motive force. Partition
-coverage follows module updates. Destruction removes controller state and ignores
-later inputs for that object.
+The AI update runs the controller before the physics phase; physics is awakened by
+motive force. Partition coverage follows module updates. Destruction removes
+controller state.
 
 ## Scope and evidence
 
-Controller construction is deliberately opt-in after object creation, in diagnostic
-object-ID order. The three draws are literal, but original locomotor-set creation
-timing/order outside the current spawn path is still unported. This avoids changing frozen fixture RNGs before the
-full lifecycle is integrated. The diagnostic host supplies healthy, nonstunned,
-unblocked input; damaged limits, wandering and blocked branches have arithmetic
+Controllers are created after object creation in object-ID order. The three draws are
+literal, but original locomotor-set creation timing/order outside the current spawn path
+is still unported. Damaged limits, wandering and blocked branches have arithmetic
 coverage. Damage thresholds, bonuses/statuses, invalid-position recovery, other locomotor appearances, nonzero minimum speeds/Z forces, extra friction,
 water/layers and collision callbacks remain open. Live routing and attack approach
 are covered by [MOVEMENT](MOVEMENT.md).
@@ -67,8 +62,7 @@ forward-speed/scrub and physics methods. Unsupported services abort rather than
 invent results; legal terrain and no-Z-force branches are explicit bindings.
 108 synthetic cases compare 12,960 complete frames bit for bit, including
 RNG state, position/orientation/velocity/acceleration, wander, braking, blocked and
-turn flags. Synthetic world tests cover input validation without mutation, wake
-ordering, hold, cloning, destruction and constructor draw count. The current demo also runs an autonomous duel through
+turn flags. The current demo also runs an autonomous duel through
 [ATTACK](ATTACK.md#idle-acquisition-and-return-fire).
 
 Yaw uses pinned `libm` binary64 `atan2`, rounded once to binary32, to retain
@@ -79,10 +73,8 @@ host's trig functions; a focused regression also covers signed zero and quadrant
 This scopes yaw rounding to these vectors, not Windows CRT or stock-executable
 parity; oracle regeneration still depends on the generation host's math library.
 
-Opt-in worlds use `rsage-object-world-locomotor-v1`: configuration includes the
-controller definitions and probe records; state includes cursor, goals, wander,
-turn/braking flags and object BRAKING status. Reports live inside the shared final
-and per-tick physics reports.
+Movement worlds hash each controller's wander, turn/braking flags and object BRAKING
+status. Reports live inside the final and per-tick physics reports.
 
 ```bash
 python3 tools/reference/locomotor.py --check

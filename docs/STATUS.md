@@ -13,7 +13,7 @@ are available; full two-unit gameplay is still incomplete.
 | Object factory for every stock template; module world with condition inputs | [OBJECTS](OBJECTS.md) |
 | GameMessages, selections and idle/move/attack/dead AI subset | [OBJECTS](OBJECTS.md), [ATTACK](ATTACK.md) |
 | Authoritative positions, partition coverage and original 2D Ranger range queries | [PARTITION](PARTITION.md), [GEOMETRY](GEOMETRY.md) |
-| Ground force/friction/translation physics and visible force demo | [PHYSICS](PHYSICS.md) |
+| Ground force/friction/translation physics | [PHYSICS](PHYSICS.md) |
 | Infantry/wheel turning, reverse, acceleration/braking and airborne Chinook hover controllers | [LOCOMOTOR](LOCOMOTOR.md) |
 | Static ground classification, original route search, occupancy and structure obstacles | [PATHFINDING](PATHFINDING.md) |
 | Infantry/dozer move orders and attack approach along original routes | [MOVEMENT](MOVEMENT.md), [ATTACK](ATTACK.md) |
