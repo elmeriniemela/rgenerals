@@ -4,7 +4,7 @@ Original files live under `assets/CnC_Generals_Zero_Hour/GeneralsMD/Code` (a pin
 submodule; [README](README.md) shows how to fetch it). Find a file with
 `rg --no-ignore --files assets/CnC_Generals_Zero_Hour | rg <File>`, then read only the
 symbols the owning doc names. Rust paths are relative to `crates/rsage-`.
-`tools/reference/*.py` extract original routines into the C++ oracles and record the
+`tools/*.py` extract original routines into the C++ oracles and record the
 SHA-256 of every file they read.
 
 | Subsystem | Original files | Rust | Doc |

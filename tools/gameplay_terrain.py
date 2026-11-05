@@ -11,10 +11,10 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import basetype  # noqa: E402
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 CODE = ROOT / 'assets/CnC_Generals_Zero_Hour/GeneralsMD/Code'
 CLIENT = CODE / 'GameEngineDevice/Source/W3DDevice/GameClient'
-OUT = ROOT / 'tools/reference/gameplay_terrain_vectors.json'
+OUT = ROOT / 'tools/gameplay_terrain_vectors.json'
 
 
 def extract(text, signature):

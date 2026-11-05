@@ -46,8 +46,7 @@ CLI inventories.
      `GameEngine/Source/GameLogic/{AI,Object,ScriptEngine,Map,System}`).
    - Evidence level per capability in STATUS, and which gameplay outcomes the
      user has play-tested against the stock game.
-   - Pending items in `docs/UAT.md` and verification time trends in
-     `artifacts/timings.tsv`.
+   - Pending items in `docs/UAT.md`.
 
 ## What to inspect
 

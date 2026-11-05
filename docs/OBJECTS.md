@@ -267,7 +267,7 @@ frames. No clock, I/O or instrumentation enters the core scheduler.
 
 ### Evidence and inspection
 
-`python3 tools/reference/scheduler.py --check` reproduces six script cases against
+`python3 tools/scheduler.py --check` reproduces six script cases against
 whole original heap/wake methods and selected registration/reschedule fragments.
 Cases cover equality, phase order, erasure, re-registration, self-wake suppression,
 due-now preservation, setup wakes, saturation, unsigned wake addition, nonpositive sleep returns, relative delays
@@ -292,7 +292,7 @@ phases pick an FX and an `ObjectCreationList` with the original logic draws, the
 phase destroys the wreck, and `CreateObject`/`CreateDebris` nuggets create real objects
 (hulk, tumbling debris) that bounce, come to rest, die and sink. Evidence is
 source-derived: tumbling physics matches extracted C++ bit for bit
-(`tools/reference/physics.py`, 24 added cases); lists and death flow are stock-data
+(`tools/physics.py`, 24 added cases); lists and death flow are stock-data
 scenarios with replay. No stock executable was used.
 
 ### Demo

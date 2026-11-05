@@ -5,18 +5,19 @@ game files. The toolchain is pinned in `rust-toolchain.toml`.
 
 ## Verification
 
-`cargo test` is the only verification harness; `tools/check.sh` runs fmt, clippy and
-the tests of the crates named with `-p` (there is no whole-workspace run) in the
-`checked` profile: release optimization with debug assertions and integer-overflow
-panics on. Tests that need game data skip unless `RSAGE_PROFILE` names a content
-profile; `check.sh` then ends with a warning, and such a run is not pre-commit
-acceptance. Scenarios are not tests (D34). All verification is headless: no window,
-GPU, screenshots or visual interaction.
+`cargo test` is the only verification harness. Select the crates a change affects with
+`-p` (there is no whole-workspace run) and use the `checked` profile: release
+optimization with debug assertions and integer-overflow panics on. Tests that need game
+data print `skipped` and pass unless `RSAGE_PROFILE` names a content profile; such a run
+is not pre-commit acceptance. Scenarios are not tests (D34). All verification is
+headless: no window, GPU, screenshots or visual interaction.
 
 ```bash
-bash tools/check.sh -p rsage-sim          # iterate on the crate you change
-# Before commit: game data, the changed crates and the crates testing them.
-RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh -p rsage-sim -p rsage-scenario
+cargo test --profile checked --locked -p rsage-sim      # iterate on the crate you change
+# Before commit: format, lint, then the changed crates and the crates testing them.
+cargo fmt --all --check
+cargo clippy --locked -p rsage-sim -p rsage-scenario --all-targets -- -D warnings
+RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked --locked -p rsage-sim -p rsage-scenario
 cargo test --profile checked -p rsage-scenario --test installed content::  # one module
 target/release/rsage sim run --profile artifacts/stock.json scenarios/<name>.json --only-fail
 cargo test --profile checked -p rsage-cli --test docs   # documentation-only edits
@@ -24,15 +25,14 @@ cargo test --profile checked -p rsage-cli --test docs   # documentation-only edi
 
 The game-data tests compare installed maps, models and clips against original
 routines built into `target/reference/` ([README](README.md#run-the-tests) has the
-build loop). `tools/reference/*.py` also generate the committed source-derived vectors
+build loop). `tools/*.py` also generate the committed source-derived vectors
 that ordinary tests compare against; rerun one (with `--check`) only when changing
 its harness or the original routine it extracts.
 
 ## Compact diagnostics and scenario setup
 
-`check.sh` prints stage summaries or the first 20 diagnostic lines; full logs are
-`target/fmt.log`, `target/clippy.log`, `target/test.log`. Set `RSAGE_VERBOSE=1`
-for successful-stage output. Failed runs retain logs and do not append timings.
+Keep test output bounded: redirect long runs to a log under `target/` and read only the
+first failure (`grep -n -m1 -A20 'panicked\|^error' target/test.log`).
 
 ```bash
 cargo run --profile checked -p rsage-cli -- sim run --profile artifacts/stock.json scenarios/base-expansion.json --observe 1,5,6@601,1000 --notes
@@ -89,14 +89,6 @@ never enters simulation state. Retained geometry/physics/movement/supply catalog
 - Add one UAT entry per changed visual outcome after headless checks; remove none
   without user review. Tooling/refactors with unchanged visuals need no new review.
 
-## Timings
-
-Each passing `tools/check.sh` run appends to `artifacts/timings.tsv`: UTC time,
-`synthetic` or `installed`, kind, name, duration. Kinds are `step` (fmt+clippy, and
-`cargo test` including compilation) and `test` (one row per test binary, run time
-only). To review: `sort -t$'\t' -k5 -rn artifacts/timings.tsv | head`. Timings are
-local wall-clock observations, not controlled benchmarks.
-
 ## Visual checkpoints (user only)
 
 A scenario file is the contract between agent checks and user review. Each
@@ -124,9 +116,9 @@ keep entries pending until the user reports review or removes them. Controls: [V
    When ordering matters, keep a short lifecycle table with source references in the
    owning feature document. Reuse the extracted oracle harnesses.
 2. Check affected interface/schema/vertex-layout contracts first, then iterate with
-   `bash tools/check.sh -p <crate>` or one test module. New behaviour gets a Rust test
-   or a scenario expectation, never a separate script. Scratch logs go under
-   `target/`; `artifacts/` holds profiles, sessions and `timings.tsv`.
+   `cargo test --profile checked -p <crate>` or one test module. New behaviour gets a
+   Rust test or a scenario expectation, never a separate script. Scratch logs go under
+   `target/`; `artifacts/` holds profiles and sessions.
 3. Acceptance matrix: cover success, invalid commands/targets, interruption,
    competing orders, removal and accounting where they apply. Then run the pre-commit
    check and the affected scenario once (see Verification); repeat only checks a

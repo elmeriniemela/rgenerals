@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 #[test]
 fn selected_original_attack_branches_match_every_tick_state_flags_and_weapon_cadence() {
     let vectors: Value =
-        serde_json::from_str(include_str!("../../../tools/reference/attack_vectors.json")).unwrap();
+        serde_json::from_str(include_str!("../../../tools/attack_vectors.json")).unwrap();
     for c in vectors["cases"].as_array().unwrap() {
         let mut attack = Attack::default();
         let input = Inputs {

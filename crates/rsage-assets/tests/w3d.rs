@@ -83,7 +83,7 @@ fn model_with_subobject(bone: u16, index: u32, missing: Option<&str>) -> Vec<u8>
 #[test]
 fn source_derived_original_base_pose_and_skin_transform_bits_match() {
     let vectors: Value =
-        serde_json::from_str(include_str!("../../../tools/reference/w3d_vectors.json")).unwrap();
+        serde_json::from_str(include_str!("../../../tools/w3d_vectors.json")).unwrap();
     for case in vectors["cases"].as_array().unwrap() {
         let pivots: Vec<u8> = case["pivots"]
             .as_array()
@@ -239,10 +239,8 @@ fn dds(block: &[u8]) -> Vec<u8> {
 #[test]
 fn original_uv_and_dxt1_dxt5_cpu_fallback_vectors_match() {
     use rsage_assets::texture;
-    let vectors: Value = serde_json::from_str(include_str!(
-        "../../../tools/reference/material_vectors.json"
-    ))
-    .unwrap();
+    let vectors: Value =
+        serde_json::from_str(include_str!("../../../tools/material_vectors.json")).unwrap();
     let input: Vec<f32> = vectors["uv_bits"]
         .as_array()
         .unwrap()
@@ -519,10 +517,8 @@ fn raw_animation(channels: &[Vec<u8>], frames: u32) -> Vec<u8> {
 #[test]
 fn original_raw_animation_sampling_pose_bits_and_loop_quirks_match() {
     use w3d::animation;
-    let vectors: Value = serde_json::from_str(include_str!(
-        "../../../tools/reference/animation_vectors.json"
-    ))
-    .unwrap();
+    let vectors: Value =
+        serde_json::from_str(include_str!("../../../tools/animation_vectors.json")).unwrap();
     let bytes = |value: &Value| {
         value
             .as_array()

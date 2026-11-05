@@ -38,10 +38,8 @@ fn literal_refpack(data: &[u8]) -> Vec<u8> {
 }
 #[test]
 fn original_refpack_and_height_methods_match_synthetic_source_vectors() {
-    let vectors: Value = serde_json::from_str(include_str!(
-        "../../../tools/reference/terrain_vectors.json"
-    ))
-    .unwrap();
+    let vectors: Value =
+        serde_json::from_str(include_str!("../../../tools/terrain_vectors.json")).unwrap();
     for case in vectors["cases"].as_array().unwrap() {
         let input: Vec<u8> = case["input"]
             .as_array()
@@ -137,10 +135,8 @@ fn malformed_refpack_dimensions_borders_versions_and_chunk_sizes_reject_without_
 #[test]
 fn original_blend_parser_packing_and_quadrant_uv_bits_match() {
     use map::tiles;
-    let vectors: Value = serde_json::from_str(include_str!(
-        "../../../tools/reference/terrain_tiles_vectors.json"
-    ))
-    .unwrap();
+    let vectors: Value =
+        serde_json::from_str(include_str!("../../../tools/terrain_tiles_vectors.json")).unwrap();
     for case in vectors["cases"].as_array().unwrap() {
         let w = case["width"].as_u64().unwrap() as u32;
         let h = case["height"].as_u64().unwrap() as u32;
@@ -309,10 +305,8 @@ fn tile_tga(side: usize) -> Vec<u8> {
 fn original_terrain_tga_stored_rows_and_complete_packed_atlas_match() {
     use rsage_assets::{profile, vfs::VirtualFileSystem};
     use sha2::{Digest, Sha256};
-    let vectors: Value = serde_json::from_str(include_str!(
-        "../../../tools/reference/terrain_tiles_vectors.json"
-    ))
-    .unwrap();
+    let vectors: Value =
+        serde_json::from_str(include_str!("../../../tools/terrain_tiles_vectors.json")).unwrap();
     let tga = tile_tga(64);
     let (_, _, pixels) = map::tiles::read_tga(&tga).unwrap();
     let bgra = pixels

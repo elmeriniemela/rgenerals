@@ -6,7 +6,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 
-pub const VECTORS_JSON: &str = include_str!("../../../tools/reference/vectors.json");
+pub const VECTORS_JSON: &str = include_str!("../../../tools/vectors.json");
 
 #[derive(Debug, Serialize)]
 pub struct Report {

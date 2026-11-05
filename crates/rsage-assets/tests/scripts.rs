@@ -28,7 +28,7 @@ fn generated_templates_match_the_reference_source() {
     assert_eq!(
         hex,
         scripts::SOURCE_SHA256,
-        "run python3 tools/reference/script_tables.py"
+        "run python3 tools/script_tables.py"
     );
     assert_eq!((CONDITIONS.len(), ACTIONS.len()), (109, 344));
 }

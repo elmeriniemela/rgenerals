@@ -32,10 +32,8 @@ struct Radius {
 }
 #[test]
 fn original_fills_capacity_coordinates_and_transform_thresholds_match() {
-    let vectors: Vectors = serde_json::from_str(include_str!(
-        "../../../tools/reference/partition_vectors.json"
-    ))
-    .unwrap();
+    let vectors: Vectors =
+        serde_json::from_str(include_str!("../../../tools/partition_vectors.json")).unwrap();
     for (i, c) in vectors.cases.into_iter().enumerate() {
         let p = Partition::new(c.lo, c.hi, c.cell_size).unwrap();
         assert_eq!(
@@ -58,10 +56,8 @@ fn original_fills_capacity_coordinates_and_transform_thresholds_match() {
 }
 #[test]
 fn original_radius_tables_and_cell_distances_match() {
-    let vectors: Vectors = serde_json::from_str(include_str!(
-        "../../../tools/reference/partition_vectors.json"
-    ))
-    .unwrap();
+    let vectors: Vectors =
+        serde_json::from_str(include_str!("../../../tools/partition_vectors.json")).unwrap();
     for (i, r) in vectors.radius.into_iter().enumerate() {
         let p = Partition::new(r.lo, r.hi, r.cell_size).unwrap();
         assert_eq!(p.report().config.counts, r.counts, "config {i} counts");

@@ -59,8 +59,8 @@ cross-machine global guard interaction are not claimed as supported yet.
 
 ## Verification
 
-`tools/reference/state_machine.py` compiles entire original transition/update/
-entry/initialization methods with synthetic callbacks. `tools/reference/attack.py`
+`tools/state_machine.py` compiles entire original transition/update/
+entry/initialization methods with synthetic callbacks. `tools/attack.py`
 combines those methods with original weapon methods and selected non-turret AI
 branches; it explicitly stubs movement, geometry, mood/team and audiovisual paths.
 Five cases compare every tick's state, aim/fire flags, shot indicator, ammo and
@@ -144,7 +144,7 @@ Weapon cadence (inter-shot delay, clip size, reload replacing the delay), armor
 coefficients, overkill clipping and NORMAL death run in the object world through
 the attack states (ATTACK) and the scheduler ([SCHEDULER](OBJECTS.md#sleepy-update-scheduler)).
 Stock scenarios such as `crusader-duel.json` and `ranger-move-attack.json` exercise
-them. `tools/reference/combat.py` extracts the original Weapon.cpp, Armor.cpp and
+them. `tools/combat.py` extracts the original Weapon.cpp, Armor.cpp and
 ActiveBody.cpp methods for the attack oracle. Every unported Behavior module of
 a template is a stub ([OBJECTS](OBJECTS.md)).
 
@@ -217,7 +217,7 @@ range decisions, including overlap, diagonal vectors, elevation independence,
 minimum/maximum boundaries, signed zero, clamping and authored stock coordinates.
 
 `rsage-sim`'s `geometry` test compares those vectors; run
-`python3 tools/reference/geometry.py --check` to regenerate them.
+`python3 tools/geometry.py --check` to regenerate them.
 
 ## Targeting
 

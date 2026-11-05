@@ -13,10 +13,8 @@ fn numbers(v: &Value) -> Vec<u64> {
 }
 #[test]
 fn whole_original_terrain_queries_match_height_normal_cliff_extent_and_los_bits() {
-    let vectors: Value = serde_json::from_str(include_str!(
-        "../../../tools/reference/gameplay_terrain_vectors.json"
-    ))
-    .unwrap();
+    let vectors: Value =
+        serde_json::from_str(include_str!("../../../tools/gameplay_terrain_vectors.json")).unwrap();
     for (index, case) in vectors["cases"].as_array().unwrap().iter().enumerate() {
         let i = &case["inputs"];
         let e = &case["expected"];

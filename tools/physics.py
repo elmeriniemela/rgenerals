@@ -7,9 +7,9 @@ import json
 import subprocess
 from pathlib import Path
 from geometry import function
-ROOT=Path(__file__).resolve().parents[2]
+ROOT=Path(__file__).resolve().parents[1]
 SRC=ROOT/'assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/GameEngine/Source/GameLogic/Object/Update/PhysicsUpdate.cpp'
-OUT=ROOT/'tools/reference/physics_vectors.json'
+OUT=ROOT/'tools/physics_vectors.json'
 MATRIX=ROOT/'assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/Libraries/Source/WWVegas/WWMath/matrix3d.h'
 
 

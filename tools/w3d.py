@@ -7,13 +7,13 @@ from pathlib import Path
 import struct
 import subprocess
 
-ROOT=Path(__file__).resolve().parents[2]
+ROOT=Path(__file__).resolve().parents[1]
 BASE=ROOT/'assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/Libraries/Source/WWVegas'
 SOURCES={k:BASE/p for k,p in {
     'format':'WW3D2/w3d_file.h','io':'WWLib/iostruct.h','tree':'WW3D2/htree.cpp',
     'geometry':'WW3D2/meshgeometry.cpp','quaternion':'WWMath/quat.h',
     'matrix':'WWMath/matrix3d.cpp','matrix_header':'WWMath/matrix3d.h'}.items()}
-OUT=ROOT/'tools/reference/w3d_vectors.json'
+OUT=ROOT/'tools/w3d_vectors.json'
 def function(text,signature):
     start=text.index(signature)
     return text[start:text.index('\n}',start)+2]

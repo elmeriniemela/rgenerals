@@ -12,7 +12,7 @@ fn point(v: &Value) -> [f32; 3] {
 #[test]
 fn original_zones_hierarchical_pass_and_find_path() {
     let vectors: Value =
-        serde_json::from_str(include_str!("../../../tools/reference/route_vectors.json")).unwrap();
+        serde_json::from_str(include_str!("../../../tools/route_vectors.json")).unwrap();
     for (index, case) in vectors["cases"].as_array().unwrap().iter().enumerate() {
         let m = &case["inputs"]["map"];
         let terrain = Arc::new(
@@ -234,7 +234,7 @@ fn bits3(v: [f32; 3]) -> Value {
 #[test]
 fn original_occupancy_adjustment_cost_and_point_on_path() {
     let vectors: Value =
-        serde_json::from_str(include_str!("../../../tools/reference/route_vectors.json")).unwrap();
+        serde_json::from_str(include_str!("../../../tools/route_vectors.json")).unwrap();
     for (index, case) in vectors["cases"].as_array().unwrap().iter().enumerate() {
         let m = &case["inputs"]["map"];
         let terrain = Arc::new(

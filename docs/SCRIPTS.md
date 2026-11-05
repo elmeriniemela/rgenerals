@@ -26,7 +26,7 @@ invalidates are flagged (`Call::invalid`).
 
 ## Templates
 
-`tools/reference/script_tables.py` generates `crates/rsage-assets/src/map/scripts/tables.rs`
+`tools/script_tables.py` generates `crates/rsage-assets/src/map/scripts/tables.rs`
 from `Scripts.h` (`ParameterType`, `ScriptActionType`, `ConditionType`) and the
 `ScriptEngine::init` template blocks: 109 conditions and 344 actions with internal names
 and parameter types. A later block for the same template assigns only its own fields.

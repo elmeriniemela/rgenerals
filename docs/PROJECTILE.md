@@ -43,7 +43,7 @@ by player relationship and damages only living objects with a body.
 
 ## Evidence
 
-`tools/reference/projectile.py` extracts `BezierSegment`/`BezFwdIterator`, the
+`tools/projectile.py` extracts `BezierSegment`/`BezFwdIterator`, the
 `Matrix3D` launch arithmetic, `GeometryInfo` bounds and pitches, the 3D distance
 callback, the terrain-extreme cell walk and the whole `DumbProjectileBehavior`
 `calcFlightPath`/`update` methods; `crates/rsage-sim/tests/projectile.rs` compares 24

@@ -12,11 +12,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 CODE = ROOT / 'assets/CnC_Generals_Zero_Hour/GeneralsMD/Code'
 ENGINE = CODE / 'GameEngine'
 MATH = CODE / 'Libraries/Source/WWVegas/WWMath'
-OUT = ROOT / 'tools/reference/projectile_vectors.json'
+OUT = ROOT / 'tools/projectile_vectors.json'
 FLAGS = ['-std=c++20', '-O0', '-mfpmath=387', '-frounding-math', '-ffp-contract=off', '-fwrapv',
          '-fexcess-precision=fast']
 

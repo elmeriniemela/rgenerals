@@ -7,11 +7,11 @@ from pathlib import Path
 import struct
 import subprocess
 
-ROOT=Path(__file__).resolve().parents[2]
+ROOT=Path(__file__).resolve().parents[1]
 BASE=ROOT/'assets/CnC_Generals_Zero_Hour/GeneralsMD/Code'
 SOURCE=BASE/'GameEngineDevice/Source/W3DDevice/GameClient/WorldHeightMap.cpp'
 ATLAS=BASE/'GameEngineDevice/Source/W3DDevice/GameClient/TerrainTex.cpp'
-OUT=ROOT/'tools/reference/terrain_tiles_vectors.json'
+OUT=ROOT/'tools/terrain_tiles_vectors.json'
 def function(text,signature):
     start=text.index(signature)
     return text[start:text.index('\n}',start)+2]

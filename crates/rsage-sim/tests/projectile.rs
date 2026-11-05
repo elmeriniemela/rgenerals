@@ -7,10 +7,7 @@ use rsage_sim::projectile::{self, Data, Flight, LaunchSpec, Update, Weapon};
 use serde_json::Value;
 
 fn vectors() -> Value {
-    serde_json::from_str(include_str!(
-        "../../../tools/reference/projectile_vectors.json"
-    ))
-    .unwrap()
+    serde_json::from_str(include_str!("../../../tools/projectile_vectors.json")).unwrap()
 }
 fn f(v: &Value) -> f32 {
     v.as_f64().unwrap() as f32

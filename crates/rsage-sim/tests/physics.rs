@@ -39,10 +39,8 @@ struct Vectors {
 }
 #[test]
 fn whole_original_force_friction_translation_and_sleep_match_every_float_bit() {
-    let vectors: Vectors = serde_json::from_str(include_str!(
-        "../../../tools/reference/physics_vectors.json"
-    ))
-    .unwrap();
+    let vectors: Vectors =
+        serde_json::from_str(include_str!("../../../tools/physics_vectors.json")).unwrap();
     for (i, c) in vectors.cases.into_iter().enumerate() {
         let mut physics = Physics::new(c.definition).unwrap();
         physics.set_extra_friction(c.extra.extra_friction);

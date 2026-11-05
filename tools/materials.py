@@ -7,11 +7,11 @@ from pathlib import Path
 import struct
 import subprocess
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT/'assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/Libraries/Source/WWVegas'
 SOURCES = {'mesh': BASE/'WW3D2/meshmdlio.cpp', 'dds': BASE/'WW3D2/ddsfile.cpp',
            'tga': BASE/'WWLib/TARGA.CPP', 'loader': BASE/'WW3D2/textureloader.cpp'}
-OUT = ROOT/'tools/reference/material_vectors.json'
+OUT = ROOT/'tools/material_vectors.json'
 
 
 def function(text, signature):

@@ -95,14 +95,14 @@ User visual-review state lives only in [UAT](UAT.md).
 
 ## Evidence
 
-`tools/reference/pathfinding.py` extracts whole original PolygonTrigger bounds/ray,
+`tools/pathfinding.py` extracts whole original PolygonTrigger bounds/ray,
 TerrainLogic water and Pathfinder classifyMap/surface/predicate methods. It reuses
 the logical terrain harness. Grid visual service returns disabled, layers are
 unused and zone calculation is a no-op; this is classification evidence only.
 Original arithmetic uses x87 single precision and wrapping integer operations.
 Generated enums come directly from the source headers.
 
-`tools/reference/route.py` compiles the real `AIPathfind.h` with engine-type stubs and
+`tools/route.py` compiles the real `AIPathfind.h` with engine-type stubs and
 extracts the zone, cell-list, search, path-build and optimize methods. Five synthetic
 maps (flat, cliff walls, water islands, cliff noise) compare all cell zones, zone
 equivalency and block tables, then 1,160 sequential queries for three mover sizes and

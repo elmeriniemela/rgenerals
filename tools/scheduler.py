@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import subprocess
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT/'assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/GameEngine'
 SOURCES = {
     'logic': BASE/'Source/GameLogic/System/GameLogic.cpp',
@@ -14,7 +14,7 @@ SOURCES = {
     'update': BASE/'Source/GameLogic/Object/Update/UpdateModule.cpp',
     'ai': BASE/'Source/GameLogic/Object/Update/AIUpdate.cpp',
 }
-OUT = ROOT/'tools/reference/scheduler_vectors.json'
+OUT = ROOT/'tools/scheduler_vectors.json'
 
 def function(text, signature, end='\n}'):
     start = text.index(signature)

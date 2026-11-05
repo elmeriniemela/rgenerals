@@ -1,7 +1,7 @@
 //! Installed-content test support. Tests skip unless `RSAGE_PROFILE` names a local
 //! content profile (relative paths resolve from the repository root). Original
 //! routines run from `target/reference/<name>/oracle`, built by
-//! `python3 tools/reference/<name>.py`. Proprietary bytes stay in memory.
+//! `python3 tools/<name>.py`. Proprietary bytes stay in memory.
 #![allow(dead_code)]
 use rsage_assets::{profile::Profile, vfs::VirtualFileSystem};
 use sha2::{Digest, Sha256};
@@ -37,7 +37,7 @@ pub fn oracle(name: &str, input: &[u8]) -> Vec<u8> {
     let path = root().join("target/reference").join(name).join("oracle");
     assert!(
         path.is_file(),
-        "missing {}: build it with `python3 tools/reference/{name}.py --check`",
+        "missing {}: build it with `python3 tools/{name}.py --check`",
         path.display()
     );
     let mut child = Command::new(&path)

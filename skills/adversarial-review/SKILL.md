@@ -31,7 +31,8 @@ review; prefer timings and results that already exist.
    test suite, generated artifact and instruction file with its size.
 4. Measure cheaply: recent commit history (what share of changes goes to docs and
    tooling versus port functionality; which files every task is forced to touch),
-   existing verification reports (step durations, slowest and redundant steps),
+   test and scenario run times (`cargo test` reports per-binary times; time one
+   scenario run),
    and reference searches showing what each file is actually used by.
 
 ## Question every file

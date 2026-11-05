@@ -423,10 +423,8 @@ mod tests {
     use super::*;
     #[test]
     fn original_animation_vertex_bits_reach_existing_upload_layout_with_uvs_retained() {
-        let vectors: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../tools/reference/animation_vectors.json"
-        ))
-        .unwrap();
+        let vectors: serde_json::Value =
+            serde_json::from_str(include_str!("../../../tools/animation_vectors.json")).unwrap();
         let expected = &vectors["cases"][7]["expected"]["vertices"][1];
         let bits: Vec<u32> = expected
             .as_array()

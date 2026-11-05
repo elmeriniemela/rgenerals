@@ -91,10 +91,8 @@ fn physics() -> Physics {
 }
 #[test]
 fn whole_original_legs_controller_and_physics_match_every_float_bit() {
-    let vectors: Vectors = serde_json::from_str(include_str!(
-        "../../../tools/reference/locomotor_vectors.json"
-    ))
-    .unwrap();
+    let vectors: Vectors =
+        serde_json::from_str(include_str!("../../../tools/locomotor_vectors.json")).unwrap();
     for (i, c) in vectors.cases.into_iter().enumerate() {
         let mut rng = Random::new(c.seed);
         let mut d = definition(c.width);

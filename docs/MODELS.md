@@ -28,8 +28,8 @@ timing. The idle clip uses the original animation data below.
 ## CLI and original-routine verification
 
 ```bash
-python3 tools/reference/w3d.py --check
-python3 tools/reference/materials.py --check
+python3 tools/w3d.py --check
+python3 tools/materials.py --check
 RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-scenario --test installed content::
 ```
 
@@ -156,7 +156,7 @@ culling and complete draw-state visibility are not claimed. Original muzzle
 hide/recoil code is traced, but the host's existing four-tick event indicator
 controls muzzle visibility pending draw-module integration.
 
-`tools/reference/materials.py` extracts the whole original UV reader and
+`tools/materials.py` extracts the whole original UV reader and
 RGB565/Combine_Colors helpers plus the DXT1 branch of `Get_Pixel`. Synthetic
 vectors cover fractional/out-of-range/signed-zero UVs, both endpoint orderings,
 all selectors, equal endpoints and transparency. Synthetic Rust tests additionally
@@ -196,7 +196,7 @@ and reselection are not claimed. It is not an original attack or death pose.
 # Sample selected poses headlessly (repeat --frame to batch samples):
 ./target/release/rsage --json assets animation --profile artifacts/stock.json \
   --frame 0 --frame 30 --frame 83.5 art/w3d/airngr_sta.w3d
-python3 tools/reference/animation.py --check
+python3 tools/animation.py --check
 RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-scenario --test installed content::
 ```
 
@@ -234,7 +234,7 @@ pivot and mismatched-hierarchy paths reject explicitly. This is bounded subset
 handling, not original malformed-file recovery parity. Original visibility is
 implicitly true for this clip, which has no visibility channels.
 
-`tools/reference/animation.py` reuses the extracted original pivot/matrix/skin
+`tools/animation.py` reuses the extracted original pivot/matrix/skin
 harness and adds whole original MotionChannel loader/vector/quaternion readers,
 raw HTree update and the selected LOOP branch. Its nearest-even conversion service
 is a host stub; original numeric/x87 behavior is separately covered by the

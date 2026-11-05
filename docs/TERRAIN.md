@@ -36,7 +36,7 @@ dimensions 2–4096, at most 4 Mi samples and 256 boundaries. Version 1's origin
 decimation path is unsupported. These rejection bounds are host constraints,
 not a claim that the original parser safely rejected malformed files.
 
-`tools/reference/terrain.py` extracts the whole original `REF_decode` and
+`tools/terrain.py` extracts the whole original `REF_decode` and
 `WorldHeightMap::ParseHeightMapData` methods. Forty synthetic RefPack cases cover
 four header forms, literal/back-reference forms, overlap, extended length and end
 tails; three height cases cover versions 2–4. Source hashes and compiler flags
@@ -44,7 +44,7 @@ are committed with the vectors. Seismic services are stubbed; no stock executabl
 is involved.
 
 ```bash
-python3 tools/reference/terrain.py --check
+python3 tools/terrain.py --check
 RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-scenario --test installed content::
 ```
 
@@ -99,7 +99,7 @@ diagonal, and flipped cells use the rotation in the next section. Diagnostic
 normals/lighting remain. Geometry and textures upload once; neither enters
 simulation or its checksums. Maps without BlendTileData retain untextured preview.
 
-`tools/reference/terrain_tiles.py` extracts whole original `ParseBlendTileData`,
+`tools/terrain_tiles.py` extracts whole original `ParseBlendTileData`,
 `updateTileTexturePositions`, `getUVForNdx`, `countTiles`, `readTiles`, and
 `TerrainTextureClass::update` methods. The harness supplies image bytes, named
 classes, fake texture memory and no-op mip/services; it opens no graphics device.
@@ -119,7 +119,7 @@ rendering uses the cell grid. Evidence is source-derived/local integration, not
 GPU or stock-executable verification. User visual-review state: [UAT](UAT.md).
 
 ```bash
-python3 tools/reference/terrain_tiles.py --check
+python3 tools/terrain_tiles.py --check
 RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-scenario --test installed content::
 cargo run --release -p rsage-viewer -- scenarios/ranger-move-map.json --paused
 ```
@@ -253,7 +253,7 @@ target/release/rsage --json sim run --profile artifacts/stock.json \
 
 ### Evidence
 
-`tools/reference/gameplay_terrain.py` extracts whole original query/extent
+`tools/gameplay_terrain.py` extracts whole original query/extent
 methods and the x86 inverse-square-root floating instruction body. Sixteen
 synthetic flat/ramp/ridge/irregular maps cover 624 points and 624 rays, including small
 maps, negative coordinates, border clipping, triangle equality and LOS quirks.

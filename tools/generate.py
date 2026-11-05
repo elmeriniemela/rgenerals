@@ -13,7 +13,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).parent))
 import basetype
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "assets/CnC_Generals_Zero_Hour/GeneralsMD/Code"
 BUILD = ROOT / "target/reference"
 

@@ -3,10 +3,8 @@ use serde_json::{Value, json};
 
 #[test]
 fn original_heap_and_wake_methods_match_order_indices_priorities_and_delays() {
-    let vectors: Value = serde_json::from_str(include_str!(
-        "../../../tools/reference/scheduler_vectors.json"
-    ))
-    .unwrap();
+    let vectors: Value =
+        serde_json::from_str(include_str!("../../../tools/scheduler_vectors.json")).unwrap();
     for case in vectors["cases"].as_array().unwrap() {
         let mut scheduler = Scheduler::default();
         for phase in case["phases"].as_array().unwrap() {

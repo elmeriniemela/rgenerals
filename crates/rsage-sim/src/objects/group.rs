@@ -608,10 +608,8 @@ mod tests {
     use super::*;
     #[test]
     fn original_infantry_column_order_and_waypoint_bits() {
-        let data: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../tools/reference/group_vectors.json"
-        ))
-        .unwrap();
+        let data: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../tools/group_vectors.json")).unwrap();
         let terrain = crate::terrain::Terrain::new(
             122,
             122,

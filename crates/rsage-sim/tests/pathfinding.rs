@@ -4,10 +4,8 @@ use std::sync::Arc;
 
 #[test]
 fn whole_original_polygon_water_and_ground_classification() {
-    let vectors: Value = serde_json::from_str(include_str!(
-        "../../../tools/reference/pathfinding_vectors.json"
-    ))
-    .unwrap();
+    let vectors: Value =
+        serde_json::from_str(include_str!("../../../tools/pathfinding_vectors.json")).unwrap();
     for (index, case) in vectors["cases"].as_array().unwrap().iter().enumerate() {
         let i = &case["inputs"];
         let t = Arc::new(

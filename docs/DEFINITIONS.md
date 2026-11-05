@@ -5,7 +5,7 @@ original INI machinery, driven by tables generated from the original source.
 
 ## Implemented boundary
 
-- **Generated tables.** `tools/reference/ini_tables.py` produces
+- **Generated tables.** `tools/ini_tables.py` produces
   `crates/rsage-assets/src/data/tables.rs` from the retail preprocessor view of
   `GameEngine` and `GameEngineDevice`. It contains 280 `FieldParse` tables, the
   `theTypeTable` block dispatch, 218 `ModuleFactory`/`W3DModuleFactory` modules
@@ -70,7 +70,7 @@ byte-identical to those from the previous hand-written reader.
 ```bash
 target/release/rsage assets definitions --profile artifacts/stock.json
 target/release/rsage --json assets definitions --profile artifacts/stock.json --object AmericaTankCrusader
-python3 tools/reference/ini_tables.py --check
+python3 tools/ini_tables.py --check
 ```
 
 ## Compatibility foundation evidence
@@ -82,7 +82,7 @@ capability coverage is in [STATUS](STATUS.md); original entry points are in
 - BIG/VFS tests cover endian/layout bounds, source precedence/overrides, case/slash
   lookup, allowlists, truncation and content change detection. INI support covers
   lexical lines/tokens and selected scalars, not engine-wide definition schemas.
-- `tools/reference/generate.py --check` reproduces original C++ primitive vectors.
+- `tools/generate.py --check` reproduces original C++ primitive vectors.
   `rsage compat verify` performs 1,780 comparisons covering selected RNG, seed,
   checksum, scalar/line and float/integer routines, including BaseType's
   `fast_float_trunc`/`REAL_TO_INT_CEIL`/`REAL_TO_INT_FLOOR` (D27). CRC is rotating-add with

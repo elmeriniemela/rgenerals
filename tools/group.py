@@ -7,7 +7,7 @@ import random
 import subprocess
 from gameplay_terrain import ROOT, CODE, extract
 import basetype
-OUT=ROOT/'tools/reference/group_vectors.json'
+OUT=ROOT/'tools/group_vectors.json'
 SRC=CODE/'GameEngine/Source/GameLogic/AI/AIGroup.cpp'
 ITER=CODE/'GameEngine/Source/GameLogic/Object/SimpleObjectIterator.cpp'
 STUB=r'''

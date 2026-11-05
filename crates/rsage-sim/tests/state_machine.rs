@@ -30,10 +30,8 @@ fn report(machine: &Machine, b: &mut Script, result: i32) -> Value {
 }
 #[test]
 fn original_methods_match_callbacks_sleep_conditions_terminal_exits_and_cycle_guard() {
-    let vectors: Value = serde_json::from_str(include_str!(
-        "../../../tools/reference/state_machine_vectors.json"
-    ))
-    .unwrap();
+    let vectors: Value =
+        serde_json::from_str(include_str!("../../../tools/state_machine_vectors.json")).unwrap();
     for c in vectors["cases"].as_array().unwrap() {
         let rows = c["definitions"].as_array().unwrap();
         let mut definitions = vec![];

@@ -7,7 +7,7 @@ from pathlib import Path
 import struct
 import subprocess
 
-ROOT=Path(__file__).resolve().parents[2]
+ROOT=Path(__file__).resolve().parents[1]
 BASE=ROOT/'assets/CnC_Generals_Zero_Hour/GeneralsMD/Code'
 SOURCES={
     'refpack':BASE/'Libraries/Source/Compression/EAC/refdecode.cpp',
@@ -15,7 +15,7 @@ SOURCES={
     'chunk':BASE/'GameEngine/Source/Common/System/DataChunk.cpp',
     'scale':BASE/'GameEngine/Include/Common/MapObject.h',
 }
-OUT=ROOT/'tools/reference/terrain_vectors.json'
+OUT=ROOT/'tools/terrain_vectors.json'
 def function(text,signature):
     start=text.index(signature)
     return text[start:text.index('\n}',start)+2]

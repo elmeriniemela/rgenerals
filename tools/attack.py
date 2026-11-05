@@ -10,9 +10,9 @@ sys.dont_write_bytecode = True
 import combat
 import state_machine
 
-ROOT=Path(__file__).resolve().parents[2]
+ROOT=Path(__file__).resolve().parents[1]
 SOURCE=ROOT/'assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/GameEngine/Source/GameLogic/AI/AIStates.cpp'
-OUT=ROOT/'tools/reference/attack_vectors.json'
+OUT=ROOT/'tools/attack_vectors.json'
 
 def generate():
     combat_metadata=combat.generate();state_metadata=state_machine.generate()

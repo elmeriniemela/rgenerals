@@ -6,9 +6,9 @@ import json
 from pathlib import Path
 import subprocess
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT/'assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/GameEngine/Source/Common/StateMachine.cpp'
-OUT = ROOT/'tools/reference/state_machine_vectors.json'
+OUT = ROOT/'tools/state_machine_vectors.json'
 
 def function(text, signature):
     start = text.index(signature)

@@ -60,8 +60,8 @@ extracted original configurations; iterator/priority sorting remains open.
 ## Verification
 
 ```bash
-python3 tools/reference/partition.py --check
-RSAGE_PROFILE=artifacts/stock.json bash tools/check.sh -p rsage-sim -p rsage-scenario
+python3 tools/partition.py --check
+RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked --locked -p rsage-sim -p rsage-scenario
 ```
 
 The C++ oracle extracts whole original coverage, capacity, coordinate and transform

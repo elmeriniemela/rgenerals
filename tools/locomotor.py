@@ -7,12 +7,12 @@ import subprocess
 from pathlib import Path
 from geometry import function
 from physics import harness, SRC as PHYSICS
-ROOT=Path(__file__).resolve().parents[2]
+ROOT=Path(__file__).resolve().parents[1]
 BASE=ROOT/'assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/GameEngine'
 SRC=BASE/'Source/GameLogic/Object/Locomotor.cpp'
 RANDOM=BASE/'Source/Common/RandomValue.cpp'
 COMMON=BASE/'Source/Common/System/GameCommon.cpp'
-OUT=ROOT/'tools/reference/locomotor_vectors.json'
+OUT=ROOT/'tools/locomotor_vectors.json'
 
 
 def generate():

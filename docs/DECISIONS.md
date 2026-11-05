@@ -178,10 +178,9 @@
   libraries in-process and run extracted original routines from
   `target/reference/`. Python remains only for generating source-derived vectors
   and building those routines. Tests run in the `checked` profile (release speed,
-  debug assertions and overflow checks on). `tools/check.sh` adds fmt/clippy, runs only the crates
-  selected with `-p` (no whole-workspace run, at the user's request) and appends
-  per-step and per-test-binary durations to `artifacts/timings.tsv` for process
-  reviews.
+  debug assertions and overflow checks on). Agents run `cargo fmt`, `cargo clippy` and
+  `cargo test` directly on the crates selected with `-p` (no whole-workspace run, at
+  the user's request); there is no wrapper script.
 
 - **D32 — Same game to a player, not bit-for-bit.** At the user's request the goal is
   gameplay a human player cannot tell apart from the original, not executable-level

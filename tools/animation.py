@@ -13,7 +13,7 @@ BASE=w3d.BASE
 SOURCES={**w3d.SOURCES,'channels':BASE/'WW3D2/motchan.cpp','channel_header':BASE/'WW3D2/motchan.h',
          'animation_tree':BASE/'WW3D2/htree.cpp','playback':BASE/'WW3D2/animobj.cpp',
          'dispatch':BASE/'WW3D2/animobj.h','raw':BASE/'WW3D2/hrawanim.cpp'}
-OUT=ROOT/'tools/reference/animation_vectors.json'
+OUT=ROOT/'tools/animation_vectors.json'
 
 
 def request(cases):

@@ -7,10 +7,8 @@ use serde_json::Value;
 
 #[test]
 fn original_duration_and_binary32_progress_match_extracted_source() {
-    let vectors: Value = serde_json::from_str(include_str!(
-        "../../../tools/reference/geometry_vectors.json"
-    ))
-    .unwrap();
+    let vectors: Value =
+        serde_json::from_str(include_str!("../../../tools/geometry_vectors.json")).unwrap();
     for case in vectors["construction"]["cases"].as_array().unwrap() {
         let i = &case["inputs"];
         let real = |n: usize| i[n].as_f64().unwrap() as f32;

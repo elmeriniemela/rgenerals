@@ -10,7 +10,7 @@ import pathfinding
 
 ROOT = terrain.ROOT
 CODE = terrain.CODE
-OUT = ROOT / 'tools/reference/route_vectors.json'
+OUT = ROOT / 'tools/route_vectors.json'
 INCLUDE = ROOT / 'target/reference/route/include'
 
 # Engine types the extracted functions touch. Objects are synthetic query inputs;

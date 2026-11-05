@@ -8,7 +8,7 @@ macros are therefore not ceilf/floorf.
 """
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 PATH = ROOT / 'assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/Libraries/Include/Lib/BaseType.h'
 
 

@@ -2,10 +2,8 @@ use rsage_sim::geometry;
 
 #[test]
 fn whole_original_routines_match_float_bits_and_range_boundaries() {
-    let vectors: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../tools/reference/geometry_vectors.json"
-    ))
-    .unwrap();
+    let vectors: serde_json::Value =
+        serde_json::from_str(include_str!("../../../tools/geometry_vectors.json")).unwrap();
     for c in vectors["cases"].as_array().unwrap() {
         let x: Vec<f32> = c["inputs"]
             .as_array()
