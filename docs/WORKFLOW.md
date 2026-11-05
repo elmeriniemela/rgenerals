@@ -51,7 +51,7 @@ is needed; repeat `--point` for several coordinates.
 
 For a new stock-data scenario, copy `scenarios/base-expansion.json` to a new
 `scenarios/<name>.json`, retain its schema/rules/fingerprint and terrain header,
-and replace objects, messages, controllers, review and expectations together.
+and replace objects, messages, review and expectations together.
 Keep only the enabled systems needed by the outcome. Probe it with `--observe`
 before writing tick-anchored expectations. Use `target/` for temporary variants.
 A minimal headless object-world template (replace the fingerprint and unit):
@@ -81,7 +81,7 @@ never enters simulation state. Retained geometry/physics/movement/supply catalog
 - Before adding a struct field, search `Name {` across `crates/`. Object-world
   `Scenario`, construction `Rules` and `ThingTemplate` implement `Default` for
   Rust scaffolding; use struct updates in tests. Defaults do not relax JSON schemas.
-- Object scenarios deny unknown fields. Host-only `review`, `expect`, `controllers`
+- Object scenarios deny unknown fields. Host-only `review`, `expect`
   and `presented` are stripped in the scenario loader before core deserialization.
 - Expectation IDs created during play require construction enabled (`expect::validate`).
 - Keep probes within `tick_limit`; step clone lockstep worlds the same number of times.

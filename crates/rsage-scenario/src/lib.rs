@@ -1,7 +1,6 @@
 //! Shared read-only scenario preparation for command-line and graphical hosts.
 //! Asset I/O belongs here; the authoritative simulation remains in rsage-sim.
 mod construction;
-pub mod controller;
 mod definitions;
 pub mod expect;
 pub mod factory;
@@ -112,11 +111,6 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             Some(v) => serde_json::from_value(v)?,
             None => vec![],
         };
-    let controller_configs: Vec<controller::Config> =
-        match header.as_object_mut().and_then(|o| o.remove("controllers")) {
-            Some(v) => serde_json::from_value(v)?,
-            None => vec![],
-        };
     let skirmish: Option<Skirmish> = match header.as_object_mut().and_then(|o| o.remove("skirmish"))
     {
         Some(v) => Some(serde_json::from_value(v)?),
@@ -212,15 +206,6 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             });
         }
         let (mut map_notes, mut map_names) = (vec![], vec![]);
-        let controller_units: Vec<String> = controller_configs
-            .iter()
-            .flat_map(|c| {
-                controller::Controller::new(c.clone())
-                    .templates()
-                    .map(String::from)
-                    .collect::<Vec<_>>()
-            })
-            .collect();
         // The skirmish AI players' build lists and every list's scripts.
         let mut script_lists = vec![];
         let mut ai_setups = vec![];
@@ -264,7 +249,6 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         let mut data: Vec<rsage_sim::objects::ThingTemplate> = vec![];
         let mut lists = std::collections::BTreeMap::new();
         let mut wanted: Vec<String> = source.objects.iter().map(|o| o.unit.clone()).collect();
-        wanted.extend(controller_units);
         for spec in &mut team_specs {
             for unit in &spec.units {
                 if !store.contains(&unit.name) {
@@ -587,15 +571,7 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             ),
             assertions: source.assertions,
         };
-        let mut initial: World = initial.into();
-        let controllers: Vec<controller::Controller> = controller_configs
-            .into_iter()
-            .map(controller::Controller::new)
-            .collect();
-        for c in &controllers {
-            c.validate(initial.core()).map_err(Error)?;
-        }
-        initial.set_controllers(controllers);
+        let initial: World = initial.into();
         expect::validate(&expectations, &initial, scenario.tick_limit)?;
         Ok(Prepared {
             scenario,

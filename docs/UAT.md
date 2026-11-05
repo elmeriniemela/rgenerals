@@ -71,8 +71,7 @@ is promoted at 200 experience (tick 1176): 576 health, 66-damage shells every 50
 instead of 60-damage every 60. Inspect the HUD experience, level, health and shot
 expectations. Known limits: no promotion icon or sound; other bonus conditions are not
 ported ([VETERANCY](VETERANCY.md)). Earlier scenarios changed because their kills now
-promote units (`ranger-sandbox.json`: last Ranger 36 health, `scripted-rush.json`:
-barracks 527.5 health, the scripted sandbox click session: survivor 24 health);
+promote units (`ranger-sandbox.json`: last Ranger 36 health, the scripted sandbox click session: survivor 24 health);
 headless checks cover all of it, visual review is pending.
 
 ```bash
@@ -91,7 +90,7 @@ Scenario `scenarios/crusader-duel.json`. New: destroyed Crusaders (ticks 929/930
 cargo run --release -p rsage-viewer -- scenarios/crusader-duel.json --paused
 ```
 
-Scenarios `ranger-sandbox.json`, `scripted-rush.json`, `crusader-veterancy.json`. Changed: every AI object's state-machine construction now draws the three nested attack-move machines' idle offsets (`AIAttackMoveToState` and the two `AIAttackFollowWaypointPathState` constructors, then the main machine), which shifts the logic random stream. Outcomes that depended on it changed: the sandbox's last Ranger ends with 42 health; the barracks in `scripted-rush.json` ends at 525. Headless checks cover it, visual review is pending.
+Scenarios `ranger-sandbox.json`, `crusader-veterancy.json`. Changed: every AI object's state-machine construction now draws the three nested attack-move machines' idle offsets (`AIAttackMoveToState` and the two `AIAttackFollowWaypointPathState` constructors, then the main machine), which shifts the logic random stream. Outcomes that depended on it changed: the sandbox's last Ranger ends with 42 health. Headless checks cover it, visual review is pending.
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/ranger-sandbox.json --paused
@@ -139,8 +138,6 @@ Scenario `scenarios/upgrade-composite-armor.json`. New: the Strategy Center rese
 cargo run --release -p rsage-viewer -- scenarios/upgrade-composite-armor.json --paused
 ```
 
-Scenario `scenarios/scripted-rush.json`. Changed: producers without an exit module (such as a Strategy Center) now keep their ProductionUpdate awake every frame like the original, which shifts update order; the player 1 barracks ends the wave at 530 health instead of 525. Headless checks cover it.
-
 Scenario `scenarios/overlord-scorpion-battle.json`. New: a Chinese Overlord and a GLA Scorpion (left) fight two Crusaders (right); the Overlord outranges them and survives with 920 of 1100 health, the Scorpion falls first. Known limits: no Overlord portable structure, Scorpion rocket or upgraded weapon sets; shells drawn as the static shell model ([PROJECTILE](PROJECTILE.md)); headless checks cover it, visual review is pending.
 
 ```bash
@@ -171,7 +168,7 @@ Scenario `scenarios/ambulance-transport.json`. New: after three Missile Defender
 cargo run --release -p rsage-viewer -- scenarios/ambulance-transport.json --paused
 ```
 
-Scenarios `scenarios/scripted-rush.json`, `scenarios/ranger-sandbox.json`. Changed: `AutoFindHealingUpdate` now stays awake every frame for human players as in the original, which changes the sleepy-update order; it leaves the player 1 barracks in `scripted-rush.json` at 532.5 health and the sandbox session's last Ranger at 42. Headless checks cover it.
+Scenario `scenarios/ranger-sandbox.json`. Changed: `AutoFindHealingUpdate` now stays awake every frame for human players as in the original, which changes the sleepy-update order; it leaves the sandbox session's last Ranger at 42. Headless checks cover it.
 
 Scenario `scenarios/ambulance-transport.json`. New: after a fight, two Missile Defenders (one at 10 health) are ordered into an Ambulance; they walk to it and vanish inside on contact (~ticks 386 and 405), the wounded one regenerates 25 health per second, and on evacuation (tick 451) they reappear at the Ambulance's rear and side exit bones 8 frames apart and walk clear. Known limits: static models, no door animation, riders cannot fire ([TRANSPORT](TRANSPORT.md)); headless checks cover it, visual review is pending.
 
@@ -191,12 +188,6 @@ Scenario `scenarios/garrison-bunker.json`. New: three Rangers walk into a neutra
 cargo run --release -p rsage-viewer -- scenarios/garrison-bunker.json --paused
 ```
 
-Scenario `scenarios/comanche-airfield.json`. New: an Airfield builds a Comanche, which appears at the helipad (tick 604), lifts off while flying to the rally point and hovers there 100 units up; at tick 801 it flies south-east. Known limits: static Comanche (no rotor animation), the airfield model is not drawn, no attacks yet ([AIRCRAFT](AIRCRAFT.md)); headless checks cover it, visual review is pending.
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/comanche-airfield.json --paused
-```
-
 Scenario `scenarios/comanche-attack.json`. New: a Comanche hovers 100 units up and attacks an enemy Crusader with four anti-tank missiles, reloads for 15 s and fires four more; ordered onto a Ranger it uses its cannon, then on its own finishes the Crusader (~tick 1224) and the last Ranger (~1284). Known limits: static models, the Comanche does not turn to aim, no exhaust or death effects ([AIRCRAFT](AIRCRAFT.md#air-attacks)); headless checks cover it, visual review is pending.
 
 ```bash
@@ -209,7 +200,7 @@ Scenario `scenarios/patriot-comanche.json`. New: an enemy Comanche attacking a p
 cargo run --release -p rsage-viewer -- scenarios/patriot-comanche.json --paused
 ```
 
-Scenario `scenarios/ranger-move-attack.json`. Changed by turning to aim (re-baselined, headless checks cover them): `ranger-move-attack` (first shots ~tick 552, Ranger 1 ends at 30 health), `missile-defender-squad` (Rangers die at ~1100 and ~1710), `dozer-repair`, `ranger-sandbox` (survivor at 48) and `scripted-rush` (barracks at 507.5). Visual review is pending: units should visibly turn toward their targets.
+Scenario `scenarios/ranger-move-attack.json`. Changed by turning to aim (re-baselined, headless checks cover them): `ranger-move-attack` (first shots ~tick 552, Ranger 1 ends at 30 health), `missile-defender-squad` (Rangers die at ~1100 and ~1710), `dozer-repair` `ranger-sandbox` (survivor at 48). Visual review is pending: units should visibly turn toward their targets.
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/ranger-move-attack.json --paused
@@ -240,7 +231,7 @@ Scenario `scenarios/skirmish-start.json`. Changed: a ten-minute two-player skirm
 cargo run --release -p rsage-viewer -- scenarios/skirmish-start.json --paused
 ```
 
-Scenarios `scenarios/base-expansion.json`, `scenarios/supply-gather.json`. Changed:
+Scenario `scenarios/base-expansion.json`. Changed:
 SupplyPileSmall now draws its static
 W3DSupplyDraw full pile instead of being skipped. Check that piles appear at their
 scenario positions while Chinooks gather; individual boxes do not hide as supplies
@@ -250,7 +241,6 @@ pass; visual review is pending ([VIEWER](VIEWER.md)).
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/base-expansion.json --paused
-cargo run --release -p rsage-viewer -- scenarios/supply-gather.json --paused
 ```
 
 Scenario `scenarios/skirmish-start.json`. Changed: the completed AI supply center now
@@ -277,16 +267,15 @@ before. Headless expectations pass; visual review is pending.
 cargo run --release -p rsage-viewer -- scenarios/skirmish-ai-recovery.json --paused
 ```
 
-Scenarios `scenarios/base-expansion.json`, `scenarios/supply-gather.json`. Changed: each supply center now spawns its free
+Scenario `scenarios/base-expansion.json`. Changed: each supply center now spawns its free
 one-shot Chinook through its normal exit; paid production still charges normally.
 The base expansion demo has an extra gatherer, shifted
 runtime IDs and updated money/queue expectations; inspect the free exit, paid exit
-and deposits. The gathering demo also has the additional free Chinook. Headless
+and deposits. Headless
 expectations pass; visual review is pending ([PRODUCTION](PRODUCTION.md)).
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/base-expansion.json --paused
-cargo run --release -p rsage-viewer -- scenarios/supply-gather.json --paused
 ```
 
 Scenario `scenarios/skirmish-start.json`. Changed: the stock BUILD_TEAM script now

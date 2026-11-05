@@ -31,7 +31,7 @@ Each center action pays `ValuePerSupplyBox` ($75 in stock GameData) per box.
 Docks and trucks run in every terrain scenario ([OBJECTS](OBJECTS.md#one-world)); the
 construction player table holds the money. Expectations `boxes` (carried) and `stored`
 (warehouse) join the existing fields. Run
-`cargo run --release -p rsage-viewer -- scenarios/supply-gather.json --paused`: the
+`cargo run --release -p rsage-viewer -- scenarios/base-expansion.json --paused`: the
 Chinook is drawn as a static model; the supply center's untextured W3D materials are
 unsupported, so it is simulated and noted but not drawn. The HUD shows money and
 the carried boxes.

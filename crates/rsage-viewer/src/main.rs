@@ -378,8 +378,8 @@ fn prepare(
             .collect(),
     );
     let mut focus = presentation::positions(&player).unwrap_or_default();
-    // Structures placed and units produced during the run (recorded commands or a
-    // scripted opponent) appear mid-run: every other loaded template with a draw is a
+    // Structures placed and units produced during the run (recorded commands or the
+    // skirmish AI) appear mid-run: every other loaded template with a draw is a
     // static model.
     for record in player.world.core().messages() {
         if let rsage_sim::objects::Message::DozerConstruct { position, .. } = &record.message {

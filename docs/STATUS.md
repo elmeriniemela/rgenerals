@@ -40,7 +40,6 @@ are available; full two-unit gameplay is still incomplete.
 | Dozer repair: ordered and bored repair, sole-healer rule, right click in the sandbox | [REPAIR](REPAIR.md) |
 | Player upgrades: research queue, completion, MaxHealth/ExperienceScalar modules | [UPGRADES](UPGRADES.md) |
 | Veterancy: kill experience, levels, health and weapon bonuses | [VETERANCY](VETERANCY.md) |
-| Scripted (non-stock) opponent controller and structure targets | [CONTROLLER](CONTROLLER.md) |
 | Stock skirmish scripts decoded, with generated condition/action templates | [SCRIPTS](SCRIPTS.md) |
 | Live shared-core scenarios; Ranger combat view; sandbox click commands | [VIEWER](VIEWER.md) |
 | Logical ground height/normal/cliff/extent and terrain LOS provider | [GAMEPLAY_TERRAIN](GAMEPLAY_TERRAIN.md) |

@@ -7,7 +7,6 @@ scenario; no stock executable has been used as an oracle.
 ## Demo
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/comanche-airfield.json --paused
 cargo run --release -p rsage-viewer -- scenarios/comanche-attack.json --paused
 cargo run --release -p rsage-viewer -- scenarios/patriot-comanche.json --paused
 cargo run --release -p rsage-viewer -- scenarios/raptor-takeoff.json --paused
