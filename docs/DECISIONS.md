@@ -22,20 +22,6 @@
   integration checks. Generated oracle code stays in target; reviewed vectors are
   committed with source hashes and compiler flags.
 
-- **D6 — Isolated probe precedes full-unit combat.** `weapon_body_probe_v1`
-  explicitly projects Ranger weapon/body fields with fixture-loaded ammo and a
-  repeated-fire test driver. It lists excluded behavior modules and never claims
-  to implement original attack messages, AI scheduling, terrain or death callbacks.
-  Unsupported full-unit scope fails validation. Keep milestone 2 open until those
-  dependencies and its original acceptance contract are fulfilled.
-
-- **D7 — Port attack timing before binding geometry.** The separate
-  `attack_state_probe_v1` fixture composes source-derived aim/fire transitions with
-  the existing weapon math. Keep weapon-only and attack-state traces independently
-  verified; their cadence differs by design. New state-machine bindings explicitly
-  exclude reentrancy/locks/goals. Port real update-heap order and targeting predicates
-  before promoting a full-unit scenario; stable-ID fixture order is not retail order.
-
 - **D8 — Resident heap order is authoritative.** Port packed phase/frame ordering
   and wake quirks without adding stable-ID ties. The scheduled fixture declares
   module registration in actor-list order and always returns one-frame sleeps;
@@ -43,14 +29,6 @@
   order and heap state, and retain previous fixture scopes/checksums. Use the
   original preserved index child-rebalance branch for the C++ oracle, avoiding
   its pointer alternative's out-of-bounds pointer formation on modern hosts.
-
-- **D9 — Bring live scenario viewing forward.** The user wants to follow the same
-  scenarios exercised from the CLI. Share profile/definition/scenario preparation
-  in `rsage-scenario`, and authoritative stepping in `rsage-sim`. The wgpu/winit
-  host owns playback pacing, controls and diagnostic drawing only. Early probes
-  have no positions, so use labeled diagram symbols. Add stock terrain before
-  complete headless combat acceptance; keep the full-unit parity gate intact.
-  Per-tick CLI/viewer agreement is required as scenarios evolve.
 
 - **D10 — Share original map data before gameplay terrain.** CLI and viewer use
   one bounded asset decoder; validate compression and heights against extracted
@@ -69,13 +47,6 @@
   model dependencies. Preview placement aligns to a grid sample without adding a
   gameplay terrain provider. Preserve original scale and label static base-pose
   rendering; do not confuse it with idle animation or original material fidelity.
-
-- **D12 — Display combat before authoritative positions.** Reuse the verified
-  stock terrain and Ranger base pose for two shared-core actor instances. Fixed
-  grid-sample anchors, yaw and colors belong to the viewer only, with an explicit
-  placement label; no coordinate affects simulation or attack legality. This
-  brings combined presentation forward from D9/D10 without claiming gameplay
-  terrain. Retain diagrams and standalone inspections.
 
 - **D13 — Agent verification is headless only.** At the user's instruction, remove
   automated graphical launches from verification. Agents run tests, source oracles
@@ -113,26 +84,12 @@
   and phase until per-actor combat/death draw conditions are implemented. Source
   agreement covers CPU sampling, not original clock/random/draw-module parity.
 
-- **D17 — Run-local headless verification reuse.** Batch read-only CLI/viewer
-  requests to reuse verified mounts and CLI asset/trace baselines during one run
-  with unchanged inputs. Construct fresh simulation worlds; retain independent
-  plain/timed/benchmark execution, C++ oracles and every viewer presentation check.
-  No persistent pass cache. [WORKFLOW](WORKFLOW.md) owns commands and constraints.
-
 - **D18 — Per-actor shot-event preview before original conditions.** Resolve the
   installed primary Ranger LOOP clip and reuse verified raw sampling. Keep each
   actor's observer track outside World and update it every simulation tick. Share
   immutable resources but upload independent poses. The clip-length idle timeout
   is explicitly synthetic; do not promote it to original draw-condition behavior.
   Preserve single-clip and base-pose inspection. [MODELS](MODELS.md) owns details.
-
-- **D19 — Separate frozen probes from extensible objects.** Schema-1 probes remain
-  algorithm regression fixtures. New gameplay uses one object/module table and
-  shared typed templates; scheduler handles identify owner and slot. Death and
-  explicit destruction are separate. Client animation consumes object conditions;
-  diagnostic shot-timeout binding stays on old probes. [OBJECTS](OBJECTS.md) owns
-  the implemented boundary and evidence. Fixture CRCs may migrate explicitly when
-  stronger evidence corrects behavior; unchanged bits are not runtime parity.
 
 - **D20 — Original base atlas before blend/cliff layers.** Follow terrain-specific
   TGA loading, class packing, 16-bit quantization and quarter-tile UVs before
@@ -203,9 +160,8 @@
 - **D29 — One viewer; the scenario is the review contract.** At the user's request,
   the viewer has a single world view chosen only by the scenario: its own map, its
   units' model and condition-driven clips. Scenario `review` text and tick-anchored
-  `expect` entries are checked by `rsage sim run` and the viewer HUD alike (D34). This supersedes D9's diagram, D12's display-only placement and the
-  standalone terrain/model inspections and launch flags of D12/D16 (the idle clip
-  stays explicit). Scenarios without a map are headless-only; `tools/demo.py` is gone.
+  `expect` entries are checked by `rsage sim run` and the viewer HUD alike (D34). This supersedes D16's standalone inspections and launch flags (the idle clip
+  stays explicit). Scenarios without a map are headless-only.
   [VIEWER](VIEWER.md) owns the controls and checks.
 
 - **D31 — Dock state lives in a `RefCell` hub on the world.** AI callbacks see a
@@ -225,8 +181,7 @@
   debug assertions and overflow checks on). `tools/check.sh` adds fmt/clippy, runs only the crates
   selected with `-p` (no whole-workspace run, at the user's request) and appends
   per-step and per-test-binary durations to `artifacts/timings.tsv` for process
-  reviews. This supersedes
-  D17's batch hosts and the per-run report folders.
+  reviews.
 
 - **D32 — Same game to a player, not bit-for-bit.** At the user's request the goal is
   gameplay a human player cannot tell apart from the original, not executable-level
@@ -243,7 +198,7 @@
   (`rsage_sim::World`, its scopes and fixture commands) and its scenarios are deleted;
   every scenario is a schema-2 object world, and the loader rejects schema 1. The
   extracted C++ fragment tests for weapon/body arithmetic, attack branches and range
-  geometry stay. Supersedes the probe parts of D6 and D19. Scenarios another
+  geometry stay. Scenarios another
   scenario already covers are deleted too: one scenario per mechanic.
 - **D34 — Scenarios are outside the test suite.** At the user's request no test loads
   `scenarios/*.json`: the every-scenario run, the per-scenario detail and variant

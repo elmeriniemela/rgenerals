@@ -1,7 +1,6 @@
 # Object and module foundation
 
-Scenarios are schema-2 object worlds on `rsage_sim::objects::World`; the schema-1
-probe world was removed (D33).
+Scenarios are schema-2 object worlds on `rsage_sim::objects::World`.
 
 ## Object factory
 

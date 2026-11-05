@@ -23,7 +23,7 @@ The first milestone delivers a headless asset and compatibility toolkit. Bring f
 
 ## Performance profiling and benchmarks
 
-- Optional coarse timing spans and `sim bench` repeats stay outside authoritative state; see [PROFILING](PROFILING.md). Add detailed tracing, percentile reports and GPU timing only when an investigation needs them.
+- Optional coarse timing spans and `sim bench` repeats stay outside authoritative state. Add detailed tracing, percentile reports and GPU timing only when an investigation needs them.
 
 ## User-facing progress and demo releases
 

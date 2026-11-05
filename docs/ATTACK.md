@@ -3,7 +3,7 @@
 The original non-turret aim/fire state sequence (`AIAttackAimAtTargetState`,
 `AIAttackFireWeaponState`) runs inside AI_ATTACK_OBJECT in the object world
 ([OBJECTS](OBJECTS.md#message-and-frame-loop)); turreted vehicles add the turret AI
-below. The schema-1 attack-state probe was removed (D33).
+below.
 
 ## Original path and implemented boundary
 

@@ -49,20 +49,6 @@ scroll, the turret does not aim), no weapon yet. Headless checks cover the contr
 cargo run --release -p rsage-viewer -- scenarios/crusader-duel.json --paused
 ```
 
-### Crusader shells hit vehicles and structures
-
-Scenario `scenarios/crusader-structure-attack.json`. New: shells stop on contact: the
-Crusader kills an enemy Humvee with four 60-damage hits (tick 693) and then wears down
-an enemy power plant 60 health per hit until it is removed (about tick 1800).
-Inspect the HUD expectations for health, shots and states. Known limits: shells and the
-turret is not animated; moving targets' physics reaction to passing shells is a boundary
-([PROJECTILE](PROJECTILE.md#collisions)). Headless checks cover the collision
-arithmetic (360 oracle pairs), the scenario and replay; visual review is pending.
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/crusader-structure-attack.json --paused
-```
-
 ### Crusader duel
 
 Scenario `scenarios/crusader-duel.json`. New: our produced Crusader and an enemy
@@ -93,13 +79,13 @@ headless checks cover all of it, visual review is pending.
 cargo run --release -p rsage-viewer -- scenarios/crusader-veterancy.json --paused
 ```
 
-Scenarios `scenarios/crusader-structure-attack.json`, `scenarios/crusader-veterancy.json`. Changed: idle enemy Humvees now acquire the Crusader (any attackable unit, not only infantry) and shoot back, so the tank takes damage (415 of 480 health after the Humvee duel; 37.5 of 576 at the end of the veterancy fight). Kill ticks and veterancy are unchanged. Inspect the HUD health expectations. Known limits: no stealth, fog or attack priorities ([TARGETING](TARGETING.md)); headless checks cover it, visual review is pending.
+Scenario `scenarios/crusader-veterancy.json`. Changed: idle enemy Humvees now acquire the Crusader (any attackable unit, not only infantry) and shoot back, so the tank takes damage (37.5 of 576 at the end of the veterancy fight). Kill ticks and veterancy are unchanged. Inspect the HUD health expectations. Known limits: no stealth, fog or attack priorities ([TARGETING](TARGETING.md)); headless checks cover it, visual review is pending.
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/crusader-veterancy.json --paused
 ```
 
-Scenario `scenarios/crusader-duel.json`. New: destroyed Crusaders (ticks 929/930) now run their slow death: about 60 frames later each wreck is removed and a hulk plus debris pieces (turret, panels) appear, sink and vanish by tick ~1250. Inspect that the wrecks disappear and pieces appear around where the tanks stood. Known limits: pieces are drawn yaw-only (no tumble), no FX, sound or pilots ([OCL](OCL.md)); the Humvee wreck in `crusader-structure-attack.json` and the other Crusader scenarios behave the same. Headless checks cover it; visual review is pending.
+Scenario `scenarios/crusader-duel.json`. New: destroyed Crusaders (ticks 929/930) now run their slow death: about 60 frames later each wreck is removed and a hulk plus debris pieces (turret, panels) appear, sink and vanish by tick ~1250. Inspect that the wrecks disappear and pieces appear around where the tanks stood. Known limits: pieces are drawn yaw-only (no tumble), no FX, sound or pilots ([OCL](OCL.md)) and the other Crusader scenarios behave the same. Headless checks cover it; visual review is pending.
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/crusader-duel.json --paused

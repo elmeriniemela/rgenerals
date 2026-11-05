@@ -8,7 +8,7 @@ was used.
 ## Demo
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/crusader-structure-attack.json --paused
+cargo run --release -p rsage-viewer -- scenarios/crusader-veterancy.json --paused
 ```
 
 The enemy Humvee now acquires the Crusader and shoots back until it dies (the tank

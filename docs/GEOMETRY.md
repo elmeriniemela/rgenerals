@@ -2,7 +2,6 @@
 
 Attack range checks use the original 2D boundary-distance and range predicates
 below, for every object-world attacker ([PARTITION](PARTITION.md) owns positions).
-The schema-1 fixed-position range probes were removed (D33).
 
 ## Original semantics
 

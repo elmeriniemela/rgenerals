@@ -1,7 +1,6 @@
 # Sleepy-update scheduler
 
 The original resident update heap orders every module update in the object world.
-The schema-1 scheduled attack probes were removed (D33).
 
 ## Implemented source behavior
 
