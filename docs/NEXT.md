@@ -24,11 +24,15 @@ recorded human commands.
   NAMED_NOT_DESTROYED, PLAYER_LOST_OBJECT_TYPE, SUPPLY_SOURCE_SAFE,
   SKIRMISH_VALUE_IN_AREA, PLAYER_HAS_COMPARISON_UNIT_TYPE_IN_TRIGGER_AREA,
   TEAM_ENTER_NAMED, TEAM_EXIT_ALL and computePath's findClosestPath fallback.
-- Part 9 (next): `doTeamUseCommandButtonAbility` through the team's command sets
-  (upgrade buttons first), `doWarehouseSetValue`, then the three conditions.
+- Part 9 (next): `doTeamUseCommandButtonAbility` through one general
+  `CommandButton`/`CommandSet` dispatch that the player's command bar will reuse (not
+  an upgrade-only path), `doWarehouseSetValue`, then the three conditions. Milestone 6
+  step 2 closes with this part.
+- Special powers are the split point: if a reached button or
+  SKIRMISH_SPECIAL_POWER_READY needs them, record an explicit boundary; they are a
+  separate task in step 6.
 - Source sizing: ScriptActions.cpp command-button and warehouse cases;
   ScriptConditions.cpp skirmish handlers; AIPlayer/AISkirmishPlayer queries they use.
-  Split if a 1000+ line dependency (special powers) appears.
 - First unresolved question: which command-button kinds the stock scripts reach and
   whether any needs the special power system.
 - Music actions/conditions are client audio: decide from the source whether

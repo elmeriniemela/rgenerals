@@ -118,7 +118,12 @@ subsystem task:
 
 1. Unified skirmish world: `PlayerTemplate` starting buildings/units and money, every
    ported module built by the factory and always running, no scenario feature flags.
-2. Player/Team and ScriptEngine core for the stock skirmish scripts.
+2. Player/Team and ScriptEngine core for the stock skirmish scripts. It closes when
+   the scripts the stock USA opening reaches run; later script types go to the step
+   that owns their system.
 3. Fog of war and shroud.
 4. `AISkirmishPlayer` build lists and the USA stock AI.
-5. Remaining USA tech tree (including parked runway jet sorties) and the command set.
+5. Damage lifecycle and collision: status/subdual damage, the object helper modules,
+   flammability, transition damage states and `SquishCollide`.
+6. Command set shared by the AI and the player, then special powers, then the
+   remaining USA tech tree (including parked runway jet sorties).

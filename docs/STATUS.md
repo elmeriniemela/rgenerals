@@ -1,8 +1,8 @@
 # Status: capabilities and coverage
 
 Target: Zero Hour 1.04 gameplay that plays the same to a human player (D32),
-Rust/Linux first. Milestone 1's foundation and milestone 2's scoped combat are
-available; full two-unit gameplay is still incomplete. Next: [NEXT](NEXT.md).
+Rust/Linux first. Milestone 6 (first complete skirmish) is active, at step 2 of its
+[PLAN](PLAN.md#milestone-6-sequence-d32) sequence. Next: [NEXT](NEXT.md).
 User review queue: [UAT](UAT.md). Build and checks: [WORKFLOW](WORKFLOW.md).
 
 Evidence: **S** synthetic fixtures, **D** source-derived (extracted original routines),
@@ -44,6 +44,8 @@ an executable oracle is not a goal (D32). Feature docs own scope, limits and evi
 | Map objects, sides, waypoints, triggers | Reader | S, L | [TERRAIN](TERRAIN.md#map-world-chunks) |
 | Skirmish scripts and the stock USA AI opening | Subset | D, L | [SCRIPTS](SCRIPTS.md) |
 | Skirmish victory conditions | Subset | D | [SCRIPTS](SCRIPTS.md#victory-conditions) |
+| Fog of war and shroud | Not started | – | [PLAN](PLAN.md#milestone-6-sequence-d32) |
+| Command bar and special powers | Not started | – | [PLAN](PLAN.md#milestone-6-sequence-d32) |
 | Live scenario viewer and sandbox commands | Preview | S | [VIEWER](VIEWER.md) |
 | Stock map heights, base tiles, primary blends | Preview | D, L | [TERRAIN](TERRAIN.md) |
 | W3D models, Ranger materials and animation | Preview | D, L | [MODELS](MODELS.md) |
