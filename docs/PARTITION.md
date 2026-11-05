@@ -74,9 +74,5 @@ Synthetic lifecycle tests cover dirty upgrades, stale coverage, pair ordering,
 collision-only updates, immobile objects, out-of-map transitions, duplicate
 registration, unregister-before-update and cloning. Object tests change positions
 headlessly and verify immediate range changes, deferred membership, checksum
-identity, orientation, destruction and RNG isolation. Installed checks verify
-Ranger geometry and partition cells, unchanged events/AI/RNG, trace/timing/benchmark
-invariance and CLI/viewer per-tick reports without creating a window or GPU device.
-
-Full headless acceptance passed at that checkpoint (2026-10-11).
+identity, orientation, destruction and RNG isolation.
 [Physics](PHYSICS.md) now extends the partition fixture.

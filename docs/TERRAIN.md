@@ -53,8 +53,7 @@ but no display. It passes actual installed RefPack bytes and height payloads
 through the extracted original routines and compares decoded/sample hashes,
 metadata and chunk inventory with the Rust CLI. Bytes stay in memory and are
 never added to fixtures. This integration currently requires an EAR/RefPack map;
-raw/zlib containers are covered by synthetic tests. The viewer's installed test
-checks its prepared terrain plan headlessly; agents never open graphical previews.
+raw/zlib containers are covered by synthetic tests. Agents never open graphical previews.
 The user can use the launch above to verify terrain visually.
 
 Tournament Desert passes the installed-data check: 270 × 340

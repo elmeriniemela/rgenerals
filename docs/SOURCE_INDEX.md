@@ -180,8 +180,8 @@ Original `WorldHeightMap.cpp`: `ParseBlendTileData`, `readTexClass`, `countTiles
 `TileData.h`/`TerrainTex.h`: tile/atlas constants;
 `GameEngine/Source/Common/INI/INITerrain.cpp`: `parseTerrainDefinition`.
 `tools/reference/terrain_tiles.py` builds headless original-method oracles;
-the `installed` test's `content` module compares installed class/UV/atlas identities;
-the viewer's installed test checks actual upload UVs. [TERRAIN](TERRAIN.md) owns limits.
+the `installed` test's `content` module compares installed class/UV/atlas identities.
+[TERRAIN](TERRAIN.md) owns limits.
 
 Primary blend overlays: `map/tiles.rs`: `primary_blend`, `upload_order`;
 `viewer/terrain.rs`: `prepare`; `terrain.wgsl`: `fs_terrain`.

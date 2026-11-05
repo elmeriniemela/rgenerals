@@ -50,7 +50,7 @@ World clones share terrain allocations. Queries consume no RNG and do not snap
 positions, alter attacks or move objects. Movement and weapon LOS must bind this
 provider through their original source paths in the next subsystem task.
 
-CLI and headless viewer emit matching `terrain` and `tick_terrain` reports for every
+The CLI emits `terrain` and `tick_terrain` reports for every
 terrain scenario: ground samples at object XY and terrain-only LOS between active
 attack targets. Reports do not affect simulation checksums.
 

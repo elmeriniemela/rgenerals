@@ -68,9 +68,7 @@ invent results; legal terrain and no-Z-force branches are explicit bindings.
 108 synthetic cases compare 12,960 complete frames bit for bit, including
 RNG state, position/orientation/velocity/acceleration, wander, braking, blocked and
 turn flags. Synthetic world tests cover input validation without mutation, wake
-ordering, hold, cloning, destruction and constructor draw count. Local stock checks
-cover goal/hold/return, loaded limits and per-tick CLI/viewer agreement. The
-current demo also runs an autonomous duel through
+ordering, hold, cloning, destruction and constructor draw count. The current demo also runs an autonomous duel through
 [ATTACK](ATTACK.md#idle-acquisition-and-return-fire).
 
 Yaw uses pinned `libm` binary64 `atan2`, rounded once to binary32, to retain

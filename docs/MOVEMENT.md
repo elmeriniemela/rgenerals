@@ -87,8 +87,7 @@ oracle ([PATHFINDING](PATHFINDING.md#route-search)). Synthetic sim tests order a
 across a cliff wall (it routes through the gap, arrives within one unit of its goal
 and leaves fixed goal/position occupancy) and into an unreachable zone (boundary,
 back to idle), with clone lockstep checksums every tick. The scenario expectations
-assert the stock route and arrival; the viewer's installed test compares every
-prepared actor position and controller yaw with the world each tick.
+assert the stock route and arrival.
 
 ## Infantry group orders
 
@@ -129,8 +128,7 @@ columns and every waypoint bit (flat synthetic terrain, no-op goal adjustment).
 The route oracle additionally covers ground/closest searches and closest searches
 with occupied goals/structures. Synthetic world scenarios march three infantry
 through a cliff gap and gather into distinct occupied cells, with clone checksums
-every tick. Stock-data integration covers the three-Ranger demo, CLI/viewer shared
-state and presentation preparation, and saved group-input replay. No stock
+every tick. No stock
 executable has been used as an oracle.
 
 ## USA dozer orders
@@ -148,8 +146,5 @@ DozerAIUpdate calls base AI first and remains scheduled every frame. Its idle ti
 resets on commands/nonidle base states; bored repair/mine searches after BoredTime
 are explicit boundaries. Construction, economy, repair and mine tasks remain open.
 
-Stock-data tests assert reverse, obstacle detour, stop holding, arrival, original
-limits and per-frame subclass wake timing. Headless viewer preparation compares
-positions, yaw and checksums with a separately stepped world at every tick, including
-restart. The static stock model needs no idle/movement clip; suspension and track
+The static stock model needs no idle/movement clip; suspension and track
 animation remain unported ([MODELS](MODELS.md#static-dozer)).

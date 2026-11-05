@@ -39,10 +39,7 @@ the carried boxes.
 ## Evidence and boundaries
 
 Synthetic unit tests cover slot queues, advancing, release, dynamic growth and bone
-transforms. Stock-data tests check the dock bones and boneless piles, that every
-deposit equals $75 per carried box, that 50 boxes pay $3750 exactly, two Chinooks
-sharing a pile, and a stop freeing the dock; fresh worlds run in lockstep and the
-headless viewer matches the CLI every tick. No stock executable was run.
+transforms. Stock-data tests check the dock bones and boneless piles. No stock executable was run.
 
 Producing Chinooks, including the center's free one-shot spawn, is in
 [PRODUCTION](PRODUCTION.md); AI gatherer assignment and replacements are in

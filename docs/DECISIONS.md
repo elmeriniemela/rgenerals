@@ -204,6 +204,4 @@
   `scenarios/*.json`: the every-scenario run, the per-scenario detail and variant
   tests and the viewer's installed presentation tests are deleted. Scenarios are
   separate headless (`rsage sim run`, one file per run) and visual (viewer) checks.
-  Gameplay evidence for a change is its scenario's expectations run that way; feature
-  docs that cite stock-data or viewer installed tests describe checks made before
-  this decision (git history keeps them).
+  Gameplay evidence for a change is its scenario's expectations run that way.

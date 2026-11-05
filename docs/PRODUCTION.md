@@ -50,13 +50,7 @@ Rangers use the shared animation clips.
 
 ## Evidence and boundaries
 
-Source-derived reading with stock data; no stock-executable oracle. Stock-data tests check
-the withdrawn cost, progress arithmetic, the exit tick, order and middle-entry cancel,
-rejected orders (unaffordable, template outside the command set, unknown cancel ID, full
-queue), two simultaneous producers, force-wanting autopilot with real deposits, and
-lockstep replay; the barracks scenario's Rangers reach the rally point and kill an enemy
-on a player order, an unreachable rally point is ignored, and the factory door delays the
-Humvee until the calculated frame; the headless viewer matches the CLI every tick.
+Source-derived reading with stock data; no stock-executable oracle.
 
 Detached, free-willed one-shot `SpawnBehavior` now spawns the supply center's free
 Chinook through its normal exit, polling every 15 frames after construction. It

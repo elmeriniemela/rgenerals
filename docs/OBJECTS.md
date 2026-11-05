@@ -109,9 +109,7 @@ load two named objects through one catalog and reject the unknown `ChildObject` 
 Reusable sampling retains buffer addresses and inspection hashes. Concurrent BIG
 reads exercise retained archive handles with synchronized seek/read cursors.
 
-Installed-data integration compares CLI and headless viewer checksums and condition
-inputs at every tick of every map scenario. Rifle pose
-hashes match the CLI sampler; that sampler is independently checked by extracted
+The rifle pose sampler is independently checked by extracted
 original C++ routines. Evidence is synthetic/source-derived/local integration,
 **not stock-executable verification or full original AI/module/draw parity**.
 
@@ -219,7 +217,7 @@ wakes the state machine, deselects the unit, clears weapon conditions and scrubs
 infantry velocity. Destruction unregisters modules, partition, occupancy and goals.
 
 Source-derived Rust timing/draw/filter vectors and synthetic lifecycle tests cover
-this subset; installed move/attack and sandbox expectations cover corpse removal.
+this subset; move/attack and sandbox scenario expectations cover corpse removal.
 Headless viewer checks retain survivor tracks by ID and verify the first DYING
 ONCE clip, its held final pose, sinking positions and removal against the shared
 core. This is a preview: client random clip selection, FX/audio playback, fling,

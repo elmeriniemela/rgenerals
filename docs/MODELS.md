@@ -59,8 +59,7 @@ of tank models (`AVLeopard`) is accepted and drawn unscrolled.
 The local integration checker independently walks the installed wire records,
 checks asset/mesh hashes and passes actual pivot bytes and local vertices/normals
 through the extracted original routines. Its full posed-geometry hash must equal
-the Rust loader. The viewer's installed test additionally checks presentation
-preparation headlessly. Agents never launch a
+the Rust loader. Agents never launch a
 window or GPU check; the user runs the visual commands above separately.
 
 The installed Ranger passes the source-derived static-pose and UV/DXT1 CPU checks,
@@ -167,9 +166,7 @@ hashes and compiler flags accompany vectors; no stock pixels enter fixtures.
 
 The `installed` test's `content` module independently walks installed material records and feeds
 actual UV/DDS bytes to the original C++ oracle in memory, comparing decoded hashes;
-it independently traverses TGA rows/channels. The viewer's installed test compares the
-headless draw batches against the installed bindings and retains every scenario
-tick comparison. Naga validates shaders and checks host/shader vertex locations,
+it independently traverses TGA rows/channels. Naga validates shaders and checks host/shader vertex locations,
 types and uniform sizes without a GPU. These establish source-derived CPU/data
 agreement; GPU execution, new texture appearance and stock executable behavior
 are not verified by agents.
@@ -303,8 +300,6 @@ each tick the frame-rate multiplier becomes natural duration / (distance ÷ phys
 speed × MSEC_PER_LOGICFRAME_REAL), kept while speed is zero; a clip change restarts
 at frame zero with multiplier 1. CLIMBING, MOVING|ATTACKING aliases, injured run
 clips, stand/run transition clips and client random speed remain unported.
-The viewer's installed test recomputes every run frame from the moving flags and
-physics velocities in binary32 and compares sampled poses with the asset sampler.
 
 Decoded clips, textures, indices and material bindings are shared. CPU poses feed
 separate contiguous vertex regions for each actor, with shared indexed draws and
