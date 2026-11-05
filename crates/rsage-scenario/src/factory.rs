@@ -1076,6 +1076,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     "ExperienceScalarUpgrade" => rsage_sim::upgrade::Effect::ExperienceScalar {
                         add: real(fields, "AddXPScalar", 0.0),
                     },
+                    "PowerPlantUpgrade" => rsage_sim::upgrade::Effect::PowerPlant,
                     other => rsage_sim::upgrade::Effect::Unported {
                         name: other.to_owned(),
                     },

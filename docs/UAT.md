@@ -357,3 +357,13 @@ pass; visual review is pending ([GUARD](ATTACK.md#trigger-area-guards)).
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/skirmish-guard-area.json --paused
 ```
+
+Scenario `scenarios/skirmish-start.json`. Changed: at tick 1023 the AI's power plant
+researches Control Rods ($500, done at 1923, AI power 5 to 10), so its Fire Base (~4100),
+front Patriot (~4900), TOW research (~5800) and later IDs shift. Inspect the plant's
+queue in the HUD. Known limits: no rod animation; special-power buttons are boundaries
+([SCRIPTS](SCRIPTS.md#command-buttons)); headless checks cover it, visual review is pending.
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/skirmish-start.json --paused
+```

@@ -254,6 +254,14 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             unit: s(1),
         },
         "TEAM_EXIT_ALL" => Action::TeamExitAll { team: s(0) },
+        "TEAM_USE_COMMANDBUTTON_ABILITY" => Action::TeamUseCommandButton {
+            team: s(0),
+            ability: s(1),
+        },
+        "WAREHOUSE_SET_VALUE" => Action::WarehouseSetValue {
+            warehouse: s(0),
+            cash: int(1),
+        },
         "OBJECTLIST_ADDOBJECTTYPE" => Action::AddObjectType {
             list: s(0),
             object: s(1),

@@ -253,6 +253,20 @@ center starts the base expansion (airfield, power, strategy center) and three te
 garrison the bunker, industrial building and hangar. A synthetic test covers the
 lost-object cache.
 
+## Command buttons
+
+`ScriptActions::doTeamUseCommandButtonAbility` looks the button up among the stock
+`CommandButton` definitions (`ControlBar::findCommandButton`; an unknown name or team
+does nothing) and every team member runs `Object::doCommandButton` from the script:
+`OBJECT_UPGRADE`/`PLAYER_UPGRADE` queue the button's upgrade at the member
+([UPGRADES](UPGRADES.md)), `UNIT_BUILD`/`DOZER_CONSTRUCT` queue its object and `SELL`
+sells the member; a member disabled by low power ignores the button. Special powers
+and the other kinds (weapon switch, fire weapon, hack, stop) record a boundary note.
+WAREHOUSE_SET_VALUE (`doSetWarehouseValue`) sets the named supply warehouse to
+ceil(cash / BaseValuePerSupplyBox) boxes. In `scenarios/skirmish-start.json` the power
+plant team presses Control Rods at tick 1023. The player command bar reuses the same
+`do_command_button` dispatch when it is ported.
+
 ## Victory conditions
 
 In a multiplayer (skirmish) game, `GameLogic::update` ends each frame with

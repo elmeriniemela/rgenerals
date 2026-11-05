@@ -24,9 +24,11 @@ recorded human commands.
   NAMED_NOT_DESTROYED, PLAYER_LOST_OBJECT_TYPE, SUPPLY_SOURCE_SAFE,
   SKIRMISH_VALUE_IN_AREA, PLAYER_HAS_COMPARISON_UNIT_TYPE_IN_TRIGGER_AREA,
   TEAM_ENTER_NAMED, TEAM_EXIT_ALL and computePath's findClosestPath fallback.
-- Part 9 (next): `doTeamUseCommandButtonAbility` through one general
-  `CommandButton`/`CommandSet` dispatch that the player's command bar will reuse (not
-  an upgrade-only path), `doWarehouseSetValue`, then the three conditions. Milestone 6
+- Part 9a is done: TEAM_USE_COMMANDBUTTON_ABILITY through the general
+  `do_command_button` dispatch, object upgrades with PowerPlantUpgrade, and
+  WAREHOUSE_SET_VALUE ([SCRIPTS](SCRIPTS.md#command-buttons)).
+- Part 9b (next): the three conditions SKIRMISH_UNOWNED_FACTION_UNIT_EXISTS,
+  SKIRMISH_TECH_BUILDING_WITHIN_DISTANCE and SKIRMISH_SPECIAL_POWER_READY. Milestone 6
   step 2 closes with this part.
 - Special powers are the split point: if a reached button or
   SKIRMISH_SPECIAL_POWER_READY needs them, record an explicit boundary; they are a

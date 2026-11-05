@@ -57,6 +57,9 @@ pub enum Effect {
     MaxHealth { add: f32, change: u8 },
     /// `ExperienceScalarUpgrade`: `AddXPScalar`.
     ExperienceScalar { add: f32 },
+    /// `PowerPlantUpgrade`: the owner's energy production gains the template's
+    /// `EnergyBonus` (`Player::addPowerBonus`) until the object is deleted.
+    PowerPlant,
     /// A module type that is not ported.
     Unported { name: String },
 }

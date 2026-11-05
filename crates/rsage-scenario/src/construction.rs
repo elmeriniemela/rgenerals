@@ -75,6 +75,7 @@ impl Store {
             cost: integer("BuildCost", 0),
             seconds: real("BuildTime", 0.0),
             energy: integer("EnergyProduction", 0),
+            energy_bonus: integer("EnergyBonus", 0),
             allowed,
             prerequisites,
             buildable: (!science || ignore_prerequisites)

@@ -315,7 +315,7 @@ impl World {
                         .completed_upgrades
                         .push((player, name.clone(), producer));
                 }
-                self.complete_upgrade(player, &name);
+                self.complete_upgrade(player, producer, &name);
             }
             return SLEEP_NONE;
         }

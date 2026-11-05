@@ -92,6 +92,7 @@ fn world() -> World {
         cost: 100,
         seconds: 1.0,
         energy: 0,
+        energy_bonus: 0,
         allowed: vec!["builder".into()],
         prerequisites: vec![],
         buildable: true,

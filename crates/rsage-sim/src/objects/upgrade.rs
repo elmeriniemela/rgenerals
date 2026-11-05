@@ -37,8 +37,9 @@ impl World {
         words
     }
     /// `ProductionUpdate::queueUpgrade` behind `AIGroup::queueUpgrade`'s checks
-    /// (affordable, offered by the producer's command set, queue room, player upgrade
-    /// neither complete nor in production); whether it was queued.
+    /// (a player upgrade affordable and neither complete nor in production; an object
+    /// upgrade not yet owned and affecting one of the producer's upgrade modules;
+    /// offered by the command set, queue room); whether it was queued.
     pub(super) fn queue_upgrade(&mut self, producer: u32, name: &str) -> bool {
         let Some(template) = self.retained.upgrades.get(name).cloned() else {
             return false;
@@ -56,8 +57,14 @@ impl World {
         let Some(queue) = system.queues.get(&producer) else {
             return false;
         };
-        if !template.player {
-            self.boundary(producer, "upgrade: object upgrades not ported");
+        if !template.player
+            && (self.objects[self.index(producer).unwrap()]
+                .as_ref()
+                .unwrap()
+                .object_upgrades
+                .contains(name)
+                || !self.affected_by_upgrade(producer, name))
+        {
             return false;
         }
         let money = self
@@ -66,27 +73,34 @@ impl World {
             .and_then(|c| c.report.players.get(&player))
             .map(|p| p.money);
         let state = self.player_upgrades.entry(player).or_default();
-        if money.is_none_or(|m| (m as i64) < i64::from(template.cost))
-            || !spec.upgrades.iter().any(|n| n == name)
+        let Some(money) = money else {
+            return false;
+        };
+        if (template.player && (money as i64) < i64::from(template.cost))
             || queue
                 .entries
                 .iter()
                 .any(|e| e.upgrade.as_deref() == Some(name))
-            || state.completed.contains(name)
-            || state.in_production.contains(name)
+            || !spec.upgrades.iter().any(|n| n == name)
+            || (template.player
+                && (state.completed.contains(name) || state.in_production.contains(name)))
             || queue.entries.len() >= spec.max_queue as usize
         {
             return false;
         }
-        state.in_production.insert(name.to_owned());
-        self.construction
+        if template.player {
+            state.in_production.insert(name.to_owned());
+        }
+        // Money::withdraw takes at most what the player has.
+        let p = self
+            .construction
             .as_mut()
             .unwrap()
             .report
             .players
             .get_mut(&player)
-            .unwrap()
-            .money -= template.cost as u32;
+            .unwrap();
+        p.money -= (template.cost as u32).min(p.money);
         self.production
             .as_mut()
             .unwrap()
@@ -168,15 +182,27 @@ impl World {
         }
     }
     /// A finished research (`PRODUCTION_UPGRADE` in `ProductionUpdate::update`):
-    /// `Player::addUpgrade(COMPLETE)` then `Player::onUpgradeCompleted`.
-    pub(super) fn complete_upgrade(&mut self, player: u32, name: &str) {
-        if let Some(template) = self.retained.upgrades.get(name)
-            && let Some(p) = self
-                .construction
-                .as_mut()
-                .and_then(|c| c.report.players.get_mut(&player))
+    /// `Player::addUpgrade(COMPLETE)` then `Player::onUpgradeCompleted`, or
+    /// `Object::giveUpgrade` on the producer for an OBJECT upgrade.
+    pub(super) fn complete_upgrade(&mut self, player: u32, producer: u32, name: &str) {
+        let Some(template) = self.retained.upgrades.get(name) else {
+            return;
+        };
+        let object_upgrade = !template.player;
+        if let Some(p) = self
+            .construction
+            .as_mut()
+            .and_then(|c| c.report.players.get_mut(&player))
         {
             p.spent += template.cost as u32;
+        }
+        if object_upgrade {
+            if let Some(index) = self.index(producer) {
+                let o = self.objects[index].as_mut().unwrap();
+                o.object_upgrades.insert(name.to_owned());
+                self.update_upgrade_modules(index);
+            }
+            return;
         }
         let state = self.player_upgrades.entry(player).or_default();
         state.in_production.remove(name);
@@ -192,7 +218,26 @@ impl World {
             self.update_upgrade_modules(index);
         }
     }
-    /// `Object::updateUpgradeModules` with the player's completed upgrades.
+    /// `Object::affectedByUpgrade`: one of the object's upgrade modules would fire with
+    /// the player's and object's completed upgrades plus `name`.
+    fn affected_by_upgrade(&self, id: u32, name: &str) -> bool {
+        let Some(o) = self.object(id) else {
+            return false;
+        };
+        let mut keys = o.object_upgrades.clone();
+        if let Some(state) = self.player_upgrades.get(&o.actor.player) {
+            keys.extend(state.completed.iter().cloned());
+        }
+        keys.insert(name.to_owned());
+        let known = |n: &str| self.retained.upgrades.contains_key(n);
+        o.modules.iter().any(|m| match m {
+            ModuleData::Upgrade { trigger, .. } => trigger.would_upgrade(&keys, known),
+            ModuleData::AutoHeal { data, .. } => data.trigger.would_upgrade(&keys, known),
+            _ => false,
+        })
+    }
+    /// `Object::updateUpgradeModules` with the player's and the object's completed
+    /// upgrades.
     pub(super) fn update_upgrade_modules(&mut self, index: usize) {
         let o = self.objects[index].as_ref().unwrap();
         let id = o.actor.id;
@@ -205,10 +250,10 @@ impl World {
         {
             return;
         }
-        let Some(state) = self.player_upgrades.get(&o.actor.player) else {
-            return;
-        };
-        let keys = state.completed.clone();
+        let mut keys = o.object_upgrades.clone();
+        if let Some(state) = self.player_upgrades.get(&o.actor.player) {
+            keys.extend(state.completed.iter().cloned());
+        }
         let slots: Vec<usize> = o
             .modules
             .iter()
@@ -252,11 +297,45 @@ impl World {
                 Effect::ExperienceScalar { add } => {
                     self.objects[index].as_mut().unwrap().experience_scalar += add;
                 }
+                Effect::PowerPlant => self.add_power_bonus(index, 1),
                 Effect::Unported { .. } => {
                     self.boundary(id, "upgrade: module type not ported");
                 }
             }
             self.objects[index].as_mut().unwrap().upgraded.push(slot);
+        }
+    }
+    /// `Player::addPowerBonus` (`sign` 1) or `removePowerBonus` (-1): production changes
+    /// by the template's EnergyBonus, then `onPowerBrownOutChange`. Rod extension is
+    /// presentation only.
+    pub(super) fn add_power_bonus(&mut self, index: usize, sign: i32) {
+        let o = self.objects[index].as_ref().unwrap();
+        let (player, template) = (o.actor.player, o.template);
+        let Some(c) = &mut self.construction else {
+            return;
+        };
+        let bonus = c.specs[template].energy_bonus;
+        let Some(p) = c.report.players.get_mut(&player) else {
+            return;
+        };
+        p.production += sign * bonus;
+        let brown_out = p.production < p.consumption;
+        self.power_brown_out(player, brown_out);
+    }
+    /// `PowerPlantUpgrade::onDelete`: an upgraded plant's bonus leaves with it.
+    pub(super) fn remove_power_bonus(&mut self, index: usize) {
+        let o = self.objects[index].as_ref().unwrap();
+        let upgraded = o.upgraded.iter().any(|&slot| {
+            matches!(
+                o.modules[slot],
+                ModuleData::Upgrade {
+                    effect: Effect::PowerPlant,
+                    ..
+                }
+            )
+        });
+        if upgraded {
+            self.add_power_bonus(index, -1);
         }
     }
     /// `ActiveBody::setMaxHealth(max + add, change)`.

@@ -497,6 +497,9 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         initial
             .enable_upgrades(store.upgrade_templates())
             .map_err(Error)?;
+        initial
+            .enable_command_buttons(store.command_buttons())
+            .map_err(Error)?;
         if movement {
             let specs = templates
                 .iter()
@@ -628,6 +631,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                     rsage_sim::upgrade::Effect::ExperienceScalar { .. } => {
                         ("ExperienceScalarUpgrade", true)
                     }
+                    rsage_sim::upgrade::Effect::PowerPlant => ("PowerPlantUpgrade", true),
                     rsage_sim::upgrade::Effect::Unported { name } => (name.as_str(), false),
                 },
                 ModuleData::UnportedDie { name, .. } => (name.as_str(), false),

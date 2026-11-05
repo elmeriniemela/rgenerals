@@ -9,7 +9,11 @@ penalty, unlike units); on completion `Player::addUpgrade(COMPLETE)` and
 `Object::updateUpgradeModules`: each upgrade module whose `TriggeredBy` names are complete
 (all of them with `RequiresAllTriggers`, none of its `ConflictsWith` names) fires once.
 New objects run the same check when created or when a construction completes.
-`MSG_CANCEL_UPGRADE` removes the entry and refunds. Evidence is source-derived logic plus a
+OBJECT upgrades (`Type = OBJECT`) skip the affordability and player-state checks: the
+producer must not own the upgrade yet and one of its upgrade modules must be able to fire
+with it (`Object::affectedByUpgrade`); `Money::withdraw` takes at most the money left, and
+completion is `Object::giveUpgrade` on the producer alone, whose modules see the player's
+and its own completed upgrades. `MSG_CANCEL_UPGRADE` removes the entry and refunds. Evidence is source-derived logic plus a
 stock-data scenario with replay; no stock executable was used.
 
 ## Demo
@@ -29,14 +33,19 @@ built afterwards is born with 680.
 | Queue / cancel | `MSG_QUEUE_UPGRADE`, `AIGroup::queueUpgrade`, `ProductionUpdate::queueUpgrade/cancelUpgrade/isUpgradeInQueue`, `Object::canProduceUpgrade` | `objects/upgrade.rs`: `queue_upgrade`, `cancel_upgrade` |
 | Research | `ProductionUpdate::update` (`PRODUCTION_UPGRADE`), `UpgradeTemplate::calcTimeToBuild` | `update_production` upgrade branch |
 | Player state | `Player::addUpgrade`, `hasUpgradeComplete/InProduction`, `onUpgradeCompleted` | `World::player_upgrades`, `complete_upgrade` |
+| Object state | `Object::hasUpgrade/affectedByUpgrade/giveUpgrade` | `Object::object_upgrades`, `affected_by_upgrade` |
 | Modules | `UpgradeMux::wouldUpgrade/attemptUpgrade`, `Object::updateUpgradeModules` | `upgrade::Trigger`, `update_upgrade_modules` |
 | Effects | `MaxHealthUpgrade`, `ExperienceScalarUpgrade`, `ActiveBody::setMaxHealth` | `Effect::MaxHealth`, `Effect::ExperienceScalar` |
+| Power | `PowerPlantUpgrade::upgradeImplementation/onDelete`, `Energy::addPowerBonus/removePowerBonus` | `Effect::PowerPlant`, `add_power_bonus`, `remove_power_bonus` |
 
 Stock data note: the Crusader carries two identical `MaxHealthUpgrade` modules for Composite
 Armor (+100 each, `ADD_CURRENT_HEALTH_TOO`), so both fire.
 
-Not ported: object upgrades (a boundary note when queued), `RemovesUpgrades`, upgrade
-modules other than the two above (a boundary note when they would fire; modules that are also
+The stock AI's Control Rods research in `scenarios/skirmish-start.json` is the object-upgrade
+and PowerPlantUpgrade evidence (the plant's `EnergyBonus` raises its owner's production).
+
+Not ported: `RemovesUpgrades`, removing object upgrades, the rod-extension animation,
+PowerPlantUpgrade on capture, upgrade modules other than the three above (a boundary note when they would fire; modules that are also
 update modules stay stubs), sciences, upgrade FX/sounds and the unit-specific research
 bonuses.
 

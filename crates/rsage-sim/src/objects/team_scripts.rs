@@ -16,7 +16,7 @@ impl World {
         self.players.as_ref().unwrap().teams[prototype].owner
     }
     /// Team::getTeamAsAIGroup: members with an AI, structures and always-selectables.
-    fn team_group(&self, instance: u32) -> Vec<u32> {
+    pub(super) fn team_group(&self, instance: u32) -> Vec<u32> {
         self.team_members(instance)
             .into_iter()
             .filter(|&id| {

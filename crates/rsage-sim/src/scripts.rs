@@ -239,6 +239,16 @@ pub enum Action {
     TeamExitAll {
         team: String,
     },
+    /// TEAM_USE_COMMANDBUTTON_ABILITY: groupDoCommandButton.
+    TeamUseCommandButton {
+        team: String,
+        ability: String,
+    },
+    /// WAREHOUSE_SET_VALUE on the named warehouse.
+    WarehouseSetValue {
+        warehouse: String,
+        cash: i32,
+    },
     /// SKIRMISH_BUILD_BUILDING on the current player.
     BuildBuilding {
         template: String,

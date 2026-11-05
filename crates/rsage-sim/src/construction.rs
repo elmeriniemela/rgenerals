@@ -24,6 +24,8 @@ pub struct Spec {
     pub cost: i32,
     pub seconds: f32,
     pub energy: i32,
+    /// `EnergyBonus` that a PowerPlantUpgrade adds.
+    pub energy_bonus: i32,
     pub allowed: Vec<String>,
     pub prerequisites: Vec<Vec<String>>,
     pub buildable: bool,

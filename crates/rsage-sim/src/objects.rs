@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+mod command;
 mod construction;
 mod contain;
 pub mod death;
@@ -559,6 +560,8 @@ pub struct Object {
     /// Upgrade module slots that already fired, and the ExperienceTracker scalar.
     upgraded: Vec<usize>,
     experience_scalar: f32,
+    /// `m_objectUpgradesCompleted`: OBJECT upgrades this object researched.
+    object_upgrades: std::collections::BTreeSet<String>,
     /// `m_soleHealingBenefactorID` and its expiration frame.
     healer: Option<u32>,
     healer_until: u32,
@@ -742,6 +745,8 @@ struct RetainedSpecs {
     dock_specs: Arc<[Option<Arc<crate::supply::DockSpec>>]>,
     /// `Upgrade` definitions by name.
     upgrades: Arc<BTreeMap<String, crate::upgrade::Template>>,
+    /// `CommandButton` definitions by name.
+    command_buttons: Arc<BTreeMap<String, crate::command::Button>>,
     /// ObjectCreationLists by name.
     ocls: Arc<BTreeMap<String, crate::ocl::Ocl>>,
     /// The THRUST locomotor of each missile template.
@@ -1435,6 +1440,7 @@ impl World {
             contain: None,
             upgraded: vec![],
             experience_scalar: 1.0,
+            object_upgrades: Default::default(),
             current_slot: std::cell::Cell::new(0),
             slots: std::array::from_fn(|i| SlotState {
                 ammo: data
@@ -2738,6 +2744,7 @@ impl World {
             }
         }
         self.remove_construction_power(index);
+        self.remove_power_bonus(index);
         if let Some(p) = &mut self.production {
             p.queues.remove(&id);
             p.parking.remove(&id);

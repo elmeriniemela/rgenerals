@@ -343,6 +343,45 @@ impl Store {
             })
             .collect()
     }
+    /// Every stock `CommandButton` definition (`ControlBar::findCommandButton`).
+    pub fn command_buttons(&self) -> Vec<rsage_sim::command::Button> {
+        let mut names: Vec<String> = self
+            .catalog
+            .of_kind("CommandButton")
+            .map(|b| b.name().to_owned())
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+            .iter()
+            .map(|name| {
+                let fields: Vec<&Entry> = self
+                    .catalog
+                    .definitions("CommandButton", name)
+                    .iter()
+                    .flat_map(|b| &b.fields)
+                    .collect();
+                let get = |token: &str| {
+                    fields
+                        .iter()
+                        .rev()
+                        .find(|e| e.token == token)
+                        .and_then(|e| match &e.value {
+                            Value::Str(s) => Some(s.clone()),
+                            Value::Tokens(t) => t.first().cloned(),
+                            _ => None,
+                        })
+                };
+                rsage_sim::command::Button {
+                    name: name.clone(),
+                    command: get("Command").unwrap_or_default(),
+                    upgrade: get("Upgrade"),
+                    object: get("Object"),
+                    special_power: get("SpecialPower"),
+                }
+            })
+            .collect()
+    }
     /// LocomotorSurfaces of BasicHumanLocomotor, with which `doSetRallyPoint` checks paths.
     pub fn rally_surfaces(&self) -> Result<u32> {
         let Some(Value::Flags(surfaces)) = self

@@ -590,6 +590,12 @@ impl World {
                 Action::TeamHunt { team } => self.team_hunt(engine, team),
                 Action::TeamEnterNamed { team, unit } => self.team_enter_named(engine, team, unit),
                 Action::TeamExitAll { team } => self.team_exit_all(engine, team),
+                Action::TeamUseCommandButton { team, ability } => {
+                    self.team_use_command_button(engine, team, ability)
+                }
+                Action::WarehouseSetValue { warehouse, cash } => {
+                    self.warehouse_set_value(warehouse, *cash)
+                }
                 Action::BuildSupplyCenter {
                     player,
                     template,
