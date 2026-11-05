@@ -38,27 +38,27 @@ impl World {
     }
     /// `ProductionUpdate::queueUpgrade` behind `AIGroup::queueUpgrade`'s checks
     /// (affordable, offered by the producer's command set, queue room, player upgrade
-    /// neither complete nor in production).
-    pub(super) fn queue_upgrade(&mut self, producer: u32, name: &str) {
+    /// neither complete nor in production); whether it was queued.
+    pub(super) fn queue_upgrade(&mut self, producer: u32, name: &str) -> bool {
         let Some(template) = self.retained.upgrades.get(name).cloned() else {
-            return;
+            return false;
         };
         let Some(o) = self.object(producer) else {
-            return;
+            return false;
         };
         let (player, ptemplate) = (o.actor.player, o.template);
         let Some(system) = &self.production else {
-            return;
+            return false;
         };
         let Some(spec) = &system.specs[ptemplate] else {
-            return; // no ProductionUpdate interface
+            return false; // no ProductionUpdate interface
         };
         let Some(queue) = system.queues.get(&producer) else {
-            return;
+            return false;
         };
         if !template.player {
             self.boundary(producer, "upgrade: object upgrades not ported");
-            return;
+            return false;
         }
         let money = self
             .construction
@@ -76,7 +76,7 @@ impl World {
             || state.in_production.contains(name)
             || queue.entries.len() >= spec.max_queue as usize
         {
-            return;
+            return false;
         }
         state.in_production.insert(name.to_owned());
         self.construction
@@ -104,6 +104,7 @@ impl World {
                 produced: 0,
                 upgrade: Some(name.to_owned()),
             });
+        true
     }
     /// `ProductionUpdate::cancelUpgrade`: refund, drop the entry and the in-production mark.
     pub(super) fn cancel_upgrade(&mut self, player: u32, producer: u32, name: &str) {

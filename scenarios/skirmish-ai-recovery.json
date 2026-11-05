@@ -18,10 +18,10 @@
     {
       "tick": 600,
       "object": 163,
-      "see": "The reserve dozer is still following its production exit path on an inactive team",
+      "see": "The reserve dozer has finished its production exit path: findPath fails toward the exit point, so findClosestPath ends the path beside the Command Center and its team activates",
       "unit": "AmericaVehicleDozer",
       "team": "USA Replace Dozer1",
-      "team_active": false
+      "team_active": true
     },
     {
       "tick": 900,
@@ -33,17 +33,17 @@
     {
       "tick": 1200,
       "object": 163,
-      "see": "The trained reserve dozer resumes base building on its authored team",
+      "see": "The trained reserve dozer resumes base building on its authored team; the Crusaders' parting shots damaged it as it left the Command Center",
       "unit": "AmericaVehicleDozer",
       "player": 2,
       "team": "USA Replace Dozer1",
-      "health": 250,
+      "health": 70,
       "money": 10400,
       "team_active": true
     },
     {
       "tick": 3000,
-      "object": 180,
+      "object": 181,
       "see": "The replacement has completed the power plant and begun the supply center",
       "unit": "AmericaPowerPlant",
       "construction": -1,
@@ -51,7 +51,7 @@
     },
     {
       "tick": 6000,
-      "object": 181,
+      "object": 182,
       "see": "The supply center is complete and supply deposits have started funding expansion",
       "unit": "AmericaSupplyCenter",
       "construction": -1,
@@ -59,7 +59,7 @@
     },
     {
       "tick": 6000,
-      "object": 182,
+      "object": 183,
       "see": "The center free Chinook is gathering on its own",
       "unit": "AmericaVehicleChinook",
       "state": "AI_DOCK",

@@ -39,6 +39,8 @@ impl World {
             .collect();
         self.teams = Some(Box::new(System {
             conditions: vec![ConditionCopy::default(); specs.len()],
+            attack_sets: vec![],
+            attack_set_of: vec![None; specs.len()],
             specs,
             rules,
             instances,
@@ -72,14 +74,28 @@ impl World {
             self.objects[index].as_mut().unwrap().team_instance = Some(instance);
         }
     }
-    /// Object::setTeam: the unit takes the team prototype's initial attitude.
+    /// Object::setTeam: the unit takes the team prototype's initial attitude and, when
+    /// the prototype names one, its attack priority set.
     pub(super) fn join_team(&mut self, index: usize, prototype: usize) {
         let attitude = self.players.as_ref().unwrap().teams[prototype].attitude;
+        let set = self.prototype_attack_set(prototype);
         let o = self.objects[index].as_mut().unwrap();
         o.team = Some(prototype);
         if let Some(ai) = o.ai.as_mut() {
             ai.set_attitude(attitude);
+            if set.is_some() {
+                o.attack_info = set;
+            }
         }
+    }
+    /// TeamPrototype::getAttackPriorityName resolved by getAttackInfo.
+    pub(super) fn prototype_attack_set(&self, prototype: usize) -> Option<usize> {
+        self.teams
+            .as_ref()?
+            .attack_set_of
+            .get(prototype)
+            .copied()
+            .flatten()
     }
     pub(super) fn team_members(&self, instance: u32) -> Vec<u32> {
         self.objects()

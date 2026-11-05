@@ -309,6 +309,12 @@ impl World {
             head.percent = head.frames as f32 / total as f32 * 100.0;
             if head.percent >= 100.0 {
                 q.entries.remove(0);
+                // ScriptEngine::notifyOfCompletedUpgrade.
+                if let Some(engine) = self.scripts.as_mut() {
+                    engine
+                        .completed_upgrades
+                        .push((player, name.clone(), producer));
+                }
                 self.complete_upgrade(player, &name);
             }
             return SLEEP_NONE;

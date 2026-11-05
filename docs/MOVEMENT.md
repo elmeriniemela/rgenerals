@@ -113,8 +113,9 @@ area dimensions. Commands run before the second pass updates position occupancy.
 AIFollowPathState retains its retry counter across commands, waypoint skipping and
 path-extra-distance behavior. AIMoveAndTightenState queues requestApproachPath and
 findClosestPath with multiplier 0.2, reserving the returned endpoint. Ground closest
-search covers blocked=false/moveAllies=false; collisions and stuck recovery remain
-outside this subset.
+search covers blocked=false/moveAllies=false; computePath also falls back to it (cost
+factor 0) when findPath fails with no path, moving the requested destination to the
+closest reachable cell. Collisions and stuck recovery remain outside this subset.
 
 The original findGroundPath reads an uninitialized neighbor cost when the goal is
 the first viable neighbor; otherwise it reuses the preceding neighbor's cost. The

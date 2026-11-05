@@ -142,6 +142,49 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
             area: s(1),
             surfaces: int(2),
         },
+        "PLAYER_BUILT_UPGRADE" => Condition::PlayerBuiltUpgrade {
+            player: s(0),
+            upgrade: s(1),
+        },
+        "UNIT_HEALTH" => match comparison(1) {
+            Some(comparison) => Condition::UnitHealth {
+                unit: s(0),
+                comparison,
+                percent: int(2),
+            },
+            None => Condition::False,
+        },
+        "NAMED_NOT_DESTROYED" => Condition::NamedNotDestroyed { unit: s(0) },
+        "PLAYER_LOST_OBJECT_TYPE" => Condition::PlayerLostObjectType {
+            player: s(0),
+            types: s(1),
+        },
+        "SUPPLY_SOURCE_SAFE" => Condition::SupplySourceSafe {
+            player: s(0),
+            minimum: int(1),
+        },
+        "SKIRMISH_VALUE_IN_AREA" => match comparison(1) {
+            Some(comparison) => Condition::ValueInArea {
+                player: s(0),
+                comparison,
+                money: int(2),
+                area: s(3),
+            },
+            None => Condition::False,
+        },
+        // Fewer than five parameters evaluate false.
+        "PLAYER_HAS_COMPARISON_UNIT_TYPE_IN_TRIGGER_AREA" => {
+            match (c.parameters.len() >= 5).then(|| comparison(1)).flatten() {
+                Some(comparison) => Condition::UnitTypeInArea {
+                    player: s(0),
+                    comparison,
+                    count: int(2),
+                    types: s(3),
+                    area: s(4),
+                },
+                None => Condition::False,
+            }
+        }
         name => Condition::Unported { name: name.into() },
     }
 }
@@ -206,6 +249,11 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             as_team: int(2) != 0,
         },
         "TEAM_HUNT" => Action::TeamHunt { team: s(0) },
+        "TEAM_ENTER_NAMED" => Action::TeamEnterNamed {
+            team: s(0),
+            unit: s(1),
+        },
+        "TEAM_EXIT_ALL" => Action::TeamExitAll { team: s(0) },
         "OBJECTLIST_ADDOBJECTTYPE" => Action::AddObjectType {
             list: s(0),
             object: s(1),
@@ -215,6 +263,27 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             amount: int(1),
         },
         "SKIRMISH_BUILD_BUILDING" => Action::BuildBuilding { template: s(0) },
+        "SKIRMISH_BUILD_BASE_DEFENSE_FRONT" => Action::BuildBaseDefense { flank: false },
+        "SKIRMISH_BUILD_BASE_DEFENSE_FLANK" => Action::BuildBaseDefense { flank: true },
+        "SKIRMISH_BUILD_STRUCTURE_FRONT" | "SKIRMISH_BUILD_STRUCTURE_FLANK" => {
+            Action::BuildBaseStructure {
+                template: s(0),
+                flank: ACTIONS[a.kind].value.ends_with("FLANK"),
+            }
+        }
+        "SET_ATTACK_PRIORITY_THING" => Action::SetAttackPriorityThing {
+            set: s(0),
+            types: s(1),
+            priority: int(2),
+        },
+        "TEAM_APPLY_ATTACK_PRIORITY_SET" => Action::TeamApplyAttackPrioritySet {
+            team: s(0),
+            set: s(1),
+        },
+        "AI_PLAYER_BUILD_UPGRADE" => Action::BuildUpgrade {
+            player: s(0),
+            upgrade: s(1),
+        },
         "AI_PLAYER_BUILD_SUPPLY_CENTER" => Action::BuildSupplyCenter {
             player: s(0),
             template: s(1),
@@ -245,6 +314,7 @@ pub fn templates(lists: &[List]) -> Vec<String> {
             for a in s.actions.iter().chain(&s.false_actions) {
                 match a {
                     Action::BuildBuilding { template }
+                    | Action::BuildBaseStructure { template, .. }
                     | Action::BuildSupplyCenter { template, .. } => names.push(template.clone()),
                     _ => {}
                 }

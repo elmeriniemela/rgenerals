@@ -252,76 +252,155 @@ impl World {
         let range_definition = definition.range.as_ref()?;
         let my_radius = range_definition.bounding_circle_radius;
         let computer = self.ai_controlled(id);
-        self.partition.as_ref()?.closest(
-            id,
-            position,
-            range,
-            |other| {
-                let target = self.object(other)?;
-                let radius = self.bounding_circle_radius(target.template)?;
-                Some(geometry::boundary_distance(position, target.position, my_radius, radius).0)
-            },
-            |other| {
-                let Some(target) = self.object(other) else {
-                    return false;
-                };
-                let t = &self.templates[target.template];
-                // PartitionFilterLiveMapEnemies
-                if Self::effectively_dead(target)
-                    || !relationship_enemies(me.actor.player, target.actor.player)
-                {
-                    return false;
-                }
-                // PartitionFilterRejectBuildings: a computer player's units acquire
-                // enemy buildings.
-                if !q.attack_buildings
-                    && !computer
-                    && t.is_kind_of("STRUCTURE")
-                    && !t.is_kind_of("FS_BASE_DEFENSE")
-                    && !self.garrison_can_attack(target)
-                {
-                    return false;
-                }
-                // PartitionFilterWithinAttackRange
-                let radius = self.bounding_circle_radius(target.template).unwrap_or(0.0);
-                let distance =
-                    geometry::boundary_distance(position, target.position, my_radius, radius).0;
-                if q.within_attack_range
-                    && !geometry::within_range(
-                        distance,
-                        range_definition.attack_range * self.range_bonus(id),
-                        range_definition.minimum_range,
-                    )
-                {
-                    return false;
-                }
-                // PartitionFilterLineOfSight
-                if q.can_see
-                    && let Some(ctx) = ctx
-                {
-                    let (top, _, los) = self.attack_geometry[me.template];
-                    if los {
-                        let from = [position[0], position[1], position[2] + top];
-                        let to = [
-                            target.position[0],
-                            target.position[1],
-                            target.position[2] + self.attack_geometry[target.template].0,
-                        ];
-                        let clear = self.terrain.as_ref().is_some_and(|terrain| {
-                            terrain.clear_line_of_sight(from, to).unwrap_or(true)
-                        }) && self.attack_target(id, other).is_some_and(|mut t| {
-                            t.query.line_of_sight = true;
-                            !ctx.finder.attack_view_blocked(&t.query, position)
-                        });
-                        if !clear {
-                            return false;
-                        }
+        let distance = |other: u32| {
+            let target = self.object(other)?;
+            let radius = self.bounding_circle_radius(target.template)?;
+            Some(geometry::boundary_distance(position, target.position, my_radius, radius).0)
+        };
+        let allow = |other: u32| {
+            let Some(target) = self.object(other) else {
+                return false;
+            };
+            let t = &self.templates[target.template];
+            // PartitionFilterLiveMapEnemies
+            if Self::effectively_dead(target)
+                || !relationship_enemies(me.actor.player, target.actor.player)
+            {
+                return false;
+            }
+            // PartitionFilterRejectBuildings: a computer player's units acquire
+            // enemy buildings.
+            if !q.attack_buildings
+                && !computer
+                && t.is_kind_of("STRUCTURE")
+                && !t.is_kind_of("FS_BASE_DEFENSE")
+                && !self.garrison_can_attack(target)
+            {
+                return false;
+            }
+            // PartitionFilterWithinAttackRange
+            let radius = self.bounding_circle_radius(target.template).unwrap_or(0.0);
+            let distance =
+                geometry::boundary_distance(position, target.position, my_radius, radius).0;
+            if q.within_attack_range
+                && !geometry::within_range(
+                    distance,
+                    range_definition.attack_range * self.range_bonus(id),
+                    range_definition.minimum_range,
+                )
+            {
+                return false;
+            }
+            // PartitionFilterLineOfSight
+            if q.can_see
+                && let Some(ctx) = ctx
+            {
+                let (top, _, los) = self.attack_geometry[me.template];
+                if los {
+                    let from = [position[0], position[1], position[2] + top];
+                    let to = [
+                        target.position[0],
+                        target.position[1],
+                        target.position[2] + self.attack_geometry[target.template].0,
+                    ];
+                    let clear = self.terrain.as_ref().is_some_and(|terrain| {
+                        terrain.clear_line_of_sight(from, to).unwrap_or(true)
+                    }) && self.attack_target(id, other).is_some_and(|mut t| {
+                        t.query.line_of_sight = true;
+                        !ctx.finder.attack_view_blocked(&t.query, position)
+                    });
+                    if !clear {
+                        return false;
                     }
                 }
-                // PartitionFilterPossibleToAttack (CMD_FROM_AI, new target) and the
-                // stealth filter (stealth-capable targets are never acquired).
-                self.able_to_attack(me, target, false, false).possible()
-            },
-        )
+            }
+            // PartitionFilterPossibleToAttack (CMD_FROM_AI, new target) and the
+            // stealth filter (stealth-capable targets are never acquired).
+            self.able_to_attack(me, target, false, false).possible()
+        };
+        let partition = self.partition.as_ref()?;
+        let teams = self.teams.as_ref();
+        let Some((info, rules)) = me
+            .attack_info
+            .and_then(|i| teams.map(|t| (&t.attack_sets[i], &t.rules)))
+        else {
+            // No additional attack info, so just the closest one.
+            return partition.closest(id, position, range, distance, allow);
+        };
+        // ITER_SORTED_NEAR_TO_FAR: the best effective priority (priority less one per
+        // AttackPriorityDistanceModifier of distance, at least 1); ties go to the
+        // higher actual priority. A zero priority is never attacked; a container
+        // counts its highest-priority rider.
+        let mut found = partition.in_range(position, range, distance);
+        found.retain(|&(other, _)| other != id);
+        found.reverse();
+        found.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let candidates =
+            found
+                .into_iter()
+                .filter(|&(enemy, _)| allow(enemy))
+                .map(|(enemy, squared)| {
+                    let target = self.object(enemy).unwrap();
+                    let mut priority = info.priority(&self.templates[target.template].name);
+                    if priority != 0 {
+                        for rider in self.riders(enemy) {
+                            if let Some(r) = self.object(rider) {
+                                priority =
+                                    priority.max(info.priority(&self.templates[r.template].name));
+                            }
+                        }
+                    }
+                    (enemy, priority, squared.sqrt())
+                });
+        choose_by_priority(candidates, rules.attack_priority_distance)
+    }
+}
+
+/// findClosestEnemy's priority loop over (object, priority, distance), near to far.
+fn choose_by_priority(
+    candidates: impl Iterator<Item = (u32, i32, f32)>,
+    distance_modifier: f32,
+) -> Option<u32> {
+    let mut best = None;
+    let (mut effective, mut actual) = (0, 0);
+    for (enemy, priority, distance) in candidates {
+        if priority == 0 {
+            continue;
+        }
+        let modified = (priority - (distance / distance_modifier) as i32).max(1);
+        if modified > effective || (modified == effective && priority > actual) {
+            (effective, actual, best) = (modified, priority, Some(enemy));
+        }
+    }
+    best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::choose_by_priority;
+
+    #[test]
+    fn priority_choice_trades_distance_for_priority() {
+        // 29 at 50 beats 27 at 10; 100 units cost one point, so 29 at 250 (27)
+        // ties 27 at 10 on effective priority and the higher actual wins.
+        assert_eq!(
+            choose_by_priority([(1, 27, 10.0), (2, 29, 50.0)].into_iter(), 100.0),
+            Some(2)
+        );
+        assert_eq!(
+            choose_by_priority([(1, 27, 10.0), (2, 29, 250.0)].into_iter(), 100.0),
+            Some(2)
+        );
+        assert_eq!(
+            choose_by_priority([(1, 27, 10.0), (2, 29, 350.0)].into_iter(), 100.0),
+            Some(1)
+        );
+        // Zero priority is never chosen; far targets keep at least priority 1, and
+        // among equals the nearest (first) stays.
+        assert_eq!(choose_by_priority([(1, 0, 1.0)].into_iter(), 100.0), None);
+        assert_eq!(
+            choose_by_priority([(1, 2, 900.0), (2, 2, 950.0)].into_iter(), 100.0),
+            Some(1)
+        );
     }
 }

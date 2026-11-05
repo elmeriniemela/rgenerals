@@ -211,7 +211,7 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 shroud_disabled: true,
             });
         }
-        let mut map_notes = vec![];
+        let (mut map_notes, mut map_names) = (vec![], vec![]);
         let controller_units: Vec<String> = controller_configs
             .iter()
             .flat_map(|c| {
@@ -231,12 +231,13 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             let map = &source.terrain.as_ref().unwrap().map;
             let game = players::skirmish(vfs, map, &store, &lobby.players)?;
             for p in game.registry.players.iter().filter(|p| p.skirmish) {
-                let (rules, build_list, gatherers) = store.skirmish_ai(&p.side)?;
+                let (rules, build_list, gatherers, base_defense) = store.skirmish_ai(&p.side)?;
                 ai_rules = Some(rules);
                 ai_setups.push(rsage_sim::objects::skirmish_ai::Setup {
                     player: p.id,
                     build_list,
                     gatherers,
+                    base_defense,
                 });
             }
             team_specs = game.production;
@@ -254,6 +255,7 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             let spawn =
                 map_objects::spawn(vfs, &setup.map, &logical, &store, source.players.as_ref())?;
             map_notes = spawn.notes;
+            map_names = spawn.names;
             map_count = spawn.setups.len() as u32;
             let own = std::mem::take(&mut source.objects);
             source.objects = spawn.setups;
@@ -285,6 +287,7 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                     .build_list
                     .iter()
                     .map(|s| s.template.clone())
+                    .chain(setup.base_defense.clone())
                     .filter(|t| store.contains(t)),
             );
         }
@@ -386,6 +389,11 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         for (id, notes) in ids.iter().zip(&map_notes) {
             for note in notes {
                 initial.record_boundary(*id, note);
+            }
+        }
+        for (id, name) in ids.iter().zip(&map_names) {
+            if let Some(name) = name {
+                initial.name_object(*id, name);
             }
         }
         if source.terrain.is_some() {

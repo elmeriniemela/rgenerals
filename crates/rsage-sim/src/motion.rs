@@ -420,7 +420,18 @@ impl Motion {
             }
         }
         if new_path.is_none() && self.path.is_none() {
-            ctx.boundaries.push("move: findClosestPath not ported");
+            if self.blocked_and_stuck {
+                ctx.boundaries
+                    .push("move: blocked findClosestPath not ported");
+            } else {
+                // findClosestPath(pathCostFactor 0) moves the requested destination
+                // (computePath's &m_requestedDestination) to the closest reachable cell.
+                let mut to = destination;
+                new_path =
+                    ctx.finder
+                        .find_closest_path(&mover, ctx.units, ctx.position, &mut to, 0.0);
+                self.requested_destination = to;
+            }
             self.retry_path = true;
         }
         ctx.finder.set_ignore_obstacle(0);

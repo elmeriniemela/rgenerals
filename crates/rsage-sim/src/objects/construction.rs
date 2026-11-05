@@ -114,12 +114,10 @@ impl World {
         a: f32,
         other: &Object,
     ) -> bool {
-        let e = self
-            .partition
-            .as_ref()
-            .unwrap()
-            .entry(other.actor.id)
-            .unwrap();
+        // Partition scans never see contained objects, which leave the partition.
+        let Some(e) = self.partition.as_ref().unwrap().entry(other.actor.id) else {
+            return false;
+        };
         let height = self.construction.as_ref().unwrap().specs[other.template].height;
         build::collides(p, g, h, a, other.position, e.geometry, height, e.angle)
     }
@@ -380,7 +378,7 @@ impl World {
             return None;
         }
         if !self.templates[template].is_kind_of("STRUCTURE")
-            || spec.geometry.shape != Shape::Box
+            || spec.geometry.shape == Shape::Sphere
             || !spec.seconds.is_finite()
             || spec.seconds <= 0.0
             || !self.templates[template]
@@ -389,7 +387,7 @@ impl World {
                 .any(|m| matches!(m.data, ModuleData::ActiveBody { .. }))
             || spec.cost < 0
             || spec.geometry.major <= 0.0
-            || spec.geometry.minor <= 0.0
+            || (spec.geometry.shape == Shape::Box && spec.geometry.minor <= 0.0)
         {
             self.boundary(id, "construction: unsupported construction template");
             return None;
@@ -469,8 +467,8 @@ impl World {
             .money -= cost;
         let terrain = Arc::make_mut(self.terrain.as_mut().unwrap());
         terrain
-            .flatten_box(p, angle, spec.geometry)
-            .expect("validated box flattening");
+            .flatten(p, angle, spec.geometry)
+            .expect("validated terrain flattening");
         let position = [p[0], p[1], terrain.sample(p[0], p[1]).unwrap().height];
         self.pathfinder
             .as_mut()

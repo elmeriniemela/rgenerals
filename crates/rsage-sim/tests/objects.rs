@@ -63,6 +63,7 @@ fn body() -> ModuleSpec {
             tag: "body".into(),
             max_health: 180.0,
             initial_health: 180.0,
+            hive: vec![],
         },
         MODULEINTERFACE_BODY,
         Phase::Normal,
@@ -1282,38 +1283,32 @@ fn move_order_routes_around_a_structure_footprint() {
 }
 
 #[test]
-fn unreachable_move_reports_closest_path_boundary_and_returns_to_idle() {
+fn unreachable_move_follows_the_closest_path_to_the_wall_and_idles() {
     use rsage_sim::ai::{AI_IDLE, AI_MOVE_TO};
     let mut w = movement_world(false);
-    let start = w.object(91).unwrap().position;
-    for tick in 0..120 {
+    let mut arrived = None;
+    for tick in 0..400 {
         w.step(|_| {});
         let state = w.object(91).unwrap().ai().unwrap().state();
-        // Ordered on frame 20; the queue fails the search at the end of that frame
-        // and the state machine fails back to idle on the next update.
         if tick == 20 {
             assert_eq!(state, Some(AI_MOVE_TO));
         }
-        if tick > 20 {
-            assert_eq!(state, Some(AI_IDLE), "tick {tick}");
+        if tick > 20 && arrived.is_none() && state == Some(AI_IDLE) {
+            arrived = Some(tick);
         }
     }
-    // The group adjustment's tightenPath crosses into the other zone, where the
-    // original reads an uninitialized position; zones differ, findPath fails and the
-    // original falls back to findClosestPath. Both are explicit boundaries.
-    let notes: Vec<_> = w.boundaries().iter().map(|b| b.note).collect();
-    assert_eq!(
-        notes,
-        [
-            "move: tightenPath uninitialized position read",
-            "move: findClosestPath not ported"
-        ]
-    );
+    // findPath fails across the zones; computePath's findClosestPath fallback walks
+    // to the closest reachable cell this side of the cliff, where the move ends.
+    assert_eq!(arrived, Some(297));
     let p = w.object(91).unwrap().position;
     assert!(
-        (p[0] - 300.5).abs() < 0.001 && (p[1] - 300.5).abs() < 0.001,
-        "{p:?} {start:?}"
+        (p[0] - 569.8).abs() < 0.001 && (p[1] - 300.5).abs() < 0.001,
+        "{p:?}"
     );
+    // The group adjustment's tightenPath crosses into the other zone, where the
+    // original reads an uninitialized position.
+    let notes: Vec<_> = w.boundaries().iter().map(|b| b.note).collect();
+    assert_eq!(notes, ["move: tightenPath uninitialized position read"]);
 }
 
 #[test]

@@ -103,6 +103,9 @@ pub enum ModuleData {
         tag: String,
         max_health: f32,
         initial_health: f32,
+        /// HiveStructureBody's PropagateDamageTypesToSlavesWhenExisting.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        hive: Vec<crate::damage_types::DamageType>,
     },
     /// AIUpdateInterface: the ported main AI state machine subset.
     AiUpdate {
@@ -523,6 +526,8 @@ pub struct Object {
     /// Index into the player registry's teams (None without host players).
     pub team: Option<usize>,
     pub team_instance: Option<u32>,
+    /// AIUpdateInterface::getAttackInfo: a named attack priority set (None: default).
+    pub attack_info: Option<usize>,
     pub position: [f32; 3],
     /// Entered/exited trigger areas once the world has them.
     triggers: crate::triggers::Flags,
@@ -711,6 +716,8 @@ pub struct World {
     boundaries: Vec<Boundary>,
     /// TheScriptEngine's lists, counters and flags once enabled.
     scripts: Option<Box<crate::scripts::Engine>>,
+    /// ScriptEngine::m_namedObjects: map object names in creation order.
+    named: Vec<(String, u32)>,
     /// The skirmish AI players once enabled.
     skirmish: Option<Box<skirmish_ai::System>>,
     teams: Option<Box<crate::teams::System>>,
@@ -1173,6 +1180,7 @@ impl World {
             deferred_events: vec![],
             boundaries: vec![],
             scripts: None,
+            named: vec![],
             skirmish: None,
             teams: None,
             trigger_areas: None,
@@ -1377,6 +1385,7 @@ impl World {
         self.objects.push(Some(Object {
             team,
             team_instance: team.filter(|_| self.teams.is_some()).map(|t| t as u32),
+            attack_info: None,
             actor: Actor {
                 id,
                 player: setup.player,
@@ -1470,9 +1479,13 @@ impl World {
         for spec in &specs {
             if matches!(spec.data, ModuleData::AiUpdate { .. }) {
                 let mut module = ai.take().unwrap();
-                // The constructor's setAttitude from the team prototype.
+                // The constructor's setAttitude and attack priority set from the team
+                // prototype.
                 if let Some(t) = team {
                     module.set_attitude(self.players.as_ref().unwrap().teams[t].attitude);
+                    if let Some(set) = self.prototype_attack_set(t) {
+                        self.objects[index as usize].as_mut().unwrap().attack_info = Some(set);
+                    }
                 }
                 let mut rng = self.random.logic.clone();
                 module.on_object_created(&View(self), id, &mut rng);
@@ -1558,6 +1571,11 @@ impl World {
     pub fn team_name(&self, id: u32) -> Option<&str> {
         let team = self.object(id)?.team?;
         Some(&self.players.as_ref()?.teams[team].name)
+    }
+    /// The name of an object's attack priority set (None: the default set).
+    pub fn attack_set_name(&self, id: u32) -> Option<&str> {
+        let set = self.object(id)?.attack_info?;
+        Some(&self.teams.as_ref()?.attack_sets[set].name)
     }
     pub fn messages(&self) -> &[MessageRecord] {
         &self.messages
@@ -4502,6 +4520,14 @@ impl World {
             return None;
         };
         let damage = armor.adjust_damage(damage_type, raw_damage);
+        if template.modules.iter().any(
+            |m| matches!(&m.data, ModuleData::ActiveBody { hive, .. } if hive.contains(&damage_type)),
+        ) {
+            self.boundary(
+                target,
+                "damage: HiveStructureBody propagation to slaves or riders not ported",
+            );
+        }
         let victim = self.objects[j].as_mut().unwrap();
         let before = victim.actor.health;
         if damage > 0.0 {

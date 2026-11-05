@@ -39,6 +39,25 @@ pub struct Rules {
     pub wealthy_rate: f32,
     pub resources_to_build: f32,
     pub max_recruit_distance: f32,
+    /// AIData AttackPriorityDistanceModifier.
+    pub attack_priority_distance: f32,
+}
+/// AttackPriorityInfo: a script-named set of per-template attack priorities.
+#[derive(Debug, Clone, Serialize)]
+pub struct AttackPriority {
+    pub name: String,
+    pub default: i32,
+    pub priorities: std::collections::BTreeMap<String, i32>,
+}
+impl AttackPriority {
+    /// ATTACK_PRIORITY_DEFAULT.
+    pub const DEFAULT: i32 = 1;
+    pub fn priority(&self, template: &str) -> i32 {
+        self.priorities
+            .get(template)
+            .copied()
+            .unwrap_or(self.default)
+    }
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct Instance {
@@ -63,4 +82,8 @@ pub struct System {
     /// Stable instance identities; removed non-singletons never alias later teams.
     pub instances: Vec<Instance>,
     pub conditions: Vec<ConditionCopy>,
+    /// ScriptEngine's named attack priority sets (the default set is `None`).
+    pub attack_sets: Vec<AttackPriority>,
+    /// TeamPrototype::getAttackPriorityName, per prototype.
+    pub attack_set_of: Vec<Option<usize>>,
 }

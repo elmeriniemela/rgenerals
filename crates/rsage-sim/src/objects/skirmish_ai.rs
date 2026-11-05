@@ -2,10 +2,11 @@
 //! rotated SkirmishBuildList and replaced command center, doBaseBuilding's timers,
 //! processBaseBuilding, buildStructureWithDozer's placement search, findDozer,
 //! isLocationSafe, buildSpecificAIBuilding, buildBySupplies and acquireEnemy.
-//! Economy work orders run through production; authored combat teams, upgrades,
-//! bridge repair and rebuild holes remain boundaries.
+//! Economy work orders run through production; base defenses and upgrades are in
+//! `defense`. Bridge repair and rebuild holes remain boundaries.
 use super::*;
 use crate::construction::Stage;
+mod defense;
 pub(super) mod economy;
 
 const LOGICFRAMES_PER_SECOND: i32 = 30;
@@ -29,6 +30,8 @@ pub struct Rules {
     pub rebuild_delay_seconds: i32,
     pub supply_center_safe_radius: f32,
     pub rotate_skirmish_bases: bool,
+    /// SkirmishBaseDefenseExtraDistance.
+    pub base_defense_extra_distance: f32,
 }
 /// One SkirmishBuildList `Structure` (angle in radians).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -49,6 +52,8 @@ pub struct Setup {
     pub player: u32,
     pub build_list: Vec<Structure>,
     pub gatherers: i32,
+    /// Its SideInfo's BaseDefenseStructure1 (None without a SideInfo).
+    pub base_defense: Option<String>,
 }
 /// BuildListInfo.
 #[derive(Debug, Clone, Serialize)]
@@ -94,6 +99,8 @@ pub struct Player {
     warehouse: Option<u32>,
     pub frame_last_building_built: u32,
     gatherers: i32,
+    base_defense: Option<String>,
+    pub defenses: defense::Defenses,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct System {
@@ -178,6 +185,8 @@ impl World {
                 warehouse: None,
                 frame_last_building_built: 0,
                 gatherers: setup.gatherers,
+                base_defense: setup.base_defense.clone(),
+                defenses: Default::default(),
             });
         }
         if players.len() != setups.len() {
@@ -730,6 +739,18 @@ impl World {
             let dy = o.position[1] - at[1];
             (dx * dx + dy * dy).sqrt() - r <= radius
         })
+    }
+    /// Player::isSupplySourceSafe -> AIPlayer::isSupplySourceSafe: true without an
+    /// AI or a supply center holding `minimum`, else whether the center is safe.
+    pub(in crate::objects) fn ai_supply_source_safe(&mut self, player: u32, minimum: i32) -> bool {
+        let Some(i) = self.ai_index(player) else {
+            return true;
+        };
+        let Some(warehouse) = self.ai_find_supply_center(i, minimum) else {
+            return true;
+        };
+        let o = self.object(warehouse).unwrap();
+        self.ai_location_safe(player, o.position, o.template)
     }
     /// isLocationLegalToBuild(NO_ENEMY_OBJECT_OVERLAP).
     fn ai_enemy_overlap(&self, player: u32, template: usize, p: [f32; 3], angle: f32) -> bool {

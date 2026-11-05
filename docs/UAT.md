@@ -335,14 +335,25 @@ Center, and guard them. At tick 5403 the first attack wave launches: the Humvees
 drive north in two columns and the Rangers in infantry columns to the Center1
 approach-path waypoint (about 990, 1511). Newly, each team then follows the Center1
 path north as a team (ATTACKFOLLOW WAYPOINT PATH AS TEAM on the HUD; the Rangers start
-once all three reach the waypoint, ~6430). The Humvees stop to attack player 1's base:
-the barracks falls at ~6760, then with the Rangers the dozers, Command Center (~11540),
-Ranger and power plant (~12100). Both teams then finish the path, briefly hunt and go
-idle near (936, 834) and (971, 840). By tick 18000 a later Fast Attack wave is
-following the Flank path. The aggressive replacement dozer attack-moves to its build sites, so
-the build order runs barracks, war factory (~2700), airfield (~6100), and the center
-trains three paid Chinooks. Known limits: attack priority sets, transport
-partitioning and building attacks are not ported. Headless expectations
+once all three reach the waypoint). Newly, the stock scripts fortify the base: at tick
+2869 a Fire Base (built from ~2906) and a Patriot (~3267) go on the north side of the
+base circle toward the Center2 path, near (929, 1546) and (1076, 1546), and at ~5744 a
+Patriot on the west toward Backdoor2 (448, 2096); at ~5439 the war factory starts TOW
+Missile research. The Humvees (IDs 165, 167, 168) stop to attack player 1's base.
+Newly, the stock 'USA Tank Priority' set orders their targets: the barracks falls by
+~7000, the second dozer and Ranger by ~8000, the power plant by ~9000 and then, with
+the Rangers and the second Fast Attack wave, the Command Center (~11000) and last
+dozer (~11500). One first-wave Ranger survives near (954, 664); the Humvees go idle
+near (976, 795) at the closest reachable cell to their hunt goal. Newly, at ~7399
+SUPPLY_SOURCE_SAFE starts the base expansion: an airfield (done by ~10000), more
+power plants and a strategy center (by 18000). From ~10000 three two-infantry
+garrison teams walk to and occupy the neutral bunker on the plateau north-east of the
+base (1567, 1583), the industrial building (1319, 1229) and the hangar (595, 1458),
+which turn player 2's. By tick 18000 a later Fast Attack wave is following the Flank
+path. Check that the defenses stand on the base circle, the garrison teams vanish into
+their buildings and the bunker team climbs the plateau. Known limits: transport
+partitioning, the Fire Base's sniper-damage pass-through
+to its riders and the TOW weapon swap are not ported. Headless expectations
 and CPU-only preparation pass; visual review is pending
 ([SCRIPTS](SCRIPTS.md#team-hooks-and-sequential-scripts), [GUARD](GUARD.md#trigger-area-guards)).
 
@@ -353,6 +364,9 @@ cargo run --release -p rsage-viewer -- scenarios/skirmish-start.json --paused
 Scenario `scenarios/skirmish-ai-recovery.json`. Changed: the stock script pays for
 its reserve before the starting dozer dies; it leaves the Command Center on an
 inactive authored team, activates and resumes building once the Crusaders withdraw.
+Newly, findPath fails toward its exit point, so the closest-path fallback ends its
+exit path beside the Command Center by ~350; it takes Crusader fire (health 70) on
+the way out.
 Inspect that recovery and the completed center's free/paid Chinooks. The expectations
 and runtime presentation IDs now follow that source behavior. Headless checks pass;
 visual review is pending.
@@ -372,10 +386,13 @@ cargo run --release -p rsage-viewer -- scenarios/base-expansion.json --paused
 
 Scenario `scenarios/skirmish-guard-area.json`. New: the stock skirmish with one
 player-1 Ranger walking into the AI's outer perimeter polygon, now sent at tick 2600
-so the fight ends before the 5403 attack launch (the run stops at 5400). Inspect
+so the fight ends before the 5403 attack launch (the run stops at 5400). Changed: the
+lobby now starts with $20000, so the AI can pay for its new Fire Base and Patriot and
+still field the Humvee team (IDs 166–168) in time; the intruder dies by ~5100. Inspect
 that the Humvees stay posted until the Ranger enters `OuterPerimeter2` (around tick
 4600). Then they chase it, kill it with their turret guns and drive back to the area
-center. The inner-perimeter Rangers never fire. Known limit: team target sharing is
+center (newly the two trailing Humvees fire the kill shots by ~5100 while the lead
+Humvee turns back). The inner-perimeter Rangers never fire. Known limit: team target sharing is
 not ported. Headless expectations
 pass; visual review is pending ([GUARD](GUARD.md#trigger-area-guards)).
 

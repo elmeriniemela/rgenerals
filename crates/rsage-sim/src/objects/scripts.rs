@@ -8,10 +8,12 @@ const LOGICFRAMES_PER_SECOND: u32 = 30;
 
 const THIS_PLAYER: &str = "<This Player>";
 const THIS_PLAYER_ENEMY: &str = "<This Player's Enemy>";
+const THIS_OBJECT: &str = "<This Object>";
 
 enum Eval {
     Value(bool),
-    Unported,
+    /// The condition (or the unported part it reached), by name.
+    Unported(String),
 }
 
 impl World {
@@ -125,24 +127,20 @@ impl World {
         script: &crate::scripts::Script,
     ) -> Option<bool> {
         let mut value = false;
-        for term in &script.conditions {
+        for (t, term) in script.conditions.iter().enumerate() {
             if term.is_empty() {
                 continue;
             }
             let mut and = true;
-            for c in term {
-                match self.evaluate_condition(engine, player, c) {
+            for (i, c) in term.iter().enumerate() {
+                match self.evaluate_condition(engine, player, (&script.name, t, i), c) {
                     Eval::Value(true) => {}
                     Eval::Value(false) => {
                         and = false;
                         break;
                     }
-                    Eval::Unported => {
-                        let name = match c {
-                            Condition::Unported { name } => name.as_str(),
-                            _ => "?",
-                        };
-                        self.script_boundary(engine, "condition", name);
+                    Eval::Unported(name) => {
+                        self.script_boundary(engine, "condition", &name);
                         return None;
                     }
                 }
@@ -205,14 +203,71 @@ impl World {
             })
             .count() as i32
     }
+    /// ScriptEngine::addObjectToCache: an object created with a map name.
+    pub fn name_object(&mut self, id: u32, name: &str) {
+        self.named.push((name.into(), id));
+    }
+    /// getUnitNamed: <This Object> is the calling or condition object, which only
+    /// build-list and object sequential scripts set (neither is ported); a destroyed
+    /// object's name stays cached without its object.
+    pub(super) fn unit_named(&self, name: &str) -> Option<&Object> {
+        if name == THIS_OBJECT {
+            return None;
+        }
+        let (_, id) = self.named.iter().find(|(n, _)| n == name)?;
+        self.object(*id)
+    }
+    /// ActiveBody::getInitialHealth: the body's InitialHealth.
+    fn initial_health(&self, o: &Object) -> f32 {
+        let t = &self.templates[o.template];
+        t.definitions.as_ref().map_or_else(
+            || {
+                t.modules
+                    .iter()
+                    .find_map(|m| match &m.data {
+                        ModuleData::ActiveBody { initial_health, .. } => Some(*initial_health),
+                        _ => None,
+                    })
+                    .unwrap_or(0.0)
+            },
+            |d| d.initial_health,
+        )
+    }
+    /// countObjectsByThingTemplate(ignoreDead): living, finished objects.
+    fn count_living_objects(&self, player: u32, types: &[String]) -> i32 {
+        let sites = self.construction.as_ref().map(|c| &c.report.sites);
+        self.objects()
+            .filter(|o| o.actor.player == player && !World::effectively_dead(o))
+            .filter(|o| types.iter().any(|t| *t == self.templates[o.template].name))
+            .filter(|o| {
+                !sites
+                    .and_then(|s| s.get(&o.actor.id))
+                    .is_some_and(|s| s.under_construction)
+            })
+            .count() as i32
+    }
     fn player_energy(&self, player: u32) -> (i32, i32) {
         self.construction
             .as_ref()
             .and_then(|c| c.report.players.get(&player))
             .map_or((0, 0), |p| (p.production, p.consumption))
     }
-    fn evaluate_condition(&self, engine: &mut Engine, current: u32, c: &Condition) -> Eval {
-        let player = |side: &str| self.script_player(current, side);
+    fn evaluate_condition(
+        &mut self,
+        engine: &mut Engine,
+        current: u32,
+        key: (&str, usize, usize),
+        c: &Condition,
+    ) -> Eval {
+        if let Condition::SupplySourceSafe {
+            player: side,
+            minimum,
+        } = c
+        {
+            return Eval::Value(self.supply_source_safe(engine, current, key, side, *minimum));
+        }
+        let this = &*self;
+        let player = |side: &str| this.script_player(current, side);
         let registry = self.players.as_ref();
         Eval::Value(match c {
             Condition::True => true,
@@ -271,6 +326,24 @@ impl World {
                     .and_then(|r| r.player(p))
                     .is_some_and(|p| p.side == *name)
             }),
+            Condition::PlayerBuiltUpgrade {
+                player: side,
+                upgrade,
+            } => match player(side) {
+                // isUpgradeComplete(removeFromList, any source).
+                Some(p) => match engine
+                    .completed_upgrades
+                    .iter()
+                    .position(|(q, n, _)| *q == p && n == upgrade)
+                {
+                    Some(at) => {
+                        engine.completed_upgrades.remove(at);
+                        true
+                    }
+                    None => false,
+                },
+                None => false,
+            },
             Condition::Power {
                 player: side,
                 sufficient,
@@ -299,9 +372,116 @@ impl World {
                 team,
                 area,
                 surfaces,
-            } => self.team_inside_area(engine, current, team, area, *surfaces),
-            Condition::Unported { .. } => return Eval::Unported,
+            } => this.team_inside_area(engine, current, team, area, *surfaces),
+            Condition::UnitHealth {
+                unit,
+                comparison,
+                percent,
+            } => match this.unit_named(unit).filter(|o| o.has_body) {
+                Some(o) => {
+                    let (health, initial) = (o.actor.health, this.initial_health(o));
+                    let current = ((health * 100.0 + initial / 2.0) / initial) as i32;
+                    comparison.test(current, *percent)
+                }
+                None => false,
+            },
+            Condition::NamedNotDestroyed { unit } => this
+                .unit_named(unit)
+                .is_some_and(|o| !World::effectively_dead(o)),
+            Condition::PlayerLostObjectType {
+                player: side,
+                types,
+            } => match player(side) {
+                Some(p) => {
+                    let names = engine.types(types);
+                    if !names.iter().any(|n| this.template_index(n).is_some()) {
+                        return Eval::Value(false);
+                    }
+                    let count = this.count_living_objects(p, &names);
+                    let key = (p, types.clone());
+                    let at = engine.object_counts.iter().position(|(k, _)| *k == key);
+                    let last = at.map_or(0, |at| engine.object_counts[at].1);
+                    match at {
+                        Some(at) => engine.object_counts[at].1 = count,
+                        None => engine.object_counts.push((key, count)),
+                    }
+                    count < last
+                }
+                None => false,
+            },
+            Condition::ValueInArea {
+                player: side,
+                comparison,
+                money,
+                area,
+            } => match (player(side), this.qualified_trigger_area(current, area)) {
+                (Some(p), Some(area)) => {
+                    let specs = this.construction.as_ref().map(|c| &c.specs);
+                    let total: i32 = this
+                        .objects()
+                        .filter(|o| o.actor.player == p && !World::effectively_dead(o))
+                        .filter(|o| !this.templates[o.template].is_kind_of("INERT"))
+                        .filter(|o| o.triggers.inside(area))
+                        .map(|o| specs.map_or(0, |s| s[o.template].cost))
+                        .sum();
+                    comparison.test(total, *money)
+                }
+                _ => false,
+            },
+            Condition::UnitTypeInArea {
+                player: side,
+                comparison,
+                count,
+                types,
+                area,
+            } => match (this.qualified_trigger_area(current, area), player(side)) {
+                (Some(area), Some(p)) => {
+                    let names = engine.types(types);
+                    let n = this
+                        .objects()
+                        .filter(|o| o.actor.player == p && o.triggers.inside(area))
+                        .filter(|o| names.iter().any(|t| *t == this.templates[o.template].name))
+                        .filter(|o| {
+                            let t = &this.templates[o.template];
+                            !(World::effectively_dead(o) || t.is_kind_of("INERT"))
+                                || t.is_kind_of("CRATE")
+                        })
+                        .count() as i32;
+                    comparison.test(n, *count)
+                }
+                _ => false,
+            },
+            Condition::SupplySourceSafe { .. } => unreachable!(),
+            Condition::Unported { name } => return Eval::Unported(name.clone()),
         })
+    }
+    /// evaluateSkirmishSupplySourceSafe: re-evaluated at most every two seconds;
+    /// Player::isSupplySourceSafe is true for a non-AI player.
+    fn supply_source_safe(
+        &mut self,
+        engine: &mut Engine,
+        current: u32,
+        key: (&str, usize, usize),
+        side: &str,
+        minimum: i32,
+    ) -> bool {
+        let key = (key.0.to_string(), key.1, key.2);
+        let at = engine.condition_cache.iter().position(|(k, _)| *k == key);
+        if let Some(at) = at
+            && self.tick <= engine.condition_cache[at].1.0
+        {
+            return engine.condition_cache[at].1.1;
+        }
+        let frame = self.tick + 2 * LOGICFRAMES_PER_SECOND;
+        let safe = match self.script_player(current, side) {
+            Some(p) => self.ai_supply_source_safe(p, minimum),
+            None => return false,
+        };
+        match at {
+            Some(at) => engine.condition_cache[at].1 = (frame, safe),
+            None => engine.condition_cache.push((key, (frame, safe))),
+        }
+        safe
     }
     pub(super) fn execute_actions(
         &mut self,
@@ -373,6 +553,23 @@ impl World {
                     }
                 }
                 Action::BuildBuilding { template } => self.ai_build_specific(current, template),
+                Action::BuildBaseDefense { flank } => self.ai_build_base_defense(current, *flank),
+                Action::BuildBaseStructure { template, flank } => {
+                    self.ai_build_base_defense_structure(current, template, *flank)
+                }
+                Action::SetAttackPriorityThing {
+                    set,
+                    types,
+                    priority,
+                } => self.set_attack_priority_thing(engine, set, types, *priority),
+                Action::TeamApplyAttackPrioritySet { team, set } => {
+                    self.team_apply_attack_priority_set(engine, team, set)
+                }
+                Action::BuildUpgrade { player, upgrade } => {
+                    if let Some(p) = self.script_player(current, player) {
+                        self.ai_build_upgrade(p, upgrade);
+                    }
+                }
                 Action::TeamGuardArea { team, area } => {
                     self.team_guard_area(engine, current, team, area)
                 }
@@ -391,6 +588,8 @@ impl World {
                     as_team,
                 } => self.team_follow_approach_path(engine, current, team, path, *as_team),
                 Action::TeamHunt { team } => self.team_hunt(engine, team),
+                Action::TeamEnterNamed { team, unit } => self.team_enter_named(engine, team, unit),
+                Action::TeamExitAll { team } => self.team_exit_all(engine, team),
                 Action::BuildSupplyCenter {
                     player,
                     template,

@@ -1124,11 +1124,24 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 tag,
                 data: slow_death(fields)?,
             },
-            "ActiveBody" | "StructureBody" | "ImmortalBody" => ModuleData::ActiveBody {
-                tag,
-                max_health: real(fields, "MaxHealth", 0.0),
-                initial_health: real(fields, "InitialHealth", 0.0),
-            },
+            "ActiveBody" | "StructureBody" | "ImmortalBody" | "HiveStructureBody" => {
+                use rsage_sim::damage_types::DamageType;
+                let hive = flags(
+                    fields,
+                    "PropagateDamageTypesToSlavesWhenExisting",
+                    &DamageType::NAMES,
+                    &[],
+                );
+                ModuleData::ActiveBody {
+                    tag,
+                    max_health: real(fields, "MaxHealth", 0.0),
+                    initial_health: real(fields, "InitialHealth", 0.0),
+                    hive: hive
+                        .iter()
+                        .filter_map(|n| DamageType::from_name(n))
+                        .collect(),
+                }
+            }
             "AIUpdateInterface" | "DozerAIUpdate" | "ChinookAIUpdate" | "TransportAIUpdate" => {
                 ai_update(m, fields, thing, catalog, globals, false)?
             }

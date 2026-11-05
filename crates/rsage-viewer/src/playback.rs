@@ -205,6 +205,7 @@ mod tests {
                         tag: "ModuleTag_03".into(),
                         max_health: 180.0,
                         initial_health: 180.0,
+                        hive: vec![],
                     },
                     objects::MODULEINTERFACE_BODY,
                 ),

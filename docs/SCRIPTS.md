@@ -78,10 +78,11 @@ non-subroutine groups, with difficulty (Normal), delay, one-shot, false actions 
 subroutines as `executeScript`. Ported conditions: CONDITION_TRUE/FALSE, FLAG, COUNTER,
 TIMER_EXPIRED, PLAYER_HAS_OBJECT_COMPARISON (object-type lists), BUILT_BY_PLAYER,
 PLAYER_HAS_CREDITS (reversed operands), START_POSITION_IS, SKIRMISH_PLAYER_FACTION,
-the three power checks and TEAM_INSIDE_AREA_PARTIALLY. Ported actions: NO_OP, flags, counters, the two timers,
+the three power checks, TEAM_INSIDE_AREA_PARTIALLY and PLAYER_BUILT_UPGRADE (consumes the
+production's completed-upgrade notification). Ported actions: NO_OP, flags, counters, the two timers,
 STOP/RESTART_TIMER, ENABLE/DISABLE_SCRIPT, CALL_SUBROUTINE, OBJECTLIST_ADDOBJECTTYPE,
-PLAYER_GIVE_MONEY, base/unit construction switches, SKIRMISH_BUILD_BUILDING and
-AI_PLAYER_BUILD_SUPPLY_CENTER. BUILD_TEAM dispatches by qualified prototype name to the original priority queue.
+PLAYER_GIVE_MONEY, base/unit construction switches, SKIRMISH_BUILD_BUILDING,
+AI_PLAYER_BUILD_SUPPLY_CENTER, the base defense/structure builds and AI_PLAYER_BUILD_UPGRADE. BUILD_TEAM dispatches by qualified prototype name to the original priority queue.
 TEAM_GUARD_AREA guards a qualified map trigger area ([GUARD](GUARD.md#trigger-area-guards));
 team hooks and sequences are below. Reaching another condition skips that script for the
 frame (neither branch runs); another action is skipped; each records one boundary per
@@ -104,9 +105,22 @@ isLocationSafe, acquireEnemy and checkForSupplyCenter are ported. Tournament Des
 AI builds a power plant, supply center, barracks, airfield, war factory, strategy
 center and a second power plant (`scenarios/skirmish-start.json`).
 
-Not ported: map-embedded player scripts' own behavior beyond the subset, team combat
-behavior, rebuild holes, an unreachable
-build site's dozer teleport, upgrades, base defenses and attacks.
+SKIRMISH_BUILD_BASE_DEFENSE_FRONT/FLANK build the side's `BaseDefenseStructure1`, and
+SKIRMISH_BUILD_STRUCTURE_FRONT/FLANK a named one, through `buildAIBaseDefenseStructure`
+(`objects/skirmish_ai/defense.rs`): the direction from the base center to the closest
+waypoint of the player's own Center path (front; else the enemy's structure center) or,
+alternately, its Backdoor and Flank paths (flank; none skips), on a circle of the base
+radius plus `SkirmishBaseDefenseExtraDistance`. Candidates fan out from that point in
+steps of two bounding diameters, alternately either side, with persistent per-path
+counters; the first spot legal without a builder (NO_OBJECT_OVERLAP) is prepended as a
+build-once priority entry, and a left angle beyond 60 degrees gives up. On Tournament
+Desert the Normal scripts place a Fire Base and a Patriot toward Center2 and a Patriot
+toward Backdoor2. AI_PLAYER_BUILD_UPGRADE (`AIPlayer::buildUpgrade`) queues an
+affordable player upgrade, neither queued nor complete, at the first finished, unsold
+build-list structure that can research it (TOW Missile at the war factory).
+
+Not ported: map-embedded player scripts' own behavior beyond the subset, rebuild holes,
+an unreachable build site's dozer teleport and object upgrades from scripts.
 
 ## Economy production lifecycle
 
@@ -216,4 +230,25 @@ players' units acquire enemy buildings, and their mood scans ignore attack range
 (WITHIN_ATTACK_RANGE is for human players). In `scenarios/skirmish-start.json` the
 5403 wave attack-follows into player 1's base, destroys it by about 12100 and idles
 at the path end; later waves take the Center and Flank paths. Boundaries: wall or off-map waypoint goals, checkBridges
-repairs, team target sharing, attack priority sets, crates and as-individual follows.
+repairs, team target sharing, crates and as-individual follows.
+
+## Attack priorities and reached conditions
+
+SET_ATTACK_PRIORITY_THING fills ScriptEngine's named `AttackPriorityInfo` sets (default
+priority 1, up to 255 sets; a single unloaded template name is a no-op).
+TEAM_APPLY_ATTACK_PRIORITY_SET gives a named set to the prototype and its AI members;
+new objects and setTeam take the prototype's set only when it names one, so produced
+units keep the default team's 'USA Tank Priority'. findClosestEnemy then uses the
+priority loop ([TARGETING](TARGETING.md)). Map object names fill m_namedObjects:
+UNIT_HEALTH (rounded percentage of InitialHealth) and NAMED_NOT_DESTROYED read them;
+`<This Object>` is never set because build-list and object sequential scripts are not
+ported. PLAYER_LOST_OBJECT_TYPE caches each (player, type) living count;
+SUPPLY_SOURCE_SAFE holds its AI isSupplySourceSafe answer for two seconds;
+SKIRMISH_VALUE_IN_AREA sums BuildCost and
+PLAYER_HAS_COMPARISON_UNIT_TYPE_IN_TRIGGER_AREA counts members inside the area,
+recomputed each evaluation. TEAM_ENTER_NAMED (groupEnter) and TEAM_EXIT_ALL
+(groupEvacuate; airborne aircraft are a boundary) let the stock garrison teams occupy
+the named neutral buildings. In `scenarios/skirmish-start.json` the safe supply
+center starts the base expansion (airfield, power, strategy center) and three teams
+garrison the bunker, industrial building and hangar. A synthetic test covers the
+lost-object cache.

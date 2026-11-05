@@ -25,4 +25,9 @@ ends at 415 of 480 health); `crusader-veterancy.json` shows the same return fire
 
 Not ported: fog/shroud, stealth detection (stealth-capable victims are never
 acquired), containers and garrisons, the insignificant-building filter,
-team common targets, `AttackPriorityInfo` and airborne target statuses.
+team common targets and airborne target statuses.
+
+With a non-default `AttackPriorityInfo`, findClosestEnemy walks the in-range
+candidates near to far: priority 0 is skipped, a container takes its riders' highest
+priority, and each candidate's priority drops by distance / AttackPriorityDistanceModifier
+(at least 1); the highest wins and a tie goes to the higher unmodified priority.

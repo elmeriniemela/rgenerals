@@ -23,7 +23,7 @@ its power plant is sold it goes dark and a second Crusader destroys it.
 | Power | `Energy::addProduction/addConsumption` -> `Player::onPowerBrownOutChange` -> DISABLED_UNDERPOWERED on POWERED objects | `power_brown_out` |
 | Disabled updates | `GameLogic::update`: a disabled object's module runs only if `getDisabledTypesToProcess` intersects (Physics, SlowDeath: all; AI: HELD) | the scheduler loop |
 | Assistance | `Weapon::processRequestAssistance`, `AssistedTargetingUpdate::isFreeToAssist` | `request_assistance` (an assist is a boundary note) |
-| Body | `StructureBody` as `ActiveBody` | definitions |
+| Body | `StructureBody` and `HiveStructureBody` (Fire Base) as `ActiveBody`; a hive hit by a `PropagateDamageTypesToSlavesWhenExisting` type is a boundary note (no pass-through to slaves or riders) | definitions, `World::hit` |
 
 ## Not ported
 

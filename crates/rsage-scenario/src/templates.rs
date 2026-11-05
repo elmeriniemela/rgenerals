@@ -664,9 +664,9 @@ impl Store {
             .and_then(Value::real)
             .unwrap_or(0.0))
     }
-    /// AIData's base-building values, `side`'s SkirmishBuildList and its
-    /// ResourceGatherersNormal (TAiData: a later list or SideInfo of a side replaces
-    /// the earlier one).
+    /// AIData's base-building values, `side`'s SkirmishBuildList, its
+    /// ResourceGatherersNormal and BaseDefenseStructure1 (TAiData: a later list or
+    /// SideInfo of a side replaces the earlier one).
     pub fn skirmish_ai(
         &self,
         side: &str,
@@ -674,6 +674,7 @@ impl Store {
         rsage_sim::objects::skirmish_ai::Rules,
         Vec<rsage_sim::objects::skirmish_ai::Structure>,
         i32,
+        Option<String>,
     )> {
         use factory::{boolean, int, real};
         let ai: Vec<Entry> = self
@@ -711,7 +712,15 @@ impl Store {
                 automatic: boolean(fields, "AutomaticallyBuild", true),
             });
         }
-        let gatherers = block("SideInfo").map_or(0, |f| int(&f, "ResourceGatherersNormal", 0));
+        let info = block("SideInfo");
+        let gatherers = info
+            .as_ref()
+            .map_or(0, |f| int(f, "ResourceGatherersNormal", 0));
+        let defense = info.map(|f| match factory::last(&f, "BaseDefenseStructure1") {
+            Some(Value::Str(t)) => t.clone(),
+            Some(Value::Tokens(t)) => t.first().cloned().unwrap_or_default(),
+            _ => String::new(),
+        });
         let rules = rsage_sim::objects::skirmish_ai::Rules {
             structure_seconds: real(&ai, "StructureSeconds", 0.0),
             resources_poor: int(&ai, "Poor", 0),
@@ -721,8 +730,9 @@ impl Store {
             rebuild_delay_seconds: int(&ai, "RebuildDelayTimeSeconds", 10),
             supply_center_safe_radius: real(&ai, "SupplyCenterSafeRadius", 250.0),
             rotate_skirmish_bases: boolean(&ai, "RotateSkirmishBases", false),
+            base_defense_extra_distance: real(&ai, "SkirmishBaseDefenseExtraDistance", 0.0),
         };
-        Ok((rules, structures, gatherers))
+        Ok((rules, structures, gatherers, defense))
     }
     pub fn team_rules(&self) -> rsage_sim::teams::Rules {
         let ai: Vec<Entry> = self
@@ -736,6 +746,7 @@ impl Store {
             wealthy_rate: factory::real(&ai, "TeamsWealthyRate", 1.0),
             resources_to_build: factory::real(&ai, "TeamResourcesToStart", 1.0),
             max_recruit_distance: factory::real(&ai, "MaxRecruitRadius", 500.0),
+            attack_priority_distance: factory::real(&ai, "AttackPriorityDistanceModifier", 0.0),
         }
     }
     /// getBoundingSphereRadius.

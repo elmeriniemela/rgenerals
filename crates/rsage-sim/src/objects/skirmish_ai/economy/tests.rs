@@ -10,6 +10,7 @@ fn world() -> World {
             tag: "body".into(),
             max_health: 100.0,
             initial_health: 100.0,
+            hive: vec![],
         },
         interfaces: MODULEINTERFACE_BODY,
         phase: Phase::Normal,
@@ -200,6 +201,7 @@ fn world() -> World {
             rebuild_delay_seconds: 10,
             supply_center_safe_radius: 250.0,
             rotate_skirmish_bases: false,
+            base_defense_extra_distance: 0.0,
         },
         players: vec![Player {
             player: 1,
@@ -221,6 +223,8 @@ fn world() -> World {
             warehouse: None,
             frame_last_building_built: 0,
             gatherers: 1,
+            base_defense: None,
+            defenses: Default::default(),
         }],
         angles: vec![0.0; 2].into(),
     }));
@@ -368,6 +372,7 @@ fn authored_world(min: i32, max: i32, timeout: i32) -> World {
             wealthy_rate: 1.0,
             resources_to_build: 1.0,
             max_recruit_distance: 10.0,
+            attack_priority_distance: 100.0,
         },
     )
     .unwrap();

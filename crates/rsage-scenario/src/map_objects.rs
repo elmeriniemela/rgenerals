@@ -34,6 +34,8 @@ pub struct Spawn {
     pub setups: Vec<Setup>,
     /// Per setup: notes for unported effects of that object.
     pub notes: Vec<Vec<&'static str>>,
+    /// Per setup: its map objectName (ScriptEngine::addObjectToCache).
+    pub names: Vec<Option<String>>,
     pub report: Report,
 }
 
@@ -137,9 +139,6 @@ fn properties(d: &Dict, notes: &mut Vec<&'static str>) -> Result<()> {
             "map objectInitialHealth other than 100 is not ported".into(),
         ));
     }
-    if d.ascii("objectName").is_some() {
-        notes.push("map: object names (scripts) not ported");
-    }
     if d.get("objectVeterancy").is_some() {
         notes.push("map: objectVeterancy not ported");
     }
@@ -211,7 +210,7 @@ pub fn spawn(
             )));
         }
     }
-    let (mut setups, mut notes) = (vec![], vec![]);
+    let (mut setups, mut notes, mut names) = (vec![], vec![], vec![]);
     for o in &world.objects {
         if flagged(o) {
             report.road_or_bridge_pieces += 1;
@@ -281,11 +280,13 @@ pub fn spawn(
             *report.boundaries.entry(n).or_insert(0) += 1;
         }
         notes.push(object_notes);
+        names.push(o.properties.ascii("objectName").map(str::to_string));
     }
     report.spawned = setups.len();
     Ok(Spawn {
         setups,
         notes,
+        names,
         report,
     })
 }

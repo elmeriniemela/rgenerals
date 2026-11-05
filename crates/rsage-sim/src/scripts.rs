@@ -104,6 +104,46 @@ pub enum Condition {
         area: String,
         surfaces: i32,
     },
+    /// PLAYER_BUILT_UPGRADE: consumes the player's completed-upgrade notification.
+    PlayerBuiltUpgrade {
+        player: Side,
+        upgrade: String,
+    },
+    /// UNIT_HEALTH: the named unit's rounded health percentage.
+    UnitHealth {
+        unit: String,
+        comparison: Comparison,
+        percent: i32,
+    },
+    /// NAMED_NOT_DESTROYED: the named unit exists and is not effectively dead.
+    NamedNotDestroyed {
+        unit: String,
+    },
+    /// PLAYER_LOST_OBJECT_TYPE: the living count fell since the last evaluation.
+    PlayerLostObjectType {
+        player: Side,
+        types: String,
+    },
+    /// SUPPLY_SOURCE_SAFE: no enemy near the AI's supply center (held two seconds).
+    SupplySourceSafe {
+        player: Side,
+        minimum: i32,
+    },
+    /// SKIRMISH_VALUE_IN_AREA: the build cost of the player's objects in the area.
+    ValueInArea {
+        player: Side,
+        comparison: Comparison,
+        money: i32,
+        area: String,
+    },
+    /// PLAYER_HAS_COMPARISON_UNIT_TYPE_IN_TRIGGER_AREA.
+    UnitTypeInArea {
+        player: Side,
+        comparison: Comparison,
+        count: i32,
+        types: String,
+        area: String,
+    },
     /// Any other condition: its internal name.
     Unported {
         name: String,
@@ -190,9 +230,43 @@ pub enum Action {
     TeamHunt {
         team: String,
     },
+    /// TEAM_ENTER_NAMED: groupEnter into the named unit.
+    TeamEnterNamed {
+        team: String,
+        unit: String,
+    },
+    /// TEAM_EXIT_ALL: groupEvacuate.
+    TeamExitAll {
+        team: String,
+    },
     /// SKIRMISH_BUILD_BUILDING on the current player.
     BuildBuilding {
         template: String,
+    },
+    /// SKIRMISH_BUILD_BASE_DEFENSE_FRONT / _FLANK on the current player.
+    BuildBaseDefense {
+        flank: bool,
+    },
+    /// SKIRMISH_BUILD_STRUCTURE_FRONT / _FLANK on the current player.
+    BuildBaseStructure {
+        template: String,
+        flank: bool,
+    },
+    /// SET_ATTACK_PRIORITY_THING: a template or object-type list's priority in a set.
+    SetAttackPriorityThing {
+        set: String,
+        types: String,
+        priority: i32,
+    },
+    /// TEAM_APPLY_ATTACK_PRIORITY_SET.
+    TeamApplyAttackPrioritySet {
+        team: String,
+        set: String,
+    },
+    /// AI_PLAYER_BUILD_UPGRADE.
+    BuildUpgrade {
+        player: Side,
+        upgrade: String,
     },
     /// PLAYER_GIVE_MONEY: a deposit, or a withdrawal of at most the player's money.
     GiveMoney {
@@ -271,6 +345,8 @@ pub struct Sequential {
     /// m_currentInstruction, starting at -1.
     pub current: i32,
 }
+/// A condition by its script, OR term and position in the term.
+pub type ConditionKey = (String, usize, usize);
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Engine {
     pub lists: Vec<List>,
@@ -286,6 +362,12 @@ pub struct Engine {
     pub fired: Vec<(u32, u32, String)>,
     /// Each unported condition/action reached, with the first frame it was reached.
     pub unported: Vec<(String, u32)>,
+    /// m_completedUpgrades: (player, upgrade, producer) notifications.
+    pub completed_upgrades: Vec<(u32, String, u32)>,
+    /// m_objectCounts: PLAYER_LOST_OBJECT_TYPE's last count per (player, type).
+    pub object_counts: Vec<((u32, String), i32)>,
+    /// Condition custom frame/data: (frame, value) per condition.
+    pub condition_cache: Vec<(ConditionKey, (u32, bool))>,
 }
 impl Engine {
     /// appendSequentialScript: behind the team's running chain, else a new chain.

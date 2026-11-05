@@ -6,6 +6,8 @@ use crate::scripts::{Engine, Sequential};
 
 /// ScriptEngine.cpp MAX_SPIN_COUNT.
 const MAX_SPIN_COUNT: u32 = 20;
+/// ScriptEngine MAX_ATTACK_PRIORITIES (slot 0 is the default set).
+const MAX_ATTACK_PRIORITIES: usize = 256;
 
 impl World {
     /// Team::getControllingPlayer.
@@ -455,6 +457,65 @@ impl World {
             });
         }
     }
+    /// ScriptEngine::setPriorityThing: the set (created on first use, at most 255
+    /// named) gives `priority` to the template or to each template of the list. A
+    /// single name that is not a loaded template does nothing.
+    pub(super) fn set_attack_priority_thing(
+        &mut self,
+        engine: &Engine,
+        set: &str,
+        types: &str,
+        priority: i32,
+    ) {
+        let list = engine.object_lists.iter().any(|l| l.0 == types);
+        if !list && self.template_index(types).is_none() {
+            return;
+        }
+        let Some(system) = self.teams.as_mut() else {
+            return;
+        };
+        let i = match system.attack_sets.iter().position(|s| s.name == set) {
+            Some(i) => i,
+            None if system.attack_sets.len() < MAX_ATTACK_PRIORITIES - 1 => {
+                system.attack_sets.push(crate::teams::AttackPriority {
+                    name: set.into(),
+                    default: crate::teams::AttackPriority::DEFAULT,
+                    priorities: Default::default(),
+                });
+                system.attack_sets.len() - 1
+            }
+            None => return,
+        };
+        for name in engine.types(types) {
+            system.attack_sets[i].priorities.insert(name, priority);
+        }
+    }
+    /// ScriptActions::updateTeamAttackPrioritySet: a named set becomes the prototype's
+    /// (for later members); every member with an AI takes it (an unknown name: the
+    /// default set).
+    pub(super) fn team_apply_attack_priority_set(
+        &mut self,
+        engine: &Engine,
+        team: &str,
+        set: &str,
+    ) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        let system = self.teams.as_mut().unwrap();
+        let named = system.attack_sets.iter().position(|s| s.name == set);
+        if named.is_some() {
+            let prototype = system.instances[instance as usize].prototype;
+            system.attack_set_of[prototype] = named;
+        }
+        for id in self.team_members(instance) {
+            let index = self.index(id).unwrap();
+            let o = self.objects[index].as_mut().unwrap();
+            if o.ai.is_some() {
+                o.attack_info = named;
+            }
+        }
+    }
     /// doTeamHunt: groupHunt(CMD_FROM_SCRIPT) for every member with an AI.
     pub(super) fn team_hunt(&mut self, engine: &Engine, team: &str) {
         let Some(instance) = self.script_team(engine, team) else {
@@ -479,6 +540,61 @@ impl World {
                     CommandSource::Ai,
                 )
             });
+        }
+    }
+    /// doTeamEnterNamed: groupEnter, every AI member's aiEnter into the named unit.
+    pub(super) fn team_enter_named(&mut self, engine: &Engine, team: &str, unit: &str) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        let Some(target) = self.unit_named(unit).map(|o| o.actor.id) else {
+            return;
+        };
+        for id in self.team_group(instance) {
+            let o = self.object(id).unwrap();
+            if o.ai.is_none() {
+                continue;
+            }
+            let mobile = !self.templates[o.template].is_kind_of("IMMOBILE");
+            self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
+                ai.enter_object(
+                    view,
+                    id,
+                    rng,
+                    effects,
+                    ctx,
+                    target,
+                    mobile,
+                    CommandSource::Ai,
+                )
+            });
+        }
+    }
+    /// doTeamExitAll: groupEvacuate, each member container's riders exit (an
+    /// airborne aircraft's move-and-evacuate is not ported).
+    pub(super) fn team_exit_all(&mut self, engine: &Engine, team: &str) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        for container in self.team_group(instance) {
+            let o = self.object(container).unwrap();
+            let airborne =
+                o.ai.as_ref()
+                    .and_then(|a| a.motion())
+                    .is_some_and(|m| m.mover.airborne);
+            if airborne && self.templates[o.template].is_kind_of("AIRCRAFT") {
+                self.boundary(container, "script: airborne TEAM_EXIT_ALL not ported");
+                continue;
+            }
+            for rider in self.riders(container) {
+                self.command(
+                    rider,
+                    CommandSource::Ai,
+                    |ai, view, rng, effects, _, ctx| {
+                        ai.exit_object(view, rider, rng, effects, ctx, container, CommandSource::Ai)
+                    },
+                );
+            }
         }
     }
 }
@@ -615,6 +731,7 @@ mod tests {
             wealthy_rate: 1.0,
             resources_to_build: 1.0,
             max_recruit_distance: 10.0,
+            attack_priority_distance: 100.0,
         };
         w.enable_team_production(vec![spec(0), spec(1), attackers], rules)
             .unwrap();
@@ -668,6 +785,24 @@ mod tests {
                 }
             },
         );
+    }
+
+    #[test]
+    fn lost_object_type_fires_once_per_drop_in_the_living_count() {
+        let lost = Condition::PlayerLostObjectType {
+            player: "<This Player>".into(),
+            types: "Rock".into(),
+        };
+        let mut w = world(vec![script("lost", vec![lost], vec![add(1)])], &[]);
+        // The first evaluation records the count (1); it is not lower than 0.
+        w.step(|_| {});
+        assert_eq!(counter(&w), 0);
+        w.destroy(3).unwrap();
+        w.step(|_| {});
+        assert_eq!(counter(&w), 1);
+        // The cached count is now 0, so the loss is reported only once.
+        w.step(|_| {});
+        assert_eq!(counter(&w), 1);
     }
 
     #[test]

@@ -13,7 +13,7 @@ Schema-2 scenarios enable construction with explicit player balances and
 stock command sets/buttons, buildability, object prerequisites, maximum counts,
 cost/time/energy, geometry, terrain restrictions and placement GameData. Neutral
 handicap/faction modifiers and human construction rules are the current scope.
-Science prerequisites and non-box structures reject. Supply centers (`CANNOT_BUILD_NEAR_SUPPLIES`) follow
+Science prerequisites and sphere footprints reject; cylinder footprints (Patriot) are accepted. Supply centers (`CANNOT_BUILD_NEAR_SUPPLIES`) follow
 `BuildAssistant`'s border rule: only the closest `SUPPLY_SOURCE` by bounding-circle distance within
 the footprint radius plus twice `SupplyBuildBorder` is tested, against its footprint expanded by the
 border. A finished structure runs `SupplyCenterCreate::onBuildComplete` (the center joins the supply
@@ -28,8 +28,9 @@ original narrow collisions, structure bib/factory-exit overlaps, quick reachabil
 30/10-unit footprint samples, restricted tiles, cliffs/water, map edges and height
 variation. Rectangle collision retains the original corner-only overlap quirk.
 
-TerrainLogic's nondegenerate BOX flattening keeps the original rotated corners,
-triangle tests, `j=0` scan, average rounding, center cap and lower-only 3x3 writes.
+TerrainLogic's BOX flattening keeps the original rotated corners,
+triangle tests, `j=0` scan, average rounding, center cap and lower-only 3x3 writes; the
+cylinder branch averages grid points strictly inside the radius, without the center cap.
 Logical samples are cloned on mutation; the world and route provider share the
 result. Original BaseType floor/ceil conversions are used. The viewer refreshes
 its terrain/footprint preparation from this shared world, including on restart.
