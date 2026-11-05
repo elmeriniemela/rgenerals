@@ -24,6 +24,75 @@ impl World {
             })
             .collect()
     }
+    /// AIGroup::getCenter: members with an AI that are not riders, else all
+    /// non-riders.
+    fn group_center(&self, group: &[u32]) -> Option<[f32; 3]> {
+        let average = |ids: Vec<&Object>| {
+            let n = ids.len() as f32;
+            (!ids.is_empty()).then(|| {
+                let mut c = [0.0; 3];
+                for o in ids {
+                    (0..3).for_each(|i| c[i] += o.position[i]);
+                }
+                c.map(|v| v / n)
+            })
+        };
+        let members: Vec<&Object> = group
+            .iter()
+            .map(|&id| self.object(id).unwrap())
+            .filter(|o| !o.held)
+            .collect();
+        let with_ai = members.iter().copied().filter(|o| o.ai.is_some()).collect();
+        average(with_ai).or_else(|| average(members))
+    }
+    /// The object's team's AI group (`getTeamAsAIGroup`).
+    fn object_team_group(&self, id: u32) -> Option<Vec<u32>> {
+        let instance = self.object(id)?.team_instance?;
+        self.teams.as_ref()?;
+        Some(self.team_group(instance))
+    }
+    /// Team::getCurrentWaypoint of the object's team.
+    pub(super) fn team_waypoint(&self, id: u32) -> Option<usize> {
+        let instance = self.object(id)?.team_instance?;
+        self.teams.as_ref()?.instances[instance as usize].waypoint
+    }
+    /// Team::setCurrentWaypoint on the object's team.
+    pub(super) fn set_team_waypoint(&mut self, id: u32, waypoint: Option<usize>) {
+        let Some(instance) = self.object(id).and_then(|o| o.team_instance) else {
+            return;
+        };
+        if let Some(t) = self.teams.as_mut() {
+            t.instances[instance as usize].waypoint = waypoint;
+        }
+    }
+    /// AIGroup::getSpeed (the slowest mobile, non-rider member's current locomotor;
+    /// damage states do not slow locomotors yet) and getCenter of the team group.
+    pub(super) fn team_group_motion(&self, id: u32) -> Option<(f32, [f32; 3])> {
+        let group = self.object_team_group(id)?;
+        let mut speed = 9_999_999_999.9_f32;
+        for &member in &group {
+            let o = self.object(member).unwrap();
+            if self.templates[o.template].is_kind_of("IMMOBILE") || o.held || o.ai.is_none() {
+                continue;
+            }
+            if let Some((loco, _)) = self.locomotors.get(&member) {
+                speed = speed.min(loco.max_speed(false));
+            }
+        }
+        Some((speed, self.group_center(&group)?))
+    }
+    /// A skirmish AI player's team group center and its arrival distance (count ×
+    /// SkirmishGroupFudgeDistance).
+    pub(super) fn skirmish_team_arrival(&self, id: u32) -> Option<([f32; 3], f32)> {
+        let player = self.object(id)?.actor.player;
+        self.ai_index(player)?;
+        let group = self.object_team_group(id)?;
+        let center = self.group_center(&group).unwrap_or([0.0; 3]);
+        Some((
+            center,
+            group.len() as f32 * self.group_config.skirmish_fudge,
+        ))
+    }
     /// AIGroup::isIdle: every member with an AI is idle or effectively dead.
     fn group_idle(&self, group: &[u32]) -> bool {
         group.iter().all(|&id| {
@@ -260,21 +329,12 @@ impl World {
             );
         }
     }
-    /// doTeamMoveToSkirmishApproachPath: the waypoint of `path` + enemy start closest
-    /// to the team's average position, then groupMoveToPosition(CMD_FROM_SCRIPT).
-    pub(super) fn team_move_to_approach_path(
-        &mut self,
-        engine: &Engine,
-        current: u32,
-        team: &str,
-        path: &str,
-    ) {
-        let Some(instance) = self.script_team(engine, team) else {
-            return;
-        };
+    /// The waypoint of `path` + the skirmish enemy's start (1-based) closest to the
+    /// team's average position.
+    fn approach_waypoint(&self, current: u32, instance: u32, path: &str) -> Option<usize> {
         let members = self.team_members(instance);
         if members.is_empty() {
-            return;
+            return None;
         }
         let mut pos = [0.0; 3];
         for &id in &members {
@@ -286,20 +346,32 @@ impl World {
         for v in &mut pos {
             *v /= members.len() as f32;
         }
-        let Some(enemy) = (current != 0)
+        let enemy = (current != 0)
             .then(|| self.skirmish_enemy(current))
-            .flatten()
-        else {
-            return;
-        };
+            .flatten()?;
         let start = self
             .players
             .as_ref()
             .and_then(|r| r.player(enemy))
             .map_or(0, |p| p.start_index.unwrap_or(0) as i32 + 1);
-        let Some(goal) = self.closest_waypoint_on_path(pos, &format!("{path}{start}")) else {
+        self.closest_waypoint_on_path(pos, &format!("{path}{start}"))
+    }
+    /// doTeamMoveToSkirmishApproachPath: groupMoveToPosition(CMD_FROM_SCRIPT) to the
+    /// approach waypoint.
+    pub(super) fn team_move_to_approach_path(
+        &mut self,
+        engine: &Engine,
+        current: u32,
+        team: &str,
+        path: &str,
+    ) {
+        let Some(instance) = self.script_team(engine, team) else {
             return;
         };
+        let Some(waypoint) = self.approach_waypoint(current, instance, path) else {
+            return;
+        };
+        let goal = self.waypoint_location(waypoint);
         // groupMoveToPosition skips immobile members and those without an AI.
         let group: Vec<u32> = self
             .team_group(instance)
@@ -311,6 +383,102 @@ impl World {
             .collect();
         if !group.is_empty() {
             self.group_move_to_position(&group, goal, CommandSource::Ai);
+        }
+    }
+    /// AISkirmishPlayer::checkBridges: from `waypoint` along the waypoint list, a
+    /// waypoint the unit cannot reach would look for a broken bridge to repair.
+    fn check_bridges(&mut self, unit: u32, waypoint: usize) {
+        let (Some(o), Some(finder)) = (self.object(unit), self.pathfinder.as_ref()) else {
+            return;
+        };
+        let Some(surfaces) =
+            o.ai.as_ref()
+                .and_then(|ai| ai.motion())
+                .map(|m| m.mover.surfaces)
+        else {
+            return;
+        };
+        let from = o.position;
+        let blocked = (waypoint..self.waypoints.len())
+            .any(|w| !finder.quick_does_path_exist(surfaces, from, self.waypoint_location(w)));
+        if blocked {
+            self.boundary(unit, "script: checkBridges broken-bridge repair not ported");
+        }
+    }
+    /// doTeamFollowSkirmishApproachPath: the approach waypoint, checkBridges, then
+    /// groupFollowWaypointPathAsTeam(CMD_FROM_SCRIPT) for every member with an AI.
+    pub(super) fn team_follow_approach_path(
+        &mut self,
+        engine: &Engine,
+        current: u32,
+        team: &str,
+        path: &str,
+        as_team: bool,
+    ) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        let Some(waypoint) = self.approach_waypoint(current, instance, path) else {
+            return;
+        };
+        let group = self.team_group(instance);
+        if let Some(&first) = self.team_members(instance).first() {
+            self.check_bridges(first, waypoint);
+        }
+        if !as_team {
+            if let Some(&first) = group.first() {
+                self.boundary(
+                    first,
+                    "script: follow approach path as individuals not ported",
+                );
+            }
+            return;
+        }
+        for id in group {
+            let o = self.object(id).unwrap();
+            if o.ai.is_none() {
+                continue;
+            }
+            let mobile = !self.templates[o.template].is_kind_of("IMMOBILE");
+            self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
+                ai.follow_waypoint_path(
+                    view,
+                    id,
+                    rng,
+                    effects,
+                    ctx,
+                    waypoint,
+                    false,
+                    mobile,
+                    CommandSource::Ai,
+                )
+            });
+        }
+    }
+    /// doTeamHunt: groupHunt(CMD_FROM_SCRIPT) for every member with an AI.
+    pub(super) fn team_hunt(&mut self, engine: &Engine, team: &str) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        for id in self.team_group(instance) {
+            let o = self.object(id).unwrap();
+            if o.ai.is_none() {
+                continue;
+            }
+            let t = &self.templates[o.template];
+            let (mobile, projectile) = (!t.is_kind_of("IMMOBILE"), t.is_kind_of("PROJECTILE"));
+            self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
+                ai.hunt(
+                    view,
+                    id,
+                    rng,
+                    effects,
+                    ctx,
+                    mobile,
+                    projectile,
+                    CommandSource::Ai,
+                )
+            });
         }
     }
 }
@@ -579,6 +747,7 @@ mod tests {
         let waypoint = |x: f32, label: &str| Waypoint {
             position: [x, 0.0],
             labels: [String::new(), label.into(), String::new()],
+            links: vec![],
         };
         w.enable_waypoints(vec![
             waypoint(10.0, "center1"),
@@ -586,7 +755,7 @@ mod tests {
             waypoint(1.0, "Center2"),
         ]);
         let at = |label| w.closest_waypoint_on_path([0.0; 3], label);
-        assert_eq!(at("CENTER1"), Some([10.0, 0.0, 0.0]));
+        assert_eq!(at("CENTER1"), Some(0));
         assert_eq!(at("Center3"), None);
         assert_eq!(at(""), None);
     }

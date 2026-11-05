@@ -331,13 +331,18 @@ now waits for actual center completion, and the total gatherer count follows the
 stock Normal side setting. Inspect the team compositions, Ranger animations,
 factory exits and base expansion. Activated Ranger and Humvee teams now drive from
 their exits to the AI's inner and outer perimeter polygon centers, beside the Command
-Center, and guard them. Newly, at tick 5403 the first attack wave launches: the
-Rangers leave in columns and walk north to the Center1 approach-path waypoint
-(about 990, 1511), then wait there; the Humvees stop guarding and stay where they
-were. The aggressive replacement dozer attack-moves to its build sites, so the
-build order now runs barracks, war factory (~2700), airfield (~6100), and the center
-trains three paid Chinooks. Known limits: the three-Humvee formation move, path
-following, TEAM_HUNT and transport partitioning are not ported. Headless expectations
+Center, and guard them. At tick 5403 the first attack wave launches: the Humvees
+drive north in two columns and the Rangers in infantry columns to the Center1
+approach-path waypoint (about 990, 1511). Newly, each team then follows the Center1
+path north as a team (ATTACKFOLLOW WAYPOINT PATH AS TEAM on the HUD; the Rangers start
+once all three reach the waypoint, ~6430). The Humvees stop to attack player 1's base:
+the barracks falls at ~6760, then with the Rangers the dozers, Command Center (~11540),
+Ranger and power plant (~12100). Both teams then finish the path, briefly hunt and go
+idle near (936, 834) and (971, 840). By tick 18000 a later Fast Attack wave is
+following the Flank path. The aggressive replacement dozer attack-moves to its build sites, so
+the build order runs barracks, war factory (~2700), airfield (~6100), and the center
+trains three paid Chinooks. Known limits: attack priority sets, transport
+partitioning and building attacks are not ported. Headless expectations
 and CPU-only preparation pass; visual review is pending
 ([SCRIPTS](SCRIPTS.md#team-hooks-and-sequential-scripts), [GUARD](GUARD.md#trigger-area-guards)).
 

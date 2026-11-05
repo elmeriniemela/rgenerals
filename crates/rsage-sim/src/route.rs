@@ -2919,6 +2919,10 @@ impl Pathfinder {
             }
         }
     }
+    /// TerrainLogic::getMaximumPathfindExtent.
+    pub fn maximum_extent(&self) -> crate::terrain::Extent {
+        self.terrain.info().maximum_pathfind_extent.clone()
+    }
     /// The maximum pathfind extent contains `pos` (Region3D::isInRegionNoZ).
     pub fn in_maximum_extent(&self, pos: [f32; 3]) -> bool {
         let e = self.terrain.info().maximum_pathfind_extent;

@@ -38,23 +38,28 @@ impl World {
         self.waypoints = waypoints.into();
     }
     /// TerrainLogic::getClosestWaypointOnPath: labels compare without case; the
-    /// first of equally close waypoints wins. Returns the snapped location.
-    pub(super) fn closest_waypoint_on_path(&self, pos: [f32; 3], label: &str) -> Option<[f32; 3]> {
+    /// first of equally close waypoints wins.
+    pub(super) fn closest_waypoint_on_path(&self, pos: [f32; 3], label: &str) -> Option<usize> {
         if label.is_empty() {
             return None;
         }
-        let mut closest: Option<([f32; 2], f32)> = None;
-        for w in self.waypoints.iter() {
+        let mut closest: Option<(usize, f32)> = None;
+        for (i, w) in self.waypoints.iter().enumerate() {
             if !w.labels.iter().any(|l| l.eq_ignore_ascii_case(label)) {
                 continue;
             }
             let [x, y] = w.position;
             let d = (x - pos[0]) * (x - pos[0]) + (y - pos[1]) * (y - pos[1]);
             if closest.is_none_or(|(_, best)| d < best) {
-                closest = Some((w.position, d));
+                closest = Some((i, d));
             }
         }
-        closest.map(|([x, y], _)| [x, y, self.ground_height(x, y)])
+        closest.map(|(i, _)| i)
+    }
+    /// A waypoint's location snapped to the terrain.
+    pub(super) fn waypoint_location(&self, index: usize) -> [f32; 3] {
+        let [x, y] = self.waypoints[index].position;
+        [x, y, self.ground_height(x, y)]
     }
     pub fn trigger_areas(&self) -> Option<&[TriggerArea]> {
         self.trigger_areas.as_deref()

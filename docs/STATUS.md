@@ -47,7 +47,7 @@ are available; full two-unit gameplay is still incomplete.
 | Stock map heights, base tiles, primary blends and camera | [TERRAIN](TERRAIN.md) |
 | Stock Ranger animated previews and static USA dozer/power plant with alpha materials | [MODELS](MODELS.md) |
 
-Remaining gameplay dependencies: vehicle formations, collision response, grid water,
+Remaining gameplay dependencies: collision response, grid water,
 full targeting/outer AI, module lifecycle/sleep calculation and
 broader death/experience callbacks. Full draw-state selection, broader materials,
 full death animation selection and map semantics remain open. See [PARITY](PARITY.md) for coverage.

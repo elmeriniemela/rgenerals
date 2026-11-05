@@ -13,6 +13,7 @@ mod dock;
 mod guard;
 pub mod jet;
 mod truck;
+mod waypoint;
 use crate::attack::{self, Attack};
 use crate::motion::{self, Motion};
 use crate::scheduler::{SLEEP_FOREVER, SLEEP_NONE};
@@ -24,6 +25,7 @@ use serde::{Deserialize, Serialize};
 
 pub const AI_IDLE: u32 = 0;
 pub const AI_MOVE_TO: u32 = 1;
+pub const AI_FOLLOW_WAYPOINT_PATH_AS_TEAM: u32 = 2;
 pub const AI_FOLLOW_PATH: u32 = 6;
 pub const AI_FOLLOW_EXITPRODUCTION_PATH: u32 = 7;
 pub const AI_MOVE_AND_TIGHTEN: u32 = 24;
@@ -33,7 +35,9 @@ pub const AI_DOCK: u32 = 14;
 pub const AI_ENTER: u32 = 15;
 pub const AI_EXIT: u32 = 37;
 pub const AI_GUARD: u32 = 16;
+pub const AI_HUNT: u32 = 17;
 pub const AI_ATTACK_MOVE_TO: u32 = 30;
+pub const AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM: u32 = 32;
 /// AttitudeType (TeamTemplateInfo m_initialTeamAttitude, `teamAggressiveness`).
 pub const AI_SLEEP: i8 = -2;
 pub const AI_NORMAL: i8 = 0;
@@ -83,6 +87,15 @@ pub struct GuardData {
 
 pub const NO_MAX_SHOTS_LIMIT: i32 = 0x7fff_ffff;
 
+/// `AI::findClosestEnemy` qualifiers beyond CAN_ATTACK.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Qualifiers {
+    pub attack_buildings: bool,
+    pub within_attack_range: bool,
+    /// CAN_SEE for a unit that needs line of sight to attack.
+    pub can_see: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CommandSource {
@@ -98,9 +111,34 @@ pub trait World {
         &self,
         _id: u32,
         _range: f32,
-        _attack_buildings: bool,
+        _qualifiers: Qualifiers,
         _ctx: Option<&motion::Ctx>,
     ) -> Option<u32> {
+        None
+    }
+    /// `AI::findClosestEnemy(9999.9, CAN_ATTACK)` as AIHuntState calls it.
+    fn hunt_target(&self, _id: u32, _ctx: Option<&motion::Ctx>) -> Option<u32> {
+        None
+    }
+    /// The object's team template sets m_attackCommonTarget.
+    fn team_attacks_common_target(&self, _id: u32) -> bool {
+        false
+    }
+    /// TerrainLogic waypoint `index`: its snapped location and links in getLink order.
+    fn waypoint(&self, _index: usize) -> Option<([f32; 3], Vec<usize>)> {
+        None
+    }
+    /// Team::getCurrentWaypoint of the object's team.
+    fn team_waypoint(&self, _id: u32) -> Option<usize> {
+        None
+    }
+    /// AIGroup::getSpeed and getCenter of the object's team as an AI group.
+    fn team_group_motion(&self, _id: u32) -> Option<(f32, [f32; 3])> {
+        None
+    }
+    /// For a skirmish AI player's object, its team group's center and arrival
+    /// distance (member count × SkirmishGroupFudgeDistance).
+    fn skirmish_team_arrival(&self, _id: u32) -> Option<([f32; 3], f32)> {
         None
     }
     /// `AIGuardMachine::lookForInnerTarget`'s closest-object query, inside trigger
@@ -303,6 +341,10 @@ pub struct Effects {
     mood_target: Option<u32>,
     /// AIMoveToState::update's mood conversion: aiAttackMoveToPosition(CMD_FROM_AI).
     attack_move: Option<[f32; 3]>,
+    /// AIFollowWaypointPathState::update's: aiAttackFollowWaypointPathAsTeam.
+    attack_follow: Option<usize>,
+    /// Team::setCurrentWaypoint on the object's team.
+    pub team_waypoint: Option<Option<usize>>,
     /// doLocomotor's command and sleep for a ground mover.
     pub loco: Option<(motion::LocoCommand, u32)>,
     /// Diagnostic boundary notes (not authoritative state).
@@ -355,6 +397,8 @@ enum Nest {
     AttackMove,
     /// AIGuardMachine.
     Guard,
+    /// AIAttackThenIdleStateMachine: its idle does not scan.
+    Hunt,
 }
 /// The AI fields other than the machines (split from them for borrowing).
 #[derive(Debug, Clone)]
@@ -397,6 +441,13 @@ struct AiState {
     enter: motion::MoveState,
     /// JetAIUpdate's state.
     jet: Option<jet::Jet>,
+    /// AIStateMachine::m_goalWaypoint.
+    goal_waypoint: Option<usize>,
+    /// The AI_FOLLOW_WAYPOINT_PATH_AS_TEAM and AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM
+    /// state instances.
+    waypoints: [waypoint::Follow; 2],
+    /// The AI_HUNT state instance.
+    hunt: waypoint::Hunt,
 }
 /// AIAttackMoveToState: its own move state, retry counters and the nested
 /// AIAttackMoveStateMachine (AI_IDLE without scanning, AI_ATTACK_OBJECT).
@@ -457,6 +508,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         let mut machine = match nest {
             Nest::AttackMove => self.ai.attack_move.machine.take(),
             Nest::Guard => self.ai.guard.machine.take(),
+            Nest::Hunt => self.ai.hunt.machine.take(),
             Nest::None => unreachable!(),
         }
         .expect("nested machine");
@@ -468,6 +520,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         match nest {
             Nest::AttackMove => self.ai.attack_move.machine = Some(machine),
             Nest::Guard => self.ai.guard.machine = Some(machine),
+            Nest::Hunt => self.ai.hunt.machine = Some(machine),
             Nest::None => unreachable!(),
         }
         result
@@ -476,6 +529,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         let slot = match nest {
             Nest::AttackMove => &mut self.ai.attack_move.goal,
             Nest::Guard => &mut self.ai.guard.goal,
+            Nest::Hunt => &mut self.ai.hunt.goal,
             Nest::None => return,
         };
         std::mem::swap(&mut self.ai.goal_object, slot);
@@ -537,8 +591,13 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         if range <= 0.0 {
             return None;
         }
+        let qualifiers = Qualifiers {
+            attack_buildings: mood.attack_buildings,
+            within_attack_range: called_by_ai && !self.world.ai_controlled(self.id),
+            can_see: true,
+        };
         self.world
-            .closest_enemy(self.id, range, mood.attack_buildings, self.ctx.as_deref())
+            .closest_enemy(self.id, range, qualifiers, self.ctx.as_deref())
     }
     /// `AIAttackMoveToState::update`.
     fn update_attack_move(&mut self) -> i32 {
@@ -931,6 +990,9 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 }
             }
             AI_ATTACK_OBJECT => self.attack_enter(None),
+            AI_FOLLOW_WAYPOINT_PATH_AS_TEAM => self.waypoint_enter(false),
+            AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => self.attack_follow_enter(),
+            AI_HUNT => self.hunt_enter(),
             AI_GUARD => self.guard_enter(),
             guard::INNER..=guard::AGGRESSOR => self.guard_state_enter(state),
             _ => sm::CONTINUE,
@@ -952,7 +1014,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 let old_offset = self.ai.idle_sleep_offset;
                 self.ai.idle_sleep_offset = 0;
                 // AIIdleState::DO_NOT_LOOK_FOR_TARGETS (the attack-move machine's idle).
-                if self.nest == Nest::AttackMove {
+                if matches!(self.nest, Nest::AttackMove | Nest::Hunt) {
                     return time_to_sleep as i32;
                 }
                 // getNextMoodTarget(true, true): gates precede the timer/random draw.
@@ -1016,6 +1078,9 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             jet::ORIENT_FOR_PARKING_PLACE => self.jet_orient_update(),
             jet::RELOAD_AMMO => self.jet_reload_update(),
             AI_ATTACK_OBJECT => self.attack_update(None),
+            AI_FOLLOW_WAYPOINT_PATH_AS_TEAM => self.waypoint_update(false),
+            AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => self.attack_follow_update(),
+            AI_HUNT => self.hunt_update(),
             AI_GUARD => self.guard_update(),
             guard::INNER..=guard::AGGRESSOR => self.guard_state_update(state),
             _ => sm::CONTINUE,
@@ -1069,6 +1134,12 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
         if state == AI_GUARD {
             self.guard_exit();
         }
+        match state {
+            AI_FOLLOW_WAYPOINT_PATH_AS_TEAM => self.waypoint_exit(false),
+            AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => self.attack_follow_exit(),
+            AI_HUNT => self.hunt_exit(),
+            _ => {}
+        }
         if (guard::INNER..=guard::AGGRESSOR).contains(&state) {
             self.guard_state_exit(state);
         }
@@ -1096,6 +1167,9 @@ impl Ai {
                 state(AI_MOVE_AND_TIGHTEN),
                 state(AI_ATTACK_MOVE_TO),
                 state(AI_GUARD),
+                state(AI_FOLLOW_WAYPOINT_PATH_AS_TEAM),
+                state(AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM),
+                state(AI_HUNT),
                 state(AI_ATTACK_OBJECT),
                 state(AI_DEAD),
                 state(AI_DOCK),
@@ -1127,6 +1201,9 @@ impl Ai {
                 guard: guard::Guard::new(),
                 enter: motion::MoveState::default(),
                 jet: None,
+                goal_waypoint: None,
+                waypoints: Default::default(),
+                hunt: Default::default(),
                 attack_move: AttackMove {
                     machine: Some(
                         Machine::new(vec![state(AI_IDLE), state(AI_ATTACK_OBJECT)]).unwrap(),
@@ -1329,6 +1406,16 @@ impl Ai {
                     crc.update(&v.to_le_bytes());
                 }
             }
+            for (i, f) in self.s.waypoints.iter().enumerate() {
+                if f.used {
+                    crc.update(&[b'w', i as u8]);
+                    f.hash_state(crc);
+                }
+            }
+            if self.s.hunt.used {
+                crc.update(b"hunt-v1");
+                self.s.hunt.hash_state(crc);
+            }
             self.attack.hash_state(crc);
             if self.s.group_used {
                 crc.update(b"group-v1");
@@ -1514,6 +1601,19 @@ impl Ai {
                 CommandSource::Ai,
             );
         }
+        if let Some(waypoint) = effects.attack_follow.take() {
+            self.follow_waypoint_path(
+                world,
+                id,
+                rng,
+                effects,
+                ctx.as_deref_mut(),
+                waypoint,
+                true,
+                true,
+                CommandSource::Ai,
+            );
+        }
         if let Some(victim) = effects.mood_target.take() {
             self.attack_object(
                 world,
@@ -1589,6 +1689,7 @@ impl Ai {
             b.ai.goal_position = [0.0; 3];
             b.ai.goal_path.clear();
             b.ai.goal_ignore = 0;
+            b.ai.goal_waypoint = None;
             setup(b.ai);
             b.last_source = Some(source);
             m.set(state, world.now(), b).unwrap();
@@ -1759,6 +1860,53 @@ impl Ai {
             AI_ATTACK_MOVE_TO,
             |s| s.goal_position = position,
         );
+        true
+    }
+    /// privateFollowWaypointPathAsTeam, or privateAttackFollowWaypointPath as a team
+    /// (no shot limit).
+    #[allow(clippy::too_many_arguments)]
+    pub fn follow_waypoint_path<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        waypoint: usize,
+        attack: bool,
+        mobile: bool,
+        source: CommandSource,
+    ) -> bool {
+        if !self.allowed(world.effectively_dead(id), false, source) || !mobile {
+            return false;
+        }
+        let state = if attack {
+            AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM
+        } else {
+            AI_FOLLOW_WAYPOINT_PATH_AS_TEAM
+        };
+        self.command(world, id, rng, effects, ctx, source, state, |s| {
+            s.goal_waypoint = Some(waypoint);
+        });
+        true
+    }
+    /// privateHunt.
+    #[allow(clippy::too_many_arguments)]
+    pub fn hunt<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        mobile: bool,
+        projectile: bool,
+        source: CommandSource,
+    ) -> bool {
+        if !self.allowed(world.effectively_dead(id), false, source) || !mobile || projectile {
+            return false;
+        }
+        self.command(world, id, rng, effects, ctx, source, AI_HUNT, |_| {});
         true
     }
     /// privateFollowPath / privateTightenToPosition for supported player infantry.

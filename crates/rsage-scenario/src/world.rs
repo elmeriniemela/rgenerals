@@ -96,6 +96,13 @@ impl World {
                         rsage_sim::ai::AI_ATTACK_OBJECT => "AI_ATTACK_OBJECT",
                         rsage_sim::ai::AI_ATTACK_MOVE_TO => "AI_ATTACK_MOVE_TO",
                         rsage_sim::ai::AI_GUARD => "AI_GUARD",
+                        rsage_sim::ai::AI_HUNT => "AI_HUNT",
+                        rsage_sim::ai::AI_FOLLOW_WAYPOINT_PATH_AS_TEAM => {
+                            "AI_FOLLOW_WAYPOINT_PATH_AS_TEAM"
+                        }
+                        rsage_sim::ai::AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => {
+                            "AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM"
+                        }
                         rsage_sim::ai::AI_DEAD => "AI_DEAD",
                         rsage_sim::ai::AI_DOCK => "AI_DOCK",
                         rsage_sim::ai::AI_ENTER => "AI_ENTER",

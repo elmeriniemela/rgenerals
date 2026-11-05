@@ -101,8 +101,29 @@ fn production(d: &Dict) -> rsage_sim::teams::Spec {
         generic_hooks: (0..16)
             .map(|i| text(&format!("teamGenericScriptHook{i}")))
             .collect(),
+        attack_common_target: d.boolean("teamAttackCommonTarget").unwrap_or(false),
         ..Default::default()
     }
+}
+/// TerrainLogic::addWaypointLink over the map's links: each ID names the last
+/// waypoint with it; a bidirectional first waypoint links back unless that link
+/// exists.
+fn waypoint_links(ids: &[i32], both: &[bool], pairs: &[[i32; 2]]) -> Vec<Vec<usize>> {
+    let mut links = vec![vec![]; ids.len()];
+    let find = |id: i32| ids.iter().rposition(|&i| i == id);
+    for &[a, b] in pairs {
+        let (Some(a), Some(b)) = (find(a), find(b)) else {
+            continue;
+        };
+        if a == b || links[a].contains(&b) {
+            continue; // already linked
+        }
+        links[a].push(b);
+        if both[a] && !links[b].contains(&a) {
+            links[b].push(a);
+        }
+    }
+    links
 }
 fn has_scripts(list: &ScriptList) -> bool {
     !list.scripts.is_empty() || !list.groups.is_empty()
@@ -432,20 +453,39 @@ pub fn skirmish(
         })
         .collect();
     // MapUtil marks objects with an integer waypointID; addWaypoint prepends each.
-    let waypoints = map
+    let objects: Vec<_> = map
         .world
         .objects
         .iter()
         .rev()
         .filter(|o| o.properties.int("waypointID").is_some())
+        .collect();
+    let mut waypoints: Vec<rsage_sim::triggers::Waypoint> = objects
+        .iter()
         .map(|o| rsage_sim::triggers::Waypoint {
             position: [o.position[0], o.position[1]],
             labels: [1, 2, 3].map(|i| {
                 let key = format!("waypointPathLabel{i}");
                 o.properties.ascii(&key).unwrap_or_default().to_string()
             }),
+            links: vec![],
         })
         .collect();
+    let ids: Vec<i32> = objects
+        .iter()
+        .filter_map(|o| o.properties.int("waypointID"))
+        .collect();
+    let both: Vec<bool> = objects
+        .iter()
+        .map(|o| o.properties.boolean("waypointPathBiDirectional") == Some(true))
+        .collect();
+    for (w, links) in
+        waypoints
+            .iter_mut()
+            .zip(waypoint_links(&ids, &both, &map.world.waypoint_links))
+    {
+        w.links = links;
+    }
     Ok(Skirmish {
         registry,
         production,
@@ -454,4 +494,18 @@ pub fn skirmish(
         triggers,
         waypoints,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn waypoint_links_follow_add_waypoint_link() {
+        // Waypoints 7, 8, 9 in list order; 8 is bidirectional.
+        let links = super::waypoint_links(
+            &[7, 8, 9],
+            &[false, true, false],
+            &[[7, 8], [8, 9], [8, 9], [9, 9], [9, 4], [9, 8]],
+        );
+        assert_eq!(links, [vec![1], vec![2], vec![1]]);
+    }
 }

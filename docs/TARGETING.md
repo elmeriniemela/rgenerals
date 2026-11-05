@@ -19,10 +19,10 @@ ends at 415 of 480 health); `crusader-veterancy.json` shows the same return fire
 | Step | Source | Rust |
 |---|---|---|
 | Closest enemy | `AI::findClosestEnemy`, `PartitionManager::getClosestObject` | `objects/targeting.rs::find_closest_enemy` |
-| Filters | live map enemies, reject buildings unless `ATTACK_BUILDINGS` (base defenses pass), within attack range (human players), line of sight, possible to attack | same order |
+| Filters | live map enemies, reject buildings unless `ATTACK_BUILDINGS` or a computer player's unit (base defenses pass), within attack range (human players' AI scans), line of sight (mood scans), possible to attack; AIHuntState asks for none of the optional filters | same order |
 | Possible to attack | `WeaponSet::getAbleToAttackSpecificObject`, `getAbleToUseWeaponAgainstTarget`, `getVictimAntiMask`, `Weapon::estimateWeaponDamage` | `able_to_attack`, `victim_anti_mask`, `estimate_weapon_damage` |
 | Weapon masks | `Anti*` weapon fields, `m_totalAntiMask` | `weapon_set::ANTI_*`, `Definitions.anti` |
 
 Not ported: fog/shroud, stealth detection (stealth-capable victims are never
 acquired), containers and garrisons, the insignificant-building filter,
-computer-player acquisition, `AttackPriorityInfo` and airborne target statuses.
+team common targets, `AttackPriorityInfo` and airborne target statuses.

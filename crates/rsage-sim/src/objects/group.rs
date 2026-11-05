@@ -1,5 +1,5 @@
-//! AIGroup.cpp infantry columns and the individual fallback for groups with fewer
-//! vehicles than MinVehiclesForGroup (friend_moveVehicleToPos then declines).
+//! AIGroup.cpp groupMoveToPosition: infantry and ground-vehicle columns along a
+//! shared ground path, then the individual fallback for everything else.
 use super::*;
 const CELL: f32 = crate::pathfinding::CELL_SIZE;
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -9,6 +9,8 @@ pub struct GroupConfig {
     pub min_distance: f32,
     pub distance_requires_group: f32,
     pub click_to_gather: f32,
+    /// AIData SkirmishGroupFudgeDistance.
+    pub skirmish_fudge: f32,
 }
 impl Default for GroupConfig {
     fn default() -> Self {
@@ -18,6 +20,7 @@ impl Default for GroupConfig {
             min_distance: 100.0,
             distance_requires_group: 0.0,
             click_to_gather: 1.0,
+            skirmish_fudge: 0.0,
         }
     }
 }
@@ -36,6 +39,10 @@ fn normalize(v: [f32; 2]) -> [f32; 2] {
 }
 fn dot(v: [f32; 2], p: [f32; 3], center: [f32; 3]) -> f32 {
     (p[0] - center[0]) * v[0] + (p[1] - center[1]) * v[1]
+}
+/// computeGroundPath's counted members: infantry and non-aircraft vehicles.
+fn ground(m: &Member) -> bool {
+    m.mover.infantry || (m.mover.vehicle && !m.mover.aircraft)
 }
 fn clamp(p: &mut [f32; 3], lo: [f32; 3], hi: [f32; 3], margin: f32) {
     for i in 0..2 {
@@ -59,6 +66,7 @@ impl World {
                 config.min_distance,
                 config.distance_requires_group,
                 config.click_to_gather,
+                config.skirmish_fudge,
             ]
             .iter()
             .any(|v| !v.is_finite() || *v < 0.0)
@@ -115,7 +123,8 @@ impl World {
             self.boundary(m.mover.id, "move: tightenPath uninitialized position read");
         }
     }
-    /// friend_computeGroundPath, including goal removal even below the group threshold.
+    /// friend_computeGroundPath, including goal removal even below the group threshold;
+    /// the path starts at the counted member closest to the group center.
     fn group_ground_path(
         &mut self,
         members: &[Member],
@@ -128,18 +137,23 @@ impl World {
         let mut finder = self.pathfinder.take().unwrap();
         let result = (|| {
             let mut dist = 4.0 * c.distance_requires_group * c.distance_requires_group;
-            let mut chosen = 0;
+            let mut chosen = None;
             let mut center_dist = dist * 10.0;
             for (i, m) in members.iter().enumerate() {
                 finder.remove_goal(&m.mover);
+                if !ground(m) {
+                    continue;
+                }
                 dist = dist.min(distance(m.pos, pos));
                 let d = distance(m.pos, center);
-                if i == 0 || d < center_dist {
-                    chosen = i;
+                if chosen.is_none() || d < center_dist {
+                    chosen = Some(i);
                     center_dist = d;
                 }
             }
-            let start = members[chosen].pos;
+            let start = members[chosen?].pos;
+            let infantry = members.iter().filter(|m| m.mover.infantry).count();
+            let vehicles = members.iter().filter(|m| ground(m)).count() - infantry;
             let dx = max[0] - min[0];
             let dy = max[1] - min[1];
             if dx * dx + dy * dy > c.distance_requires_group * c.distance_requires_group {
@@ -149,8 +163,9 @@ impl World {
                 return None;
             }
             let close = dist > c.distance_requires_group * c.distance_requires_group
-                || members.len() > 6
-                || members.iter().all(|m| {
+                || infantry > 6
+                || vehicles > 4
+                || members.iter().filter(|m| m.mover.infantry).all(|m| {
                     finder.is_line_passable(&m.mover, &UnitsView(self), m.pos, start, false, true)
                 });
             if !close {
@@ -204,17 +219,10 @@ impl World {
                 })
             })
             .collect();
-        let vehicles = members.iter().filter(|m| m.mover.vehicle).count();
-        if members.len() != ids.len()
-            || members
-                .iter()
-                .any(|m| !m.mover.infantry && !m.mover.vehicle)
-            || (vehicles > 0
-                && (vehicles != members.len() || vehicles as i32 >= self.group_config.min_vehicles))
-        {
+        if members.len() != ids.len() {
             self.boundary(
                 ids[0],
-                "move: vehicle/non-infantry group movement not ported",
+                "move: group member without ground movement not ported",
             );
             return;
         }
@@ -234,10 +242,18 @@ impl World {
             *v /= members.len() as f32;
         }
         let path = self.group_ground_path(&members, position, center, min, max);
-        let did_infantry = vehicles == 0
-            && path
-                .as_ref()
-                .is_some_and(|p| self.group_columns(&members, p, position, center, source));
+        let mut did = [false; 2];
+        if let Some(p) = &path {
+            for (vehicles, done) in did.iter_mut().enumerate() {
+                let vehicles = vehicles == 1;
+                let lane: Vec<Member> = members
+                    .iter()
+                    .filter(|m| ground(m) && m.mover.vehicle == vehicles)
+                    .cloned()
+                    .collect();
+                *done = self.group_columns(&lane, p, position, center, source, vehicles);
+            }
+        }
         let terrain = self.terrain.clone().unwrap();
         let e = terrain.info().extent;
         let factor = self.group_config.click_to_gather;
@@ -275,7 +291,9 @@ impl World {
             }
             return;
         }
-        if did_infantry {
+        // Column members already have their paths; the rest move individually.
+        members.retain(|m| !(ground(m) && did[usize::from(m.mover.vehicle)]));
+        if members.is_empty() {
             return;
         }
         for m in &members {
@@ -348,7 +366,8 @@ impl World {
             self.boundary(first, "move: group formation/pathfinding not ported");
         }
     }
-    /// friend_moveInfantryToPos, with occupancy/commands applied in sorted order.
+    /// friend_moveInfantryToPos / friend_moveVehicleToPos, with occupancy/commands
+    /// applied in sorted order.
     fn group_columns(
         &mut self,
         members: &[Member],
@@ -356,20 +375,20 @@ impl World {
         pos: [f32; 3],
         center: [f32; 3],
         source: CommandSource,
+        vehicles: bool,
     ) -> bool {
         let terrain = self.terrain.clone().unwrap();
         // clampToMap: an AI player's units stay inside the maximum pathfind extent.
         let computer = members
             .last()
             .is_some_and(|m| self.ai_controlled(m.mover.id));
-        let Some(plans) = infantry_columns(
-            members,
-            path,
-            pos,
-            center,
-            self.group_config.min_infantry,
-            &terrain,
-            computer,
+        let min = if vehicles {
+            self.group_config.min_vehicles
+        } else {
+            self.group_config.min_infantry
+        };
+        let Some(plans) = columns(
+            members, path, pos, center, min, &terrain, computer, vehicles,
         ) else {
             return false;
         };
@@ -383,15 +402,19 @@ impl World {
         true
     }
 }
-/// Geometry/column arithmetic of friend_moveInfantryToPos, before goal adjustment.
-fn infantry_columns(
+/// Geometry/column arithmetic of friend_moveInfantryToPos (three columns, five at the
+/// goal, move-priority ranks) and friend_moveVehicleToPos (two columns, three at the
+/// goal, three unfiltered balancing passes), before goal adjustment.
+#[allow(clippy::too_many_arguments)]
+fn columns(
     members: &[Member],
     path: &crate::route::Path,
     pos: [f32; 3],
     center: [f32; 3],
-    min_infantry: i32,
+    min_units: i32,
     terrain: &crate::terrain::Terrain,
     computer: bool,
+    vehicles: bool,
 ) -> Option<Vec<(Member, Vec<[f32; 3]>)>> {
     let mut nodes = vec![0];
     while let Some(n) = path.nodes[*nodes.last().unwrap()].next_optimized {
@@ -411,7 +434,7 @@ fn infantry_columns(
     let end_vector = normalize([end[0] - last[0], end[1] - last[1]]);
     let end_normal = normalize([-end_vector[1], end_vector[0]]);
     let mut normal = normalize([-forward[1], forward[0]]);
-    if (members.len() as i32) < min_infantry {
+    if (members.len() as i32) < min_units {
         return None;
     }
     if members
@@ -426,16 +449,28 @@ fn infantry_columns(
     sorted.sort_by(|a, b| dot(normal, b.pos, center).total_cmp(&dot(normal, a.pos, center)));
     let count = sorted.len() as i32;
     for (i, m) in sorted.iter_mut().enumerate() {
-        m.column = (1 - i as i32 / ((count + 1) / 3).max(1)).max(-1);
-        m.five = (2 - i as i32 / ((count + 3) / 5).max(1)).max(-2);
-        if count < 16 {
-            m.five = m.column;
+        if vehicles {
+            m.column = 1 - i as i32 / ((count + 1) / 2).max(1);
+            if m.column == 0 {
+                m.column = -1;
+            }
+            m.five = (1 - i as i32 / ((count + 1) / 3).max(1)).max(-1);
+            if count < 5 {
+                m.five = m.column;
+            }
+        } else {
+            m.column = (1 - i as i32 / ((count + 1) / 3).max(1)).max(-1);
+            m.five = (2 - i as i32 / ((count + 3) / 5).max(1)).max(-2);
+            if count < 16 {
+                m.five = m.column;
+            }
         }
     }
     sorted.reverse();
     sorted.sort_by(|a, b| {
         let key = |m: &Member| {
             let adjust = match m.priority {
+                _ if vehicles => 0.0,
                 1 => -100.0 * CELL,
                 0 => -200.0 * CELL,
                 _ => 0.0,
@@ -444,33 +479,54 @@ fn infantry_columns(
         };
         key(b).total_cmp(&key(a))
     });
-    let mut col3 = [0; 3];
-    let mut col5 = [0; 5];
-    for priority in (0..=2).rev() {
-        for m in &mut sorted {
-            if m.priority == priority {
-                let balance = |counts: &mut [i32], col: i32, half: i32| {
-                    let min = *counts.iter().min().unwrap();
-                    let mut best = 0;
-                    let mut delta = i32::MAX;
-                    for (i, &v) in counts.iter().enumerate() {
-                        let d = (half + col - i as i32).abs();
-                        if v == min && d < delta {
-                            best = i;
-                            delta = d;
-                        }
-                    }
-                    counts[best] += 1;
-                    best as i32 - half
-                };
-                m.column = balance(&mut col3, m.column, 1);
-                m.five = balance(&mut col5, m.five, 2);
-                if count < 16 {
+    // Pick the least-filled lane closest to the unit's own (offset by `half`).
+    let balance = |counts: &mut [i32], lanes: &[usize], col: i32, half: i32| {
+        let min = lanes.iter().map(|&i| counts[i]).min().unwrap();
+        let mut best = 0;
+        let mut delta = i32::MAX;
+        for &i in lanes {
+            let d = (half + col - i as i32).abs();
+            if counts[i] == min && d < delta {
+                best = i;
+                delta = d;
+            }
+        }
+        counts[best] += 1;
+        best as i32 - half
+    };
+    if vehicles {
+        // The move-priority filter is compiled out: every pass rebalances every unit.
+        let mut col2 = [0; 3];
+        let mut col3 = [0; 3];
+        for _ in 0..3 {
+            for m in &mut sorted {
+                m.column = balance(&mut col2, &[0, 2], m.column, 1);
+                m.five = balance(&mut col3, &[0, 1, 2], m.five, 1);
+                if count < 5 {
                     m.five = m.column;
                 }
             }
         }
+    } else {
+        let mut col3 = [0; 3];
+        let mut col5 = [0; 5];
+        for priority in (0..=2).rev() {
+            for m in &mut sorted {
+                if m.priority == priority {
+                    m.column = balance(&mut col3, &[0, 1, 2], m.column, 1);
+                    m.five = balance(&mut col5, &[0, 1, 2, 3, 4], m.five, 2);
+                    if count < 16 {
+                        m.five = m.column;
+                    }
+                }
+            }
+        }
     }
+    let (lane_offset, goal_offset) = match vehicles {
+        true if count < 5 => (CELL * 1.5, CELL * 1.5),
+        true => (CELL * 1.5, CELL * 3.2),
+        false => (CELL * 2.1, CELL * 2.2),
+    };
     let mut factors = [0; 5];
     let e = if computer {
         terrain.info().maximum_pathfind_extent
@@ -498,9 +554,8 @@ fn infantry_columns(
             let after = path.nodes[next].pos;
             let corner = [after[0] - before[0], after[1] - before[1]];
             let cn = normalize([-corner[1], corner[0]]);
-            let offset = CELL * 2.1;
             for i in 0..2 {
-                dest[i] += offset * m.column as f32 * cn[i];
+                dest[i] += lane_offset * m.column as f32 * cn[i];
                 if factor & 1 != 0 {
                     dest[i] += 0.5 * CELL * cn[i];
                 } else {
@@ -524,14 +579,15 @@ fn infantry_columns(
             }
         }
         let mut dest = pos;
-        let offset = CELL * 2.2;
         for i in 0..2 {
-            dest[i] += offset * m.five as f32 * end_normal[i];
+            dest[i] += goal_offset * m.five as f32 * end_normal[i];
             if factor & 1 != 0 {
                 dest[i] += CELL * end_normal[i];
             }
-            dest[i] += (m.priority - 2) as f32 * CELL * end_vector[i];
-            dest[i] -= factor as f32 * offset * end_vector[i];
+            if !vehicles {
+                dest[i] += (m.priority - 2) as f32 * CELL * end_vector[i];
+            }
+            dest[i] -= factor as f32 * goal_offset * end_vector[i];
         }
         dest[2] = terrain.sample(dest[0], dest[1]).map_or(0.0, |s| s.height);
         while let Some(&prev) = waypoints.last() {
@@ -618,13 +674,14 @@ mod tests {
             for v in &mut center {
                 *v /= members.len() as f32;
             }
-            let result = infantry_columns(
+            let result = columns(
                 &members,
                 &path,
                 point(&c["destination"]),
                 center,
                 3,
                 &terrain,
+                false,
                 false,
             );
             assert_eq!(

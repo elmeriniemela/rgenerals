@@ -28,6 +28,9 @@ pub struct Spec {
     /// teamGenericScriptHook0..15 (empty names included).
     #[serde(default)]
     pub generic_hooks: Vec<String>,
+    /// teamAttackCommonTarget.
+    #[serde(default)]
+    pub attack_common_target: bool,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct Rules {
@@ -45,6 +48,8 @@ pub struct Instance {
     pub removed: bool,
     /// m_shouldAttemptGenericScript.
     pub generic: [bool; 16],
+    /// m_currentWaypoint (an index into the map's waypoints).
+    pub waypoint: Option<usize>,
 }
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct ConditionCopy {

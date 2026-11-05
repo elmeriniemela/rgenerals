@@ -42,6 +42,9 @@ impl TriggerArea {
 pub struct Waypoint {
     pub position: [f32; 2],
     pub labels: [String; 3],
+    /// Linked waypoints (indices) in getLink order.
+    #[serde(default)]
+    pub links: Vec<usize>,
 }
 
 /// Object's m_iPos, m_enteredOrExitedFrame and m_triggerInfo (area index, isInside).

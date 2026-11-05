@@ -74,8 +74,8 @@ Ranger 1 ends with 25 health.
 
 ## Boundaries
 
-Recorded as diagnostics and never approximated: multiple-vehicle/formation/waypoint-append
-moves, aircraft paths, `patchPath`,
+Recorded as diagnostics and never approximated: waypoint-append (off-map) moves,
+aircraft paths, `patchPath`,
 `moveAllies`, blocked/stuck recovery (collisions are unported, so units never block),
 source undefined reads described below, damaged locomotor speeds and climbing
 model conditions.

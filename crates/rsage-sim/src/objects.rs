@@ -828,10 +828,37 @@ impl ai::World for View<'_> {
         &self,
         id: u32,
         range: f32,
-        attack_buildings: bool,
+        qualifiers: ai::Qualifiers,
         ctx: Option<&motion::Ctx>,
     ) -> Option<u32> {
-        self.0.find_closest_enemy(id, range, attack_buildings, ctx)
+        self.0.find_closest_enemy(id, range, qualifiers, ctx)
+    }
+    fn hunt_target(&self, id: u32, ctx: Option<&motion::Ctx>) -> Option<u32> {
+        self.0
+            .find_closest_enemy(id, 9999.9, ai::Qualifiers::default(), ctx)
+    }
+    fn team_attacks_common_target(&self, id: u32) -> bool {
+        let Some(instance) = self.0.object(id).and_then(|o| o.team_instance) else {
+            return false;
+        };
+        self.0
+            .teams
+            .as_ref()
+            .is_some_and(|t| t.specs[t.instances[instance as usize].prototype].attack_common_target)
+    }
+    fn waypoint(&self, index: usize) -> Option<([f32; 3], Vec<usize>)> {
+        let w = self.0.waypoints.get(index)?;
+        let [x, y] = w.position;
+        Some(([x, y, self.0.ground_height(x, y)], w.links.clone()))
+    }
+    fn team_waypoint(&self, id: u32) -> Option<usize> {
+        self.0.team_waypoint(id)
+    }
+    fn team_group_motion(&self, id: u32) -> Option<(f32, [f32; 3])> {
+        self.0.team_group_motion(id)
+    }
+    fn skirmish_team_arrival(&self, id: u32) -> Option<([f32; 3], f32)> {
+        self.0.skirmish_team_arrival(id)
     }
     fn guard_target(
         &self,
@@ -4176,6 +4203,9 @@ impl World {
     }
     /// AIEnterState's forced entry and AIExitState's door exit.
     fn apply_contain_effects(&mut self, id: u32, effects: &ai::Effects) {
+        if let Some(waypoint) = effects.team_waypoint {
+            self.set_team_waypoint(id, waypoint);
+        }
         if let Some(container) = effects.force_contain {
             self.add_to_contain(container, id);
         }

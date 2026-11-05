@@ -232,14 +232,14 @@ impl World {
             .possible()
             .then_some(source)
     }
-    /// `AI::findClosestEnemy` for the idle/mood caller: live enemies the weapon can
-    /// attack, within attack range (human players), in line of sight when the unit
-    /// needs it, structures only when allowed.
+    /// `AI::findClosestEnemy` with CAN_ATTACK: live enemies the weapon can attack,
+    /// within attack range and in line of sight when asked (and the unit needs it),
+    /// structures only when allowed.
     pub(super) fn find_closest_enemy(
         &self,
         id: u32,
         range: f32,
-        attack_buildings: bool,
+        q: ai::Qualifiers,
         ctx: Option<&motion::Ctx>,
     ) -> Option<u32> {
         let me = self.object(id)?;
@@ -251,6 +251,7 @@ impl World {
         let definition = self.templates[me.template].definitions.as_ref()?;
         let range_definition = definition.range.as_ref()?;
         let my_radius = range_definition.bounding_circle_radius;
+        let computer = self.ai_controlled(id);
         self.partition.as_ref()?.closest(
             id,
             position,
@@ -271,27 +272,33 @@ impl World {
                 {
                     return false;
                 }
-                // PartitionFilterRejectBuildings
-                if !attack_buildings
+                // PartitionFilterRejectBuildings: a computer player's units acquire
+                // enemy buildings.
+                if !q.attack_buildings
+                    && !computer
                     && t.is_kind_of("STRUCTURE")
                     && !t.is_kind_of("FS_BASE_DEFENSE")
                     && !self.garrison_can_attack(target)
                 {
                     return false;
                 }
-                // PartitionFilterWithinAttackRange (human-controlled)
+                // PartitionFilterWithinAttackRange
                 let radius = self.bounding_circle_radius(target.template).unwrap_or(0.0);
                 let distance =
                     geometry::boundary_distance(position, target.position, my_radius, radius).0;
-                if !geometry::within_range(
-                    distance,
-                    range_definition.attack_range * self.range_bonus(id),
-                    range_definition.minimum_range,
-                ) {
+                if q.within_attack_range
+                    && !geometry::within_range(
+                        distance,
+                        range_definition.attack_range * self.range_bonus(id),
+                        range_definition.minimum_range,
+                    )
+                {
                     return false;
                 }
                 // PartitionFilterLineOfSight
-                if let Some(ctx) = ctx {
+                if q.can_see
+                    && let Some(ctx) = ctx
+                {
                     let (top, _, los) = self.attack_geometry[me.template];
                     if los {
                         let from = [position[0], position[1], position[2] + top];

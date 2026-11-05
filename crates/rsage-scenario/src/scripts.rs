@@ -200,6 +200,12 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             team: s(0),
             path: s(1),
         },
+        "SKIRMISH_FOLLOW_APPROACH_PATH" => Action::FollowApproachPath {
+            team: s(0),
+            path: s(1),
+            as_team: int(2) != 0,
+        },
+        "TEAM_HUNT" => Action::TeamHunt { team: s(0) },
         "OBJECTLIST_ADDOBJECTTYPE" => Action::AddObjectType {
             list: s(0),
             object: s(1),
@@ -347,9 +353,9 @@ mod tests {
             }
         );
         assert_eq!(
-            action(&call("TEAM_HUNT", vec![]), None),
+            action(&call("TEAM_HUNT_WITH_COMMAND_BUTTON", vec![]), None),
             Action::Unported {
-                name: "TEAM_HUNT".into()
+                name: "TEAM_HUNT_WITH_COMMAND_BUTTON".into()
             }
         );
     }

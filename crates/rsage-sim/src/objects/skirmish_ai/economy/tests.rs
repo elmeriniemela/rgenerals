@@ -654,6 +654,7 @@ fn highest_priority_is_selected_before_lower_priority_and_caps_block_duplicates(
         created: false,
         removed: true,
         generic: [true; 16],
+        waypoint: None,
     });
     assert!(w.select_authored_team(0));
     let id = w.ai_ref(0).build_queue[0].instance.unwrap();

@@ -1,5 +1,5 @@
 {
-  "review": "A ten-minute Tournament Desert skirmish from stock PlayerTemplates. Player 1 recorded commands build power, a barracks and one Ranger in the north. The southern USA AI runs its stock Normal scripts: BUILD_TEAM trains a second dozer (its aggressive team turns its build moves into attack moves), both builders expand the base, the completed supply center spawns its free Chinook and trains three paid gatherers. Automatic production conditions select the first three-Ranger and three-Humvee teams and later Missile Defender, Comanche and other teams. Watch units exit their factories, complete the authored compositions and activate. Rangers animate even though none exists at load. Activated Ranger and Humvee teams drive to the AI's inner and outer perimeter polygon centers and guard them (TEAM_GUARD_AREA). At about three minutes the first attack wave launches: the teams' generic hook starts the sequential attack script, the Rangers walk north in columns to the closest Center1 approach-path waypoint and wait there; the Humvees stop guarding and stay (three-vehicle formation moves are not ported). Following the approach path, TEAM_HUNT, transport partitioning and broader team behavior remain explicit boundaries. Map objects, construction meshes, door animations and effects are not drawn.",
+  "review": "A ten-minute Tournament Desert skirmish from stock PlayerTemplates. Player 1 recorded commands build power, a barracks and one Ranger in the north. The southern USA AI runs its stock Normal scripts: BUILD_TEAM trains a second dozer (its aggressive team turns its build moves into attack moves), both builders expand the base, the completed supply center spawns its free Chinook and trains three paid gatherers. Automatic production conditions select the first three-Ranger and three-Humvee teams and later Missile Defender, Comanche and other teams. Watch units exit their factories, complete the authored compositions and activate. Rangers animate even though none exists at load. Activated Ranger and Humvee teams drive to the AI's inner and outer perimeter polygon centers and guard them (TEAM_GUARD_AREA). At about three minutes the first attack wave launches: the teams' generic hook starts the sequential attack script. The Humvees drive north in two vehicle columns and the Rangers in infantry columns to the closest Center1 approach-path waypoint. Each team then follows the Center1 path north as a team (aggressive teams attack-follow, shooting what they meet) and hunts at its end. Computer-controlled units acquire enemy buildings, so the attack-following Humvees destroy player 1's barracks at about 3:45 and, joined by the Rangers, its dozers, Command Center, Ranger and power plant by about 6:45; both teams then finish the path, hunt, find nothing left and go idle near player 1's former base. Later waves follow the Center and Flank paths the same way. Transport partitioning, attack priority sets and broader team behavior remain explicit boundaries. Map objects, construction meshes, door animations and effects are not drawn.",
   "expect": [
     {
       "tick": 1,
@@ -264,13 +264,20 @@
     {
       "tick": 6000,
       "object": 164,
-      "see": "The Humvees guarded the outer perimeter until the 5403 attack launch idled the team for its sequence; a three-Humvee group reaches MinVehiclesForGroup 3, whose vehicle formation move is not ported, so it stays put",
-      "state": "AI_IDLE",
-      "near": [
-        984,
-        2204
-      ],
-      "within": 5
+      "see": "The Humvees guarded the outer perimeter until the 5403 attack launch idled the team for its sequence; the three-Humvee group (MinVehiclesForGroup 3) drove in vehicle columns to the Center1 waypoint, then SKIRMISH_FOLLOW_APPROACH_PATH followed the path as a team, attack-following because the team is aggressive",
+      "state": "AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM"
+    },
+    {
+      "tick": 6600,
+      "object": 164,
+      "see": "Computer-controlled units acquire enemy buildings (PartitionFilterRejectBuildings), so the Humvees keep attack-following and stop to attack player 1's base",
+      "state": "AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM"
+    },
+    {
+      "tick": 7000,
+      "object": 152,
+      "see": "They destroy player 1's barracks first",
+      "removed": true
     },
     {
       "tick": 6000,
@@ -294,17 +301,64 @@
     {
       "tick": 6600,
       "object": 157,
-      "see": "The Rangers wait at that waypoint: following the approach path and TEAM_HUNT remain boundaries",
+      "see": "Once all three Rangers reach that waypoint, the Rangers follow the Center1 path as a team too",
+      "state": "AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM"
+    },
+    {
+      "tick": 8000,
+      "object": 151,
+      "see": "Then player 1's second dozer",
+      "removed": true
+    },
+    {
+      "tick": 12000,
+      "object": 143,
+      "see": "Then, with the Rangers' help, player 1's Command Center",
+      "removed": true
+    },
+    {
+      "tick": 12500,
+      "object": 158,
+      "see": "Player 1's Ranger",
+      "removed": true
+    },
+    {
+      "tick": 12500,
+      "object": 144,
+      "see": "Its first dozer",
+      "removed": true
+    },
+    {
+      "tick": 12500,
+      "object": 149,
+      "see": "And its power plant",
+      "removed": true
+    },
+    {
+      "tick": 12600,
+      "object": 164,
+      "see": "With nothing left in reach the Humvees finish the path, TEAM_HUNT finds no enemy and they go idle",
       "state": "AI_IDLE",
       "near": [
-        990,
-        1511
+        936,
+        834
+      ],
+      "within": 30
+    },
+    {
+      "tick": 12600,
+      "object": 157,
+      "see": "The Rangers did the same",
+      "state": "AI_IDLE",
+      "near": [
+        971,
+        840
       ],
       "within": 30
     },
     {
       "tick": 10900,
-      "object": 175,
+      "object": 228,
       "see": "Then its strategy center",
       "player": 2,
       "unit": "AmericaStrategyCenter",
@@ -317,7 +371,7 @@
     },
     {
       "tick": 18000,
-      "object": 176,
+      "object": 234,
       "see": "The second list power plant is complete; supply income funds continued expansion",
       "player": 2,
       "unit": "AmericaPowerPlant",
@@ -332,19 +386,7 @@
     },
     {
       "tick": 18000,
-      "object": 149,
-      "see": "After ten minutes player 1's power plant still stands: nobody attacked",
-      "health": 800
-    },
-    {
-      "tick": 18000,
-      "object": 152,
-      "see": "Player 1's barracks still stands",
-      "health": 1000
-    },
-    {
-      "tick": 18000,
-      "object": 177,
+      "object": 476,
       "see": "Supply income also funds the scripts supply drop zone (its own cash-drop behavior remains unported)",
       "unit": "AmericaSupplyDropZone",
       "construction": -1,
@@ -352,7 +394,7 @@
     },
     {
       "tick": 18000,
-      "object": 174,
+      "object": 227,
       "see": "Later production conditions also train an airfield Comanche team",
       "unit": "AmericaVehicleComanche",
       "team": "USA N 3W Comanche Guards1",
@@ -365,6 +407,13 @@
       "unit": "AmericaVehicleComanche",
       "team": "USA N 3W Comanche Guards1",
       "team_active": true
+    },
+    {
+      "tick": 18000,
+      "object": 566,
+      "see": "A later Fast Attack wave attack-follows the Flank approach path toward player 1",
+      "team": "USA N 3RD Wave Fast Attack1",
+      "state": "AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM"
     }
   ],
   "schema_version": 2,

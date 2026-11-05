@@ -34,6 +34,7 @@ impl World {
                 created: t.singleton,
                 removed: !t.singleton,
                 generic: [true; 16],
+                waypoint: None,
             })
             .collect();
         self.teams = Some(Box::new(System {
@@ -200,6 +201,7 @@ impl World {
                 created: false,
                 removed: false,
                 generic: [true; 16],
+                waypoint: None,
             });
             id
         };

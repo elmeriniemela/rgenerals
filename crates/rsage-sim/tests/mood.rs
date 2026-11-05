@@ -23,7 +23,13 @@ impl World for View {
     fn can_attack(&self, _: u32) -> bool {
         true
     }
-    fn closest_enemy(&self, _: u32, _: f32, _: bool, _: Option<&motion::Ctx>) -> Option<u32> {
+    fn closest_enemy(
+        &self,
+        _: u32,
+        _: f32,
+        _: ai::Qualifiers,
+        _: Option<&motion::Ctx>,
+    ) -> Option<u32> {
         self.target
     }
     fn attack_target(&self, _: u32, _: u32) -> Option<motion::AttackTarget> {

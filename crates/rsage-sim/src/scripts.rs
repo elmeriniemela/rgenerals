@@ -180,6 +180,16 @@ pub enum Action {
         team: String,
         path: String,
     },
+    /// SKIRMISH_FOLLOW_APPROACH_PATH from the same waypoint, as a team or not.
+    FollowApproachPath {
+        team: String,
+        path: String,
+        as_team: bool,
+    },
+    /// TEAM_HUNT.
+    TeamHunt {
+        team: String,
+    },
     /// SKIRMISH_BUILD_BUILDING on the current player.
     BuildBuilding {
         template: String,

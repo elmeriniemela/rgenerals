@@ -198,10 +198,22 @@ when the team group is idle, further steps run in the same frame while it stays 
 (spin limit 20), a dead group drops its chain and a finished script loops or ends.
 Wait/timer actions are not ported, so steps never wait for frames. Ported sequence
 actions: TEAM_LOAD_TRANSPORTS without both passengers and transports (otherwise a
-boundary) and SKIRMISH_MOVE_TO_APPROACH_PATH (closest waypoint labeled with the
-enemy's start, groupMoveToPosition from script). The stock `_LAUNCH_ATTACK` wave at
-5403 moves the first Rangers in columns to the Center1 waypoint; three Humvees reach
-MinVehiclesForGroup, whose vehicle formation is a boundary, and following the path
-and TEAM_HUNT are unported (`scenarios/skirmish-start.json`). An alert or aggressive AI
-unit's plain AI_MOVE_TO becomes an attack move (getMoodMatrixActionAdjustment), so the
-aggressive replacement-dozer team attack-moves to its build sites.
+boundary), SKIRMISH_MOVE_TO_APPROACH_PATH (closest waypoint labeled with the enemy's
+start, groupMoveToPosition from script, with infantry and `friend_moveVehicleToPos`
+vehicle columns), SKIRMISH_FOLLOW_APPROACH_PATH as a team and TEAM_HUNT. An alert or
+aggressive AI unit's plain AI_MOVE_TO becomes an attack move and its waypoint follow
+an attack-follow (getMoodMatrixActionAdjustment), so the aggressive replacement-dozer
+team attack-moves to its build sites.
+
+`ai/waypoint.rs` ports AIFollowWaypointPathState and AIAttackFollowWaypointPathState
+as a team over the map's linked waypoints (addWaypointLink, bidirectional paths):
+members keep their offset from the team group's center at the group's speed, the
+team's current waypoint keeps them on one segment, a random link other than the way
+back is chosen next, and a skirmish team arrives when its center is within count ×
+SkirmishGroupFudgeDistance of the goal. AIHuntState scans every second for the
+closest attackable enemy at any range and succeeds when none is left. Computer
+players' units acquire enemy buildings, and their mood scans ignore attack range
+(WITHIN_ATTACK_RANGE is for human players). In `scenarios/skirmish-start.json` the
+5403 wave attack-follows into player 1's base, destroys it by about 12100 and idles
+at the path end; later waves take the Center and Flank paths. Boundaries: wall or off-map waypoint goals, checkBridges
+repairs, team target sharing, attack priority sets, crates and as-individual follows.

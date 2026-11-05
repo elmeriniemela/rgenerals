@@ -664,6 +664,86 @@ impl Motion {
         st.update(self, ctx, &mut PlainRepath)
     }
 
+    // ---- AIFollowWaypointPathState --------------------------------------------
+    /// AIFollowWaypointPathState::onEnter after computeGoal: the internal move
+    /// state's onEnter, the group speed and extra path distance, then the last
+    /// segment's own destination adjustment.
+    #[allow(clippy::too_many_arguments)]
+    pub fn enter_waypoint(
+        &mut self,
+        st: &mut MoveState,
+        ctx: &mut Ctx,
+        goal: [f32; 3],
+        adjusts: bool,
+        last: bool,
+        speed: f32,
+        extra: f32,
+    ) -> i32 {
+        st.goal = goal;
+        st.adjusts_destination = adjusts;
+        let ret = st.on_enter(self, ctx, &mut PlainRepath);
+        self.desired_speed = speed;
+        self.path_extra_distance = extra;
+        st.adjusts_destination = last && !self.mover.airborne;
+        if st.adjusts_destination {
+            let mut goal = st.goal;
+            if !ctx
+                .finder
+                .adjust_destination(&self.mover, ctx.units, ctx.position, &mut goal, None)
+            {
+                return crate::state_machine::FAILURE;
+            }
+            st.goal = goal;
+            ctx.finder.update_goal(&self.mover, goal, LAYER_GROUND);
+        }
+        ret
+    }
+    /// AIFollowWaypointPathState::update's move to a new waypoint: computeGoal, the
+    /// last segment's destination adjustment, friend_startingMove and computePath.
+    pub fn retarget_waypoint(
+        &mut self,
+        st: &mut MoveState,
+        ctx: &mut Ctx,
+        goal: [f32; 3],
+        adjusts: bool,
+        extra: f32,
+    ) -> bool {
+        st.goal = goal;
+        st.adjusts_destination = adjusts;
+        self.path_extra_distance = extra;
+        if adjusts && !self.mover.airborne {
+            let mut goal = st.goal;
+            if !ctx
+                .finder
+                .adjust_destination(&self.mover, ctx.units, ctx.position, &mut goal, None)
+            {
+                return false;
+            }
+            st.goal = goal;
+        }
+        self.starting_move();
+        PlainRepath.compute_path(st, self, ctx);
+        if adjusts {
+            ctx.finder.update_goal(&self.mover, st.goal, LAYER_GROUND);
+        }
+        true
+    }
+    /// AIAttackFollowWaypointPathState's repath after an attack: computeGoal and
+    /// computePath.
+    pub fn repath_waypoint(
+        &mut self,
+        st: &mut MoveState,
+        ctx: &mut Ctx,
+        goal: [f32; 3],
+        adjusts: bool,
+        extra: f32,
+    ) {
+        st.goal = goal;
+        st.adjusts_destination = adjusts;
+        self.path_extra_distance = extra;
+        PlainRepath.compute_path(st, self, ctx);
+    }
+
     // ---- AIMoveOutOfTheWayState ----------------------------------------------
     /// `friend_setPath` with a hand-built path, then AIMoveOutOfTheWayState::onEnter:
     /// adjust the destination toward the path's last node and move along the path.

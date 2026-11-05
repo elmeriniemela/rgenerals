@@ -385,6 +385,12 @@ impl World {
                 Action::MoveToApproachPath { team, path } => {
                     self.team_move_to_approach_path(engine, current, team, path)
                 }
+                Action::FollowApproachPath {
+                    team,
+                    path,
+                    as_team,
+                } => self.team_follow_approach_path(engine, current, team, path, *as_team),
+                Action::TeamHunt { team } => self.team_hunt(engine, team),
                 Action::BuildSupplyCenter {
                     player,
                     template,
