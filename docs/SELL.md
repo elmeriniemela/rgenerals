@@ -12,12 +12,11 @@ executable was used.
 ## Demo
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/dozer-sell.json --paused
+cargo run --release -p rsage-viewer -- scenarios/dozer-structures.json --paused
 ```
 
-A built power plant is sold at tick 1201 (percent 99.9, counting down from tick 1246) and is
-gone at 1381 with $400 refunded and its five power lost; the dozer then rebuilds on the same
-footprint. In the sandbox, Delete sells the selection.
+The first built power plant is sold at tick 2601 (percent 99.9, counting down from tick 2646)
+and is gone at 2781 with $400 refunded and its five power lost. In the sandbox, Delete sells the selection.
 
 ## Original path and implemented subset
 

@@ -1,9 +1,9 @@
 {
-  "review": "The dozer starts a plant, stops at 13 s and resumes at 20 s. After completion it starts a second plant, cancels it for the full $800 refund, then builds a replacement on the same footprint. Watch HUD progress, money and power: final cash $8400, power 10. The cancelled site blows apart into 39 debris pieces (ids 4-42), so the replacement is object 43; its footprint is cleared of them. Construction meshes remain unported; completed stock plant models appear on completion.",
+  "review": "The USA dozer builds a power plant, stops at 13 s and resumes at 20 s. It starts a second plant, cancels it for the full $800 refund (the site blows apart into debris, ids 6-44) and builds a replacement (id 45) on the cleared footprint. At tick 2601 the first plant is sold: its construction percent counts down from 99.9 after a 1.5 s pause, and at tick 2781 it is removed without debris, refunding $400 and taking its five power. At tick 2701 an enemy Ranger attacks the replacement; the idle dozer repairs it on its own after its bored time (16 health per second, even under fire) while the player's Ranger kills the attacker, and the plant is whole again by tick 3330. Construction meshes, the sale scaffold, bridges and mine clearing are not ported; use the HUD health, construction percent, money and power.",
   "expect": [
     {
       "tick": 31,
-      "object": 2,
+      "object": 4,
       "see": "Plant ordered: health 1, $9200, no power yet",
       "health": 1,
       "construction": 0,
@@ -20,7 +20,7 @@
     },
     {
       "tick": 1200,
-      "object": 2,
+      "object": 4,
       "see": "Resumed plant complete",
       "health": 800,
       "construction": -1,
@@ -29,7 +29,7 @@
     },
     {
       "tick": 1301,
-      "object": 3,
+      "object": 5,
       "see": "Second plant paid for",
       "health": 1,
       "construction": 0,
@@ -38,7 +38,7 @@
     },
     {
       "tick": 1501,
-      "object": 3,
+      "object": 5,
       "see": "Cancelled plant removed",
       "removed": true
     },
@@ -51,7 +51,7 @@
     },
     {
       "tick": 1561,
-      "object": 43,
+      "object": 45,
       "see": "Replacement uses cleared footprint",
       "health": 1,
       "construction": 0,
@@ -60,7 +60,7 @@
     },
     {
       "tick": 2400,
-      "object": 43,
+      "object": 45,
       "see": "Replacement completed",
       "health": 800,
       "construction": -1,
@@ -68,19 +68,81 @@
       "power": 10
     },
     {
-      "tick": 2600,
-      "object": 1,
-      "see": "Builder idle after departure",
-      "state": "AI_IDLE",
+      "tick": 2602,
+      "object": 4,
+      "see": "Sold: the countdown starts just below complete",
+      "construction": 99.9,
       "money": 8400,
       "power": 10
+    },
+    {
+      "tick": 2700,
+      "object": 4,
+      "see": "The sold plant has been sinking for 54 frames",
+      "construction": 39.899902
+    },
+    {
+      "tick": 2780,
+      "object": 4,
+      "see": "Almost at the end of the sale",
+      "construction": -48.98896,
+      "money": 8400
+    },
+    {
+      "tick": 2781,
+      "object": 4,
+      "see": "Sold: removed without debris",
+      "removed": true
+    },
+    {
+      "tick": 2781,
+      "object": 1,
+      "see": "Half the cost is refunded and the power is gone",
+      "money": 8800,
+      "power": 5
+    },
+    {
+      "tick": 2900,
+      "object": 45,
+      "see": "The replacement is under fire",
+      "health": 795
+    },
+    {
+      "tick": 2975,
+      "object": 45,
+      "see": "The bored dozer repairs it on its own",
+      "health": 799.89966
+    },
+    {
+      "tick": 3250,
+      "object": 45,
+      "see": "Repair continues while the enemy Ranger fires",
+      "health": 771.96606
+    },
+    {
+      "tick": 3300,
+      "object": 2,
+      "see": "The player's Ranger killed the attacker",
+      "dead": true
+    },
+    {
+      "tick": 3330,
+      "object": 45,
+      "see": "The last damage is repaired",
+      "health": 800
+    },
+    {
+      "tick": 3330,
+      "object": 1,
+      "see": "The dozer rests beside the plant",
+      "state": "AI_IDLE"
     }
   ],
   "schema_version": 2,
   "rules": "zero_hour_1_04_source_subset_v1",
   "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
   "seed": 1,
-  "tick_limit": 2600,
+  "tick_limit": 3400,
   "terrain": {
     "map": "maps/tournament desert/tournament desert.map",
     "active_boundary": 0
@@ -93,6 +155,36 @@
         350,
         500,
         60.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 2,
+      "unit": "AmericaInfantryRanger",
+      "position": [
+        1050,
+        500,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "player": 1,
+      "unit": "AmericaInfantryRanger",
+      "position": [
+        860,
+        580,
+        40.0
       ],
       "aim_inputs": {
         "relative_angle": 0.0,
@@ -140,7 +232,7 @@
       "player": 1,
       "message": {
         "type": "resume_construction",
-        "target": 2
+        "target": 4
       }
     },
     {
@@ -164,7 +256,7 @@
         "type": "create_selected_group",
         "new_group": true,
         "objects": [
-          3
+          5
         ]
       }
     },
@@ -198,6 +290,43 @@
           0
         ],
         "angle": 0
+      }
+    },
+    {
+      "tick": 2600,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          4
+        ]
+      }
+    },
+    {
+      "tick": 2601,
+      "player": 1,
+      "message": {
+        "type": "sell"
+      }
+    },
+    {
+      "tick": 2700,
+      "player": 2,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          2
+        ]
+      }
+    },
+    {
+      "tick": 2701,
+      "player": 2,
+      "message": {
+        "type": "do_attack_object",
+        "target": 45
       }
     }
   ],

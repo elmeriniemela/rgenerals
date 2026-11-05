@@ -15,11 +15,11 @@ replay; no stock executable was used.
 ## Demo
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/dozer-repair.json --paused
+cargo run --release -p rsage-viewer -- scenarios/dozer-structures.json --paused
 ```
 
-An enemy Ranger chips at the player's power plant; the dozer next to it repairs it back to
-800 health at 16 health per second, including while it is still under fire. In the
+From tick 2701 an enemy Ranger chips at the replacement power plant; the idle dozer repairs it
+back to 800 health at 16 health per second, including while it is still under fire. In the
 sandbox, right click a damaged friendly structure with a dozer selected.
 
 ## Original path and implemented subset

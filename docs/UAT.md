@@ -114,22 +114,24 @@ Scenario `scenarios/crusader-victory.json`. New: when the Crusader destroys the 
 cargo run --release -p rsage-viewer -- scenarios/crusader-victory.json --paused
 ```
 
-Scenarios `scenarios/crusader-victory.json`, `scenarios/dozer-build-lifecycle.json`. New: a destroyed or cancelled power plant now spreads debris pieces (39 for a cancelled site; about 40 plus two Ranger survivors for a destroyed one, which the victory check kills when the owner is defeated); dead debris in a footprint is cleared when a building is placed, so the cancel-and-replace scenario's replacement plant is object 43. Known limits: debris drawn yaw-only, no FX or sounds ([OCL](OCL.md)); headless checks cover it, visual review is pending.
+Scenarios `scenarios/crusader-victory.json`, `scenarios/dozer-structures.json`. New: a destroyed or cancelled power plant now spreads debris pieces (39 for a cancelled site; about 40 plus two Ranger survivors for a destroyed one, which the victory check kills when the owner is defeated); dead debris in a footprint is cleared when a building is placed, so the cancel-and-replace replacement plant is object 45. Known limits: debris drawn yaw-only, no FX or sounds ([OCL](OCL.md)); headless checks cover it, visual review is pending.
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/crusader-victory.json --paused
 ```
 
-Scenario `scenarios/dozer-sell.json`. New: a finished power plant sold at tick 1201 counts its construction percent down from 99.9 (after a 1.5 s pause), is removed at tick 1381 with $400 refunded and its five power gone, and the dozer rebuilds on the footprint. In the sandbox, Delete sells the selected structure. Known limits: no scaffold model, contain/parking/mines ([SELL](SELL.md)); headless checks cover it, visual review is pending.
+Scenario `scenarios/dozer-structures.json`. Changed: the dozer build lifecycle, sell and
+repair scenarios are merged into one run. After the cancel-and-replace lifecycle, the first
+plant is sold at tick 2601 (percent 99.9 after a 1.5 s pause, removed at tick 2781 with
+$400 refunded and its five power gone); then an enemy Ranger attacks the replacement and
+the idle dozer repairs it on its own, even under fire, back to 800 by tick 3330. In the
+sandbox, Delete sells the selected structure and right click with a dozer repairs a
+damaged friendly one. Known limits: no construction meshes or scaffold model, contain,
+parking, mines, bridges or repair-while-building ([SELL](SELL.md), [REPAIR](REPAIR.md));
+headless checks cover it, visual review is pending.
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/dozer-sell.json --paused
-```
-
-Scenario `scenarios/dozer-repair.json`. New: a dozer 80 units from a damaged power plant repairs it by itself after its bored time (16 health per second, back to 800 by tick ~300 even under fire) and again after the enemy Ranger dies; in the sandbox, right click a damaged friendly structure with a dozer selected. Known limits: no bridges, no repair-while-building, no mine clearing ([REPAIR](REPAIR.md)); headless checks cover it, visual review is pending.
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/dozer-repair.json --paused
+cargo run --release -p rsage-viewer -- scenarios/dozer-structures.json --paused
 ```
 
 Scenario `scenarios/upgrade-composite-armor.json`. New: the Strategy Center researches Composite Armor ($2000, 1800 frames; the queue entry shows in the HUD); at tick 1812 the existing Crusader's health goes 480 to 680 and a Crusader built later has 680. Known limits: only MaxHealth and ExperienceScalar upgrade modules; no object upgrades ([UPGRADES](UPGRADES.md)); headless checks cover it, visual review is pending.
@@ -200,7 +202,7 @@ Scenario `scenarios/patriot-comanche.json`. New: an enemy Comanche attacking a p
 cargo run --release -p rsage-viewer -- scenarios/patriot-comanche.json --paused
 ```
 
-Scenario `scenarios/ranger-move-attack.json`. Changed by turning to aim (re-baselined, headless checks cover them): `ranger-move-attack` (first shots ~tick 552, Ranger 1 ends at 30 health), `missile-defender-squad` (Rangers die at ~1100 and ~1710), `dozer-repair` `ranger-sandbox` (survivor at 48). Visual review is pending: units should visibly turn toward their targets.
+Scenario `scenarios/ranger-move-attack.json`. Changed by turning to aim (re-baselined, headless checks cover them): `ranger-move-attack` (first shots ~tick 552, Ranger 1 ends at 30 health), `missile-defender-squad` (Rangers die at ~1100 and ~1710) and `ranger-sandbox` (survivor at 48). Visual review is pending: units should visibly turn toward their targets.
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/ranger-move-attack.json --paused

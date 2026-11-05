@@ -70,13 +70,12 @@ Death OCL/FX/script callbacks remain explicitly unsupported.
 ## Presentation and demo
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/dozer-build-lifecycle.json --paused
+cargo run --release -p rsage-viewer -- scenarios/dozer-structures.json --paused
 ```
 
-The lifecycle scenario checks pause/resume, full refund and footprint reuse, ending
-with two completed plants, $8400 and ten power. The retained first-build scenario
-checks site creation at tick 31 ($9200, one health, no power), completed
-health 800/five power, and the dozer's departure. Existing HUD panels show progress,
+The scenario's construction part checks site creation at tick 31 ($9200, one health,
+no power), pause/resume, completed health 800/five power, full refund and footprint
+reuse, ending with two completed plants, $8400 and ten power before the sale. Existing HUD panels show progress,
 cash and power. Construction-state meshes/crane clips are unported: the first normal
 ABPWRPLANT model appears at completion. Its required single-pass material/shader
 arrays, untextured meshes and alpha test are supported; triangles with mixed vertex
