@@ -982,6 +982,23 @@ mod installed_team_preparation {
     /// Synthetic skirmish setup with stock data, not a shipped scenario (D34).
     /// prepare() is CPU-only: no EventLoop, window, device or GPU.
     #[test]
+    fn china_and_gla_skirmishes_prepare() {
+        let Some(profile) = std::env::var_os("RSAGE_PROFILE") else {
+            eprintln!("skipped: set RSAGE_PROFILE for installed-content checks");
+            return;
+        };
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&root.join(profile)).unwrap();
+        for name in ["skirmish-play-china", "skirmish-play-gla"] {
+            let path = root.join(format!("scenarios/{name}.json"));
+            if let Err(error) = super::prepare(vfs, &path, false) {
+                panic!("{name}: {error}");
+            }
+        }
+    }
+
+    #[test]
     fn stock_team_catalog_prepares_without_changing_the_authoritative_world() {
         let Some(profile) = std::env::var_os("RSAGE_PROFILE") else {
             eprintln!("skipped: set RSAGE_PROFILE for installed-content checks");
