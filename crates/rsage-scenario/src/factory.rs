@@ -750,11 +750,13 @@ fn ai_update(
         .unwrap_or(0.0);
     Ok(ModuleData::AiUpdate {
         tag: m.module.tag.clone(),
-        dozer_bored_frames: (m.module.name == "DozerAIUpdate")
+        dozer_bored_frames: matches!(m.module.name.as_str(), "DozerAIUpdate" | "WorkerAIUpdate")
             .then(|| real(fields, "BoredTime", 0.0)),
-        dozer: (m.module.name == "DozerAIUpdate").then(|| rsage_sim::objects::DozerData {
-            repair_health_percent_per_second: real(fields, "RepairHealthPercentPerSecond", 0.0),
-            bored_range: real(fields, "BoredRange", 0.0),
+        dozer: matches!(m.module.name.as_str(), "DozerAIUpdate" | "WorkerAIUpdate").then(|| {
+            rsage_sim::objects::DozerData {
+                repair_health_percent_per_second: real(fields, "RepairHealthPercentPerSecond", 0.0),
+                bored_range: real(fields, "BoredRange", 0.0),
+            }
         }),
         forbid_player_commands: boolean(fields, "ForbidPlayerCommands", false),
         locomotor_sleep: locomotor_sleep(thing, catalog),
@@ -1434,9 +1436,12 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     }),
                 }
             }
-            "AIUpdateInterface" | "DozerAIUpdate" | "ChinookAIUpdate" | "TransportAIUpdate" => {
-                ai_update(m, fields, thing, catalog, globals, false)?
-            }
+            "AIUpdateInterface"
+            | "DozerAIUpdate"
+            | "WorkerAIUpdate"
+            | "SupplyTruckAIUpdate"
+            | "ChinookAIUpdate"
+            | "TransportAIUpdate" => ai_update(m, fields, thing, catalog, globals, false)?,
             // A helipad helicopter's JetAIUpdate (runway jets stay stubs).
             // Helipad helicopters and runway jets (`NeedsRunway`).
             "JetAIUpdate"

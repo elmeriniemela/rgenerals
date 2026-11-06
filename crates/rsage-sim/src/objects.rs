@@ -1190,6 +1190,14 @@ impl ai::World for View<'_> {
     fn reload_data(&self, id: u32) -> Vec<ai::jet::ReloadData> {
         self.0.reload_data(id)
     }
+    fn upgrade_complete(&self, id: u32, upgrade: &str) -> bool {
+        self.0.object(id).is_some_and(|o| {
+            self.0
+                .player_upgrades
+                .get(&o.actor.player)
+                .is_some_and(|s| s.completed.contains(upgrade))
+        })
+    }
     fn runway_available(&self, id: u32, _landing: bool) -> bool {
         self.0
             .parking_airfield(self.producer(id))
@@ -3638,8 +3646,21 @@ impl World {
                     // JetAIUpdate::update: "for now, must not sleep".
                     let sleep = if jet.is_some() { SLEEP_NONE } else { sleep };
                     if let Some(bored) = dozer_bored_frames {
-                        self.update_construction(index);
-                        self.update_dozer_idle(index, bored, dozer.map_or(0.0, |d| d.bored_range));
+                        // WorkerAIUpdate runs its dozer machine only in AS_DOZER.
+                        if !self.objects[index]
+                            .as_ref()
+                            .unwrap()
+                            .ai
+                            .as_ref()
+                            .is_some_and(|ai| ai.truck().is_some_and(|t| t.acting_as_truck))
+                        {
+                            self.update_construction(index);
+                            self.update_dozer_idle(
+                                index,
+                                bored,
+                                dozer.map_or(0.0, |d| d.bored_range),
+                            );
+                        }
                         SLEEP_NONE
                     } else {
                         sleep

@@ -118,3 +118,12 @@ stock displays, dock crippling and sabotage, captured or destroyed centers (thei
 manager cleanup in the original is undefined), `findClosestByKindOf` order ties and temporary move states. Aircraft
 goal cells do not exist, so several flyers can share a spot. `ImmortalBody` loads
 as the ported body; its damage floor is unported. Sources: [SOURCE_INDEX](SOURCE_INDEX.md).
+
+## China and GLA gatherers
+
+China's `SupplyTruckAIUpdate` uses the same machine as the Chinook. `WorkerAIUpdate` is a dozer
+and a truck: the WorkerStateMachine enters AS_SUPPLY_TRUCK on a forced want or AI_DOCK, leaves
+once the truck machine is BUSY again and not wanted, and a dozer task pulls it straight back
+(`exitingSupplyTruckState`). The dozer machine only runs in AS_DOZER. `AIPlayer::findDozer` will
+not take a Worker that is ferrying. `getUpgradedSupplyBoost` pays the Chinook's Supply Lines and
+the Worker's Shoes boost per delivery. Not ported: the Worker's mine-clearing weapon set.

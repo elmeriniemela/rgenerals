@@ -173,7 +173,14 @@ impl<W: World> DockBound<'_, '_, W> {
                 while self.truck.lose_one_box() {
                     value += box_value;
                 }
-                // The upgraded supply boost needs the unported supply-lines upgrade.
+                // Money boost from upgrades (getUpgradedSupplyBoost).
+                let spec = self.truck.spec;
+                if spec
+                    .boost_upgrade
+                    .is_some_and(|u| self.world.upgrade_complete(self.id, u.name()))
+                {
+                    value += spec.boost as u32;
+                }
                 if value > 0 {
                     let owner = self.with_dock(|d| d.owner).unwrap();
                     self.effects.deposits.push((owner, value));

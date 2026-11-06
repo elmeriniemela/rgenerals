@@ -657,7 +657,6 @@ impl World {
         let mut dozer: Option<u32> = None;
         let mut need = true;
         let mut closest: Option<(u32, f32)> = None;
-        let mut gatherers = false;
         for o in self.objects() {
             if o.actor.player != player
                 || !self.templates[o.template].is_kind_of("DOZER")
@@ -669,9 +668,13 @@ impl World {
             let task = tasks
                 .get(&o.actor.id)
                 .filter(|t| t.stage != Stage::Idle || t.target != 0);
-            if task.is_none() && o.ai.as_ref().unwrap().truck().is_some() {
-                // A worker's ferrying state is not consulted; leave it gathering.
-                gatherers = true;
+            // If it is gathering supplies, don't steal it.
+            let ai = o.ai.as_ref().unwrap();
+            if task.is_none()
+                && ai
+                    .truck()
+                    .is_some_and(|t| ai.ferrying_supplies() || t.force_wanting)
+            {
                 continue;
             }
             need = false;
@@ -692,9 +695,6 @@ impl World {
                     closest = Some((o.actor.id, d));
                 }
             }
-        }
-        if gatherers {
-            self.boundary(0, "skirmish AI: worker supply-ferrying check not ported");
         }
         if need {
             self.ai_queue_dozer(i);

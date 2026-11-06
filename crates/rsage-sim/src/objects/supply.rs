@@ -142,6 +142,26 @@ impl World {
     pub fn truck_boxes(&self, id: u32) -> Option<i32> {
         self.object(id)?.ai.as_ref()?.truck().map(|t| t.boxes)
     }
+    /// `WorkerAIUpdate::newTask` and `exitingSupplyTruckState`: a dozer task forgets the
+    /// favorite dock and pulls a gathering Worker back into AS_DOZER.
+    pub(super) fn exit_supply_truck_state(&mut self, id: u32) {
+        let Some(index) = self.index(id) else {
+            return;
+        };
+        let Some(truck) = self.objects[index]
+            .as_mut()
+            .and_then(|o| o.ai.as_mut())
+            .and_then(Ai::truck_mut)
+            .filter(|t| t.spec.worker)
+        else {
+            return;
+        };
+        truck.preferred_dock = crate::supply::NONE;
+        truck.force_wanting = false;
+        if std::mem::take(&mut truck.acting_as_truck) {
+            self.build_idle(id);
+        }
+    }
     /// DockUpdate::update, run every frame by the dock's update module.
     pub(super) fn update_dock(&mut self, id: u32) -> u32 {
         if let Some(dock) = self.hub.get_mut().docks.get_mut(&id) {

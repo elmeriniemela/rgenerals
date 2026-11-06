@@ -174,7 +174,7 @@ impl Store {
         let Some(m) = thing.behaviors.iter().find(|m| {
             matches!(
                 m.module.name.as_str(),
-                "SupplyTruckAIUpdate" | "ChinookAIUpdate"
+                "SupplyTruckAIUpdate" | "ChinookAIUpdate" | "WorkerAIUpdate"
             )
         }) else {
             return Ok(None);
@@ -201,6 +201,16 @@ impl Store {
             scan_distance: last("SupplyWarehouseScanDistance")
                 .and_then(Value::real)
                 .unwrap_or(100.0),
+            worker: m.module.name == "WorkerAIUpdate",
+            boost: match last("UpgradedSupplyBoost") {
+                Some(Value::Int(v)) => *v,
+                _ => 0,
+            },
+            boost_upgrade: match m.module.name.as_str() {
+                "ChinookAIUpdate" => Some(rsage_sim::supply::BoostUpgrade::AmericaSupplyLines),
+                "WorkerAIUpdate" => Some(rsage_sim::supply::BoostUpgrade::GlaWorkerShoes),
+                _ => None,
+            },
         }))
     }
     /// ProductionUpdate + exit module data. Producers with more than one door animation

@@ -53,6 +53,29 @@ pub struct TruckSpec {
     pub center_delay: u32,
     pub warehouse_delay: u32,
     pub scan_distance: f32,
+    /// WorkerAIUpdate: a dozer that switches to this brain to gather.
+    #[serde(default)]
+    pub worker: bool,
+    /// `UpgradedSupplyBoost` and the player upgrade that grants it.
+    #[serde(default)]
+    pub boost: i32,
+    #[serde(default)]
+    pub boost_upgrade: Option<BoostUpgrade>,
+}
+
+/// The upgrade `getUpgradedSupplyBoost` looks for.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum BoostUpgrade {
+    AmericaSupplyLines,
+    GlaWorkerShoes,
+}
+impl BoostUpgrade {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::AmericaSupplyLines => "Upgrade_AmericaSupplyLines",
+            Self::GlaWorkerShoes => "Upgrade_GLAWorkerShoes",
+        }
+    }
 }
 
 /// Matrix3D::Transform_Vector for a yaw-only object transform (Matrix3D row order),
@@ -74,6 +97,8 @@ pub struct Truck {
     pub preferred_dock: u32,
     pub force_wanting: bool,
     pub force_busy: bool,
+    /// WorkerStateMachine: AS_SUPPLY_TRUCK rather than AS_DOZER.
+    pub acting_as_truck: bool,
 }
 impl Truck {
     pub fn new(spec: TruckSpec) -> Self {
@@ -83,6 +108,7 @@ impl Truck {
             preferred_dock: NONE,
             force_wanting: false,
             force_busy: false,
+            acting_as_truck: false,
         }
     }
     pub fn lose_one_box(&mut self) -> bool {
@@ -106,6 +132,7 @@ impl Truck {
             self.preferred_dock,
             u32::from(self.force_wanting),
             u32::from(self.force_busy),
+            u32::from(self.acting_as_truck),
         ] {
             crc.update(&v.to_le_bytes());
         }

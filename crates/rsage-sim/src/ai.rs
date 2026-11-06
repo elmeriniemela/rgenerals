@@ -258,6 +258,10 @@ pub trait World {
     fn locomotor_set(&self, _id: u32, _taxi: bool) -> Option<jet::LocoSet> {
         None
     }
+    /// `Player::hasUpgradeComplete` for the owner of `id`.
+    fn upgrade_complete(&self, _id: u32, _upgrade: &str) -> bool {
+        false
+    }
     /// Computer-controlled trucks double their warehouse scan radius.
     fn computer_controlled(&self, _id: u32) -> bool {
         false
@@ -1611,9 +1615,7 @@ impl Ai {
         mut ctx: Option<&mut motion::Ctx>,
     ) -> u32 {
         // SupplyTruckAIUpdate::update runs its own machine, then extends the base update.
-        let supply = self
-            .supply
-            .is_some()
+        let supply = (self.supply.is_some() && self.truck_brain_active())
             .then(|| self.update_truck(world, id, rng, effects, ctx.as_deref_mut()));
         let base = self.update_base(world, id, rng, loco_sleep, effects, ctx);
         supply.map_or(base, |mine| mine.min(base))
@@ -2124,8 +2126,10 @@ impl Ai {
             return false;
         }
         // SupplyTruckAIUpdate::privateIdle: a player's stop turns autopilot off.
+        // WorkerAIUpdate::privateIdle does not: it would break the worker's dozer brain.
         if source == CommandSource::Player
             && let Some(truck) = self.s.truck.as_mut()
+            && !truck.spec.worker
         {
             truck.force_busy = true;
         }

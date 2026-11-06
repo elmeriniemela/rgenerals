@@ -377,6 +377,31 @@ impl Ai {
         machine.initialize(world.now(), &mut bound);
         self.supply = Some(machine);
     }
+    /// WorkerStateMachine: whether this AI's supply brain runs this frame. Ordinary trucks
+    /// always; a Worker enters on a forced want or a dock and leaves once its machine is
+    /// back to BUSY (supplyTruckSubMachineWantsToEnter/ReadyToLeave).
+    pub(super) fn truck_brain_active(&mut self) -> bool {
+        let docking = self.state() == Some(AI_DOCK);
+        let busy = self
+            .supply
+            .as_ref()
+            .is_some_and(|m| m.snapshot().current == Some(ST_BUSY));
+        let Some(truck) = self.s.truck.as_mut() else {
+            return false;
+        };
+        if !truck.spec.worker {
+            return true;
+        }
+        let wants = truck.force_wanting || docking;
+        if truck.acting_as_truck {
+            if !wants && busy {
+                truck.acting_as_truck = false;
+            }
+        } else if wants {
+            truck.acting_as_truck = true;
+        }
+        truck.acting_as_truck
+    }
     /// SupplyTruckAIUpdate::update's machine step; returns its sleep.
     pub(super) fn update_truck<W: World>(
         &mut self,

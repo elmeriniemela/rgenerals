@@ -1,4 +1,4 @@
-# Next task: the player's USA roster (milestone 6 step 6)
+# Next task: the player's rosters (milestone 6 step 6)
 
 A human can now play `scenarios/skirmish-play.json`: command bar, placement, minimap,
 fog drawing, promotions, OCL powers with payload delivery and upgraded weapon and armor
@@ -9,7 +9,7 @@ open; player-visible gaps go first.
 ## Outcome
 
 Every USA unit and building does what its stock button promises. Done: the unarmed roster's
-weapons, runway jet sorties, stealth and detection, the Supply Drop Zone, drones, battle plans, capture, crushing, burning, base regeneration, the Particle Cannon, the behavior upgrade modules. In order: the other SpecialAbility powers, then vehicle turrets and the remaining model condition states in the viewer.
+weapons, runway jet sorties, stealth and detection, the Supply Drop Zone, drones, battle plans, capture, crushing, burning, base regeneration, the Particle Cannon, the behavior upgrade modules, China and GLA gatherers. In order: the other SpecialAbility powers, then vehicle turrets and the remaining model condition states in the viewer.
 
 ## First reads
 

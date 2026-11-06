@@ -467,3 +467,13 @@ cargo run --release -p rsage-viewer -- scenarios/skirmish-play.json
 Change: the minimap needs a radar (the Command Center grants it) and goes dark if yours dies.
 Upgrades now swap command sets and locomotors and apply weapon bonuses. Look at: the minimap
 at the start, and after losing the Command Center.
+
+## China and GLA
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/skirmish-play-china.json
+cargo run --release -p rsage-viewer -- scenarios/skirmish-play-gla.json
+```
+
+Change: China and GLA can be played, and their gatherers work. Look at: Supply Trucks and Workers
+gathering, Workers building, models that fail to draw. Faction powers are still partial.

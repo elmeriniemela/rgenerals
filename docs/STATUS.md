@@ -29,7 +29,7 @@ an executable oracle is not a goal (D32). Feature docs own scope, limits and evi
 | Legs, wheels, treads, hover, wings and thrust locomotors | Subset | D | [LOCOMOTOR](LOCOMOTOR.md) |
 | Infantry/vehicle move and group orders | Subset | D, S | [MOVEMENT](MOVEMENT.md) |
 | Dozer construction, cancel/resume, selling, repair | Subset | S, L | [CONSTRUCTION](CONSTRUCTION.md) |
-| Supply gathering (Chinook) | Subset | S, L | [PRODUCTION](PRODUCTION.md#usa-supply-gathering) |
+| Supply gathering (Chinook, China truck, GLA Worker) | Subset | S, L | [PRODUCTION](PRODUCTION.md#usa-supply-gathering) |
 | Unit production, exits, doors, rally points | Subset | S, L | [PRODUCTION](PRODUCTION.md) |
 | Infantry death lifecycle | Subset | D | [OBJECTS](OBJECTS.md#infantry-death-lifecycle) |
 | Vehicle/structure death effects and debris | Subset | D | [OBJECTS](OBJECTS.md#death-effects-and-objectcreationlists) |
@@ -52,7 +52,7 @@ an executable oracle is not a goal (D32). Feature docs own scope, limits and evi
 | Stock map heights, base tiles, primary blends | Preview | D, L | [TERRAIN](TERRAIN.md) |
 | W3D models, Ranger materials and animation | Preview | D, L | [MODELS](MODELS.md) |
 | Full rendering, combat/death animation selection | Not started | – | [MODELS](MODELS.md) |
-| Other factions' full rosters and AI | Not started | – | [PLAN](PLAN.md) |
+| Other factions' full rosters and AI | Partial | L | [PLAN](PLAN.md) |
 | Campaigns, Generals Challenge | Not started | – | [PLAN](PLAN.md) |
 | rsage saves/replays, LAN/direct IP | Not started | – | [PLAN](PLAN.md) |
 

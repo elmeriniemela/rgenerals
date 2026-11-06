@@ -100,7 +100,7 @@ impl World {
             )
         });
     }
-    fn build_idle(&mut self, id: u32) {
+    pub(super) fn build_idle(&mut self, id: u32) {
         self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
             ai.idle(view, id, rng, effects, ctx, false, false, CommandSource::Ai)
         });
@@ -620,6 +620,7 @@ impl World {
             end[0] += dx / length * 50.0;
             end[1] += dy / length * 50.0;
         }
+        self.exit_supply_truck_state(id);
         self.construction.as_mut().unwrap().report.tasks.insert(
             id,
             build::Task {
@@ -1120,6 +1121,7 @@ impl World {
             end[0] += dx / length * 50.0;
             end[1] += dy / length * 50.0;
         }
+        self.exit_supply_truck_state(id);
         self.construction.as_mut().unwrap().report.tasks.insert(
             id,
             build::Task {
