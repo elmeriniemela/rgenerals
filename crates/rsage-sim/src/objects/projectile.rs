@@ -589,6 +589,8 @@ impl World {
     /// boundary of the partition.
     pub(super) fn process_contacts(&mut self, contacts: &[[u32; 2]], emit: &mut impl FnMut(Event)) {
         for &[first, second] in contacts {
+            self.squish_collide(first, second, emit);
+            self.squish_collide(second, first, emit);
             let (Some(a), Some(b)) = (self.index(first), self.index(second)) else {
                 continue;
             };

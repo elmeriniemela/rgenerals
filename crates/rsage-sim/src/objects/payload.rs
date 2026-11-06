@@ -351,6 +351,65 @@ impl World {
         }
         self.handle_shroud(target);
     }
+    /// `SquishCollide::onCollide`: a crusher that is not the victim's ally, whose geometry
+    /// reaches the victim's center and which is moving toward it, kills it.
+    pub(super) fn squish_collide(&mut self, id: u32, crusher: u32, emit: &mut impl FnMut(Event)) {
+        let (Some(j), Some(k)) = (self.index(id), self.index(crusher)) else {
+            return;
+        };
+        let (me, other) = (
+            self.objects[j].as_ref().unwrap(),
+            self.objects[k].as_ref().unwrap(),
+        );
+        let crushes = self
+            .retained
+            .move_specs
+            .get(other.template)
+            .and_then(|s| s.as_ref())
+            .is_some_and(|s| s.crusher);
+        if !crushes
+            || other.actor.player == me.actor.player
+            || Self::effectively_dead(me)
+            || Self::effectively_dead(other)
+            || !me
+                .modules
+                .iter()
+                .any(|m| matches!(m, ModuleData::Stub { name, .. } if name == "SquishCollide"))
+        {
+            return;
+        }
+        let Some(e) = self.partition.as_ref().and_then(|p| p.entry(crusher)) else {
+            return;
+        };
+        let (dx, dy) = (
+            me.position[0] - other.position[0],
+            me.position[1] - other.position[1],
+        );
+        // The victim counts as a 1.0 radius point against the crusher's geometry.
+        let (c, s) = (e.angle.cos(), e.angle.sin());
+        let (fwd, side) = (dx * c + dy * s, -dx * s + dy * c);
+        let hit = if e.geometry.shape == crate::partition::Shape::Box {
+            fwd.abs() <= e.geometry.major + 1.0 && side.abs() <= e.geometry.minor + 1.0
+        } else {
+            dx.hypot(dy) <= e.geometry.major + 1.0
+        };
+        if !hit {
+            return;
+        }
+        let Some(velocity) = self
+            .physics
+            .get(&crusher)
+            .map(|(_, p)| p.snapshot().velocity)
+        else {
+            return;
+        };
+        if dx * velocity[0] + dy * velocity[1] <= 0.0 {
+            return;
+        }
+        if let Some(hit) = self.hit(j, 1_000_000.0, crate::damage_types::DamageType::Crush) {
+            self.finish_hit(crusher, j, hit, "CRUSHED", emit);
+        }
+    }
     /// OCLUpdate::update.
     pub(super) fn update_ocl(&mut self, index: usize, slot: usize) -> u32 {
         let now = self.tick;

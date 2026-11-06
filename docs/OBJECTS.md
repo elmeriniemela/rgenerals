@@ -333,3 +333,9 @@ as static yaw-only models: the pitch/roll tumble is simulated but not presented.
 `ActiveBody` subdual damage accumulates to `SubdualDamageCap` and heals on its rate; an object
 whose maximum health is not above it is DISABLED_SUBDUED (modules wait, buttons gray). Status
 damage hits but has no ported reaction (`StatusDamageHelper`, `FAERIE_FIRE`).
+
+## Crushing
+
+`SquishCollide::onCollide`: a crusher (locomotor `CrusherLevel`) of another side whose geometry
+reaches the victim's center while moving toward it kills it with DAMAGE_CRUSH. The TNT and
+hijacker exceptions and `CrushableLevel` comparison are not ported.
