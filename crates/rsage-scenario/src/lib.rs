@@ -530,6 +530,16 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             initial
                 .enable_skirmish_ai(rules, ai_setups, angles)
                 .map_err(Error)?;
+            let sides: Vec<(u32, String)> = initial
+                .players()
+                .iter()
+                .flat_map(|r| &r.players)
+                .filter(|p| p.skirmish)
+                .map(|p| (p.id, p.side.clone()))
+                .collect();
+            for (player, side) in sides {
+                initial.set_ai_skill_sets(player, store.ai_skill_sets(&side));
+            }
         }
         if !team_specs.is_empty() {
             initial

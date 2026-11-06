@@ -438,6 +438,7 @@ impl World {
             if let Some(i) = self.ai_index(player) {
                 self.ai_do_base_building(i);
                 self.ai_update_economy(i);
+                self.ai_do_upgrades_and_skills(player);
             }
             self.update_generic_team_scripts(player);
         }

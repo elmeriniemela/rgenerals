@@ -677,6 +677,11 @@ impl World {
                         self.ai_build_by_supplies(p, *cash, template);
                     }
                 }
+                Action::FireSpecialPowerAtMostCost { player, power } => {
+                    if let Some(p) = self.script_player(current, player) {
+                        self.fire_special_power_at_most_cost(p, power);
+                    }
+                }
                 Action::GiveMoney { player, amount } => {
                     if let Some(p) = self.script_player(current, player)
                         && let Some(c) = self.construction.as_mut()

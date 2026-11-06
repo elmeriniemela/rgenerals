@@ -13,6 +13,9 @@ pub struct Template {
     pub shared: bool,
     /// `RequiredScience`.
     pub science: Option<String>,
+    /// `RadiusCursorRadius`.
+    #[serde(default)]
+    pub radius: f32,
 }
 
 /// The special power modules of one object template (`MODULEINTERFACE_SPECIAL_POWER`).

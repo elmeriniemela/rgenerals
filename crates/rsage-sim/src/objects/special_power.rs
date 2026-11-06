@@ -133,6 +133,96 @@ impl World {
             .and_then(|t| t.science.as_ref())
             .is_some_and(|s| !self.has_science(player, s))
     }
+    /// `ScriptActions::doSkirmishFireSpecialPowerAtMostCost`: every ready module of the
+    /// player's fires at `AIPlayer::computeSuperweaponTarget`'s most valuable spot.
+    pub(super) fn fire_special_power_at_most_cost(&mut self, player: u32, power: &str) {
+        let Some(enemy) = self.skirmish_enemy(player) else {
+            return;
+        };
+        let Some(template) = self.retained.special_powers.get(power).cloned() else {
+            return;
+        };
+        let radius = template.radius.max(50.0);
+        let sources: Vec<u32> = self
+            .objects()
+            .filter(|o| {
+                o.actor.player == player && o.special_powers.iter().any(|t| t.power == power)
+            })
+            .map(|o| o.actor.id)
+            .collect();
+        for id in sources {
+            if !self.special_power_status(id, power).is_some_and(|s| s.0) {
+                continue;
+            }
+            let Some(at) = self.compute_superweapon_target(enemy, radius) else {
+                return;
+            };
+            self.do_special_power(id, power, Target::At(at, 0.0));
+        }
+    }
+    /// `AIPlayer::computeSuperweaponTarget`: a grid of up to 10x10 over the enemy's
+    /// structures (else the map), scanned from a random corner.
+    fn compute_superweapon_target(&mut self, enemy: u32, radius: f32) -> Option<[f32; 3]> {
+        let e = self.terrain.as_ref()?.info().maximum_pathfind_extent;
+        let mut lo = [f32::MAX; 2];
+        let mut hi = [f32::MIN; 2];
+        for o in self.objects() {
+            if o.actor.player == enemy && self.templates[o.template].is_kind_of("STRUCTURE") {
+                lo = [lo[0].min(o.position[0]), lo[1].min(o.position[1])];
+                hi = [hi[0].max(o.position[0]), hi[1].max(o.position[1])];
+            }
+        }
+        if lo[0] > hi[0] {
+            lo = [e.lo[0], e.lo[1]];
+            hi = [e.hi[0], e.hi[1]];
+        }
+        lo[0] += radius;
+        hi[0] -= radius;
+        if hi[0] < lo[0] {
+            lo[0] = (lo[0] + hi[0]) / 2.0;
+            hi[0] = lo[0];
+        }
+        let (w, h) = (hi[0] - lo[0], hi[1] - lo[1]);
+        let count = |v: f32| (((v / radius).ceil() as i32) + 1).clamp(1, 10);
+        let (nx, ny) = (count(w), count(h));
+        let corner = self.random.logic.int(1, 4);
+        let (dx, sx) = if corner == 1 || corner == 3 {
+            (1, 0)
+        } else {
+            (-1, nx)
+        };
+        let (dy, sy) = if corner <= 2 { (1, 0) } else { (-1, ny) };
+        let mut best: Option<(f32, [f32; 3])> = None;
+        for x in 0..nx {
+            for y in 0..ny {
+                let px = lo[0] + w * (sx + dx * x) as f32 / nx as f32;
+                let py = lo[1] + h * (sy + dy * y) as f32 / ny as f32;
+                let value = self.superweapon_value([px, py], enemy, 2.0 * radius);
+                if best.is_none_or(|(v, _)| value > v) {
+                    let ground =
+                        self.ground_height(px.clamp(e.lo[0], e.hi[0]), py.clamp(e.lo[1], e.hi[1]));
+                    best = Some((value, [px, py, ground]));
+                }
+            }
+        }
+        best.filter(|(value, _)| *value > 0.0).map(|(_, at)| at)
+    }
+    /// `AIPlayer::getPlayerSuperweaponValue`: the build cost of the enemy's objects around.
+    fn superweapon_value(&self, center: [f32; 2], enemy: u32, radius: f32) -> f32 {
+        let radius = radius.max(40.0);
+        let Some(c) = &self.construction else {
+            return 0.0;
+        };
+        self.objects()
+            .filter(|o| {
+                o.actor.player == enemy && o.actor.health > 0.0 && {
+                    let (dx, dy) = (o.position[0] - center[0], o.position[1] - center[1]);
+                    dx * dx + dy * dy <= radius * radius
+                }
+            })
+            .map(|o| c.specs[o.template].cost as f32)
+            .sum()
+    }
     /// `AIGroup::groupDoSpecialPower*`: the source, else every selected member with
     /// the power. `canDoSpecialPower` checks its science and readiness.
     pub(super) fn group_special_power(

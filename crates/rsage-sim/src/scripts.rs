@@ -301,6 +301,11 @@ pub enum Action {
         player: Side,
         amount: i32,
     },
+    /// SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST.
+    FireSpecialPowerAtMostCost {
+        player: Side,
+        power: String,
+    },
     /// AI_PLAYER_BUILD_SUPPLY_CENTER.
     BuildSupplyCenter {
         player: Side,

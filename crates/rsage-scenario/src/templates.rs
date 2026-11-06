@@ -407,6 +407,9 @@ impl Store {
                         find("SharedSyncedTimer").map(|e| &e.value),
                         Some(Value::Bool(true))
                     ),
+                    radius: find("RadiusCursorRadius")
+                        .and_then(|e| e.value.real())
+                        .unwrap_or(0.0),
                     science: find("RequiredScience").and_then(|e| match &e.value {
                         Value::Str(s) if !s.is_empty() && s != "None" => Some(s.clone()),
                         Value::Tokens(t) => t.first().filter(|s| *s != "None").cloned(),
@@ -1234,6 +1237,46 @@ impl Store {
             base_defense_extra_distance: real(&ai, "SkirmishBaseDefenseExtraDistance", 0.0),
         };
         Ok((rules, structures, gatherers, defense))
+    }
+    /// AISideInfo SkillSet1..5 of `side`.
+    pub fn ai_skill_sets(&self, side: &str) -> Vec<Vec<String>> {
+        let ai: Vec<&Entry> = self
+            .catalog
+            .of_kind("AIData")
+            .flat_map(|b| b.fields.iter())
+            .collect();
+        let Some(info) = ai.iter().rev().find_map(|e| match &e.value {
+            Value::Block { args, fields }
+                if e.token == "SideInfo" && args.first().is_some_and(|a| a == side) =>
+            {
+                Some(fields)
+            }
+            _ => None,
+        }) else {
+            return vec![];
+        };
+        (1..=5)
+            .map(|n| {
+                let token = format!("SkillSet{n}");
+                info.iter()
+                    .rev()
+                    .find_map(|e| match &e.value {
+                        Value::Block { fields, .. } if e.token == token => Some(
+                            fields
+                                .iter()
+                                .filter(|f| f.token == "Science")
+                                .filter_map(|f| match &f.value {
+                                    Value::Str(s) => Some(s.clone()),
+                                    Value::Tokens(t) | Value::Strings(t) => t.first().cloned(),
+                                    _ => None,
+                                })
+                                .collect::<Vec<_>>(),
+                        ),
+                        _ => None,
+                    })
+                    .unwrap_or_default()
+            })
+            .collect()
     }
     pub fn team_rules(&self) -> rsage_sim::teams::Rules {
         let ai: Vec<Entry> = self

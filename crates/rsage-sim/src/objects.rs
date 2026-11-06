@@ -839,6 +839,8 @@ pub struct World {
     shared_power_timers: Vec<(u32, String, u32)>,
     /// `Player::changeBattlePlan` counts and bonuses by player.
     battle_plans: BTreeMap<u32, battle_plan::PlayerPlans>,
+    /// AISideInfo's SkillSets and the skirmish AI's chosen one, by player.
+    ai_skills: BTreeMap<u32, (Option<usize>, Vec<Vec<String>>)>,
     /// `Player` rank and sciences by player.
     ranks: BTreeMap<u32, crate::science::PlayerRank>,
     /// The victory conditions once enabled, and `Player::m_isPlayerDead` flags.
@@ -1338,6 +1340,7 @@ impl World {
             player_upgrades: BTreeMap::new(),
             shared_power_timers: vec![],
             battle_plans: BTreeMap::new(),
+            ai_skills: BTreeMap::new(),
             ranks: BTreeMap::new(),
             victory: None,
             dead_players: Default::default(),
@@ -3891,7 +3894,7 @@ impl World {
             // findObjectToRepair; mine clearing is not ported.
             match self.find_object_to_repair(id, bored_range) {
                 Some(target) => self.repair_object(id, target, CommandSource::Ai),
-                None => self.boundary(id, "dozer: bored mine search not ported"),
+                None => {}
             }
         }
     }

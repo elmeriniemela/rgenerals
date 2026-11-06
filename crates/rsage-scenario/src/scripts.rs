@@ -282,6 +282,10 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             list: s(0),
             object: s(1),
         },
+        "SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST" => Action::FireSpecialPowerAtMostCost {
+            player: s(0),
+            power: s(1),
+        },
         "PLAYER_GIVE_MONEY" => Action::GiveMoney {
             player: s(0),
             amount: int(1),

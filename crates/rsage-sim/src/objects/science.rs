@@ -38,6 +38,38 @@ impl World {
             .get(&player)
             .is_some_and(|r| r.can_purchase(&self.retained.science, science))
     }
+    /// The skirmish AI's AISideInfo SkillSets.
+    pub fn set_ai_skill_sets(&mut self, player: u32, sets: Vec<Vec<String>>) {
+        self.ai_skills.insert(player, (None, sets));
+    }
+    /// `AIPlayer::doUpgradesAndSkills`: spend points on the chosen set, in order.
+    pub(super) fn ai_do_upgrades_and_skills(&mut self, player: u32) {
+        if self.tick < 2
+            || self
+                .ranks
+                .get(&player)
+                .is_none_or(|r| r.purchase_points <= 0)
+            || !self.ai_skills.contains_key(&player)
+        {
+            return;
+        }
+        let limit = self.ai_skills[&player]
+            .1
+            .iter()
+            .filter(|s| !s.is_empty())
+            .count();
+        if self.ai_skills[&player].0.is_none() {
+            let choice = self.random.logic.int(0, limit.saturating_sub(1) as i32) as usize;
+            self.ai_skills.get_mut(&player).unwrap().0 = Some(choice);
+        }
+        let (choice, sets) = &self.ai_skills[&player];
+        let Some(set) = sets.get(choice.unwrap_or(0)).cloned() else {
+            return;
+        };
+        for science in set {
+            self.purchase_science(player, &science);
+        }
+    }
     /// `Player::grantScience` (scripts).
     pub fn grant_science(&mut self, player: u32, science: &str) {
         if let Some(rank) = self.ranks.get_mut(&player) {

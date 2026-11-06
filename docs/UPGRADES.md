@@ -96,8 +96,10 @@ Other bonus conditions (horde, garrisoned, battle plans, solo-AI) have no provid
 add purchase points and granted sciences, and MSG_PURCHASE_SCIENCE follows
 `isCapableOfPurchasingScience`. `ProductionPrerequisite` sciences, button sciences and
 `RequiredScience` powers read it. The viewer's GENERAL panel lists the PlayerTemplate's
-Rank 1, 3 and 8 sets. Not ported: the stock AI spending points (`AIPlayer`'s science choice)
-and the skill modifier.
+Rank 1, 3 and 8 sets. The skirmish AI spends points on a random AISideInfo SkillSet
+(`doUpgradesAndSkills`) and fires its powers at the richest enemy spot
+(SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST, `computeSuperweaponTarget`). Not ported: the skill
+modifier.
 
 ## Upgraded sets
 
