@@ -736,6 +736,8 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::CreateObjectDie { .. } => ("CreateObjectDie", true),
                 ModuleData::FireWeaponWhenDead { .. } => ("FireWeaponWhenDeadBehavior", true),
                 ModuleData::FireWeaponUpdate { .. } => ("FireWeaponUpdate", true),
+                ModuleData::Stealth { .. } => ("StealthUpdate", true),
+                ModuleData::StealthDetector { .. } => ("StealthDetectorUpdate", true),
                 ModuleData::Upgrade { effect, .. } => match effect {
                     rsage_sim::upgrade::Effect::MaxHealth { .. } => ("MaxHealthUpgrade", true),
                     rsage_sim::upgrade::Effect::SetVariant { bit: 1 } => ("WeaponSetUpgrade", true),

@@ -1,0 +1,149 @@
+//! `StealthUpdate` (innate stealth; disguises, grants and rider stealth are not ported)
+//! and `StealthDetectorUpdate`. See docs/ATTACK.md#stealth.
+use super::*;
+
+/// `TheStealthLevelNames` the module tests.
+pub const STEALTH_NOT_ATTACKING: u32 = 1 << 0;
+pub const STEALTH_NOT_MOVING: u32 = 1 << 1;
+pub const STEALTH_NOT_USING_ABILITY: u32 = 1 << 2;
+pub const STEALTH_NOT_FIRING: u32 = 7 << 3;
+pub const STEALTH_NOT_TAKING_DAMAGE: u32 = 1 << 7;
+
+/// `StealthDetectorUpdateModuleData`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct DetectorData {
+    pub rate: u32,
+    /// DetectionRange; zero uses the vision range.
+    pub range: f32,
+    pub while_garrisoned: bool,
+    pub while_contained: bool,
+    pub initially_disabled: bool,
+}
+
+impl World {
+    /// Stealthed and not detected: what `isAbleToAttack` and enemy drawing test.
+    pub fn stealthed_undetected(&self, id: u32) -> bool {
+        self.object(id)
+            .is_some_and(|o| o.stealthed && self.tick >= o.detected_until)
+    }
+    /// STEALTHED, whether or not detected (the owner's translucent draw).
+    pub fn stealthed(&self, id: u32) -> bool {
+        self.object(id).is_some_and(|o| o.stealthed)
+    }
+    /// `StealthUpdate::allowedToStealth`.
+    fn allowed_to_stealth(&self, o: &Object, forbidden: u32) -> bool {
+        if forbidden & STEALTH_NOT_ATTACKING != 0 && o.conditions.attacking {
+            return false;
+        }
+        if forbidden & STEALTH_NOT_FIRING != 0 && o.conditions.firing {
+            return false;
+        }
+        if forbidden & STEALTH_NOT_TAKING_DAMAGE != 0
+            && o.last_damage_source.is_some()
+            && o.last_damage_frame >= self.tick.saturating_sub(1)
+        {
+            return false;
+        }
+        let moving =
+            o.ai.as_ref()
+                .and_then(|ai| ai.motion())
+                .is_some_and(|m| m.is_moving());
+        !(forbidden & STEALTH_NOT_MOVING != 0 && moving)
+    }
+    /// `StealthUpdate::update`.
+    pub(super) fn update_stealth(&mut self, index: usize, slot: usize) -> u32 {
+        let now = self.tick;
+        let o = self.objects[index].as_ref().unwrap();
+        let ModuleData::Stealth {
+            delay,
+            forbidden,
+            innate,
+            ..
+        } = o.modules[slot]
+        else {
+            return SLEEP_FOREVER;
+        };
+        if !innate || Self::effectively_dead(o) {
+            return SLEEP_FOREVER;
+        }
+        let allowed = self.allowed_to_stealth(o, forbidden);
+        let o = self.objects[index].as_mut().unwrap();
+        if allowed {
+            if o.stealth_allowed <= now {
+                o.stealthed = true;
+            }
+        } else {
+            o.stealth_allowed = now + delay;
+            o.stealthed = false;
+        }
+        SLEEP_NONE
+    }
+    /// `StealthDetectorUpdate::update`: enemies stealthed in range stay detected until
+    /// the next scan.
+    pub(super) fn update_stealth_detector(&mut self, index: usize, slot: usize) -> u32 {
+        let now = self.tick;
+        let o = self.objects[index].as_ref().unwrap();
+        let ModuleData::StealthDetector { data, .. } = &o.modules[slot] else {
+            return SLEEP_FOREVER;
+        };
+        let data = data.clone();
+        if data.initially_disabled || Self::effectively_dead(o) {
+            return SLEEP_FOREVER;
+        }
+        let id = o.actor.id;
+        if self.under_construction_site(id) {
+            return SLEEP_NONE;
+        }
+        if let Some(container) = o.contained_by {
+            let allowed = if self.garrisonable(container) {
+                data.while_garrisoned
+            } else {
+                data.while_contained
+            };
+            if !allowed {
+                return data.rate.max(1);
+            }
+        }
+        let (player, position, template) = (o.actor.player, o.position, o.template);
+        let range = if data.range > 0.0 {
+            data.range
+        } else {
+            self.retained
+                .shroud_ranges
+                .get(template)
+                .map_or(0.0, |r| r.0)
+        };
+        let squared = range * range;
+        let found: Vec<usize> = self
+            .objects
+            .iter()
+            .enumerate()
+            .filter_map(|(i, other)| {
+                let other = other.as_ref()?;
+                let (dx, dy) = (
+                    other.position[0] - position[0],
+                    other.position[1] - position[1],
+                );
+                (other.stealthed
+                    && other.actor.player != player
+                    && !Self::effectively_dead(other)
+                    && dx * dx + dy * dy <= squared)
+                    .then_some(i)
+            })
+            .collect();
+        for i in found {
+            // markAsDetected(updateRate + 1).
+            let other = self.objects[i].as_mut().unwrap();
+            other.detected_until = other.detected_until.max(now + data.rate + 1);
+        }
+        data.rate.max(1)
+    }
+    pub(super) fn hash_stealth(&self, words: &mut Vec<u32>) {
+        for o in self.objects() {
+            if o.stealthed || o.detected_until > self.tick {
+                words.extend([o.actor.id, u32::from(o.stealthed), o.detected_until]);
+            }
+        }
+    }
+}

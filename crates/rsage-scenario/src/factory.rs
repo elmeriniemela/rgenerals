@@ -1010,6 +1010,30 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     },
                 }
             }
+            "StealthUpdate" => {
+                let names = table::names("TheStealthLevelNames").unwrap_or(&[]);
+                let forbidden = flags(fields, "StealthForbiddenConditions", names, &[])
+                    .iter()
+                    .filter_map(|n| names.iter().position(|m| m == n))
+                    .fold(0, |bits, bit| bits | (1 << bit));
+                ModuleData::Stealth {
+                    tag,
+                    delay: uint(fields, "StealthDelay", u32::MAX / 2),
+                    forbidden,
+                    innate: boolean(fields, "InnateStealth", true)
+                        && !boolean(fields, "DisguisesAsTeam", false),
+                }
+            }
+            "StealthDetectorUpdate" => ModuleData::StealthDetector {
+                tag,
+                data: rsage_sim::objects::stealth::DetectorData {
+                    rate: uint(fields, "DetectionRate", 1),
+                    range: real(fields, "DetectionRange", 0.0),
+                    while_garrisoned: boolean(fields, "CanDetectWhileGarrisoned", false),
+                    while_contained: boolean(fields, "CanDetectWhileContained", false),
+                    initially_disabled: boolean(fields, "InitiallyDisabled", false),
+                },
+            },
             "FireWeaponUpdate" => ModuleData::FireWeaponUpdate {
                 tag,
                 weapon: match last(fields, "Weapon") {

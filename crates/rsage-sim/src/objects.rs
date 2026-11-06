@@ -36,6 +36,7 @@ pub mod skirmish_ai;
 mod spawn;
 mod special_power;
 mod start;
+pub mod stealth;
 mod supply;
 mod targeting;
 mod team_scripts;
@@ -172,6 +173,20 @@ pub enum ModuleData {
         mux: death::DieMux,
         weapon: String,
     },
+    /// StealthUpdate.
+    Stealth {
+        tag: String,
+        /// StealthDelay in frames.
+        delay: u32,
+        /// StealthForbiddenConditions bits.
+        forbidden: u32,
+        innate: bool,
+    },
+    /// StealthDetectorUpdate.
+    StealthDetector {
+        tag: String,
+        data: stealth::DetectorData,
+    },
     /// FireWeaponUpdate: the weapon at the object's own position.
     FireWeaponUpdate {
         tag: String,
@@ -275,6 +290,8 @@ impl ModuleData {
             | Self::CreateObjectDie { tag, .. }
             | Self::FireWeaponWhenDead { tag, .. }
             | Self::FireWeaponUpdate { tag, .. }
+            | Self::Stealth { tag, .. }
+            | Self::StealthDetector { tag, .. }
             | Self::UnportedDie { tag, .. }
             | Self::DiagnosticSleep { tag, .. }
             | Self::Projectile { tag, .. }
@@ -623,6 +640,10 @@ pub struct Object {
     pre_attack_until: u32,
     /// DISABLED_UNDERPOWERED (a POWERED object of a player without enough power).
     underpowered: bool,
+    /// OBJECT_STATUS_STEALTHED, `m_stealthAllowedFrame`, `m_detectionExpiresFrame`.
+    stealthed: bool,
+    stealth_allowed: u32,
+    detected_until: u32,
     /// `ActiveBody::m_currentSubdualDamage`.
     subdual_damage: f32,
     /// DISABLED_SUBDUED: maximum health is not above the subdual damage.
@@ -1055,6 +1076,9 @@ impl ai::World for View<'_> {
             .as_ref()
             .and_then(|p| p.entry(id))
             .map_or(0.0, |e| e.angle)
+    }
+    fn stealthed_undetected(&self, id: u32) -> bool {
+        self.0.stealthed_undetected(id)
     }
     fn out_of_ammo(&self, id: u32) -> bool {
         self.0
@@ -1530,6 +1554,9 @@ impl World {
             healer_until: 0,
             pre_attack_until: 0,
             underpowered: false,
+            stealthed: false,
+            stealth_allowed: 0,
+            detected_until: 0,
             subdual_damage: 0.0,
             subdued: false,
             heal_soonest: BTreeMap::new(),
@@ -3490,6 +3517,8 @@ impl World {
                     SLEEP_NONE
                 }
                 ModuleData::FireWeaponUpdate { .. } => self.update_fire_weapon(index, slot),
+                ModuleData::Stealth { .. } => self.update_stealth(index, slot),
+                ModuleData::StealthDetector { .. } => self.update_stealth_detector(index, slot),
                 ModuleData::Projectile { .. } => self.update_projectile(index, &mut emit),
                 ModuleData::Missile { .. } => self.update_missile(index, &mut emit),
                 ModuleData::OneShotSpawn { .. } => self.update_one_shot_spawn(index, slot),
@@ -4685,6 +4714,7 @@ impl World {
         self.hash_shroud(&mut shroud);
         self.hash_ranks(&mut shroud);
         self.hash_payloads(&mut shroud);
+        self.hash_stealth(&mut shroud);
         for v in shroud {
             word(v);
         }
@@ -5001,7 +5031,9 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::Upgrade { .. }
         | ModuleData::InstantDeath { .. }
         | ModuleData::UnportedDie { .. } => !update,
-        ModuleData::FireWeaponUpdate { .. } => update,
+        ModuleData::FireWeaponUpdate { .. }
+        | ModuleData::Stealth { .. }
+        | ModuleData::StealthDetector { .. } => update,
         ModuleData::Transport { data, .. } => update && data.slots >= 0,
         ModuleData::AutoHeal { data, .. } => {
             update && data.healing_delay >= 1 && data.radius.is_finite() && data.radius >= 0.0

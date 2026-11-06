@@ -347,3 +347,14 @@ crates (the crate state ends at once), the machine lock, the `follow` variant of
 aggressor attack, map-edge clipping of the guard point, flying-only prefilters beyond the
 AIRCRAFT kind, contained units' weapon-range vision, sleeping AI command refusal, the
 passive AI mood scan and CMD_FROM_SCRIPT as its own source (scripts command as AI).
+
+## Stealth
+
+`StealthUpdate` sets STEALTHED for innate stealth units once allowed for StealthDelay
+(StealthForbiddenConditions: attacking, moving, firing, taking damage).
+`StealthDetectorUpdate` scans DetectionRange (else the vision range) every DetectionRate and
+keeps enemies in it DETECTED until the next scan. A stealthed undetected victim is not a valid
+target, ends an attack on it, and is hidden from other players in the viewer; its owner sees a
+darker unit. Not ported: disguises, granted and rider stealth, the upgrades that add it,
+`RevealDistanceFromTarget`, the `Stealthed` idle-acquire limit, ordering idle enemies to attack on reveal, garrisoned stealth units,
+and the Avenger/IR effects.

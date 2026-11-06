@@ -237,6 +237,10 @@ pub trait World {
     fn reload_data(&self, _id: u32) -> Vec<jet::ReloadData> {
         vec![]
     }
+    /// OBJECT_STATUS_STEALTHED and not OBJECT_STATUS_DETECTED.
+    fn stealthed_undetected(&self, _id: u32) -> bool {
+        false
+    }
     /// `Object::isOutOfAmmo` for weapons that only reload at base.
     fn out_of_ammo(&self, _id: u32) -> bool {
         false
@@ -750,6 +754,10 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         };
         if !self.world.exists(victim) || self.world.effectively_dead(victim) {
             return sm::SUCCESS; // "my, that was easy"
+        }
+        // "If obj is stealthed, can no longer approach."
+        if self.world.stealthed_undetected(victim) {
+            return sm::FAILURE;
         }
         self.ai.current_victim = Some(victim);
         // The victim's team changed (a degarrisoned building): keep attacking only

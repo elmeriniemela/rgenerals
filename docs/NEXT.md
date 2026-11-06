@@ -9,7 +9,7 @@ open; player-visible gaps go first.
 ## Outcome
 
 Every USA unit and building does what its stock button promises. Done: the unarmed roster's
-weapons and runway jet sorties. In order: stealth and detection, drones and the remaining upgrade
+weapons, runway jet sorties, stealth and detection. In order: drones and the remaining upgrade
 modules, SpecialAbility powers, then model condition states and turrets in the viewer.
 
 ## First reads

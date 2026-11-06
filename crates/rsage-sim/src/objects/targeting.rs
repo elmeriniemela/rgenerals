@@ -85,9 +85,8 @@ impl World {
             || Self::effectively_dead(source)
             || Self::effectively_dead(victim)
             || victim_template.is_kind_of("UNATTACKABLE")
-            // The world has no stealth detection: stealth-capable victims count as
-            // stealthed and undetected (they are never acquired).
-            || victim_template.can_stealth
+            // A stealthed, undetected victim is not a valid target.
+            || (victim.stealthed && self.tick >= victim.detected_until)
         {
             return CanAttack::NotPossible;
         }

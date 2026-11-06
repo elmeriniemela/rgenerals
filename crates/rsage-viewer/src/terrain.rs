@@ -649,6 +649,10 @@ impl View {
             {
                 color = color.map(|c| c * f32::from(FOG_FOGGED) / 255.0);
             }
+            // A stealthed unit its owner still sees reads as a darker pulse-free shade.
+            if core.stealthed(actor.id) {
+                color = color.map(|c| c * 0.55);
+            }
             let instance = Instance {
                 position: [p[0], FOOT + p[2] - sink, p[1]],
                 // Swap game XY/Z into view XZ/Y: positive game Z rotation

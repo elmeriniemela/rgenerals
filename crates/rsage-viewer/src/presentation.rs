@@ -30,7 +30,13 @@ pub fn visible(player: &Playback, reveal: bool, o: &rsage_sim::objects::Object) 
     let Some(local) = player.local else {
         return true;
     };
-    if reveal || o.actor.player == local || core.shroud().is_none() {
+    if reveal || o.actor.player == local {
+        return true;
+    }
+    if core.stealthed_undetected(o.actor.id) {
+        return false;
+    }
+    if core.shroud().is_none() {
         return true;
     }
     if core.templates()[o.template].is_kind_of("IMMOBILE") {
