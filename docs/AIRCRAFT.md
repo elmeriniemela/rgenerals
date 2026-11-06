@@ -77,8 +77,17 @@ JetAIStateMachine states.
 | Pending | Idle (not reloading): the stored order runs | `jet_idle_update` |
 | WINGS | `moveTowardsPositionOther` with MinSpeed slowdown, `maintainCurrentPositionWings` circling the maintain position, `handleBehaviorZ` toward the goal height under PRECISE_Z_POS, ultra-accurate lift (2x net accel, 3x lift cap, negative lift), `m_maxSpeed` | `locomotor.rs` |
 
-`scenarios/raptor-takeoff.json` shows a parked Raptor ordered east. After
-`ReturnToBaseIdleTime` an idle flying jet would return to base: a boundary note.
+`scenarios/raptor-takeoff.json` shows a parked Raptor ordered east.
+
+## Runway jets: sortie and return
+
+An attack order takes off, closes and fires; a jet too close flies to the opposite side
+(`computeApproachTarget`'s retreat). When every RETURN_TO_BASE weapon is empty the attack
+state fails (`isOutOfAmmo`) and an idle jet runs RETURNING_FOR_LANDING to the runway approach,
+LANDING_AWAIT_CLEARANCE, LANDING (approach, runway end, runway start at reduced speed),
+TAXI_FROM_LANDING, the park orient and RELOAD_AMMO; so does `ReturnToBaseIdleTime`.
+`scenarios/raptor-sortie.json` shows it. Subset: landing speed is the larger of MinSpeed and
+half speed, and the first landing runway reservation has no circling pattern.
 
 ## Shot down
 
@@ -96,8 +105,7 @@ weapons. `HelicopterSlowDeathBehavior` extends the slow death:
 
 ## Not ported
 
-Runway jet returns, landing, taxi to parking and the dead-airfield states, jet attacks
-and their out-of-ammo damage, better-parking-space reassignment, aircraft carriers,
+The dead-airfield states, out-of-ammo damage, better-parking-space reassignment, aircraft carriers,
 landing on an airfield (`doLandingCommand`) and parked healing, the minimum-height draw
 offset, JETEXHAUST conditions, lockon; in the death spiral the blade bone position
 (blade debris start at the copter), tree collisions, bridge layers, pilot ejection,

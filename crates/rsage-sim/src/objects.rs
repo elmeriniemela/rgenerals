@@ -1056,6 +1056,11 @@ impl ai::World for View<'_> {
             .and_then(|p| p.entry(id))
             .map_or(0.0, |e| e.angle)
     }
+    fn out_of_ammo(&self, id: u32) -> bool {
+        self.0
+            .index(id)
+            .is_some_and(|index| self.0.out_of_special_reload_ammo(index))
+    }
     fn reload_data(&self, id: u32) -> Vec<ai::jet::ReloadData> {
         self.0.reload_data(id)
     }
@@ -1091,6 +1096,11 @@ impl ai::World for View<'_> {
             downhill_only: d.downhill_only,
             close_enough: spec.close_enough,
             max_speed: d.speed,
+            min_speed: d
+                .air
+                .as_ref()
+                .and_then(|a| a.wings.as_ref())
+                .map_or(0.0, |w| w.min_speed),
             works_when_dead: d.works_when_dead,
             lift: d.air.as_ref().map_or(0.0, |a| a.lift),
         })
@@ -2121,6 +2131,30 @@ impl World {
             .pending = None;
         false
     }
+    /// `JetAIUpdate::isOutOfSpecialReloadAmmo`.
+    fn out_of_special_reload_ammo(&self, index: usize) -> bool {
+        let o = self.objects[index].as_ref().unwrap();
+        let Some(d) = self.templates[o.template].definitions.as_ref() else {
+            return false;
+        };
+        let (mut specials, mut out) = (0, 0);
+        for slot in 0..3 {
+            let Some(w) = d.slot(slot) else { continue };
+            if !w.return_to_base {
+                continue;
+            }
+            specials += 1;
+            let remaining = if slot == 0 {
+                o.actor.ammo
+            } else {
+                o.slots[slot - 1].ammo
+            };
+            if remaining == 0 {
+                out += 1;
+            }
+        }
+        specials > 0 && out == specials
+    }
     /// JetAIUpdate::update's idle branch: an idle jet re-issues its pending command.
     fn jet_idle_update(&mut self, index: usize) {
         let o = self.objects[index].as_ref().unwrap();
@@ -2139,6 +2173,22 @@ impl World {
                 .return_to_base = 0;
             return;
         }
+        // isOutOfSpecialReloadAmmo: every RETURN_TO_BASE weapon is empty.
+        if jet.allow_air_loco && self.out_of_special_reload_ammo(index) {
+            let id = o.actor.id;
+            self.objects[index]
+                .as_mut()
+                .unwrap()
+                .jet
+                .as_mut()
+                .unwrap()
+                .return_to_base = 0;
+            self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
+                ai.jet_return_for_landing(view, id, rng, effects, ctx)
+            });
+            return;
+        }
+        let o = self.objects[index].as_ref().unwrap();
         let Some((cmd, source)) = jet.pending.filter(|_| state != Some(ai::jet::RELOAD_AMMO))
         else {
             // m_returnToBaseFrame: an idle flying jet heads home after ReturnToBaseIdleTime.
@@ -2148,7 +2198,9 @@ impl World {
             let j = self.objects[index].as_mut().unwrap().jet.as_mut().unwrap();
             if j.return_to_base != 0 && now >= j.return_to_base && j.allow_air_loco {
                 j.return_to_base = 0;
-                self.boundary(id, "jet: returning to base and landing not ported");
+                self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
+                    ai.jet_return_for_landing(view, id, rng, effects, ctx)
+                });
             } else if j.return_to_base == 0 && idle > 0 && j.allow_air_loco {
                 j.return_to_base = now + idle;
             }
@@ -2697,6 +2749,7 @@ impl World {
                 query,
                 within_range: false,
                 center: [0.0; 3],
+                orientation: 0.0,
             });
         };
         let victim_radius = self.bounding_circle_radius(v.template).unwrap_or(0.0);
@@ -2721,6 +2774,11 @@ impl World {
             query,
             within_range: self.query(id, victim).is_some_and(|q| q.within_range),
             center: [v.position[0], v.position[1], v.position[2] + center_offset],
+            orientation: self
+                .partition
+                .as_ref()
+                .and_then(|p| p.entry(id))
+                .map_or(0.0, |e| e.angle),
         })
     }
     fn attack_inputs(&self, id: u32, victim: u32) -> attack::Inputs {

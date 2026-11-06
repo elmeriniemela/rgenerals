@@ -396,3 +396,12 @@ cargo run --release -p rsage-viewer -- scenarios/skirmish-play.json
 Change: command bar, build placement, minimap, control groups, fog drawing and map objects.
 Look at: a whole match. Build with the Dozer, gather supplies, train, attack; button labels,
 hotkeys and gray states; the ghost's green/red; fog edges; map objects' models and picking.
+
+## Raptor sortie
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/raptor-sortie.json
+```
+
+Change: runway jets fly the whole sortie. Look at: takeoff, the attack run, the flight home,
+landing along the runway, the taxi to the space and the reload wait.

@@ -783,6 +783,40 @@ impl AttackQuery {
             range * dir[2] + target[2],
         ])
     }
+    /// `Weapon::computeApproachTarget`'s too-close branch for an airborne source: fly to
+    /// the opposite side (no 180 degree turn), halfway between the ranges.
+    pub fn retreat_target(&self, source: [f32; 3], orientation: f32) -> [f32; 3] {
+        let target = self.victim.as_ref().map_or(self.victim_pos, |v| v.position);
+        let mut dir = [
+            source[0] - target[0],
+            source[1] - target[1],
+            source[2] - target[2],
+        ];
+        let length = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt();
+        if length > 0.0 {
+            dir = dir.map(|v| v / length);
+        }
+        let angle = (-dir[1]).atan2(-dir[0]);
+        let mut relative = orientation - angle;
+        if relative > 2.0 * std::f32::consts::PI {
+            relative -= 2.0 * std::f32::consts::PI;
+        }
+        if relative < -2.0 * std::f32::consts::PI {
+            relative += 2.0 * std::f32::consts::PI;
+        }
+        if relative.abs() < std::f32::consts::FRAC_PI_2 {
+            dir = dir.map(|v| -v);
+        }
+        let mut range = (self.attack_range + self.minimum_range) / 2.0 + self.shooter_radius;
+        if let Some(v) = &self.victim {
+            range += v.bounding_radius;
+        }
+        [
+            range * dir[0] + target[0],
+            range * dir[1] + target[1],
+            range * dir[2] + target[2],
+        ]
+    }
     /// Weapon::getAttackDistance with ATTACK_RANGE_IS_2D.
     pub fn attack_distance(&self) -> f32 {
         let mut range = self.attack_range;

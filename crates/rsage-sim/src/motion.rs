@@ -822,11 +822,14 @@ impl Motion {
         let above_terrain =
             ctx.position[2] > ctx.finder.ground_height(ctx.position[0], ctx.position[1]);
         if self.mover.airborne && above_terrain {
-            let Some(mut approach) = target.query.approach_target(ctx.position) else {
-                ctx.boundaries
-                    .push("attack: minimum-range approach retreat not ported");
-                return false;
-            };
+            let mut approach = target
+                .query
+                .approach_target(ctx.position)
+                .unwrap_or_else(|| {
+                    target
+                        .query
+                        .retreat_target(ctx.position, target.orientation)
+                });
             let mover = self.mover;
             ctx.finder
                 .adjust_aircraft_target_destination(&mover, &target.query, &mut approach);
@@ -898,6 +901,8 @@ pub struct AttackTarget {
     pub within_range: bool,
     /// The victim's getCenterPosition (requestAttackPath's destination).
     pub center: [f32; 3],
+    /// The attacker's orientation (`computeApproachTarget`'s retreat).
+    pub orientation: f32,
 }
 
 /// AIInternalMoveToState fields; each move-type state owns one instance.

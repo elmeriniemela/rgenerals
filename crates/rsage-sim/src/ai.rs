@@ -237,6 +237,10 @@ pub trait World {
     fn reload_data(&self, _id: u32) -> Vec<jet::ReloadData> {
         vec![]
     }
+    /// `Object::isOutOfAmmo` for weapons that only reload at base.
+    fn out_of_ammo(&self, _id: u32) -> bool {
+        false
+    }
     /// What `reserveRunway(id, landing)` would answer now.
     fn runway_available(&self, _id: u32, _landing: bool) -> bool {
         false
@@ -675,6 +679,9 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         if exit.is_some_and(|e| e.should_exit(self.world.now(), self.attack_goal_position())) {
             return sm::SUCCESS;
         }
+        if self.world.out_of_ammo(self.id) {
+            return sm::FAILURE;
+        }
         // AIAttackState::onEnter (mood matrix, construction and ammo checks
         // pass for the ported subset).
         let Some(victim) = self.ai.goal_object else {
@@ -733,6 +740,10 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         let now = self.world.now();
         if exit.is_some_and(|e| e.should_exit(now, self.attack_goal_position())) {
             return sm::SUCCESS;
+        }
+        // "units which never auto-reload, like the Raptor".
+        if self.world.out_of_ammo(self.id) {
+            return sm::FAILURE;
         }
         let Some(victim) = self.ai.goal_object else {
             return sm::SUCCESS;
@@ -983,6 +994,10 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             jet::TAKING_OFF_AWAIT_CLEARANCE => self.jet_await_runway_enter(),
             jet::PAUSE_BEFORE_TAKEOFF => self.jet_pause_enter(),
             jet::TAKING_OFF => self.jet_takeoff_enter(),
+            jet::RETURNING_FOR_LANDING => self.jet_return_enter(),
+            jet::LANDING_AWAIT_CLEARANCE => self.jet_await_landing_enter(),
+            jet::LANDING => self.jet_landing_enter(),
+            jet::TAXI_FROM_LANDING => self.jet_taxi_to_parking_enter(),
             jet::ORIENT_FOR_PARKING_PLACE => self.jet_orient_enter(),
             jet::RELOAD_AMMO => self.jet_reload_enter(),
             AI_EXIT => {
@@ -1075,7 +1090,12 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             AI_DOCK => dock::update(self),
             AI_ENTER => self.update_enter(),
             AI_EXIT => self.update_exit(),
-            jet::TAXI_FROM_HANGAR | jet::TAXI_TO_TAKEOFF => self.jet_taxi_update(),
+            jet::TAXI_FROM_HANGAR | jet::TAXI_TO_TAKEOFF | jet::TAXI_FROM_LANDING => {
+                self.jet_taxi_update()
+            }
+            jet::RETURNING_FOR_LANDING => self.jet_return_update(),
+            jet::LANDING_AWAIT_CLEARANCE => self.jet_await_landing_update(),
+            jet::LANDING => self.jet_landing_update(),
             jet::TAKING_OFF_AWAIT_CLEARANCE => self.jet_await_runway_update(),
             jet::PAUSE_BEFORE_TAKEOFF => self.jet_pause_update(),
             jet::TAKING_OFF => self.jet_takeoff_update(),
@@ -1092,7 +1112,11 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
     }
     fn exit(&mut self, state: u32) {
         match state {
-            jet::TAXI_FROM_HANGAR | jet::TAXI_TO_TAKEOFF => self.jet_taxi_exit(),
+            jet::TAXI_FROM_HANGAR | jet::TAXI_TO_TAKEOFF | jet::TAXI_FROM_LANDING => {
+                self.jet_taxi_exit()
+            }
+            jet::LANDING_AWAIT_CLEARANCE => self.jet_await_runway_exit(),
+            jet::LANDING => self.jet_landing_exit(),
             jet::TAKING_OFF_AWAIT_CLEARANCE => self.jet_await_runway_exit(),
             jet::PAUSE_BEFORE_TAKEOFF => self.jet_pause_exit(),
             jet::TAKING_OFF => self.jet_takeoff_exit(),
@@ -1260,6 +1284,27 @@ impl Ai {
             ctx,
             CommandSource::Ai,
             jet::TAKING_OFF_AWAIT_CLEARANCE,
+            |_| {},
+        );
+        true
+    }
+    /// `getStateMachine()->setState(RETURNING_FOR_LANDING)`.
+    pub fn jet_return_for_landing<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+    ) -> bool {
+        self.command(
+            world,
+            id,
+            rng,
+            effects,
+            ctx,
+            CommandSource::Ai,
+            jet::RETURNING_FOR_LANDING,
             |_| {},
         );
         true

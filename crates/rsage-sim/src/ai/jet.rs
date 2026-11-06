@@ -2,8 +2,8 @@
 //! parking space, orienting in it and reloading. Original source copyright
 //! Electronic Arts; see docs/LICENSE.md and docs/NOTICE.md.
 //!
-//! Explicit boundaries: runway takeoff and landing, returning for ammo, the
-//! dead-airfield states and aircraft carriers (flight-deck taxi locations).
+//! Explicit boundaries: the dead-airfield states and aircraft carriers (flight-deck
+//! taxi locations).
 use super::{Bound, World};
 use crate::motion::MoveState;
 use crate::route::Path;
@@ -15,8 +15,12 @@ pub const TAKING_OFF_AWAIT_CLEARANCE: u32 = 1002;
 pub const TAXI_TO_TAKEOFF: u32 = 1003;
 pub const PAUSE_BEFORE_TAKEOFF: u32 = 1004;
 pub const TAKING_OFF: u32 = 1005;
+pub const RETURNING_FOR_LANDING: u32 = 1006;
+pub const LANDING_AWAIT_CLEARANCE: u32 = 1007;
+pub const LANDING: u32 = 1008;
 pub const ORIENT_FOR_PARKING_PLACE: u32 = 1009;
 pub const RELOAD_AMMO: u32 = 1010;
+pub const TAXI_FROM_LANDING: u32 = 1011;
 
 /// JetAIUpdate's per-object state used by the ported jet states.
 #[derive(Debug, Clone, Default)]
@@ -90,6 +94,14 @@ pub fn definitions(needs_runway: bool) -> Vec<sm::Definition> {
             d(TAXI_TO_TAKEOFF, PAUSE_BEFORE_TAKEOFF, super::AI_IDLE),
             d(PAUSE_BEFORE_TAKEOFF, TAKING_OFF, super::AI_IDLE),
             d(TAKING_OFF, super::AI_IDLE, super::AI_IDLE),
+            d(
+                RETURNING_FOR_LANDING,
+                LANDING_AWAIT_CLEARANCE,
+                super::AI_IDLE,
+            ),
+            d(LANDING_AWAIT_CLEARANCE, LANDING, super::AI_IDLE),
+            d(LANDING, TAXI_FROM_LANDING, super::AI_IDLE),
+            d(TAXI_FROM_LANDING, ORIENT_FOR_PARKING_PLACE, super::AI_IDLE),
             d(TAXI_FROM_HANGAR, ORIENT_FOR_PARKING_PLACE, super::AI_IDLE),
             d(ORIENT_FOR_PARKING_PLACE, RELOAD_AMMO, super::AI_IDLE),
             d(RELOAD_AMMO, super::AI_IDLE, super::AI_IDLE),
@@ -150,6 +162,177 @@ impl<W: World> Bound<'_, '_, W> {
         let code = m.enter_out_of_the_way(&mut st, c, path);
         self.jet().taxi_move = st;
         code
+    }
+    /// JetOrHeliTaxiState(TO_PARKING)::onEnter on a normal airfield: runway prep, the
+    /// turn point, the parking space. Grounded: no more air locomotion.
+    pub(super) fn jet_taxi_to_parking_enter(&mut self) -> i32 {
+        let id = self.id;
+        if let Some(m) = self.motion.as_deref_mut() {
+            m.mover.can_path_through_units = true;
+        }
+        let j = self.jet();
+        j.takeoff = false;
+        j.landing = true;
+        j.taxi = true;
+        self.effects.jet_air_loco = Some(false);
+        let Some(info) = self.world.parking_info(id) else {
+            return sm::SUCCESS;
+        };
+        let producer = self.world.producer(id);
+        let taxi = self.world.locomotor_set(id, true);
+        let (Some(m), Some(c)) = (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) else {
+            return sm::FAILURE;
+        };
+        if let Some(set) = taxi {
+            m.set_locomotor(
+                set.surfaces,
+                set.downhill_only,
+                set.close_enough,
+                set.max_speed,
+                set.works_when_dead,
+            );
+        }
+        let orient = (info.runway_prep[1] - info.parking_space[1])
+            .atan2(info.runway_prep[0] - info.parking_space[0]);
+        let mut points = vec![info.runway_prep];
+        if crate::locomotor::normalize(orient - info.parking_orientation).abs()
+            > std::f32::consts::PI / 128.0
+            && let Some([x, y]) = intersect_infinite_lines(
+                [info.parking_space[0], info.parking_space[1]],
+                info.parking_orientation,
+                [info.runway_prep[0], info.runway_prep[1]],
+                info.parking_orientation + std::f32::consts::PI / 2.0,
+            )
+        {
+            points.push([x, y, (info.parking_space[2] + info.runway_prep[2]) * 0.5]);
+        }
+        points.push(info.parking_space);
+        let path = Path::preset(c.position, &points);
+        self.effects.ultra_accurate = Some(true);
+        m.mover.ignored_obstacle = producer;
+        let mut st = std::mem::take(&mut self.ai.jet.as_mut().unwrap().taxi_move);
+        let code = m.enter_out_of_the_way(&mut st, c, path);
+        self.jet().taxi_move = st;
+        code
+    }
+    /// JetOrHeliReturnForLandingState::onEnter: fly to the space's runway approach.
+    pub(super) fn jet_return_enter(&mut self) -> i32 {
+        let Some(info) = self.world.parking_info(self.id) else {
+            return sm::FAILURE;
+        };
+        let goal = if self.jet().needs_runway {
+            info.runway_approach
+        } else {
+            info.parking_space
+        };
+        let (Some(m), Some(c)) = (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) else {
+            return sm::FAILURE;
+        };
+        let mut st = std::mem::take(&mut self.ai.jet.as_mut().unwrap().taxi_move);
+        let code = m.enter_move_to(&mut st, c, goal);
+        self.jet().taxi_move = st;
+        code
+    }
+    pub(super) fn jet_return_update(&mut self) -> i32 {
+        if self.world.effectively_dead(self.id) {
+            return sm::FAILURE;
+        }
+        let (Some(m), Some(c)) = (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) else {
+            return sm::FAILURE;
+        };
+        let mut st = std::mem::take(&mut self.ai.jet.as_mut().unwrap().taxi_move);
+        let code = m.update_move_to(&mut st, c);
+        self.jet().taxi_move = st;
+        code
+    }
+    /// JetAwaitingRunwayState(landing): circle until the runway is free.
+    pub(super) fn jet_await_landing_enter(&mut self) -> i32 {
+        let j = self.jet();
+        j.takeoff = false;
+        j.landing = true;
+        j.circling = true;
+        sm::CONTINUE
+    }
+    pub(super) fn jet_await_landing_update(&mut self) -> i32 {
+        if self.world.effectively_dead(self.id) {
+            return sm::FAILURE;
+        }
+        if self.world.parking_info(self.id).is_none() {
+            return sm::FAILURE; // the airfield died: the dead-airfield states are unported.
+        }
+        let granted = self.world.runway_available(self.id, true);
+        self.effects.reserve_runway = Some(true);
+        if granted {
+            return sm::SUCCESS;
+        }
+        if let Some(m) = self.motion.as_deref_mut() {
+            m.set_goal_none();
+        }
+        sm::CONTINUE
+    }
+    /// JetTakeoffOrLandingState(landing)::onEnter: approach, runway end, runway start,
+    /// at minimum speed with full lift.
+    pub(super) fn jet_landing_enter(&mut self) -> i32 {
+        if self.world.effectively_dead(self.id) {
+            return sm::FAILURE;
+        }
+        let j = self.jet();
+        j.takeoff = false;
+        j.landing = true;
+        self.effects.jet_air_loco = Some(true);
+        let Some(set) = self.world.locomotor_set(self.id, false) else {
+            return sm::FAILURE;
+        };
+        if let Some(m) = self.motion.as_deref_mut() {
+            m.set_locomotor(
+                set.surfaces,
+                set.downhill_only,
+                set.close_enough,
+                set.min_speed.max(set.max_speed * 0.5),
+                set.works_when_dead,
+            );
+        }
+        self.effects.loco_max_lift = Some(crate::locomotor::BIGNUM);
+        self.effects.ultra_accurate = Some(true);
+        let producer = self.world.producer(self.id);
+        if let Some(m) = self.motion.as_deref_mut() {
+            m.mover.ignored_obstacle = producer;
+        }
+        let Some(info) = self.world.parking_info(self.id) else {
+            return sm::SUCCESS;
+        };
+        let path = vec![info.runway_approach, info.runway_end, info.runway_start];
+        let (Some(m), Some(c)) = (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) else {
+            return sm::FAILURE;
+        };
+        let j = self.ai.jet.as_mut().unwrap();
+        j.takeoff_path = path.clone();
+        j.takeoff_follow.enter_with(m, c, &path, false, false)
+    }
+    pub(super) fn jet_landing_update(&mut self) -> i32 {
+        if self.world.effectively_dead(self.id) {
+            return sm::FAILURE;
+        }
+        self.effects.loco_max_lift = Some(crate::locomotor::BIGNUM);
+        let (Some(m), Some(c)) = (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) else {
+            return sm::FAILURE;
+        };
+        let j = self.ai.jet.as_mut().unwrap();
+        let path = j.takeoff_path.clone();
+        let mut goal = [0.0; 3];
+        j.takeoff_follow.update(m, c, &path, &mut goal)
+    }
+    /// JetTakeoffOrLandingState(landing)::onExit: the space stays, the runway goes.
+    pub(super) fn jet_landing_exit(&mut self) {
+        if let Some(m) = self.motion.as_deref_mut() {
+            self.ai.jet.as_mut().unwrap().takeoff_follow.exit(m);
+            m.mover.ignored_obstacle = 0;
+        }
+        let j = self.jet();
+        j.takeoff = false;
+        j.landing = false;
+        self.effects.ultra_accurate = Some(false);
+        self.effects.release_runway = true;
     }
     /// JetOrHeliTaxiState::update (the base parking behavior never finds a better
     /// space).
@@ -496,6 +679,8 @@ pub struct LocoSet {
     pub downhill_only: bool,
     pub close_enough: f32,
     pub max_speed: f32,
+    /// Locomotor MinSpeed (wings).
+    pub min_speed: f32,
     pub works_when_dead: bool,
     /// getMaxLift of a fresh locomotor.
     pub lift: f32,
