@@ -3,7 +3,7 @@
   "expect": [
     {
       "tick": 4200,
-      "object": 157,
+      "object": 159,
       "see": "The Ranger team's OnCreate script guards [Skirmish]MyInnerPerimeter, qualified to InnerPerimeter2: it waits at the polygon's bounding-box center",
       "state": "AI_GUARD",
       "team": "USA N 1ST Wave Rangers1",
@@ -16,7 +16,7 @@
     },
     {
       "tick": 4200,
-      "object": 168,
+      "object": 170,
       "see": "The Humvee team guards OuterPerimeter2 at that polygon's center",
       "state": "AI_GUARD",
       "team": "USA N 1ST Wave Humvees1",
@@ -29,7 +29,7 @@
     },
     {
       "tick": 4400,
-      "object": 168,
+      "object": 170,
       "see": "The intruder still walks through the combat zone, outside the outer polygon: the Humvees stay",
       "state": "AI_GUARD",
       "near": [
@@ -41,7 +41,7 @@
     },
     {
       "tick": 4800,
-      "object": 168,
+      "object": 170,
       "see": "It crossed into OuterPerimeter2; the next guard scan finds it inside the polygon and the Humvees chase",
       "state": "AI_GUARD",
       "near": [
@@ -52,7 +52,7 @@
     },
     {
       "tick": 5000,
-      "object": 157,
+      "object": 159,
       "see": "The inner-perimeter Rangers never fire: the intruder never entered InnerPerimeter2",
       "state": "AI_GUARD",
       "near": [
@@ -64,19 +64,19 @@
     },
     {
       "tick": 5100,
-      "object": 168,
+      "object": 170,
       "see": "The Humvees fire their turret guns at it",
       "min_shots": 1
     },
     {
       "tick": 5100,
-      "object": 158,
+      "object": 160,
       "see": "The Humvees kill the intruding Ranger",
       "dead": true
     },
     {
       "tick": 5400,
-      "object": 168,
+      "object": 170,
       "see": "With no enemy left the Humvee returns to the area center and guards again",
       "state": "AI_GUARD",
       "near": [
@@ -165,7 +165,7 @@
         "type": "create_selected_group",
         "new_group": true,
         "objects": [
-          151
+          152
         ]
       }
     },
@@ -190,7 +190,7 @@
         "type": "create_selected_group",
         "new_group": true,
         "objects": [
-          152
+          153
         ]
       }
     },
@@ -210,7 +210,7 @@
         "type": "create_selected_group",
         "new_group": true,
         "objects": [
-          158
+          160
         ]
       }
     },

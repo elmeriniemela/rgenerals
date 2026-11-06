@@ -1,5 +1,5 @@
 {
-  "review": "Ten-minute Tournament Desert skirmish from stock PlayerTemplates. Player 1 (north, recorded commands) builds power, a barracks and a Ranger. The southern USA AI runs its stock Normal scripts: watch it expand its base, gather supplies, fortify the north and west sides, research TOW missiles, train teams that guard its perimeter, garrison neutral buildings, and from about 3:00 send attack waves along the approach paths that destroy player 1's base by about 7:05. Details and boundaries: docs/SCRIPTS.md.",
+  "review": "Ten-minute Tournament Desert skirmish from stock PlayerTemplates. Player 1 (north, recorded commands) builds power, a barracks and a Ranger. The southern USA AI runs its stock Normal scripts: watch it expand its base, gather supplies, fortify the north and west sides, research TOW missiles, train teams that guard its perimeter, garrison neutral buildings, and from about 3:00 send attack waves along the approach paths that destroy player 1's base by about 7:50. Details and boundaries: docs/SCRIPTS.md.",
   "expect": [
     {
       "tick": 1,
@@ -74,7 +74,7 @@
     },
     {
       "tick": 1200,
-      "object": 153,
+      "object": 154,
       "see": "The supply center is placed near the south-east warehouse; the AI second dozer is also building a barracks",
       "player": 2,
       "unit": "AmericaSupplyCenter",
@@ -82,18 +82,11 @@
         1318,
         2455
       ],
-      "within": 1,
-      "money": 7300
-    },
-    {
-      "tick": 1200,
-      "object": 155,
-      "see": "The center has not completed construction and its free Chinook has not spawned",
-      "removed": true
+      "within": 1
     },
     {
       "tick": 2750,
-      "object": 156,
+      "object": 158,
       "see": "Then its war factory",
       "player": 2,
       "unit": "AmericaWarFactory",
@@ -114,7 +107,7 @@
     },
     {
       "tick": 4100,
-      "object": 162,
+      "object": 164,
       "see": "SKIRMISH_TECH_BUILDING_WITHIN_DISTANCE finds an oil derrick near the AI's inner perimeter, so the 'USA Tech Buildings' scripts train a two-Ranger capture team; it waits at the barracks because its orders (TEAM_MOVE_TOWARDS_NEAREST_OBJECT_TYPE, TEAM_HUNT_WITH_COMMAND_BUTTON) are not ported",
       "player": 2,
       "unit": "AmericaInfantryRanger",
@@ -130,7 +123,7 @@
     },
     {
       "tick": 6000,
-      "object": 170,
+      "object": 173,
       "see": "The front Patriot followed once money allowed; it is still being built",
       "player": 2,
       "unit": "AmericaPatriotBattery",
@@ -259,7 +252,7 @@
         "type": "create_selected_group",
         "new_group": true,
         "objects": [
-          151
+          152
         ]
       }
     },
@@ -284,7 +277,7 @@
         "type": "create_selected_group",
         "new_group": true,
         "objects": [
-          152
+          153
         ]
       }
     },

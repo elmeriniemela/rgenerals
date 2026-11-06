@@ -389,6 +389,10 @@ impl World {
     }
     /// `CrateCollide::onCollide` for crates on the ground and what touches them.
     pub(super) fn update_crates(&mut self) {
+        // Worlds without geometry (the factory coverage world) have no contacts.
+        if self.retained.geometries.is_empty() {
+            return;
+        }
         let crates: Vec<(u32, [f32; 3], f32, u32, CrateData)> = self
             .objects()
             .filter(|o| o.contained_by.is_none())
