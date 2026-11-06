@@ -1010,6 +1010,34 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     },
                 }
             }
+            "BattlePlanUpdate" => ModuleData::BattlePlan {
+                tag,
+                data: {
+                    let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
+                    rsage_sim::objects::battle_plan::Data {
+                        power: match last(fields, "SpecialPowerTemplate") {
+                            Some(Value::Str(s)) => s.clone(),
+                            Some(Value::Tokens(t)) => t.first().cloned().unwrap_or_default(),
+                            _ => String::new(),
+                        },
+                        animation: [
+                            uint(fields, "BombardmentPlanAnimationTime", 0),
+                            uint(fields, "HoldTheLinePlanAnimationTime", 0),
+                            uint(fields, "SearchAndDestroyPlanAnimationTime", 0),
+                        ],
+                        idle: uint(fields, "TransitionIdleTime", 0),
+                        valid: flags(fields, "ValidMemberKindOf", kinds, &[]),
+                        invalid: flags(fields, "InvalidMemberKindOf", kinds, &[]),
+                        paralyze: uint(fields, "BattlePlanChangeParalyzeTime", 0),
+                        hold_armor: real(fields, "HoldTheLinePlanArmorDamageScalar", 1.0),
+                        hold_max_health: real(
+                            fields,
+                            "StrategyCenterHoldTheLineMaxHealthScalar",
+                            1.0,
+                        ),
+                    }
+                },
+            },
             "SlavedUpdate" => ModuleData::Slaved {
                 tag,
                 data: rsage_sim::objects::payload::SlaveData {

@@ -748,6 +748,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::FireWeaponUpdate { .. } => ("FireWeaponUpdate", true),
                 ModuleData::OclUpdate { .. } => ("OCLUpdate", true),
                 ModuleData::Slaved { .. } => ("SlavedUpdate", true),
+                ModuleData::BattlePlan { .. } => ("BattlePlanUpdate", true),
                 ModuleData::Crate { .. } => ("CrateCollide", true),
                 ModuleData::Stealth { .. } => ("StealthUpdate", true),
                 ModuleData::StealthDetector { .. } => ("StealthDetectorUpdate", true),

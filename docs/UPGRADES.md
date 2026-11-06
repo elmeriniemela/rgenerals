@@ -113,3 +113,12 @@ source once a second: repair a master below `RepairWhenBelowHealth%`, close on i
 return within `GuardMaxRange`, and dies with the master (the original disables it to crash).
 `scenarios/humvee-drone.json` shows it. Not ported: scouting, drone spotting's range bonus,
 repair timing and sparks, drone-only weapon conditions.
+
+## Battle plans
+
+`BattlePlanUpdate` runs the Strategy Center's idle, unpacking, active and packing transitions;
+the OPTION_ONE..THREE buttons choose the plan. Active plans set the player's army weapon bonus
+conditions (GameData's BATTLEPLAN_* bonuses) for ValidMemberKindOf objects, and HoldTheLine
+scales their damage taken and the center's maximum health. Ending a plan paralyzes the army for
+BattlePlanChangeParalyzeTime. Not ported: Bombardment's turret, SearchAndDestroy's sight range and
+stealth detection, the announcements. The center's `SpecialAbility` module has no recharge here.

@@ -422,3 +422,11 @@ cargo run --release -p rsage-viewer -- scenarios/humvee-drone.json
 ```
 
 Change: object creation upgrades and SlavedUpdate. Look at: the drone hovering, following.
+
+## Battle plans
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/strategy-center-plan.json
+```
+
+Change: BattlePlanUpdate. Look at: the plan buttons showing checked, the health doubling.

@@ -202,6 +202,8 @@ impl World {
                 self.start_power_recharge(id, slot, power);
                 self.create_ocl_at(&list, id, creation, aim, angle);
             }
+            // The Strategy Center's plan was chosen before this call.
+            _ if self.battle_plan_desired(id).is_some() => {}
             _ => self.boundary(id, "special power: module kind not ported"),
         }
     }

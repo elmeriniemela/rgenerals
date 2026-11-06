@@ -23,6 +23,7 @@ mod group;
 mod heal;
 pub use contain::{GarrisonData, TransportData};
 pub use heal::AutoHealData;
+pub mod battle_plan;
 mod missile;
 mod ocl;
 pub mod payload;
@@ -173,6 +174,11 @@ pub enum ModuleData {
         mux: death::DieMux,
         weapon: String,
     },
+    /// BattlePlanUpdate on a Strategy Center.
+    BattlePlan {
+        tag: String,
+        data: battle_plan::Data,
+    },
     /// SlavedUpdate: a drone serving the object that created it.
     Slaved {
         tag: String,
@@ -311,6 +317,7 @@ impl ModuleData {
             | Self::Stealth { tag, .. }
             | Self::OclUpdate { tag, .. }
             | Self::Slaved { tag, .. }
+            | Self::BattlePlan { tag, .. }
             | Self::Crate { tag, .. }
             | Self::StealthDetector { tag, .. }
             | Self::UnportedDie { tag, .. }
@@ -504,7 +511,13 @@ pub enum Message {
     /// MSG_PURCHASE_SCIENCE.
     PurchaseScience { science: String },
     /// MSG_DO_SPECIAL_POWER: the source object, else the selected group.
-    DoSpecialPower { power: String, source: Option<u32> },
+    /// `option`: the button's OPTION_ONE..THREE (1..3), 0 for none.
+    DoSpecialPower {
+        power: String,
+        source: Option<u32>,
+        #[serde(default)]
+        option: u8,
+    },
     /// MSG_DO_SPECIAL_POWER_AT_LOCATION.
     DoSpecialPowerAtLocation {
         power: String,
@@ -666,6 +679,9 @@ pub struct Object {
     pre_attack_until: u32,
     /// DISABLED_UNDERPOWERED (a POWERED object of a player without enough power).
     underpowered: bool,
+    /// BattlePlanUpdate's status, and DISABLED_PARALYZED's end frame.
+    battle_plan: battle_plan::State,
+    paralyzed_until: u32,
     /// SlavedUpdate::m_slaver.
     slaver: Option<u32>,
     /// OCLUpdate::m_nextCreationFrame.
@@ -821,6 +837,8 @@ pub struct World {
     /// `Player::m_specialPowerReadyTimerList`: (player, power) -> ready frame, in
     /// insertion order per player.
     shared_power_timers: Vec<(u32, String, u32)>,
+    /// `Player::changeBattlePlan` counts and bonuses by player.
+    battle_plans: BTreeMap<u32, battle_plan::PlayerPlans>,
     /// `Player` rank and sciences by player.
     ranks: BTreeMap<u32, crate::science::PlayerRank>,
     /// The victory conditions once enabled, and `Player::m_isPlayerDead` flags.
@@ -1319,6 +1337,7 @@ impl World {
             sell_list: vec![],
             player_upgrades: BTreeMap::new(),
             shared_power_timers: vec![],
+            battle_plans: BTreeMap::new(),
             ranks: BTreeMap::new(),
             victory: None,
             dead_players: Default::default(),
@@ -1584,6 +1603,8 @@ impl World {
             healer_until: 0,
             pre_attack_until: 0,
             underpowered: false,
+            battle_plan: Default::default(),
+            paralyzed_until: 0,
             slaver: None,
             next_ocl: 0,
             stealthed: false,
@@ -3186,7 +3207,19 @@ impl World {
                 }
             }
             Message::PurchaseScience { science } => self.purchase_science(player, &science),
-            Message::DoSpecialPower { power, source } => {
+            Message::DoSpecialPower {
+                power,
+                source,
+                option,
+            } => {
+                // BattlePlanUpdate::initiateIntentToDoSpecialPower reads the option.
+                for id in source
+                    .map(|id| vec![id])
+                    .or_else(|| group.clone())
+                    .unwrap_or_default()
+                {
+                    self.choose_battle_plan(id, &power, option);
+                }
                 self.group_special_power(group, source, &power, crate::special_power::Target::None);
             }
             Message::DoSpecialPowerAtLocation {
@@ -3501,7 +3534,7 @@ impl World {
             // DISABLED_UNDERPOWERED is the only ported type; PhysicsBehavior and
             // SlowDeathBehavior process every type.
             let o = self.objects[index].as_ref().unwrap();
-            if o.underpowered || o.subdued {
+            if o.underpowered || o.subdued || o.paralyzed_until > self.tick {
                 let physics = self
                     .physics
                     .get(&reference.object)
@@ -3551,6 +3584,7 @@ impl World {
                 ModuleData::FireWeaponUpdate { .. } => self.update_fire_weapon(index, slot),
                 ModuleData::OclUpdate { .. } => self.update_ocl(index, slot),
                 ModuleData::Slaved { .. } => self.update_slaved(index, slot),
+                ModuleData::BattlePlan { .. } => self.update_battle_plan(index, slot),
                 ModuleData::Stealth { .. } => self.update_stealth(index, slot),
                 ModuleData::StealthDetector { .. } => self.update_stealth_detector(index, slot),
                 ModuleData::Projectile { .. } => self.update_projectile(index, &mut emit),
@@ -4619,7 +4653,8 @@ impl World {
             self.boundary(target, "damage: default ArmorSet not representable");
             return None;
         };
-        let damage = armor.adjust_damage(damage_type, raw_damage);
+        let damage =
+            armor.adjust_damage(damage_type, raw_damage) * self.battle_plan_armor_scalar(victim);
         // Status damage only starts the status (no ported reaction yet).
         if damage_type == crate::damage_types::DamageType::Status {
             let health = victim.actor.health;
@@ -5069,6 +5104,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::InstantDeath { .. }
         | ModuleData::UnportedDie { .. } => !update,
         ModuleData::OclUpdate { .. }
+        | ModuleData::BattlePlan { .. }
         | ModuleData::Slaved { .. }
         | ModuleData::FireWeaponUpdate { .. }
         | ModuleData::Stealth { .. }

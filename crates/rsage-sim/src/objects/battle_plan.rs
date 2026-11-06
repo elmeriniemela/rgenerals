@@ -1,0 +1,189 @@
+//! `BattlePlanUpdate`: a Strategy Center's plan transitions and `Player::changeBattlePlan`'s
+//! army bonuses. See docs/UPGRADES.md#battle-plans.
+use super::*;
+
+/// `BattlePlanUpdateModuleData`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Data {
+    pub power: String,
+    /// Bombardment, HoldTheLine and SearchAndDestroy animation times in frames.
+    pub animation: [u32; 3],
+    pub idle: u32,
+    pub valid: Vec<String>,
+    pub invalid: Vec<String>,
+    pub paralyze: u32,
+    pub hold_armor: f32,
+    pub hold_max_health: f32,
+}
+/// `TransitionStatus`.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum Status {
+    #[default]
+    Idle,
+    Unpacking,
+    Active,
+    Packing,
+}
+/// One Strategy Center's state; plans are 1 bombardment, 2 hold the line, 3 search and
+/// destroy, 0 none.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct State {
+    pub current: u8,
+    pub desired: u8,
+    pub affecting: u8,
+    pub status: Status,
+    pub next_ready: u32,
+}
+/// `Player::m_battlePlanBonuses` as `changeBattlePlan` keeps them.
+#[derive(Debug, Clone, Default)]
+pub struct PlayerPlans {
+    pub counts: [i32; 3],
+    pub armor: f32,
+    pub valid: Vec<String>,
+    pub invalid: Vec<String>,
+}
+/// WEAPONBONUSCONDITION_BATTLEPLAN_* in `TheWeaponBonusNames`.
+const FLAG_BASE: u32 = 12;
+
+impl World {
+    fn valid_for_plan(t: &ThingTemplate, plans: &PlayerPlans) -> bool {
+        plans.valid.iter().any(|k| t.is_kind_of(k))
+            && !plans.invalid.iter().any(|k| t.is_kind_of(k))
+    }
+    /// The army's weapon bonus conditions.
+    pub(super) fn battle_plan_flags(&self, o: &Object) -> u32 {
+        let Some(plans) = self.battle_plans.get(&o.actor.player) else {
+            return 0;
+        };
+        if !Self::valid_for_plan(&self.templates[o.template], plans) {
+            return 0;
+        }
+        (0..3)
+            .filter(|&i| plans.counts[i] > 0)
+            .fold(0, |bits, i| bits | (1 << (FLAG_BASE + i as u32)))
+    }
+    /// HoldTheLine's armor damage scalar for a member of the army.
+    pub(super) fn battle_plan_armor_scalar(&self, o: &Object) -> f32 {
+        match self.battle_plans.get(&o.actor.player) {
+            Some(plans)
+                if plans.counts[1] > 0
+                    && Self::valid_for_plan(&self.templates[o.template], plans) =>
+            {
+                plans.armor
+            }
+            _ => 1.0,
+        }
+    }
+    /// The plan a Strategy Center has chosen (the button's check mark).
+    pub fn battle_plan_desired(&self, id: u32) -> Option<u8> {
+        let o = self.object(id)?;
+        o.modules
+            .iter()
+            .any(|m| matches!(m, ModuleData::BattlePlan { .. }))
+            .then_some(o.battle_plan.desired)
+    }
+    /// `initiateIntentToDoSpecialPower`: OPTION_ONE..THREE choose the plan.
+    pub(super) fn choose_battle_plan(&mut self, id: u32, power: &str, option: u8) {
+        let Some(index) = self.index(id) else { return };
+        let o = self.objects[index].as_mut().unwrap();
+        let matches = o
+            .modules
+            .iter()
+            .any(|m| matches!(m, ModuleData::BattlePlan { data, .. } if data.power == power));
+        if matches && (1..=3).contains(&option) {
+            o.battle_plan.desired = option;
+        }
+    }
+    /// `BattlePlanUpdate::update`: idle, unpack, active, pack.
+    pub(super) fn update_battle_plan(&mut self, index: usize, slot: usize) -> u32 {
+        let now = self.tick;
+        let o = self.objects[index].as_ref().unwrap();
+        let ModuleData::BattlePlan { data, .. } = &o.modules[slot] else {
+            return SLEEP_FOREVER;
+        };
+        let data = data.clone();
+        let mut s = o.battle_plan;
+        if Self::effectively_dead(o) {
+            self.set_battle_plan(index, &data, 0);
+            return SLEEP_FOREVER;
+        }
+        if s.next_ready > now {
+            return SLEEP_NONE;
+        }
+        let animation = |plan: u8| data.animation[usize::from(plan.max(1)) - 1];
+        match s.status {
+            Status::Idle => {
+                if s.desired != 0 {
+                    s.current = s.desired;
+                    s.status = Status::Unpacking;
+                    s.next_ready = now + animation(s.current);
+                }
+            }
+            Status::Unpacking => {
+                s.status = Status::Active;
+                self.set_battle_plan(index, &data, s.current);
+            }
+            Status::Active => {
+                if s.current != s.desired {
+                    s.status = Status::Packing;
+                    s.next_ready = now + animation(s.current);
+                    self.set_battle_plan(index, &data, 0);
+                }
+            }
+            Status::Packing => {
+                s.status = Status::Idle;
+                s.next_ready = now + data.idle;
+            }
+        }
+        let affecting = self.objects[index].as_ref().unwrap().battle_plan.affecting;
+        s.affecting = affecting;
+        self.objects[index].as_mut().unwrap().battle_plan = s;
+        SLEEP_NONE
+    }
+    /// `BattlePlanUpdate::setBattlePlan`: remove the old plan's bonuses, paralyze the army
+    /// when a plan ends, grant the new one's. Sight range and stealth detection are not ported.
+    fn set_battle_plan(&mut self, index: usize, data: &Data, plan: u8) {
+        let o = self.objects[index].as_mut().unwrap();
+        let player = o.actor.player;
+        let old = std::mem::replace(&mut o.battle_plan.affecting, plan);
+        if old == plan {
+            return;
+        }
+        let plans = self.battle_plans.entry(player).or_default();
+        plans.valid.clone_from(&data.valid);
+        plans.invalid.clone_from(&data.invalid);
+        plans.armor = data.hold_armor;
+        if old != 0 {
+            plans.counts[usize::from(old) - 1] -= 1;
+        }
+        if plan != 0 {
+            plans.counts[usize::from(plan) - 1] += 1;
+        }
+        // HoldTheLine scales the Strategy Center's own maximum health (ratio preserved).
+        let o = self.objects[index].as_mut().unwrap();
+        let scale = match (old, plan) {
+            (2, _) => 1.0 / data.hold_max_health.max(0.01),
+            (_, 2) => data.hold_max_health,
+            _ => 1.0,
+        };
+        o.actor.health *= scale;
+        o.max_health *= scale;
+        if plan == 0 {
+            let until = self.tick + data.paralyze;
+            let army: Vec<usize> = (0..self.objects.len())
+                .filter(|&i| {
+                    self.objects[i].as_ref().is_some_and(|other| {
+                        let t = &self.templates[other.template];
+                        other.actor.player == player
+                            && data.valid.iter().any(|k| t.is_kind_of(k))
+                            && !data.invalid.iter().any(|k| t.is_kind_of(k))
+                    })
+                })
+                .collect();
+            for i in army {
+                self.objects[i].as_mut().unwrap().paralyzed_until = until;
+            }
+        }
+    }
+}

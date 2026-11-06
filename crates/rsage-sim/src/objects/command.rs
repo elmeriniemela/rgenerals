@@ -149,6 +149,15 @@ impl World {
                 if self.special_power_locked(player, power) {
                     return Availability::Hidden;
                 }
+                // CHECK_LIKE: the chosen plan shows checked.
+                let option = [(1, "OPTION_ONE"), (2, "OPTION_TWO"), (3, "OPTION_THREE")]
+                    .into_iter()
+                    .find(|(_, name)| button.has_option(name));
+                if let (Some((plan, _)), Some(desired)) = (option, self.battle_plan_desired(id))
+                    && plan == desired
+                {
+                    return Availability::Done;
+                }
                 match self.special_power_status(id, power) {
                     None => Availability::Hidden,
                     Some((true, _)) => Availability::Ready,
