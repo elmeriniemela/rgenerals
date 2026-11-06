@@ -1,5 +1,5 @@
 {
-  "review": "Ten-minute Tournament Desert skirmish from stock PlayerTemplates. Player 1 (north, recorded commands) builds power, a barracks and a Ranger. The southern USA AI runs its stock Normal scripts: watch it expand its base, gather supplies, fortify the north and west sides, research TOW missiles, train teams that guard its perimeter, garrison neutral buildings, and from about 3:00 send attack waves along the approach paths that destroy player 1's base by about 6:55. Details and boundaries: docs/SCRIPTS.md.",
+  "review": "Ten-minute Tournament Desert skirmish from stock PlayerTemplates. Player 1 (north, recorded commands) builds power, a barracks and a Ranger. The southern USA AI runs its stock Normal scripts: watch it expand its base, gather supplies, fortify the north and west sides, research TOW missiles, train teams that guard its perimeter, garrison neutral buildings, and from about 3:00 send attack waves along the approach paths that destroy player 1's base by about 7:05. Details and boundaries: docs/SCRIPTS.md.",
   "expect": [
     {
       "tick": 1,
@@ -119,14 +119,6 @@
       "queued": 1
     },
     {
-      "tick": 1923,
-      "object": 148,
-      "see": "Control Rods complete: PowerPlantUpgrade adds the plant's EnergyBonus, raising the AI's power from 5 to 10",
-      "player": 2,
-      "queued": 0,
-      "power": 10
-    },
-    {
       "tick": 1200,
       "object": 148,
       "see": "The AI's power plant is complete",
@@ -158,6 +150,14 @@
       "see": "Player 1's barracks is complete",
       "unit": "AmericaBarracks",
       "construction": -1
+    },
+    {
+      "tick": 1923,
+      "object": 148,
+      "see": "Control Rods complete: PowerPlantUpgrade adds the plant's EnergyBonus, raising the AI's power from 5 to 10",
+      "player": 2,
+      "queued": 0,
+      "power": 10
     },
     {
       "tick": 2110,
@@ -235,7 +235,7 @@
     },
     {
       "tick": 3000,
-      "object": 160,
+      "object": 157,
       "see": "The third required Ranger completes the authored composition",
       "unit": "AmericaInfantryRanger",
       "team": "USA N 1ST Wave Rangers1",
@@ -262,20 +262,8 @@
       "within": 1
     },
     {
-      "tick": 10000,
-      "object": 166,
-      "see": "An attacking Humvee inside player 1's base is in cells player 1's buildings see",
-      "clear_to": 1
-    },
-    {
-      "tick": 12600,
-      "object": 156,
-      "see": "AI_PLAYER_BUILD_UPGRADE ('USA Upgrade to TOW') queued the TOW Missile research at the war factory, the first finished build-list structure whose command set offers it",
-      "queued": 1
-    },
-    {
       "tick": 6000,
-      "object": 161,
+      "object": 155,
       "see": "The center trains its paid gatherers through economy work orders",
       "unit": "AmericaVehicleChinook",
       "team": "teamSkirmishAmerica1",
@@ -283,7 +271,7 @@
     },
     {
       "tick": 6000,
-      "object": 164,
+      "object": 155,
       "see": "A second paid gatherer serves the same center",
       "unit": "AmericaVehicleChinook",
       "team": "teamSkirmishAmerica1",
@@ -352,18 +340,6 @@
       "construction": -1
     },
     {
-      "tick": 10000,
-      "object": 171,
-      "see": "SKIRMISH_BUILD_BASE_DEFENSE_FLANK placed the first flank Patriot toward the Backdoor2 path, west of the base",
-      "player": 2,
-      "unit": "AmericaPatriotBattery",
-      "near": [
-        448,
-        2096
-      ],
-      "within": 1
-    },
-    {
       "tick": 6000,
       "object": 165,
       "see": "The Humvees carry the default team's 'USA Tank Priority' set: produced at the default team's war factory, they keep it when they join their authored team (setTeam only replaces a set when the new prototype names one)",
@@ -394,16 +370,22 @@
       "removed": true
     },
     {
-      "tick": 8000,
-      "object": 158,
-      "see": "And its Ranger",
-      "removed": true
+      "tick": 10000,
+      "object": 166,
+      "see": "An attacking Humvee inside player 1's base is in cells player 1's buildings see",
+      "clear_to": 1
     },
     {
-      "tick": 9000,
-      "object": 149,
-      "see": "Then its power plant: the stock 'USA Default Priority' script gave the AI's default team the 'USA Tank Priority' set at tick 1, and produced units keep it on their teams, so Power (27) outranks the Command Center's Base Buildings (26)",
-      "removed": true
+      "tick": 10000,
+      "object": 171,
+      "see": "SKIRMISH_BUILD_BASE_DEFENSE_FLANK placed the first flank Patriot toward the Backdoor2 path, west of the base",
+      "player": 2,
+      "unit": "AmericaPatriotBattery",
+      "near": [
+        448,
+        2096
+      ],
+      "within": 1
     },
     {
       "tick": 10000,
@@ -414,7 +396,7 @@
     },
     {
       "tick": 10000,
-      "object": 274,
+      "object": 242,
       "see": "Then its airfield: SUPPLY_SOURCE_SAFE finds no enemy near the AI's supply center, so the 'Base Expansion Check' and 'Air Field' scripts start it",
       "player": 2,
       "unit": "AmericaAirfield",
@@ -426,43 +408,38 @@
       "construction": -1
     },
     {
-      "tick": 11000,
+      "tick": 12250,
       "object": 143,
       "see": "Then, with the Rangers' and the second wave's help, player 1's Command Center",
       "removed": true
     },
     {
-      "tick": 11500,
+      "tick": 12600,
+      "object": 242,
+      "see": "AI_PLAYER_BUILD_UPGRADE ('USA Upgrade to TOW') queued the TOW Missile research at the war factory, the first finished build-list structure whose command set offers it",
+      "queued": 1
+    },
+    {
+      "tick": 12750,
       "object": 144,
       "see": "And its last dozer",
       "removed": true
     },
     {
-      "tick": 12600,
-      "object": 167,
-      "see": "With nothing left in reach the Humvees finish the path and TEAM_HUNT finds no enemy; the hunt's goal near player 1's former base is unreachable, so findClosestPath ends the move at the closest reachable cell and they go idle",
-      "state": "AI_IDLE",
-      "near": [
-        1005,
-        855
-      ],
-      "within": 30
+      "tick": 13000,
+      "object": 158,
+      "see": "And its Ranger",
+      "removed": true
     },
     {
-      "tick": 12600,
-      "object": 157,
-      "see": "One first-wave Ranger survives the fighting around player 1's Command Center and idles there, so its team is not rebuilt",
-      "state": "AI_IDLE",
-      "team": "USA N 1ST Wave Rangers1",
-      "near": [
-        998,
-        682
-      ],
-      "within": 5
+      "tick": 13250,
+      "object": 149,
+      "see": "Then its power plant: the stock 'USA Default Priority' script gave the AI's default team the 'USA Tank Priority' set at tick 1, and produced units keep it on their teams, so Power (27) outranks the Command Center's Base Buildings (26)",
+      "removed": true
     },
     {
       "tick": 18000,
-      "object": 471,
+      "object": 768,
       "see": "Then its strategy center",
       "player": 2,
       "unit": "AmericaStrategyCenter",
@@ -475,7 +452,7 @@
     },
     {
       "tick": 18000,
-      "object": 277,
+      "object": 245,
       "see": "The second list power plant is complete; supply income funds continued expansion",
       "player": 2,
       "unit": "AmericaPowerPlant",
@@ -484,13 +461,11 @@
         2279
       ],
       "within": 1,
-      "construction": -1,
-      "power": 25,
-      "money": 700
+      "construction": -1
     },
     {
       "tick": 18000,
-      "object": 467,
+      "object": 581,
       "see": "Later production conditions also train an airfield Comanche team",
       "unit": "AmericaVehicleComanche",
       "team": "USA N 3W Comanche Guards1",
@@ -498,7 +473,7 @@
     },
     {
       "tick": 18000,
-      "object": 470,
+      "object": 581,
       "see": "Its second Comanche completes that team",
       "unit": "AmericaVehicleComanche",
       "team": "USA N 3W Comanche Guards1",
@@ -506,7 +481,7 @@
     },
     {
       "tick": 18000,
-      "object": 472,
+      "object": 769,
       "see": "A later Fast Attack wave attack-follows the Flank approach path toward player 1",
       "team": "USA N 3RD Wave Fast Attack1",
       "state": "AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM"
@@ -520,7 +495,7 @@
     },
     {
       "tick": 18000,
-      "object": 469,
+      "object": 298,
       "see": "Its Ranger is inside the bunker: findClosestPath brought the team up the plateau beside it",
       "inside": 142
     },

@@ -20,7 +20,7 @@ an executable oracle is not a goal (D32). Feature docs own scope, limits and evi
 | Sleepy-update heap | Subset | D | [OBJECTS](OBJECTS.md#sleepy-update-scheduler) |
 | Positions and partition cells, range queries | Subset | D, L | [PARTITION](PARTITION.md) |
 | Weapons, armor, damage types, range predicates | Subset | D, L | [ATTACK](ATTACK.md#weapons-armor-and-damage) |
-| Attack states, turning to aim, idle acquisition | Subset | D, S | [ATTACK](ATTACK.md) |
+| Attack states, turning to aim, idle acquisition, [stealth](ATTACK.md#stealth) | Subset | D, S | [ATTACK](ATTACK.md) |
 | Target acquisition (`findClosestEnemy`, attack priorities) | Subset | D | [ATTACK](ATTACK.md#targeting) |
 | Attack-move and guard orders, trigger-area guards | Subset | D | [ATTACK](ATTACK.md#attack-move) |
 | Logical ground terrain, LOS | Subset | D, L | [TERRAIN](TERRAIN.md#logical-ground-terrain-provider) |
@@ -35,7 +35,6 @@ an executable oracle is not a goal (D32). Feature docs own scope, limits and evi
 | Vehicle/structure death effects and debris | Subset | D | [OBJECTS](OBJECTS.md#death-effects-and-objectcreationlists) |
 | Crusader shells, contact and splash | Subset | D | [PROJECTILE](PROJECTILE.md) |
 | Tomahawk and Missile Defender missiles | Subset | D | [PROJECTILE](PROJECTILE.md#guided-missiles-tomahawk) |
-| Stealth and detection | Subset | D | [ATTACK](ATTACK.md#stealth) |
 | Patriot base defense, power brown-out | Subset | D | [PROJECTILE](PROJECTILE.md#base-defenses-patriot-battery) |
 | Transports, garrisons, Ambulance healing | Subset | D | [TRANSPORT](TRANSPORT.md) |
 | Helicopters (Comanche) | Subset | D | [AIRCRAFT](AIRCRAFT.md) |
