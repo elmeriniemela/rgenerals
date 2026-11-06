@@ -124,3 +124,11 @@ banking or dives), parachutes descend at the locomotor's speeds without sway or 
 temp weapons deal blast damage at once. Not ported: `FireWeapon` payloads (Carpet Bomb,
 Fuel Air), strafing weapons, the delivery decal and `SpecialPowerCompletionDie`.
 Evidence: source-derived with the stock data's installed test in the viewer crate.
+
+## Supply Drop Zone and crates
+
+`OCLUpdate` runs its list on a timer (the first expiry only starts it), so the Drop Zone's
+cargo plane delivers crates onto it. `CrateCollide`: a crate on the ground (or touching a
+structure, with `BuildingPickup`) pays `MoneyCrateCollide` with its upgrade boost, runs
+`HealCrateCollide` or `VeterancyCrateCollide`, then goes. Crates from `CreateCrateDie` use the
+same modules. Not ported: the other crate kinds, faction-triggered OCLUpdate, pickup FX.

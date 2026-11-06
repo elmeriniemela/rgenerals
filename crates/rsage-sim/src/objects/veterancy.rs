@@ -89,7 +89,7 @@ impl World {
         self.add_skill_points_for_kill(killer_player, skill);
     }
     /// `ExperienceTracker::addExperiencePoints` (scalar 1.0, no sink).
-    fn add_experience_points(&mut self, index: usize, gain: i32) {
+    pub(super) fn add_experience_points(&mut self, index: usize, gain: i32) {
         let o = self.objects[index].as_ref().unwrap();
         let Some(experience) = self.templates[o.template]
             .experience

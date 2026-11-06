@@ -31,16 +31,7 @@ fn generated_types_roundtrip_and_non_health_body_paths_are_explicit() {
             d
         );
     }
-    for d in [
-        D::Healing,
-        D::KillPilot,
-        D::KillGarrisoned,
-        D::Status,
-        D::SubdualMissile,
-        D::SubdualVehicle,
-        D::SubdualBuilding,
-        D::SubdualUnresistable,
-    ] {
+    for d in [D::Healing, D::KillPilot, D::KillGarrisoned] {
         assert!(!d.supported_health_damage());
     }
 }

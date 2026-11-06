@@ -1010,6 +1010,54 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     },
                 }
             }
+            "OCLUpdate" if !boolean(fields, "FactionTriggered", false) => ModuleData::OclUpdate {
+                tag,
+                ocl: match last(fields, "OCL") {
+                    Some(Value::Str(s)) => s.clone(),
+                    Some(Value::Tokens(t)) => t.first().cloned().unwrap_or_default(),
+                    _ => String::new(),
+                },
+                min_delay: uint(fields, "MinDelay", 0),
+                max_delay: uint(fields, "MaxDelay", 0),
+                at_edge: boolean(fields, "CreateAtEdge", false),
+            },
+            "MoneyCrateCollide" | "HealCrateCollide" | "VeterancyCrateCollide" => {
+                ModuleData::Crate {
+                    tag,
+                    data: {
+                        let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
+                        rsage_sim::objects::payload::CrateData {
+                            required: flags(fields, "RequiredKindOf", kinds, &[]),
+                            forbidden: flags(fields, "ForbiddenKindOf", kinds, &[]),
+                            building_pickup: boolean(fields, "BuildingPickup", false),
+                            forbid_owner: boolean(fields, "ForbidOwnerPlayer", false),
+                            kind: match m.module.name.as_str() {
+                                "MoneyCrateCollide" => {
+                                    rsage_sim::objects::payload::CrateKind::Money {
+                                        money: uint(fields, "MoneyProvided", 0),
+                                        boost: match last(fields, "UpgradedBoost") {
+                                            Some(Value::Tokens(t)) => {
+                                                t.first().zip(t.get(1)).map(|(u, b)| {
+                                                    (
+                                                        u.trim_start_matches("UpgradeType:")
+                                                            .to_owned(),
+                                                        b.trim_start_matches("Boost:")
+                                                            .parse()
+                                                            .unwrap_or(0),
+                                                    )
+                                                })
+                                            }
+                                            _ => None,
+                                        },
+                                    }
+                                }
+                                "HealCrateCollide" => rsage_sim::objects::payload::CrateKind::Heal,
+                                _ => rsage_sim::objects::payload::CrateKind::Veterancy,
+                            },
+                        }
+                    },
+                }
+            }
             "StealthUpdate" => {
                 let names = table::names("TheStealthLevelNames").unwrap_or(&[]);
                 let forbidden = flags(fields, "StealthForbiddenConditions", names, &[])

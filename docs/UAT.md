@@ -405,3 +405,12 @@ cargo run --release -p rsage-viewer -- scenarios/raptor-sortie.json
 
 Change: runway jets fly the whole sortie. Look at: takeoff, the attack run, the flight home,
 landing along the runway, the taxi to the space and the reload wait.
+
+## Supply Drop Zone
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/supply-drop-zone.json
+```
+
+Change: OCLUpdate and crates. Look at: the cargo plane's pass, parachuting crates landing on
+the zone, the money rising.

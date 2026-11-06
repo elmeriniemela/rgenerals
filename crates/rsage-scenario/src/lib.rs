@@ -347,11 +347,17 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                         names
                     }
                     rsage_sim::objects::ModuleData::CreateObjectDie { ocl, .. } => vec![ocl],
+                    rsage_sim::objects::ModuleData::OclUpdate { ocl, .. } => vec![ocl],
                     _ => vec![],
                 };
                 for name in names {
-                    if let Some(list) = ocl::load(&store.catalog, name)? {
-                        wanted.extend(ocl::templates(&list));
+                    if let Some(mut list) = ocl::load(&store.catalog, name)? {
+                        store.prepare_deliveries(&mut list);
+                        wanted.extend(
+                            ocl::templates(&list)
+                                .into_iter()
+                                .filter(|t| store.move_spec(t).is_ok()),
+                        );
                         lists.insert(name.clone(), list);
                     }
                 }
@@ -736,6 +742,8 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::CreateObjectDie { .. } => ("CreateObjectDie", true),
                 ModuleData::FireWeaponWhenDead { .. } => ("FireWeaponWhenDeadBehavior", true),
                 ModuleData::FireWeaponUpdate { .. } => ("FireWeaponUpdate", true),
+                ModuleData::OclUpdate { .. } => ("OCLUpdate", true),
+                ModuleData::Crate { .. } => ("CrateCollide", true),
                 ModuleData::Stealth { .. } => ("StealthUpdate", true),
                 ModuleData::StealthDetector { .. } => ("StealthDetectorUpdate", true),
                 ModuleData::Upgrade { effect, .. } => match effect {

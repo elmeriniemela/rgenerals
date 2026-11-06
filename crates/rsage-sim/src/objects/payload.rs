@@ -64,6 +64,29 @@ pub(super) struct PendingBlast {
     player: u32,
     position: [f32; 3],
 }
+/// One `CrateCollide`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CrateData {
+    pub kind: CrateKind,
+    pub required: Vec<String>,
+    pub forbidden: Vec<String>,
+    pub building_pickup: bool,
+    pub forbid_owner: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum CrateKind {
+    /// MoneyCrateCollide: MoneyProvided, plus its UpgradedBoost with the upgrade.
+    Money {
+        money: u32,
+        boost: Option<(String, u32)>,
+    },
+    /// HealCrateCollide: every object of the picker's player heals fully.
+    Heal,
+    /// VeterancyCrateCollide: the picker gains a level.
+    Veterancy,
+}
 const PARACHUTE_OPEN_DISTANCE: f32 = 25.0;
 /// ParachuteLocomotor: Speed 60/s, SpeedLimitZ 15/s.
 const PARACHUTE_DRIFT: f32 = 2.0;
@@ -133,6 +156,133 @@ impl World {
             }
             if o.subdual_damage > 0.0 {
                 self.subdual_healing.push(id);
+            }
+        }
+    }
+    /// OCLUpdate::update.
+    pub(super) fn update_ocl(&mut self, index: usize, slot: usize) -> u32 {
+        let now = self.tick;
+        let o = self.objects[index].as_ref().unwrap();
+        let ModuleData::OclUpdate {
+            ocl,
+            min_delay,
+            max_delay,
+            at_edge,
+            ..
+        } = &o.modules[slot]
+        else {
+            return SLEEP_FOREVER;
+        };
+        let (ocl, min_delay, max_delay, at_edge) = (ocl.clone(), *min_delay, *max_delay, *at_edge);
+        let (id, position, next) = (o.actor.id, o.position, o.next_ocl);
+        if o.underpowered || o.subdued || self.under_construction_site(id) {
+            return SLEEP_NONE;
+        }
+        if now < next {
+            return SLEEP_NONE;
+        }
+        let delay = self.random.logic.int(min_delay as i32, max_delay as i32) as u32;
+        self.objects[index].as_mut().unwrap().next_ocl = now + delay;
+        // "You don't get to actually spread the first try, you start on a timer".
+        if next == 0 {
+            return SLEEP_NONE;
+        }
+        let creation = if at_edge {
+            self.closest_edge_point(position)
+        } else {
+            position
+        };
+        self.create_ocl_at(&ocl, id, creation, position, 0.0);
+        SLEEP_NONE
+    }
+    /// `CrateCollide::onCollide` for crates on the ground and what touches them.
+    pub(super) fn update_crates(&mut self) {
+        let crates: Vec<(u32, [f32; 3], f32, u32, CrateData)> = self
+            .objects()
+            .filter(|o| o.contained_by.is_none())
+            .filter_map(|o| {
+                let data = o.modules.iter().find_map(|m| match m {
+                    ModuleData::Crate { data, .. } => Some(data.clone()),
+                    _ => None,
+                })?;
+                let radius = self.retained.geometries[o.template].major;
+                Some((o.actor.id, o.position, radius, o.actor.player, data))
+            })
+            .collect();
+        for (id, position, radius, owner, data) in crates {
+            let ground = self.ground_height_clamped(position);
+            let airborne = position[2] - ground > 2.0;
+            let picker = self.objects().find(|other| {
+                let t = &self.templates[other.template];
+                let building = data.building_pickup && t.is_kind_of("STRUCTURE");
+                let (dx, dy) = (
+                    other.position[0] - position[0],
+                    other.position[1] - position[1],
+                );
+                let reach = radius + self.retained.geometries[other.template].major;
+                other.actor.id != id
+                    && dx * dx + dy * dy <= reach * reach
+                    && other.contained_by.is_none()
+                    && other.actor.player < MAP_PLAYER_BASE
+                    && !Self::effectively_dead(other)
+                    && (other.ai.is_some() || building)
+                    && (!airborne || building)
+                    && !(data.forbid_owner && other.actor.player == owner)
+                    && !t.is_kind_of("PARACHUTE")
+                    && !t.is_kind_of("CRATE")
+                    && !data.forbidden.iter().any(|k| t.is_kind_of(k))
+                    && data.required.iter().all(|k| t.is_kind_of(k))
+            });
+            let Some(picker) = picker.map(|o| (o.actor.id, o.actor.player)) else {
+                continue;
+            };
+            self.execute_crate(&data.kind, picker.0, picker.1);
+            self.queue_destroy(id);
+        }
+    }
+    fn execute_crate(&mut self, kind: &CrateKind, picker: u32, player: u32) {
+        match kind {
+            CrateKind::Money { money, boost } => {
+                let mut amount = *money;
+                if let Some((upgrade, more)) = boost
+                    && self
+                        .upgrades_of(player)
+                        .is_some_and(|u| u.completed.contains(upgrade))
+                {
+                    amount += more;
+                }
+                if let Some(p) = self
+                    .construction
+                    .as_mut()
+                    .and_then(|c| c.report.players.get_mut(&player))
+                {
+                    p.money = p.money.wrapping_add(amount);
+                    p.earned = p.earned.wrapping_add(amount);
+                }
+            }
+            CrateKind::Heal => {
+                for slot in self.objects.iter_mut().flatten() {
+                    if slot.actor.player == player && slot.actor.health > 0.0 {
+                        slot.actor.health = slot.max_health;
+                    }
+                }
+            }
+            CrateKind::Veterancy => {
+                let Some(index) = self.index(picker) else {
+                    return;
+                };
+                let o = self.objects[index].as_ref().unwrap();
+                let Some(e) = self.templates[o.template]
+                    .experience
+                    .filter(|e| e.trainable)
+                else {
+                    return;
+                };
+                let next = usize::from(o.level) + 1;
+                if let Some(&required) = e.required.get(next) {
+                    let gain = required - o.experience;
+                    self.add_experience_points(index, gain.max(0));
+                }
             }
         }
     }
@@ -673,7 +823,9 @@ impl World {
                 let (dx, dy) = (landing[0] - next[0], landing[1] - next[1]);
                 let distance = dx.hypot(dy);
                 if distance > 1.0 {
-                    let step = PARACHUTE_DRIFT.min(distance) / distance;
+                    // ParachuteDirectly: arrive by the time the descent ends.
+                    let frames = ((next[2] - ground) / PARACHUTE_DESCENT).max(1.0);
+                    let step = PARACHUTE_DRIFT.max(distance / frames).min(distance) / distance;
                     next[0] += dx * step;
                     next[1] += dy * step;
                 }

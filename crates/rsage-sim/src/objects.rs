@@ -173,6 +173,19 @@ pub enum ModuleData {
         mux: death::DieMux,
         weapon: String,
     },
+    /// OCLUpdate: the list on a timer (`FactionTriggered` is not ported).
+    OclUpdate {
+        tag: String,
+        ocl: String,
+        min_delay: u32,
+        max_delay: u32,
+        at_edge: bool,
+    },
+    /// A crate's CrateCollide module.
+    Crate {
+        tag: String,
+        data: payload::CrateData,
+    },
     /// StealthUpdate.
     Stealth {
         tag: String,
@@ -291,6 +304,8 @@ impl ModuleData {
             | Self::FireWeaponWhenDead { tag, .. }
             | Self::FireWeaponUpdate { tag, .. }
             | Self::Stealth { tag, .. }
+            | Self::OclUpdate { tag, .. }
+            | Self::Crate { tag, .. }
             | Self::StealthDetector { tag, .. }
             | Self::UnportedDie { tag, .. }
             | Self::DiagnosticSleep { tag, .. }
@@ -645,6 +660,8 @@ pub struct Object {
     pre_attack_until: u32,
     /// DISABLED_UNDERPOWERED (a POWERED object of a player without enough power).
     underpowered: bool,
+    /// OCLUpdate::m_nextCreationFrame.
+    next_ocl: u32,
     /// OBJECT_STATUS_STEALTHED, `m_stealthAllowedFrame`, `m_detectionExpiresFrame`.
     stealthed: bool,
     stealth_allowed: u32,
@@ -1559,6 +1576,7 @@ impl World {
             healer_until: 0,
             pre_attack_until: 0,
             underpowered: false,
+            next_ocl: 0,
             stealthed: false,
             stealth_allowed: 0,
             detected_until: 0,
@@ -3522,6 +3540,7 @@ impl World {
                     SLEEP_NONE
                 }
                 ModuleData::FireWeaponUpdate { .. } => self.update_fire_weapon(index, slot),
+                ModuleData::OclUpdate { .. } => self.update_ocl(index, slot),
                 ModuleData::Stealth { .. } => self.update_stealth(index, slot),
                 ModuleData::StealthDetector { .. } => self.update_stealth_detector(index, slot),
                 ModuleData::Projectile { .. } => self.update_projectile(index, &mut emit),
@@ -3568,6 +3587,7 @@ impl World {
                 | ModuleData::CrateDie { .. }
                 | ModuleData::CreateObjectDie { .. }
                 | ModuleData::FireWeaponWhenDead { .. }
+                | ModuleData::Crate { .. }
                 | ModuleData::Upgrade { .. }
                 | ModuleData::InstantDeath { .. }
                 | ModuleData::InactiveBody { .. }
@@ -3596,6 +3616,7 @@ impl World {
             self.process_contacts(&contacts, &mut emit);
         }
         self.update_payloads();
+        self.update_crates();
         self.update_subdual_healing();
         self.flush_temp_weapons(&mut emit);
         for id in destroy_list {
@@ -5033,10 +5054,12 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::CrateDie { .. }
         | ModuleData::CreateObjectDie { .. }
         | ModuleData::FireWeaponWhenDead { .. }
+        | ModuleData::Crate { .. }
         | ModuleData::Upgrade { .. }
         | ModuleData::InstantDeath { .. }
         | ModuleData::UnportedDie { .. } => !update,
-        ModuleData::FireWeaponUpdate { .. }
+        ModuleData::OclUpdate { .. }
+        | ModuleData::FireWeaponUpdate { .. }
         | ModuleData::Stealth { .. }
         | ModuleData::StealthDetector { .. } => update,
         ModuleData::Transport { data, .. } => update && data.slots >= 0,
