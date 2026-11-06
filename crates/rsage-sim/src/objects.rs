@@ -208,6 +208,10 @@ pub enum ModuleData {
         tag: String,
         upgrade: String,
     },
+    /// DeletionUpdate: destroyed (not killed) at its random wake.
+    Deletion {
+        tag: String,
+    },
     /// ParticleUplinkCannonUpdate.
     ParticleCannon {
         tag: String,
@@ -364,6 +368,7 @@ impl ModuleData {
             | Self::SpecialAbility { tag, .. }
             | Self::Flammable { tag, .. }
             | Self::GrantUpgrade { tag, .. }
+            | Self::Deletion { tag }
             | Self::ParticleCannon { tag, .. }
             | Self::BaseRegenerate { tag, .. }
             | Self::BattlePlan { tag, .. }
@@ -3734,6 +3739,10 @@ impl World {
                     self.update_physics(index, &mut emit)
                 }
                 // LifetimeUpdate::update: kill (not destroy) when time is up.
+                ModuleData::Deletion { .. } => {
+                    destroy_list.push(self.objects[index].as_ref().unwrap().actor.id);
+                    SLEEP_FOREVER
+                }
                 ModuleData::Lifetime { .. } => {
                     self.kill_object(reference.object);
                     SLEEP_FOREVER
@@ -5336,6 +5345,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::Production { .. }
         | ModuleData::Dock { .. }
         | ModuleData::Lifetime { .. }
+        | ModuleData::Deletion { .. }
         | ModuleData::FiringTracker { .. }
         | ModuleData::ParkingPlace { .. }
         | ModuleData::AutoFindHealing { .. }

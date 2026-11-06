@@ -131,7 +131,7 @@ Evidence: source-derived with the stock data's installed test in the viewer crat
 cargo plane delivers crates onto it. `CrateCollide`: a crate on the ground (or touching a
 structure, with `BuildingPickup`) pays `MoneyCrateCollide` with its upgrade boost, runs
 `HealCrateCollide` or `VeterancyCrateCollide`, then goes. Crates from `CreateCrateDie` use the
-same modules. Not ported: the other crate kinds, faction-triggered OCLUpdate, pickup FX.
+same modules. `DeletionUpdate` destroys its object at the random wake. Not ported: the other crate kinds, faction-triggered OCLUpdate, pickup FX.
 
 ## Particle Cannon
 

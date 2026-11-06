@@ -990,6 +990,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 dock: rsage_sim::supply::DockKind::Warehouse,
             },
             "LifetimeUpdate" => ModuleData::Lifetime { tag },
+            "DeletionUpdate" => ModuleData::Deletion { tag },
             "ParkingPlaceBehavior" => ModuleData::ParkingPlace { tag },
             "AutoFindHealingUpdate" => ModuleData::AutoFindHealing { tag },
             "InactiveBody" => ModuleData::InactiveBody { tag },

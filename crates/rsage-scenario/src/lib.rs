@@ -795,6 +795,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::Flammable { .. } => ("FlammableUpdate", true),
                 ModuleData::ParticleCannon { .. } => ("ParticleUplinkCannonUpdate", true),
                 ModuleData::GrantUpgrade { .. } => ("GrantUpgradeCreate", true),
+                ModuleData::Deletion { .. } => ("DeletionUpdate", true),
                 ModuleData::BaseRegenerate { .. } => ("BaseRegenerateUpdate", true),
                 ModuleData::SpecialAbility { .. } => ("SpecialAbilityUpdate", true),
                 ModuleData::BattlePlan { .. } => ("BattlePlanUpdate", true),
