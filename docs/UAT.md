@@ -477,3 +477,12 @@ cargo run --release -p rsage-viewer -- scenarios/skirmish-play-gla.json
 
 Change: China and GLA can be played, and their gatherers work. Look at: Supply Trucks and Workers
 gathering, Workers building, models that fail to draw. Faction powers are still partial.
+
+## Faction weapons
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/skirmish-play-china.json
+```
+
+Change: Gattling and Dragon tanks, Gattling Cannons, Technicals, Combat Bikes, Terrorists, MiG napalm and
+Scorpion shells work; the Strategy Center's gun waits for Bombardment. Look at: these units fighting.

@@ -302,6 +302,7 @@ impl World {
                 death_type,
                 bonus_flags,
                 bonus_set,
+                primary: None,
             };
             let aim_victim = (scatter_radius <= 0.0).then_some(target);
             self.missile_fire(pid, id, aim_victim, destination, heading, blast);
@@ -465,6 +466,9 @@ impl World {
         emit: &mut impl FnMut(Event),
     ) {
         let weapon = &blast.weapon;
+        if let Some(ocl) = &weapon.detonation_ocl {
+            self.create_ocl_at(ocl, blast.launcher, position, position, 0.0);
+        }
         // WeaponStore::handleProjectileDetonation -> computeBonus(shell, extraBonusFlags).
         let bonus = match &self.veterancy {
             Some(rules) => rules.compute(blast.bonus_flags, blast.bonus_set.as_ref()),
@@ -477,7 +481,10 @@ impl World {
         let secondary_damage = weapon.secondary_damage * bonus.field(crate::veterancy::DAMAGE);
         let radius = primary_radius.max(secondary_radius);
         let primary_squared = primary_radius * primary_radius;
-        let bounds = self.projectiles.as_ref().unwrap().bounds.clone();
+        let Some(system) = self.projectiles.as_ref() else {
+            return;
+        };
+        let bounds = system.bounds.clone();
         // FROM_BOUNDINGSPHERE_3D from a point (no geometry on the origin side).
         let distance = |id: u32| {
             let o = self.object(id)?;
@@ -497,15 +504,46 @@ impl World {
         };
         // SimpleObjectIterator::insert prepends: the last encountered comes first.
         victims.reverse();
+        // Without a radius, the primary victim alone (dealDamageInternal).
+        if radius <= 0.0
+            && let Some(primary) = blast.primary
+        {
+            victims.push((primary, 0.0));
+        }
         let source_template = self.object(blast.source).map(|o| o.template);
         for (id, distance_squared) in victims {
-            if weapon.affects & proj::AFFECTS_SELF == 0
+            let filtered = Some(id) != blast.primary;
+            let kill_self =
+                filtered && weapon.affects & proj::AFFECTS_KILLS_SELF != 0 && id == blast.source;
+            if filtered
+                && !kill_self
+                && weapon.affects & proj::AFFECTS_SELF == 0
                 && (id == blast.source || id == blast.launcher)
             {
                 continue;
             }
             let Some(j) = self.index(id) else { continue };
             let victim = self.objects[j].as_ref().unwrap();
+            if kill_self {
+                if let Some(hit) = self.hit(j, HUGE_DAMAGE, blast.damage_type) {
+                    self.finish_hit(blast.launcher, j, hit, &blast.death_type, emit);
+                }
+                continue;
+            }
+            if !filtered {
+                if !victim.has_body || Self::effectively_dead(victim) {
+                    continue;
+                }
+                if let Some(hit) = self.hit(j, primary_damage, blast.damage_type) {
+                    self.finish_hit(blast.launcher, j, hit, &blast.death_type, emit);
+                }
+                continue;
+            }
+            if weapon.affects & proj::AFFECTS_NOT_AIRBORNE != 0
+                && self.significantly_above_terrain(victim)
+            {
+                continue;
+            }
             // isEquivalentTo and an ALLIES relationship (reskins are not ported).
             if weapon.affects & proj::AFFECTS_NOT_SIMILAR != 0
                 && source_template == Some(victim.template)
@@ -553,7 +591,11 @@ pub(super) struct Blast {
     pub death_type: String,
     pub bonus_flags: u32,
     pub bonus_set: Option<crate::veterancy::BonusSet>,
+    /// The victim named by the shot, always hit if in range.
+    pub primary: Option<u32>,
 }
+/// HUGE_DAMAGE_AMOUNT.
+const HUGE_DAMAGE: f32 = 999_999.0;
 impl Blast {
     fn of_flight(shell: u32, f: &Flight) -> Self {
         Self {
@@ -566,11 +608,69 @@ impl Blast {
             death_type: f.death_type.clone(),
             bonus_flags: f.bonus_flags,
             bonus_set: f.bonus_set.clone(),
+            primary: None,
         }
     }
 }
 
 impl World {
+    /// `Object::isSignificantlyAboveTerrain`.
+    fn significantly_above_terrain(&self, o: &Object) -> bool {
+        o.position[2] - self.ground_height(o.position[0], o.position[1]) > 9.0
+    }
+    /// `WeaponTemplate::fireWeaponTemplate` -> `dealDamageInternal` with no projectile:
+    /// instant radius damage at the victim or (`DamageDealtAtSelfPosition`) the source,
+    /// and a suicide weapon's end of its source.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn fire_blast(
+        &mut self,
+        index: usize,
+        target: u32,
+        at_self: bool,
+        weapon: proj::Weapon,
+        damage: f32,
+        damage_type: crate::damage_types::DamageType,
+        death_type: String,
+        emit: &mut impl FnMut(Event),
+    ) {
+        let o = self.objects[index].as_ref().unwrap();
+        let (id, player, own) = (o.actor.id, o.actor.player, o.position);
+        let template = o.template;
+        let bonus_flags = self.weapon_bonus_flags(index);
+        let bonus_set = self.templates[template]
+            .definitions
+            .as_ref()
+            .and_then(|d| d.bonus.clone());
+        let Some(position) = (if at_self {
+            Some(own)
+        } else {
+            self.object(target).map(|o| o.position)
+        }) else {
+            return;
+        };
+        let no_radius = weapon.primary_radius <= 0.0 && weapon.secondary_radius <= 0.0;
+        let kills_self = weapon.affects & proj::AFFECTS_KILLS_SELF != 0;
+        // Without a radius a suicide weapon hurts only its source.
+        if no_radius && kills_self {
+            if let Some(hit) = self.hit(index, HUGE_DAMAGE, damage_type) {
+                self.finish_hit(id, index, hit, &death_type, emit);
+            }
+            return;
+        }
+        let blast = Blast {
+            source: id,
+            launcher: id,
+            player,
+            weapon,
+            damage,
+            damage_type,
+            death_type,
+            bonus_flags,
+            bonus_set,
+            primary: (!at_self).then_some(target),
+        };
+        self.blast_damage(&blast, position, emit);
+    }
     /// `PartitionData::collidesWith` input for one object.
     fn collider(&self, id: u32) -> Option<proj::Collider> {
         let o = self.object(id)?;

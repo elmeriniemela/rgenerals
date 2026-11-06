@@ -436,6 +436,7 @@ impl World {
                     death_type: m.death_type.clone(),
                     bonus_flags: m.bonus_flags,
                     bonus_set: m.bonus_set.clone(),
+                    primary: None,
                 };
                 let position = self.object(id).unwrap().position;
                 // handleProjectileDetonation: the weapon fires from the missile.

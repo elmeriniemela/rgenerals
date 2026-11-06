@@ -366,3 +366,19 @@ pressing it on a building walks the unit to StartAbilityRange, waits UnpackTime 
 PreparationTime, then the building defects: production refunded, team and power moved, new shroud
 look. A colleague's capture or the target's death stops it. Not ported: other special abilities
 (charges, hacks), aborts from new orders, the capture bars and the XP award.
+
+## Weapon coverage
+
+`rsage sim factory --json` reports `definition_failures`: templates whose weapons stay unrepresented
+and why. A missing `Conditions` line is the empty mask (a default set). Weapons without a projectile
+that have a damage radius or SUICIDE go through `fire_blast`, `dealDamageInternal`'s direct path,
+at the victim or (`DamageDealtAtSelfPosition`) the shooter; a named victim always takes the primary
+damage. `DelayBetweenShots` ranges draw per shot; `ProjectileDetonationOCL` runs when the shell
+detonates; `AutoReloadsClip = NO` never refills. `ImmortalBody`, `HighlanderBody` and `UndeadBody`
+(the killing blow starts the second life at full `SecondLifeMaxHealth` with its ArmorSet) bound
+damage in `hit`. Objects with no armor take the raw amount. Turrets accept `NaturalTurretAngle` and
+`FiresWhileTurning`; the Strategy Center's gun fires only under Bombardment.
+
+Not ported: fire angle sweeps (`TurretFireAngleSweep`), a turret's `InitiallyDisabled` (needs
+DeployStyleAIUpdate), an unturreted weapon's `PreAttackDelay`, `AltTurret`s, scatter target patterns
+and the second life's slow death presentation.

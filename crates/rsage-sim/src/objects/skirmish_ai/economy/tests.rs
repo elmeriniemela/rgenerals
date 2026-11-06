@@ -12,6 +12,7 @@ fn world() -> World {
             initial_health: 100.0,
             hive: vec![],
             subdual: None,
+            life: Default::default(),
         },
         interfaces: MODULEINTERFACE_BODY,
         phase: Phase::Normal,

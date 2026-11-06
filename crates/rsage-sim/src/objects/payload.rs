@@ -835,12 +835,14 @@ impl World {
                 collide_mask: 0,
                 affects: w.affects,
                 pitch: None,
+                detonation_ocl: None,
             },
             damage: w.damage,
             damage_type: w.damage_type,
             death_type: w.death_type.clone(),
             bonus_flags: 0,
             bonus_set: None,
+            primary: None,
         })
     }
     /// FireWeaponUpdate: the weapon at the object's own position, on its firing cadence.

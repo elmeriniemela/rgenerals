@@ -65,6 +65,7 @@ fn body() -> ModuleSpec {
             initial_health: 180.0,
             hive: vec![],
             subdual: None,
+            life: Default::default(),
         },
         MODULEINTERFACE_BODY,
         Phase::Normal,
@@ -97,6 +98,9 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
         aim_delta: 0.0,
         return_to_base: false,
         extra_weapons: [None, None],
+        blast: None,
+        blast_at_self: false,
+        delay_max: 0,
         range: Some(RangeDefinition {
             attack_range: 100.0,
             minimum_range: 0.0,
@@ -1518,7 +1522,7 @@ fn typed_damage_uses_target_only_tables_and_preserves_death_cleanup_and_replay()
 }
 
 #[test]
-fn unrepresentable_target_armor_is_an_explicit_boundary_and_in_identity() {
+fn armorless_target_takes_raw_damage_and_armor_is_in_identity() {
     let (mut s, t) = setup();
     let mut templates = t.to_vec();
     let mut target = templates[0].clone();
@@ -1528,10 +1532,11 @@ fn unrepresentable_target_armor_is_an_explicit_boundary_and_in_identity() {
     s.objects[1].unit = "target".into();
     let mut w = armor_world(&s, templates.clone().into());
     let before = w.checksum();
+    let mut hits = 0;
     for _ in 0..10 {
-        w.step(|_| panic!("unsupported armor must not deal damage"));
+        w.step(|_| hits += 1);
     }
-    assert!(w.boundaries().iter().any(|b| b.note.contains("ArmorSet")));
+    assert!(hits > 0, "Armor::adjustDamage leaves the amount as it is");
     templates[1].default_armor = Some(rsage_sim::armor::ArmorTable::default());
     let identity = armor_world(&s, templates.into()).checksum();
     assert_ne!(

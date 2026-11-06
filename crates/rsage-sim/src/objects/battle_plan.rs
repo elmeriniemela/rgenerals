@@ -146,6 +146,8 @@ impl World {
     fn set_battle_plan(&mut self, index: usize, data: &Data, plan: u8) {
         let o = self.objects[index].as_mut().unwrap();
         let player = o.actor.player;
+        // BattlePlanUpdate::enableTurret: only Bombardment (plan 1) mans the gun.
+        o.turret_disabled = plan != 1;
         let old = std::mem::replace(&mut o.battle_plan.affecting, plan);
         if old == plan {
             return;

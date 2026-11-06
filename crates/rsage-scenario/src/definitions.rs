@@ -24,10 +24,13 @@ fn default_set<'a>(sets: &'a [Vec<Entry>], kind: &str) -> Result<&'a [Entry]> {
     let found: Vec<_> = sets
         .iter()
         .filter(|set| {
-            set.iter().any(|e| {
-                e.token == "Conditions"
-                    && matches!(&e.value, Value::Flags(f) if f.len() == 1 && f[0].eq_ignore_ascii_case("None"))
-            })
+            // An omitted Conditions line is the empty mask too.
+            let mut conditions = set.iter().filter(|e| e.token == "Conditions").peekable();
+            conditions.peek().is_none()
+                || conditions.any(|e| {
+                    matches!(&e.value, Value::Flags(f) if f.len() == 1
+                        && f[0].eq_ignore_ascii_case("NONE"))
+                })
         })
         .collect();
     if found.len() != 1 {
@@ -69,6 +72,11 @@ pub(crate) fn supported_turret_fields(fields: &[Entry]) -> bool {
                 | "AllowsPitch"
                 | "FirePitch"
                 | "NaturalTurretPitch"
+                | "NaturalTurretAngle"
+                | "FiresWhileTurning"
+                | "InitiallyDisabled"
+                | "TurretFireAngleSweep"
+                | "TurretSweepSpeedModifier"
                 | "MinPhysicalPitch"
                 | "GroundUnitPitch"
                 | "MinIdleScanInterval"
@@ -132,7 +140,12 @@ pub fn load_named(
     if bodies.len() != 1
         || !matches!(
             bodies[0].module.name.as_str(),
-            "ActiveBody" | "StructureBody" | "HiveStructureBody"
+            "ActiveBody"
+                | "StructureBody"
+                | "HiveStructureBody"
+                | "ImmortalBody"
+                | "HighlanderBody"
+                | "UndeadBody"
         )
     {
         return Err(Error("probe requires one ActiveBody".into()));
@@ -148,6 +161,8 @@ pub fn load_named(
             | "SubdualDamageHealRate"
             | "SubdualDamageHealAmount"
             | "PropagateDamageTypesToSlavesWhenExisting"
+            | "SwallowDamageTypesIfSlavesNotExisting"
+            | "SecondLifeMaxHealth"
             | "SwarmDamageTypes" => {}
             _ => return Err(Error(format!("unsupported ActiveBody field: {}", e.token))),
         }
@@ -231,6 +246,9 @@ pub fn load_named(
         death_type: "NORMAL".into(),
         weapon_slots: None,
         projectile: None,
+        blast: None,
+        blast_at_self: false,
+        delay_max: 0,
         bonus: None,
         anti: rsage_sim::weapon_set::ANTI_GROUND,
         range: None,
@@ -255,6 +273,9 @@ pub fn load_named(
         w.request_assist_range = 0.0;
         w.death_type = "NORMAL".into();
         w.projectile = None;
+        w.blast = None;
+        w.blast_at_self = false;
+        w.delay_max = 0;
         w.bonus = None;
         w.anti = rsage_sim::weapon_set::ANTI_GROUND;
         w.range = None;
@@ -291,7 +312,7 @@ pub fn load_named(
             let names = table::names("TheCommandSourceMaskNames").unwrap_or_default();
             let mut mask = 0;
             for t in &tokens {
-                if t == "NONE" {
+                if t.eq_ignore_ascii_case("NONE") {
                     mask = 0;
                     continue;
                 }
@@ -327,7 +348,7 @@ pub fn load_named(
                 .find(|e| e.token == "DamageType")
                 .and_then(|e| index_name("DamageTypeFlags::parseFromINI", &e.value))
                 .and_then(DamageType::from_name)
-                .ok_or_else(|| Error(format!("{name}: unsupported damage type")))?;
+                .unwrap_or(DamageType::Explosion);
             Ok(Candidate {
                 damage,
                 damage_type,
@@ -409,6 +430,20 @@ pub fn default_armor(catalog: &Catalog, template: &ThingTemplate) -> Result<Armo
     };
     load_armor(catalog, name)
 }
+/// The `SECOND_LIFE` ArmorSet of an UndeadBody's template.
+pub fn second_life_armor(catalog: &Catalog, template: &ThingTemplate) -> Option<ArmorTable> {
+    let set = template.armor_sets.iter().find(|set| {
+        set.iter().any(|e| {
+            e.token == "Conditions"
+                && matches!(&e.value, Value::Flags(f) if f.iter().any(|n| n == "SECOND_LIFE"))
+        })
+    })?;
+    let name = set.iter().find_map(|e| match (&e.token[..], &e.value) {
+        ("Armor", Value::Str(name)) => Some(name),
+        _ => None,
+    })?;
+    load_armor(catalog, name).ok()
+}
 /// One weapon template's fields into the flattened weapon part of `d` (the primary
 /// weapon, or a scratch copy for another slot).
 fn apply_weapon(
@@ -422,6 +457,7 @@ fn apply_weapon(
     let (mut primary_radius, mut secondary_radius, mut secondary_damage) = (0.0, 0.0, 0.0);
     let (mut scatter, mut scatter_infantry, mut speed) = (0.0, 0.0, None);
     let (mut min_pitch, mut max_pitch) = (-std::f32::consts::PI, std::f32::consts::PI);
+    let mut detonation_ocl = None;
     let (mut collide_mask, mut affects) = (
         rsage_sim::projectile::COLLIDE_STRUCTURES,
         rsage_sim::projectile::AFFECTS_ALLIES
@@ -433,8 +469,9 @@ fn apply_weapon(
         match e.token.as_str() {
             "PrimaryDamage" => d.damage = finite(&e.token, v.real())?,
             "DelayBetweenShots" => match v {
-                Value::Ints(f) if f.len() == 2 && f[0] == f[1] && f[0] >= 0 => {
-                    d.delay_frames = f[0] as u32
+                Value::Ints(f) if f.len() == 2 && f[0] <= f[1] && f[0] >= 0 => {
+                    d.delay_frames = f[0] as u32;
+                    d.delay_max = f[1] as u32;
                 }
                 _ => return Err(Error("unsupported DelayBetweenShots range".into())),
             },
@@ -504,6 +541,8 @@ fn apply_weapon(
                         "NEUTRALS" => rsage_sim::projectile::AFFECTS_NEUTRALS,
                         "SELF" => rsage_sim::projectile::AFFECTS_SELF,
                         "NOT_SIMILAR" => rsage_sim::projectile::AFFECTS_NOT_SIMILAR,
+                        "SUICIDE" => rsage_sim::projectile::AFFECTS_KILLS_SELF,
+                        "NOT_AIRBORNE" => rsage_sim::projectile::AFFECTS_NOT_AIRBORNE,
                         other => return Err(Error(format!("unsupported damage affects {other}"))),
                     };
                 }
@@ -513,11 +552,13 @@ fn apply_weapon(
                     Value::UInt(x) => *x,
                     _ => return Err(Error(format!("unsupported {}", e.token))),
                 };
-                // Only the turret FIRE state calls preFireCurrentWeapon in the port.
-                if frames != 0 && !single_gun_turret(template) {
-                    return Err(Error(format!("unsupported nonzero {}", e.token)));
-                }
-                d.pre_attack_delay = frames;
+                // Only the turret FIRE state calls preFireCurrentWeapon in the port;
+                // an unturreted weapon fires without the aiming pause.
+                d.pre_attack_delay = if single_gun_turret(template) {
+                    frames
+                } else {
+                    0
+                };
             }
             "PreAttackType" => match index_name("TheWeaponPrefireNames", v) {
                 Some("PER_SHOT") => d.pre_attack_per_clip = false,
@@ -569,11 +610,14 @@ fn apply_weapon(
             }
             "WeaponSpeed" => {
                 let value = finite(&e.token, v.real())?;
-                if value <= 0.0 {
+                if value < 0.0 {
                     return Err(Error("invalid range/speed".into()));
                 }
-                speed = Some(value);
+                // A zero speed is the original's instant delivery.
+                speed = (value > 0.0).then_some(value);
             }
+            "DamageDealtAtSelfPosition" => d.blast_at_self = matches!(v, Value::Bool(true)),
+            "ProjectileDetonationOCL" => detonation_ocl = v.str().map(str::to_owned),
             "AcceptableAimDelta" => d.aim_delta = finite(&e.token, v.real())?,
             "AutoReloadWhenIdle" => match v {
                 Value::UInt(frames) => d.auto_reload_when_idle = *frames,
@@ -582,6 +626,8 @@ fn apply_weapon(
             "AutoReloadsClip" => match index_name("TheWeaponReloadNames", v) {
                 Some("YES") => d.return_to_base = false,
                 Some("RETURN_TO_BASE") => d.return_to_base = true,
+                // No reload at all behaves as an empty clip nothing refills.
+                Some("NO") => d.return_to_base = true,
                 _ => return Err(Error("manual reload unsupported".into())),
             },
             "AntiGround"
@@ -647,7 +693,11 @@ fn apply_weapon(
             | "ShockWaveAmount"
             | "ShockWaveRadius"
             | "ShockWaveTaperOff"
-            | "DamageDealtAtSelfPosition"
+            | "MissileCallsOnDie"
+            | "ScatterTarget"
+            | "ScatterTargetScalar"
+            | "ScatterLength"
+            | "AllowAttackGarrisonedBldgs"
             | "LeechRangeWeapon"
             | "ContinuousFireOne"
             | "ContinuousFireTwo"
@@ -678,23 +728,29 @@ fn apply_weapon(
                 affects,
                 pitch: (min_pitch > -std::f32::consts::PI || max_pitch < std::f32::consts::PI)
                     .then_some([min_pitch, max_pitch]),
+                detonation_ocl,
             });
         }
         None => {
-            let nonzero = [
-                ("PrimaryDamageRadius", primary_radius),
-                ("SecondaryDamage", secondary_damage),
-                ("SecondaryDamageRadius", secondary_radius),
-                ("ScatterRadius", scatter),
-                ("ScatterRadiusVsInfantry", scatter_infantry),
-            ]
-            .into_iter()
-            .find(|(_, value)| *value != 0.0);
-            if let Some((token, _)) = nonzero {
-                return Err(Error(format!("unsupported nonzero {token}")));
-            }
-            if min_pitch > -std::f32::consts::PI || max_pitch < std::f32::consts::PI {
-                return Err(Error("unsupported weapon field MinTargetPitch".into()));
+            // dealDamageInternal without a projectile: the radius at the victim or the
+            // weapon's own position, and SUICIDE's end of the source.
+            if primary_radius > 0.0
+                || secondary_radius > 0.0
+                || affects & rsage_sim::projectile::AFFECTS_KILLS_SELF != 0
+            {
+                d.blast = Some(rsage_sim::projectile::Weapon {
+                    template: String::new(),
+                    speed: 0.0,
+                    scatter: 0.0,
+                    scatter_infantry: 0.0,
+                    primary_radius,
+                    secondary_radius,
+                    secondary_damage,
+                    collide_mask: 0,
+                    affects,
+                    pitch: None,
+                    detonation_ocl: None,
+                });
             }
         }
     }

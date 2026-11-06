@@ -103,6 +103,21 @@ pub struct DozerData {
     pub repair_health_percent_per_second: f32,
     pub bored_range: f32,
 }
+/// How a body treats damage that would kill it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub enum BodyLife {
+    #[default]
+    Normal,
+    /// ImmortalBody: never below one hit point.
+    Immortal,
+    /// HighlanderBody: one hit point left, except from unresistable damage.
+    Highlander,
+    /// UndeadBody: the killing blow starts a second life with this health and armor.
+    Undead {
+        max_health: f32,
+        armor: Option<crate::armor::ArmorTable>,
+    },
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ModuleData {
@@ -116,6 +131,9 @@ pub enum ModuleData {
         /// SubdualDamageCap, SubdualDamageHealRate (frames) and SubdualDamageHealAmount.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         subdual: Option<(f32, u32, f32)>,
+        /// ImmortalBody, HighlanderBody or UndeadBody.
+        #[serde(default)]
+        life: BodyLife,
     },
     /// AIUpdateInterface: the ported main AI state machine subset.
     AiUpdate {
@@ -716,6 +734,9 @@ pub struct Object {
     /// BattlePlanUpdate's status, and DISABLED_PARALYZED's end frame.
     battle_plan: battle_plan::State,
     paralyzed_until: u32,
+    /// UndeadBody's `m_isSecondLife`, and TurretAI's `m_enabled` (BattlePlanUpdate).
+    second_life: bool,
+    turret_disabled: bool,
     /// `Object::setCommandSetStringOverride`, WEAPONBONUSCONDITION_PLAYER_UPGRADE,
     /// OBJECT_STATUS_CAN_STEALTH, `setLocomotorUpgrade`, `setPassengerAllowedToFire`.
     command_set_override: Option<String>,
@@ -1669,6 +1690,10 @@ impl World {
             underpowered: false,
             battle_plan: Default::default(),
             paralyzed_until: 0,
+            second_life: false,
+            turret_disabled: specs
+                .iter()
+                .any(|m| matches!(m.data, ModuleData::BattlePlan { .. })),
             command_set_override: None,
             weapon_bonus_upgrade: false,
             can_stealth: false,
@@ -2831,7 +2856,7 @@ impl World {
         let owner = self.object(source)?;
         let victim = self.object(target)?;
         let definition = self.templates[owner.template].definitions.as_ref()?;
-        if !self.within_target_pitch(owner, victim) {
+        if owner.turret_disabled || !self.within_target_pitch(owner, victim) {
             return None;
         }
         let Some(slots) = &definition.weapon_slots else {
@@ -4619,6 +4644,9 @@ impl World {
         let (damage, reload_base, delay_base, clip) =
             (d.damage, d.reload_frames, d.delay_frames, d.clip_size);
         let projectile = d.projectile.is_some();
+        let blast = d.blast.clone();
+        let blast_at_self = d.blast_at_self;
+        let delay_max = d.delay_max;
         let death_type = d.death_type.clone();
         let request_assist_range = d.request_assist_range;
         let auto_reload_when_idle = d.auto_reload_when_idle;
@@ -4629,10 +4657,16 @@ impl World {
         let rate = bonus.field(crate::veterancy::RATE_OF_FIRE);
         let raw_damage = damage * bonus.field(crate::veterancy::DAMAGE);
         let reload = real_to_int_floor(reload_base as f32 / rate) as u32;
+        // WeaponTemplate::getDelayBetweenShots: a range draws per shot.
+        let delay_base = if delay_max > delay_base {
+            self.random.logic.int(delay_base as i32, delay_max as i32) as u32
+        } else {
+            delay_base
+        };
         let delay = real_to_int_floor(delay_base as f32 / rate) as u32;
         let j = self.index(target).unwrap();
         // A projectile weapon deals no damage until its shell detonates.
-        let hit = if projectile {
+        let hit = if projectile || blast.is_some() {
             None
         } else {
             match self.hit(j, raw_damage, damage_type) {
@@ -4677,9 +4711,19 @@ impl World {
             source.force_reload_at = tick + auto_reload_when_idle;
             self.wake_firing_tracker(index, tick + auto_reload_when_idle);
         }
-        match hit {
-            Some(hit) => self.finish_hit(id, j, hit, &death_type, emit),
-            None => self.launch_projectile(index, target, slot),
+        match (hit, blast) {
+            (Some(hit), _) => self.finish_hit(id, j, hit, &death_type, emit),
+            (None, Some(weapon)) => self.fire_blast(
+                index,
+                target,
+                blast_at_self,
+                weapon,
+                damage,
+                damage_type,
+                death_type,
+                emit,
+            ),
+            (None, None) => self.launch_projectile(index, target, slot),
         }
         if request_assist_range > 0.0 {
             self.request_assistance(id, request_assist_range);
@@ -4755,16 +4799,21 @@ impl World {
         let template = &self.templates[victim.template];
         // Victim's armor and (veterancy-scaled) maximum, not the shooter's.
         let maximum = victim.max_health;
-        let armor = match &template.definitions {
-            Some(v) => Some(&v.armor_table),
-            None => template.default_armor.as_ref(),
+        let life = template.modules.iter().find_map(|m| match &m.data {
+            ModuleData::ActiveBody { life, .. } => Some(life.clone()),
+            _ => None,
+        });
+        let armor = match (&life, &template.definitions) {
+            (Some(BodyLife::Undead { armor: Some(a), .. }), _) if victim.second_life => Some(a),
+            (_, Some(v)) => Some(&v.armor_table),
+            (_, None) => template.default_armor.as_ref(),
         };
-        let Some(armor) = armor else {
-            self.boundary(target, "damage: default ArmorSet not representable");
-            return None;
+        // Armor::adjustDamage: no armor template leaves the amount as it is.
+        let adjusted = match armor {
+            Some(armor) => armor.adjust_damage(damage_type, raw_damage),
+            None => raw_damage,
         };
-        let damage =
-            armor.adjust_damage(damage_type, raw_damage) * self.battle_plan_armor_scalar(victim);
+        let damage = adjusted * self.battle_plan_armor_scalar(victim);
         // Status damage only starts the status (no ported reaction yet).
         if damage_type == crate::damage_types::DamageType::Status {
             let health = victim.actor.health;
@@ -4795,8 +4844,27 @@ impl World {
         }
         let victim = self.objects[j].as_mut().unwrap();
         let before = victim.actor.health;
+        let unresistable = damage_type == crate::damage_types::DamageType::Unresistable;
+        let mut second_life = None;
+        let damage = match life {
+            Some(BodyLife::Immortal) => damage.min((before - 1.0).max(0.0)),
+            Some(BodyLife::Highlander) if !unresistable => damage.min((before - 1.0).max(0.0)),
+            Some(BodyLife::Undead { max_health, .. })
+                if !unresistable && !victim.second_life && damage >= before =>
+            {
+                second_life = Some(max_health);
+                (before - 1.0).max(0.0)
+            }
+            _ => damage,
+        };
         if damage > 0.0 {
             victim.actor.health = (before + -damage).clamp(0.0, maximum);
+        }
+        // UndeadBody::startSecondLife: fully healed at the second life's maximum.
+        if let Some(max_health) = second_life {
+            victim.second_life = true;
+            victim.max_health = max_health;
+            victim.actor.health = max_health;
         }
         let health = victim.actor.health;
         let died = before > 0.0 && health == 0.0;

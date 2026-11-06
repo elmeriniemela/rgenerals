@@ -37,6 +37,15 @@ pub struct Definitions {
     /// ProjectileObject weapons: the shell is launched and damages on detonation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub projectile: Option<crate::projectile::Weapon>,
+    /// `dealDamageInternal` of a weapon without a projectile: radius or suicide data.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blast: Option<crate::projectile::Weapon>,
+    /// `DamageDealtAtSelfPosition`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub blast_at_self: bool,
+    /// The top of a `DelayBetweenShots` range, drawn per shot.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub delay_max: u32,
     /// `m_antiMask` of the (primary) weapon; the template default is ANTI_GROUND.
     #[serde(default = "default_anti")]
     pub anti: u32,
@@ -79,6 +88,9 @@ pub struct SlotWeapon {
     pub request_assist_range: f32,
     pub death_type: String,
     pub projectile: Option<crate::projectile::Weapon>,
+    pub blast: Option<crate::projectile::Weapon>,
+    pub blast_at_self: bool,
+    pub delay_max: u32,
     pub anti: u32,
     pub bonus: Option<crate::veterancy::BonusSet>,
     pub range: Option<geometry::RangeDefinition>,
@@ -101,6 +113,9 @@ impl SlotWeapon {
             request_assist_range: d.request_assist_range,
             death_type: d.death_type.clone(),
             projectile: d.projectile.clone(),
+            blast: d.blast.clone(),
+            blast_at_self: d.blast_at_self,
+            delay_max: d.delay_max,
             anti: d.anti,
             bonus: d.bonus.clone(),
             range: d.range.clone(),

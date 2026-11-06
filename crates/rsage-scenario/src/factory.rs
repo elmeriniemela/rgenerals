@@ -144,7 +144,7 @@ fn humvee_turret(fields: &[Entry]) -> Result<rsage_sim::turret::Data> {
     }
     Ok(rsage_sim::turret::Data {
         turn_rate,
-        natural_angle: 0.0,
+        natural_angle: real(data, "NaturalTurretAngle", 0.0),
         // TurretAIData defaults: no scan angle, an effectively endless interval.
         min_idle_scan_angle: real(data, "MinIdleScanAngle", 0.0),
         max_idle_scan_angle: real(data, "MaxIdleScanAngle", 0.0),
@@ -1411,7 +1411,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 tag,
                 data: slow_death(fields)?,
             },
-            "ActiveBody" | "StructureBody" | "ImmortalBody" | "HiveStructureBody" => {
+            "ActiveBody" | "StructureBody" | "ImmortalBody" | "HighlanderBody" | "UndeadBody"
+            | "HiveStructureBody" => {
                 use rsage_sim::damage_types::DamageType;
                 let hive = flags(
                     fields,
@@ -1434,6 +1435,15 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                             real(fields, "SubdualDamageHealAmount", 0.0),
                         )
                     }),
+                    life: match m.module.name.as_str() {
+                        "ImmortalBody" => rsage_sim::objects::BodyLife::Immortal,
+                        "HighlanderBody" => rsage_sim::objects::BodyLife::Highlander,
+                        "UndeadBody" => rsage_sim::objects::BodyLife::Undead {
+                            max_health: real(fields, "SecondLifeMaxHealth", 1.0),
+                            armor: definitions::second_life_armor(catalog, thing),
+                        },
+                        _ => rsage_sim::objects::BodyLife::Normal,
+                    },
                 }
             }
             "AIUpdateInterface"

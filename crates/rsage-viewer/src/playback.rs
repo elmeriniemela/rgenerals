@@ -219,6 +219,9 @@ mod tests {
             aim_delta: 0.0,
             return_to_base: false,
             extra_weapons: [None, None],
+            blast: None,
+            blast_at_self: false,
+            delay_max: 0,
             range: Some(RangeDefinition {
                 attack_range: 100.0,
                 minimum_range: 0.0,
@@ -249,6 +252,7 @@ mod tests {
                         initial_health: 180.0,
                         hive: vec![],
                         subdual: None,
+                        life: Default::default(),
                     },
                     objects::MODULEINTERFACE_BODY,
                 ),

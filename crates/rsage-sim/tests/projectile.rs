@@ -161,6 +161,7 @@ fn dumb_projectile_flights_match_the_extracted_original_bit_for_bit() {
             collide_mask: 0,
             affects: 0,
             pitch: None,
+            detonation_ocl: None,
         };
         let frame0 = i["frame0"].as_u64().unwrap() as u32;
         let grid = partition(40.0, [0.0, 0.0, 1000.0, 1000.0]);

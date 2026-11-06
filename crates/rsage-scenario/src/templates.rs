@@ -1710,9 +1710,7 @@ impl Store {
                     }
                     _ => None,
                 })
-                .ok_or_else(|| {
-                    Error(format!("{} has no {slot_name} launch bone", template.name))
-                })?;
+                .unwrap_or_default();
             // validateWeaponBarrelInfo: numbered bones first, then the unadorned name.
             // The upgraded state's model is not loaded here: such a bone launches from
             // the object's origin.

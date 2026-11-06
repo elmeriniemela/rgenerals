@@ -25,7 +25,10 @@ pub const AFFECTS_SELF: u32 = 0x1;
 pub const AFFECTS_ALLIES: u32 = 0x2;
 pub const AFFECTS_ENEMIES: u32 = 0x4;
 pub const AFFECTS_NEUTRALS: u32 = 0x8;
+/// `SUICIDE`: WEAPON_KILLS_SELF.
+pub const AFFECTS_KILLS_SELF: u32 = 0x10;
 pub const AFFECTS_NOT_SIMILAR: u32 = 0x20;
+pub const AFFECTS_NOT_AIRBORNE: u32 = 0x40;
 
 /// `DumbProjectileBehaviorModuleData`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -46,6 +49,9 @@ pub struct Data {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Weapon {
+    /// `ProjectileDetonationOCL`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detonation_ocl: Option<String>,
     /// ProjectileObject.
     pub template: String,
     /// WeaponSpeed per logic frame.

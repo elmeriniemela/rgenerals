@@ -321,6 +321,24 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                     wanted.extend(data.remnant.iter().filter(|t| store.contains(t)).cloned());
                 }
             }
+            // A shell's detonation creates its weapon's list.
+            let detonations: Vec<String> = template
+                .definitions
+                .iter()
+                .flat_map(|d| (0..3).filter_map(|slot| d.slot(slot)?.projectile))
+                .filter_map(|p| p.detonation_ocl)
+                .collect();
+            for name in &detonations {
+                if let Some(mut list) = ocl::load(&store.catalog, name)? {
+                    store.prepare_deliveries(&mut list);
+                    wanted.extend(
+                        ocl::templates(&list)
+                            .into_iter()
+                            .filter(|t| store.move_spec(t).is_ok()),
+                    );
+                    lists.insert(name.clone(), list);
+                }
+            }
             // A projectile weapon's shell is created when it fires.
             wanted.extend(
                 template
@@ -699,6 +717,8 @@ pub struct FactoryReport {
     pub templates: usize,
     pub objects: usize,
     pub failures: Vec<(String, String)>,
+    /// Why a template's weapons and armor are not representable -> those templates.
+    pub definition_failures: BTreeMap<String, Vec<String>>,
     /// Module name -> [ported, stub] instance counts (helpers included).
     pub modules: BTreeMap<String, [usize; 2]>,
     pub update_modules: usize,
@@ -712,7 +732,14 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
     let names: Vec<String> = store.names().map(str::to_owned).collect();
     let mut templates = vec![];
     let mut failures = vec![];
+    let mut definition_failures: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for name in &names {
+        if let Err(e) = store.probe_definitions(name, true) {
+            definition_failures
+                .entry(e.0)
+                .or_default()
+                .push(name.clone());
+        }
         match store.load_unit(name) {
             Ok(t) => templates.push(t.clone()),
             Err(e) => failures.push((name.clone(), e.0)),
@@ -837,6 +864,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
         templates: count,
         objects: world.objects().count(),
         failures,
+        definition_failures,
         modules,
         update_modules: world.module_refs().len(),
         frames,
