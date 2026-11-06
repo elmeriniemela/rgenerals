@@ -119,3 +119,9 @@ state. No test runs scenarios (D34). The viewer's own tests prepare HUD, playbac
 poses and draw data without an event loop, window or GPU, and both WGSL shaders
 validate through Naga; this is not GPU execution, visual fidelity or
 stock-executable compatibility.
+
+## Animation
+
+Each template with `SKL.ANIM` clips animates per actor from its conditions (DYING, then
+USING_WEAPON_A, then MOVING, else the first default idle clip); other models stay static. Random
+idle selection, transitions and vehicle turrets are not ported.

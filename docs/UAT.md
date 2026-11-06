@@ -439,3 +439,12 @@ cargo run --release -p rsage-viewer -- scenarios/ranger-capture.json
 
 Change: the Ranger's capture ability. Look at: its button after the upgrade, the walk and wait,
 the building changing tint. In `skirmish-play.json`, also try the AI using powers against you.
+
+## All infantry animate
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/missile-defender-squad.json
+```
+
+Change: every template with clips poses per actor, not only Rangers. Look at: Missile Defenders
+idling, running and firing with their own clips; other models unchanged.

@@ -264,6 +264,39 @@ pub struct StaticModel {
     pub unit: String,
     pub model: LoadedModel,
     pub plan: crate::model::Plan,
+    /// Condition-driven clips: every actor of this template then has its own pose.
+    pub anim: Option<ModelAnim>,
+}
+/// The clips and per-actor pose state of an animated non-primary template.
+pub struct ModelAnim {
+    pub idle: rsage_assets::w3d::animation::LoadedClip,
+    pub fire: Option<rsage_assets::w3d::animation::LoadedClip>,
+    pub run: Option<rsage_assets::w3d::animation::LoadedClip>,
+    pub dying: Option<rsage_assets::w3d::animation::LoadedClip>,
+    pub vertices: Vec<crate::model::Vertex>,
+    samples: Vec<(
+        rsage_assets::w3d::animation::Workspace,
+        rsage_assets::w3d::animation::Pose,
+    )>,
+    keys: Vec<(bool, bool, bool, u32)>,
+}
+impl ModelAnim {
+    pub fn new(
+        idle: rsage_assets::w3d::animation::LoadedClip,
+        fire: Option<rsage_assets::w3d::animation::LoadedClip>,
+        run: Option<rsage_assets::w3d::animation::LoadedClip>,
+        dying: Option<rsage_assets::w3d::animation::LoadedClip>,
+    ) -> Self {
+        Self {
+            idle,
+            fire,
+            run,
+            dying,
+            vertices: vec![],
+            samples: vec![],
+            keys: vec![],
+        }
+    }
 }
 /// The local player's shroud as a texture: one byte per partition cell, multiplied
 /// into the terrain and read by the minimap.
@@ -475,6 +508,54 @@ impl View {
                 self.terrain_revision = self.terrain_revision.wrapping_add(1);
             }
         }
+        for m in &mut self.static_models {
+            let Some(anim) = &mut m.anim else { continue };
+            let Some((_, binding)) = player.static_anim.iter().find(|(u, _)| *u == m.unit) else {
+                continue;
+            };
+            let count = binding.tracks.len();
+            let vertices = m.plan.vertices.len();
+            if anim.vertices.len() != count * vertices {
+                anim.vertices = (0..count)
+                    .flat_map(|_| m.plan.vertices.iter().copied())
+                    .collect();
+                anim.samples.resize_with(count, Default::default);
+                anim.keys = vec![(false, false, false, u32::MAX); count];
+            }
+            for (index, track) in binding.tracks.iter().enumerate() {
+                let key = (
+                    track.dying,
+                    track.firing,
+                    track.moving,
+                    track.frame.to_bits(),
+                );
+                if anim.keys[index] == key {
+                    continue;
+                }
+                let clip = if track.dying {
+                    anim.dying.as_ref().unwrap_or(&anim.idle)
+                } else if track.firing {
+                    anim.fire.as_ref().unwrap_or(&anim.idle)
+                } else if track.moving {
+                    anim.run.as_ref().unwrap_or(&anim.idle)
+                } else {
+                    &anim.idle
+                };
+                let (workspace, pose) = &mut anim.samples[index];
+                rsage_assets::w3d::animation::sample_into(
+                    &m.model,
+                    &clip.clip,
+                    track.frame,
+                    workspace,
+                    pose,
+                )?;
+                crate::model::write_pose(
+                    &mut anim.vertices[index * vertices..(index + 1) * vertices],
+                    pose,
+                );
+                anim.keys[index] = key;
+            }
+        }
         let Some(binding) = &player.rifle else {
             return Ok(());
         };
@@ -581,6 +662,16 @@ impl View {
             vertices: self.animated_vertices(),
             extra,
             fog: &self.fog,
+            extra_vertices: self
+                .static_models
+                .iter()
+                .map(|m| {
+                    m.anim
+                        .as_ref()
+                        .filter(|a| !a.vertices.is_empty())
+                        .map(|a| a.vertices.as_slice())
+                })
+                .collect(),
             terrain: self.terrain_identity.map(|_| {
                 (
                     self.terrain_revision,
@@ -629,9 +720,16 @@ impl View {
             } else {
                 None
             };
-            let slot = state
-                .and_then(|s| index.get(format!("{key}:{s}").as_str()).copied())
-                .or_else(|| index.get(key.as_str()).copied());
+            let base = index.get(key.as_str()).copied();
+            // An animated template's actors keep their pose slots whatever their state.
+            let posed = base.is_some_and(|b| self.static_models[b].anim.is_some());
+            let slot = if posed {
+                base
+            } else {
+                state
+                    .and_then(|s| index.get(format!("{key}:{s}").as_str()).copied())
+                    .or(base)
+            };
             if !animated && slot.is_none() {
                 continue;
             }
@@ -690,8 +788,20 @@ impl View {
                     },
                     ..instance
                 });
-            } else if !hidden && let Some(slot) = slot {
-                extra[slot].push(instance);
+            } else if let Some(slot) = slot {
+                if posed {
+                    extra[slot].push(Instance {
+                        position: if hidden {
+                            [p[0], -100_000.0, p[1]]
+                        } else {
+                            instance.position
+                        },
+                        effect_visible: if actor.shot_flash { 1.0 } else { 0.0 },
+                        ..instance
+                    });
+                } else if !hidden {
+                    extra[slot].push(instance);
+                }
             }
         }
         if let Some(ghost) = ghost
@@ -728,6 +838,8 @@ fn write_fog(queue: &wgpu::Queue, texture: &wgpu::Texture, fog: &Fog) {
 
 pub struct ModelFrame<'a> {
     pub fog: &'a Fog,
+    /// Per static model: its per-actor pose vertices, when animated.
+    pub extra_vertices: Vec<Option<&'a [crate::model::Vertex]>>,
     pub extra: &'a [Vec<Instance>],
     terrain: Option<(u32, &'a [Vertex], bool)>,
     pub instances: &'a [Instance],
@@ -1063,6 +1175,7 @@ impl Gpu {
     ) {
         let (device, queue) = context;
         let ModelFrame {
+            extra_vertices,
             fog,
             instances,
             extra,
@@ -1086,9 +1199,14 @@ impl Gpu {
             write_fog(queue, &self.fog_texture, fog);
             self.fog_revision = fog.revision;
         }
-        for (m, instances) in self.static_models.iter().zip(extra) {
+        for (m, instances) in self.static_models.iter_mut().zip(extra) {
             assert!(instances.len() <= 4096, "scenario instance limit");
             queue.write_buffer(&m.instances, 0, bytemuck::cast_slice(instances));
+        }
+        for (m, vertices) in self.static_models.iter_mut().zip(&extra_vertices) {
+            if let Some(vertices) = vertices {
+                m.update_pose(device, queue, vertices);
+            }
         }
         queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&camera.uniform()));
         if let Some(model) = &mut self.model {
@@ -1128,8 +1246,14 @@ impl Gpu {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         pass.draw_indexed(0..self.count, 0, 0..1);
-        for (m, instances) in self.static_models.iter().zip(extra) {
-            m.draw(&mut pass, instances.len() as u32, false);
+        for ((m, instances), vertices) in self.static_models.iter().zip(extra).zip(&extra_vertices)
+        {
+            // Never index past the pose regions uploaded this frame.
+            let count = match vertices {
+                Some(v) => instances.len().min(v.len() / m.vertex_count().max(1)),
+                None => instances.len(),
+            };
+            m.draw(&mut pass, count as u32, vertices.is_some());
         }
         if let Some(m) = &self.model {
             m.draw(

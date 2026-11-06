@@ -401,6 +401,9 @@ pub struct DrawData {
     /// ConditionState MOVING: clip and its DistanceCovered (W3DAnimationInfo).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moving_animation: Option<(String, f32)>,
+    /// DefaultConditionState's first IdleAnimation or Animation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle_animation: Option<String>,
     /// ConditionState REALLYDAMAGED's and RUBBLE's Model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub damaged_model: Option<String>,

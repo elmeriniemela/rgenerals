@@ -1814,6 +1814,7 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
     let mut moving = None;
     let mut dying = None;
     let (mut damaged_model, mut rubble_model) = (None, None);
+    let mut idle_animation = None;
     let mut moving_count = 0;
     for e in &module.module.fields {
         let Value::Block { args, fields } = &e.value else {
@@ -1830,6 +1831,16 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
             {
                 model = Some(m.to_owned());
             }
+            idle_animation = idle_animation.or_else(|| {
+                state
+                    .iter()
+                    .filter(|f| matches!(f.token.as_str(), "IdleAnimation" | "Animation"))
+                    .find_map(|f| match &f.value {
+                        Value::Tokens(t) => t.first().cloned(),
+                        Value::Str(s) => Some(s.clone()),
+                        _ => None,
+                    })
+            });
         } else if e.token == "ConditionState" && args.len() == 1 && args[0] == "REALLYDAMAGED" {
             damaged_model = state
                 .iter()
@@ -1892,6 +1903,7 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
         primary_animation: animation,
         primary_mode: mode,
         moving_animation: moving.filter(|_| moving_count == 1),
+        idle_animation,
         damaged_model,
         rubble_model,
         dying_animation: dying,

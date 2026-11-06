@@ -11,6 +11,8 @@ pub struct Playback {
     pub paused: bool,
     pub recent: Vec<Event>,
     pub rifle: Option<crate::rifle::Binding>,
+    /// Animated non-primary templates: unit name and tracks.
+    pub static_anim: Vec<(String, crate::rifle::Binding)>,
     pub templates: std::sync::Arc<[rsage_sim::objects::ThingTemplate]>,
     pub checksums: Option<Vec<u32>>,
     pub review: String,
@@ -46,6 +48,7 @@ impl Playback {
             paused: false,
             recent: vec![],
             rifle: None,
+            static_anim: vec![],
             templates: prepared.templates,
             checksums: verify.then(Vec::new),
             review: prepared.review,
@@ -88,6 +91,9 @@ impl Playback {
         self.checker.reset();
         if let Some(rifle) = &mut self.rifle {
             rifle.reset();
+        }
+        for (_, binding) in &mut self.static_anim {
+            binding.reset();
         }
         if let Some(checksums) = &mut self.checksums {
             checksums.clear();
@@ -139,6 +145,28 @@ impl Playback {
             let conditions: Vec<_> = keep.iter().map(|&i| conditions[i].clone()).collect();
             let motion: Vec<_> = keep.iter().map(|&i| motion[i]).collect();
             rifle.step_conditions(&actors, &conditions, &motion);
+        }
+        if !self.static_anim.is_empty()
+            && let Some(conditions) = self.world.conditions()
+        {
+            let motion = crate::rifle::motion_inputs(&self.world);
+            let core = self.world.core();
+            for (_, binding) in &mut self.static_anim {
+                let keep: Vec<usize> = (0..conditions.len())
+                    .filter(|&i| {
+                        let a = &self.world.actors()[i];
+                        core.object(a.id)
+                            .is_some_and(|o| binding.templates.contains(&o.template))
+                    })
+                    .collect();
+                let actors: Vec<_> = keep
+                    .iter()
+                    .map(|&i| self.world.actors()[i].clone())
+                    .collect();
+                let conditions: Vec<_> = keep.iter().map(|&i| conditions[i].clone()).collect();
+                let motion: Vec<_> = keep.iter().map(|&i| motion[i]).collect();
+                binding.step_conditions(&actors, &conditions, &motion);
+            }
         }
         // Presentation history only; no event feeds back into the world.
         if self.recent.len() > 12 {

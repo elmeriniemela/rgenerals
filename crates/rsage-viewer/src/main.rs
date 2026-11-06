@@ -637,6 +637,7 @@ fn prepare(
             unit: player.templates[t].name.clone(),
             model,
             plan,
+            anim: None,
         });
     }
     view.set_primary_units(
@@ -680,6 +681,7 @@ fn prepare(
             unit: template.name.clone(),
             model,
             plan,
+            anim: None,
         });
     }
     // BODY_REALLYDAMAGED and BODY_RUBBLE models.
@@ -701,6 +703,7 @@ fn prepare(
                     unit: key,
                     model,
                     plan,
+                    anim: None,
                 });
             }
         }
@@ -716,11 +719,13 @@ fn prepare(
                 unit: format!("GenericDebris:{name}"),
                 model,
                 plan,
+                anim: None,
             });
         }
     }
     view.inspect = inspect;
     view.update_fog(&player);
+    attach_static_animations(vfs, &mut player, &mut view);
     view.enable_pathfind_grid()?;
     if let Some(cells) = &obstacles {
         view.show_obstacles(cells);
@@ -778,6 +783,70 @@ fn prepare(
     view.update_actor_poses(&player)?;
     view.focus_positions(&focus);
     Ok((player, view))
+}
+
+/// Every other template with clips (`SKL.ANIM`) animates from its own conditions: its
+/// default idle clip, USING_WEAPON_A, MOVING and DYING. Clips that fail to load stay static.
+fn attach_static_animations(
+    vfs: &rsage_assets::vfs::VirtualFileSystem,
+    player: &mut Playback,
+    view: &mut terrain::View,
+) {
+    let templates = player.templates.clone();
+    for m in &mut view.static_models {
+        let Some(draw) = templates
+            .iter()
+            .find(|t| t.name == m.unit)
+            .and_then(|t| t.draw.as_ref())
+        else {
+            continue;
+        };
+        let clip = |name: &Option<String>| {
+            let path = rifle::clip_path(name.as_deref()?).ok()?;
+            rsage_assets::w3d::animation::load(vfs, &path, &m.model).ok()
+        };
+        let Some(idle) = clip(&draw.idle_animation) else {
+            continue;
+        };
+        let fire = clip(&draw.primary_animation);
+        let run = draw
+            .moving_animation
+            .as_ref()
+            .and_then(|(name, distance)| clip(&Some(name.clone())).map(|c| (c, *distance)));
+        let dying = clip(&draw.dying_animation);
+        let actors: Vec<u32> = player
+            .world
+            .core()
+            .objects()
+            .filter(|o| templates[o.template].name == m.unit)
+            .map(|o| o.actor.id)
+            .collect();
+        let mut binding = rifle::Binding::new(
+            actors.into_iter(),
+            rifle::Config {
+                idle_fps: idle.clip.frame_rate,
+                idle_frames: idle.clip.frame_count,
+                fire_fps: fire.as_ref().unwrap_or(&idle).clip.frame_rate,
+                fire_frames: fire.as_ref().unwrap_or(&idle).clip.frame_count,
+                dying: dying
+                    .as_ref()
+                    .map(|d| (d.clip.frame_rate, d.clip.frame_count)),
+                run: run
+                    .as_ref()
+                    .map(|(r, d)| (r.clip.frame_rate, r.clip.frame_count, *d)),
+            },
+        );
+        binding.templates = (0..templates.len())
+            .filter(|&t| templates[t].name == m.unit)
+            .collect();
+        player.static_anim.push((m.unit.clone(), binding));
+        m.anim = Some(terrain::ModelAnim::new(
+            idle,
+            fire,
+            run.map(|(r, _)| r),
+            dying,
+        ));
+    }
 }
 
 /// A template's W3D model; a failure names the template and model.
@@ -868,6 +937,7 @@ mod animated_tests {
             primary_mode: Some("LOOP".into()),
             moving_animation: None,
             dying_animation: None,
+            idle_animation: None,
             damaged_model: None,
             rubble_model: None,
         };

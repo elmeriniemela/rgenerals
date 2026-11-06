@@ -326,6 +326,7 @@ fn draw_data_does_not_change_simulation_identity() {
     let (s, t) = setup();
     let mut changed = t.to_vec();
     changed[0].draw = Some(DrawData {
+        idle_animation: None,
         damaged_model: None,
         rubble_model: None,
         model: "presentation".into(),
