@@ -918,6 +918,9 @@ pub struct World {
     ai_skills: BTreeMap<u32, (Option<usize>, Vec<Vec<String>>)>,
     /// `Player` rank and sciences by player.
     ranks: BTreeMap<u32, crate::science::PlayerRank>,
+    /// ScriptEngine's triggered and completed special power notes, taken once read.
+    powers_triggered: Vec<(u32, String)>,
+    powers_completed: Vec<(u32, String)>,
     /// The victory conditions once enabled, and `Player::m_isPlayerDead` flags.
     victory: Option<victory::Victory>,
     dead_players: std::collections::BTreeSet<u32>,
@@ -1429,6 +1432,8 @@ impl World {
             battle_plans: BTreeMap::new(),
             ai_skills: BTreeMap::new(),
             ranks: BTreeMap::new(),
+            powers_triggered: vec![],
+            powers_completed: vec![],
             victory: None,
             dead_players: Default::default(),
             stub_updates: 0,

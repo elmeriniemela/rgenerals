@@ -80,7 +80,7 @@ impl World {
     pub(super) fn transport_data(&self, index: usize) -> Option<TransportData> {
         Self::transport_data_of(self.objects[index].as_ref()?).cloned()
     }
-    fn transport_data_of(o: &Object) -> Option<&TransportData> {
+    pub(super) fn transport_data_of(o: &Object) -> Option<&TransportData> {
         o.modules.iter().find_map(|m| match m {
             ModuleData::Transport { data, .. } => Some(data),
             _ => None,

@@ -47,6 +47,19 @@ pub type Side = String;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Condition {
+    TeamDestroyed {
+        team: String,
+    },
+    ScienceAcquired {
+        player: String,
+        science: String,
+    },
+    /// isSpecialPowerTriggered / isSpecialPowerComplete: the note is taken once read.
+    SpecialPowerUsed {
+        player: String,
+        power: String,
+        completed: bool,
+    },
     True,
     False,
     Flag {
@@ -172,6 +185,30 @@ pub enum Condition {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Action {
     NoOp,
+    SetRandomTimer {
+        counter: String,
+        low: f32,
+        high: f32,
+    },
+    TeamStop {
+        team: String,
+        disband: bool,
+    },
+    TeamMerge {
+        source: String,
+        target: String,
+    },
+    TeamGarrisonNearest {
+        team: String,
+    },
+    TeamMoveTowardsNearest {
+        team: String,
+        types: String,
+        area: String,
+    },
+    SellEverything {
+        player: String,
+    },
     SetFlag {
         flag: String,
         value: bool,

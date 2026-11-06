@@ -285,6 +285,26 @@ impl World {
             }
             return Eval::Value(ready);
         }
+        if let Condition::SpecialPowerUsed {
+            player: side,
+            power,
+            completed,
+        } = c
+        {
+            let Some(p) = self.script_player(current, side) else {
+                return Eval::Value(false);
+            };
+            let notes = if *completed {
+                &mut self.powers_completed
+            } else {
+                &mut self.powers_triggered
+            };
+            let at = notes.iter().position(|(q, n)| *q == p && n == power);
+            if let Some(at) = at {
+                notes.remove(at);
+            }
+            return Eval::Value(at.is_some());
+        }
         if let Condition::TechBuildingNear {
             player: side,
             distance,
@@ -483,7 +503,16 @@ impl World {
             // No object can become DISABLED_UNMANNED (pilot sniping is not ported), so
             // the neutral player's count is always zero.
             Condition::UnownedFactionUnits { comparison, count } => comparison.test(0, *count),
-            Condition::SupplySourceSafe { .. }
+            // evaluateIsDestroyed: a nonexistent team is not destroyed.
+            Condition::TeamDestroyed { team } => this
+                .script_team(engine, team)
+                .is_some_and(|i| this.team_members(i).is_empty()),
+            Condition::ScienceAcquired { player, science } => this
+                .script_player(current, player)
+                .and_then(|p| this.ranks.get(&p))
+                .is_some_and(|r| r.sciences.contains(science)),
+            Condition::SpecialPowerUsed { .. }
+            | Condition::SupplySourceSafe { .. }
             | Condition::TechBuildingNear { .. }
             | Condition::SpecialPowerReady { .. } => {
                 unreachable!()
@@ -578,6 +607,26 @@ impl World {
                     let c = engine.counter(counter);
                     c.value = frames.ceil() as i32;
                     c.timer = true;
+                }
+                Action::SetRandomTimer { counter, low, high } => {
+                    // GameLogicRandomValue over the seconds (in milliseconds of frames).
+                    let low = (low * LOGICFRAMES_PER_SECOND as f32).ceil() as i32;
+                    let high = (high * LOGICFRAMES_PER_SECOND as f32).ceil() as i32;
+                    let frames = self.random.logic.int(low, high.max(low));
+                    let c = engine.counter(counter);
+                    c.value = frames;
+                    c.timer = true;
+                }
+                Action::TeamStop { team, disband } => self.team_stop(engine, team, *disband),
+                Action::TeamMerge { source, target } => self.team_merge(engine, source, target),
+                Action::TeamGarrisonNearest { team } => self.team_garrison_nearest(engine, team),
+                Action::TeamMoveTowardsNearest { team, types, area } => {
+                    self.team_move_towards_nearest(engine, current, team, types, area)
+                }
+                Action::SellEverything { player } => {
+                    if let Some(player) = self.script_player(current, player) {
+                        self.sell_everything(player);
+                    }
                 }
                 Action::StopTimer { counter } => engine.counter(counter).timer = false,
                 Action::RestartTimer { counter } => {

@@ -516,6 +516,180 @@ impl World {
             }
         }
     }
+    /// pointInTrigger for an object position.
+    fn point_in_area(&self, area: usize, p: [f32; 3]) -> bool {
+        self.trigger_areas
+            .as_ref()
+            .and_then(|a| a.get(area))
+            .is_some_and(|a| a.contains([p[0] as i32, p[1] as i32]))
+    }
+    /// ContainModuleInterface::getContainMax() - getContainCount().
+    fn contain_free_slots(&self, id: u32) -> Option<usize> {
+        let o = self.object(id)?;
+        let data = Self::transport_data_of(o)?;
+        let count = o.contain.as_ref().map_or(0, |c| c.riders.len()) as i32;
+        Some((data.slots - count).max(0) as usize)
+    }
+    /// doTeamStop: groupIdle(CMD_FROM_SCRIPT); disbanding merges into the player's default.
+    pub(super) fn team_stop(&mut self, engine: &Engine, team: &str, disband: bool) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        for id in self.team_members(instance) {
+            let o = self.object(id).unwrap();
+            if o.ai.is_none() {
+                continue;
+            }
+            self.build_idle(id);
+            if disband {
+                let player = self.object(id).unwrap().actor.player;
+                let default = self
+                    .players
+                    .as_ref()
+                    .and_then(|r| r.player(player))
+                    .map(|p| p.default_team);
+                let index = self.index(id).unwrap();
+                if let Some(default) = default {
+                    self.join_team(index, default);
+                }
+                self.objects[index].as_mut().unwrap().team_instance = None;
+            }
+        }
+        if disband {
+            self.remove_team_instance(instance);
+        }
+    }
+    /// doMergeTeamIntoTeam: the source's members join the target, and the source goes.
+    pub(super) fn team_merge(&mut self, engine: &Engine, source: &str, target: &str) {
+        let (Some(source), Some(target)) = (
+            self.script_team(engine, source),
+            self.script_team(engine, target),
+        ) else {
+            return;
+        };
+        if source == target {
+            return;
+        }
+        for id in self.team_members(source) {
+            self.assign_team_instance(id, target);
+        }
+        self.remove_team_instance(source);
+        if let Some(t) = self.teams.as_mut() {
+            t.instances[target as usize].active = true;
+        }
+    }
+    fn remove_team_instance(&mut self, instance: u32) {
+        if let Some(t) = self.teams.as_mut() {
+            t.instances[instance as usize].removed = true;
+        }
+    }
+    /// doTeamGarrisonNearestBuilding: nearest-first, filling each building's free slots.
+    pub(super) fn team_garrison_nearest(&mut self, engine: &Engine, team: &str) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        let members = self.team_members(instance);
+        let Some(leader) = members.first().and_then(|&id| self.object(id)) else {
+            return;
+        };
+        let (from, player) = (leader.position, leader.actor.player);
+        let mut buildings: Vec<(f32, u32, usize)> = self
+            .objects()
+            .filter(|o| {
+                self.garrisonable(o.actor.id)
+                    && !Self::effectively_dead(o)
+                    && (o.actor.player >= MAP_PLAYER_BASE || o.actor.player == player)
+            })
+            .filter_map(|o| {
+                let d = (o.position[0] - from[0]).powi(2) + (o.position[1] - from[1]).powi(2);
+                let free = self.contain_free_slots(o.actor.id)?;
+                Some((d, o.actor.id, free))
+            })
+            .collect();
+        buildings.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let riders: Vec<u32> = members
+            .into_iter()
+            .filter(|&id| {
+                let o = self.object(id).unwrap();
+                let t = &self.templates[o.template];
+                o.ai.is_some() && t.is_kind_of("INFANTRY") && !t.is_kind_of("NO_GARRISON")
+            })
+            .collect();
+        let mut riders = riders.into_iter();
+        for (_, building, free) in buildings {
+            for _ in 0..free {
+                let Some(id) = riders.next() else {
+                    return;
+                };
+                self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
+                    ai.enter_object(
+                        view,
+                        id,
+                        rng,
+                        effects,
+                        ctx,
+                        building,
+                        true,
+                        CommandSource::Ai,
+                    )
+                });
+            }
+        }
+    }
+    /// doMoveTeamTowardsNearest: the closest object of the types inside the trigger area.
+    pub(super) fn team_move_towards_nearest(
+        &mut self,
+        engine: &Engine,
+        current: u32,
+        team: &str,
+        types: &str,
+        area: &str,
+    ) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        let Some(area) = self.qualified_trigger_area(current, area) else {
+            return;
+        };
+        let group: Vec<u32> = self
+            .team_group(instance)
+            .into_iter()
+            .filter(|&id| {
+                let o = self.object(id).unwrap();
+                o.ai.is_some() && !self.templates[o.template].is_kind_of("IMMOBILE")
+            })
+            .collect();
+        let Some(center) = self.group_center(&group) else {
+            return;
+        };
+        let names = engine.types(types);
+        let goal = self
+            .objects()
+            .filter(|o| names.iter().any(|n| *n == self.templates[o.template].name))
+            .filter(|o| !Self::effectively_dead(o) && self.point_in_area(area, o.position))
+            .map(|o| {
+                let p = o.position;
+                ((p[0] - center[0]).powi(2) + (p[1] - center[1]).powi(2), p)
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, p)| p);
+        if let Some(goal) = goal {
+            self.group_move_to_position(&group, goal, CommandSource::Ai);
+        }
+    }
+    /// Player::sellEverythingUnderTheSun: its buildings.
+    pub(super) fn sell_everything(&mut self, player: u32) {
+        let structures: Vec<u32> = self
+            .objects()
+            .filter(|o| {
+                o.actor.player == player && self.templates[o.template].is_kind_of("STRUCTURE")
+            })
+            .map(|o| o.actor.id)
+            .collect();
+        for id in structures {
+            self.sell_object(id);
+        }
+    }
     /// doTeamHunt: groupHunt(CMD_FROM_SCRIPT) for every member with an AI.
     pub(super) fn team_hunt(&mut self, engine: &Engine, team: &str) {
         let Some(instance) = self.script_team(engine, team) else {

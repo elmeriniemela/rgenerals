@@ -325,3 +325,11 @@ Not ported: observers, the local-player defeat UI and radar, allied victory,
 `hasAnyUnits`/`NOUNITS` rules, script victory/defeat, tech buildings changing sides
 (recorded as a boundary), and object kill order within a defeated team (object ID order is
 used; the original walks the team member list).
+
+## Faction script calls
+
+`TEAM_STOP`, `TEAM_STOP_AND_DISBAND`, `TEAM_MERGE_INTO_TEAM`, `TEAM_GARRISON_NEAREST_BUILDING`,
+`TEAM_MOVE_TOWARDS_NEAREST_OBJECT_TYPE`, `SET_RANDOM_MSEC_TIMER`, `PLAYER_SELL_EVERYTHING`,
+`TEAM_DESTROYED`, `PLAYER_ACQUIRED_SCIENCE` and the triggered/completed special power conditions run
+as the original does; a power note is taken once read. `TEAM_HUNT_WITH_COMMAND_BUTTON` hunts without
+the button. `MUSIC_SET_TRACK` is a no-op, so `MUSIC_TRACK_HAS_COMPLETED` stays false.

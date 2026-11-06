@@ -92,6 +92,20 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
             None => Condition::False,
         },
         "TIMER_EXPIRED" => Condition::TimerExpired { counter: s(0) },
+        // Music is client state: the skirmish's track never reports finishing here.
+        "MUSIC_TRACK_HAS_COMPLETED" => Condition::False,
+        "TEAM_DESTROYED" => Condition::TeamDestroyed { team: s(0) },
+        "PLAYER_ACQUIRED_SCIENCE" => Condition::ScienceAcquired {
+            player: s(0),
+            science: s(1),
+        },
+        "PLAYER_TRIGGERED_SPECIAL_POWER" | "PLAYER_COMPLETED_SPECIAL_POWER" => {
+            Condition::SpecialPowerUsed {
+                player: s(0),
+                power: s(1),
+                completed: CONDITIONS[c.kind].value == "PLAYER_COMPLETED_SPECIAL_POWER",
+            }
+        }
         "PLAYER_HAS_OBJECT_COMPARISON" => match comparison(1) {
             Some(comparison) => Condition::PlayerHasObjects {
                 player: s(0),
@@ -290,6 +304,32 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             player: s(0),
             amount: int(1),
         },
+        "MUSIC_SET_TRACK" => Action::NoOp,
+        "SET_RANDOM_MSEC_TIMER" => Action::SetRandomTimer {
+            counter: s(0),
+            low: a.parameters[1].real,
+            high: a.parameters[2].real,
+        },
+        "TEAM_STOP" => Action::TeamStop {
+            team: s(0),
+            disband: false,
+        },
+        "TEAM_STOP_AND_DISBAND" => Action::TeamStop {
+            team: s(0),
+            disband: true,
+        },
+        "TEAM_MERGE_INTO_TEAM" => Action::TeamMerge {
+            source: s(0),
+            target: s(1),
+        },
+        "TEAM_WANDER" => Action::TeamHunt { team: s(0) },
+        "TEAM_GARRISON_NEAREST_BUILDING" => Action::TeamGarrisonNearest { team: s(0) },
+        "TEAM_MOVE_TOWARDS_NEAREST_OBJECT_TYPE" => Action::TeamMoveTowardsNearest {
+            team: s(0),
+            types: s(1),
+            area: s(2),
+        },
+        "PLAYER_SELL_EVERYTHING" => Action::SellEverything { player: s(0) },
         "SKIRMISH_BUILD_BUILDING" => Action::BuildBuilding { template: s(0) },
         "SKIRMISH_BUILD_BASE_DEFENSE_FRONT" => Action::BuildBaseDefense { flank: false },
         "SKIRMISH_BUILD_BASE_DEFENSE_FLANK" => Action::BuildBaseDefense { flank: true },
@@ -451,9 +491,9 @@ mod tests {
             }
         );
         assert_eq!(
-            action(&call("TEAM_HUNT_WITH_COMMAND_BUTTON", vec![]), None),
+            action(&call("TEAM_WANDER", vec![]), None),
             Action::Unported {
-                name: "TEAM_HUNT_WITH_COMMAND_BUTTON".into()
+                name: "TEAM_WANDER".into()
             }
         );
     }
