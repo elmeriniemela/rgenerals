@@ -255,6 +255,11 @@ pub fn model_key(player: &crate::playback::Playback, o: &rsage_sim::objects::Obj
         None => name.clone(),
     }
 }
+/// Static model key suffixes for the body damage states.
+pub const DAMAGED: &str = "DAMAGED";
+pub const RUBBLE: &str = "RUBBLE";
+/// GameData UnitReallyDamagedThreshold (the stock value).
+const REALLY_DAMAGED: f32 = 0.35;
 pub struct StaticModel {
     pub unit: String,
     pub model: LoadedModel,
@@ -615,7 +620,18 @@ impl View {
                     .primary_units
                     .as_ref()
                     .is_none_or(|units| units.contains(&key));
-            let slot = index.get(key.as_str()).copied();
+            // The body damage state's model, when the template has one.
+            let ratio = actor.health / player.world.max_health(actor.id).max(1.0);
+            let state = if actor.health <= 0.0 {
+                Some(RUBBLE)
+            } else if ratio <= REALLY_DAMAGED {
+                Some(DAMAGED)
+            } else {
+                None
+            };
+            let slot = state
+                .and_then(|s| index.get(format!("{key}:{s}").as_str()).copied())
+                .or_else(|| index.get(key.as_str()).copied());
             if !animated && slot.is_none() {
                 continue;
             }

@@ -288,6 +288,8 @@ mod tests {
     #[test]
     fn shared_draw_data_resolves_and_rejects_other_modes_and_models() {
         let mut draw = rsage_sim::objects::DrawData {
+            damaged_model: None,
+            rubble_model: None,
             model: "AIRngr_SKN".into(),
             primary_animation: Some("AIRngr_SKL.AIRngr_ATA".into()),
             primary_mode: Some("LOOP".into()),

@@ -68,7 +68,8 @@ buttons arm the next ground click. A group shows OK_FOR_MULTI_SELECT buttons onl
 Boundaries: labels instead of the original button art, no tooltips' description text,
 special powers, sciences and other unported commands stay gray, a rising model stands in
 for the construction clip plane, the fog is multiplied into terrain, and a fogged enemy
-structure shows its current state (ghost objects are not ported). Fog draws only the local
+structure shows its current state (ghost objects are not ported). Models follow the body's
+REALLYDAMAGED and RUBBLE states; dotted lines mark recent shots until weapon FX are ported. Fog draws only the local
 player's view: hidden objects are not drawn or pickable.
 
 Units are the scenario templates' W3D model at authoritative positions and facing.

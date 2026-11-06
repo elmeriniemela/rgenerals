@@ -342,6 +342,7 @@ fn world_markers(c: &mut Canvas, hud: &Hud, view: &crate::terrain::View) {
         };
         c.rect(x - 16.0, y - 6.0, 32.0 * ratio, 4.0, color);
     }
+    shot_lines(c, player, view);
     if let Some(start) = hud.drag {
         let [x0, y0] = start;
         let [x1, y1] = hud.cursor;
@@ -366,6 +367,50 @@ fn world_markers(c: &mut Canvas, hud: &Hud, view: &crate::terrain::View) {
     };
     if let Some(hint) = hint {
         c.text(24.0, 610.0, 1.5, &hint, GOLD);
+    }
+}
+/// A dotted line along each recent shot, in the shooter's side color. No original
+/// weapon FX is ported; this only makes fights readable.
+fn shot_lines(c: &mut Canvas, player: &Playback, view: &crate::terrain::View) {
+    let core = player.world.core();
+    let tick = player.world.tick();
+    for e in &player.recent {
+        if tick.saturating_sub(e.tick) > 3 {
+            continue;
+        }
+        let (Some(a), Some(b)) = (core.object(e.source), core.object(e.target)) else {
+            continue;
+        };
+        if !crate::presentation::visible(player, view.reveal, a)
+            && !crate::presentation::visible(player, view.reveal, b)
+        {
+            continue;
+        }
+        let at = |o: &rsage_sim::objects::Object| {
+            view.camera
+                .project([o.position[0], o.position[2] + 6.0, o.position[1]])
+        };
+        let (Some(from), Some(to)) = (at(a), at(b)) else {
+            continue;
+        };
+        let color = if Some(a.actor.player) == player.local {
+            [0.6, 0.9, 1.0]
+        } else {
+            [1.0, 0.7, 0.3]
+        };
+        let length = (to[0] - from[0]).hypot(to[1] - from[1]);
+        let dots = ((length / 6.0) as usize).clamp(1, 120);
+        for i in 0..=dots {
+            let f = i as f32 / dots as f32;
+            c.rect(
+                from[0] + (to[0] - from[0]) * f - 0.75,
+                from[1] + (to[1] - from[1]) * f - 0.75,
+                1.5,
+                1.5,
+                color,
+            );
+        }
+        c.rect(to[0] - 3.0, to[1] - 3.0, 6.0, 6.0, [1.0, 0.85, 0.3]);
     }
 }
 fn minimap(c: &mut Canvas, player: &Playback, view: &crate::terrain::View) {

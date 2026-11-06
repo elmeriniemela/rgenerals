@@ -367,6 +367,11 @@ pub struct DrawData {
     /// ConditionState MOVING: clip and its DistanceCovered (W3DAnimationInfo).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moving_animation: Option<(String, f32)>,
+    /// ConditionState REALLYDAMAGED's and RUBBLE's Model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damaged_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rubble_model: Option<String>,
     /// Bounded DYING ONCE clip preview; full Drawable random matching is deferred.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dying_animation: Option<String>,

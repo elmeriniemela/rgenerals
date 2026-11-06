@@ -682,6 +682,29 @@ fn prepare(
             plan,
         });
     }
+    // BODY_REALLYDAMAGED and BODY_RUBBLE models.
+    for template in player.templates.iter() {
+        let Some(draw) = &template.draw else { continue };
+        for (suffix, name) in [
+            (terrain::DAMAGED, &draw.damaged_model),
+            (terrain::RUBBLE, &draw.rubble_model),
+        ] {
+            let Some(name) = name else { continue };
+            let key = format!("{}:{suffix}", template.name);
+            if view.static_models.iter().any(|m| m.unit == key) {
+                continue;
+            }
+            let path = format!("art/w3d/{}.w3d", name.to_ascii_lowercase());
+            if let Ok(model) = rsage_assets::w3d::load(vfs, &path) {
+                let plan = model::prepare(&model);
+                view.static_models.push(terrain::StaticModel {
+                    unit: key,
+                    model,
+                    plan,
+                });
+            }
+        }
+    }
     let debris: Vec<String> = player.world.core().debris_models().into_iter().collect();
     for name in debris {
         let loaded =
@@ -845,6 +868,8 @@ mod animated_tests {
             primary_mode: Some("LOOP".into()),
             moving_animation: None,
             dying_animation: None,
+            damaged_model: None,
+            rubble_model: None,
         };
         let template = |name: &str, d: Option<DrawData>| ThingTemplate {
             name: name.into(),

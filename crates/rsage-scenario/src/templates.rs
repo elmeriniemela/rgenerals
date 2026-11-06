@@ -1764,6 +1764,7 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
     let mut mode = None;
     let mut moving = None;
     let mut dying = None;
+    let (mut damaged_model, mut rubble_model) = (None, None);
     let mut moving_count = 0;
     for e in &module.module.fields {
         let Value::Block { args, fields } = &e.value else {
@@ -1780,6 +1781,18 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
             {
                 model = Some(m.to_owned());
             }
+        } else if e.token == "ConditionState" && args.len() == 1 && args[0] == "REALLYDAMAGED" {
+            damaged_model = state
+                .iter()
+                .filter(|f| f.token == "Model")
+                .find_map(|f| token(&f.value))
+                .map(str::to_owned);
+        } else if e.token == "ConditionState" && args.len() == 1 && args[0] == "RUBBLE" {
+            rubble_model = state
+                .iter()
+                .filter(|f| f.token == "Model")
+                .find_map(|f| token(&f.value))
+                .map(str::to_owned);
         } else if e.token == "ConditionState" && args.len() == 1 && args[0] == "DYING" {
             // First clip is an explicit preview boundary (Drawable's client random
             // animation selection is not part of this simulation checkpoint).
@@ -1830,6 +1843,8 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
         primary_animation: animation,
         primary_mode: mode,
         moving_animation: moving.filter(|_| moving_count == 1),
+        damaged_model,
+        rubble_model,
         dying_animation: dying,
     }))
 }
