@@ -436,7 +436,11 @@ fn minimap(c: &mut Canvas, player: &Playback, view: &crate::terrain::View) {
     let [mx, my, size] = MINIMAP;
     c.rect(mx - 2.0, my - 2.0, size + 4.0, size + 4.0, MUTED);
     let fog = &view.fog;
-    if fog.inv <= 0.0 {
+    // Player::hasRadar: without a radar the minimap stays dark.
+    let radar = player
+        .local
+        .is_none_or(|p| player.world.core().has_radar(p));
+    if fog.inv <= 0.0 || !radar {
         c.rect(mx, my, size, size, [0.05, 0.08, 0.05]);
         return;
     }

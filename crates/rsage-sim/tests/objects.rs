@@ -891,6 +891,7 @@ fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> Wo
         infantry: true,
         line_of_sight: true,
         taxi: None,
+        upgraded: None,
     });
     if group {
         w.set_group_config(GroupConfig {

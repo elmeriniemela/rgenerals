@@ -170,7 +170,7 @@ impl World {
         }
     }
     /// The money a button spends (`calcCostToBuild`, `calcCostToBuild` of the upgrade).
-    pub fn command_cost(&self, button: &Button) -> Option<i32> {
+    pub fn command_cost(&self, player: u32, button: &Button) -> Option<i32> {
         if let Some(upgrade) = &button.upgrade {
             return self.retained.upgrades.get(upgrade).map(|t| t.cost);
         }
@@ -178,7 +178,8 @@ impl World {
             .templates
             .iter()
             .position(|t| Some(t.name.as_str()) == button.object.as_deref())?;
-        Some(self.construction.as_ref()?.specs[thing].cost)
+        self.construction.as_ref()?;
+        Some(self.build_cost(player, thing) as i32)
     }
     /// The object's geometry height (`GeometryInfo::getMaxHeightAbovePosition`).
     pub fn object_height(&self, id: u32) -> Option<f32> {

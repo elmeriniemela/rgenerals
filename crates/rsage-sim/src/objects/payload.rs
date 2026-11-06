@@ -974,7 +974,7 @@ impl World {
             .maximum_pathfind_extent;
         self.ground_height(p[0].clamp(e.lo[0], e.hi[0]), p[1].clamp(e.lo[1], e.hi[1]))
     }
-    fn new_payload_object(
+    pub(super) fn new_payload_object(
         &mut self,
         unit: &str,
         player: u32,

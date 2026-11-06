@@ -455,7 +455,7 @@ impl World {
         // BuildAssistant idles the dozer before construct's money/location checks.
         self.build_idle(id);
         let c = self.construction.as_ref().unwrap();
-        let cost = c.specs[template].cost as u32;
+        let cost = self.build_cost(player, template);
         if cost > c.report.players[&player].money {
             self.boundary(id, "construction: insufficient money");
             return None;
@@ -1228,7 +1228,7 @@ impl World {
         let template = o.template;
         // Stock unsigned Money::deposit wraps. Rebuilding holes are outside this
         // construction scope; ordinary cancellation refunds the whole current cost.
-        let amount = c.specs[template].cost as u32;
+        let amount = self.build_cost(player, template);
         let Some(p) = self
             .construction
             .as_mut()

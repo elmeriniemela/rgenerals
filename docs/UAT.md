@@ -457,3 +457,13 @@ cargo run --release -p rsage-viewer -- scenarios/particle-cannon.json
 
 Change: the Particle Cannon fires. Look at: a column walking across the War Factory from tick 7300,
 the factory dying, the burning trail. The viewer draws the beam as a plain column.
+
+## Radar and upgrade modules
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/skirmish-play.json
+```
+
+Change: the minimap needs a radar (the Command Center grants it) and goes dark if yours dies.
+Upgrades now swap command sets and locomotors and apply weapon bonuses. Look at: the minimap
+at the start, and after losing the Command Center.

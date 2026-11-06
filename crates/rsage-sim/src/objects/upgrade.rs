@@ -18,6 +18,12 @@ impl World {
         self.config_crc = identity.value();
         self.retained.upgrades =
             Arc::new(templates.into_iter().map(|t| (t.name.clone(), t)).collect());
+        // The scenario's objects were created before the definitions were known.
+        for index in 0..self.objects.len() {
+            if self.objects[index].is_some() {
+                self.update_upgrade_modules(index);
+            }
+        }
         Ok(())
     }
     pub fn upgrades_of(&self, player: u32) -> Option<&PlayerState> {
@@ -188,7 +194,6 @@ impl World {
         let Some(template) = self.retained.upgrades.get(name) else {
             return;
         };
-        let object_upgrade = !template.player;
         if let Some(p) = self
             .construction
             .as_mut()
@@ -196,6 +201,14 @@ impl World {
         {
             p.spent += template.cost as u32;
         }
+        self.grant_upgrade(player, producer, name);
+    }
+    /// `Player::addUpgrade(COMPLETE)` or `Object::giveUpgrade`.
+    pub(super) fn grant_upgrade(&mut self, player: u32, producer: u32, name: &str) {
+        let Some(template) = self.retained.upgrades.get(name) else {
+            return;
+        };
+        let object_upgrade = !template.player;
         if object_upgrade {
             if let Some(index) = self.index(producer) {
                 let o = self.objects[index].as_mut().unwrap();
@@ -260,7 +273,7 @@ impl World {
             .enumerate()
             .filter_map(|(slot, m)| {
                 let upgrade = match m {
-                    ModuleData::Upgrade { .. } => true,
+                    ModuleData::Upgrade { .. } | ModuleData::GrantUpgrade { .. } => true,
                     // StartsActive modules gave themselves their upgrade at creation.
                     ModuleData::AutoHeal { data, .. } => !data.starts_active,
                     _ => false,
@@ -269,6 +282,27 @@ impl World {
             })
             .collect();
         for slot in slots {
+            // A granted upgrade reran this object's modules.
+            if self.objects[index]
+                .as_ref()
+                .unwrap()
+                .upgraded
+                .contains(&slot)
+            {
+                continue;
+            }
+            if let ModuleData::GrantUpgrade { upgrade, .. } =
+                self.objects[index].as_ref().unwrap().modules[slot].clone()
+            {
+                // Scenario objects are created before the definitions are known.
+                if !self.retained.upgrades.contains_key(&upgrade) {
+                    continue;
+                }
+                self.objects[index].as_mut().unwrap().upgraded.push(slot);
+                let player = self.objects[index].as_ref().unwrap().actor.player;
+                self.grant_upgrade(player, id, &upgrade);
+                continue;
+            }
             if let ModuleData::AutoHeal { data, .. } =
                 &self.objects[index].as_ref().unwrap().modules[slot]
             {
@@ -289,9 +323,7 @@ impl World {
             if !trigger.would_upgrade(&keys, known) {
                 continue;
             }
-            if !trigger.removes.is_empty() {
-                self.boundary(id, "upgrade: RemovesUpgrades not ported");
-            }
+            self.remove_object_upgrades(index, &trigger.removes);
             match effect {
                 Effect::MaxHealth { add, change } => self.add_max_health(index, add, change),
                 Effect::ExperienceScalar { add } => {
@@ -307,6 +339,43 @@ impl World {
                         t.pause(false, now);
                     }
                 }
+                Effect::CommandSet {
+                    set,
+                    trigger_alt,
+                    set_alt,
+                } => {
+                    let alt = trigger_alt.is_some_and(|t| keys.contains(&t));
+                    let o = self.objects[index].as_mut().unwrap();
+                    o.command_set_override = Some(match set_alt {
+                        Some(set_alt) if alt => set_alt,
+                        _ => set,
+                    });
+                }
+                Effect::WeaponBonus => {
+                    self.objects[index].as_mut().unwrap().weapon_bonus_upgrade = true;
+                }
+                Effect::Stealth => self.enable_stealth(index),
+                Effect::LocomotorSet => self.upgrade_locomotor(index),
+                Effect::GrantScience { science } => {
+                    let player = self.objects[index].as_ref().unwrap().actor.player;
+                    self.grant_science(player, &science);
+                }
+                Effect::PassengersFire => {
+                    self.objects[index]
+                        .as_mut()
+                        .unwrap()
+                        .passengers_fire_upgrade = true;
+                }
+                Effect::ReplaceObject { object } => {
+                    let o = self.objects[index].as_ref().unwrap();
+                    let (player, position, angle) = (o.actor.player, o.position, o.angle);
+                    self.objects[index].as_mut().unwrap().upgraded.push(slot);
+                    self.queue_destroy(id);
+                    self.new_payload_object(&object, player, position, angle);
+                    return;
+                }
+                // Read from the living objects (`has_radar`, `build_cost`).
+                Effect::Radar { .. } | Effect::CostModifier { .. } => {}
                 Effect::Unported { .. } => {
                     self.boundary(id, "upgrade: module type not ported");
                 }
@@ -365,6 +434,62 @@ impl World {
         if upgraded {
             self.add_power_bonus(index, -1);
         }
+    }
+    /// `Object::removeUpgrade`: forget them; modules they activated may fire again
+    /// (`UpgradeMux::resetUpgrade`).
+    fn remove_object_upgrades(&mut self, index: usize, names: &[String]) {
+        for name in names {
+            let o = self.objects[index].as_mut().unwrap();
+            o.object_upgrades.remove(name);
+            let modules = &o.modules;
+            o.upgraded.retain(|&slot| match &modules[slot] {
+                ModuleData::Upgrade { trigger, .. } => !trigger.triggered_by.contains(name),
+                _ => true,
+            });
+        }
+    }
+    /// `Player::hasRadar`: a living fired RadarUpgrade, not disabled unless disable-proof.
+    pub fn has_radar(&self, player: u32) -> bool {
+        self.objects().any(|o| {
+            o.actor.player == player
+                && !Self::effectively_dead(o)
+                && o.upgraded.iter().any(|&slot| match o.modules[slot] {
+                    ModuleData::Upgrade {
+                        effect: Effect::Radar { disable_proof },
+                        ..
+                    } => disable_proof || !(o.underpowered || o.subdued),
+                    _ => false,
+                })
+        })
+    }
+    /// `ThingTemplate::calcCostToBuild`: `BuildCost` under the player's living
+    /// CostModifierUpgrades.
+    pub(super) fn build_cost(&self, player: u32, template: usize) -> u32 {
+        let Some(c) = &self.construction else {
+            return 0;
+        };
+        let t = &self.templates[template];
+        let mut factor = 1.0f32;
+        for o in self.objects() {
+            if o.actor.player != player {
+                continue;
+            }
+            for &slot in &o.upgraded {
+                if let ModuleData::Upgrade {
+                    effect: Effect::CostModifier { kinds, percent },
+                    ..
+                } = &o.modules[slot]
+                    && kinds.iter().all(|k| t.is_kind_of(k))
+                {
+                    factor *= 1.0 + percent;
+                }
+            }
+        }
+        (c.specs[template].cost as f32 * factor) as u32
+    }
+    /// The command set an upgrade switched this object to.
+    pub fn command_set_override(&self, id: u32) -> Option<&str> {
+        self.object(id)?.command_set_override.as_deref()
     }
     /// `ActiveBody::setMaxHealth(max + add, change)`.
     fn add_max_health(&mut self, index: usize, add: f32, change: u8) {

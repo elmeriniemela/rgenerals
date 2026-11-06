@@ -359,7 +359,7 @@ fn slot_of(player: &Playback, id: u32, slot: usize, name: &str) -> Option<Slot> 
     let (label, hotkey) = split_label(player.control_bar.labels.get(name).map_or(name, |s| s));
     Some(Slot {
         slot,
-        cost: core.command_cost(&button),
+        cost: core.command_cost(core.object(id)?.actor.player, &button),
         button,
         label,
         hotkey,
@@ -394,11 +394,12 @@ pub fn command_slots(player: &Playback) -> Vec<Slot> {
     }
     let set = |id: u32| {
         core.object(id)
-            .and_then(|o| {
-                player
+            .and_then(|o| match core.command_set_override(id) {
+                Some(set) => player.control_bar.named_sets.get(set),
+                None => player
                     .control_bar
                     .command_sets
-                    .get(&player.templates[o.template].name)
+                    .get(&player.templates[o.template].name),
             })
             .map_or(&[][..], Vec::as_slice)
     };

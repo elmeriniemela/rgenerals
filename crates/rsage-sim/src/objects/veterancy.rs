@@ -47,7 +47,11 @@ impl World {
             .veterancy
             .as_ref()
             .map_or(0, |rules| rules.flags(o.level));
-        level | u32::from(o.garrisoned) | self.battle_plan_flags(o)
+        // WEAPONBONUSCONDITION_PLAYER_UPGRADE is bit 5 of `TheWeaponBonusNames`.
+        level
+            | u32::from(o.garrisoned)
+            | (u32::from(o.weapon_bonus_upgrade) << 5)
+            | self.battle_plan_flags(o)
     }
     /// `Weapon::computeBonus` for the weapon held by `template`.
     pub(super) fn weapon_bonus(&self, template: usize, flags: u32) -> Bonus {

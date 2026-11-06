@@ -185,6 +185,11 @@ pub enum ModuleData {
         rate: f32,
         delay: u32,
     },
+    /// GrantUpgradeCreate: `UpgradeToGrant` when built (or created built).
+    GrantUpgrade {
+        tag: String,
+        upgrade: String,
+    },
     /// ParticleUplinkCannonUpdate.
     ParticleCannon {
         tag: String,
@@ -340,6 +345,7 @@ impl ModuleData {
             | Self::Slaved { tag, .. }
             | Self::SpecialAbility { tag, .. }
             | Self::Flammable { tag, .. }
+            | Self::GrantUpgrade { tag, .. }
             | Self::ParticleCannon { tag, .. }
             | Self::BaseRegenerate { tag, .. }
             | Self::BattlePlan { tag, .. }
@@ -710,6 +716,13 @@ pub struct Object {
     /// BattlePlanUpdate's status, and DISABLED_PARALYZED's end frame.
     battle_plan: battle_plan::State,
     paralyzed_until: u32,
+    /// `Object::setCommandSetStringOverride`, WEAPONBONUSCONDITION_PLAYER_UPGRADE,
+    /// OBJECT_STATUS_CAN_STEALTH, `setLocomotorUpgrade`, `setPassengerAllowedToFire`.
+    command_set_override: Option<String>,
+    weapon_bonus_upgrade: bool,
+    can_stealth: bool,
+    locomotor_upgrade: bool,
+    passengers_fire_upgrade: bool,
     /// ParticleUplinkCannonUpdate's beam in progress.
     beam: Option<payload::Beam>,
     /// FlammableUpdate's state.
@@ -958,6 +971,9 @@ pub struct MoveSpec {
     /// The SET_TAXIING locomotor set (aircraft on the ground), as its own spec.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub taxi: Option<Box<MoveSpec>>,
+    /// The SET_NORMAL_UPGRADED locomotor set (`LocomotorSetUpgrade`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upgraded: Option<Box<MoveSpec>>,
 }
 
 /// Map sides become players MAP_PLAYER_BASE + side index (scenario players stay below).
@@ -1645,6 +1661,11 @@ impl World {
             underpowered: false,
             battle_plan: Default::default(),
             paralyzed_until: 0,
+            command_set_override: None,
+            weapon_bonus_upgrade: false,
+            can_stealth: false,
+            locomotor_upgrade: false,
+            passengers_fire_upgrade: false,
             beam: None,
             flame: Default::default(),
             ability: None,
@@ -2149,11 +2170,15 @@ impl World {
     /// its random draws.
     fn choose_locomotor_set(&mut self, index: usize, taxi: bool) -> Result<(), String> {
         let o = self.objects[index].as_ref().unwrap();
-        let id = o.actor.id;
         let taxi = taxi || o.jet.is_some_and(|j| !j.allow_air_loco);
         if o.taxiing == taxi {
             return Ok(());
         }
+        self.install_locomotor(index, taxi)
+    }
+    fn install_locomotor(&mut self, index: usize, taxi: bool) -> Result<(), String> {
+        let o = self.objects[index].as_ref().unwrap();
+        let id = o.actor.id;
         let Some(normal) = self.retained.move_specs[o.template].clone() else {
             return Ok(());
         };
@@ -2163,7 +2188,10 @@ impl World {
                 None => return Ok(()),
             }
         } else {
-            normal
+            match (&normal.upgraded, o.locomotor_upgrade) {
+                (Some(u), true) => (**u).clone(),
+                _ => normal,
+            }
         };
         let locomotor =
             crate::locomotor::Locomotor::new(spec.locomotor.clone(), &mut self.random.logic)?;
@@ -2182,6 +2210,16 @@ impl World {
         }
         self.locomotors.insert(id, locomotor);
         Ok(())
+    }
+    /// `AIUpdateInterface::setLocomotorUpgrade`: SET_NORMAL_UPGRADED on the next choice,
+    /// which the original makes at once for an object on its normal set.
+    pub(super) fn upgrade_locomotor(&mut self, index: usize) {
+        let o = self.objects[index].as_mut().unwrap();
+        o.locomotor_upgrade = true;
+        let taxi = o.taxiing;
+        if !taxi && o.ai.is_some() {
+            let _ = self.install_locomotor(index, false);
+        }
     }
     /// `JetAIUpdate::getProducerLocation`: a jet holding a parking space at its
     /// (living, unsold) airfield stays on the taxiing set; otherwise air locomotion is
@@ -3682,6 +3720,7 @@ impl World {
                 | ModuleData::FireWeaponWhenDead { .. }
                 | ModuleData::Crate { .. }
                 | ModuleData::Upgrade { .. }
+                | ModuleData::GrantUpgrade { .. }
                 | ModuleData::InstantDeath { .. }
                 | ModuleData::InactiveBody { .. }
                 | ModuleData::UnportedDie { .. } => {
@@ -5157,6 +5196,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::FireWeaponWhenDead { .. }
         | ModuleData::Crate { .. }
         | ModuleData::Upgrade { .. }
+        | ModuleData::GrantUpgrade { .. }
         | ModuleData::InstantDeath { .. }
         | ModuleData::UnportedDie { .. } => !update,
         ModuleData::OclUpdate { .. }

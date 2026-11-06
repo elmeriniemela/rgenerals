@@ -159,6 +159,7 @@ fn world() -> World {
         infantry: false,
         line_of_sight: false,
         taxi: None,
+        upgraded: None,
     };
     w.retained.move_specs = vec![None, Some(movement)].into();
     w.production = Some(p::System {

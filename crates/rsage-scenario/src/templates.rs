@@ -13,6 +13,8 @@ use std::collections::BTreeMap;
 pub struct ControlBar {
     /// Template name -> (1-based slot, button name).
     pub command_sets: BTreeMap<String, Vec<(usize, String)>>,
+    /// Every `CommandSet` by its own name, for CommandSetUpgrade's overrides.
+    pub named_sets: BTreeMap<String, Vec<(usize, String)>>,
     /// Per player template name: the Rank 1, 3 and 8 PURCHASE_SCIENCE sets.
     pub purchase_sets: BTreeMap<String, Vec<Vec<(usize, String)>>>,
     /// Button name -> translated label, with the `&` hotkey mark.
@@ -295,13 +297,28 @@ impl Store {
             Value::Tokens(t) => t.first().cloned(),
             _ => None,
         };
-        let Some(set) = thing.field("CommandSet").and_then(name) else {
-            return out;
-        };
-        for e in self
-            .catalog
-            .definitions("CommandSet", &set)
+        // CommandSetUpgrades swap in further sets of this template.
+        let mut sets: Vec<String> = thing
+            .field("CommandSet")
+            .and_then(name)
+            .into_iter()
+            .collect();
+        for m in thing
+            .behaviors
             .iter()
+            .filter(|m| m.module.name == "CommandSetUpgrade")
+        {
+            sets.extend(
+                m.module
+                    .fields
+                    .iter()
+                    .filter(|f| f.token == "CommandSet" || f.token == "CommandSetAlt")
+                    .filter_map(|f| name(&f.value)),
+            );
+        }
+        for e in sets
+            .iter()
+            .flat_map(|set| self.catalog.definitions("CommandSet", set))
             .flat_map(|b| &b.fields)
         {
             let Some(button) = name(&e.value) else {
@@ -818,6 +835,16 @@ impl Store {
             bar.command_sets
                 .insert(t.name.clone(), slots.into_iter().collect());
         }
+        for block in self.catalog.of_kind("CommandSet") {
+            let mut slots: BTreeMap<usize, String> = BTreeMap::new();
+            for e in &block.fields {
+                if let (Ok(slot), Some(button)) = (e.token.parse::<usize>(), text(&e.value)) {
+                    slots.insert(slot, button);
+                }
+            }
+            bar.named_sets
+                .insert(block.name().to_owned(), slots.into_iter().collect());
+        }
         for block in self.catalog.of_kind("CommandButton") {
             if let Some(label) = block
                 .fields
@@ -1026,6 +1053,11 @@ impl Store {
         };
         // SET_TAXIING (jets and helicopters on the ground).
         spec.taxi = self.move_spec_for(name, "SET_TAXIING")?.map(Box::new);
+        spec.upgraded = self
+            .move_spec_for(name, "SET_NORMAL_UPGRADED")
+            .ok()
+            .flatten()
+            .map(Box::new);
         Ok(Some(spec))
     }
     fn move_spec_for(&self, name: &str, set: &str) -> Result<Option<rsage_sim::objects::MoveSpec>> {
@@ -1117,6 +1149,7 @@ impl Store {
             line_of_sight: self.globals.attack_uses_line_of_sight
                 && thing.is_kind_of("ATTACK_NEEDS_LINE_OF_SIGHT"),
             taxi: None,
+            upgraded: None,
         }))
     }
     /// GeometryInfo getMaxHeightAbovePosition and getZDeltaToCenterPosition

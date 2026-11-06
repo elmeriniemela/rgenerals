@@ -321,6 +321,14 @@ fn die_mux(fields: &[Entry]) -> Result<rsage_sim::objects::death::DieMux> {
         required_status: flags(fields, "RequiredStatus", statuses, &[]),
     })
 }
+/// The last value of `token` as one name.
+fn field_text(fields: &[Entry], token: &str) -> Option<String> {
+    match last(fields, token) {
+        Some(Value::Str(s)) => Some(s.clone()),
+        Some(Value::Tokens(t)) | Some(Value::Strings(t)) => t.first().cloned(),
+        _ => None,
+    }
+}
 /// `UpgradeMuxData` of an upgrade module.
 fn upgrade_trigger(fields: &[Entry]) -> rsage_sim::upgrade::Trigger {
     let names = |token: &str| -> Vec<String> {
@@ -1065,6 +1073,10 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     delay: globals.base_regen_delay,
                 }
             }
+            "GrantUpgradeCreate" => ModuleData::GrantUpgrade {
+                tag,
+                upgrade: field_text(fields, "UpgradeToGrant").unwrap_or_default(),
+            },
             "ParticleUplinkCannonUpdate" => ModuleData::ParticleCannon {
                 tag,
                 data: {
@@ -1323,6 +1335,31 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                             Some(Value::Tokens(t)) => t.first().cloned().unwrap_or_default(),
                             _ => String::new(),
                         },
+                    },
+                    "CommandSetUpgrade" => rsage_sim::upgrade::Effect::CommandSet {
+                        set: field_text(fields, "CommandSet").unwrap_or_default(),
+                        trigger_alt: field_text(fields, "TriggerAlt"),
+                        set_alt: field_text(fields, "CommandSetAlt"),
+                    },
+                    "WeaponBonusUpgrade" => rsage_sim::upgrade::Effect::WeaponBonus,
+                    "StealthUpgrade" => rsage_sim::upgrade::Effect::Stealth,
+                    "LocomotorSetUpgrade" => rsage_sim::upgrade::Effect::LocomotorSet,
+                    "RadarUpgrade" => rsage_sim::upgrade::Effect::Radar {
+                        disable_proof: boolean(fields, "DisableProof", false),
+                    },
+                    "GrantScienceUpgrade" => rsage_sim::upgrade::Effect::GrantScience {
+                        science: field_text(fields, "GrantScience").unwrap_or_default(),
+                    },
+                    "CostModifierUpgrade" => rsage_sim::upgrade::Effect::CostModifier {
+                        kinds: match last(fields, "EffectKindOf") {
+                            Some(Value::Flags(v)) => v.clone(),
+                            _ => vec![],
+                        },
+                        percent: real(fields, "Percentage", 0.0),
+                    },
+                    "PassengersFireUpgrade" => rsage_sim::upgrade::Effect::PassengersFire,
+                    "ReplaceObjectUpgrade" => rsage_sim::upgrade::Effect::ReplaceObject {
+                        object: field_text(fields, "ReplaceObject").unwrap_or_default(),
                     },
                     other => rsage_sim::upgrade::Effect::Unported {
                         name: other.to_owned(),

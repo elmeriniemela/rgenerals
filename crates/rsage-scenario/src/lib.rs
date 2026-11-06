@@ -309,6 +309,14 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 if let rsage_sim::objects::ModuleData::OneShotSpawn { unit, .. } = &module.data {
                     wanted.push(unit.clone());
                 }
+                if let rsage_sim::objects::ModuleData::Upgrade {
+                    effect: rsage_sim::upgrade::Effect::ReplaceObject { object },
+                    ..
+                } = &module.data
+                    && store.contains(object)
+                {
+                    wanted.push(object.clone());
+                }
                 if let rsage_sim::objects::ModuleData::ParticleCannon { data, .. } = &module.data {
                     wanted.extend(data.remnant.iter().filter(|t| store.contains(t)).cloned());
                 }
@@ -759,6 +767,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::Slaved { .. } => ("SlavedUpdate", true),
                 ModuleData::Flammable { .. } => ("FlammableUpdate", true),
                 ModuleData::ParticleCannon { .. } => ("ParticleUplinkCannonUpdate", true),
+                ModuleData::GrantUpgrade { .. } => ("GrantUpgradeCreate", true),
                 ModuleData::BaseRegenerate { .. } => ("BaseRegenerateUpdate", true),
                 ModuleData::SpecialAbility { .. } => ("SpecialAbilityUpdate", true),
                 ModuleData::BattlePlan { .. } => ("BattlePlanUpdate", true),
@@ -779,6 +788,21 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                         ("ExperienceScalarUpgrade", true)
                     }
                     rsage_sim::upgrade::Effect::PowerPlant => ("PowerPlantUpgrade", true),
+                    rsage_sim::upgrade::Effect::CommandSet { .. } => ("CommandSetUpgrade", true),
+                    rsage_sim::upgrade::Effect::WeaponBonus => ("WeaponBonusUpgrade", true),
+                    rsage_sim::upgrade::Effect::Stealth => ("StealthUpgrade", true),
+                    rsage_sim::upgrade::Effect::LocomotorSet => ("LocomotorSetUpgrade", true),
+                    rsage_sim::upgrade::Effect::Radar { .. } => ("RadarUpgrade", true),
+                    rsage_sim::upgrade::Effect::GrantScience { .. } => {
+                        ("GrantScienceUpgrade", true)
+                    }
+                    rsage_sim::upgrade::Effect::CostModifier { .. } => {
+                        ("CostModifierUpgrade", true)
+                    }
+                    rsage_sim::upgrade::Effect::PassengersFire => ("PassengersFireUpgrade", true),
+                    rsage_sim::upgrade::Effect::ReplaceObject { .. } => {
+                        ("ReplaceObjectUpgrade", true)
+                    }
                     rsage_sim::upgrade::Effect::Unported { name } => (name.as_str(), false),
                 },
                 ModuleData::UnportedDie { name, .. } => (name.as_str(), false),

@@ -124,3 +124,15 @@ conditions (GameData's BATTLEPLAN_* bonuses) for ValidMemberKindOf objects, and 
 scales their damage taken and the center's maximum health. Ending a plan paralyzes the army for
 BattlePlanChangeParalyzeTime. Not ported: Bombardment's turret, SearchAndDestroy's sight range and
 stealth detection, the announcements. The center's `SpecialAbility` module has no recharge here.
+
+## Other upgrade modules
+
+`CommandSetUpgrade` (`Object::setCommandSetStringOverride`; `offered_upgrades` includes the
+template's alternative sets), `WeaponBonusUpgrade`, `StealthUpgrade`, `LocomotorSetUpgrade`
+(SET_NORMAL_UPGRADED at once), `GrantScienceUpgrade`, `PassengersFireUpgrade`,
+`ReplaceObjectUpgrade` and `GrantUpgradeCreate` take effect when triggered; `RemovesUpgrades`
+forgets the upgrade and resets the modules it activated. `RadarUpgrade` and
+`CostModifierUpgrade` are read from the player's living fired modules (`has_radar`, `build_cost`),
+so deletion and capture need no bookkeeping. Without radar the minimap is dark. Not ported:
+`ModelConditionUpgrade`, `SubObjectsUpgrade`, RadarUpdate's extension animation and slaves'
+`giveSlavesStealthUpgrade`.

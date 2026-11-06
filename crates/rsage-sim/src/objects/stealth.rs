@@ -51,6 +51,18 @@ impl World {
                 .is_some_and(|m| m.is_moving());
         !(forbidden & STEALTH_NOT_MOVING != 0 && moving)
     }
+    /// `StealthUpgrade`: OBJECT_STATUS_CAN_STEALTH wakes the StealthUpdate.
+    pub(super) fn enable_stealth(&mut self, index: usize) {
+        let o = self.objects[index].as_mut().unwrap();
+        o.can_stealth = true;
+        let slot = o
+            .modules
+            .iter()
+            .position(|m| matches!(m, ModuleData::Stealth { .. }));
+        if let Some(h) = slot.and_then(|slot| self.module_handle(index, slot)) {
+            self.scheduler.set_wake_delay(h, self.tick, 1);
+        }
+    }
     /// `StealthUpdate::update`.
     pub(super) fn update_stealth(&mut self, index: usize, slot: usize) -> u32 {
         let now = self.tick;
@@ -64,7 +76,7 @@ impl World {
         else {
             return SLEEP_FOREVER;
         };
-        if !innate || Self::effectively_dead(o) {
+        if !(innate || o.can_stealth) || Self::effectively_dead(o) {
             return SLEEP_FOREVER;
         }
         let allowed = self.allowed_to_stealth(o, forbidden);

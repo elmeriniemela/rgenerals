@@ -123,7 +123,7 @@ impl World {
             || !u.buildable
             || !self.prerequisites_met(player, template)
             || system.queues[&producer].entries.len() >= spec.max_queue as usize
-            || u.cost as u32 > c.report.players[&player].money
+            || self.build_cost(player, template) > c.report.players[&player].money
         {
             return;
         }
@@ -138,15 +138,13 @@ impl World {
         }
         let system = self.production.as_ref().unwrap();
         let spec = system.specs[ptemplate].as_ref().unwrap();
-        let c = self.construction.as_ref().unwrap();
-        let u = &c.specs[template];
         // Quantity modifiers (the producer's data) apply to equivalent templates.
         let total = spec
             .quantity
             .iter()
             .find(|(name, _)| name == unit)
             .map_or(1, |(_, n)| *n);
-        let cost = u.cost as u32;
+        let cost = self.build_cost(player, template);
         self.construction
             .as_mut()
             .unwrap()
@@ -201,8 +199,8 @@ impl World {
     }
     /// Money::deposit of calcCostToBuild; the unsigned deposit wraps.
     fn refund(&mut self, player: u32, template: usize) {
+        let cost = self.build_cost(player, template);
         let c = self.construction.as_mut().unwrap();
-        let cost = c.specs[template].cost as u32;
         let p = c.report.players.get_mut(&player).unwrap();
         p.money = p.money.wrapping_add(cost);
     }

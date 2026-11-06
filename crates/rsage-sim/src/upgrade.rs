@@ -67,6 +67,28 @@ pub enum Effect {
     UnpausePower { power: String },
     /// `ObjectCreationUpgrade`: the OCL at the object.
     ObjectCreation { ocl: String },
+    /// `CommandSetUpgrade`: `CommandSet`, or `CommandSetAlt` with `TriggerAlt` complete.
+    CommandSet {
+        set: String,
+        trigger_alt: Option<String>,
+        set_alt: Option<String>,
+    },
+    /// `WeaponBonusUpgrade`: WEAPONBONUSCONDITION_PLAYER_UPGRADE.
+    WeaponBonus,
+    /// `StealthUpgrade`: OBJECT_STATUS_CAN_STEALTH.
+    Stealth,
+    /// `LocomotorSetUpgrade`: SET_NORMAL_UPGRADED takes over.
+    LocomotorSet,
+    /// `RadarUpgrade`: `Player::addRadar` while the object lives.
+    Radar { disable_proof: bool },
+    /// `GrantScienceUpgrade`.
+    GrantScience { science: String },
+    /// `CostModifierUpgrade`: `Player::addKindOfProductionCostChange` while the object lives.
+    CostModifier { kinds: Vec<String>, percent: f32 },
+    /// `PassengersFireUpgrade`.
+    PassengersFire,
+    /// `ReplaceObjectUpgrade`: `ReplaceObject` takes this object's place.
+    ReplaceObject { object: String },
     /// A module type that is not ported.
     Unported { name: String },
 }

@@ -48,6 +48,9 @@ pub struct Expectation {
     /// Controlling player (a garrisoned building takes its occupants' player).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player: Option<u32>,
+    /// `Player::hasRadar` of this object's player.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radar: Option<bool>,
     /// Team name (a skirmish's map objects, slot players and their AI teams).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<String>,
@@ -164,6 +167,8 @@ impl Checker {
                 e.construction
                     .is_none_or(|p| site.is_some_and(|s| s.percent == p))
                     && e.money.is_none_or(|m| player.is_some_and(|p| p.money == m))
+                    && e.radar
+                        .is_none_or(|radar| world.core().has_radar(actor.player) == radar)
                     && e.team_active
                         .is_none_or(|active| world.core().team_active(e.object) == Some(active))
                     && e.attack_set
@@ -237,6 +242,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.dead.is_some()
                 || e.construction.is_some()
                 || e.money.is_some()
+                || e.radar.is_some()
                 || e.power.is_some()
                 || e.boxes.is_some()
                 || e.stored.is_some()

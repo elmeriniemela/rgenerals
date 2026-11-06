@@ -485,7 +485,9 @@ impl World {
         };
         let occupied = o.contain.as_ref().is_some_and(|c| !c.riders.is_empty());
         (occupied
-            && (data.garrison.is_some() || (data.passengers_fire && o.contained_by.is_none())))
+            && (data.garrison.is_some()
+                || ((data.passengers_fire || o.passengers_fire_upgrade)
+                    && o.contained_by.is_none())))
             || self.is_able_to_attack(o)
     }
     pub(super) fn passenger_may_fire(&self, rider: u32) -> bool {
@@ -505,9 +507,10 @@ impl World {
             // GarrisonContain::isPassengerAllowedToFire (no subdual is ported).
             return true;
         }
+        let c = self.objects[ci].as_ref().unwrap();
         self.templates[r.template].is_kind_of("INFANTRY")
-            && data.passengers_fire
-            && self.objects[ci].as_ref().unwrap().contained_by.is_none()
+            && (data.passengers_fire || c.passengers_fire_upgrade)
+            && c.contained_by.is_none()
     }
     /// `OpenContain::redeployOccupants`: riders, last first, take the next fire
     /// point (cycling), or the container's position without fire points.
