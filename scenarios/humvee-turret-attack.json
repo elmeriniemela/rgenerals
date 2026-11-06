@@ -57,20 +57,20 @@
       "tick": 1100,
       "object": 4,
       "see": "A second order resumes turret fire after recentering",
-      "health": 655
+      "health": 664.3596
     },
     {
       "tick": 1850,
       "object": 4,
       "see": "The structure is nearly destroyed",
-      "health": 30
+      "health": 39.35962
     },
     {
       "tick": 1900,
       "object": 5,
       "see": "The Humvee ends idle after destroying the structure",
       "state": "AI_IDLE",
-      "shots": 178
+      "shots": 180
     }
   ],
   "schema_version": 2,

@@ -763,6 +763,10 @@ impl View {
             {
                 color = color.map(|c| c * f32::from(FOG_FOGGED) / 255.0);
             }
+            // Burning objects glow until fire effects are ported.
+            if core.aflame(actor.id) {
+                color = [1.6, 0.7, 0.25];
+            }
             // A stealthed unit its owner still sees reads as a darker pulse-free shade.
             if core.stealthed(actor.id) {
                 color = color.map(|c| c * 0.55);

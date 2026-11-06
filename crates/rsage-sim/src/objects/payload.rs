@@ -94,6 +94,29 @@ pub struct Ability {
     pub done: Option<u32>,
     pub last_order: u32,
 }
+/// `FlammableUpdateModuleData`.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FlameData {
+    pub burned_delay: u32,
+    pub aflame_duration: u32,
+    pub damage_delay: u32,
+    pub damage_amount: i32,
+    pub limit: f32,
+    pub expiration: u32,
+}
+/// `FlammableStatusType` and the frames around it; `burned` is OBJECT_STATUS_BURNED.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct FlameState {
+    pub aflame: bool,
+    pub burned: bool,
+    pub aflame_end: u32,
+    pub burned_end: u32,
+    pub damage_end: u32,
+    /// `m_flameDamageLimit` used so far.
+    pub taken: f32,
+    pub last_damage: u32,
+}
 /// One `CrateCollide`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -409,6 +432,104 @@ impl World {
         if let Some(hit) = self.hit(j, 1_000_000.0, crate::damage_types::DamageType::Crush) {
             self.finish_hit(crusher, j, hit, "CRUSHED", emit);
         }
+    }
+    /// `FlammableUpdate::onDamage` and `tryToIgnite`.
+    pub(super) fn flammable_on_damage(&mut self, j: usize, damage: f32) {
+        let now = self.tick;
+        let o = self.objects[j].as_mut().unwrap();
+        let Some(data) = o.modules.iter().find_map(|m| match m {
+            ModuleData::Flammable { data, .. } => Some(*data),
+            _ => None,
+        }) else {
+            return;
+        };
+        if now.saturating_sub(data.expiration) > o.flame.last_damage {
+            o.flame.taken = 0.0;
+        }
+        o.flame.last_damage = now;
+        if o.flame.aflame || o.flame.burned {
+            return;
+        }
+        o.flame.taken += damage;
+        if o.flame.taken < data.limit {
+            return;
+        }
+        o.flame.aflame = true;
+        o.flame.aflame_end = now + data.aflame_duration;
+        o.flame.burned_end = if data.burned_delay > 0 {
+            now + data.burned_delay
+        } else {
+            0
+        };
+        o.flame.damage_end = if data.damage_delay > 0 {
+            now + data.damage_delay
+        } else {
+            0
+        };
+        let id = o.actor.id;
+        if !self.burning.contains(&id) {
+            self.burning.push(id);
+        }
+    }
+    /// `FlammableUpdate::update`: burn on a timer, mark burned, go out.
+    pub(super) fn update_flames(&mut self, emit: &mut impl FnMut(Event)) {
+        let now = self.tick;
+        for id in std::mem::take(&mut self.burning) {
+            let Some(j) = self.index(id) else { continue };
+            let o = self.objects[j].as_mut().unwrap();
+            let Some(data) = o.modules.iter().find_map(|m| match m {
+                ModuleData::Flammable { data, .. } => Some(*data),
+                _ => None,
+            }) else {
+                continue;
+            };
+            let mut burn = false;
+            if o.flame.damage_end != 0 && now >= o.flame.damage_end {
+                o.flame.damage_end = now + data.damage_delay;
+                burn = true;
+            }
+            if o.flame.burned_end != 0 && now >= o.flame.burned_end {
+                o.flame.burned = true;
+            }
+            if now >= o.flame.aflame_end {
+                o.flame.aflame = false;
+            } else {
+                self.burning.push(id);
+            }
+            if burn
+                && let Some(hit) = self.hit(
+                    j,
+                    data.damage_amount as f32,
+                    crate::damage_types::DamageType::Flame,
+                )
+            {
+                self.finish_hit(id, j, hit, "BURNED", emit);
+            }
+        }
+    }
+    /// `BaseRegenerateUpdate::update` (three frames at a time); damage within the delay
+    /// holds it (its onDamage sleep).
+    pub(super) fn update_base_regenerate(&mut self, index: usize, rate: f32, delay: u32) -> u32 {
+        const HEAL_RATE: u32 = 3;
+        let now = self.tick;
+        let o = self.objects[index].as_ref().unwrap();
+        let id = o.actor.id;
+        if self.under_construction_site(id) || Self::effectively_dead(o) {
+            return HEAL_RATE;
+        }
+        if o.last_damage_source.is_some() && now < o.last_damage_frame + delay {
+            return HEAL_RATE;
+        }
+        let o = self.objects[index].as_mut().unwrap();
+        if o.actor.health < o.max_health {
+            let amount = HEAL_RATE as f32 * o.max_health * rate;
+            o.actor.health = (o.actor.health + amount).min(o.max_health);
+        }
+        HEAL_RATE
+    }
+    /// OBJECT_STATUS_AFLAME.
+    pub fn aflame(&self, id: u32) -> bool {
+        self.object(id).is_some_and(|o| o.flame.aflame)
     }
     /// OCLUpdate::update.
     pub(super) fn update_ocl(&mut self, index: usize, slot: usize) -> u32 {

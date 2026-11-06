@@ -339,3 +339,13 @@ damage hits but has no ported reaction (`StatusDamageHelper`, `FAERIE_FIRE`).
 `SquishCollide::onCollide`: a crusher (locomotor `CrusherLevel`) of another side whose geometry
 reaches the victim's center while moving toward it kills it with DAMAGE_CRUSH. The TNT and
 hijacker exceptions and `CrushableLevel` comparison are not ported.
+
+## Burning
+
+`FlammableUpdate`: flame and particle beam damage past FlameDamageLimit (reset after
+FlameDamageExpiration) sets the object aflame for AflameDuration, dealing AflameDamageAmount every
+AflameDamageDelay as flame damage; BurnedDelay marks it burned so it never lights again. The viewer
+tints burning objects. Not ported: `FireSpreadUpdate`, particle systems, burned infantry panic.
+
+`BaseRegenerateUpdate` heals a structure GameData's BaseRegenHealthPercentPerSecond, three frames
+at a time, once BaseRegenDelay has passed since its last damage.

@@ -91,14 +91,14 @@
     {
       "tick": 1400,
       "object": 4,
-      "see": "Three missiles have hit",
-      "health": 350
+      "see": "Three missiles have hit (it regenerates between them)",
+      "health": 370.15918
     },
     {
       "tick": 2008,
       "object": 4,
-      "see": "Five hits leave the plant at 50 health",
-      "health": 50
+      "see": "Five hits leave the plant damaged",
+      "health": 100.15891
     },
     {
       "tick": 2010,

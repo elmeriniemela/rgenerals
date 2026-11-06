@@ -417,6 +417,7 @@ fn slow_death(fields: &[Entry]) -> Result<rsage_sim::objects::death::SlowDeath> 
 /// Global data the constructors read (GameData / AIData, last definition wins).
 pub struct Globals {
     base_regen_health_percent_per_second: f32,
+    base_regen_delay: u32,
     enable_repulsors: bool,
     /// AIData ForceIdleMSEC in frames (TAiData default 1).
     force_idle_frames: u32,
@@ -457,6 +458,7 @@ impl Globals {
                 "BaseRegenHealthPercentPerSecond",
                 0.0,
             ),
+            base_regen_delay: uint(&game, "BaseRegenDelay", 0),
             enable_repulsors: boolean(&ai, "EnableRepulsors", false),
             force_idle_frames: uint(&ai, "ForceIdleMSEC", 1),
             guard_outer_human: real(&ai, "GuardOuterModifierHuman", 0.0),
@@ -1056,6 +1058,24 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     },
                 }
             }
+            "BaseRegenerateUpdate" if globals.base_regen_health_percent_per_second > 0.0 => {
+                ModuleData::BaseRegenerate {
+                    tag,
+                    rate: globals.base_regen_health_percent_per_second / 30.0,
+                    delay: globals.base_regen_delay,
+                }
+            }
+            "FlammableUpdate" => ModuleData::Flammable {
+                tag,
+                data: rsage_sim::objects::payload::FlameData {
+                    burned_delay: uint(fields, "BurnedDelay", 0),
+                    aflame_duration: uint(fields, "AflameDuration", 0),
+                    damage_delay: uint(fields, "AflameDamageDelay", 0),
+                    damage_amount: int(fields, "AflameDamageAmount", 0),
+                    limit: real(fields, "FlameDamageLimit", 20.0),
+                    expiration: uint(fields, "FlameDamageExpiration", 60),
+                },
+            },
             "SlavedUpdate" => ModuleData::Slaved {
                 tag,
                 data: rsage_sim::objects::payload::SlaveData {
@@ -1470,6 +1490,7 @@ mod tests {
         let thing = Thing::default();
         let globals = Globals {
             base_regen_health_percent_per_second: 0.0,
+            base_regen_delay: 0,
             enable_repulsors: false,
             force_idle_frames: 1,
             guard_outer_human: 0.0,

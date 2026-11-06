@@ -179,6 +179,17 @@ pub enum ModuleData {
         tag: String,
         data: battle_plan::Data,
     },
+    /// BaseRegenerateUpdate: GameData's percent per frame and delay.
+    BaseRegenerate {
+        tag: String,
+        rate: f32,
+        delay: u32,
+    },
+    /// FlammableUpdate.
+    Flammable {
+        tag: String,
+        data: payload::FlameData,
+    },
     /// SpecialAbilityUpdate: the capture subset.
     SpecialAbility {
         tag: String,
@@ -323,6 +334,8 @@ impl ModuleData {
             | Self::OclUpdate { tag, .. }
             | Self::Slaved { tag, .. }
             | Self::SpecialAbility { tag, .. }
+            | Self::Flammable { tag, .. }
+            | Self::BaseRegenerate { tag, .. }
             | Self::BattlePlan { tag, .. }
             | Self::Crate { tag, .. }
             | Self::StealthDetector { tag, .. }
@@ -691,6 +704,8 @@ pub struct Object {
     /// BattlePlanUpdate's status, and DISABLED_PARALYZED's end frame.
     battle_plan: battle_plan::State,
     paralyzed_until: u32,
+    /// FlammableUpdate's state.
+    flame: payload::FlameState,
     /// SpecialAbilityUpdate's target and the frame its preparation ends.
     ability: Option<payload::Ability>,
     /// SlavedUpdate::m_slaver.
@@ -839,6 +854,8 @@ pub struct World {
     flights: BTreeMap<u32, payload::Flight>,
     parachutes: BTreeMap<u32, payload::Parachute>,
     pending_blasts: Vec<payload::PendingBlast>,
+    /// Objects burning (FlammableUpdate awake).
+    burning: Vec<u32>,
     /// Objects with subdual damage to heal.
     subdual_healing: Vec<u32>,
     /// `BuildAssistant::m_sellList`, newest first.
@@ -1347,6 +1364,7 @@ impl World {
             parachutes: BTreeMap::new(),
             pending_blasts: vec![],
             subdual_healing: vec![],
+            burning: vec![],
             sell_list: vec![],
             player_upgrades: BTreeMap::new(),
             shared_power_timers: vec![],
@@ -1619,6 +1637,7 @@ impl World {
             underpowered: false,
             battle_plan: Default::default(),
             paralyzed_until: 0,
+            flame: Default::default(),
             ability: None,
             slaver: None,
             next_ocl: 0,
@@ -3599,7 +3618,10 @@ impl World {
                 ModuleData::FireWeaponUpdate { .. } => self.update_fire_weapon(index, slot),
                 ModuleData::OclUpdate { .. } => self.update_ocl(index, slot),
                 ModuleData::Slaved { .. } => self.update_slaved(index, slot),
-                ModuleData::SpecialAbility { .. } => SLEEP_FOREVER,
+                ModuleData::SpecialAbility { .. } | ModuleData::Flammable { .. } => SLEEP_FOREVER,
+                ModuleData::BaseRegenerate { rate, delay, .. } => {
+                    self.update_base_regenerate(index, rate, delay)
+                }
                 ModuleData::BattlePlan { .. } => self.update_battle_plan(index, slot),
                 ModuleData::Stealth { .. } => self.update_stealth(index, slot),
                 ModuleData::StealthDetector { .. } => self.update_stealth_detector(index, slot),
@@ -3678,6 +3700,7 @@ impl World {
         self.update_payloads();
         self.update_crates();
         self.update_subdual_healing();
+        self.update_flames(&mut emit);
         self.flush_temp_weapons(&mut emit);
         for id in destroy_list {
             self.queue_destroy(id);
@@ -4692,6 +4715,12 @@ impl World {
                 "damage: HiveStructureBody propagation to slaves or riders not ported",
             );
         }
+        if matches!(
+            damage_type,
+            crate::damage_types::DamageType::Flame | crate::damage_types::DamageType::ParticleBeam
+        ) {
+            self.flammable_on_damage(j, damage);
+        }
         let victim = self.objects[j].as_mut().unwrap();
         let before = victim.actor.health;
         if damage > 0.0 {
@@ -5119,6 +5148,8 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::InstantDeath { .. }
         | ModuleData::UnportedDie { .. } => !update,
         ModuleData::OclUpdate { .. }
+        | ModuleData::BaseRegenerate { .. }
+        | ModuleData::Flammable { .. }
         | ModuleData::SpecialAbility { .. }
         | ModuleData::BattlePlan { .. }
         | ModuleData::Slaved { .. }
