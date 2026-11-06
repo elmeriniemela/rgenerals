@@ -376,3 +376,13 @@ Known limit: capture orders are not ported ([SCRIPTS](SCRIPTS.md#attack-prioriti
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/skirmish-start.json --paused
 ```
+
+Scenarios `scenarios/skirmish-start.json`, `scenarios/skirmish-guard-area.json`,
+`scenarios/skirmish-ai-recovery.json`. Changed: per-player shroud runs in the logic
+(the viewer does not draw it yet); a human player's idle units only auto-target clear
+objects. Guard-area and recovery IDs/money follow the AI's Control Rods and capture
+team. Inspect that fights look unchanged ([PARTITION](PARTITION.md#shroud-and-fog)).
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/skirmish-guard-area.json --paused
+```

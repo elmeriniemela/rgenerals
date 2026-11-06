@@ -225,6 +225,10 @@ impl Partition {
         &self.radius_vec
     }
     /// worldToCellDist (REAL_TO_INT_CEIL).
+    /// A fresh per-player shroud over these cells.
+    pub fn shroud(&self, persist: u32) -> crate::shroud::Shroud {
+        crate::shroud::Shroud::new(self.config.counts, self.config.lo, self.inv, persist)
+    }
     pub fn world_to_cell_dist(&self, w: f32) -> i32 {
         real_to_int_ceil(w * self.inv)
     }

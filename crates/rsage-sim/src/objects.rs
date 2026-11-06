@@ -29,6 +29,7 @@ mod production;
 mod projectile;
 mod scripts;
 mod sell;
+mod shroud;
 pub mod skirmish_ai;
 mod spawn;
 mod special_power;
@@ -565,6 +566,9 @@ pub struct Object {
     object_upgrades: std::collections::BTreeSet<String>,
     /// One ready-frame state per special power module.
     special_powers: Vec<crate::special_power::Timer>,
+    /// `m_partitionLastLook` and `m_partitionRevealAllLastLook`.
+    last_look: Option<shroud::Look>,
+    last_reveal_all: Option<shroud::Look>,
     /// `m_soleHealingBenefactorID` and its expiration frame.
     healer: Option<u32>,
     healer_until: u32,
@@ -675,6 +679,8 @@ pub struct World {
     config_crc: u32,
     terrain: Option<Arc<crate::terrain::Terrain>>,
     partition: Option<crate::partition::Partition>,
+    /// Per-player cell shroud, with the partition.
+    shroud: Option<crate::shroud::Shroud>,
     physics_enabled: bool,
     physics: BTreeMap<u32, (Handle, crate::physics::Physics)>,
     locomotors: BTreeMap<u32, crate::locomotor::Locomotor>,
@@ -756,6 +762,8 @@ struct RetainedSpecs {
     /// `SpecialPower` definitions by name and each template's special power modules.
     special_powers: Arc<BTreeMap<String, crate::special_power::Template>>,
     special_power_specs: Arc<[crate::special_power::Spec]>,
+    /// Per template: (shroud clearing range, ShroudRevealToAllRange).
+    shroud_ranges: Arc<[(f32, f32)]>,
     /// ObjectCreationLists by name.
     ocls: Arc<BTreeMap<String, crate::ocl::Ocl>>,
     /// The THRUST locomotor of each missile template.
@@ -1156,6 +1164,7 @@ impl World {
             config_crc: config.value(),
             terrain,
             partition: None,
+            shroud: None,
             physics_enabled: false,
             physics: BTreeMap::new(),
             locomotors: BTreeMap::new(),
@@ -1452,6 +1461,8 @@ impl World {
             experience_scalar: 1.0,
             object_upgrades: Default::default(),
             special_powers: vec![],
+            last_look: None,
+            last_reveal_all: None,
             current_slot: std::cell::Cell::new(0),
             slots: std::array::from_fn(|i| SlotState {
                 ammo: data
@@ -2757,6 +2768,8 @@ impl World {
         }
         self.remove_construction_power(index);
         self.remove_power_bonus(index);
+        // Object::onDestroy: handlePartitionCellMaintenance unlooks a destroyed object.
+        self.unlook(id);
         if let Some(p) = &mut self.production {
             p.queues.remove(&id);
             p.parking.remove(&id);
@@ -3371,10 +3384,16 @@ impl World {
         self.update_players();
         // TheBuildAssistant->UPDATE(), after the AI update and before the partition.
         self.update_sell();
-        let contacts = self
-            .partition
-            .as_mut()
-            .map(|p| p.update().possible_contacts.clone());
+        let update = self.partition.as_mut().map(|p| {
+            let u = p.update();
+            let changed: Vec<u32> = u.cell_changes.iter().map(|c| c.id).collect();
+            (u.possible_contacts.clone(), changed)
+        });
+        // Object::onPartitionCellChange looks again; then the undo queue runs.
+        let contacts = update.map(|(contacts, changed)| {
+            self.update_shroud(&changed);
+            contacts
+        });
         if let (Some(contacts), true) = (contacts, self.projectiles.is_some()) {
             self.process_contacts(&contacts, &mut emit);
         }
@@ -3617,6 +3636,8 @@ impl World {
             [usize::from(self.objects[index].as_ref().unwrap().level)];
         let modules = self.objects[index].as_ref().unwrap().modules.clone();
         let id = self.objects[index].as_ref().unwrap().actor.id;
+        // Object::onDie: handlePartitionCellMaintenance; the dead object stops looking.
+        self.handle_shroud(id);
         self.cancel_all_production(id);
         let mut handled = false;
         let mut slow_started = false;
@@ -4464,6 +4485,11 @@ impl World {
         word(self.next_object_id);
         word(self.next_group_id);
         for v in self.hash_upgrades() {
+            word(v);
+        }
+        let mut shroud = vec![];
+        self.hash_shroud(&mut shroud);
+        for v in shroud {
             word(v);
         }
         for s in self.selling() {

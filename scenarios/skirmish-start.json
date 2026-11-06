@@ -60,6 +60,18 @@
       "within": 2
     },
     {
+      "tick": 1,
+      "object": 143,
+      "see": "Shroud: player 1's Command Center clears the cells around it for player 1",
+      "clear_to": 1
+    },
+    {
+      "tick": 1,
+      "object": 147,
+      "see": "The AI's base in the south stays under shroud for player 1",
+      "unseen_by": 1
+    },
+    {
       "tick": 2,
       "object": 148,
       "see": "The '1st Power Plant' script queued the list's first power plant; the dozer placed it at once at its rotated spot west of the Command Center ($800)",
@@ -248,6 +260,12 @@
         1546
       ],
       "within": 1
+    },
+    {
+      "tick": 10000,
+      "object": 166,
+      "see": "An attacking Humvee inside player 1's base is in cells player 1's buildings see",
+      "clear_to": 1
     },
     {
       "tick": 12600,

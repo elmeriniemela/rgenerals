@@ -16,7 +16,7 @@
     },
     {
       "tick": 4200,
-      "object": 166,
+      "object": 168,
       "see": "The Humvee team guards OuterPerimeter2 at that polygon's center",
       "state": "AI_GUARD",
       "team": "USA N 1ST Wave Humvees1",
@@ -29,7 +29,7 @@
     },
     {
       "tick": 4400,
-      "object": 166,
+      "object": 168,
       "see": "The intruder still walks through the combat zone, outside the outer polygon: the Humvees stay",
       "state": "AI_GUARD",
       "near": [
@@ -41,7 +41,7 @@
     },
     {
       "tick": 4800,
-      "object": 166,
+      "object": 168,
       "see": "It crossed into OuterPerimeter2; the next guard scan finds it inside the polygon and the Humvees chase",
       "state": "AI_GUARD",
       "near": [
@@ -65,7 +65,7 @@
     {
       "tick": 5100,
       "object": 168,
-      "see": "The trailing Humvees fire their turret guns at it",
+      "see": "The Humvees fire their turret guns at it",
       "min_shots": 1
     },
     {
@@ -76,7 +76,7 @@
     },
     {
       "tick": 5400,
-      "object": 166,
+      "object": 168,
       "see": "With no enemy left the Humvee returns to the area center and guards again",
       "state": "AI_GUARD",
       "near": [

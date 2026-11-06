@@ -47,7 +47,7 @@
       "see": "The replacement has completed the power plant and begun the supply center",
       "unit": "AmericaPowerPlant",
       "construction": -1,
-      "power": 5
+      "power": 10
     },
     {
       "tick": 6000,
@@ -55,7 +55,7 @@
       "see": "The supply center is complete and supply deposits have started funding expansion",
       "unit": "AmericaSupplyCenter",
       "construction": -1,
-      "money": 7700
+      "money": 7200
     },
     {
       "tick": 6000,

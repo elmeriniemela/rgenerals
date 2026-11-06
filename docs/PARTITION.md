@@ -42,6 +42,27 @@ candidates never imply a real collision or drive avoidance/damage. No pathfindin
 physics, terrain snapping or automatic displacement is added here. Host bounds
 reject nonfinite/oversized inputs; malformed original inputs are not a parity claim.
 
+## Shroud and fog
+
+Each player has `PartitionCell` shroud levels on the partition cells (current 1 =
+shrouded at start, 0 = fogged, negative = clear; active shrouders 0). `Object::look`
+reveals a `DiscreteCircle` of cells (`worldToCellDist` of the shroud clearing range, at
+least one cell) for the controller (everyone for REVEAL_TO_ALL) and the
+ShroudRevealToAllRange circle for every other player; the range is ShroudClearingRange
+(VisionRange when unset), and a structure under construction sees only its bounding
+circle. `unlook` queues the undo for GlobalData UnlookPersistDuration frames;
+`PartitionManager::update` relooks objects whose center cell changed, then runs the
+due undos. Death, destruction and entering or leaving a container also relook; a
+transport's riders do not look, a garrison's do. A lobby with shroud off runs
+`revealMapForPlayer` (cells become fogged, not clear); stock skirmish keeps shroud on.
+`Object::getShroudedStatus` is clear when the object is ALWAYS_VISIBLE, outside the
+partition or every cell it touches is clear; the UNFOGGED qualifier limits a human
+player's automatic targeting (`getNextMoodTarget` called by the AI) to such objects.
+Scenario expectations `clear_to`/`unseen_by` read it. Not ported: shrouders (GPS
+scrambler, `doShroudCover`), stealth and detection, vision spying, setShroudClearingRange
+changes, ghost objects and the client drawing. Synthetic tests cover the cell levels and
+the circle; `scenarios/skirmish-start.json` checks what player 1 sees.
+
 ## Identity and shared reports
 
 Terrain-backed scenarios use `rsage-object-world-spatial-v1`: configuration adds

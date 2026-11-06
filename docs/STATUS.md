@@ -44,7 +44,7 @@ an executable oracle is not a goal (D32). Feature docs own scope, limits and evi
 | Map objects, sides, waypoints, triggers | Reader | S, L | [TERRAIN](TERRAIN.md#map-world-chunks) |
 | Skirmish scripts and the stock USA AI opening | Subset | D, L | [SCRIPTS](SCRIPTS.md) |
 | Skirmish victory conditions | Subset | D | [SCRIPTS](SCRIPTS.md#victory-conditions) |
-| Fog of war and shroud | Not started | – | [PLAN](PLAN.md#milestone-6-sequence-d32) |
+| Fog of war and shroud | Subset | D, L | [PARTITION](PARTITION.md#shroud-and-fog) |
 | Command bar and special powers | Partial | D, L | [SCRIPTS](SCRIPTS.md#command-buttons) |
 | Live scenario viewer and sandbox commands | Preview | S | [VIEWER](VIEWER.md) |
 | Stock map heights, base tiles, primary blends | Preview | D, L | [TERRAIN](TERRAIN.md) |

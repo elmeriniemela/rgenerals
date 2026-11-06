@@ -1,0 +1,190 @@
+//! Object looking: `Object::handleShroud` (`unlook` then `look`), its call sites
+//! (partition cell change, death, destruction, containment) and
+//! `Object::getShroudedStatus` for the logic filters. See docs/PARTITION.md#shroud-and-fog.
+use super::*;
+use crate::shroud::Status;
+
+/// One `m_partitionLastLook` / `m_partitionRevealAllLastLook`.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Look {
+    center: [f32; 2],
+    radius: f32,
+    players: Vec<u32>,
+}
+
+impl World {
+    /// Start per-player shroud over the partition cells. `ranges` holds each template's
+    /// (ShroudClearingRange, falling back to VisionRange; ShroudRevealToAllRange);
+    /// `revealed` players get `revealMapForPlayer` (shroud off in the lobby).
+    pub fn enable_shroud(
+        &mut self,
+        ranges: Vec<(f32, f32)>,
+        persist: u32,
+        revealed: &[u32],
+    ) -> Result<(), String> {
+        let Some(p) = &self.partition else {
+            return Err("shroud requires the partition".into());
+        };
+        if self.tick != 0 || self.shroud.is_some() || ranges.len() != self.templates.len() {
+            return Err("shroud must be prepared once before simulation".into());
+        }
+        let mut identity = Crc::default();
+        identity.update(&self.config_crc.to_le_bytes());
+        identity.update(b"shroud-v1");
+        identity
+            .update(&serde_json::to_vec(&(&ranges, persist, revealed)).map_err(|e| e.to_string())?);
+        self.config_crc = identity.value();
+        let mut shroud = p.shroud(persist);
+        for &player in revealed {
+            shroud.reveal_map(player);
+        }
+        self.shroud = Some(shroud);
+        self.retained.shroud_ranges = ranges.into();
+        // The objects registered before the first frame look from their cells.
+        let ids: Vec<u32> = self.objects().map(|o| o.actor.id).collect();
+        for id in ids {
+            self.handle_shroud(id);
+        }
+        Ok(())
+    }
+    /// Every player that can be in a look mask: the registry's and the objects' owners.
+    fn shroud_players(&self) -> Vec<u32> {
+        let mut players: Vec<u32> = self
+            .players
+            .as_ref()
+            .map_or(vec![], |r| r.players.iter().map(|p| p.id).collect());
+        players.extend(self.objects().map(|o| o.actor.player));
+        players.sort_unstable();
+        players.dedup();
+        players
+    }
+    /// `Object::handleShroud`: unlook, then look (shrouders are not ported).
+    pub(super) fn handle_shroud(&mut self, id: u32) {
+        if self.shroud.is_none() {
+            return;
+        }
+        self.unlook(id);
+        self.look(id);
+    }
+    /// `Object::unlook`: queue undoing the last look (and the reveal-to-all look).
+    pub(super) fn unlook(&mut self, id: u32) {
+        let Some(index) = self.index(id) else { return };
+        let now = self.tick;
+        let o = self.objects[index].as_mut().unwrap();
+        let looks = [o.last_look.take(), o.last_reveal_all.take()];
+        let Some(shroud) = &mut self.shroud else {
+            return;
+        };
+        for l in looks.into_iter().flatten() {
+            shroud.queue_undo(l.center, l.radius, l.players, now);
+        }
+    }
+    /// `Object::look`.
+    fn look(&mut self, id: u32) {
+        let Some(index) = self.index(id) else { return };
+        let o = self.objects[index].as_ref().unwrap();
+        if o.actor.health <= 0.0 || self.pending_destroy.contains(&id) {
+            return;
+        }
+        // Inside a non-garrison container (a transport) nothing is seen.
+        if let Some(c) = o.contained_by
+            && !self.garrisonable(c)
+        {
+            return;
+        }
+        let (template, player, center) =
+            (o.template, o.actor.player, [o.position[0], o.position[1]]);
+        let constructing = self
+            .construction
+            .as_ref()
+            .and_then(|c| c.report.sites.get(&id))
+            .is_some_and(|s| s.under_construction);
+        let (mut range, reveal_all) = self.retained.shroud_ranges[template];
+        // getShroudClearingRange: a structure under construction sees only itself.
+        if constructing {
+            range = self.bounding_circle_radius(template).unwrap_or(0.0);
+        }
+        let all = self.shroud_players();
+        let mut looks = (None, None);
+        if range > 0.0 {
+            // ALLIES of the controller (only itself), or everyone for REVEAL_TO_ALL.
+            let players = if self.templates[template].is_kind_of("REVEAL_TO_ALL") {
+                all.clone()
+            } else {
+                vec![player]
+            };
+            self.shroud
+                .as_mut()
+                .unwrap()
+                .reveal(center, range, &players);
+            looks.0 = Some(Look {
+                center,
+                radius: range,
+                players,
+            });
+        }
+        // Stealth is not ported, so nothing is stealthed and undetected.
+        if reveal_all > 0.0 && !constructing {
+            let players: Vec<u32> = all.into_iter().filter(|&p| p != player).collect();
+            self.shroud
+                .as_mut()
+                .unwrap()
+                .reveal(center, reveal_all, &players);
+            looks.1 = Some(Look {
+                center,
+                radius: reveal_all,
+                players,
+            });
+        }
+        let o = self.objects[index].as_mut().unwrap();
+        (o.last_look, o.last_reveal_all) = looks;
+    }
+    /// The end of `PartitionManager::update`: cell changes relook, then the pending
+    /// undo queue runs.
+    pub(super) fn update_shroud(&mut self, changed: &[u32]) {
+        if self.shroud.is_none() {
+            return;
+        }
+        for &id in changed {
+            self.handle_shroud(id);
+        }
+        let now = self.tick;
+        self.shroud.as_mut().unwrap().process(now);
+    }
+    /// `Object::getShroudedStatus(player) == OBJECTSHROUD_CLEAR`: ALWAYS_VISIBLE, outside
+    /// the partition (contained), or every cell it touches is clear. Without shroud
+    /// everything is clear.
+    pub(super) fn clear_to(&self, id: u32, player: u32) -> bool {
+        let (Some(shroud), Some(p)) = (&self.shroud, &self.partition) else {
+            return true;
+        };
+        let Some(o) = self.object(id) else {
+            return false;
+        };
+        if self.templates[o.template].is_kind_of("ALWAYS_VISIBLE") {
+            return true;
+        }
+        let Some(entry) = p.entry(id) else {
+            return true;
+        };
+        !entry.cells.is_empty()
+            && entry
+                .cells
+                .iter()
+                .all(|&c| shroud.status(player, c) == Status::Clear)
+    }
+    /// Whether the object is clear to the player (scenario expectations).
+    pub fn object_clear_to(&self, id: u32, player: u32) -> bool {
+        self.clear_to(id, player)
+    }
+    /// The cell shroud at a world position, for reports.
+    pub fn shroud_status(&self, player: u32, position: [f32; 2]) -> Option<Status> {
+        let (shroud, p) = (self.shroud.as_ref()?, self.partition.as_ref()?);
+        Some(shroud.status(player, p.world_to_cell(position)))
+    }
+    pub(super) fn hash_shroud(&self, words: &mut Vec<u32>) {
+        if let Some(s) = &self.shroud {
+            s.hash_state(words);
+        }
+    }
+}

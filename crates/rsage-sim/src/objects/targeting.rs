@@ -291,6 +291,10 @@ impl World {
             {
                 return false;
             }
+            // PartitionFilterUnfogged
+            if q.unfogged && !self.clear_to(other, me.actor.player) {
+                return false;
+            }
             // PartitionFilterLineOfSight
             if q.can_see
                 && let Some(ctx) = ctx

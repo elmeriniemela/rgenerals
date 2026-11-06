@@ -266,6 +266,8 @@ impl World {
         o.held = true;
         o.contained_by = Some(container);
         o.contained_frame = self.tick;
+        // Object::onContainedBy: relook (a garrison looks on, a transport does not).
+        self.handle_shroud(rider);
         if self
             .transport_data(ci)
             .is_some_and(|d| d.garrison.is_some())
@@ -377,6 +379,8 @@ impl World {
         let o = self.objects[ri].as_mut().unwrap();
         o.held = false;
         o.contained_by = None;
+        // Object::onRemovedFrom: relook from outside.
+        self.handle_shroud(rider);
         // ResetMoodCheckTimeOnExit: wakeUpAndAttemptToTarget acts only on an idle AI,
         // and the rider is still in AI_EXIT.
         if data.go_aggressive {
@@ -619,6 +623,7 @@ impl World {
         let o = self.objects[ri].as_mut().unwrap();
         o.held = false;
         o.contained_by = None;
+        self.handle_shroud(rider);
         if data.garrison.is_some() {
             self.garrison_on_removing(ci, ri);
         }

@@ -21,6 +21,7 @@ pub mod projectile;
 pub mod route;
 pub mod scheduler;
 pub mod scripts;
+pub mod shroud;
 pub mod special_power;
 pub mod state_machine;
 pub mod supply;

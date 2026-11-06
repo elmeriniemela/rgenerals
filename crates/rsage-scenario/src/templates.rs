@@ -343,6 +343,29 @@ impl Store {
             })
             .collect()
     }
+    /// ShroudClearingRange (VisionRange when unset or -1) and ShroudRevealToAllRange.
+    pub fn shroud_ranges(&self, name: &str) -> Result<(f32, f32)> {
+        let thing = self.thing(name)?;
+        let real = |key: &str| thing.field(key).and_then(Value::real);
+        let range = match real("ShroudClearingRange") {
+            Some(r) if r != -1.0 => r,
+            _ => real("VisionRange").unwrap_or(0.0),
+        };
+        Ok((range, real("ShroudRevealToAllRange").unwrap_or(-1.0)))
+    }
+    /// GameData UnlookPersistDuration in frames (engine default 30).
+    pub fn unlook_persist(&self) -> u32 {
+        self.catalog
+            .of_kind("GameData")
+            .flat_map(|b| &b.fields)
+            .filter(|e| e.token == "UnlookPersistDuration")
+            .last()
+            .and_then(|e| match e.value {
+                Value::UInt(v) => Some(v),
+                _ => None,
+            })
+            .unwrap_or(30)
+    }
     /// Every stock `SpecialPower` definition (`SpecialPowerStore`).
     pub fn special_power_templates(&self) -> Vec<rsage_sim::special_power::Template> {
         let mut names: Vec<String> = self

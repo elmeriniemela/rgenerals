@@ -18,14 +18,13 @@ impl World {
         if self.tick != 0
             || !self.movement_enabled
             || self.construction.is_some()
-            || !setup.shroud_disabled
             || specs.len() != self.templates.len()
             || setup.players.is_empty()
             || width == 0
             || restricted.is_empty()
             || !restricted.len().is_multiple_of(width)
         {
-            return Err("construction requires fresh movement world, player setup and explicitly disabled shroud".into());
+            return Err("construction requires fresh movement world, player setup".into());
         }
         let mut players = BTreeMap::new();
         for p in &setup.players {

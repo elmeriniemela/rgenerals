@@ -199,7 +199,8 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                             .map_or(0, |&(_, m)| m),
                     })
                     .collect(),
-                shroud_disabled: true,
+                // Stock skirmish keeps shroud on.
+                shroud_disabled: false,
             });
         }
         let (mut map_notes, mut map_names) = (vec![], vec![]);
@@ -384,6 +385,19 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 .collect::<Result<Vec<_>>>()?;
             initial
                 .enable_partition(store.partition_cell_size(), &geometries)
+                .map_err(Error)?;
+            let ranges = templates
+                .iter()
+                .map(|t| store.shroud_ranges(&t.name))
+                .collect::<Result<Vec<_>>>()?;
+            // The lobby's shroud setting: revealMapForPlayer for every slot player.
+            let revealed: Vec<u32> = source
+                .construction
+                .as_ref()
+                .filter(|c| c.shroud_disabled)
+                .map_or(vec![], |c| c.players.iter().map(|p| p.player).collect());
+            initial
+                .enable_shroud(ranges, store.unlook_persist(), &revealed)
                 .map_err(Error)?;
             let physics = templates
                 .iter()

@@ -17,18 +17,19 @@ commands.
 
 ## Active contract
 
-- Part 1 (next): PartitionCell lookers/shrouders and `getShroudStatusForPlayer`,
-  `Object::look`/`unlook`/`handlePartitionCellMaintenance`, `doShroudReveal` and the
-  pending undo queue, `revealMapForPlayer`/`shroudMapForPlayer`.
-- Part 2: the logic consumers: `Object::getShroudedStatus`, WeaponSet/AIUpdate target
-  checks, ChinookAIUpdate, ScriptConditions visibility.
+- Part 1 is done: cell lookers, look/unlook with the undo queue, getShroudedStatus and
+  the UNFOGGED auto-targeting qualifier ([PARTITION](PARTITION.md#shroud-and-fog)). Only
+  a human player's automatic targeting reads shroud in logic; the AI ignores it.
+- Part 2 (next): the remaining consumers: ScriptConditions visibility (NAMED_DISCOVERED,
+  TEAM_DISCOVERED, the skirmish visible-unit checks), ChinookAIUpdate, and
+  setShroudClearingRange changes.
 - Part 3: StealthUpdate/StealthDetectorUpdate (detection, stealth breaking) if the USA
   roster needs it for the milestone exit.
 - Source sizing: PartitionManager.cpp shroud sections (~600 lines estimated),
   Object.cpp look/shroud (~400); StealthUpdate.cpp 1,229 and StealthDetectorUpdate.cpp
   469 are a separate part.
-- First unresolved question: which logic queries read shroud (versus client-only
-  drawing), and whether the skirmish AI ignores it.
+- First unresolved question: which of the visibility script conditions the stock
+  skirmish scripts reach.
 - Keep boundaries explicit: special power execution, sciences, capture orders, team
   target sharing, transport partitioning, bridges and other factions.
 - Evidence: source-derived tests and stock-data expectations via `rsage sim run`,

@@ -39,6 +39,12 @@ pub struct Expectation {
     /// Riding inside the given container (or, with 0, inside nothing).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inside: Option<u32>,
+    /// The object's shroud status is clear to this player (it is seen).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clear_to: Option<u32>,
+    /// The object is fogged or shrouded to this player.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unseen_by: Option<u32>,
     /// Controlling player (a garrisoned building takes its occupants' player).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player: Option<u32>,
@@ -179,6 +185,10 @@ impl Checker {
                     && e.removed != Some(true)
                     && e.inside
                         .is_none_or(|c| world.core().contained_by(e.object).unwrap_or(0) == c)
+                    && e.clear_to
+                        .is_none_or(|p| world.core().object_clear_to(e.object, p))
+                    && e.unseen_by
+                        .is_none_or(|p| !world.core().object_clear_to(e.object, p))
                     && e.player.is_none_or(|p| actor.player == p)
                     && e.team
                         .as_deref()
@@ -236,6 +246,8 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.level.is_some()
                 || e.defeated.is_some()
                 || e.inside.is_some()
+                || e.clear_to.is_some()
+                || e.unseen_by.is_some()
                 || e.player.is_some()
                 || e.team.is_some()
                 || e.team_active.is_some()

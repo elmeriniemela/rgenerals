@@ -94,6 +94,8 @@ pub struct Qualifiers {
     pub within_attack_range: bool,
     /// CAN_SEE for a unit that needs line of sight to attack.
     pub can_see: bool,
+    /// UNFOGGED: only targets whose shroud status is clear to the controller.
+    pub unfogged: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -595,6 +597,8 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             attack_buildings: mood.attack_buildings,
             within_attack_range: called_by_ai && !self.world.ai_controlled(self.id),
             can_see: true,
+            // Shroud limits a human player's automatic targeting, not attacking.
+            unfogged: called_by_ai && !self.world.ai_controlled(self.id),
         };
         self.world
             .closest_enemy(self.id, range, qualifiers, self.ctx.as_deref())
