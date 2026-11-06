@@ -220,6 +220,7 @@ mod tests {
                         max_health: 180.0,
                         initial_health: 180.0,
                         hive: vec![],
+                        subdual: None,
                     },
                     objects::MODULEINTERFACE_BODY,
                 ),

@@ -1201,6 +1201,13 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         .iter()
                         .filter_map(|n| DamageType::from_name(n))
                         .collect(),
+                    subdual: (real(fields, "SubdualDamageCap", 0.0) > 0.0).then(|| {
+                        (
+                            real(fields, "SubdualDamageCap", 0.0),
+                            uint(fields, "SubdualDamageHealRate", 0),
+                            real(fields, "SubdualDamageHealAmount", 0.0),
+                        )
+                    }),
                 }
             }
             "AIUpdateInterface" | "DozerAIUpdate" | "ChinookAIUpdate" | "TransportAIUpdate" => {

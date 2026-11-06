@@ -86,6 +86,56 @@ impl World {
         self.retained.temp_weapons = Arc::new(weapons);
         Ok(())
     }
+    /// `ActiveBody::internalAddSubdualDamage` and `onSubdualChange`: an object whose
+    /// maximum health is not above its subdual damage is DISABLED_SUBDUED.
+    pub(super) fn subdual_hit(&mut self, j: usize, damage: f32) -> Hit {
+        let o = self.objects[j].as_mut().unwrap();
+        let cap = o.modules.iter().find_map(|m| match m {
+            ModuleData::ActiveBody { subdual, .. } => subdual.map(|s| s.0),
+            _ => None,
+        });
+        if let Some(cap) = cap
+            && damage > 0.0
+        {
+            o.subdual_damage = (o.subdual_damage + damage).min(cap);
+            o.subdued = o.max_health <= o.subdual_damage;
+            let id = o.actor.id;
+            if !self.subdual_healing.contains(&id) {
+                self.subdual_healing.push(id);
+            }
+        }
+        let o = self.objects[j].as_ref().unwrap();
+        Hit {
+            damage: 0.0,
+            before: o.actor.health,
+            health: o.actor.health,
+            maximum: o.max_health,
+            died: false,
+        }
+    }
+    /// SubdualDamageHelper: heal on the body's rate until no subdual damage is left.
+    pub(super) fn update_subdual_healing(&mut self) {
+        let now = self.tick;
+        for id in std::mem::take(&mut self.subdual_healing) {
+            let Some(index) = self.index(id) else {
+                continue;
+            };
+            let o = self.objects[index].as_mut().unwrap();
+            let Some((_, rate, amount)) = o.modules.iter().find_map(|m| match m {
+                ModuleData::ActiveBody { subdual, .. } => *subdual,
+                _ => None,
+            }) else {
+                continue;
+            };
+            if rate > 0 && now.is_multiple_of(rate) {
+                o.subdual_damage = (o.subdual_damage - amount).max(0.0);
+                o.subdued = o.max_health <= o.subdual_damage;
+            }
+            if o.subdual_damage > 0.0 {
+                self.subdual_healing.push(id);
+            }
+        }
+    }
     /// A rider under a parachute draws with it, unlike any other contained object.
     pub fn parachuting(&self, id: u32) -> bool {
         self.parachutes.values().any(|p| p.rider == id)

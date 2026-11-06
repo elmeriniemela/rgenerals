@@ -11,6 +11,7 @@ fn world() -> World {
             max_health: 100.0,
             initial_health: 100.0,
             hive: vec![],
+            subdual: None,
         },
         interfaces: MODULEINTERFACE_BODY,
         phase: Phase::Normal,

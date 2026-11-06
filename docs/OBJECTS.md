@@ -327,3 +327,9 @@ slow-death phases, `FireWeapon`/`DeliverPayload`/`Attack`/`ApplyRandomForce` nug
 formation/container/health/invulnerability/veterancy nugget options, object collision
 response, falling damage and ground-contact callbacks, stun. Debris and hulks are drawn
 as static yaw-only models: the pitch/roll tumble is simulated but not presented.
+
+## Subdual and status damage
+
+`ActiveBody` subdual damage accumulates to `SubdualDamageCap` and heals on its rate; an object
+whose maximum health is not above it is DISABLED_SUBDUED (modules wait, buttons gray). Status
+damage hits but has no ported reaction (`StatusDamageHelper`, `FAERIE_FIRE`).

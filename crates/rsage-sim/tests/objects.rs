@@ -64,6 +64,7 @@ fn body() -> ModuleSpec {
             max_health: 180.0,
             initial_health: 180.0,
             hive: vec![],
+            subdual: None,
         },
         MODULEINTERFACE_BODY,
         Phase::Normal,

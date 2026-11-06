@@ -154,7 +154,8 @@ impl World {
         let Some(o) = self.object(id) else {
             return;
         };
-        let (player, template, under_power) = (o.actor.player, o.template, o.underpowered);
+        let (player, template, under_power) =
+            (o.actor.player, o.template, o.underpowered || o.subdued);
         let Some(slot) = o.special_powers.iter().position(|t| t.power == power) else {
             return;
         };

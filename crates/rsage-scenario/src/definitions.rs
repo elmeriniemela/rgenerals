@@ -625,7 +625,33 @@ fn apply_weapon(
                 });
                 table.0[condition].0[field] = rsage_assets::ini::scan_percent(&t[2])?;
             }
-            "FireFX" | "VeterancyFireFX" | "FireSound" | "FireSoundLoopTime" | "ShowsAmmoPips" => {}
+            // Presentation, or status effects with no ported reaction yet.
+            "FireFX"
+            | "VeterancyFireFX"
+            | "FireSound"
+            | "FireSoundLoopTime"
+            | "ShowsAmmoPips"
+            | "LaserName"
+            | "LaserBoneName"
+            | "ProjectileStreamName"
+            | "DamageStatusType"
+            | "ContinueAttackRange"
+            | "MinWeaponSpeed"
+            | "ScaleWeaponSpeed"
+            | "HitStoredTarget"
+            | "SuspendFXDelay"
+            | "HistoricBonusTime"
+            | "HistoricBonusRadius"
+            | "HistoricBonusCount"
+            | "HistoricBonusWeapon"
+            | "ShockWaveAmount"
+            | "ShockWaveRadius"
+            | "ShockWaveTaperOff"
+            | "DamageDealtAtSelfPosition"
+            | "LeechRangeWeapon"
+            | "ContinuousFireOne"
+            | "ContinuousFireTwo"
+            | "ContinuousFireCoast" => {}
             "RequestAssistRange" => d.request_assist_range = finite(&e.token, v.real())?,
             _ => return Err(Error(format!("unsupported weapon field {}", e.token))),
         }

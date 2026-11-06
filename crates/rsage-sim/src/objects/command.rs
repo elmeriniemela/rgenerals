@@ -44,6 +44,9 @@ impl World {
             button.command.as_str(),
             "SELL" | "EVACUATE" | "EXIT_CONTAINER" | "SET_RALLY_POINT" | "STOP" | "SWITCH_WEAPON"
         );
+        if o.subdued && !exempt {
+            return Availability::Restricted;
+        }
         if o.underpowered && !button.has_option("IGNORES_UNDERPOWERED") && !exempt {
             return Availability::Restricted;
         }
@@ -205,7 +208,7 @@ impl World {
         let Some(o) = self.object(id) else {
             return;
         };
-        if o.underpowered {
+        if o.underpowered || o.subdued {
             return;
         }
         match button.command.as_str() {

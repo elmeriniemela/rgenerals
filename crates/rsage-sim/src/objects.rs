@@ -111,6 +111,9 @@ pub enum ModuleData {
         /// HiveStructureBody's PropagateDamageTypesToSlavesWhenExisting.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         hive: Vec<crate::damage_types::DamageType>,
+        /// SubdualDamageCap, SubdualDamageHealRate (frames) and SubdualDamageHealAmount.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subdual: Option<(f32, u32, f32)>,
     },
     /// AIUpdateInterface: the ported main AI state machine subset.
     AiUpdate {
@@ -620,6 +623,10 @@ pub struct Object {
     pre_attack_until: u32,
     /// DISABLED_UNDERPOWERED (a POWERED object of a player without enough power).
     underpowered: bool,
+    /// `ActiveBody::m_currentSubdualDamage`.
+    subdual_damage: f32,
+    /// DISABLED_SUBDUED: maximum health is not above the subdual damage.
+    subdued: bool,
     /// AutoHealBehavior `m_soonestHealFrame` by module slot.
     heal_soonest: BTreeMap<usize, u32>,
     spawn_states: BTreeMap<usize, spawn::State>,
@@ -754,6 +761,8 @@ pub struct World {
     flights: BTreeMap<u32, payload::Flight>,
     parachutes: BTreeMap<u32, payload::Parachute>,
     pending_blasts: Vec<payload::PendingBlast>,
+    /// Objects with subdual damage to heal.
+    subdual_healing: Vec<u32>,
     /// `BuildAssistant::m_sellList`, newest first.
     sell_list: Vec<sell::SellInfo>,
     /// `Player::m_upgradesCompleted` / `m_upgradesInProgress` by player index.
@@ -1242,6 +1251,7 @@ impl World {
             flights: BTreeMap::new(),
             parachutes: BTreeMap::new(),
             pending_blasts: vec![],
+            subdual_healing: vec![],
             sell_list: vec![],
             player_upgrades: BTreeMap::new(),
             shared_power_timers: vec![],
@@ -1510,6 +1520,8 @@ impl World {
             healer_until: 0,
             pre_attack_until: 0,
             underpowered: false,
+            subdual_damage: 0.0,
+            subdued: false,
             heal_soonest: BTreeMap::new(),
             spawn_states: BTreeMap::new(),
             held: false,
@@ -3372,7 +3384,7 @@ impl World {
             // DISABLED_UNDERPOWERED is the only ported type; PhysicsBehavior and
             // SlowDeathBehavior process every type.
             let o = self.objects[index].as_ref().unwrap();
-            if o.underpowered {
+            if o.underpowered || o.subdued {
                 let physics = self
                     .physics
                     .get(&reference.object)
@@ -3492,6 +3504,7 @@ impl World {
             self.process_contacts(&contacts, &mut emit);
         }
         self.update_payloads();
+        self.update_subdual_healing();
         self.flush_temp_weapons(&mut emit);
         for id in destroy_list {
             self.queue_destroy(id);
@@ -4484,6 +4497,20 @@ impl World {
             return None;
         };
         let damage = armor.adjust_damage(damage_type, raw_damage);
+        // Status damage only starts the status (no ported reaction yet).
+        if damage_type == crate::damage_types::DamageType::Status {
+            let health = victim.actor.health;
+            return Some(Hit {
+                damage: 0.0,
+                before: health,
+                health,
+                maximum,
+                died: false,
+            });
+        }
+        if damage_type.is_subdual() {
+            return Some(self.subdual_hit(j, damage));
+        }
         if template.modules.iter().any(
             |m| matches!(&m.data, ModuleData::ActiveBody { hive, .. } if hive.contains(&damage_type)),
         ) {

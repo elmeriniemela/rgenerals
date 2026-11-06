@@ -46,13 +46,13 @@ impl ArmorTable {
 impl DamageType {
     /// These types require other ActiveBody paths, not health subtraction.
     pub fn supported_health_damage(self) -> bool {
-        !matches!(
+        !matches!(self, Self::Healing | Self::KillPilot | Self::KillGarrisoned)
+    }
+    /// `IsSubdualDamage`.
+    pub fn is_subdual(self) -> bool {
+        matches!(
             self,
-            Self::Healing
-                | Self::KillPilot
-                | Self::KillGarrisoned
-                | Self::Status
-                | Self::SubdualMissile
+            Self::SubdualMissile
                 | Self::SubdualVehicle
                 | Self::SubdualBuilding
                 | Self::SubdualUnresistable
