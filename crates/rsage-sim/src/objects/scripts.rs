@@ -266,6 +266,16 @@ impl World {
         {
             return Eval::Value(self.supply_source_safe(engine, current, key, side, *minimum));
         }
+        if let Condition::TechBuildingNear {
+            player: side,
+            distance,
+            area,
+        } = c
+        {
+            return Eval::Value(
+                self.tech_building_near(engine, current, key, side, *distance, area),
+            );
+        }
         let this = &*self;
         let player = |side: &str| this.script_player(current, side);
         let registry = self.players.as_ref();
@@ -451,7 +461,12 @@ impl World {
                 }
                 _ => false,
             },
-            Condition::SupplySourceSafe { .. } => unreachable!(),
+            // No object can become DISABLED_UNMANNED (pilot sniping is not ported), so
+            // the neutral player's count is always zero.
+            Condition::UnownedFactionUnits { comparison, count } => comparison.test(0, *count),
+            Condition::SupplySourceSafe { .. } | Condition::TechBuildingNear { .. } => {
+                unreachable!()
+            }
             Condition::Unported { name } => return Eval::Unported(name.clone()),
         })
     }
@@ -482,6 +497,42 @@ impl World {
             None => engine.condition_cache.push((key, (frame, safe))),
         }
         safe
+    }
+    /// evaluateSkirmishPlayerTechBuildingWithinDistancePerimeter: the first answer
+    /// (with the player and area found) is kept in the condition's custom data.
+    /// getClosestObject FROM_CENTER_2D with KINDOF_TECH_BUILDING, not allied, not the
+    /// player's own; every object counts as on the map.
+    fn tech_building_near(
+        &mut self,
+        engine: &mut Engine,
+        current: u32,
+        key: (&str, usize, usize),
+        side: &str,
+        distance: f32,
+        area: &str,
+    ) -> bool {
+        let Some(p) = self.script_player(current, side) else {
+            return false;
+        };
+        let key = (key.0.to_string(), key.1, key.2);
+        if let Some((_, (_, cached))) = engine.condition_cache.iter().find(|(k, _)| *k == key) {
+            return *cached;
+        }
+        let Some((center, radius)) = self
+            .qualified_trigger_area(current, area)
+            .and_then(|a| self.trigger_area_shape(a))
+        else {
+            return false;
+        };
+        let range = radius + distance;
+        let found = self.objects().any(|o| {
+            let (dx, dy) = (o.position[0] - center[0], o.position[1] - center[1]);
+            o.actor.player != p
+                && self.templates[o.template].is_kind_of("TECH_BUILDING")
+                && dx * dx + dy * dy < range * range
+        });
+        engine.condition_cache.push((key, (u32::MAX, found)));
+        found
     }
     pub(super) fn execute_actions(
         &mut self,

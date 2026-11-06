@@ -367,3 +367,12 @@ queue in the HUD. Known limits: no rod animation; special-power buttons are boun
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/skirmish-start.json --paused
 ```
+
+Scenario `scenarios/skirmish-start.json`. Changed: the AI detects an oil derrick near its
+base and trains a two-Ranger capture team (~2300-2450) that waits by the barracks; the
+spending delays TOW research to ~12300 and shifts later IDs. Inspect the two idle Rangers.
+Known limit: capture orders are not ported ([SCRIPTS](SCRIPTS.md#attack-priorities-and-reached-conditions)).
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/skirmish-start.json --paused
+```

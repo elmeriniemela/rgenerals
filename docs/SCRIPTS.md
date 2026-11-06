@@ -251,7 +251,12 @@ recomputed each evaluation. TEAM_ENTER_NAMED (groupEnter) and TEAM_EXIT_ALL
 the named neutral buildings. In `scenarios/skirmish-start.json` the safe supply
 center starts the base expansion (airfield, power, strategy center) and three teams
 garrison the bunker, industrial building and hangar. A synthetic test covers the
-lost-object cache.
+lost-object cache. SKIRMISH_TECH_BUILDING_WITHIN_DISTANCE keeps its first answer
+(a non-allied KINDOF_TECH_BUILDING within the area's radius plus the distance, 2D from
+its center); in the stock opening it finds an oil derrick and the AI trains a capture team
+whose move and capture orders are not ported. SKIRMISH_UNOWNED_FACTION_UNIT_EXISTS counts
+the neutral player's DISABLED_UNMANNED objects, always zero while pilot sniping is not
+ported.
 
 ## Command buttons
 

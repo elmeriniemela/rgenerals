@@ -185,6 +185,18 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
                 None => Condition::False,
             }
         }
+        "SKIRMISH_UNOWNED_FACTION_UNIT_EXISTS" => match comparison(1) {
+            Some(comparison) => Condition::UnownedFactionUnits {
+                comparison,
+                count: int(2),
+            },
+            None => Condition::False,
+        },
+        "SKIRMISH_TECH_BUILDING_WITHIN_DISTANCE" => Condition::TechBuildingNear {
+            player: s(0),
+            distance: c.parameters[1].real,
+            area: s(2),
+        },
         name => Condition::Unported { name: name.into() },
     }
 }

@@ -27,9 +27,12 @@ recorded human commands.
 - Part 9a is done: TEAM_USE_COMMANDBUTTON_ABILITY through the general
   `do_command_button` dispatch, object upgrades with PowerPlantUpgrade, and
   WAREHOUSE_SET_VALUE ([SCRIPTS](SCRIPTS.md#command-buttons)).
-- Part 9b (next): the three conditions SKIRMISH_UNOWNED_FACTION_UNIT_EXISTS,
-  SKIRMISH_TECH_BUILDING_WITHIN_DISTANCE and SKIRMISH_SPECIAL_POWER_READY. Milestone 6
-  step 2 closes with this part.
+- Part 9b is done: SKIRMISH_UNOWNED_FACTION_UNIT_EXISTS and
+  SKIRMISH_TECH_BUILDING_WITHIN_DISTANCE.
+- Part 9c (next): SKIRMISH_SPECIAL_POWER_READY through SpecialPowerModule ready frames
+  (module timers, StartsPaused, Player shared timers) and SpecialPowerStore::
+  canUseSpecialPower (required sciences; sciences are not ported, so they fail). Firing
+  stays a boundary. Milestone 6 step 2 closes with this part.
 - Special powers are the split point: if a reached button or
   SKIRMISH_SPECIAL_POWER_READY needs them, record an explicit boundary; they are a
   separate task in step 6.

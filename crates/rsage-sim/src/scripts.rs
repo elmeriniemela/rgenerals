@@ -144,6 +144,19 @@ pub enum Condition {
         types: String,
         area: String,
     },
+    /// SKIRMISH_UNOWNED_FACTION_UNIT_EXISTS: the neutral player's DISABLED_UNMANNED
+    /// objects compared with `count`.
+    UnownedFactionUnits {
+        comparison: Comparison,
+        count: i32,
+    },
+    /// SKIRMISH_TECH_BUILDING_WITHIN_DISTANCE: a non-allied tech building within the
+    /// area's radius plus `distance` (answered once, then cached).
+    TechBuildingNear {
+        player: Side,
+        distance: f32,
+        area: String,
+    },
     /// Any other condition: its internal name.
     Unported {
         name: String,

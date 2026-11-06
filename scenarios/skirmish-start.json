@@ -211,7 +211,7 @@
       ],
       "within": 1,
       "construction": -1,
-      "money": 225
+      "money": 475
     },
     {
       "tick": 3000,
@@ -231,7 +231,15 @@
     },
     {
       "tick": 4100,
-      "object": 167,
+      "object": 162,
+      "see": "SKIRMISH_TECH_BUILDING_WITHIN_DISTANCE finds an oil derrick near the AI's inner perimeter, so the 'USA Tech Buildings' scripts train a two-Ranger capture team; it waits at the barracks because its orders (TEAM_MOVE_TOWARDS_NEAREST_OBJECT_TYPE, TEAM_HUNT_WITH_COMMAND_BUTTON) are not ported",
+      "player": 2,
+      "unit": "AmericaInfantryRanger",
+      "team": "USA Tech Capture Team1"
+    },
+    {
+      "tick": 5000,
+      "object": 169,
       "see": "The 'USA Build 1st Defense' and '1st Firebase' scripts (SKIRMISH_BUILD_BASE_DEFENSE_FRONT, SKIRMISH_BUILD_STRUCTURE_FRONT) added priority build-list entries on the base circle (radius plus SkirmishBaseDefenseExtraDistance 150) toward the Center2 path: the side's Patriot straight at it and the Fire Base one step round the circle to the west; the newer Fire Base entry heads the list, so a dozer builds it first",
       "player": 2,
       "unit": "AmericaFireBase",
@@ -242,7 +250,7 @@
       "within": 1
     },
     {
-      "tick": 6000,
+      "tick": 12600,
       "object": 156,
       "see": "AI_PLAYER_BUILD_UPGRADE ('USA Upgrade to TOW') queued the TOW Missile research at the war factory, the first finished build-list structure whose command set offers it",
       "queued": 1
@@ -257,7 +265,7 @@
     },
     {
       "tick": 6000,
-      "object": 162,
+      "object": 164,
       "see": "A second paid gatherer serves the same center",
       "unit": "AmericaVehicleChinook",
       "team": "teamSkirmishAmerica1",
@@ -265,7 +273,7 @@
     },
     {
       "tick": 6000,
-      "object": 163,
+      "object": 165,
       "see": "A third paid gatherer too: the free Chinook (no preferred dock, force-wanting) was counted by queueSupplyTruck's loose-truck branch, not the free-spawn order, so the stock Normal total of three excludes it",
       "unit": "AmericaVehicleChinook",
       "team": "teamSkirmishAmerica1",
@@ -273,7 +281,7 @@
     },
     {
       "tick": 6000,
-      "object": 165,
+      "object": 168,
       "see": "Humvee 1 belongs to the completed first-wave team",
       "unit": "AmericaVehicleHumvee",
       "team": "USA N 1ST Wave Humvees1",
@@ -281,7 +289,7 @@
     },
     {
       "tick": 6000,
-      "object": 165,
+      "object": 167,
       "see": "Humvee 2 belongs to the completed first-wave team",
       "unit": "AmericaVehicleHumvee",
       "team": "USA N 1ST Wave Humvees1",
@@ -297,7 +305,7 @@
     },
     {
       "tick": 6000,
-      "object": 165,
+      "object": 166,
       "see": "The Humvees guarded the outer perimeter until the 5403 attack launch idled the team for its sequence; the three-Humvee group (MinVehiclesForGroup 3) drove in vehicle columns to the Center1 waypoint, then SKIRMISH_FOLLOW_APPROACH_PATH followed the path as a team, attack-following because the team is aggressive",
       "state": "AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM"
     },
@@ -309,7 +317,7 @@
     },
     {
       "tick": 6000,
-      "object": 168,
+      "object": 170,
       "see": "The front Patriot followed once money allowed; it is still being built",
       "player": 2,
       "unit": "AmericaPatriotBattery",
@@ -321,13 +329,13 @@
     },
     {
       "tick": 6000,
-      "object": 167,
+      "object": 169,
       "see": "The Fire Base is complete",
       "construction": -1
     },
     {
       "tick": 10000,
-      "object": 230,
+      "object": 171,
       "see": "SKIRMISH_BUILD_BASE_DEFENSE_FLANK placed the first flank Patriot toward the Backdoor2 path, west of the base",
       "player": 2,
       "unit": "AmericaPatriotBattery",
@@ -345,7 +353,7 @@
     },
     {
       "tick": 6600,
-      "object": 165,
+      "object": 166,
       "see": "Computer-controlled units acquire enemy buildings (PartitionFilterRejectBuildings), so the Humvees keep attack-following and stop to attack player 1's base",
       "state": "AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM"
     },
@@ -381,14 +389,14 @@
     },
     {
       "tick": 10000,
-      "object": 170,
+      "object": 214,
       "see": "The second Fast Attack wave joins the attack on player 1's base",
       "team": "USA N 2ND Wave Fast Attack1",
       "state": "AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM"
     },
     {
       "tick": 10000,
-      "object": 272,
+      "object": 274,
       "see": "Then its airfield: SUPPLY_SOURCE_SAFE finds no enemy near the AI's supply center, so the 'Base Expansion Check' and 'Air Field' scripts start it",
       "player": 2,
       "unit": "AmericaAirfield",
@@ -413,11 +421,11 @@
     },
     {
       "tick": 12600,
-      "object": 165,
+      "object": 167,
       "see": "With nothing left in reach the Humvees finish the path and TEAM_HUNT finds no enemy; the hunt's goal near player 1's former base is unreachable, so findClosestPath ends the move at the closest reachable cell and they go idle",
       "state": "AI_IDLE",
       "near": [
-        1015,
+        1005,
         855
       ],
       "within": 30
@@ -429,14 +437,14 @@
       "state": "AI_IDLE",
       "team": "USA N 1ST Wave Rangers1",
       "near": [
-        1000,
-        688
+        998,
+        682
       ],
       "within": 5
     },
     {
       "tick": 18000,
-      "object": 505,
+      "object": 471,
       "see": "Then its strategy center",
       "player": 2,
       "unit": "AmericaStrategyCenter",
@@ -449,7 +457,7 @@
     },
     {
       "tick": 18000,
-      "object": 275,
+      "object": 277,
       "see": "The second list power plant is complete; supply income funds continued expansion",
       "player": 2,
       "unit": "AmericaPowerPlant",
@@ -459,12 +467,12 @@
       ],
       "within": 1,
       "construction": -1,
-      "power": 30,
-      "money": 1550
+      "power": 25,
+      "money": 700
     },
     {
       "tick": 18000,
-      "object": 503,
+      "object": 467,
       "see": "Later production conditions also train an airfield Comanche team",
       "unit": "AmericaVehicleComanche",
       "team": "USA N 3W Comanche Guards1",
@@ -472,7 +480,7 @@
     },
     {
       "tick": 18000,
-      "object": 504,
+      "object": 470,
       "see": "Its second Comanche completes that team",
       "unit": "AmericaVehicleComanche",
       "team": "USA N 3W Comanche Guards1",
@@ -480,7 +488,7 @@
     },
     {
       "tick": 18000,
-      "object": 506,
+      "object": 472,
       "see": "A later Fast Attack wave attack-follows the Flank approach path toward player 1",
       "team": "USA N 3RD Wave Fast Attack1",
       "state": "AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM"
@@ -494,7 +502,7 @@
     },
     {
       "tick": 18000,
-      "object": 357,
+      "object": 469,
       "see": "Its Ranger is inside the bunker: findClosestPath brought the team up the plateau beside it",
       "inside": 142
     },
