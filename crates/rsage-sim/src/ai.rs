@@ -1317,6 +1317,10 @@ impl Ai {
         );
         true
     }
+    /// `getCurrentVictim`.
+    pub fn current_victim(&self) -> Option<u32> {
+        self.s.current_victim
+    }
     /// TAKEOFF_IN_PROGRESS or LANDING_IN_PROGRESS.
     pub fn jet_takeoff_or_landing(&self) -> bool {
         self.s.jet.as_ref().is_some_and(|j| j.takeoff || j.landing)

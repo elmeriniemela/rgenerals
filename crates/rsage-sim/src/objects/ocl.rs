@@ -143,6 +143,17 @@ impl World {
             };
             self.register_spawned(id)
                 .expect("registration of an OCL object");
+            // `ObjectCreationList`: a created slave serves its source.
+            let index = self.index(id).unwrap();
+            let slave = self.objects[index]
+                .as_ref()
+                .unwrap()
+                .modules
+                .iter()
+                .any(|m| matches!(m, ModuleData::Slaved { .. }));
+            if slave {
+                self.objects[index].as_mut().unwrap().slaver = Some(source);
+            }
             let model = (!g.names_are_objects).then(|| g.names[pick].clone());
             self.do_stuff_to_object(id, model, g, position, &mtx, orientation, source);
         }

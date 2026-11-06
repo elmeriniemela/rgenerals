@@ -173,6 +173,11 @@ pub enum ModuleData {
         mux: death::DieMux,
         weapon: String,
     },
+    /// SlavedUpdate: a drone serving the object that created it.
+    Slaved {
+        tag: String,
+        data: payload::SlaveData,
+    },
     /// OCLUpdate: the list on a timer (`FactionTriggered` is not ported).
     OclUpdate {
         tag: String,
@@ -305,6 +310,7 @@ impl ModuleData {
             | Self::FireWeaponUpdate { tag, .. }
             | Self::Stealth { tag, .. }
             | Self::OclUpdate { tag, .. }
+            | Self::Slaved { tag, .. }
             | Self::Crate { tag, .. }
             | Self::StealthDetector { tag, .. }
             | Self::UnportedDie { tag, .. }
@@ -660,6 +666,8 @@ pub struct Object {
     pre_attack_until: u32,
     /// DISABLED_UNDERPOWERED (a POWERED object of a player without enough power).
     underpowered: bool,
+    /// SlavedUpdate::m_slaver.
+    slaver: Option<u32>,
     /// OCLUpdate::m_nextCreationFrame.
     next_ocl: u32,
     /// OBJECT_STATUS_STEALTHED, `m_stealthAllowedFrame`, `m_detectionExpiresFrame`.
@@ -1576,6 +1584,7 @@ impl World {
             healer_until: 0,
             pre_attack_until: 0,
             underpowered: false,
+            slaver: None,
             next_ocl: 0,
             stealthed: false,
             stealth_allowed: 0,
@@ -3541,6 +3550,7 @@ impl World {
                 }
                 ModuleData::FireWeaponUpdate { .. } => self.update_fire_weapon(index, slot),
                 ModuleData::OclUpdate { .. } => self.update_ocl(index, slot),
+                ModuleData::Slaved { .. } => self.update_slaved(index, slot),
                 ModuleData::Stealth { .. } => self.update_stealth(index, slot),
                 ModuleData::StealthDetector { .. } => self.update_stealth_detector(index, slot),
                 ModuleData::Projectile { .. } => self.update_projectile(index, &mut emit),
@@ -5059,6 +5069,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::InstantDeath { .. }
         | ModuleData::UnportedDie { .. } => !update,
         ModuleData::OclUpdate { .. }
+        | ModuleData::Slaved { .. }
         | ModuleData::FireWeaponUpdate { .. }
         | ModuleData::Stealth { .. }
         | ModuleData::StealthDetector { .. } => update,

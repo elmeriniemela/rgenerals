@@ -299,6 +299,7 @@ impl World {
                 }
                 Effect::PowerPlant => self.add_power_bonus(index, 1),
                 Effect::SetVariant { bit } => self.take_set_variant(index, bit),
+                Effect::ObjectCreation { ocl } => self.create_ocl(&ocl, id),
                 Effect::Unported { .. } => {
                     self.boundary(id, "upgrade: module type not ported");
                 }

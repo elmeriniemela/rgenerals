@@ -414,3 +414,11 @@ cargo run --release -p rsage-viewer -- scenarios/supply-drop-zone.json
 
 Change: OCLUpdate and crates. Look at: the cargo plane's pass, parachuting crates landing on
 the zone, the money rising.
+
+## Drones
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/humvee-drone.json
+```
+
+Change: object creation upgrades and SlavedUpdate. Look at: the drone hovering, following.

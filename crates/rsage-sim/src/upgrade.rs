@@ -63,6 +63,8 @@ pub enum Effect {
     /// `WeaponSetUpgrade` (bit 1) or `ArmorUpgrade` (bit 2): the PLAYER_UPGRADE set of
     /// the object's template takes over.
     SetVariant { bit: usize },
+    /// `ObjectCreationUpgrade`: the OCL at the object.
+    ObjectCreation { ocl: String },
     /// A module type that is not ported.
     Unported { name: String },
 }

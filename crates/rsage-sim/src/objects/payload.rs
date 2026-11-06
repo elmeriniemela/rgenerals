@@ -64,6 +64,19 @@ pub(super) struct PendingBlast {
     player: u32,
     position: [f32; 3],
 }
+/// `SlavedUpdateModuleData`, the ranges and repair the ported logic uses.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SlaveData {
+    pub guard_max: f32,
+    pub guard_wander: f32,
+    pub attack_range: f32,
+    pub attack_wander: f32,
+    /// Health points per frame; zero: this slave does not repair.
+    pub repair_rate: f32,
+    /// RepairWhenBelowHealth%.
+    pub repair_below: i32,
+}
 /// One `CrateCollide`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -158,6 +171,78 @@ impl World {
                 self.subdual_healing.push(id);
             }
         }
+    }
+    /// `SlavedUpdate::update` once a second: repair a hurt master, follow its victim, or
+    /// stay around it; a slave whose master is gone dies. Scouting and the repair
+    /// states' timing are not ported (a slave at its master repairs continuously).
+    pub(super) fn update_slaved(&mut self, index: usize, slot: usize) -> u32 {
+        const SLAVED_UPDATE_RATE: u32 = 30;
+        let o = self.objects[index].as_ref().unwrap();
+        let ModuleData::Slaved { data, .. } = o.modules[slot] else {
+            return SLEEP_FOREVER;
+        };
+        let (id, position) = (o.actor.id, o.position);
+        let Some(master) = o.slaver else {
+            return SLAVED_UPDATE_RATE;
+        };
+        if Self::effectively_dead(o) {
+            return SLEEP_FOREVER;
+        }
+        let Some(m) = self.object(master).filter(|m| !Self::effectively_dead(m)) else {
+            self.kill_object(id);
+            return SLEEP_FOREVER;
+        };
+        let master_position = m.position;
+        let target = m.ai.as_ref().and_then(|ai| ai.current_victim());
+        let health = (m.actor.health / m.max_health.max(1.0) * 100.0) as i32;
+        let (mdx, mdy) = (
+            position[0] - master_position[0],
+            position[1] - master_position[1],
+        );
+        if data.repair_rate > 0.0 && health <= data.repair_below {
+            if mdx * mdx + mdy * mdy > 30.0 * 30.0 {
+                self.group_move_to_position(&[id], master_position, CommandSource::Ai);
+            } else if let Some(mi) = self.index(master) {
+                let m = self.objects[mi].as_mut().unwrap();
+                let heal = data.repair_rate * SLAVED_UPDATE_RATE as f32;
+                m.actor.health = (m.actor.health + heal).min(m.max_health);
+            }
+            return SLAVED_UPDATE_RATE;
+        }
+        if let Some(target) = target.and_then(|t| self.object(t).map(|o| o.position))
+            && data.attack_range > 0.0
+        {
+            let (dx, dy) = (target[0] - position[0], target[1] - position[1]);
+            let mut goal = target;
+            if dx * dx + dy * dy > data.attack_range * data.attack_range {
+                let (vx, vy) = (
+                    target[0] - master_position[0],
+                    target[1] - master_position[1],
+                );
+                let length = vx.hypot(vy).max(1.0);
+                goal = [
+                    master_position[0] + vx / length * data.attack_range,
+                    master_position[1] + vy / length * data.attack_range,
+                    target[2],
+                ];
+            }
+            let angle = self.random.logic.real(0.0, 2.0 * PI);
+            goal[0] += data.attack_wander * angle.cos();
+            goal[1] += data.attack_wander * angle.sin();
+            self.group_move_to_position(&[id], goal, CommandSource::Ai);
+            return SLAVED_UPDATE_RATE;
+        }
+        // doGuardLogic when strayed beyond the guard range.
+        if mdx * mdx + mdy * mdy > data.guard_max * data.guard_max {
+            let angle = self.random.logic.real(0.0, 2.0 * PI);
+            let goal = [
+                master_position[0] + data.guard_wander * angle.cos(),
+                master_position[1] + data.guard_wander * angle.sin(),
+                master_position[2],
+            ];
+            self.group_move_to_position(&[id], goal, CommandSource::Ai);
+        }
+        SLAVED_UPDATE_RATE
     }
     /// OCLUpdate::update.
     pub(super) fn update_ocl(&mut self, index: usize, slot: usize) -> u32 {

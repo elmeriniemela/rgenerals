@@ -348,6 +348,10 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                     }
                     rsage_sim::objects::ModuleData::CreateObjectDie { ocl, .. } => vec![ocl],
                     rsage_sim::objects::ModuleData::OclUpdate { ocl, .. } => vec![ocl],
+                    rsage_sim::objects::ModuleData::Upgrade {
+                        effect: rsage_sim::upgrade::Effect::ObjectCreation { ocl },
+                        ..
+                    } => vec![ocl],
                     _ => vec![],
                 };
                 for name in names {
@@ -743,11 +747,15 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::FireWeaponWhenDead { .. } => ("FireWeaponWhenDeadBehavior", true),
                 ModuleData::FireWeaponUpdate { .. } => ("FireWeaponUpdate", true),
                 ModuleData::OclUpdate { .. } => ("OCLUpdate", true),
+                ModuleData::Slaved { .. } => ("SlavedUpdate", true),
                 ModuleData::Crate { .. } => ("CrateCollide", true),
                 ModuleData::Stealth { .. } => ("StealthUpdate", true),
                 ModuleData::StealthDetector { .. } => ("StealthDetectorUpdate", true),
                 ModuleData::Upgrade { effect, .. } => match effect {
                     rsage_sim::upgrade::Effect::MaxHealth { .. } => ("MaxHealthUpgrade", true),
+                    rsage_sim::upgrade::Effect::ObjectCreation { .. } => {
+                        ("ObjectCreationUpgrade", true)
+                    }
                     rsage_sim::upgrade::Effect::SetVariant { bit: 1 } => ("WeaponSetUpgrade", true),
                     rsage_sim::upgrade::Effect::SetVariant { .. } => ("ArmorUpgrade", true),
                     rsage_sim::upgrade::Effect::ExperienceScalar { .. } => {

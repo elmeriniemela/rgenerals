@@ -1010,6 +1010,17 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     },
                 }
             }
+            "SlavedUpdate" => ModuleData::Slaved {
+                tag,
+                data: rsage_sim::objects::payload::SlaveData {
+                    guard_max: real(fields, "GuardMaxRange", 0.0),
+                    guard_wander: real(fields, "GuardWanderRange", 0.0),
+                    attack_range: real(fields, "AttackRange", 0.0),
+                    attack_wander: real(fields, "AttackWanderRange", 0.0),
+                    repair_rate: real(fields, "RepairRatePerSecond", 0.0) / 30.0,
+                    repair_below: int(fields, "RepairWhenBelowHealth%", 0),
+                },
+            },
             "OCLUpdate" if !boolean(fields, "FactionTriggered", false) => ModuleData::OclUpdate {
                 tag,
                 ocl: match last(fields, "OCL") {
@@ -1209,6 +1220,13 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     "PowerPlantUpgrade" => rsage_sim::upgrade::Effect::PowerPlant,
                     "WeaponSetUpgrade" => rsage_sim::upgrade::Effect::SetVariant { bit: 1 },
                     "ArmorUpgrade" => rsage_sim::upgrade::Effect::SetVariant { bit: 2 },
+                    "ObjectCreationUpgrade" => rsage_sim::upgrade::Effect::ObjectCreation {
+                        ocl: match last(fields, "UpgradeObject") {
+                            Some(Value::Str(s)) => s.clone(),
+                            Some(Value::Tokens(t)) => t.first().cloned().unwrap_or_default(),
+                            _ => String::new(),
+                        },
+                    },
                     other => rsage_sim::upgrade::Effect::Unported {
                         name: other.to_owned(),
                     },

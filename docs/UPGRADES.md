@@ -105,3 +105,11 @@ and the skill modifier.
 from its `PLAYER_UPGRADE` sets (`ThingTemplate::variants`), with a full clip. A launch bone
 that exists only on the upgraded model launches from the object's origin. The remaining
 upgrade module types stay a boundary note.
+
+## Drones
+
+`ObjectCreationUpgrade` runs its OCL at the object; a created `SlavedUpdate` object serves its
+source once a second: repair a master below `RepairWhenBelowHealth%`, close on its victim, or
+return within `GuardMaxRange`, and dies with the master (the original disables it to crash).
+`scenarios/humvee-drone.json` shows it. Not ported: scouting, drone spotting's range bonus,
+repair timing and sparks, drone-only weapon conditions.

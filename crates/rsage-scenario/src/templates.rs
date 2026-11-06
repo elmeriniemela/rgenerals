@@ -912,7 +912,13 @@ impl Store {
         // stay unsupported.
         let wings =
             air_surfaces && appearance == "WINGS" && behavior_z == "SURFACE_RELATIVE_HEIGHT";
-        let hover = wings || appearance == "HOVER" && behavior_z == "SURFACE_RELATIVE_HEIGHT";
+        let hover = wings
+            || appearance == "HOVER"
+                && matches!(
+                    behavior_z.as_str(),
+                    // Without bridge layers the highest layer is the ground.
+                    "SURFACE_RELATIVE_HEIGHT" | "RELATIVE_TO_HIGHEST_LAYER"
+                );
         // Missiles: AIR-only THRUST (which may not use ZAxisBehavior or lift).
         let thrust = air_surfaces
             && appearance == "THRUST"
