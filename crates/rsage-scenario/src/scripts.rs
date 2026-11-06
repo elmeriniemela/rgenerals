@@ -322,7 +322,7 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             source: s(0),
             target: s(1),
         },
-        "TEAM_WANDER" => Action::TeamHunt { team: s(0) },
+        "TEAM_HUNT_WITH_COMMAND_BUTTON" => Action::TeamHunt { team: s(0) },
         "TEAM_GARRISON_NEAREST_BUILDING" => Action::TeamGarrisonNearest { team: s(0) },
         "TEAM_MOVE_TOWARDS_NEAREST_OBJECT_TYPE" => Action::TeamMoveTowardsNearest {
             team: s(0),
@@ -491,9 +491,9 @@ mod tests {
             }
         );
         assert_eq!(
-            action(&call("TEAM_WANDER", vec![]), None),
+            action(&call("TEAM_PANIC", vec![]), None),
             Action::Unported {
-                name: "TEAM_WANDER".into()
+                name: "TEAM_PANIC".into()
             }
         );
     }
