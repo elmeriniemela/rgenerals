@@ -309,6 +309,9 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 if let rsage_sim::objects::ModuleData::OneShotSpawn { unit, .. } = &module.data {
                     wanted.push(unit.clone());
                 }
+                if let rsage_sim::objects::ModuleData::ParticleCannon { data, .. } = &module.data {
+                    wanted.extend(data.remnant.iter().filter(|t| store.contains(t)).cloned());
+                }
             }
             // A projectile weapon's shell is created when it fires.
             wanted.extend(
@@ -572,21 +575,17 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         if !lists.is_empty() {
             initial.enable_effects(lists).map_err(Error)?;
         }
-        // Collision bounds serve projectiles and units entering transports.
-        let transports = templates.iter().any(|t| {
-            t.modules
-                .iter()
-                .any(|m| matches!(m.data, rsage_sim::objects::ModuleData::Transport { .. }))
-        });
-        if templates.iter().any(|t| {
-            t.definitions.as_ref().is_some_and(|d| {
-                (0..3).any(|slot| d.slot(slot).is_some_and(|w| w.projectile.is_some()))
+        // Collision bounds serve projectiles, blasts from any weapon and entering transports.
+        if !movement
+            && templates.iter().any(|t| {
+                t.definitions.as_ref().is_some_and(|d| {
+                    (0..3).any(|slot| d.slot(slot).is_some_and(|w| w.projectile.is_some()))
+                })
             })
-        }) || (transports && movement)
         {
-            if !movement {
-                return Err(Error("projectile weapons require ground movement".into()));
-            }
+            return Err(Error("projectile weapons require ground movement".into()));
+        }
+        if movement {
             let specs = templates
                 .iter()
                 .map(|t| store.projectile_spec(vfs, t))
@@ -759,6 +758,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::OclUpdate { .. } => ("OCLUpdate", true),
                 ModuleData::Slaved { .. } => ("SlavedUpdate", true),
                 ModuleData::Flammable { .. } => ("FlammableUpdate", true),
+                ModuleData::ParticleCannon { .. } => ("ParticleUplinkCannonUpdate", true),
                 ModuleData::BaseRegenerate { .. } => ("BaseRegenerateUpdate", true),
                 ModuleData::SpecialAbility { .. } => ("SpecialAbilityUpdate", true),
                 ModuleData::BattlePlan { .. } => ("BattlePlanUpdate", true),

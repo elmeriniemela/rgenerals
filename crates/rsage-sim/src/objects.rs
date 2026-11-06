@@ -185,6 +185,11 @@ pub enum ModuleData {
         rate: f32,
         delay: u32,
     },
+    /// ParticleUplinkCannonUpdate.
+    ParticleCannon {
+        tag: String,
+        data: payload::CannonData,
+    },
     /// FlammableUpdate.
     Flammable {
         tag: String,
@@ -335,6 +340,7 @@ impl ModuleData {
             | Self::Slaved { tag, .. }
             | Self::SpecialAbility { tag, .. }
             | Self::Flammable { tag, .. }
+            | Self::ParticleCannon { tag, .. }
             | Self::BaseRegenerate { tag, .. }
             | Self::BattlePlan { tag, .. }
             | Self::Crate { tag, .. }
@@ -704,6 +710,8 @@ pub struct Object {
     /// BattlePlanUpdate's status, and DISABLED_PARALYZED's end frame.
     battle_plan: battle_plan::State,
     paralyzed_until: u32,
+    /// ParticleUplinkCannonUpdate's beam in progress.
+    beam: Option<payload::Beam>,
     /// FlammableUpdate's state.
     flame: payload::FlameState,
     /// SpecialAbilityUpdate's target and the frame its preparation ends.
@@ -1637,6 +1645,7 @@ impl World {
             underpowered: false,
             battle_plan: Default::default(),
             paralyzed_until: 0,
+            beam: None,
             flame: Default::default(),
             ability: None,
             slaver: None,
@@ -3618,7 +3627,9 @@ impl World {
                 ModuleData::FireWeaponUpdate { .. } => self.update_fire_weapon(index, slot),
                 ModuleData::OclUpdate { .. } => self.update_ocl(index, slot),
                 ModuleData::Slaved { .. } => self.update_slaved(index, slot),
-                ModuleData::SpecialAbility { .. } | ModuleData::Flammable { .. } => SLEEP_FOREVER,
+                ModuleData::SpecialAbility { .. }
+                | ModuleData::Flammable { .. }
+                | ModuleData::ParticleCannon { .. } => SLEEP_FOREVER,
                 ModuleData::BaseRegenerate { rate, delay, .. } => {
                     self.update_base_regenerate(index, rate, delay)
                 }
@@ -3701,6 +3712,7 @@ impl World {
         self.update_crates();
         self.update_subdual_healing();
         self.update_flames(&mut emit);
+        self.update_beams(&mut emit);
         self.flush_temp_weapons(&mut emit);
         for id in destroy_list {
             self.queue_destroy(id);
@@ -5148,6 +5160,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::InstantDeath { .. }
         | ModuleData::UnportedDie { .. } => !update,
         ModuleData::OclUpdate { .. }
+        | ModuleData::ParticleCannon { .. }
         | ModuleData::BaseRegenerate { .. }
         | ModuleData::Flammable { .. }
         | ModuleData::SpecialAbility { .. }

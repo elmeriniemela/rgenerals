@@ -94,6 +94,33 @@ pub struct Ability {
     pub done: Option<u32>,
     pub last_order: u32,
 }
+/// `ParticleUplinkCannonUpdateModuleData`, in frames.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CannonData {
+    pub power: String,
+    pub firing: u32,
+    pub travel: u32,
+    pub grow: u32,
+    pub damage_per_second: f32,
+    pub pulses: u32,
+    pub damage_type: crate::damage_types::DamageType,
+    pub death_type: String,
+    pub radius: f32,
+    pub swath_distance: f32,
+    pub swath_amplitude: f32,
+    pub remnant: Option<String>,
+}
+/// One firing: frames of the beam's life, its aim and current ground point.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Beam {
+    pub target: [f32; 3],
+    pub birth: u32,
+    pub death: u32,
+    pub next_pulse: u32,
+    pub pulses: u32,
+    pub current: [f32; 3],
+}
 /// `FlammableUpdateModuleData`.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -526,6 +553,97 @@ impl World {
             o.actor.health = (o.actor.health + amount).min(o.max_health);
         }
         HEAL_RATE
+    }
+    /// Beam ground points in flight, for the viewer.
+    pub fn beams(&self) -> Vec<[f32; 3]> {
+        self.objects()
+            .filter_map(|o| o.beam.filter(|b| self.tick >= b.birth).map(|b| b.current))
+            .collect()
+    }
+    /// `initiateIntentToDoSpecialPower` for the Particle Cannon.
+    pub(super) fn fire_particle_cannon(&mut self, index: usize, target: [f32; 3]) {
+        let now = self.tick;
+        let o = self.objects[index].as_ref().unwrap();
+        let Some(data) = o.modules.iter().find_map(|m| match m {
+            ModuleData::ParticleCannon { data, .. } => Some(data),
+            _ => None,
+        }) else {
+            return;
+        };
+        let birth = now + data.travel;
+        let death = birth + data.firing + data.grow;
+        self.objects[index].as_mut().unwrap().beam = Some(Beam {
+            target,
+            birth,
+            death,
+            next_pulse: birth,
+            pulses: 0,
+            current: target,
+        });
+    }
+    /// The beam's swath across its target and the damage pulses
+    /// (`ParticleUplinkCannonUpdate::update`). Manual driving is not ported.
+    pub(super) fn update_beams(&mut self, emit: &mut impl FnMut(Event)) {
+        let now = self.tick;
+        let firing: Vec<usize> = (0..self.objects.len())
+            .filter(|&i| self.objects[i].as_ref().is_some_and(|o| o.beam.is_some()))
+            .collect();
+        for index in firing {
+            let o = self.objects[index].as_ref().unwrap();
+            let (id, player, position) = (o.actor.id, o.actor.player, o.position);
+            let mut beam = o.beam.unwrap();
+            let data = o.modules.iter().find_map(|m| match m {
+                ModuleData::ParticleCannon { data, .. } => Some(data.clone()),
+                _ => None,
+            });
+            let Some(data) = data else { continue };
+            if now >= beam.death || Self::effectively_dead(o) || o.subdued || o.underpowered {
+                self.objects[index].as_mut().unwrap().beam = None;
+                continue;
+            }
+            if now < beam.birth {
+                continue;
+            }
+            let factor = (now - beam.birth) as f32 / (beam.death - beam.birth) as f32;
+            let along = factor * data.swath_distance - data.swath_distance * 0.5;
+            let across = ((factor * 2.0 * PI) - PI).sin() * data.swath_amplitude;
+            let (dx, dy) = (beam.target[0] - position[0], beam.target[1] - position[1]);
+            let length = dx.hypot(dy).max(1.0);
+            let (ux, uy) = (dx / length, dy / length);
+            let x = beam.target[0] + ux * along - uy * across;
+            let y = beam.target[1] + uy * along + ux * across;
+            beam.current = [x, y, self.ground_height_clamped([x, y, 0.0])];
+            if beam.next_pulse <= now {
+                beam.pulses += 1;
+                let per_pulse =
+                    data.firing as f32 / 30.0 * data.damage_per_second / data.pulses.max(1) as f32;
+                let squared = data.radius * data.radius;
+                let victims: Vec<usize> = (0..self.objects.len())
+                    .filter(|&i| {
+                        self.objects[i].as_ref().is_some_and(|v| {
+                            let (vx, vy) = (v.position[0] - x, v.position[1] - y);
+                            v.has_body
+                                && !Self::effectively_dead(v)
+                                && v.contained_by.is_none()
+                                && vx * vx + vy * vy <= squared
+                        })
+                    })
+                    .collect();
+                for j in victims {
+                    if let Some(hit) = self.hit(j, per_pulse, data.damage_type) {
+                        self.finish_hit(id, j, hit, &data.death_type, emit);
+                    }
+                }
+                if let Some(remnant) = &data.remnant {
+                    let _ = self.new_payload_object(remnant, player, beam.current, 0.0);
+                }
+                let next = beam.pulses as f32 / data.pulses.max(1) as f32;
+                beam.next_pulse = beam.birth + (next * (beam.death - beam.birth) as f32) as u32;
+            }
+            if let Some(o) = self.objects[index].as_mut() {
+                o.beam = Some(beam);
+            }
+        }
     }
     /// OBJECT_STATUS_AFLAME.
     pub fn aflame(&self, id: u32) -> bool {

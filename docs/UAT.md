@@ -448,3 +448,12 @@ cargo run --release -p rsage-viewer -- scenarios/missile-defender-squad.json
 
 Change: every template with clips poses per actor, not only Rangers. Look at: Missile Defenders
 idling, running and firing with their own clips; other models unchanged.
+
+## Particle Cannon
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/particle-cannon.json
+```
+
+Change: the Particle Cannon fires. Look at: a column walking across the War Factory from tick 7300,
+the factory dying, the burning trail. The viewer draws the beam as a plain column.

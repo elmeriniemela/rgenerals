@@ -292,6 +292,27 @@ impl World {
                 self.start_power_recharge(id, slot, power);
                 self.create_ocl_at(&list, id, creation, aim, angle);
             }
+            // The Particle Cannon's SpecialAbility drives its update module.
+            Some(Kind::Unported { name })
+                if name == "SpecialAbility"
+                    && self.object(id).is_some_and(|o| {
+                        o.modules.iter().any(|m| {
+                            matches!(m, ModuleData::ParticleCannon { data, .. } if data.power == power)
+                        })
+                    }) =>
+            {
+                let aim = match target {
+                    Target::At(p, _) => p,
+                    Target::Object(t) => match self.object(t) {
+                        Some(o) => o.position,
+                        None => return,
+                    },
+                    Target::None => return,
+                };
+                self.start_power_recharge(id, slot, power);
+                let index = self.index(id).unwrap();
+                self.fire_particle_cannon(index, aim);
+            }
             // SpecialAbility modules run through their update.
             Some(Kind::Unported { name }) if name == "SpecialAbility" => {
                 let Target::Object(target) = target else {

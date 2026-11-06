@@ -343,6 +343,25 @@ fn world_markers(c: &mut Canvas, hud: &Hud, view: &crate::terrain::View) {
         c.rect(x - 16.0, y - 6.0, 32.0 * ratio, 4.0, color);
     }
     shot_lines(c, player, view);
+    for at in player.world.core().beams() {
+        let (top, bottom) = (
+            view.camera.project([at[0], at[2] + 400.0, at[1]]),
+            view.camera.project([at[0], at[2], at[1]]),
+        );
+        if let (Some(top), Some(bottom)) = (top, bottom) {
+            let steps = 40;
+            for i in 0..steps {
+                let f = i as f32 / steps as f32;
+                c.rect(
+                    top[0] + (bottom[0] - top[0]) * f - 3.0,
+                    top[1] + (bottom[1] - top[1]) * f,
+                    6.0,
+                    (bottom[1] - top[1]).abs() / steps as f32 + 1.0,
+                    [0.8, 0.9, 1.0],
+                );
+            }
+        }
+    }
     if let Some(start) = hud.drag {
         let [x0, y0] = start;
         let [x1, y1] = hud.cursor;

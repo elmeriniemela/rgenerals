@@ -132,3 +132,12 @@ cargo plane delivers crates onto it. `CrateCollide`: a crate on the ground (or t
 structure, with `BuildingPickup`) pays `MoneyCrateCollide` with its upgrade boost, runs
 `HealCrateCollide` or `VeterancyCrateCollide`, then goes. Crates from `CreateCrateDie` use the
 same modules. Not ported: the other crate kinds, faction-triggered OCLUpdate, pickup FX.
+
+## Particle Cannon
+
+`ParticleUplinkCannonUpdate`: firing starts the beam after BeamTravelTime; it walks the
+SwathOfDeath across the target for TotalFiringTime and WidthGrowTime, dealing TotalDamagePulses of
+DamagePerSecond's share to everything within the damage radius, and leaves the burning remnant
+object at each pulse. Subset: the charge-up states are presentation only and skipped (the power's
+own recharge gates it), the damage radius is DamageRadiusScalar times 10 (the original scales the
+beam width), there is no mouse driving, and the viewer draws a plain column.

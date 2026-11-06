@@ -1065,6 +1065,30 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     delay: globals.base_regen_delay,
                 }
             }
+            "ParticleUplinkCannonUpdate" => ModuleData::ParticleCannon {
+                tag,
+                data: {
+                    let text = |token: &str| match last(fields, token) {
+                        Some(Value::Str(s)) => Some(s.clone()),
+                        Some(Value::Tokens(t)) => t.first().cloned(),
+                        _ => None,
+                    };
+                    rsage_sim::objects::payload::CannonData {
+                        power: text("SpecialPowerTemplate").unwrap_or_default(),
+                        firing: uint(fields, "TotalFiringTime", 0),
+                        travel: uint(fields, "BeamTravelTime", 0),
+                        grow: uint(fields, "WidthGrowTime", 0),
+                        damage_per_second: real(fields, "DamagePerSecond", 0.0),
+                        pulses: uint(fields, "TotalDamagePulses", 1),
+                        damage_type: rsage_sim::damage_types::DamageType::ParticleBeam,
+                        death_type: "LASERED".to_owned(),
+                        radius: real(fields, "DamageRadiusScalar", 1.0) * 10.0,
+                        swath_distance: real(fields, "SwathOfDeathDistance", 0.0),
+                        swath_amplitude: real(fields, "SwathOfDeathAmplitude", 0.0),
+                        remnant: text("DamagePulseRemnantObjectName"),
+                    }
+                },
+            },
             "FlammableUpdate" => ModuleData::Flammable {
                 tag,
                 data: rsage_sim::objects::payload::FlameData {
