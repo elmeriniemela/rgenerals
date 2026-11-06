@@ -1,9 +1,10 @@
 //! Special power readiness: `SpecialPowerModule` construction, `onSpecialPowerCreation`,
-//! `isReady`/`getReadyFrame`, the Player's shared timers and
-//! `SpecialPowerStore::canUseSpecialPower`. Firing a power is not ported. See
-//! docs/SCRIPTS.md#special-power-readiness.
+//! `isReady`/`getReadyFrame`, the Player's shared timers,
+//! `SpecialPowerStore::canUseSpecialPower` and firing (`AIGroup::groupDoSpecialPower*`,
+//! `triggerSpecialPower`, `OCLSpecialPower`). See docs/SCRIPTS.md#special-power-readiness.
 use super::*;
-use crate::special_power::{Spec, Template, Timer};
+pub(super) use crate::special_power::Target;
+use crate::special_power::{CreateLocation, Kind, Spec, Template, Timer};
 
 impl World {
     /// Prepare the stock `SpecialPower` definitions and each template's special power
@@ -27,6 +28,13 @@ impl World {
         self.retained.special_powers =
             Arc::new(templates.into_iter().map(|t| (t.name.clone(), t)).collect());
         self.retained.special_power_specs = specs.into();
+        // Objects placed before this host step (the start and the map) are complete.
+        for index in 0..self.objects.len() {
+            if self.objects[index].is_some() {
+                self.create_special_powers(index);
+                self.special_power_build_complete(index);
+            }
+        }
         Ok(())
     }
     /// The SpecialPowerModule constructors: a pre-built object starts each non-shared
@@ -90,6 +98,183 @@ impl World {
             }
         }
     }
+    /// `SpecialPowerModule::isReady` and the fraction ready (`getPercentReady`).
+    pub fn special_power_status(&self, id: u32, power: &str) -> Option<(bool, f32)> {
+        let o = self.object(id)?;
+        let t = o.special_powers.iter().find(|t| t.power == power)?;
+        let template = self.retained.special_powers.get(power)?;
+        let player = o.actor.player;
+        if template.shared {
+            let frame = self
+                .shared_power_timers
+                .iter()
+                .find(|(p, n, _)| *p == player && n == power)
+                .map_or(self.tick, |t| t.2);
+            let left = frame.saturating_sub(self.tick) as f32;
+            return Some((
+                self.tick >= frame,
+                1.0 - left / (template.reload.max(1) as f32),
+            ));
+        }
+        if t.paused > 0 {
+            return Some((false, 0.0));
+        }
+        let left = t.available_on.saturating_sub(self.tick) as f32;
+        Some((
+            self.tick >= t.available_on,
+            1.0 - left / (template.reload.max(1) as f32),
+        ))
+    }
+    /// The power's `RequiredScience`, when the player lacks it.
+    pub fn special_power_locked(&self, player: u32, power: &str) -> bool {
+        self.retained
+            .special_powers
+            .get(power)
+            .and_then(|t| t.science.as_ref())
+            .is_some_and(|s| !self.has_science(player, s))
+    }
+    /// `AIGroup::groupDoSpecialPower*`: the source, else every selected member with
+    /// the power. `canDoSpecialPower` checks its science and readiness.
+    pub(super) fn group_special_power(
+        &mut self,
+        group: Option<Vec<u32>>,
+        source: Option<u32>,
+        power: &str,
+        target: Target,
+    ) {
+        let members = match source {
+            Some(id) => vec![id],
+            None => group.unwrap_or_default(),
+        };
+        for id in members {
+            self.do_special_power(id, power, target);
+        }
+    }
+    fn do_special_power(&mut self, id: u32, power: &str, target: Target) {
+        let Some(o) = self.object(id) else {
+            return;
+        };
+        let (player, template, under_power) = (o.actor.player, o.template, o.underpowered);
+        let Some(slot) = o.special_powers.iter().position(|t| t.power == power) else {
+            return;
+        };
+        if under_power
+            || self.special_power_locked(player, power)
+            || self.under_construction_site(id)
+            || !self.special_power_status(id, power).is_some_and(|s| s.0)
+        {
+            return;
+        }
+        let spec = self.retained.special_power_specs[template].clone();
+        match spec.kinds.get(slot) {
+            Some(Kind::Ocl {
+                ocl,
+                upgrades,
+                location,
+            }) => {
+                let list = upgrades
+                    .iter()
+                    .find(|(science, _)| self.has_science(player, science))
+                    .map_or(ocl, |(_, list)| list)
+                    .clone();
+                let origin = self.object(id).unwrap().position;
+                let (aim, angle) = match target {
+                    Target::None => (origin, 0.0),
+                    Target::At(p, angle) => (p, angle),
+                    Target::Object(t) => match self.object(t) {
+                        Some(o) => (o.position, 0.0),
+                        None => return,
+                    },
+                };
+                let creation = match (target, location) {
+                    (Target::None, _) => origin,
+                    (_, CreateLocation::EdgeNearSource) => self.closest_edge_point(origin),
+                    (_, CreateLocation::EdgeNearTarget) => self.closest_edge_point(aim),
+                    (_, CreateLocation::EdgeFarthestFromTarget) => {
+                        let mut p = self.farthest_edge_point(aim);
+                        p[2] += 500.0; // CREATE_ABOVE_LOCATION_HEIGHT
+                        p
+                    }
+                    (_, CreateLocation::AtLocation | CreateLocation::UseOwnerObject) => aim,
+                    (_, CreateLocation::AboveLocation) => [aim[0], aim[1], aim[2] + 500.0],
+                };
+                self.start_power_recharge(id, slot, power);
+                self.create_ocl_at(&list, id, creation, aim, angle);
+            }
+            _ => self.boundary(id, "special power: module kind not ported"),
+        }
+    }
+    /// `SpecialPowerModule::startPowerRecharge`.
+    fn start_power_recharge(&mut self, id: u32, slot: usize, power: &str) {
+        let Some(template) = self.retained.special_powers.get(power).cloned() else {
+            return;
+        };
+        let frame = self.tick + template.reload;
+        let index = self.index(id).unwrap();
+        let o = self.objects[index].as_mut().unwrap();
+        if template.shared {
+            let player = o.actor.player;
+            self.set_shared_ready(player, power, frame);
+        } else {
+            o.special_powers[slot].available_on = frame;
+        }
+    }
+    /// `TerrainLogic::findClosestEdgePoint` over the map extent.
+    pub(super) fn closest_edge_point(&self, p: [f32; 3]) -> [f32; 3] {
+        let e = self
+            .terrain
+            .as_ref()
+            .unwrap()
+            .info()
+            .maximum_pathfind_extent;
+        let distances = [
+            (p[1] - e.lo[1]).abs(),
+            (p[0] - e.hi[0]).abs(),
+            (p[1] - e.hi[1]).abs(),
+            (p[0] - e.lo[0]).abs(),
+        ];
+        let mut best = 0;
+        for i in 1..4 {
+            if distances[i] < distances[best] {
+                best = i;
+            }
+        }
+        let (x, y) = match best {
+            0 => (p[0], e.lo[1]),
+            1 => (e.hi[0], p[1]),
+            2 => (p[0], e.hi[1]),
+            _ => (e.lo[0], p[1]),
+        };
+        [x, y, self.ground_height(x, y)]
+    }
+    /// `TerrainLogic::findFarthestEdgePoint` over the map extent.
+    fn farthest_edge_point(&self, p: [f32; 3]) -> [f32; 3] {
+        let e = self
+            .terrain
+            .as_ref()
+            .unwrap()
+            .info()
+            .maximum_pathfind_extent;
+        let distances = [
+            (p[1] - e.lo[1]).abs(),
+            (p[0] - e.hi[0]).abs(),
+            (p[1] - e.hi[1]).abs(),
+            (p[0] - e.lo[0]).abs(),
+        ];
+        let mut best = 0;
+        for i in 1..4 {
+            if distances[i] > distances[best] {
+                best = i;
+            }
+        }
+        let (x, y) = match best {
+            0 => (p[0], e.lo[1]),
+            1 => (e.hi[0], p[1]),
+            2 => (p[0], e.hi[1]),
+            _ => (e.lo[0], p[1]),
+        };
+        [x, y, self.ground_height(x, y)]
+    }
     /// `Player::expressSpecialPowerReadyFrame`.
     fn set_shared_ready(&mut self, player: u32, power: &str, frame: u32) {
         match self
@@ -146,8 +331,8 @@ impl World {
             })
             .collect();
         for (index, slot) in candidates {
-            // canUseSpecialPower: sciences are not ported, so a required one is missing.
-            if template.science.is_some() {
+            // canUseSpecialPower: a required science must be owned.
+            if self.special_power_locked(player, power) {
                 continue;
             }
             let t = self.objects[index].as_ref().unwrap().special_powers[slot].clone();

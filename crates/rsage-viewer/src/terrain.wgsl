@@ -12,6 +12,7 @@ struct Out {
     @location(5) blend_uv: vec2<f32>,
     @location(6) blend_alpha: f32,
     @location(7) @interpolate(flat) classification: f32,
+    @location(8) fog_uv: vec2<f32>,
 };
 fn project(position: vec3<f32>, normal: vec3<f32>) -> Out {
     let delta = position - camera.eye.xyz;
@@ -30,14 +31,18 @@ fn project(position: vec3<f32>, normal: vec3<f32>) -> Out {
     out.blend_uv = vec2<f32>(0.0);
     out.blend_alpha = 0.0;
     out.classification = -1.0;
+    out.fog_uv = vec2<f32>(0.0);
     return out;
 }
+// Low world corner (xy) and world-to-UV scale (zw) of the shroud texture.
+@group(2) @binding(3) var<uniform> fog_transform: vec4<f32>;
 @vertex fn vs_main(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) blend_uv: vec2<f32>, @location(4) blend_alpha: f32, @location(5) classification: f32) -> Out {
     var out=project(position, normal);
     out.uv=uv;
     out.blend_uv=blend_uv;
     out.blend_alpha=blend_alpha;
     out.classification=classification;
+    out.fog_uv=(position.xz-fog_transform.xy)*fog_transform.zw;
     return out;
 }
 fn classification_color(code: f32) -> vec3<f32> {
@@ -83,11 +88,13 @@ struct Material { diffuse: vec4<f32>, emissive: vec4<f32>, effect: vec4<f32>, };
 
 @group(2) @binding(0) var terrain_texture: texture_2d<f32>;
 @group(2) @binding(1) var terrain_sampler: sampler;
+@group(2) @binding(2) var fog_texture: texture_2d<f32>;
 @fragment fn fs_terrain(in:Out)->@location(0) vec4<f32>{
     let light=0.3+0.7*max(0.0,dot(normalize(in.normal),normalize(vec3<f32>(-0.4,0.9,-0.5))));
     if in.classification >= 0.0 { return vec4<f32>(classification_color(in.classification)*light,1.0); }
     let base=textureSample(terrain_texture,terrain_sampler,in.uv);
     let blend=textureSample(terrain_texture,terrain_sampler,in.blend_uv);
     // One draw of the original two-pass SRCALPHA/INVSRCALPHA mix. Alpha 0 is base only.
-    return vec4<f32>(mix(base.rgb,blend.rgb,in.blend_alpha)*light,1.0);
+    let fog=textureSample(fog_texture,terrain_sampler,in.fog_uv).r;
+    return vec4<f32>(mix(base.rgb,blend.rgb,in.blend_alpha)*light*fog,1.0);
 }

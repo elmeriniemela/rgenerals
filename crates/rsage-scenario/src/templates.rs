@@ -8,6 +8,18 @@ use std::collections::BTreeMap;
 
 /// Stock definitions loaded once through the original INI tables, plus the
 /// simulation templates built from them on demand by the object factory.
+/// Presentation data of the original control bar; never enters the simulation.
+#[derive(Debug, Clone, Default)]
+pub struct ControlBar {
+    /// Template name -> (1-based slot, button name).
+    pub command_sets: BTreeMap<String, Vec<(usize, String)>>,
+    /// Per player template name: the Rank 1, 3 and 8 PURCHASE_SCIENCE sets.
+    pub purchase_sets: BTreeMap<String, Vec<Vec<(usize, String)>>>,
+    /// Button name -> translated label, with the `&` hotkey mark.
+    pub labels: BTreeMap<String, String>,
+    /// Template name -> translated `DisplayName`.
+    pub names: BTreeMap<String, String>,
+}
 pub struct Store {
     pub(crate) catalog: Catalog,
     things: Things,
@@ -427,6 +439,52 @@ impl Store {
                     _ => None,
                 })
                 .unwrap_or_default();
+            spec.kinds.push(match m.module.name.as_str() {
+                "OCLSpecialPower" => {
+                    let text = |e: &Entry| match &e.value {
+                        Value::Str(s) => vec![s.clone()],
+                        Value::Tokens(t) | Value::Strings(t) => t.clone(),
+                        _ => vec![],
+                    };
+                    let ocl = fields
+                        .iter()
+                        .rev()
+                        .find(|e| e.token == "OCL")
+                        .and_then(|e| text(e).first().cloned())
+                        .unwrap_or_default();
+                    let upgrades = fields
+                        .iter()
+                        .filter(|e| e.token == "UpgradeOCL")
+                        .filter_map(|e| {
+                            let t = text(e);
+                            Some((t.first()?.clone(), t.get(1)?.clone()))
+                        })
+                        .collect();
+                    use rsage_sim::special_power::CreateLocation::*;
+                    let location = match fields.iter().rev().find(|e| e.token == "CreateLocation") {
+                        Some(Entry {
+                            value: Value::Index(i),
+                            ..
+                        }) => match *i {
+                            1 => EdgeNearTarget,
+                            2 => AtLocation,
+                            3 => UseOwnerObject,
+                            4 => AboveLocation,
+                            5 => EdgeFarthestFromTarget,
+                            _ => EdgeNearSource,
+                        },
+                        _ => EdgeNearSource,
+                    };
+                    rsage_sim::special_power::Kind::Ocl {
+                        ocl,
+                        upgrades,
+                        location,
+                    }
+                }
+                name => rsage_sim::special_power::Kind::Unported {
+                    name: name.to_owned(),
+                },
+            });
             spec.modules.push((
                 power,
                 crate::factory::boolean(fields, "StartsPaused", false),
@@ -469,9 +527,307 @@ impl Store {
                     upgrade: get("Upgrade"),
                     object: get("Object"),
                     special_power: get("SpecialPower"),
+                    options: fields
+                        .iter()
+                        .rev()
+                        .find_map(|e| match (e.token.as_str(), &e.value) {
+                            ("Options", Value::Flags(flags)) => Some(flags.clone()),
+                            _ => None,
+                        })
+                        .unwrap_or_default(),
+                    sciences: fields
+                        .iter()
+                        .rev()
+                        .find_map(|e| match (e.token.as_str(), &e.value) {
+                            ("Science", Value::Tokens(v) | Value::Strings(v)) => Some(v.clone()),
+                            ("Science", Value::Str(v)) => Some(vec![v.clone()]),
+                            _ => None,
+                        })
+                        .unwrap_or_default(),
                 }
             })
             .collect()
+    }
+    /// The templates reachable from `roots` through DOZER_CONSTRUCT and UNIT_BUILD
+    /// buttons of their `CommandSet`s, roots excluded.
+    pub fn tech_tree(&self, roots: &[String]) -> Vec<String> {
+        let text = |v: &Value| match v {
+            Value::Str(s) => Some(s.clone()),
+            Value::Tokens(t) | Value::Strings(t) => t.first().cloned(),
+            _ => None,
+        };
+        let mut seen: std::collections::BTreeSet<String> = roots.iter().cloned().collect();
+        let mut todo = roots.to_vec();
+        let mut tree = vec![];
+        while let Some(name) = todo.pop() {
+            let Ok(thing) = self.thing(&name) else {
+                continue;
+            };
+            let Some(set) = thing.field("CommandSet").and_then(text) else {
+                continue;
+            };
+            for e in self
+                .catalog
+                .definitions("CommandSet", &set)
+                .iter()
+                .flat_map(|b| &b.fields)
+            {
+                let Some(button) = text(&e.value) else {
+                    continue;
+                };
+                let fields: Vec<&Entry> = self
+                    .catalog
+                    .definitions("CommandButton", &button)
+                    .iter()
+                    .flat_map(|b| &b.fields)
+                    .collect();
+                let get = |key: &str| {
+                    fields
+                        .iter()
+                        .rev()
+                        .find(|e| e.token == key)
+                        .and_then(|e| text(&e.value))
+                };
+                if let (Some("DOZER_CONSTRUCT" | "UNIT_BUILD"), Some(object)) =
+                    (get("Command").as_deref(), get("Object"))
+                    && self.contains(&object)
+                    && seen.insert(object.clone())
+                {
+                    todo.push(object.clone());
+                    tree.push(object);
+                }
+            }
+        }
+        tree
+    }
+    /// Every stock weapon that can fire by name (the ProjectileObject ones launch shells
+    /// and stay with their launchers).
+    pub fn temp_weapons(&self) -> BTreeMap<String, rsage_sim::objects::payload::TempWeapon> {
+        let mut names: Vec<String> = self
+            .catalog
+            .of_kind("Weapon")
+            .map(|b| b.name().to_owned())
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+            .into_iter()
+            .filter_map(|name| {
+                let weapon = crate::definitions::temp_weapon(&self.catalog, &name)?;
+                Some((name, weapon))
+            })
+            .collect()
+    }
+    /// Fill a DeliverPayload nugget's values that belong to its transport's template.
+    pub fn prepare_deliveries(&self, list: &mut rsage_sim::ocl::Ocl) {
+        for nugget in &mut list.nuggets {
+            let rsage_sim::ocl::Nugget::DeliverPayload(d) = nugget else {
+                continue;
+            };
+            if let Ok(Some(spec)) = self.move_spec(&d.transport) {
+                d.speed = spec.locomotor.speed;
+                d.turn_rate = spec.locomotor.turn_rate;
+                d.preferred_height = spec
+                    .locomotor
+                    .air
+                    .as_ref()
+                    .map_or(0.0, |a| a.preferred_height);
+                if d.speed > 0.0 && d.turn_rate > 0.0 {
+                    d.turn_time = d.speed / d.turn_rate / d.speed;
+                }
+            }
+            if let Ok(thing) = self.thing(&d.transport)
+                && let Some(ai) = thing
+                    .behaviors
+                    .iter()
+                    .find(|m| m.module.name == "DeliverPayloadAIUpdate")
+            {
+                d.door_delay = crate::factory::uint(&ai.module.fields, "DoorDelay", 0);
+            }
+        }
+    }
+    /// The stock science and rank stores.
+    pub fn science_rules(&self) -> rsage_sim::science::Rules {
+        let words = |v: &Value| match v {
+            Value::Str(s) => s.split_whitespace().map(str::to_owned).collect(),
+            Value::Tokens(t) | Value::Strings(t) => t.clone(),
+            _ => vec![],
+        };
+        let int = |fields: &[Entry], token: &str| {
+            fields
+                .iter()
+                .rev()
+                .find(|e| e.token == token)
+                .map_or(0, |e| match e.value {
+                    Value::Int(v) => v,
+                    Value::UInt(v) => v as i32,
+                    _ => 0,
+                })
+        };
+        let mut rules = rsage_sim::science::Rules::default();
+        for block in self.catalog.of_kind("Science") {
+            let prerequisites = block
+                .fields
+                .iter()
+                .rev()
+                .find(|e| e.token == "PrerequisiteSciences")
+                .map_or(vec![], |e| words(&e.value))
+                .into_iter()
+                .filter(|s: &String| !s.eq_ignore_ascii_case("None"))
+                .collect();
+            rules.sciences.insert(
+                block.name().to_owned(),
+                rsage_sim::science::Science {
+                    prerequisites,
+                    cost: int(&block.fields, "SciencePurchasePointCost"),
+                },
+            );
+        }
+        let mut ranks: BTreeMap<i32, rsage_sim::science::Rank> = BTreeMap::new();
+        for block in self.catalog.of_kind("Rank") {
+            let sciences = block
+                .fields
+                .iter()
+                .rev()
+                .find(|e| e.token == "SciencesGranted")
+                .map_or(vec![], |e| words(&e.value));
+            if let Ok(level) = block.name().parse() {
+                ranks.insert(
+                    level,
+                    rsage_sim::science::Rank {
+                        needed: int(&block.fields, "SkillPointsNeeded"),
+                        sciences,
+                        points: int(&block.fields, "SciencePurchasePointsGranted"),
+                    },
+                );
+            }
+        }
+        rules.ranks = ranks.into_values().collect();
+        rules
+    }
+    /// The PlayerTemplate's IntrinsicSciences and IntrinsicSciencePurchasePoints.
+    pub fn player_sciences(&self, name: &str) -> (Vec<String>, i32) {
+        let field = |token: &str| self.player_field(name, token).ok().flatten();
+        let sciences = match field("IntrinsicSciences") {
+            Some(Value::Str(s)) => s.split_whitespace().map(str::to_owned).collect(),
+            Some(Value::Tokens(t) | Value::Strings(t)) => t.clone(),
+            _ => vec![],
+        };
+        let points = match field("IntrinsicSciencePurchasePoints") {
+            Some(Value::Int(v)) => *v,
+            Some(Value::UInt(v)) => *v as i32,
+            _ => 0,
+        };
+        (sciences, points)
+    }
+    /// The PlayerTemplate's PurchaseScienceCommandSetRank1/3/8 buttons, per set.
+    pub fn purchase_sets(&self, player_template: &str) -> Vec<Vec<(usize, String)>> {
+        let text = |v: &Value| match v {
+            Value::Str(s) => Some(s.clone()),
+            Value::Tokens(t) | Value::Strings(t) => t.first().cloned(),
+            _ => None,
+        };
+        ["1", "3", "8"]
+            .iter()
+            .map(|rank| {
+                let token = format!("PurchaseScienceCommandSetRank{rank}");
+                let mut slots: BTreeMap<usize, String> = BTreeMap::new();
+                if let Some(set) = self
+                    .player_field(player_template, &token)
+                    .ok()
+                    .flatten()
+                    .and_then(text)
+                {
+                    for e in self
+                        .catalog
+                        .definitions("CommandSet", &set)
+                        .iter()
+                        .flat_map(|b| &b.fields)
+                    {
+                        if let (Ok(slot), Some(button)) = (e.token.parse::<usize>(), text(&e.value))
+                        {
+                            slots.insert(slot, button);
+                        }
+                    }
+                }
+                slots.into_iter().collect()
+            })
+            .collect()
+    }
+    /// Lists the template's OCLSpecialPower modules fire (`findOCL`).
+    pub fn special_power_lists(&self, name: &str) -> Result<Vec<String>> {
+        let spec = self.special_power_spec(name)?;
+        let mut lists = vec![];
+        for kind in spec.kinds {
+            if let rsage_sim::special_power::Kind::Ocl { ocl, upgrades, .. } = kind {
+                lists.push(ocl);
+                lists.extend(upgrades.into_iter().map(|(_, list)| list));
+            }
+        }
+        Ok(lists)
+    }
+    /// Host-only control bar data: each template's `CommandSet` slots and display names,
+    /// and each button's translated `TextLabel`.
+    pub fn control_bar(&self, vfs: &VirtualFileSystem, templates: &[ThingTemplate]) -> ControlBar {
+        let text = |v: &Value| match v {
+            Value::Str(s) => Some(s.clone()),
+            Value::Tokens(t) | Value::Strings(t) => t.first().cloned(),
+            _ => None,
+        };
+        let strings = vfs
+            .read("data/english/generals.csf")
+            .ok()
+            .and_then(|bytes| rsage_assets::csf::parse(&bytes).ok())
+            .unwrap_or_default();
+        let translate = |label: &str| strings.get(&label.to_ascii_lowercase()).cloned();
+        let mut bar = ControlBar::default();
+        for block in self.catalog.of_kind("PlayerTemplate") {
+            let name = block.name().to_owned();
+            bar.purchase_sets
+                .insert(name.clone(), self.purchase_sets(&name));
+        }
+        for t in templates {
+            let Ok(thing) = self.thing(&t.name) else {
+                continue;
+            };
+            if let Some(name) = thing
+                .field("DisplayName")
+                .and_then(text)
+                .and_then(|label| translate(&label))
+            {
+                bar.names.insert(t.name.clone(), name);
+            }
+            let Some(set) = thing.field("CommandSet").and_then(text) else {
+                continue;
+            };
+            // CommandSet::parseCommandButton: the numeric field name is the slot.
+            let mut slots: BTreeMap<usize, String> = BTreeMap::new();
+            for e in self
+                .catalog
+                .definitions("CommandSet", &set)
+                .iter()
+                .flat_map(|b| &b.fields)
+            {
+                if let (Ok(slot), Some(button)) = (e.token.parse::<usize>(), text(&e.value)) {
+                    slots.insert(slot, button);
+                }
+            }
+            bar.command_sets
+                .insert(t.name.clone(), slots.into_iter().collect());
+        }
+        for block in self.catalog.of_kind("CommandButton") {
+            if let Some(label) = block
+                .fields
+                .iter()
+                .rev()
+                .find(|e| e.token == "TextLabel")
+                .and_then(|e| text(&e.value))
+                .and_then(|label| translate(&label))
+            {
+                bar.labels.insert(block.name().to_owned(), label);
+            }
+        }
+        bar
     }
     /// LocomotorSurfaces of BasicHumanLocomotor, with which `doSetRallyPoint` checks paths.
     pub fn rally_surfaces(&self) -> Result<u32> {
@@ -556,8 +912,7 @@ impl Store {
         // stay unsupported.
         let wings =
             air_surfaces && appearance == "WINGS" && behavior_z == "SURFACE_RELATIVE_HEIGHT";
-        let hover = wings
-            || air_surfaces && appearance == "HOVER" && behavior_z == "SURFACE_RELATIVE_HEIGHT";
+        let hover = wings || appearance == "HOVER" && behavior_z == "SURFACE_RELATIVE_HEIGHT";
         // Missiles: AIR-only THRUST (which may not use ZAxisBehavior or lift).
         let thrust = air_surfaces
             && appearance == "THRUST"
@@ -666,6 +1021,14 @@ impl Store {
     }
     fn move_spec_for(&self, name: &str, set: &str) -> Result<Option<rsage_sim::objects::MoveSpec>> {
         let thing = self.thing(name)?;
+        // ParachuteContain positions itself; it has no ground mover.
+        if thing
+            .behaviors
+            .iter()
+            .any(|m| m.module.name == "ParachuteContain")
+        {
+            return Ok(None);
+        }
         let Some(loco) = thing
             .locomotors
             .iter()
@@ -719,6 +1082,8 @@ impl Store {
                     "GROUND" => rsage_sim::pathfinding::LOCOMOTORSURFACE_GROUND,
                     "RUBBLE" => rsage_sim::pathfinding::LOCOMOTORSURFACE_RUBBLE,
                     "AIR" => rsage_sim::pathfinding::LOCOMOTORSURFACE_AIR,
+                    "CLIFF" => rsage_sim::pathfinding::LOCOMOTORSURFACE_CLIFF,
+                    "WATER" => rsage_sim::pathfinding::LOCOMOTORSURFACE_WATER,
                     _ => return Err(Error(format!("unsupported locomotor surface {s}"))),
                 };
             }
@@ -1238,8 +1603,14 @@ impl Store {
                 return Ok(None);
             }
             let slot_name = ["PRIMARY", "SECONDARY", "TERTIARY"][slot];
+            // A weapon set upgrade's bones may live only in its own condition state.
+            let all_states = module.module.fields.iter().flat_map(|e| match &e.value {
+                Value::Block { fields, .. } => fields.as_slice(),
+                _ => &[],
+            });
             let launch_bone = state
                 .iter()
+                .chain(all_states)
                 .filter(|e| e.token == "WeaponLaunchBone")
                 .find_map(|e| match &e.value {
                     Value::Tokens(t) if t.len() == 2 && t[0] == slot_name => {
@@ -1251,14 +1622,11 @@ impl Store {
                     Error(format!("{} has no {slot_name} launch bone", template.name))
                 })?;
             // validateWeaponBarrelInfo: numbered bones first, then the unadorned name.
+            // The upgraded state's model is not loaded here: such a bone launches from
+            // the object's origin.
             let bone = find(&format!("{launch_bone}01"))
                 .or_else(|| find(&launch_bone))
-                .ok_or_else(|| {
-                    Error(format!(
-                        "{}: launch bone {launch_bone} not found",
-                        template.name
-                    ))
-                })?;
+                .unwrap_or(rsage_sim::matrix::IDENTITY.0);
             Ok(Some(LaunchSpec {
                 bone: Matrix(bone),
                 turret_position: position(turret_bone.clone())?,
@@ -1356,6 +1724,10 @@ impl Store {
         }
         Ok(&self.templates[name])
     }
+    /// The object's template with its PLAYER_UPGRADE sets (`factory::upgraded_template`).
+    pub fn upgraded_template(&self, name: &str, bits: usize) -> Option<ThingTemplate> {
+        factory::upgraded_template(&self.catalog, &self.globals, self.thing(name).ok()?, bits)
+    }
     /// The frozen schema-1 probe projection (unpositioned scopes omit range data).
     pub fn probe_definitions(&self, name: &str, positioned: bool) -> Result<Definitions> {
         definitions::load_named(&self.catalog, self.thing(name)?, positioned)
@@ -1377,6 +1749,11 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
                 | "W3DTruckDraw"
                 | "W3DTankDraw"
                 | "W3DOverlordTankDraw"
+                | "W3DOverlordTruckDraw"
+                | "W3DOverlordAircraftDraw"
+                | "W3DDependencyModelDraw"
+                | "W3DScienceModelDraw"
+                | "W3DPoliceCarDraw"
                 | "W3DSupplyDraw"
         )
     }) else {
@@ -1446,6 +1823,8 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
             }
         }
     }
+    // `Model = None` draws nothing (invisible markers).
+    let model = model.filter(|m| !m.eq_ignore_ascii_case("None"));
     Ok(model.map(|model| DrawData {
         model,
         primary_animation: animation,

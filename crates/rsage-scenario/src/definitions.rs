@@ -132,7 +132,7 @@ pub fn load_named(
     if bodies.len() != 1
         || !matches!(
             bodies[0].module.name.as_str(),
-            "ActiveBody" | "StructureBody"
+            "ActiveBody" | "StructureBody" | "HiveStructureBody"
         )
     {
         return Err(Error("probe requires one ActiveBody".into()));
@@ -143,8 +143,12 @@ pub fn load_named(
         match e.token.as_str() {
             "MaxHealth" => max_health = Some(finite(&e.token, e.value.real())?),
             "InitialHealth" => initial_health = Some(finite(&e.token, e.value.real())?),
-            "SubdualDamageCap" | "SubdualDamageHealRate" | "SubdualDamageHealAmount"
-                if default_humvee || single_gun_turret(template) => {}
+            // Subdual damage and the hive's slave propagation do not change firing.
+            "SubdualDamageCap"
+            | "SubdualDamageHealRate"
+            | "SubdualDamageHealAmount"
+            | "PropagateDamageTypesToSlavesWhenExisting"
+            | "SwarmDamageTypes" => {}
             _ => return Err(Error(format!("unsupported ActiveBody field: {}", e.token))),
         }
     }
@@ -621,7 +625,7 @@ fn apply_weapon(
                 });
                 table.0[condition].0[field] = rsage_assets::ini::scan_percent(&t[2])?;
             }
-            "FireFX" | "VeterancyFireFX" | "FireSound" | "ShowsAmmoPips" => {}
+            "FireFX" | "VeterancyFireFX" | "FireSound" | "FireSoundLoopTime" | "ShowsAmmoPips" => {}
             "RequestAssistRange" => d.request_assist_range = finite(&e.token, v.real())?,
             _ => return Err(Error(format!("unsupported weapon field {}", e.token))),
         }
@@ -669,6 +673,63 @@ fn apply_weapon(
         }
     }
     Ok(())
+}
+
+/// A weapon fired by name, unless it launches a projectile or has unported data.
+pub fn temp_weapon(
+    catalog: &Catalog,
+    name: &str,
+) -> Option<rsage_sim::objects::payload::TempWeapon> {
+    let blocks = catalog.definitions("Weapon", name);
+    let block = blocks.last()?;
+    let last = |token: &str| block.fields.iter().rev().find(|e| e.token == token);
+    let real = |token: &str| last(token).and_then(|e| e.value.real()).unwrap_or(0.0);
+    let frames = |token: &str| match last(token).map(|e| &e.value) {
+        Some(Value::UInt(v)) => *v,
+        _ => 0,
+    };
+    if last("ProjectileObject")
+        .and_then(|e| e.value.str())
+        .is_some_and(|s| !s.eq_ignore_ascii_case("NONE"))
+    {
+        return None;
+    }
+    let damage_type = last("DamageType")
+        .and_then(|e| index_name("DamageTypeFlags::parseFromINI", &e.value))
+        .and_then(DamageType::from_name)?;
+    let death_type = last("DeathType")
+        .and_then(|e| index_name("TheDeathNames", &e.value))
+        .unwrap_or("NORMAL")
+        .to_owned();
+    use rsage_sim::projectile as p;
+    let affects = match last("RadiusDamageAffects").map(|e| &e.value) {
+        Some(Value::Flags(names)) => names.iter().fold(0, |bits, name| {
+            bits | match name.as_str() {
+                "ALLIES" => p::AFFECTS_ALLIES,
+                "ENEMIES" => p::AFFECTS_ENEMIES,
+                "NEUTRALS" => p::AFFECTS_NEUTRALS,
+                "SELF" => p::AFFECTS_SELF,
+                "NOT_SIMILAR" => p::AFFECTS_NOT_SIMILAR,
+                _ => 0,
+            }
+        }),
+        _ => p::AFFECTS_ALLIES | p::AFFECTS_ENEMIES | p::AFFECTS_NEUTRALS,
+    };
+    Some(rsage_sim::objects::payload::TempWeapon {
+        damage: real("PrimaryDamage"),
+        damage_type,
+        death_type,
+        primary_radius: real("PrimaryDamageRadius"),
+        secondary_radius: real("SecondaryDamageRadius"),
+        secondary_damage: real("SecondaryDamage"),
+        affects,
+        delay_frames: frames("DelayBetweenShots"),
+        clip_size: match last("ClipSize").map(|e| &e.value) {
+            Some(Value::Int(n)) => (*n).max(0) as u32,
+            _ => 0,
+        },
+        reload_frames: frames("ClipReloadTime"),
+    })
 }
 
 fn load_armor(catalog: &Catalog, name: &str) -> Result<ArmorTable> {

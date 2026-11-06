@@ -177,6 +177,10 @@ impl World {
     pub fn object_clear_to(&self, id: u32, player: u32) -> bool {
         self.clear_to(id, player)
     }
+    /// The shroud cells, for presentation.
+    pub fn shroud(&self) -> Option<&crate::shroud::Shroud> {
+        self.shroud.as_ref()
+    }
     /// The cell shroud at a world position, for reports.
     pub fn shroud_status(&self, player: u32, position: [f32; 2]) -> Option<Status> {
         let (shroud, p) = (self.shroud.as_ref()?, self.partition.as_ref()?);

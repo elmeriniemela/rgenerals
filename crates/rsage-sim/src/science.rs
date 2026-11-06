@@ -1,0 +1,174 @@
+//! Generals' promotions: `RankInfoStore`, `ScienceStore` and the Player's rank state
+//! (`Player::addSkillPoints`, `setRankLevel`, `attemptToPurchaseScience`). World
+//! integration lives in `objects/science.rs`.
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// One `Science` definition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Science {
+    pub prerequisites: Vec<String>,
+    /// `SciencePurchasePointCost`; zero means not purchasable.
+    pub cost: i32,
+}
+/// One `Rank` definition (1-based by position).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rank {
+    pub needed: i32,
+    pub sciences: Vec<String>,
+    pub points: i32,
+}
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rules {
+    pub sciences: BTreeMap<String, Science>,
+    pub ranks: Vec<Rank>,
+}
+impl Rules {
+    fn rank(&self, level: i32) -> Option<&Rank> {
+        usize::try_from(level - 1)
+            .ok()
+            .and_then(|i| self.ranks.get(i))
+    }
+}
+/// `Player::m_rankLevel` and the fields around it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PlayerRank {
+    pub level: i32,
+    pub skill_points: i32,
+    pub level_up: i32,
+    pub purchase_points: i32,
+    pub sciences: BTreeSet<String>,
+}
+impl PlayerRank {
+    /// `resetRank`: rank one with its grants and the template's intrinsic sciences.
+    pub fn new(rules: &Rules, intrinsic: &[String], intrinsic_points: i32) -> Self {
+        let mut sciences: BTreeSet<String> = intrinsic.iter().cloned().collect();
+        let first = rules.rank(1);
+        sciences.extend(first.iter().flat_map(|r| r.sciences.iter().cloned()));
+        Self {
+            level: 1,
+            skill_points: 0,
+            level_up: rules.rank(2).map_or(i32::MAX, |r| r.needed),
+            purchase_points: intrinsic_points + first.map_or(0, |r| r.points),
+            sciences,
+        }
+    }
+    pub fn has(&self, science: &str) -> bool {
+        self.sciences.contains(science)
+    }
+    /// `addSkillPoints` (modifier 1, level limit the store's count).
+    pub fn add_skill_points(&mut self, rules: &Rules, delta: i32) {
+        if delta == 0 {
+            return;
+        }
+        let cap = rules.ranks.last().map_or(0, |r| r.needed);
+        self.skill_points = cap.min(self.skill_points + delta);
+        while self.skill_points >= self.level_up {
+            self.set_level(rules, self.level + 1);
+        }
+    }
+    /// `setRankLevel` upward.
+    fn set_level(&mut self, rules: &Rules, level: i32) {
+        let level = level.min(rules.ranks.len() as i32);
+        for i in self.level + 1..=level {
+            let rank = rules.rank(i).unwrap();
+            self.purchase_points = (self.purchase_points + rank.points).max(0);
+            self.skill_points = self.skill_points.max(rank.needed);
+            self.sciences.extend(rank.sciences.iter().cloned());
+        }
+        self.level_up = rules.rank(level + 1).map_or(i32::MAX, |r| r.needed);
+        self.level = level;
+    }
+    /// `isCapableOfPurchasingScience`.
+    pub fn can_purchase(&self, rules: &Rules, science: &str) -> bool {
+        let Some(s) = rules.sciences.get(science) else {
+            return false;
+        };
+        !self.has(science)
+            && s.prerequisites.iter().all(|p| self.has(p))
+            && s.cost != 0
+            && s.cost <= self.purchase_points
+    }
+    /// `attemptToPurchaseScience`.
+    pub fn purchase(&mut self, rules: &Rules, science: &str) -> bool {
+        if !self.can_purchase(rules, science) {
+            return false;
+        }
+        self.purchase_points -= rules.sciences[science].cost;
+        self.sciences.insert(science.to_owned());
+        true
+    }
+    pub fn hash_state(&self, words: &mut Vec<u32>) {
+        words.push(self.level as u32);
+        words.push(self.skill_points as u32);
+        words.push(self.purchase_points as u32);
+        words.push(self.sciences.len() as u32);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn rules() -> Rules {
+        let rank = |needed, science: &str, points| Rank {
+            needed,
+            sciences: vec![science.into()],
+            points,
+        };
+        Rules {
+            sciences: [
+                (
+                    "Tank".to_owned(),
+                    Science {
+                        prerequisites: vec!["Rank1".into()],
+                        cost: 1,
+                    },
+                ),
+                (
+                    "Better".to_owned(),
+                    Science {
+                        prerequisites: vec!["Tank".into(), "Rank2".into()],
+                        cost: 1,
+                    },
+                ),
+                (
+                    "Free".to_owned(),
+                    Science {
+                        prerequisites: vec![],
+                        cost: 0,
+                    },
+                ),
+            ]
+            .into(),
+            ranks: vec![
+                rank(0, "Rank1", 1),
+                rank(100, "Rank2", 1),
+                rank(300, "Rank3", 3),
+            ],
+        }
+    }
+    #[test]
+    fn kills_promote_grant_points_and_purchases_follow_prerequisites() {
+        let rules = rules();
+        let mut p = PlayerRank::new(&rules, &["Faction".into()], 0);
+        assert_eq!((p.level, p.purchase_points), (1, 1));
+        assert!(p.has("Faction") && p.has("Rank1"));
+        assert!(!p.can_purchase(&rules, "Better"));
+        assert!(!p.can_purchase(&rules, "Free"));
+        assert!(p.purchase(&rules, "Tank"));
+        assert!(!p.purchase(&rules, "Tank"));
+        assert_eq!(p.purchase_points, 0);
+        p.add_skill_points(&rules, 99);
+        assert_eq!(p.level, 1);
+        p.add_skill_points(&rules, 1);
+        assert_eq!((p.level, p.purchase_points), (2, 1));
+        assert!(p.purchase(&rules, "Better"));
+        // One kill worth two ranks walks both, and the top rank caps the points.
+        p.add_skill_points(&rules, 10_000);
+        assert_eq!((p.level, p.skill_points, p.purchase_points), (3, 300, 3));
+        assert_eq!(p.level_up, i32::MAX);
+    }
+}

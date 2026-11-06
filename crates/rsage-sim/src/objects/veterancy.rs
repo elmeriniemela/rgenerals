@@ -81,10 +81,12 @@ impl World {
         if v.conditions.constructing {
             return;
         }
-        let value = self.templates[v.template]
-            .experience
-            .map_or(0, |e| e.value[usize::from(v.level)]);
+        let experience = self.templates[v.template].experience;
+        let level = usize::from(v.level);
+        let value = experience.map_or(0, |e| e.value[level]);
+        let skill = experience.map_or(0, |e| e.skill(level));
         self.add_experience_points(k, value);
+        self.add_skill_points_for_kill(killer_player, skill);
     }
     /// `ExperienceTracker::addExperiencePoints` (scalar 1.0, no sink).
     fn add_experience_points(&mut self, index: usize, gain: i32) {

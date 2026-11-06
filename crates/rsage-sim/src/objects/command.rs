@@ -2,7 +2,7 @@
 //! `AIGroup::groupDoCommandButton` -> `Object::doCommandButton`, and
 //! `doSetWarehouseValue`. See docs/SCRIPTS.md#command-buttons.
 use super::*;
-use crate::command::Button;
+use crate::command::{Availability, Button};
 use crate::scripts::Engine;
 
 impl World {
@@ -19,6 +19,172 @@ impl World {
         self.retained.command_buttons =
             Arc::new(buttons.into_iter().map(|b| (b.name.clone(), b)).collect());
         Ok(())
+    }
+    /// The stock buttons, by name (`ControlBar::findCommandButton`).
+    pub fn command_button(&self, name: &str) -> Option<&Button> {
+        self.retained.command_buttons.get(name)
+    }
+    /// `ControlBar::getCommandAvailability` for the ported button kinds; the others are
+    /// restricted until their systems exist. Sciences do not exist yet, so a button
+    /// needing one is restricted.
+    pub fn command_availability(&self, id: u32, button: &Button) -> Availability {
+        let Some(o) = self.object(id) else {
+            return Availability::Hidden;
+        };
+        let player = o.actor.player;
+        let queue = self.production.as_ref().and_then(|p| p.queues.get(&id));
+        let moving = o
+            .ai()
+            .and_then(|ai| ai.motion())
+            .is_some_and(|m| m.is_moving());
+        if button.has_option("MUST_BE_STOPPED") && moving {
+            return Availability::Restricted;
+        }
+        let exempt = matches!(
+            button.command.as_str(),
+            "SELL" | "EVACUATE" | "EXIT_CONTAINER" | "SET_RALLY_POINT" | "STOP" | "SWITCH_WEAPON"
+        );
+        if o.underpowered && !button.has_option("IGNORES_UNDERPOWERED") && !exempt {
+            return Availability::Restricted;
+        }
+        let upgrades = self.upgrades_of(player);
+        if button.has_option("NEED_UPGRADE")
+            && let Some(upgrade) = &button.upgrade
+            && !upgrades.is_some_and(|u| u.completed.contains(upgrade))
+            && !o.object_upgrades.contains(upgrade)
+        {
+            return Availability::Restricted;
+        }
+        if button.has_option("NOT_QUEUEABLE") && queue.is_some_and(|q| !q.entries.is_empty()) {
+            return Availability::Restricted;
+        }
+        let spec = self
+            .production
+            .as_ref()
+            .and_then(|p| p.specs[o.template].as_ref());
+        let maxed = queue
+            .zip(spec)
+            .is_some_and(|(q, s)| q.entries.len() >= s.max_queue as usize);
+        let money = self
+            .construction
+            .as_ref()
+            .and_then(|c| c.report.players.get(&player))
+            .map_or(0, |p| p.money);
+        let thing = button
+            .object
+            .as_deref()
+            .and_then(|n| self.templates.iter().position(|t| t.name == n));
+        match button.command.as_str() {
+            "DOZER_CONSTRUCT" | "UNIT_BUILD" => {
+                let (Some(thing), Some(c)) = (thing, &self.construction) else {
+                    return Availability::Hidden;
+                };
+                let spec = &c.specs[thing];
+                if !spec.buildable {
+                    return Availability::Hidden;
+                }
+                let busy = button.command == "DOZER_CONSTRUCT"
+                    && c.report.tasks.get(&id).is_some_and(|t| !t.repair);
+                if busy
+                    || (button.command == "UNIT_BUILD" && maxed)
+                    || !self.prerequisites_met(player, thing)
+                    || !self.can_build_more_of_type(player, thing)
+                    || spec.cost as u32 > money
+                {
+                    return Availability::Restricted;
+                }
+                Availability::Ready
+            }
+            "PLAYER_UPGRADE" | "OBJECT_UPGRADE" => {
+                let Some(name) = &button.upgrade else {
+                    return Availability::Hidden;
+                };
+                let Some(template) = self.retained.upgrades.get(name) else {
+                    return Availability::Hidden;
+                };
+                if maxed {
+                    return Availability::Restricted;
+                }
+                let player_upgrade = button.command == "PLAYER_UPGRADE";
+                let done = if player_upgrade {
+                    upgrades.is_some_and(|u| {
+                        u.completed.contains(name) || u.in_production.contains(name)
+                    })
+                } else {
+                    o.object_upgrades.contains(name)
+                        || queue.is_some_and(|q| {
+                            q.entries.iter().any(|e| e.upgrade.as_deref() == Some(name))
+                        })
+                        || !self.affected_by_upgrade(id, name)
+                };
+                if done {
+                    return Availability::Done;
+                }
+                if (money as i64) < i64::from(template.cost) || !button.sciences.is_empty() {
+                    return Availability::Restricted;
+                }
+                Availability::Ready
+            }
+            "SELL"
+            | "STOP"
+            | "ATTACK_MOVE"
+            | "GUARD"
+            | "GUARD_WITHOUT_PURSUIT"
+            | "GUARD_FLYING_UNITS_ONLY"
+            | "SET_RALLY_POINT" => Availability::Ready,
+            "EVACUATE" => {
+                if self.riders(id).is_empty() {
+                    Availability::Restricted
+                } else {
+                    Availability::Ready
+                }
+            }
+            "SPECIAL_POWER" => {
+                let Some(power) = &button.special_power else {
+                    return Availability::Hidden;
+                };
+                if self.special_power_locked(player, power) {
+                    return Availability::Hidden;
+                }
+                match self.special_power_status(id, power) {
+                    None => Availability::Hidden,
+                    Some((true, _)) => Availability::Ready,
+                    Some((false, _)) => Availability::NotReady,
+                }
+            }
+            // The rider portraits need riders (and the MSG_EXIT path, not ported).
+            "EXIT_CONTAINER" => Availability::Hidden,
+            _ => Availability::Restricted,
+        }
+    }
+    /// The money a button spends (`calcCostToBuild`, `calcCostToBuild` of the upgrade).
+    pub fn command_cost(&self, button: &Button) -> Option<i32> {
+        if let Some(upgrade) = &button.upgrade {
+            return self.retained.upgrades.get(upgrade).map(|t| t.cost);
+        }
+        let thing = self
+            .templates
+            .iter()
+            .position(|t| Some(t.name.as_str()) == button.object.as_deref())?;
+        Some(self.construction.as_ref()?.specs[thing].cost)
+    }
+    /// The object's geometry height (`GeometryInfo::getMaxHeightAbovePosition`).
+    pub fn object_height(&self, id: u32) -> Option<f32> {
+        let o = self.object(id)?;
+        Some(self.construction.as_ref()?.specs[o.template].height)
+    }
+    /// isLocationLegalToBuild for the placement preview: what `construct` will accept.
+    pub fn placement_legal(&self, builder: u32, unit: &str, p: [f32; 3], angle: f32) -> bool {
+        let Some(o) = self.object(builder) else {
+            return false;
+        };
+        let Some(template) = self.templates.iter().position(|t| t.name == unit) else {
+            return false;
+        };
+        self.construction.is_some()
+            && self
+                .legal_build(o.actor.player, Some(builder), template, p, angle)
+                .is_ok()
     }
     /// doTeamUseCommandButtonAbility: every member of the team presses the button.
     pub(super) fn team_use_command_button(&mut self, engine: &Engine, team: &str, ability: &str) {

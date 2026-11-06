@@ -49,25 +49,55 @@ impl World {
     }
     /// `ObjectCreationList::create(ocl, source, NULL)`.
     pub(super) fn create_ocl(&mut self, name: &str, source: u32) {
+        self.create_nuggets(name, source, None);
+    }
+    /// `ObjectCreationList::create(ocl, source, primary, secondary, angle)`: created at
+    /// `primary` aiming at `secondary`.
+    pub(super) fn create_ocl_at(
+        &mut self,
+        name: &str,
+        source: u32,
+        primary: [f32; 3],
+        secondary: [f32; 3],
+        angle: f32,
+    ) {
+        self.create_nuggets(name, source, Some((primary, secondary, angle)));
+    }
+    fn create_nuggets(&mut self, name: &str, source: u32, at: Option<([f32; 3], [f32; 3], f32)>) {
         let Some(list) = self.retained.ocls.get(name).cloned() else {
             self.boundary(source, "ocl: list not prepared by the host");
             return;
         };
         for nugget in &list.nuggets {
             match nugget {
-                Nugget::Generic(g) => self.create_generic(g, source),
+                Nugget::Generic(g) => self.create_generic(g, source, at.map(|a| a.0)),
+                Nugget::DeliverPayload(d) => {
+                    let origin = self.object(source).map_or([0.0; 3], |o| o.position);
+                    let (primary, secondary) = at.map_or((origin, origin), |a| (a.0, a.1));
+                    self.create_delivery(d, source, primary, secondary);
+                }
+                Nugget::FireWeapon { weapon } => {
+                    let origin = self.object(source).map_or([0.0; 3], |o| o.position);
+                    self.fire_temp_weapon(weapon, source, at.map_or(origin, |a| a.1));
+                }
                 Nugget::Unsupported { .. } => {
                     self.boundary(source, "ocl: nugget kind not ported");
                 }
             }
         }
     }
-    fn create_generic(&mut self, g: &Generic, source: u32) {
-        let Some((mtx, orientation)) = self.transform_of(source) else {
+    fn create_generic(&mut self, g: &Generic, source: u32, at: Option<[f32; 3]>) {
+        let Some((mut mtx, orientation)) = self.transform_of(source) else {
             return;
         };
         let o = self.object(source).unwrap();
-        let (player, position, template) = (o.actor.player, o.position, o.template);
+        let (player, mut position, template) = (o.actor.player, o.position, o.template);
+        if let Some(at) = at {
+            position = at;
+            mtx.0[0][3] = at[0];
+            mtx.0[1][3] = at[1];
+            mtx.0[2][3] = at[2];
+        }
         if g.skip_if_airborne {
             let gravity = self.retained.physics_defs[template]
                 .as_ref()

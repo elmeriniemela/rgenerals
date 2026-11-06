@@ -55,7 +55,16 @@ impl Store {
             }
         }
         let ignore_prerequisites = matches!(t.field("Buildable"), Some(Value::Index(1)));
-        let science = t.prerequisites.iter().any(|e| e.token == "Science");
+        let sciences: Vec<String> = t
+            .prerequisites
+            .iter()
+            .filter(|e| e.token == "Science")
+            .filter_map(|e| match &e.value {
+                Value::Tokens(v) | Value::Strings(v) => v.first().cloned(),
+                Value::Str(v) => Some(v.clone()),
+                _ => None,
+            })
+            .collect();
         let prerequisites = if ignore_prerequisites {
             vec![]
         } else {
@@ -78,8 +87,12 @@ impl Store {
             energy_bonus: integer("EnergyBonus", 0),
             allowed,
             prerequisites,
-            buildable: (!science || ignore_prerequisites)
-                && !matches!(t.field("Buildable"), Some(Value::Index(2 | 3))),
+            sciences: if ignore_prerequisites {
+                vec![]
+            } else {
+                sciences
+            },
+            buildable: !matches!(t.field("Buildable"), Some(Value::Index(2 | 3))),
             maximum: integer("MaxSimultaneousOfType", 0).max(0) as u32,
             exit_width: real("FactoryExitWidth", 0.0),
             bib_width: real("FactoryExtraBibWidth", 0.0),

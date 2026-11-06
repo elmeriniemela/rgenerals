@@ -103,3 +103,16 @@ offset, JETEXHAUST conditions, lockon; in the death spiral the blade bone positi
 (blade debris start at the copter), tree collisions, bridge layers, pilot ejection,
 the smoke trail, FX lists and sounds. The Comanche is a static model (no rotor animation); its canopy's
 environment mapping is drawn with stored UVs and later material passes are skipped.
+
+## Payload delivery
+
+`objects/payload.rs` ports the `DeliverPayload` nugget and `DeliverPayloadAIUpdate`'s
+states (approach, delivering, consider new approach, recover from off map, head off map),
+`ParachuteContain`, `HeightDieUpdate` for bombs, and weapons fired by name
+(`FireWeaponUpdate`, `FireWeaponWhenDeadBehavior`, the `FireWeapon` nugget). Stock
+Paradrop, Daisy Cutter/MOAB and A-10 missile runs deliver through them. Subset: flight is
+kinematic (the transport's locomotor speed, turn rate and preferred height, no physics,
+banking or dives), parachutes descend at the locomotor's speeds without sway or sway bones,
+temp weapons deal blast damage at once. Not ported: `FireWeapon` payloads (Carpet Bomb,
+Fuel Air), strafing weapons, the delivery decal and `SpecialPowerCompletionDie`.
+Evidence: source-derived with the stock data's installed test in the viewer crate.

@@ -25,8 +25,10 @@ pub use contain::{GarrisonData, TransportData};
 pub use heal::AutoHealData;
 mod missile;
 mod ocl;
+pub mod payload;
 mod production;
 mod projectile;
+mod science;
 mod scripts;
 mod sell;
 mod shroud;
@@ -161,6 +163,17 @@ pub enum ModuleData {
         ocl: String,
         transfer_health: bool,
     },
+    /// FireWeaponWhenDeadBehavior with no upgrade trigger.
+    FireWeaponWhenDead {
+        tag: String,
+        mux: death::DieMux,
+        weapon: String,
+    },
+    /// FireWeaponUpdate: the weapon at the object's own position.
+    FireWeaponUpdate {
+        tag: String,
+        weapon: String,
+    },
     /// A die module whose effects are not ported (recorded when it applies).
     UnportedDie {
         tag: String,
@@ -257,6 +270,8 @@ impl ModuleData {
             | Self::CrateDie { tag, .. }
             | Self::Upgrade { tag, .. }
             | Self::CreateObjectDie { tag, .. }
+            | Self::FireWeaponWhenDead { tag, .. }
+            | Self::FireWeaponUpdate { tag, .. }
             | Self::UnportedDie { tag, .. }
             | Self::DiagnosticSleep { tag, .. }
             | Self::Projectile { tag, .. }
@@ -371,6 +386,16 @@ pub struct ThingTemplate {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fence_width: f32,
     pub draw: Option<DrawData>,
+    /// The templates with PLAYER_UPGRADE weapon (bit 0) and armor (bit 1) sets, sharing
+    /// this name. See `Effect::SetVariant`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variants: Vec<(usize, usize)>,
+    /// Which PLAYER_UPGRADE sets this variant has.
+    #[serde(default, skip_serializing_if = "is_zero_usize")]
+    pub variant_bits: usize,
+}
+fn is_zero_usize(v: &usize) -> bool {
+    *v == 0
 }
 impl ThingTemplate {
     pub fn is_kind_of(&self, kind: &str) -> bool {
@@ -428,6 +453,25 @@ pub enum Message {
     DozerCancelConstruct,
     /// MSG_CREATE_SELECTED_GROUP: argument 0 is "create new group", then object IDs.
     CreateSelectedGroup { new_group: bool, objects: Vec<u32> },
+    /// MSG_DESTROY_SELECTED_GROUP: clear the selection.
+    DestroySelectedGroup,
+    /// MSG_PURCHASE_SCIENCE.
+    PurchaseScience { science: String },
+    /// MSG_DO_SPECIAL_POWER: the source object, else the selected group.
+    DoSpecialPower { power: String, source: Option<u32> },
+    /// MSG_DO_SPECIAL_POWER_AT_LOCATION.
+    DoSpecialPowerAtLocation {
+        power: String,
+        position: [f32; 3],
+        angle: f32,
+        source: Option<u32>,
+    },
+    /// MSG_DO_SPECIAL_POWER_AT_OBJECT.
+    DoSpecialPowerAtObject {
+        power: String,
+        target: u32,
+        source: Option<u32>,
+    },
     /// MSG_DO_ATTACK_OBJECT.
     DoAttackObject { target: u32 },
     /// MSG_DO_MOVETO.
@@ -706,6 +750,10 @@ pub struct World {
     projectiles: Option<projectile::System>,
     veterancy: Option<crate::veterancy::Rules>,
     pending_destroy: Vec<u32>,
+    /// `DeliverPayloadAIUpdate`s and `ParachuteContain`s in flight.
+    flights: BTreeMap<u32, payload::Flight>,
+    parachutes: BTreeMap<u32, payload::Parachute>,
+    pending_blasts: Vec<payload::PendingBlast>,
     /// `BuildAssistant::m_sellList`, newest first.
     sell_list: Vec<sell::SellInfo>,
     /// `Player::m_upgradesCompleted` / `m_upgradesInProgress` by player index.
@@ -713,6 +761,8 @@ pub struct World {
     /// `Player::m_specialPowerReadyTimerList`: (player, power) -> ready frame, in
     /// insertion order per player.
     shared_power_timers: Vec<(u32, String, u32)>,
+    /// `Player` rank and sciences by player.
+    ranks: BTreeMap<u32, crate::science::PlayerRank>,
     /// The victory conditions once enabled, and `Player::m_isPlayerDead` flags.
     victory: Option<victory::Victory>,
     dead_players: std::collections::BTreeSet<u32>,
@@ -753,6 +803,10 @@ struct RetainedSpecs {
     geometries: Arc<[crate::partition::Geometry]>,
     physics_defs: Arc<[Option<crate::physics::Definition>]>,
     move_specs: Arc<[Option<MoveSpec>]>,
+    /// Weapons fired by name (`WeaponStore`).
+    temp_weapons: Arc<BTreeMap<String, payload::TempWeapon>>,
+    /// `ScienceStore` and `RankInfoStore`.
+    science: Arc<crate::science::Rules>,
     truck_specs: Arc<[Option<crate::supply::TruckSpec>]>,
     dock_specs: Arc<[Option<Arc<crate::supply::DockSpec>>]>,
     /// `Upgrade` definitions by name.
@@ -1107,7 +1161,9 @@ impl World {
             if armor.is_some_and(|a| a.0.iter().any(|v| !(maximum_damage * v).is_finite())) {
                 return Err("unsupported cross-template damage numeric domain".into());
             }
-            if templates[..index].iter().any(|t| t.name == template.name) {
+            if template.variant_bits == 0
+                && templates[..index].iter().any(|t| t.name == template.name)
+            {
                 return Err(format!("duplicate template {}", template.name));
             }
             for module in &template.modules {
@@ -1183,9 +1239,13 @@ impl World {
             projectiles: None,
             veterancy: None,
             pending_destroy: vec![],
+            flights: BTreeMap::new(),
+            parachutes: BTreeMap::new(),
+            pending_blasts: vec![],
             sell_list: vec![],
             player_upgrades: BTreeMap::new(),
             shared_power_timers: vec![],
+            ranks: BTreeMap::new(),
             victory: None,
             dead_players: Default::default(),
             stub_updates: 0,
@@ -2996,6 +3056,38 @@ impl World {
                     self.construct(group[0], &unit, position, angle);
                 }
             }
+            Message::PurchaseScience { science } => self.purchase_science(player, &science),
+            Message::DoSpecialPower { power, source } => {
+                self.group_special_power(group, source, &power, crate::special_power::Target::None);
+            }
+            Message::DoSpecialPowerAtLocation {
+                power,
+                position,
+                angle,
+                source,
+            } => {
+                self.group_special_power(
+                    group,
+                    source,
+                    &power,
+                    crate::special_power::Target::At(position, angle),
+                );
+            }
+            Message::DoSpecialPowerAtObject {
+                power,
+                target,
+                source,
+            } => {
+                self.group_special_power(
+                    group,
+                    source,
+                    &power,
+                    crate::special_power::Target::Object(target),
+                );
+            }
+            Message::DestroySelectedGroup => {
+                self.selections.remove(&player);
+            }
             Message::CreateSelectedGroup { new_group, objects } => {
                 let mut first = true;
                 for id in objects {
@@ -3327,6 +3419,7 @@ impl World {
                     }
                     SLEEP_NONE
                 }
+                ModuleData::FireWeaponUpdate { .. } => self.update_fire_weapon(index, slot),
                 ModuleData::Projectile { .. } => self.update_projectile(index, &mut emit),
                 ModuleData::Missile { .. } => self.update_missile(index, &mut emit),
                 ModuleData::OneShotSpawn { .. } => self.update_one_shot_spawn(index, slot),
@@ -3370,6 +3463,7 @@ impl World {
                 | ModuleData::DestroyDie { .. }
                 | ModuleData::CrateDie { .. }
                 | ModuleData::CreateObjectDie { .. }
+                | ModuleData::FireWeaponWhenDead { .. }
                 | ModuleData::Upgrade { .. }
                 | ModuleData::InstantDeath { .. }
                 | ModuleData::InactiveBody { .. }
@@ -3397,6 +3491,8 @@ impl World {
         if let (Some(contacts), true) = (contacts, self.projectiles.is_some()) {
             self.process_contacts(&contacts, &mut emit);
         }
+        self.update_payloads();
+        self.flush_temp_weapons(&mut emit);
         for id in destroy_list {
             self.queue_destroy(id);
         }
@@ -3522,6 +3618,13 @@ impl World {
                 .iter()
                 .any(|m| matches!(m, ModuleData::InactiveBody { .. }))
             {
+                // HeightDieUpdate: a falling bomb dies at its target height, the ground.
+                let height_die = self.objects[index].as_ref().unwrap().modules.iter().any(
+                    |m| matches!(m, ModuleData::Stub { name, .. } if name == "HeightDieUpdate"),
+                );
+                if height_die {
+                    self.kill_object(id);
+                }
                 self.boundary(id, "physics: ground-contact callbacks not ported");
             }
         }
@@ -3653,6 +3756,12 @@ impl World {
                     if mux.applicable(death, level, &status) =>
                 {
                     self.crate_die(index, killer, &crates);
+                }
+                ModuleData::FireWeaponWhenDead { mux, weapon, .. }
+                    if mux.applicable(death, level, &status) =>
+                {
+                    let position = self.objects[index].as_ref().unwrap().position;
+                    self.fire_temp_weapon(&weapon, id, position);
                 }
                 ModuleData::CreateObjectDie {
                     mux,
@@ -4489,6 +4598,8 @@ impl World {
         }
         let mut shroud = vec![];
         self.hash_shroud(&mut shroud);
+        self.hash_ranks(&mut shroud);
+        self.hash_payloads(&mut shroud);
         for v in shroud {
             word(v);
         }
@@ -4801,9 +4912,11 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         ModuleData::DestroyDie { .. }
         | ModuleData::CrateDie { .. }
         | ModuleData::CreateObjectDie { .. }
+        | ModuleData::FireWeaponWhenDead { .. }
         | ModuleData::Upgrade { .. }
         | ModuleData::InstantDeath { .. }
         | ModuleData::UnportedDie { .. } => !update,
+        ModuleData::FireWeaponUpdate { .. } => update,
         ModuleData::Transport { data, .. } => update && data.slots >= 0,
         ModuleData::AutoHeal { data, .. } => {
             update && data.healing_delay >= 1 && data.radius.is_finite() && data.radius >= 0.0

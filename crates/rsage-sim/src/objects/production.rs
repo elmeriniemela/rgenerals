@@ -57,7 +57,7 @@ impl World {
     }
     /// Player::canBuildMoreOfType: living objects of the type plus, for mobile types,
     /// queued entries of every living producer of that player.
-    fn can_build_more_of_type(&self, player: u32, template: usize) -> bool {
+    pub(super) fn can_build_more_of_type(&self, player: u32, template: usize) -> bool {
         let c = self.construction.as_ref().unwrap();
         let maximum = c.specs[template].maximum;
         if maximum == 0 {

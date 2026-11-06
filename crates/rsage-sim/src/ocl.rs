@@ -47,10 +47,53 @@ pub struct Generic {
     pub unsupported: Vec<String>,
 }
 
+/// `DeliverPayloadNugget` and its `DeliverPayloadData`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Delivery {
+    pub transport: String,
+    pub formation_size: i32,
+    pub formation_spacing: f32,
+    pub convergence_factor: f32,
+    pub error_radius: f32,
+    /// Payload template and count.
+    pub payload: Vec<(String, i32)>,
+    pub put_in_container: Option<String>,
+    pub distance_to_target: f32,
+    pub pre_open_distance: f32,
+    pub max_attempts: i32,
+    pub drop_offset: [f32; 3],
+    pub drop_variance: [f32; 3],
+    /// `DropDelay` in frames.
+    pub drop_delay: u32,
+    pub fire_weapon: bool,
+    pub self_destruct: bool,
+    pub visible_bones: i32,
+    pub visible_template: Option<String>,
+    pub visible_weapon: Option<String>,
+    pub visible_per_interval: i32,
+    pub inherit_velocity: bool,
+    pub parachute_directly: bool,
+    /// The transport's locomotor speed and turn rate, per frame, and preferred height.
+    pub speed: f32,
+    pub turn_rate: f32,
+    pub preferred_height: f32,
+    /// `calcMinTurnRadius`'s time to travel that distance, in frames.
+    pub turn_time: f32,
+    /// The transport's `DoorDelay` in frames.
+    pub door_delay: u32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Nugget {
     Generic(Box<Generic>),
+    /// `DeliverPayload`.
+    DeliverPayload(Box<Delivery>),
+    /// `FireWeapon`: `createAndFireTempWeapon` at the secondary position.
+    FireWeapon {
+        weapon: String,
+    },
     /// A nugget kind that is not ported (`FireWeapon`, `DeliverPayload`, ...).
     Unsupported {
         name: String,

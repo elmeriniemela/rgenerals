@@ -1560,6 +1560,7 @@ fn kills_grant_experience_and_levels_scale_health_and_rate_of_fire() {
     templates[0].experience = Some(Experience {
         required: [0, 20, 40, 60],
         value: [20, 20, 40, 60],
+        skill_points: None,
         trainable: true,
     });
     t = templates.into();

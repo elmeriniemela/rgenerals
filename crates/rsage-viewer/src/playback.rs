@@ -14,8 +14,11 @@ pub struct Playback {
     pub templates: std::sync::Arc<[rsage_sim::objects::ThingTemplate]>,
     pub checksums: Option<Vec<u32>>,
     pub review: String,
-    /// Map-spawned objects (the first IDs), which are not drawn.
-    pub map_objects: u32,
+    /// The human player: the first object's owner that is not a map player.
+    pub local: Option<u32>,
+    /// The local player's PlayerTemplate.
+    pub local_template: Option<String>,
+    pub control_bar: rsage_scenario::templates::ControlBar,
     pub checker: rsage_scenario::expect::Checker,
     initial: World,
     credit: u128,
@@ -23,7 +26,20 @@ pub struct Playback {
 }
 impl Playback {
     pub fn new(prepared: Prepared, verify: bool) -> Self {
+        let local = prepared
+            .initial
+            .actors()
+            .iter()
+            .map(|a| a.player)
+            .find(|&p| p < rsage_sim::objects::MAP_PLAYER_BASE);
         Self {
+            local,
+            local_template: prepared
+                .player_templates
+                .iter()
+                .find(|(p, _)| Some(*p) == local)
+                .map(|(_, t)| t.clone()),
+            control_bar: prepared.control_bar,
             world: prepared.initial.clone(),
             initial: prepared.initial,
             scenario: prepared.scenario,
@@ -33,7 +49,6 @@ impl Playback {
             templates: prepared.templates,
             checksums: verify.then(Vec::new),
             review: prepared.review,
-            map_objects: prepared.map_objects,
             checker: rsage_scenario::expect::Checker::new(&prepared.expect),
             credit: 0,
             speed: 2,
@@ -108,9 +123,8 @@ impl Playback {
         {
             let motion = crate::rifle::motion_inputs(&self.world);
             let core = self.world.core();
-            let map_objects = self.map_objects;
             let drawn = |a: &rsage_sim::Actor| {
-                crate::presentation::presented(map_objects, a)
+                crate::presentation::presented(core, a)
                     && core
                         .object(a.id)
                         .is_none_or(|o| rifle.templates.contains(&o.template))
@@ -250,6 +264,8 @@ mod tests {
                 expect: vec![],
                 presented: vec![],
                 map_objects: 0,
+                control_bar: Default::default(),
+                player_templates: vec![],
             },
             true,
         )
@@ -267,7 +283,7 @@ mod tests {
         player.toggle_pause();
         let draw = |player: &Playback| {
             let checksum = player.world.checksum();
-            let _ = crate::scene::draw(player, "synthetic objects");
+            let _ = crate::scene::draw(&crate::scene::Hud::idle(player), "synthetic objects");
             assert_eq!(player.world.checksum(), checksum);
         };
         assert!(player.world.range_queries().unwrap().is_empty());

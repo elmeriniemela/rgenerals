@@ -82,6 +82,14 @@ impl Camera {
         self.pan(x as f32 * dt * 0.5, y as f32 * dt * 0.5);
         self.yaw += (i32::from(self.keys[5]) - i32::from(self.keys[4])) as f32 * dt;
     }
+    /// The game XY the camera looks at.
+    pub fn look_at(&self) -> [f32; 2] {
+        [self.target[0], self.target[2]]
+    }
+    pub fn set_look_at(&mut self, [x, y]: [f32; 2]) {
+        self.target[0] = x;
+        self.target[2] = y;
+    }
     pub fn orbit(&mut self, dx: f32, dy: f32) {
         self.yaw -= dx * 0.006;
         self.elevation = (self.elevation + dy * 0.006).clamp(0.15, 1.5);
@@ -95,7 +103,6 @@ impl Camera {
         self.distance = (self.distance * (-delta * 0.12).exp()).clamp(0.5, self.span * 6.0);
     }
     /// terrain.wgsl's projection of a view-space point to logical canvas pixels.
-    #[cfg(test)]
     pub fn project(&self, point: [f32; 3]) -> Option<[f32; 2]> {
         let [eye, right, up, forward, projection] = self.uniform();
         let delta = sub(point, [eye[0], eye[1], eye[2]]);
@@ -253,7 +260,44 @@ pub struct StaticModel {
     pub model: LoadedModel,
     pub plan: crate::model::Plan,
 }
+/// The local player's shroud as a texture: one byte per partition cell, multiplied
+/// into the terrain and read by the minimap.
+#[derive(Clone)]
+pub struct Fog {
+    pub pixels: Vec<u8>,
+    pub counts: [u32; 2],
+    /// World low corner and 1 / cell size.
+    pub lo: [f32; 2],
+    pub inv: f32,
+    revision: u32,
+    tick: u32,
+}
+const FOG_CLEAR: u8 = 255;
+const FOG_FOGGED: u8 = 140;
+const FOG_SHROUDED: u8 = 18;
+impl Default for Fog {
+    fn default() -> Self {
+        Self {
+            pixels: vec![FOG_CLEAR],
+            counts: [1, 1],
+            lo: [0.0, 0.0],
+            inv: 0.0,
+            revision: 0,
+            tick: u32::MAX,
+        }
+    }
+}
+/// The structure the player is placing, drawn at the cursor (`InGameUI` build drawable).
+pub struct Ghost<'a> {
+    pub unit: &'a str,
+    pub position: [f32; 3],
+    pub angle: f32,
+    pub legal: bool,
+}
 pub struct View {
+    pub fog: Fog,
+    /// Spectate: draw everything, whatever the local player sees (F toggles).
+    pub reveal: bool,
     pub static_models: Vec<StaticModel>,
     /// Templates drawn with the shared (animated) model; None draws every actor.
     pub(crate) primary_units: Option<Vec<String>>,
@@ -286,6 +330,8 @@ impl View {
         let camera = Camera::new(&map.terrain);
         let plan = prepare(&map);
         let mut view = Self {
+            fog: Fog::default(),
+            reveal: false,
             static_models: vec![],
             primary_units: None,
             terrain_identity: None,
@@ -358,10 +404,50 @@ impl View {
         }
     }
 
+    /// Refresh the fog texture from the core's shroud (every few ticks: looks persist
+    /// for many frames and the whole cell grid is uploaded).
+    pub fn update_fog(&mut self, player: &crate::playback::Playback) {
+        let core = player.world.core();
+        let (Some(shroud), Some(local)) = (core.shroud(), player.local) else {
+            return;
+        };
+        let tick = player.world.tick();
+        if self.fog.tick != u32::MAX && tick.abs_diff(self.fog.tick) < 8 {
+            return;
+        }
+        let (counts, lo, inv) = shroud.grid();
+        let mut pixels = Vec::with_capacity((counts[0] * counts[1]) as usize);
+        for y in 0..counts[1] {
+            for x in 0..counts[0] {
+                pixels.push(if self.reveal {
+                    FOG_CLEAR
+                } else {
+                    match shroud.status(local, [x, y]) {
+                        rsage_sim::shroud::Status::Clear => FOG_CLEAR,
+                        rsage_sim::shroud::Status::Fogged => FOG_FOGGED,
+                        rsage_sim::shroud::Status::Shrouded => FOG_SHROUDED,
+                    }
+                });
+            }
+        }
+        self.fog = Fog {
+            pixels,
+            counts: [counts[0] as u32, counts[1] as u32],
+            lo,
+            inv,
+            revision: self.fog.revision.wrapping_add(1),
+            tick,
+        };
+    }
+    /// The next tick refreshes the fog even if the world is paused (F key, restart).
+    pub fn invalidate_fog(&mut self) {
+        self.fog.tick = u32::MAX;
+    }
     pub fn update_actor_poses(
         &mut self,
         player: &crate::playback::Playback,
     ) -> rsage_assets::Result<()> {
+        self.update_fog(player);
         let core = player.world.core();
         if core.construction_report().is_some() {
             let terrain = core.terrain().unwrap();
@@ -480,12 +566,6 @@ impl View {
     pub fn set_primary_units(&mut self, units: Vec<String>) {
         self.primary_units = Some(units);
     }
-    pub fn static_instances(&self, player: &crate::playback::Playback) -> Vec<Vec<Instance>> {
-        self.static_models
-            .iter()
-            .map(|m| self.instances_for(player, Some(std::slice::from_ref(&m.unit))))
-            .collect()
-    }
     pub fn frame<'a>(
         &'a self,
         instances: &'a [Instance],
@@ -495,6 +575,7 @@ impl View {
             instances,
             vertices: self.animated_vertices(),
             extra,
+            fog: &self.fog,
             terrain: self.terrain_identity.map(|_| {
                 (
                     self.terrain_revision,
@@ -507,83 +588,135 @@ impl View {
     pub fn animated_vertices(&self) -> Option<&[crate::model::Vertex]> {
         (!self.actor_vertices.is_empty()).then_some(self.actor_vertices.as_slice())
     }
-    pub fn instances(&self, player: &crate::playback::Playback) -> Vec<Instance> {
-        if self.model.is_none() {
-            return vec![];
-        }
-        self.instances_for(player, self.primary_units.as_deref())
-    }
-    fn instances_for(
+    /// The frame's instances: the animated model's (one per animated actor, in actor
+    /// order, since each owns a vertex region) and each static model's. A hidden animated
+    /// actor stays in its slot, far below the map.
+    pub fn instances(
         &self,
         player: &crate::playback::Playback,
-        units: Option<&[String]>,
-    ) -> Vec<Instance> {
-        // Authoritative XY/Z; only the model-foot offset is presentation.
-        let foot = FOOT;
-        crate::presentation::actors(player)
+        ghost: Option<&Ghost>,
+    ) -> (Vec<Instance>, Vec<Vec<Instance>>) {
+        let mut primary = vec![];
+        let mut extra: Vec<Vec<Instance>> = vec![vec![]; self.static_models.len()];
+        let index: std::collections::HashMap<&str, usize> = self
+            .static_models
             .iter()
             .enumerate()
-            .filter_map(|(i, actor)| {
-                {
-                    let core = player.world.core();
-                    let o = core.object(actor.id)?;
-                    if units.is_some_and(|units| !units.contains(&model_key(player, o))) {
-                        return None;
-                    }
-                    if core
-                        .construction_report()
-                        .and_then(|r| r.sites.get(&actor.id))
-                        .is_some_and(|s| s.under_construction)
-                    {
-                        return None;
-                    }
-                    // MissileAIUpdate::detonate hides the drawable until kill-self.
-                    if core.missile(actor.id).is_some_and(|m| m.hidden) {
-                        return None;
-                    }
-                    // addOrRemoveObjFromWorld hides an enclosed rider's drawable.
-                    if core.contained_by(actor.id).is_some() {
-                        return None;
-                    }
-                }
-                let p = actor.position?;
-                Some(Instance {
-                    position: [p[0], foot + p[2], p[1]],
-                    // Swap game XY/Z into view XZ/Y: positive game Z rotation
-                    // becomes negative view Y rotation.
-                    yaw: player
-                        .world
-                        .core()
-                        .partition()
-                        .and_then(|p| p.entry(actor.id))
-                        .map_or(0.0, |e| -e.angle),
-                    color: if actor.health == 0.0 || actor.hit_flash {
-                        crate::presentation::color(actor, i)
+            .map(|(i, m)| (m.unit.as_str(), i))
+            .collect();
+        let core = player.world.core();
+        for (i, actor) in crate::presentation::actors(player).iter().enumerate() {
+            let Some(o) = core.object(actor.id) else {
+                continue;
+            };
+            let key = model_key(player, o);
+            let animated = self.model.is_some()
+                && self
+                    .primary_units
+                    .as_ref()
+                    .is_none_or(|units| units.contains(&key));
+            let slot = index.get(key.as_str()).copied();
+            if !animated && slot.is_none() {
+                continue;
+            }
+            let site = core
+                .construction_report()
+                .and_then(|r| r.sites.get(&actor.id));
+            // MissileAIUpdate::detonate hides the drawable until kill-self, and
+            // addOrRemoveObjFromWorld hides an enclosed rider's drawable.
+            let hidden = core.missile(actor.id).is_some_and(|m| m.hidden)
+                || (core.contained_by(actor.id).is_some() && !core.parachuting(actor.id))
+                || core.parachute_closed(actor.id)
+                || !crate::presentation::visible(player, self.reveal, o);
+            let Some(p) = actor.position else {
+                continue;
+            };
+            let entry = core.partition().and_then(|p| p.entry(actor.id));
+            // A rising structure stands in for the original's construction clip plane.
+            let sink = site.filter(|s| s.under_construction).map_or(0.0, |s| {
+                let height = core.object_height(actor.id).unwrap_or(0.0).max(1.0);
+                (1.0 - s.percent / 100.0) * height
+            });
+            let mut color = if actor.health == 0.0 || actor.hit_flash {
+                crate::presentation::color(actor, i)
+            } else {
+                crate::presentation::tint(player, actor)
+            };
+            if let Some(local) = player.local.filter(|_| !self.reveal)
+                && actor.player != local
+                && core.shroud_status(local, [p[0], p[1]])
+                    == Some(rsage_sim::shroud::Status::Fogged)
+            {
+                color = color.map(|c| c * f32::from(FOG_FOGGED) / 255.0);
+            }
+            let instance = Instance {
+                position: [p[0], FOOT + p[2] - sink, p[1]],
+                // Swap game XY/Z into view XZ/Y: positive game Z rotation
+                // becomes negative view Y rotation.
+                yaw: entry.map_or(0.0, |e| -e.angle),
+                color,
+                effect_visible: if actor.shot_flash || !animated {
+                    1.0
+                } else {
+                    0.0
+                },
+            };
+            if animated {
+                primary.push(Instance {
+                    position: if hidden {
+                        [p[0], -100_000.0, p[1]]
                     } else {
-                        crate::presentation::tint(player, actor)
+                        instance.position
                     },
-                    effect_visible: if actor.shot_flash
-                        || units.is_some_and(|u| {
-                            u.iter()
-                                .any(|u| self.static_models.iter().any(|m| m.unit == *u))
-                        }) {
-                        1.0
-                    } else {
-                        0.0
-                    },
-                })
-            })
-            .collect()
+                    ..instance
+                });
+            } else if !hidden && let Some(slot) = slot {
+                extra[slot].push(instance);
+            }
+        }
+        if let Some(ghost) = ghost
+            && let Some(&slot) = index.get(ghost.unit)
+        {
+            let p = ghost.position;
+            extra[slot].push(Instance {
+                position: [p[0], FOOT + p[2], p[1]],
+                yaw: -ghost.angle,
+                color: if ghost.legal {
+                    [0.5, 1.4, 0.5]
+                } else {
+                    [1.4, 0.4, 0.4]
+                },
+                effect_visible: 1.0,
+            });
+        }
+        (primary, extra)
     }
 }
 
+fn write_fog(queue: &wgpu::Queue, texture: &wgpu::Texture, fog: &Fog) {
+    queue.write_texture(
+        texture.as_image_copy(),
+        &fog.pixels,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(fog.counts[0]),
+            rows_per_image: Some(fog.counts[1]),
+        },
+        texture.size(),
+    );
+}
+
 pub struct ModelFrame<'a> {
+    pub fog: &'a Fog,
     pub extra: &'a [Vec<Instance>],
     terrain: Option<(u32, &'a [Vertex], bool)>,
     pub instances: &'a [Instance],
     pub vertices: Option<&'a [crate::model::Vertex]>,
 }
 pub struct Gpu {
+    fog_texture: wgpu::Texture,
+    fog_counts: [u32; 2],
+    fog_revision: u32,
     static_models: Vec<crate::model::Gpu>,
     terrain_identity: Option<(u32, bool)>,
     model: Option<crate::model::Gpu>,
@@ -680,7 +813,54 @@ impl Gpu {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
+        });
+        // The fog texture exists from the first frame; its size is the shroud grid's.
+        let fog_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("local player shroud"),
+            size: wgpu::Extent3d {
+                width: view.fog.counts[0],
+                height: view.fog.counts[1],
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        write_fog(queue, &fog_texture, &view.fog);
+        let fog_transform: [f32; 4] = [
+            view.fog.lo[0],
+            view.fog.lo[1],
+            view.fog.inv / view.fog.counts[0] as f32,
+            view.fog.inv / view.fog.counts[1] as f32,
+        ];
+        let fog_uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("fog transform"),
+            contents: bytemuck::cast_slice(&fog_transform),
+            usage: wgpu::BufferUsages::UNIFORM,
         });
         let (tw, th, rgba) = view
             .map
@@ -732,6 +912,16 @@ impl Gpu {
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(
+                        &fog_texture.create_view(&Default::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: fog_uniform.as_entire_binding(),
                 },
             ],
         });
@@ -796,6 +986,9 @@ impl Gpu {
             crate::model::Gpu::new(device, queue, format, &layout, &shader, m, plan)
         });
         Self {
+            fog_counts: view.fog.counts,
+            fog_revision: view.fog.revision,
+            fog_texture,
             static_models: view
                 .static_models
                 .iter()
@@ -850,6 +1043,7 @@ impl Gpu {
     ) {
         let (device, queue) = context;
         let ModelFrame {
+            fog,
             instances,
             extra,
             terrain,
@@ -867,6 +1061,10 @@ impl Gpu {
                 .collect();
             queue.write_buffer(&self.vertices, 0, bytemuck::cast_slice(&vertices));
             self.terrain_identity = Some((id, grid));
+        }
+        if fog.revision != self.fog_revision && fog.counts == self.fog_counts {
+            write_fog(queue, &self.fog_texture, fog);
+            self.fog_revision = fog.revision;
         }
         for (m, instances) in self.static_models.iter().zip(extra) {
             assert!(instances.len() <= 4096, "scenario instance limit");
@@ -1013,6 +1211,8 @@ mod tests {
             .filter(|b| b.group == 2)
             .map(|b| b.binding)
             .collect::<Vec<_>>();
-        assert_eq!(bindings, [0, 1]);
+        let mut bindings = bindings;
+        bindings.sort();
+        assert_eq!(bindings, [0, 1, 2, 3]);
     }
 }

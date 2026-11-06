@@ -14,20 +14,41 @@ pub struct ActorView {
     pub position: Option<[f32; 3]>,
     pub within_range: Option<bool>,
 }
-/// Map ObjectsList objects (the first `map_objects` IDs, players 1000+) are simulated
-/// but not drawn; scenario-placed actors, even neutral ones, are presented.
-pub fn presented(map_objects: u32, actor: &rsage_sim::Actor) -> bool {
-    actor.player < rsage_sim::objects::MAP_PLAYER_BASE || actor.id > map_objects
+/// Everything with a model draws; map objects without one (trees are W3DTreeDraw, not
+/// ported) are simulated only.
+pub fn presented(core: &rsage_sim::objects::World, actor: &rsage_sim::Actor) -> bool {
+    actor.player < rsage_sim::objects::MAP_PLAYER_BASE
+        || core
+            .object(actor.id)
+            .is_none_or(|o| core.templates()[o.template].draw.is_some())
+}
+/// What the local player sees of an object: their own always; other mobile objects when
+/// clear; structures once their cell is no longer shrouded (ghost objects are not ported,
+/// so a fogged structure shows its current state). `reveal` drops the fog (spectating).
+pub fn visible(player: &Playback, reveal: bool, o: &rsage_sim::objects::Object) -> bool {
+    let core = player.world.core();
+    let Some(local) = player.local else {
+        return true;
+    };
+    if reveal || o.actor.player == local || core.shroud().is_none() {
+        return true;
+    }
+    if core.templates()[o.template].is_kind_of("IMMOBILE") {
+        return core.shroud_status(local, [o.position[0], o.position[1]])
+            != Some(rsage_sim::shroud::Status::Shrouded);
+    }
+    core.object_clear_to(o.actor.id, local)
 }
 pub fn actors(player: &Playback) -> Vec<ActorView> {
     let states = player.world.attack_states();
     let queries = player.world.range_queries();
+    let core = player.world.core();
     player
         .world
         .actors()
         .iter()
         .enumerate()
-        .filter(|(_, a)| presented(player.map_objects, a))
+        .filter(|(_, a)| presented(core, a))
         .map(|(i, a)| {
             let recent = |source: bool| {
                 player.recent.iter().any(|e| {
@@ -68,18 +89,25 @@ pub fn actors(player: &Playback) -> Vec<ActorView> {
         })
         .collect()
 }
-/// Presented actor positions (camera focus).
+/// The local player's actor positions, else every presented actor's (camera focus).
 pub fn positions(player: &Playback) -> Option<Vec<[f32; 3]>> {
-    actors(player).iter().map(|a| a.position).collect()
+    let actors = actors(player);
+    let own = actors.iter().filter(|a| Some(a.player) == player.local);
+    if own.clone().next().is_some() {
+        return own.map(|a| a.position).collect();
+    }
+    actors.iter().map(|a| a.position).collect()
 }
 /// Object worlds tint the textured model by side (local player blue, others red)
 /// and brighten the local selection; probes keep the plain texture.
 pub fn tint(player: &Playback, actor: &ActorView) -> [f32; 3] {
     let core = player.world.core();
-    let local = actors(player).first().map(|a| a.player);
+    let local = player.local;
     let selected = local.is_some_and(|p| core.selection(p).contains(&actor.id));
     let base = if Some(actor.player) == local {
         [0.75, 0.9, 1.2]
+    } else if actor.player >= rsage_sim::objects::MAP_PLAYER_BASE {
+        [1.0, 1.0, 1.0]
     } else {
         [1.2, 0.8, 0.75]
     };
@@ -112,6 +140,15 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
                 .join(" "),
             if *new_group { "" } else { " ADD" }
         ),
+        Message::DestroySelectedGroup => "DESELECT".into(),
+        Message::PurchaseScience { science } => format!("PURCHASE {science}"),
+        Message::DoSpecialPower { power, .. } => format!("POWER {power}"),
+        Message::DoSpecialPowerAtLocation {
+            power, position, ..
+        } => format!("POWER {power} AT {:.0} {:.0}", position[0], position[1]),
+        Message::DoSpecialPowerAtObject { power, target, .. } => {
+            format!("POWER {power} AT #{target}")
+        }
         Message::DoAttackObject { target } => format!("ATTACK OBJECT {target}"),
         Message::DoMoveTo { position } => format!("MOVE TO {:.0} {:.0}", position[0], position[1]),
         Message::DoAttackMoveTo { position } => {
@@ -193,12 +230,6 @@ pub fn ai_label(player: &Playback, id: u32) -> Option<(String, Option<&'static s
         ),
     };
     Some(label)
-}
-pub fn selected(player: &Playback, id: u32) -> bool {
-    player
-        .world
-        .ai_views()
-        .is_some_and(|v| v.iter().any(|v| v.id == id && v.selected))
 }
 /// Distinct "not ported yet" notes reached so far, newest first.
 pub fn boundary_notes(player: &Playback, count: usize) -> Vec<String> {

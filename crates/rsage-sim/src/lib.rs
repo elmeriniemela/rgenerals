@@ -20,6 +20,7 @@ pub mod production;
 pub mod projectile;
 pub mod route;
 pub mod scheduler;
+pub mod science;
 pub mod scripts;
 pub mod shroud;
 pub mod special_power;

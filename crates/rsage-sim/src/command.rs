@@ -13,4 +13,31 @@ pub struct Button {
     pub upgrade: Option<String>,
     pub object: Option<String>,
     pub special_power: Option<String>,
+    /// `Options` tokens (`ButtonOptions`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<String>,
+    /// `Science` requirements of an upgrade button.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sciences: Vec<String>,
+}
+
+impl Button {
+    pub fn has_option(&self, option: &str) -> bool {
+        self.options.iter().any(|o| o == option)
+    }
+}
+
+/// `CommandAvailability`: how the control bar shows a button for one object.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Availability {
+    /// COMMAND_HIDDEN.
+    Hidden,
+    /// COMMAND_RESTRICTED: gray, not pressable.
+    Restricted,
+    /// COMMAND_CANT_AFFORD as upgrade buttons use it: already done or in production.
+    Done,
+    /// COMMAND_NOT_READY: a recharging special power.
+    NotReady,
+    /// COMMAND_AVAILABLE.
+    Ready,
 }

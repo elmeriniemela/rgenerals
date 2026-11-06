@@ -120,6 +120,56 @@ impl World {
         let height = self.construction.as_ref().unwrap().specs[other.template].height;
         build::collides(p, g, h, a, other.position, e.geometry, height, e.angle)
     }
+    /// BuildAssistant::isRemovableForConstruction.
+    fn removable_for_construction(&self, o: &Object) -> bool {
+        let t = &self.templates[o.template];
+        t.is_kind_of("CLEARED_BY_BUILD") || t.is_kind_of("SHRUBBERY") || Self::effectively_dead(o)
+    }
+    /// BuildAssistant::moveObjectsForConstruction: the player's units in the footprint
+    /// move to a random point around it. The builder is idled by construct instead.
+    fn move_objects_for_construction(
+        &mut self,
+        builder: u32,
+        player: u32,
+        p: [f32; 3],
+        angle: f32,
+        g: Geometry,
+        height: f32,
+    ) {
+        let in_way: Vec<u32> = self
+            .objects()
+            .filter(|other| {
+                let t = &self.templates[other.template];
+                other.actor.id != builder
+                    && other.actor.player == player
+                    && !t.is_kind_of("MINE")
+                    && !t.is_kind_of("INERT")
+                    && !t.is_kind_of("ALWAYS_SELECTABLE")
+                    && !self.removable_for_construction(other)
+                    && self.build_collision(p, g, height, angle, other)
+            })
+            .map(|other| other.actor.id)
+            .collect();
+        let minor = if g.shape == Shape::Box {
+            g.minor
+        } else {
+            g.major
+        };
+        let radius = (g.major * g.major + minor * minor).sqrt() * 1.4;
+        for id in in_way {
+            let varied = self.random.logic.real(0.5, 1.5) * radius;
+            let direction = self
+                .random
+                .logic
+                .real(-std::f32::consts::PI, std::f32::consts::PI);
+            let destination = [
+                p[0] + varied * direction.cos(),
+                p[1] + varied * direction.sin(),
+                p[2],
+            ];
+            self.group_move_to_position(&[id], destination, CommandSource::Ai);
+        }
+    }
     /// isLocationLegalToBuild(CLEAR_PATH | TERRAIN_RESTRICTIONS | NO_OBJECT_OVERLAP)
     /// for `player`; the path test needs a builder.
     pub(super) fn legal_build(
@@ -145,17 +195,14 @@ impl World {
                 if t.is_kind_of("MINE") || t.is_kind_of("INERT") {
                     continue;
                 }
-                if t.is_kind_of("CLEARED_BY_BUILD") || t.is_kind_of("SHRUBBERY") {
-                    return Err("construction: clearing removable objects not ported");
-                }
-                // Rubble, scrap and dead units are removable for construction.
-                if Self::effectively_dead(other) {
+                // Rubble, scrap, dead units, trees and props are removable for construction.
+                if self.removable_for_construction(other) {
                     continue;
                 }
+                // moveObjectsForConstruction moves the owner's (and neutral) units away.
                 if t.is_kind_of("IMMOBILE") || other.actor.player != player {
                     return Err("construction: objects in the way");
                 }
-                return Err("construction: moving friendly objects out of footprint not ported");
             }
         }
         // BuildAssistant's additional structure bib / factory-exit overlap checks.
@@ -429,7 +476,7 @@ impl World {
         let removable: Vec<u32> = self
             .objects()
             .filter(|other| {
-                Self::effectively_dead(other)
+                self.removable_for_construction(other)
                     && !self.templates[other.template].is_kind_of("ALWAYS_SELECTABLE")
                     && self.build_collision(p, spec.geometry, spec.height, angle, other)
             })
@@ -438,6 +485,7 @@ impl World {
         for dead in removable {
             self.queue_destroy(dead);
         }
+        self.move_objects_for_construction(id, player, p, angle, spec.geometry, spec.height);
         // Constructor order/RNG/wake frames come from the same ThingFactory path.
         let setup = Setup {
             id: None,
@@ -526,7 +574,11 @@ impl World {
     /// finished object of the player's for each group.
     pub(super) fn prerequisites_met(&self, player: u32, template: usize) -> bool {
         let c = self.construction.as_ref().unwrap();
-        c.specs[template].prerequisites.iter().all(|group| {
+        let spec = &c.specs[template];
+        if !spec.sciences.iter().all(|s| self.has_science(player, s)) {
+            return false;
+        }
+        spec.prerequisites.iter().all(|group| {
             self.objects().any(|o| {
                 o.actor.player == player
                     && o.actor.health > 0.0

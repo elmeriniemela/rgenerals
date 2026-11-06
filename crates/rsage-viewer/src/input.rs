@@ -1,32 +1,39 @@
-//! Sandbox input: mouse picks become original GameMessages queued on the shared
-//! world's current frame. Picking is presentation; only the messages reach the core.
+//! Player input: mouse picks and command bar presses become original GameMessages
+//! queued on the shared world's current frame. Picking is presentation; only the
+//! messages reach the core. Mirrors the context evaluation of `CommandXlat` and the
+//! press handling of `ControlBar::processCommandUI` for the ported commands.
 use crate::playback::Playback;
 use crate::terrain::View;
-use rsage_sim::objects::{Message, MessageRecord};
+use rsage_sim::command::{Availability, Button};
+use rsage_sim::objects::{MAP_PLAYER_BASE, Message, MessageRecord, Object};
 use std::path::{Path, PathBuf};
 
-/// Pick tolerance around a presented actor's model origin (view units).
+/// Smallest pick cylinder around an object's origin (view units).
 const PICK_RADIUS: f32 = 8.0;
 const PICK_BELOW: f32 = 4.0;
 const PICK_ABOVE: f32 = 16.0;
 
-#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Button {
-    /// Left click: select one of the local player's units.
-    Select,
-    /// Shift-left click: add a local unit to the selection.
-    AddSelect,
-    /// Right click: move to ground or attack an enemy unit.
-    Command,
-    /// Ctrl-right click: attack-move to the ground point.
+/// What the next world click does (`InGameUI` GUI command and pending placement).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum Mode {
+    #[default]
+    Normal,
+    /// DOZER_CONSTRUCT: the next left press anchors the structure, a drag rotates it.
+    Place {
+        unit: String,
+        builder: u32,
+        angle: f32,
+        anchor: Option<[f32; 3]>,
+    },
     AttackMove,
-    /// Alt-right click: guard the ground point.
-    Guard,
-    /// Delete key: sell the selected structures.
-    Sell,
-    /// Stop key.
-    Stop,
+    Guard(u8),
+    Rally(u32),
+    /// A targeted special power: the next click at a location or on an object.
+    Power {
+        power: String,
+        source: u32,
+        at_object: bool,
+    },
 }
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Pick {
@@ -34,33 +41,93 @@ pub enum Pick {
     /// Game-space terrain point.
     Ground([f32; 3]),
 }
+/// One button in the command bar grid.
+#[derive(Debug, Clone)]
+pub struct Slot {
+    /// 1-based `CommandSet` slot.
+    pub slot: usize,
+    pub button: Button,
+    pub label: String,
+    pub hotkey: Option<char>,
+    pub availability: Availability,
+    pub cost: Option<i32>,
+}
+/// One production queue row; pressing it cancels the entry.
+#[derive(Debug, Clone)]
+pub struct QueueRow {
+    pub label: String,
+    pub percent: f32,
+    pub cancel: Message,
+}
 
-/// The nearest living presented actor under the cursor, else the logical terrain.
+/// The local player's living selection.
+pub fn selection(player: &Playback) -> Vec<u32> {
+    let Some(local) = player.local else {
+        return vec![];
+    };
+    let core = player.world.core();
+    core.selection(local)
+        .iter()
+        .copied()
+        .filter(|&id| core.object(id).is_some_and(|o| o.actor.health > 0.0))
+        .collect()
+}
+fn kind(player: &Playback, o: &Object, kind: &str) -> bool {
+    player.templates[o.template].is_kind_of(kind)
+}
+fn under_construction(player: &Playback, id: u32) -> bool {
+    player
+        .world
+        .core()
+        .construction_report()
+        .and_then(|r| r.sites.get(&id))
+        .is_some_and(|s| s.under_construction)
+}
+
+/// The nearest visible selectable or structure object under the cursor, else the ground.
 pub fn pick(view: &View, player: &Playback, cursor: [f32; 2]) -> Option<Pick> {
     let (eye, dir) = view.camera.ray(cursor);
+    let core = player.world.core();
     let mut best: Option<(f32, u32)> = None;
-    let actors = crate::presentation::actors(player);
-    for (actor, instance) in actors.iter().zip(view.instances(player)) {
-        let p = instance.position;
+    for o in core.objects() {
+        let p = [o.position[0], o.position[2], o.position[1]];
         let a = dir[0] * dir[0] + dir[2] * dir[2];
-        if actor.health == 0.0 || a == 0.0 {
+        if o.actor.health <= 0.0
+            || a == 0.0
+            || core.contained_by(o.actor.id).is_some()
+            || !(kind(player, o, "SELECTABLE") || kind(player, o, "STRUCTURE"))
+            || !crate::presentation::visible(player, view.reveal, o)
+        {
             continue;
         }
-        // Closest approach of the ray to the actor's vertical axis.
+        let g = core.partition().and_then(|p| p.entry(o.actor.id));
+        let radius = g.map_or(PICK_RADIUS, |e| {
+            e.geometry.major.max(e.geometry.minor).max(PICK_RADIUS)
+        });
+        let above = core
+            .object_height(o.actor.id)
+            .unwrap_or(0.0)
+            .max(PICK_ABOVE);
+        // Closest approach of the ray to the object's vertical axis.
         let (ox, oz) = (eye[0] - p[0], eye[2] - p[2]);
         let t = -(ox * dir[0] + oz * dir[2]) / a;
         let (cx, cz, y) = (ox + dir[0] * t, oz + dir[2] * t, eye[1] + dir[1] * t);
         if t > 0.0
-            && cx * cx + cz * cz <= PICK_RADIUS * PICK_RADIUS
-            && (p[1] - PICK_BELOW..=p[1] + PICK_ABOVE).contains(&y)
+            && cx * cx + cz * cz <= radius * radius
+            && (p[1] - PICK_BELOW..=p[1] + above).contains(&y)
             && best.is_none_or(|(b, _)| t < b)
         {
-            best = Some((t, actor.id));
+            best = Some((t, o.actor.id));
         }
     }
     if let Some((_, id)) = best {
         return Some(Pick::Actor(id));
     }
+    ground(view, player, cursor).map(Pick::Ground)
+}
+/// The logical terrain point under the cursor.
+pub fn ground(view: &View, player: &Playback, cursor: [f32; 2]) -> Option<[f32; 3]> {
+    let (eye, dir) = view.camera.ray(cursor);
     // March the ray in ~2-unit steps until it passes below the logical ground, then
     // bisect. View XYZ is game X, height, game Y.
     let terrain = player.world.core().terrain()?;
@@ -86,7 +153,7 @@ pub fn pick(view: &View, player: &Playback, cursor: [f32; 2]) -> Option<Pick> {
                 }
                 let q: [f32; 3] = std::array::from_fn(|i| eye[i] + dir[i] * hi);
                 let ground = terrain.sample(q[0], q[2]).ok()?.height;
-                return Some(Pick::Ground([q[0], q[2], ground]));
+                return Some([q[0], q[2], ground]);
             }
             Some(_) => lo = Some(t),
             None => lo = None,
@@ -96,56 +163,443 @@ pub fn pick(view: &View, player: &Playback, cursor: [f32; 2]) -> Option<Pick> {
     None
 }
 
-/// The human player: the owner of the first presented actor.
-pub fn local_player(player: &Playback) -> Option<u32> {
-    crate::presentation::actors(player)
-        .first()
-        .map(|a| a.player)
-}
-
-/// Turn a button press on `pick` into a GameMessage on the current frame.
-pub fn press(
-    player: &mut Playback,
-    button: Button,
-    pick: Option<Pick>,
-) -> Result<Option<MessageRecord>, String> {
-    let local = local_player(player).ok_or("no presented player")?;
-    let core = player.world.core();
-    let owner = |id| core.object(id).map(|o| o.actor.player);
-    let selected = !core.selection(local).is_empty();
-    let message = match (button, pick) {
-        (Button::Select | Button::AddSelect, Some(Pick::Actor(id))) if owner(id) == Some(local) => {
-            Message::CreateSelectedGroup {
-                new_group: button == Button::Select,
-                objects: vec![id],
-            }
-        }
-        (Button::Command, Some(Pick::Actor(id))) if selected && owner(id) != Some(local) => {
-            Message::DoAttackObject { target: id }
-        }
-        (Button::Command, Some(Pick::Actor(id))) if selected && owner(id) == Some(local) => {
-            Message::DoRepair { target: id }
-        }
-        (Button::Command, Some(Pick::Ground(position))) if selected => {
-            Message::DoMoveTo { position }
-        }
-        (Button::AttackMove, Some(Pick::Ground(position))) if selected => {
-            Message::DoAttackMoveTo { position }
-        }
-        (Button::Guard, Some(Pick::Ground(position))) if selected => {
-            Message::DoGuardPosition { position, mode: 0 }
-        }
-        (Button::Sell, _) if selected => Message::Sell,
-        (Button::Stop, _) if selected => Message::DoStop,
-        _ => return Ok(None),
-    };
+/// Queue one GameMessage for the local player on the current frame.
+pub fn send(player: &mut Playback, message: Message) -> Result<MessageRecord, String> {
+    let local = player.local.ok_or("no local player")?;
     let record = MessageRecord {
         tick: player.world.tick(),
         player: local,
         message,
     };
     player.world.core_mut().queue_message(record.clone())?;
-    Ok(Some(record))
+    Ok(record)
+}
+
+/// Left click on the world: select the local unit under the cursor, else deselect.
+pub fn select_message(player: &Playback, pick: Option<Pick>, add: bool) -> Option<Message> {
+    let core = player.world.core();
+    match pick {
+        Some(Pick::Actor(id)) if core.object(id)?.actor.player == player.local? => {
+            Some(Message::CreateSelectedGroup {
+                new_group: !add,
+                objects: vec![id],
+            })
+        }
+        _ if add => None,
+        _ => Some(Message::DestroySelectedGroup),
+    }
+}
+/// Mobile local units whose origin projects into the drag rectangle.
+pub fn box_select(view: &View, player: &Playback, from: [f32; 2], to: [f32; 2]) -> Vec<u32> {
+    let (x0, x1) = (from[0].min(to[0]), from[0].max(to[0]));
+    let (y0, y1) = (from[1].min(to[1]), from[1].max(to[1]));
+    on_screen_units(view, player, |o, p| {
+        !kind(player, o, "STRUCTURE") && (x0..=x1).contains(&p[0]) && (y0..=y1).contains(&p[1])
+    })
+}
+/// Double click: every on-screen unit of the clicked unit's template.
+pub fn same_type_on_screen(view: &View, player: &Playback, id: u32) -> Vec<u32> {
+    let Some(template) = player.world.core().object(id).map(|o| o.template) else {
+        return vec![];
+    };
+    let name = &player.templates[template].name;
+    on_screen_units(view, player, |o, p| {
+        player.templates[o.template].name == *name
+            && (0.0..=crate::render::WIDTH).contains(&p[0])
+            && (0.0..=crate::render::HEIGHT).contains(&p[1])
+    })
+}
+fn on_screen_units(
+    view: &View,
+    player: &Playback,
+    keep: impl Fn(&Object, [f32; 2]) -> bool,
+) -> Vec<u32> {
+    let core = player.world.core();
+    core.objects()
+        .filter(|o| {
+            Some(o.actor.player) == player.local
+                && o.actor.health > 0.0
+                && kind(player, o, "SELECTABLE")
+                && core.contained_by(o.actor.id).is_none()
+                && view
+                    .camera
+                    .project([o.position[0], o.position[2], o.position[1]])
+                    .is_some_and(|p| keep(o, p))
+        })
+        .map(|o| o.actor.id)
+        .collect()
+}
+
+/// Right click: `CommandXlat::evaluateContextCommand` for the ported commands.
+pub fn context_message(player: &Playback, pick: Option<Pick>) -> Option<Message> {
+    let local = player.local?;
+    let core = player.world.core();
+    let group = selection(player);
+    let members: Vec<&Object> = group.iter().filter_map(|&id| core.object(id)).collect();
+    let first = *members.first()?;
+    let any = |test: &dyn Fn(&Object) -> bool| members.iter().any(|o| test(o));
+    let structures = members.iter().all(|o| kind(player, o, "STRUCTURE"));
+    match pick? {
+        Pick::Ground(position) => {
+            if structures {
+                let producer = core
+                    .production_report()
+                    .is_some_and(|p| p.queues.contains_key(&first.actor.id));
+                return (group.len() == 1 && producer).then_some(Message::SetRallyPoint {
+                    object: first.actor.id,
+                    position,
+                });
+            }
+            Some(Message::DoMoveTo { position })
+        }
+        Pick::Actor(target) => {
+            let o = core.object(target)?;
+            let own = o.actor.player == local;
+            let neutral = o.actor.player >= MAP_PLAYER_BASE;
+            if !own && !neutral {
+                return Some(Message::DoAttackObject { target });
+            }
+            if any(&|m| core.truck_boxes(m.actor.id).is_some())
+                && (core.warehouse_boxes(target).is_some()
+                    || (own && kind(player, o, "FS_SUPPLY_CENTER")))
+            {
+                return Some(Message::Dock { target });
+            }
+            if own && any(&|m| kind(player, m, "DOZER")) && kind(player, o, "STRUCTURE") {
+                let max = player.world.max_health(target);
+                if under_construction(player, target) {
+                    return Some(Message::ResumeConstruction { target });
+                }
+                if o.actor.health < max {
+                    return Some(Message::DoRepair { target });
+                }
+            }
+            if any(&|m| core.can_enter(m.actor.id, target)) {
+                return Some(Message::Enter { target });
+            }
+            (!structures).then_some(Message::DoMoveTo {
+                position: o.position,
+            })
+        }
+    }
+}
+/// A left click while a command mode is armed; returns the message and the next mode.
+pub fn mode_message(player: &Playback, mode: &Mode, pick: Option<Pick>) -> Option<Message> {
+    if let Mode::Power {
+        power,
+        source,
+        at_object,
+    } = mode
+    {
+        let core = player.world.core();
+        return match pick? {
+            Pick::Actor(target) if *at_object => Some(Message::DoSpecialPowerAtObject {
+                power: power.clone(),
+                target,
+                source: Some(*source),
+            }),
+            Pick::Actor(target) => Some(Message::DoSpecialPowerAtLocation {
+                power: power.clone(),
+                position: core.object(target)?.position,
+                angle: 0.0,
+                source: Some(*source),
+            }),
+            Pick::Ground(position) if !*at_object => Some(Message::DoSpecialPowerAtLocation {
+                power: power.clone(),
+                position,
+                angle: 0.0,
+                source: Some(*source),
+            }),
+            Pick::Ground(_) => None,
+        };
+    }
+    let position = match pick? {
+        Pick::Ground(p) => p,
+        Pick::Actor(_) => return None,
+    };
+    match mode {
+        Mode::AttackMove => Some(Message::DoAttackMoveTo { position }),
+        Mode::Guard(mode) => Some(Message::DoGuardPosition {
+            position,
+            mode: *mode,
+        }),
+        Mode::Rally(object) => Some(Message::SetRallyPoint {
+            object: *object,
+            position,
+        }),
+        Mode::Normal | Mode::Place { .. } | Mode::Power { .. } => None,
+    }
+}
+
+/// `&` marks the hotkey letter in a translated label.
+fn split_label(text: &str) -> (String, Option<char>) {
+    let mut hotkey = None;
+    let mut label = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '&' {
+            if let Some(next) = chars.next() {
+                hotkey = hotkey.or(Some(next.to_ascii_lowercase()));
+                label.push(next);
+            }
+        } else {
+            label.push(c);
+        }
+    }
+    (label, hotkey)
+}
+/// The stock button's slot for one selected object, unless COMMAND_HIDDEN.
+fn slot_of(player: &Playback, id: u32, slot: usize, name: &str) -> Option<Slot> {
+    let core = player.world.core();
+    let button = core.command_button(name)?.clone();
+    let availability = core.command_availability(id, &button);
+    if availability == Availability::Hidden {
+        return None;
+    }
+    let (label, hotkey) = split_label(player.control_bar.labels.get(name).map_or(name, |s| s));
+    Some(Slot {
+        slot,
+        cost: core.command_cost(&button),
+        button,
+        label,
+        hotkey,
+        availability,
+    })
+}
+/// The command bar for the selection (`ControlBar::switchToContext`): a structure under
+/// construction offers only its cancel; a group shares OK_FOR_MULTI_SELECT buttons.
+pub fn command_slots(player: &Playback) -> Vec<Slot> {
+    let group = selection(player);
+    let core = player.world.core();
+    let Some(&first) = group.first() else {
+        return vec![];
+    };
+    if group.len() == 1 && under_construction(player, first) {
+        return vec![Slot {
+            slot: 1,
+            button: Button {
+                name: "Command_CancelConstruction".into(),
+                command: "DOZER_CONSTRUCT_CANCEL".into(),
+                upgrade: None,
+                object: None,
+                special_power: None,
+                options: vec![],
+                sciences: vec![],
+            },
+            label: "Cancel Construction".into(),
+            hotkey: None,
+            availability: Availability::Ready,
+            cost: None,
+        }];
+    }
+    let set = |id: u32| {
+        core.object(id)
+            .and_then(|o| {
+                player
+                    .control_bar
+                    .command_sets
+                    .get(&player.templates[o.template].name)
+            })
+            .map_or(&[][..], Vec::as_slice)
+    };
+    let mut slots: Vec<Slot> = vec![];
+    for (slot, name) in set(first) {
+        let Some(mut entry) = slot_of(player, first, *slot, name) else {
+            continue;
+        };
+        if group.len() > 1 {
+            if !entry.button.has_option("OK_FOR_MULTI_SELECT")
+                || !group[1..]
+                    .iter()
+                    .all(|&id| set(id).iter().any(|(_, n)| n == name))
+            {
+                continue;
+            }
+            // Ready when any member can do it.
+            if group
+                .iter()
+                .any(|&id| core.command_availability(id, &entry.button) == Availability::Ready)
+            {
+                entry.availability = Availability::Ready;
+            }
+        }
+        slots.push(entry);
+    }
+    slots
+}
+/// The generals' promotions panel: the local PlayerTemplate's PURCHASE_SCIENCE buttons
+/// with their grid cell. Rank 3's set stacks three rows per column, as the stock INI says.
+pub fn purchase_slots(player: &Playback) -> Vec<([usize; 2], Slot)> {
+    let (Some(local), Some(template)) = (player.local, &player.local_template) else {
+        return vec![];
+    };
+    let core = player.world.core();
+    let Some(sets) = player.control_bar.purchase_sets.get(template) else {
+        return vec![];
+    };
+    let mut out = vec![];
+    for (set, slots) in sets.iter().enumerate() {
+        for (slot, name) in slots {
+            let Some(button) = core.command_button(name).cloned() else {
+                continue;
+            };
+            let cell = match set {
+                1 => [(slot - 1) / 3, 1 + (slot - 1) % 3],
+                2 => [slot - 1, 4],
+                _ => [slot - 1, 0],
+            };
+            let next = button.sciences.iter().find(|s| !core.has_science(local, s));
+            let availability = match next {
+                None => Availability::Done,
+                Some(s) if core.can_purchase_science(local, s) => Availability::Ready,
+                Some(_) => Availability::Restricted,
+            };
+            let (label, hotkey) =
+                split_label(player.control_bar.labels.get(name).map_or(name, |s| s));
+            out.push((
+                cell,
+                Slot {
+                    slot: *slot,
+                    button,
+                    label,
+                    hotkey,
+                    availability,
+                    cost: None,
+                },
+            ));
+        }
+    }
+    out
+}
+/// The science the promotions button buys next.
+pub fn purchase_message(player: &Playback, slot: &Slot) -> Option<Message> {
+    let local = player.local?;
+    let core = player.world.core();
+    let science = slot
+        .button
+        .sciences
+        .iter()
+        .find(|s| !core.has_science(local, s))?;
+    core.can_purchase_science(local, science)
+        .then(|| Message::PurchaseScience {
+            science: science.clone(),
+        })
+}
+/// The selected producer's queue; pressing a row cancels it.
+pub fn queue_rows(player: &Playback) -> Vec<QueueRow> {
+    let group = selection(player);
+    let [id] = group.as_slice() else {
+        return vec![];
+    };
+    let core = player.world.core();
+    let Some(queue) = core.production_report().and_then(|p| p.queues.get(id)) else {
+        return vec![];
+    };
+    queue
+        .entries
+        .iter()
+        .map(|e| match &e.upgrade {
+            Some(upgrade) => QueueRow {
+                label: upgrade.trim_start_matches("Upgrade_").to_owned(),
+                percent: e.percent,
+                cancel: Message::CancelUpgrade {
+                    upgrade: upgrade.clone(),
+                },
+            },
+            None => {
+                let name = &player.templates[e.template].name;
+                QueueRow {
+                    label: player.control_bar.names.get(name).unwrap_or(name).clone(),
+                    percent: e.percent,
+                    cancel: Message::CancelUnitCreate {
+                        production_id: e.id,
+                    },
+                }
+            }
+        })
+        .collect()
+}
+/// `ControlBar::processCommandUI`: a button press queues its message or arms a mode.
+/// The returned mode replaces the current one; a restricted button does nothing.
+pub fn press_slot(player: &mut Playback, slot: &Slot) -> (Option<Message>, Option<Mode>) {
+    if slot.availability != Availability::Ready {
+        return (None, None);
+    }
+    let group = selection(player);
+    let Some(&first) = group.first() else {
+        return (None, None);
+    };
+    let button = &slot.button;
+    match button.command.as_str() {
+        "DOZER_CONSTRUCT" => (
+            None,
+            button.object.clone().map(|unit| Mode::Place {
+                unit,
+                builder: first,
+                angle: 0.0,
+                anchor: None,
+            }),
+        ),
+        "UNIT_BUILD" => {
+            let id = player
+                .world
+                .core()
+                .production_report()
+                .and_then(|p| p.queues.get(&first))
+                .map_or(0, |q| q.entries.iter().map(|e| e.id).max().unwrap_or(0))
+                + 1;
+            (
+                button.object.clone().map(|unit| Message::QueueUnitCreate {
+                    unit,
+                    production_id: id,
+                }),
+                None,
+            )
+        }
+        "PLAYER_UPGRADE" | "OBJECT_UPGRADE" => (
+            button
+                .upgrade
+                .clone()
+                .map(|upgrade| Message::QueueUpgrade { upgrade }),
+            None,
+        ),
+        "SELL" => (Some(Message::Sell), None),
+        "STOP" => (Some(Message::DoStop), None),
+        "EVACUATE" => (Some(Message::Evacuate), None),
+        "DOZER_CONSTRUCT_CANCEL" => (Some(Message::DozerCancelConstruct), None),
+        "ATTACK_MOVE" => (None, Some(Mode::AttackMove)),
+        "GUARD" => (None, Some(Mode::Guard(0))),
+        "GUARD_WITHOUT_PURSUIT" => (None, Some(Mode::Guard(1))),
+        "GUARD_FLYING_UNITS_ONLY" => (None, Some(Mode::Guard(2))),
+        "SET_RALLY_POINT" => (None, Some(Mode::Rally(first))),
+        "SPECIAL_POWER" => {
+            let Some(power) = button.special_power.clone() else {
+                return (None, None);
+            };
+            let at_object = button.has_option("NEED_TARGET_ENEMY_OBJECT")
+                || button.has_option("NEED_TARGET_NEUTRAL_OBJECT")
+                || button.has_option("NEED_TARGET_ALLY_OBJECT");
+            if at_object || button.has_option("NEED_TARGET_POS") {
+                (
+                    None,
+                    Some(Mode::Power {
+                        power,
+                        source: first,
+                        at_object,
+                    }),
+                )
+            } else {
+                (
+                    Some(Message::DoSpecialPower {
+                        power,
+                        source: Some(first),
+                    }),
+                    None,
+                )
+            }
+        }
+        _ => (None, None),
+    }
 }
 
 /// Write the source scenario with the session's full command list; `rsage sim run`
@@ -167,4 +621,16 @@ pub fn export(source: &Path, player: &Playback, output: &Path) -> Result<PathBuf
     let text = serde_json::to_string_pretty(&scenario).map_err(|e| e.to_string())?;
     std::fs::write(output, text + "\n").map_err(|e| e.to_string())?;
     Ok(output.to_path_buf())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn labels_lose_the_hotkey_mark() {
+        assert_eq!(
+            super::split_label("&Build Power Plant"),
+            ("Build Power Plant".to_owned(), Some('b'))
+        );
+        assert_eq!(super::split_label("Stop"), ("Stop".to_owned(), None));
+    }
 }

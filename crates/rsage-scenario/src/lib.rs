@@ -61,6 +61,9 @@ pub struct Prepared {
     pub presented: Vec<Presented>,
     /// Objects spawned from the map's ObjectsList (they take the first object IDs).
     pub map_objects: u32,
+    pub control_bar: templates::ControlBar,
+    /// Each skirmish slot's player and PlayerTemplate.
+    pub player_templates: Vec<(u32, String)>,
 }
 
 /// A skirmish lobby (GameInfo): the starting cash and each slot's player, PlayerTemplate
@@ -246,6 +249,7 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         }
         let mut data: Vec<rsage_sim::objects::ThingTemplate> = vec![];
         let mut lists = std::collections::BTreeMap::new();
+        let mut variants = vec![];
         let mut wanted: Vec<String> = source.objects.iter().map(|o| o.unit.clone()).collect();
         for spec in &mut team_specs {
             for unit in &spec.units {
@@ -281,6 +285,16 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         for s in &starts {
             wanted.push(s.building.0.clone());
             wanted.extend(s.units.iter().map(|u| u.0.clone()));
+            // Everything the players can build: the start's command sets, followed.
+            let roots: Vec<String> = std::iter::once(s.building.0.clone())
+                .chain(s.units.iter().map(|u| u.0.clone()))
+                .collect();
+            wanted.extend(
+                store
+                    .tech_tree(&roots)
+                    .into_iter()
+                    .filter(|unit| store.move_spec(unit).is_ok()),
+            );
         }
         wanted.extend(source.messages.iter().filter_map(|m| match &m.message {
             rsage_sim::objects::Message::DozerConstruct { unit, .. } => Some(unit.clone()),
@@ -305,6 +319,19 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                     .map(|p| p.template),
             );
             // Death effects create objects from their lists.
+            let powers = store.special_power_lists(&name)?;
+            for list_name in &powers {
+                if let Some(mut list) = ocl::load(&store.catalog, list_name)? {
+                    store.prepare_deliveries(&mut list);
+                    // A template the world cannot run stays out; the nugget reports it.
+                    wanted.extend(
+                        ocl::templates(&list)
+                            .into_iter()
+                            .filter(|t| store.move_spec(t).is_ok()),
+                    );
+                    lists.insert(list_name.clone(), list);
+                }
+            }
             for module in &template.modules {
                 let names: Vec<&String> = match &module.data {
                     rsage_sim::objects::ModuleData::SlowDeath { data, .. } => {
@@ -337,8 +364,38 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                     .filter(|v| store.contains(v))
                     .cloned(),
             );
+            // Set upgrades swap the object to a same-named template with those sets.
+            let has = |effect: usize| {
+                template.modules.iter().any(|m| {
+                    matches!(
+                        &m.data,
+                        rsage_sim::objects::ModuleData::Upgrade {
+                            effect: rsage_sim::upgrade::Effect::SetVariant { bit },
+                            ..
+                        } if *bit == effect
+                    )
+                })
+            };
+            let (weapon, armor) = (has(1), has(2));
+            for bits in 1..4 {
+                if (bits & 1 != 0 && !weapon) || (bits & 2 != 0 && !armor) {
+                    continue;
+                }
+                if let Some(mut variant) = store.upgraded_template(&template.name, bits) {
+                    variant.variant_bits = bits;
+                    wanted.extend(
+                        variant
+                            .definitions
+                            .iter()
+                            .flat_map(|d| (0..3).filter_map(|slot| d.slot(slot)?.projectile))
+                            .map(|p| p.template),
+                    );
+                    variants.push(variant);
+                }
+            }
             data.push(template);
         }
+        data.append(&mut variants);
         for template in &mut data {
             for m in &mut template.modules {
                 if let rsage_sim::objects::ModuleData::Transport { data, .. } = &mut m.data {
@@ -352,7 +409,15 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 }
             }
         }
+        // A stable sort keeps each name's default template first.
         data.sort_by(|a, b| a.name.cmp(&b.name));
+        for index in 0..data.len() {
+            let variants: Vec<(usize, usize)> = (0..data.len())
+                .filter(|&j| data[j].name == data[index].name && data[j].variant_bits != 0)
+                .map(|j| (data[j].variant_bits, j))
+                .collect();
+            data[index].variants = variants;
+        }
         let templates: Arc<[_]> = data.into();
         let terrain = source
             .terrain
@@ -521,6 +586,20 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         initial
             .enable_special_powers(store.special_power_templates(), powers)
             .map_err(Error)?;
+        initial
+            .enable_temp_weapons(store.temp_weapons())
+            .map_err(Error)?;
+        let sciences: Vec<(u32, Vec<String>, i32)> = skirmish
+            .iter()
+            .flat_map(|s| &s.players)
+            .map(|slot| {
+                let (intrinsic, points) = store.player_sciences(&slot.template);
+                (slot.player, intrinsic, points)
+            })
+            .collect();
+        initial
+            .enable_sciences(store.science_rules(), sciences)
+            .map_err(Error)?;
         if movement {
             let specs = templates
                 .iter()
@@ -565,6 +644,12 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         };
         let initial: World = initial.into();
         expect::validate(&expectations, &initial, scenario.tick_limit)?;
+        let control_bar = store.control_bar(vfs, &templates);
+        let player_templates = skirmish
+            .iter()
+            .flat_map(|s| &s.players)
+            .map(|slot| (slot.player, slot.template.clone()))
+            .collect();
         Ok(Prepared {
             scenario,
             initial,
@@ -575,6 +660,8 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
             expect: expectations,
             presented,
             map_objects: map_count,
+            control_bar,
+            player_templates,
         })
     }
 }
@@ -647,8 +734,12 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::DestroyDie { .. } => ("DestroyDie", true),
                 ModuleData::CrateDie { .. } => ("CreateCrateDie", true),
                 ModuleData::CreateObjectDie { .. } => ("CreateObjectDie", true),
+                ModuleData::FireWeaponWhenDead { .. } => ("FireWeaponWhenDeadBehavior", true),
+                ModuleData::FireWeaponUpdate { .. } => ("FireWeaponUpdate", true),
                 ModuleData::Upgrade { effect, .. } => match effect {
                     rsage_sim::upgrade::Effect::MaxHealth { .. } => ("MaxHealthUpgrade", true),
+                    rsage_sim::upgrade::Effect::SetVariant { bit: 1 } => ("WeaponSetUpgrade", true),
+                    rsage_sim::upgrade::Effect::SetVariant { .. } => ("ArmorUpgrade", true),
                     rsage_sim::upgrade::Effect::ExperienceScalar { .. } => {
                         ("ExperienceScalarUpgrade", true)
                     }

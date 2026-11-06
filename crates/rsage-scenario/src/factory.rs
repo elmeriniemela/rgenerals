@@ -837,6 +837,7 @@ fn experience(thing: &Thing) -> Result<Option<rsage_sim::veterancy::Experience>>
     Ok(Some(rsage_sim::veterancy::Experience {
         required: required.unwrap_or([0; 4]),
         value: value.unwrap_or([0; 4]),
+        skill_points: list("SkillPointValue")?,
         trainable,
     }))
 }
@@ -893,6 +894,41 @@ fn veterancy_note(thing: &Thing) -> Option<(u8, String)> {
             "level-conditioned weapon or armor sets or upgrade modules".into(),
         )),
     }
+}
+
+/// A template variant with its PLAYER_UPGRADE weapon (bit 0) and armor (bit 1) sets in
+/// place of the default ones; None when the object has no such set.
+pub fn upgraded_template(
+    catalog: &Catalog,
+    globals: &Globals,
+    thing: &Thing,
+    bits: usize,
+) -> Option<ThingTemplate> {
+    let upgraded = |sets: &[Vec<Entry>]| {
+        sets.iter().find(|set| {
+            set.iter().any(|e| {
+                e.token == "Conditions"
+                    && matches!(&e.value, Value::Flags(f) if f.len() == 1 && f[0] == "PLAYER_UPGRADE")
+            })
+        })
+        .map(|set| {
+            let mut set = set.clone();
+            for e in &mut set {
+                if e.token == "Conditions" {
+                    e.value = Value::Flags(vec!["None".to_owned()]);
+                }
+            }
+            set
+        })
+    };
+    let mut thing = thing.clone();
+    if bits & 1 != 0 {
+        thing.weapon_sets = vec![upgraded(&thing.weapon_sets)?];
+    }
+    if bits & 2 != 0 {
+        thing.armor_sets = vec![upgraded(&thing.armor_sets)?];
+    }
+    template(catalog, globals, &thing).ok()
 }
 
 pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<ThingTemplate> {
@@ -959,6 +995,28 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     _ => String::new(),
                 },
                 transfer_health: boolean(fields, "TransferPreviousHealth", false),
+            },
+            "FireWeaponWhenDeadBehavior"
+                if last(fields, "TriggeredBy").is_none()
+                    && last(fields, "StartsActive").is_none() =>
+            {
+                ModuleData::FireWeaponWhenDead {
+                    tag,
+                    mux: die_mux(fields)?,
+                    weapon: match last(fields, "DeathWeapon") {
+                        Some(Value::Str(s)) => s.clone(),
+                        Some(Value::Tokens(t)) => t.first().cloned().unwrap_or_default(),
+                        _ => String::new(),
+                    },
+                }
+            }
+            "FireWeaponUpdate" => ModuleData::FireWeaponUpdate {
+                tag,
+                weapon: match last(fields, "Weapon") {
+                    Some(Value::Str(s)) => s.clone(),
+                    Some(Value::Tokens(t)) => t.first().cloned().unwrap_or_default(),
+                    _ => String::new(),
+                },
             },
             "EjectPilotDie"
             | "FXListDie"
@@ -1077,6 +1135,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         add: real(fields, "AddXPScalar", 0.0),
                     },
                     "PowerPlantUpgrade" => rsage_sim::upgrade::Effect::PowerPlant,
+                    "WeaponSetUpgrade" => rsage_sim::upgrade::Effect::SetVariant { bit: 1 },
+                    "ArmorUpgrade" => rsage_sim::upgrade::Effect::SetVariant { bit: 2 },
                     other => rsage_sim::upgrade::Effect::Unported {
                         name: other.to_owned(),
                     },
@@ -1247,6 +1307,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             _ => vec![],
         },
         draw: crate::templates::draw(thing)?,
+        variants: vec![],
+        variant_bits: 0,
     })
 }
 

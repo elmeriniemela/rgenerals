@@ -1,0 +1,662 @@
+//! Superweapon deliveries: the `DeliverPayload` nugget (`DeliverPayloadNugget::create`),
+//! `DeliverPayloadAIUpdate`'s state machine, `ParachuteContain` and weapons fired by name
+//! (`WeaponStore::createAndFireTempWeapon`). See docs/AIRCRAFT.md#payload-delivery.
+//! Flight is kinematic: the transport flies straight at its locomotor's speed and turn
+//! rate, holding its preferred height (nothing can order it around, so the locomotor's
+//! other forces never show).
+use super::projectile::Blast;
+use super::*;
+use crate::ocl::Delivery;
+use crate::projectile as proj;
+use std::f32::consts::PI;
+
+/// `DeliverPayloadStateMachine`'s states.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum State {
+    Approach,
+    Delivering,
+    ConsiderNewApproach { goal: [f32; 2] },
+    RecoverFromOffMap { reenter: u32 },
+    HeadOffMap { goal: [f32; 2] },
+}
+/// One transport's `DeliverPayloadAIUpdate`.
+#[derive(Debug, Clone)]
+pub(super) struct Flight {
+    data: Arc<Delivery>,
+    move_to: [f32; 3],
+    target: [f32; 3],
+    state: State,
+    drop_delay_left: u32,
+    visible_delivered: i32,
+    attempts: i32,
+    previous_distance_squared: f32,
+}
+/// One `ParachuteContain`.
+#[derive(Debug, Clone)]
+pub(super) struct Parachute {
+    rider: u32,
+    start_z: Option<f32>,
+    opened: bool,
+    fall_speed: f32,
+    landing: Option<[f32; 3]>,
+}
+/// A weapon fired by name; the host prepares every stock definition.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TempWeapon {
+    pub damage: f32,
+    pub damage_type: crate::damage_types::DamageType,
+    pub death_type: String,
+    pub primary_radius: f32,
+    pub secondary_radius: f32,
+    pub secondary_damage: f32,
+    pub affects: u32,
+    pub delay_frames: u32,
+    /// Shots between `reload_frames` waits.
+    pub clip_size: u32,
+    pub reload_frames: u32,
+}
+/// A temp weapon to fire at the end of the frame's updates.
+#[derive(Debug, Clone)]
+pub(super) struct PendingBlast {
+    weapon: String,
+    source: u32,
+    player: u32,
+    position: [f32; 3],
+}
+const PARACHUTE_OPEN_DISTANCE: f32 = 25.0;
+/// ParachuteLocomotor: Speed 60/s, SpeedLimitZ 15/s.
+const PARACHUTE_DRIFT: f32 = 2.0;
+const PARACHUTE_DESCENT: f32 = 0.5;
+const FREE_FALL_GRAVITY: f32 = 1.0;
+
+impl World {
+    pub fn enable_temp_weapons(
+        &mut self,
+        weapons: BTreeMap<String, TempWeapon>,
+    ) -> Result<(), String> {
+        if self.tick != 0 || !self.retained.temp_weapons.is_empty() {
+            return Err("temp weapons must be prepared once before simulation".into());
+        }
+        let mut identity = Crc::default();
+        identity.update(&self.config_crc.to_le_bytes());
+        identity.update(b"temp-weapons-v1");
+        identity.update(&serde_json::to_vec(&weapons).map_err(|e| e.to_string())?);
+        self.config_crc = identity.value();
+        self.retained.temp_weapons = Arc::new(weapons);
+        Ok(())
+    }
+    /// A rider under a parachute draws with it, unlike any other contained object.
+    pub fn parachuting(&self, id: u32) -> bool {
+        self.parachutes.values().any(|p| p.rider == id)
+    }
+    /// A parachute object: drawn only when open (`setDrawableHidden(!m_opened)`).
+    pub fn parachute_closed(&self, id: u32) -> bool {
+        self.parachutes.get(&id).is_some_and(|p| !p.opened)
+    }
+    pub(super) fn hash_payloads(&self, words: &mut Vec<u32>) {
+        for (&id, f) in &self.flights {
+            words.extend([id, f.visible_delivered as u32, f.attempts as u32]);
+        }
+        for (&id, p) in &self.parachutes {
+            words.extend([id, p.rider, u32::from(p.opened)]);
+        }
+    }
+    /// `WeaponStore::createAndFireTempWeapon`, run after the frame's updates: dying
+    /// objects call it from callbacks that cannot deal damage themselves.
+    pub(super) fn fire_temp_weapon(&mut self, weapon: &str, source: u32, position: [f32; 3]) {
+        let Some(player) = self.object(source).map(|o| o.actor.player) else {
+            return;
+        };
+        self.pending_blasts.push(PendingBlast {
+            weapon: weapon.to_owned(),
+            source,
+            player,
+            position,
+        });
+    }
+    pub(super) fn flush_temp_weapons(&mut self, emit: &mut impl FnMut(Event)) {
+        for blast in std::mem::take(&mut self.pending_blasts) {
+            let Some(blast_data) = self.temp_blast(&blast) else {
+                self.boundary(blast.source, "weapon: temp weapon definition unsupported");
+                continue;
+            };
+            self.blast_damage(&blast_data, blast.position, emit);
+        }
+    }
+    fn temp_blast(&self, blast: &PendingBlast) -> Option<Blast> {
+        let w = self.retained.temp_weapons.get(&blast.weapon)?;
+        Some(Blast {
+            source: blast.source,
+            launcher: blast.source,
+            player: blast.player,
+            weapon: proj::Weapon {
+                template: String::new(),
+                speed: 0.0,
+                scatter: 0.0,
+                scatter_infantry: 0.0,
+                primary_radius: w.primary_radius,
+                secondary_radius: w.secondary_radius,
+                secondary_damage: w.secondary_damage,
+                collide_mask: 0,
+                affects: w.affects,
+                pitch: None,
+            },
+            damage: w.damage,
+            damage_type: w.damage_type,
+            death_type: w.death_type.clone(),
+            bonus_flags: 0,
+            bonus_set: None,
+        })
+    }
+    /// FireWeaponUpdate: the weapon at the object's own position, on its firing cadence.
+    pub(super) fn update_fire_weapon(&mut self, index: usize, slot: usize) -> u32 {
+        let o = self.objects[index].as_ref().unwrap();
+        let (id, position) = (o.actor.id, o.position);
+        let ModuleData::FireWeaponUpdate { weapon, .. } = &o.modules[slot] else {
+            return SLEEP_FOREVER;
+        };
+        let weapon = weapon.clone();
+        let weapon = weapon.as_str();
+        if o.actor.health <= 0.0 {
+            return SLEEP_FOREVER;
+        }
+        let Some(w) = self.retained.temp_weapons.get(weapon).cloned() else {
+            return SLEEP_FOREVER;
+        };
+        self.fire_temp_weapon(weapon, id, position);
+        if w.clip_size > 1 {
+            w.delay_frames.max(1)
+        } else {
+            w.reload_frames.max(w.delay_frames).max(1)
+        }
+    }
+    /// `DeliverPayloadNugget::create`: the transports of one formation.
+    pub(super) fn create_delivery(
+        &mut self,
+        d: &Delivery,
+        source: u32,
+        primary: [f32; 3],
+        secondary: [f32; 3],
+    ) {
+        let Some(player) = self.object(source).map(|o| o.actor.player) else {
+            return;
+        };
+        let (mut ccw, mut cw) = ([0.0; 2], [0.0; 2]);
+        if d.formation_size > 1 {
+            let (dx, dy) = (primary[0] - secondary[0], primary[1] - secondary[1]);
+            let length = (dx * dx + dy * dy).sqrt().max(1.0);
+            let (dx, dy) = (dx / length, dy / length);
+            ccw = [-dy + dx, dx + dy];
+            cw = [dy + dx, -dx + dy];
+        }
+        let data = Arc::new(d.clone());
+        for formation in 0..d.formation_size {
+            let multiplier = (((formation + 1) / 2) as f32 * d.formation_spacing) as i32 as f32;
+            let side = if formation % 2 == 1 { ccw } else { cw };
+            let offset = [side[0] * multiplier, side[1] * multiplier];
+            let mut start = primary;
+            let mut move_to = secondary;
+            let mut target = secondary;
+            start[0] += offset[0];
+            start[1] += offset[1];
+            move_to[0] += offset[0];
+            move_to[1] += offset[1];
+            target[0] += offset[0] * (1.0 - d.convergence_factor);
+            target[1] += offset[1] * (1.0 - d.convergence_factor);
+            if d.error_radius > 1.0 && formation > 0 {
+                let radius = self.random.logic.real(0.0, d.error_radius);
+                let angle = self.random.logic.real(0.0, PI * 2.0);
+                target[0] += radius * angle.cos();
+                target[1] += radius * angle.sin();
+            }
+            let orient = (move_to[1] - start[1]).atan2(move_to[0] - start[0]);
+            if d.distance_to_target > 0.0 {
+                start[0] -= orient.cos() * d.distance_to_target * 1.5;
+                start[1] -= orient.sin() * d.distance_to_target * 1.5;
+            }
+            start[2] = self.ground_height_clamped(start) + d.preferred_height;
+            let Some(transport) = self.new_payload_object(&d.transport, player, start, orient)
+            else {
+                return;
+            };
+            self.physics.remove(&transport);
+            let index = self.index(transport).unwrap();
+            self.objects[index].as_mut().unwrap().held = true;
+            self.flights.insert(
+                transport,
+                Flight {
+                    data: data.clone(),
+                    move_to,
+                    target,
+                    state: State::Approach,
+                    drop_delay_left: 0,
+                    visible_delivered: 0,
+                    attempts: 0,
+                    previous_distance_squared: f32::MAX,
+                },
+            );
+            for (name, count) in &d.payload {
+                for _ in 0..*count {
+                    let Some(item) = self.new_payload_object(name, player, start, orient) else {
+                        continue;
+                    };
+                    let rider = match &d.put_in_container {
+                        Some(container) => {
+                            let Some(chute) =
+                                self.new_payload_object(container, player, start, orient)
+                            else {
+                                continue;
+                            };
+                            self.physics.remove(&chute);
+                            self.add_to_contain(chute, item);
+                            let index = self.index(chute).unwrap();
+                            self.objects[index].as_mut().unwrap().held = true;
+                            self.parachutes.insert(
+                                chute,
+                                Parachute {
+                                    rider: item,
+                                    start_z: None,
+                                    opened: false,
+                                    fall_speed: 0.0,
+                                    landing: None,
+                                },
+                            );
+                            chute
+                        }
+                        None => item,
+                    };
+                    self.add_to_contain(transport, rider);
+                }
+            }
+        }
+    }
+    fn ground_height_clamped(&self, p: [f32; 3]) -> f32 {
+        let e = self
+            .terrain
+            .as_ref()
+            .unwrap()
+            .info()
+            .maximum_pathfind_extent;
+        self.ground_height(p[0].clamp(e.lo[0], e.hi[0]), p[1].clamp(e.lo[1], e.hi[1]))
+    }
+    fn new_payload_object(
+        &mut self,
+        unit: &str,
+        player: u32,
+        position: [f32; 3],
+        angle: f32,
+    ) -> Option<u32> {
+        let setup = Setup {
+            id: None,
+            player,
+            unit: unit.to_owned(),
+            position,
+            angle,
+            aim_inputs: AimInputs {
+                relative_angle: 0.0,
+                aim_delta: 0.0,
+                preventing_aim: false,
+            },
+            module_tags: None,
+            team: None,
+        };
+        let id = self.new_object(&setup).ok()?;
+        self.register_spawned(id).ok()?;
+        Some(id)
+    }
+    /// The transports and parachutes in flight, once a frame.
+    pub(super) fn update_payloads(&mut self) {
+        let ids: Vec<u32> = self.flights.keys().copied().collect();
+        for id in ids {
+            self.update_flight(id);
+        }
+        let ids: Vec<u32> = self.parachutes.keys().copied().collect();
+        for id in ids {
+            self.update_parachute(id);
+        }
+    }
+    /// One frame's straight flight toward `goal`.
+    fn fly(&mut self, id: u32, goal: [f32; 2], data: &Delivery) {
+        let Some(o) = self.object(id) else { return };
+        let position = o.position;
+        let Some(angle) = self
+            .partition
+            .as_ref()
+            .and_then(|p| p.entry(id))
+            .map(|e| e.angle)
+        else {
+            return;
+        };
+        let desired = (goal[1] - position[1]).atan2(goal[0] - position[0]);
+        let mut turn = desired - angle;
+        while turn > PI {
+            turn -= 2.0 * PI;
+        }
+        while turn < -PI {
+            turn += 2.0 * PI;
+        }
+        let angle = angle + turn.clamp(-data.turn_rate, data.turn_rate);
+        let x = position[0] + angle.cos() * data.speed;
+        let y = position[1] + angle.sin() * data.speed;
+        let ground = self.ground_height_clamped([x, y, 0.0]);
+        // ConsiderNewApproach and the dive keep the same height here.
+        let z = position[2] + (ground + data.preferred_height - position[2]) * 0.1;
+        let _ = self.set_position(id, [x, y, z]);
+        let _ = self.set_orientation(id, angle);
+    }
+    fn off_map(&self, position: [f32; 3]) -> bool {
+        let e = self
+            .terrain
+            .as_ref()
+            .unwrap()
+            .info()
+            .maximum_pathfind_extent;
+        position[0] < e.lo[0]
+            || position[1] < e.lo[1]
+            || position[0] > e.hi[0]
+            || position[1] > e.hi[1]
+    }
+    /// `DeliverPayloadAIUpdate::isCloseEnoughToTarget`.
+    fn close_enough(&mut self, id: u32) -> bool {
+        let Some(position) = self.object(id).map(|o| o.position) else {
+            return false;
+        };
+        let f = self.flights.get_mut(&id).unwrap();
+        let (dx, dy) = (position[0] - f.target[0], position[1] - f.target[1]);
+        let distance = dx * dx + dy * dy;
+        let inbound = f.previous_distance_squared > distance;
+        f.previous_distance_squared = distance;
+        let allowed = if inbound {
+            f.data.distance_to_target + f.data.pre_open_distance
+        } else {
+            f.data.distance_to_target
+        };
+        allowed * allowed > distance
+    }
+    fn update_flight(&mut self, id: u32) {
+        let Some(o) = self.object(id) else {
+            self.flights.remove(&id);
+            return;
+        };
+        if Self::effectively_dead(o) {
+            self.flights.remove(&id);
+            return;
+        }
+        let position = o.position;
+        let flight = self.flights[&id].clone();
+        let data = flight.data.clone();
+        // isOffMap sends every approaching state around again.
+        if !matches!(
+            flight.state,
+            State::HeadOffMap { .. } | State::RecoverFromOffMap { .. }
+        ) && self.off_map(position)
+            && !matches!(flight.state, State::Approach)
+        {
+            let reenter = self.tick + (data.turn_time as u32).max(1);
+            self.flights.get_mut(&id).unwrap().state = State::RecoverFromOffMap { reenter };
+            return;
+        }
+        match flight.state {
+            State::Approach => {
+                self.fly(id, [flight.move_to[0], flight.move_to[1]], &data);
+                if self.close_enough(id) {
+                    let f = self.flights.get_mut(&id).unwrap();
+                    f.state = State::Delivering;
+                    f.drop_delay_left = data.door_delay;
+                }
+            }
+            State::Delivering => {
+                self.fly(id, [flight.move_to[0], flight.move_to[1]], &data);
+                self.update_delivering(id);
+            }
+            State::ConsiderNewApproach { goal } => {
+                self.fly(id, goal, &data);
+                let p = self.object(id).unwrap().position;
+                if (p[0] - goal[0]).hypot(p[1] - goal[1]) < data.speed.max(10.0) {
+                    self.flights.get_mut(&id).unwrap().state = State::Approach;
+                }
+            }
+            State::RecoverFromOffMap { reenter } => {
+                if self.tick >= reenter {
+                    let edge = self.closest_edge_point(position);
+                    let angle = (flight.move_to[1] - edge[1]).atan2(flight.move_to[0] - edge[0]);
+                    let _ = self.set_position(id, [edge[0], edge[1], position[2]]);
+                    let _ = self.set_orientation(id, angle);
+                    self.flights.get_mut(&id).unwrap().state = State::Approach;
+                }
+            }
+            State::HeadOffMap { goal } => {
+                if self.off_map(position) {
+                    self.flights.remove(&id);
+                    self.queue_destroy(id);
+                    return;
+                }
+                self.fly(id, goal, &data);
+            }
+        }
+    }
+    /// `DeliveringState::update`: kick a dude out every so often.
+    fn update_delivering(&mut self, id: u32) {
+        let f = self.flights.get_mut(&id).unwrap();
+        if f.drop_delay_left > 0 {
+            f.drop_delay_left -= 1;
+            return;
+        }
+        let data = f.data.clone();
+        f.drop_delay_left = data.drop_delay;
+        if !self.close_enough(id) {
+            self.delivery_finished(id, false);
+            return;
+        }
+        let riders = self.riders(id);
+        let delivered = self.flights[&id].visible_delivered;
+        if riders.is_empty() && delivered >= data.visible_bones {
+            self.delivery_finished(id, true);
+            return;
+        }
+        let target = self.flights[&id].target;
+        let position = self.object(id).unwrap().position;
+        if let Some(&item) = riders.first() {
+            if data.fire_weapon {
+                self.boundary(id, "payload: FireWeapon delivery not ported");
+                self.remove_from_contain(id, item, false);
+                self.queue_destroy(item);
+            } else {
+                self.remove_from_contain(id, item, false);
+                let variance = |r: &mut World, v: f32| {
+                    if v > 0.0 {
+                        r.random.logic.real(-v, v)
+                    } else {
+                        0.0
+                    }
+                };
+                let drop = [
+                    position[0] + variance(self, data.drop_variance[0]) + data.drop_offset[0],
+                    position[1] + variance(self, data.drop_variance[1]) + data.drop_offset[1],
+                    position[2] + variance(self, data.drop_variance[2]) + data.drop_offset[2],
+                ];
+                let _ = self.set_position(item, drop);
+                if let Some(chute) = self.parachutes.get_mut(&item) {
+                    if data.parachute_directly {
+                        chute.landing = Some(target);
+                    }
+                } else {
+                    self.launch_bomb(id, item, &data);
+                }
+            }
+        }
+        let mut drops = data.visible_per_interval;
+        while drops > 0 && self.flights[&id].visible_delivered < data.visible_bones {
+            drops -= 1;
+            self.flights.get_mut(&id).unwrap().visible_delivered += 1;
+            self.drop_visible(id, &data, target);
+        }
+    }
+    /// A bomb keeps the transport's velocity (`InheritTransportVelocity`).
+    fn launch_bomb(&mut self, transport: u32, item: u32, data: &Delivery) {
+        if !data.inherit_velocity {
+            return;
+        }
+        let Some(angle) = self
+            .partition
+            .as_ref()
+            .and_then(|p| p.entry(transport))
+            .map(|e| e.angle)
+        else {
+            return;
+        };
+        let now = self.tick;
+        if let Some((_, physics)) = self.physics.get_mut(&item) {
+            let mass = physics.definition().mass;
+            let force = [
+                angle.cos() * data.speed * mass,
+                angle.sin() * data.speed * mass,
+                0.0,
+            ];
+            let _ = physics.apply_force(force, [angle.cos(), angle.sin()], now);
+        }
+    }
+    /// The visible payload: a missile fired at the target, or a bomb let go.
+    fn drop_visible(&mut self, id: u32, data: &Delivery, target: [f32; 3]) {
+        let Some(name) = &data.visible_template else {
+            return;
+        };
+        let Some((player, position)) = self.object(id).map(|o| (o.actor.player, o.position)) else {
+            return;
+        };
+        let Some(angle) = self
+            .partition
+            .as_ref()
+            .and_then(|p| p.entry(id))
+            .map(|e| e.angle)
+        else {
+            return;
+        };
+        let Some(payload) = self.new_payload_object(name, player, position, angle) else {
+            self.boundary(id, "payload: visible template not available");
+            return;
+        };
+        let index = self.index(payload).unwrap();
+        if self.missile_data(index).is_some() {
+            let blast = data.visible_weapon.as_ref().and_then(|w| {
+                self.temp_blast(&PendingBlast {
+                    weapon: w.clone(),
+                    source: payload,
+                    player,
+                    position,
+                })
+            });
+            let Some(mut blast) = blast else {
+                self.boundary(id, "payload: visible weapon unsupported");
+                self.queue_destroy(payload);
+                return;
+            };
+            blast.launcher = id;
+            let heading = [angle.cos(), angle.sin(), 0.0];
+            self.missile_fire(payload, id, None, target, heading, blast);
+        } else {
+            self.launch_bomb(id, payload, data);
+        }
+    }
+    /// STATE_SUCCESS goes HEAD_OFF_MAP; a miss goes CONSIDER_NEW_APPROACH until out of
+    /// attempts (`ConsiderNewApproachState`).
+    fn delivery_finished(&mut self, id: u32, success: bool) {
+        let position = self.object(id).unwrap().position;
+        let angle = self
+            .partition
+            .as_ref()
+            .and_then(|p| p.entry(id))
+            .map_or(0.0, |e| e.angle);
+        let f = self.flights.get_mut(&id).unwrap();
+        let data = f.data.clone();
+        if !success {
+            f.attempts += 1;
+            if f.attempts <= data.max_attempts {
+                let distance = data.speed / data.turn_rate.max(0.001) * 2.2;
+                f.state = State::ConsiderNewApproach {
+                    goal: [
+                        position[0] + angle.cos() * distance,
+                        position[1] + angle.sin() * distance,
+                    ],
+                };
+                return;
+            }
+        }
+        if data.self_destruct {
+            self.flights.remove(&id);
+            self.queue_destroy(id);
+            return;
+        }
+        // HeadOffMapState: straight ahead until off the map.
+        let far = 100_000.0;
+        f.state = State::HeadOffMap {
+            goal: [
+                position[0] + angle.cos() * far,
+                position[1] + angle.sin() * far,
+            ],
+        };
+    }
+    /// `ParachuteContain::update`: free fall to ParachuteOpenDist, open, drift down to
+    /// the landing point, then let the rider go on the ground (positions directly: its
+    /// sway and locomotor forces are not ported).
+    fn update_parachute(&mut self, id: u32) {
+        let Some(o) = self.object(id) else {
+            self.parachutes.remove(&id);
+            return;
+        };
+        // Still aboard the transport (`DISABLED_HELD`).
+        if o.contained_by.is_some() {
+            return;
+        }
+        let position = o.position;
+        let ground = self.ground_height_clamped(position);
+        let p = self.parachutes.get_mut(&id).unwrap();
+        let rider = p.rider;
+        let start = *p
+            .start_z
+            .get_or_insert(position[2].max(ground + 2.0 * PARACHUTE_OPEN_DISTANCE));
+        let mut next = position;
+        if p.opened {
+            next[2] -= PARACHUTE_DESCENT;
+            if let Some(landing) = p.landing {
+                let (dx, dy) = (landing[0] - next[0], landing[1] - next[1]);
+                let distance = dx.hypot(dy);
+                if distance > 1.0 {
+                    let step = PARACHUTE_DRIFT.min(distance) / distance;
+                    next[0] += dx * step;
+                    next[1] += dy * step;
+                }
+            }
+        } else {
+            p.fall_speed += FREE_FALL_GRAVITY / 30.0;
+            next[2] -= p.fall_speed;
+            if start - next[2] >= PARACHUTE_OPEN_DISTANCE {
+                p.opened = true;
+            }
+        }
+        let e = self
+            .terrain
+            .as_ref()
+            .unwrap()
+            .info()
+            .maximum_pathfind_extent;
+        next[0] = next[0].clamp(e.lo[0], e.hi[0]);
+        next[1] = next[1].clamp(e.lo[1], e.hi[1]);
+        let ground = self.ground_height(next[0], next[1]);
+        if next[2] <= ground {
+            next[2] = ground;
+            let _ = self.set_position(id, next);
+            self.parachutes.remove(&id);
+            self.remove_from_contain(id, rider, false);
+            let _ = self.set_position(rider, next);
+            self.queue_destroy(id);
+            return;
+        }
+        let _ = self.set_position(id, next);
+        if let Some(index) = self.index(rider) {
+            // positionContainedObjectsRelativeToContainer.
+            self.objects[index].as_mut().unwrap().position = next;
+        }
+    }
+}

@@ -48,7 +48,15 @@ struct Args {
 struct App {
     player: Playback,
     terrain: terrain::View,
-    dragging: [bool; 2],
+    /// Buttons held over the world (left, right, middle).
+    dragging: [bool; 3],
+    mode: input::Mode,
+    generals: bool,
+    /// Control groups (Ctrl+digit assigns, digit recalls).
+    groups: [Vec<u32>; 10],
+    /// The last left click, for double-click detection.
+    last_click: Option<(Instant, u32)>,
+    cursor_inside: bool,
     name: String,
     window: Option<Arc<Window>>,
     renderer: Option<Renderer>,
@@ -56,7 +64,7 @@ struct App {
     next_redraw: Instant,
     cursor: [f32; 2],
     /// Cursor at the last button press (left, right): a release nearby is a click.
-    pressed: [[f32; 2]; 2],
+    pressed: [[f32; 2]; 3],
     shift: bool,
     ctrl: bool,
     alt: bool,
@@ -77,16 +85,171 @@ impl App {
             Action::Restart => player.restart(),
             Action::Slower => player.slower(),
             Action::Faster => player.faster(),
+            Action::Slot(slot) => {
+                let slots = input::command_slots(&self.player);
+                if let Some(slot) = slots.iter().find(|s| s.slot == slot) {
+                    self.press_slot(slot);
+                }
+            }
+            Action::Queue(row) => {
+                if let Some(entry) = input::queue_rows(&self.player).get(row) {
+                    self.send(entry.cancel.clone());
+                }
+            }
+            Action::Look(at) => self.terrain.camera.set_look_at(at),
+            Action::Generals => self.generals = !self.generals,
+            Action::Purchase(index) => {
+                let slots = input::purchase_slots(&self.player);
+                if let Some(message) = slots
+                    .get(index)
+                    .and_then(|(_, slot)| input::purchase_message(&self.player, slot))
+                {
+                    self.send(message);
+                }
+            }
+            Action::Panel => {}
         }
         self.last = Instant::now();
     }
-    /// Sandbox input on the shared world (queued for the current frame).
-    fn input(&mut self, button: input::Button) {
-        let pick = input::pick(&self.terrain, &self.player, self.cursor);
-        match input::press(&mut self.player, button, pick) {
-            Ok(Some(record)) => eprintln!("{}", presentation::message_text(&record)),
-            Ok(None) => {}
+    /// Queue a GameMessage on the shared world's current frame.
+    fn send(&mut self, message: rsage_sim::objects::Message) {
+        match input::send(&mut self.player, message) {
+            Ok(record) => eprintln!("{}", presentation::message_text(&record)),
             Err(error) => eprintln!("input rejected: {error}"),
+        }
+    }
+    fn press_slot(&mut self, slot: &input::Slot) {
+        let (message, mode) = input::press_slot(&mut self.player, slot);
+        if let Some(message) = message {
+            self.send(message);
+        }
+        if let Some(mode) = mode {
+            self.mode = mode;
+        }
+    }
+    fn select(&mut self, objects: Vec<u32>) {
+        self.send(rsage_sim::objects::Message::DestroySelectedGroup);
+        if !objects.is_empty() {
+            self.send(rsage_sim::objects::Message::CreateSelectedGroup {
+                new_group: true,
+                objects,
+            });
+        }
+    }
+    /// The structure being placed, at its anchor or the cursor, for the preview.
+    fn placement(&self) -> Option<(String, u32, [f32; 3], f32)> {
+        let input::Mode::Place {
+            unit,
+            builder,
+            angle,
+            anchor,
+        } = &self.mode
+        else {
+            return None;
+        };
+        let at = anchor.or_else(|| input::ground(&self.terrain, &self.player, self.cursor))?;
+        Some((unit.clone(), *builder, at, *angle))
+    }
+    /// A left press on the world.
+    fn left_press(&mut self) {
+        if let input::Mode::Place { anchor, .. } = &mut self.mode {
+            *anchor = input::ground(&self.terrain, &self.player, self.cursor);
+        }
+    }
+    /// A left release: place, run the armed command, box select or click select.
+    fn left_release(&mut self, moved: f32) {
+        if let input::Mode::Place {
+            unit,
+            angle,
+            anchor: Some(position),
+            ..
+        } = self.mode.clone()
+        {
+            self.mode = input::Mode::Normal;
+            self.send(rsage_sim::objects::Message::DozerConstruct {
+                unit,
+                position,
+                angle,
+            });
+            return;
+        }
+        if self.mode != input::Mode::Normal {
+            let pick = input::pick(&self.terrain, &self.player, self.cursor);
+            if let Some(message) = input::mode_message(&self.player, &self.mode, pick) {
+                self.send(message);
+                self.mode = input::Mode::Normal;
+            }
+            return;
+        }
+        if moved >= 4.0 {
+            let start = self.pressed[0];
+            let group = input::box_select(&self.terrain, &self.player, start, self.cursor);
+            if !group.is_empty() {
+                self.select(group);
+            }
+            return;
+        }
+        let pick = input::pick(&self.terrain, &self.player, self.cursor);
+        let now = Instant::now();
+        if let (Some(input::Pick::Actor(id)), Some((at, last))) = (pick, self.last_click)
+            && id == last
+            && now.duration_since(at) < Duration::from_millis(400)
+        {
+            let group = input::same_type_on_screen(&self.terrain, &self.player, id);
+            self.select(group);
+            self.last_click = None;
+            return;
+        }
+        self.last_click = match pick {
+            Some(input::Pick::Actor(id)) => Some((now, id)),
+            _ => None,
+        };
+        if let Some(message) = input::select_message(&self.player, pick, self.shift) {
+            self.send(message);
+        }
+    }
+    /// A right click: cancel the armed command, else the context command.
+    fn right_click(&mut self) {
+        if self.mode != input::Mode::Normal {
+            self.mode = input::Mode::Normal;
+            return;
+        }
+        let pick = input::pick(&self.terrain, &self.player, self.cursor);
+        let message = match (pick, self.ctrl, self.alt) {
+            (Some(input::Pick::Ground(position)), true, _) => {
+                Some(rsage_sim::objects::Message::DoAttackMoveTo { position })
+            }
+            (Some(input::Pick::Ground(position)), _, true) => {
+                Some(rsage_sim::objects::Message::DoGuardPosition { position, mode: 0 })
+            }
+            _ => input::context_message(&self.player, pick),
+        };
+        if let Some(message) = message {
+            self.send(message);
+        }
+    }
+    /// A letter key presses the visible, matching command button.
+    fn hotkey(&mut self, key: char) -> bool {
+        let slots = input::command_slots(&self.player);
+        let Some(slot) = slots.iter().find(|s| s.hotkey == Some(key)) else {
+            return false;
+        };
+        self.press_slot(slot);
+        true
+    }
+    fn group_key(&mut self, digit: usize) {
+        if self.ctrl {
+            self.groups[digit] = input::selection(&self.player);
+        } else {
+            let core = self.player.world.core();
+            let alive: Vec<u32> = self.groups[digit]
+                .iter()
+                .copied()
+                .filter(|&id| core.object(id).is_some_and(|o| o.actor.health > 0.0))
+                .collect();
+            if !alive.is_empty() {
+                self.select(alive);
+            }
         }
     }
     fn focus(&mut self) {
@@ -135,17 +298,32 @@ impl ApplicationHandler for App {
                     let next = renderer.logical_position(position.x, position.y);
                     let dx = next[0] - self.cursor[0];
                     let dy = next[1] - self.cursor[1];
-                    if self.dragging[0] {
+                    if self.dragging[2] {
                         self.terrain.camera.orbit(dx, dy);
                     }
                     if self.dragging[1] {
                         self.terrain.camera.pan(dx / 1200.0, dy / 800.0);
                     }
                     self.cursor = next;
+                    // Dragging an anchored placement rotates the structure.
+                    if self.dragging[0]
+                        && let input::Mode::Place {
+                            anchor: Some(at), ..
+                        } = &self.mode
+                        && let Some(g) = input::ground(&self.terrain, &self.player, next)
+                        && (g[0] - at[0]).hypot(g[1] - at[1]) > 4.0
+                    {
+                        let turned = (g[1] - at[1]).atan2(g[0] - at[0]);
+                        if let input::Mode::Place { angle, .. } = &mut self.mode {
+                            *angle = turned;
+                        }
+                    }
                 }
             }
+            WindowEvent::CursorEntered { .. } => self.cursor_inside = true,
+            WindowEvent::CursorLeft { .. } => self.cursor_inside = false,
             WindowEvent::Focused(false) => {
-                self.dragging = [false; 2];
+                self.dragging = [false; 3];
                 self.terrain.camera.clear_keys();
             }
             WindowEvent::MouseWheel { delta, .. } => {
@@ -160,31 +338,38 @@ impl ApplicationHandler for App {
                 let index = match button {
                     MouseButton::Left => 0,
                     MouseButton::Right => 1,
+                    MouseButton::Middle => 2,
                     _ => return,
                 };
                 // A press released within 4 logical pixels is a click, not a drag.
                 let moved = (self.cursor[0] - self.pressed[index][0])
                     .hypot(self.cursor[1] - self.pressed[index][1]);
                 if down {
+                    if index == 0
+                        && let Some(action) = scene::hit_test(
+                            &self.player,
+                            &self.terrain.fog,
+                            self.generals,
+                            self.cursor,
+                        )
+                    {
+                        self.action(action);
+                        return;
+                    }
                     self.pressed[index] = self.cursor;
-                } else if self.dragging[index] && moved < 4.0 {
-                    self.input(if index == 0 && self.shift {
-                        input::Button::AddSelect
-                    } else if index == 1 && self.ctrl {
-                        input::Button::AttackMove
-                    } else if index == 1 && self.alt {
-                        input::Button::Guard
-                    } else {
-                        [input::Button::Select, input::Button::Command][index]
-                    });
+                    self.dragging[index] = true;
+                    if index == 0 {
+                        self.left_press();
+                    }
+                    return;
                 }
-                self.dragging[index] = down;
-                if down
-                    && button == MouseButton::Left
-                    && let Some(action) = scene::hit_test(self.cursor)
-                {
-                    self.dragging[0] = false;
-                    self.action(action);
+                if self.dragging[index] {
+                    self.dragging[index] = false;
+                    if index == 0 {
+                        self.left_release(moved);
+                    } else if index == 1 && moved < 4.0 {
+                        self.right_click();
+                    }
                 }
             }
             WindowEvent::ModifiersChanged(modifiers) => {
@@ -196,7 +381,20 @@ impl ApplicationHandler for App {
                 let down = event.state == ElementState::Pressed;
                 if let PhysicalKey::Code(code) = event.physical_key {
                     if code == KeyCode::Escape && down {
-                        event_loop.exit();
+                        if self.mode == input::Mode::Normal {
+                            event_loop.exit();
+                        } else {
+                            self.mode = input::Mode::Normal;
+                        }
+                        return;
+                    }
+                    // A letter that matches a visible command button is its hotkey.
+                    if down
+                        && !event.repeat
+                        && !self.ctrl
+                        && let Some(key) = letter(code)
+                        && self.hotkey(key)
+                    {
                         return;
                     }
                     self.terrain.camera.key(code, down);
@@ -216,12 +414,25 @@ impl ApplicationHandler for App {
                         }
                         None
                     }
+                    PhysicalKey::Code(KeyCode::KeyF) => {
+                        self.terrain.reveal = !self.terrain.reveal;
+                        self.terrain.invalidate_fog();
+                        None
+                    }
                     PhysicalKey::Code(KeyCode::KeyX) => {
-                        self.input(input::Button::Stop);
+                        if !input::selection(&self.player).is_empty() {
+                            self.send(rsage_sim::objects::Message::DoStop);
+                        }
                         None
                     }
                     PhysicalKey::Code(KeyCode::Delete) => {
-                        self.input(input::Button::Sell);
+                        if !input::selection(&self.player).is_empty() {
+                            self.send(rsage_sim::objects::Message::Sell);
+                        }
+                        None
+                    }
+                    PhysicalKey::Code(code) if digit(code).is_some() => {
+                        self.group_key(digit(code).unwrap());
                         None
                     }
                     PhysicalKey::Code(KeyCode::KeyP) => {
@@ -233,7 +444,7 @@ impl ApplicationHandler for App {
                     }
                     PhysicalKey::Code(KeyCode::Space) => Some(Action::Pause),
                     PhysicalKey::Code(KeyCode::ArrowRight) => Some(Action::Step),
-                    PhysicalKey::Code(KeyCode::KeyR) => Some(Action::Restart),
+                    PhysicalKey::Code(KeyCode::F5) => Some(Action::Restart),
                     PhysicalKey::Code(KeyCode::Equal | KeyCode::NumpadAdd) => Some(Action::Faster),
                     PhysicalKey::Code(KeyCode::Minus | KeyCode::NumpadSubtract) => {
                         Some(Action::Slower)
@@ -250,16 +461,56 @@ impl ApplicationHandler for App {
                 self.player.advance(elapsed);
                 let t = &mut self.terrain;
                 t.camera.advance(elapsed.as_secs_f32());
+                // Pan when the cursor rests at the window edge.
+                if self.cursor_inside && !self.dragging[1] && !self.dragging[2] {
+                    let dt = elapsed.as_secs_f32().min(0.1);
+                    let [x, y] = self.cursor;
+                    let edge = |low: bool, high: bool| {
+                        (f32::from(u8::from(low)) - f32::from(u8::from(high))) * dt * 0.6
+                    };
+                    t.camera.pan(
+                        edge(x < 6.0, x > render::WIDTH - 6.0),
+                        edge(y < 6.0, y > render::HEIGHT - 6.0),
+                    );
+                }
                 if let Err(error) = t.update_actor_poses(&self.player) {
                     self.fail(event_loop, error);
                     return;
                 }
                 self.last = now;
-                let mut canvas = scene::draw(&self.player, &self.name);
+                let drag = (self.dragging[0]
+                    && self.mode == input::Mode::Normal
+                    && (self.cursor[0] - self.pressed[0][0])
+                        .hypot(self.cursor[1] - self.pressed[0][1])
+                        >= 4.0)
+                    .then_some(self.pressed[0]);
+                let mut canvas = scene::draw(
+                    &scene::Hud {
+                        player: &self.player,
+                        view: Some(&self.terrain),
+                        mode: &self.mode,
+                        cursor: self.cursor,
+                        drag,
+                        generals: self.generals,
+                    },
+                    &self.name,
+                );
                 self.terrain.draw_pathfind_legend(&mut canvas);
+                let placement = self.placement();
+                let ghost = placement
+                    .as_ref()
+                    .map(|(unit, builder, at, angle)| terrain::Ghost {
+                        unit,
+                        position: *at,
+                        angle: *angle,
+                        legal: self
+                            .player
+                            .world
+                            .core()
+                            .placement_legal(*builder, unit, *at, *angle),
+                    });
                 if let Some(renderer) = &mut self.renderer {
-                    let instances = self.terrain.instances(&self.player);
-                    let extra = self.terrain.static_instances(&self.player);
+                    let (instances, extra) = self.terrain.instances(&self.player, ghost.as_ref());
                     if let Err(error) = renderer.draw(
                         &canvas,
                         Some(&self.terrain.camera),
@@ -285,6 +536,23 @@ impl ApplicationHandler for App {
         }
         event_loop.set_control_flow(ControlFlow::WaitUntil(self.next_redraw));
     }
+}
+/// The key's lowercase letter.
+fn letter(code: KeyCode) -> Option<char> {
+    use KeyCode::*;
+    const KEYS: [KeyCode; 26] = [
+        KeyA, KeyB, KeyC, KeyD, KeyE, KeyF, KeyG, KeyH, KeyI, KeyJ, KeyK, KeyL, KeyM, KeyN, KeyO,
+        KeyP, KeyQ, KeyR, KeyS, KeyT, KeyU, KeyV, KeyW, KeyX, KeyY, KeyZ,
+    ];
+    let index = KEYS.iter().position(|&k| k == code)?;
+    Some((b'a' + index as u8) as char)
+}
+fn digit(code: KeyCode) -> Option<usize> {
+    use KeyCode::*;
+    const KEYS: [KeyCode; 10] = [
+        Digit0, Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9,
+    ];
+    KEYS.iter().position(|&k| k == code)
 }
 fn main() -> Result<(), Box<dyn Error>> {
     execute(Args::parse(), &mut rsage_scenario::Session::default())
@@ -315,7 +583,7 @@ fn prepare(
             .initial
             .actors()
             .iter()
-            .filter(|a| presentation::presented(prepared.map_objects, a))
+            .filter(|a| presentation::presented(core, a))
         {
             let t = core.object(a.id).unwrap().template;
             if !order.contains(&t) {
@@ -348,7 +616,7 @@ fn prepare(
             .initial
             .actors()
             .iter()
-            .filter(|a| presentation::presented(prepared.map_objects, a))
+            .filter(|a| presentation::presented(core, a))
             .map(|a| (a.id, core.object(a.id).unwrap().template))
             .collect()
     };
@@ -399,7 +667,14 @@ fn prepare(
     for t in pending {
         let template = &player.templates[t];
         let draw = template.draw.as_ref().unwrap();
-        let model = load_model(vfs, template, draw)?;
+        // Templates that may appear later: a model that cannot load just stays undrawn.
+        let model = match load_model(vfs, template, draw) {
+            Ok(model) => model,
+            Err(error) => {
+                eprintln!("not drawn: {error}");
+                continue;
+            }
+        };
         let plan = model::prepare(&model);
         view.static_models.push(terrain::StaticModel {
             unit: template.name.clone(),
@@ -422,6 +697,7 @@ fn prepare(
         }
     }
     view.inspect = inspect;
+    view.update_fog(&player);
     view.enable_pathfind_grid()?;
     if let Some(cells) = &obstacles {
         view.show_obstacles(cells);
@@ -532,13 +808,18 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         player,
         terrain,
         name,
-        dragging: [false; 2],
+        dragging: [false; 3],
+        mode: input::Mode::Normal,
+        generals: false,
+        groups: Default::default(),
+        last_click: None,
+        cursor_inside: false,
         window: None,
         renderer: None,
         last: Instant::now(),
         next_redraw: Instant::now(),
         cursor: [0.0; 2],
-        pressed: [[0.0; 2]; 2],
+        pressed: [[0.0; 2]; 3],
         shift: false,
         ctrl: false,
         alt: false,
@@ -648,5 +929,201 @@ mod installed_team_preparation {
                 .iter()
                 .any(|s| s.units.iter().any(|u| u.name == "AmericaInfantryRanger"))
         );
+        command_bar_builds_and_trains(player);
+    }
+    /// The stock OCL powers that fly in: the paratroopers land near the target and the
+    /// planes leave; bombs and missiles do damage where they fall.
+    fn aircraft_powers_deliver(mut player: crate::playback::Playback, center: u32) {
+        use crate::input;
+        use rsage_sim::objects::Message;
+        let local = player.local.unwrap();
+        let powers = [
+            ("SCIENCE_Paradrop1", "SuperweaponParadropAmerica"),
+            ("SCIENCE_DaisyCutter", "SuperweaponDaisyCutter"),
+            (
+                "SCIENCE_A10ThunderboltMissileStrike1",
+                "SuperweaponA10ThunderboltMissileStrike",
+            ),
+        ];
+        let at = player.world.core().object(center).unwrap().position;
+        let target = [at[0] + 400.0, at[1] + 300.0, at[2]];
+        let start = player.world.core().objects().count();
+        let rangers = |player: &crate::playback::Playback| {
+            let core = player.world.core();
+            core.objects()
+                .filter(|o| {
+                    o.actor.player == local
+                        && core.templates()[o.template].name == "AmericaInfantryRanger"
+                })
+                .map(|o| (o.actor.id, o.position, core.contained_by(o.actor.id)))
+                .collect::<Vec<_>>()
+        };
+        for (science, power) in powers {
+            player.world.core_mut().grant_science(local, science);
+            input::send(
+                &mut player,
+                Message::DoSpecialPowerAtLocation {
+                    power: power.into(),
+                    position: target,
+                    angle: 0.0,
+                    source: Some(center),
+                },
+            )
+            .unwrap();
+        }
+        player.single_step();
+        let created = player.world.core().objects().count() - start;
+        assert!(created > 3, "the powers created their transports");
+        let mut peak = 0.0_f32;
+        for _ in 0..3000 {
+            player.world.step(|_| {});
+            peak = peak.max(rangers(&player).iter().map(|r| r.1[2]).fold(0.0, f32::max));
+        }
+        let landed = rangers(&player);
+        let notes = player
+            .world
+            .core()
+            .boundaries()
+            .iter()
+            .map(|b| b.note)
+            .collect::<std::collections::BTreeSet<_>>();
+        eprintln!("{notes:?}");
+        assert_eq!(landed.len(), 5, "{landed:?}");
+        for (_, p, inside) in landed {
+            assert!(inside.is_none());
+            assert!((p[0] - target[0]).hypot(p[1] - target[1]) < 60.0, "{p:?}");
+            let ground = player
+                .world
+                .core()
+                .terrain()
+                .unwrap()
+                .sample(p[0], p[1])
+                .unwrap()
+                .height;
+            assert!((p[2] - ground).abs() < 1.0);
+        }
+        assert!(peak > at[2] + 30.0, "they came down from the air");
+        let core = player.world.core();
+        assert!(
+            !core
+                .objects()
+                .any(|o| core.templates()[o.template].name == "AmericaJetCargoPlane"),
+            "the plane leaves the map"
+        );
+    }
+    /// The player's whole path: select the Dozer, press its Power Plant button, place it;
+    /// select the Command Center, train a Dozer from its button.
+    fn command_bar_builds_and_trains(mut player: crate::playback::Playback) {
+        use crate::input;
+        use rsage_sim::objects::Message;
+        let local = player.local.unwrap();
+        assert_eq!(local, 1);
+        let first = |player: &crate::playback::Playback, kind: &str| {
+            let core = player.world.core();
+            core.objects()
+                .find(|o| o.actor.player == local && core.templates()[o.template].is_kind_of(kind))
+                .map(|o| o.actor.id)
+                .unwrap()
+        };
+        let select = |player: &mut crate::playback::Playback, id| {
+            input::send(player, Message::DestroySelectedGroup).unwrap();
+            input::send(
+                player,
+                Message::CreateSelectedGroup {
+                    new_group: true,
+                    objects: vec![id],
+                },
+            )
+            .unwrap();
+            player.single_step();
+        };
+        let dozer = first(&player, "DOZER");
+        select(&mut player, dozer);
+        let slots = input::command_slots(&player);
+        let plant = slots
+            .iter()
+            .find(|s| s.button.object.as_deref() == Some("AmericaPowerPlant"))
+            .unwrap();
+        assert_eq!(plant.availability, rsage_sim::command::Availability::Ready);
+        assert!(plant.hotkey.is_some() && !plant.label.contains('&'));
+        assert!(plant.cost.unwrap() > 0);
+        let (_, mode) = input::press_slot(&mut player, plant);
+        let Some(input::Mode::Place { unit, builder, .. }) = mode else {
+            panic!("the Power Plant button arms a placement");
+        };
+        // Beside the Dozer: legal, and it is what the construct message will accept.
+        let core = player.world.core();
+        let at = core.object(builder).unwrap().position;
+        let spot = (0..40)
+            .flat_map(|i| [[i as f32 * 10.0, 80.0], [80.0, i as f32 * 10.0]])
+            .map(|[x, y]| [at[0] + x, at[1] + y, at[2]])
+            .find(|&p| core.placement_legal(builder, &unit, p, 0.0))
+            .expect("a legal Power Plant spot near the Dozer");
+        input::send(
+            &mut player,
+            Message::DozerConstruct {
+                unit,
+                position: spot,
+                angle: 0.0,
+            },
+        )
+        .unwrap();
+        player.single_step();
+        let report = player.world.core().construction_report().unwrap();
+        assert!(report.sites.values().any(|s| s.under_construction));
+        // Right click on the ground moves a unit; the bar shows what the producer offers.
+        let center = first(&player, "COMMANDCENTER");
+        select(&mut player, center);
+        let slots = input::command_slots(&player);
+        let train = slots
+            .iter()
+            .find(|s| s.button.object.as_deref() == Some("AmericaVehicleDozer"))
+            .unwrap();
+        let (message, _) = input::press_slot(&mut player, train);
+        input::send(&mut player, message.unwrap()).unwrap();
+        player.single_step();
+        let rows = input::queue_rows(&player);
+        assert_eq!(rows.len(), 1);
+        input::send(&mut player, rows[0].cancel.clone()).unwrap();
+        player.single_step();
+        assert!(input::queue_rows(&player).is_empty());
+        // Promotions: rank one's point buys the Spy Drone science, whose button appears.
+        let core = player.world.core();
+        assert_eq!(core.rank_of(local).unwrap().purchase_points, 1);
+        let drone = |player: &crate::playback::Playback| {
+            input::command_slots(player)
+                .into_iter()
+                .find(|s| s.button.special_power.as_deref() == Some("SpecialPowerSpyDrone"))
+        };
+        assert!(drone(&player).is_none());
+        let slots = input::purchase_slots(&player);
+        let (_, buy) = slots
+            .iter()
+            .find(|(_, s)| s.button.sciences.iter().any(|n| n == "SCIENCE_SpyDrone"))
+            .unwrap();
+        let message = input::purchase_message(&player, buy).unwrap();
+        input::send(&mut player, message).unwrap();
+        player.single_step();
+        let button = drone(&player).expect("the bought power shows on the Command Center");
+        assert_eq!(button.availability, rsage_sim::command::Availability::Ready);
+        let (message, mode) = input::press_slot(&mut player, &button);
+        assert!(message.is_none());
+        let mode = mode.unwrap();
+        let at = player.world.core().object(center).unwrap().position;
+        let count = player.world.core().objects().count();
+        let message = input::mode_message(
+            &player,
+            &mode,
+            Some(input::Pick::Ground([at[0] + 100.0, at[1], at[2]])),
+        )
+        .unwrap();
+        input::send(&mut player, message).unwrap();
+        player.single_step();
+        assert_eq!(player.world.core().objects().count(), count + 1);
+        assert_eq!(
+            drone(&player).unwrap().availability,
+            rsage_sim::command::Availability::NotReady
+        );
+        aircraft_powers_deliver(player, center);
     }
 }

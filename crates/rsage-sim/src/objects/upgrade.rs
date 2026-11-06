@@ -220,7 +220,7 @@ impl World {
     }
     /// `Object::affectedByUpgrade`: one of the object's upgrade modules would fire with
     /// the player's and object's completed upgrades plus `name`.
-    fn affected_by_upgrade(&self, id: u32, name: &str) -> bool {
+    pub(super) fn affected_by_upgrade(&self, id: u32, name: &str) -> bool {
         let Some(o) = self.object(id) else {
             return false;
         };
@@ -298,11 +298,31 @@ impl World {
                     self.objects[index].as_mut().unwrap().experience_scalar += add;
                 }
                 Effect::PowerPlant => self.add_power_bonus(index, 1),
+                Effect::SetVariant { bit } => self.take_set_variant(index, bit),
                 Effect::Unported { .. } => {
                     self.boundary(id, "upgrade: module type not ported");
                 }
             }
             self.objects[index].as_mut().unwrap().upgraded.push(slot);
+        }
+    }
+    /// `Object::setWeaponSetFlag` / `setArmorSetFlag(PLAYER_UPGRADE)`: the same-named
+    /// template with that set takes over, its clip full.
+    fn take_set_variant(&mut self, index: usize, bit: usize) {
+        let o = self.objects[index].as_ref().unwrap();
+        let current = &self.templates[o.template];
+        let bits = current.variant_bits | bit;
+        let Some(&(_, variant)) = current.variants.iter().find(|&&(b, _)| b == bits) else {
+            return;
+        };
+        let clip = self.templates[variant]
+            .definitions
+            .as_ref()
+            .map(|d| d.clip_size);
+        let o = self.objects[index].as_mut().unwrap();
+        o.template = variant;
+        if let Some(clip) = clip {
+            o.actor.ammo = clip;
         }
     }
     /// `Player::addPowerBonus` (`sign` 1) or `removePowerBonus` (-1): production changes

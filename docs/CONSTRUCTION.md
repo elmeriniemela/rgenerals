@@ -176,3 +176,10 @@ sandbox, right click a damaged friendly structure with a dozer selected.
 Not ported: bridges (their towers and scaffolds), repairing while a build task is pending
 (recorded as a boundary), the mine-clearing branch of the bored search, repair sounds and
 model conditions, shroud checks, and the other dozer types' tasks.
+
+## Clearing the footprint
+
+`BuildAssistant::clearRemovableForConstruction` destroys shrubbery, CLEARED_BY_BUILD
+objects and dead objects in the footprint; `moveObjectsForConstruction` orders the player's
+other units in it to a random point around the structure. Enemy and immobile objects make
+the location illegal. Neutral units do not move yet.

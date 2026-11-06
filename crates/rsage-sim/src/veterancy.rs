@@ -84,8 +84,18 @@ impl Rules {
 pub struct Experience {
     pub required: [i32; LEVEL_COUNT],
     pub value: [i32; LEVEL_COUNT],
+    /// `SkillPointValue`; None uses `value` (USE_EXP_VALUE_FOR_SKILL_VALUE).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill_points: Option<[i32; LEVEL_COUNT]>,
     /// `IsTrainable`: only trainable objects gain levels.
     pub trainable: bool,
+}
+
+impl Experience {
+    /// `ThingTemplate::getSkillPointValue`.
+    pub fn skill(&self, level: usize) -> i32 {
+        self.skill_points.map_or(self.value[level], |s| s[level])
+    }
 }
 
 /// Level for `experience` points (the `ExperienceTracker::addExperiencePoints` loop).

@@ -60,6 +60,9 @@ pub enum Effect {
     /// `PowerPlantUpgrade`: the owner's energy production gains the template's
     /// `EnergyBonus` (`Player::addPowerBonus`) until the object is deleted.
     PowerPlant,
+    /// `WeaponSetUpgrade` (bit 1) or `ArmorUpgrade` (bit 2): the PLAYER_UPGRADE set of
+    /// the object's template takes over.
+    SetVariant { bit: usize },
     /// A module type that is not ported.
     Unported { name: String },
 }

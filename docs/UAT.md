@@ -386,3 +386,13 @@ team. Inspect that fights look unchanged ([PARTITION](PARTITION.md#shroud-and-fo
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/skirmish-guard-area.json --paused
 ```
+
+## Playable skirmish
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/skirmish-play.json
+```
+
+Change: command bar, build placement, minimap, control groups, fog drawing and map objects.
+Look at: a whole match. Build with the Dozer, gather supplies, train, attack; button labels,
+hotkeys and gray states; the ghost's green/red; fog edges; map objects' models and picking.

@@ -28,16 +28,48 @@ lists each unit's health, shots and AI state, plus the latest "not ported" bound
 
 | Control | Action |
 |---|---|
+| Left click | Select your unit or structure (Shift adds; double click takes every on-screen unit of that type); empty ground deselects |
+| Left drag | Box-select your units |
+| Right click | Context command: attack an enemy; move; rally point for a selected producer; Dozer on your structure resumes or repairs; truck on supplies docks; unit on a transport or building enters |
+| Ctrl / Alt plus right click | Attack-move / guard the ground point |
+| Command bar buttons or their letter | The selected object's stock command set (below) |
+| Ctrl+digit, digit | Assign, recall a control group |
+| Minimap click | Look there |
+| Mouse at the window edge, WASD, right drag | Pan (a command letter wins over WASD while its button shows) |
+| Q/E, middle drag / wheel | Orbit / zoom |
+| C | Back to your units |
+| F | Spectate: drop the fog (no gameplay effect) |
+| G | Toggle the pathfinder classification overlay (green ground, red cliff, blue water, amber pinched, magenta structures) |
+| X / Delete | Stop / sell the selection |
 | Space or Pause/Play | Pause/resume |
 | Right arrow or Step | Pause and advance exactly one simulation tick |
-| R or Restart | Restore initial world, RNG, command cursor, expectations and indicators |
+| F5 or Restart | Restore initial world, RNG, command cursor, expectations and indicators |
 | Minus / Plus or Slower/Faster | 0.25x, 0.5x, 1x, 2x, 4x or 8x playback |
-| WASD / right drag | Pan camera (A left, D right relative to the view) |
-| Q/E / left drag | Orbit camera |
-| Wheel | Zoom |
-| C | Reframe the units |
-| G | Toggle the pathfinder classification overlay (green ground, red cliff, blue water, amber pinched, magenta structures) |
-| Escape / window close | Exit |
+| P | Save the session scenario |
+| Escape | Cancel the armed command, else exit |
+
+The top bar shows the time, money and power; the bottom panel the minimap, selection and
+production queue (click a row to cancel it), the command grid and playback controls.
+Scenarios with expectations add their review text and checks under the top bar.
+
+## Playing
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/skirmish-play.json
+```
+
+You are USA (north) against the stock USA AI on Tournament Desert. The command grid
+(`ControlBar::getCommandAvailability`, `processCommandUI`) shows the selection's stock
+`CommandSet` slots with their `generals.csf` labels and hotkeys, odd slots on the top row;
+gray buttons are restricted, green ones done or in progress. Dozer buttons arm a placement:
+a ghost follows the cursor, green when `isLocationLegalToBuild` passes; press to anchor,
+drag to rotate, release to build, right click to cancel. Attack-move, guard and rally
+buttons arm the next ground click. A group shows OK_FOR_MULTI_SELECT buttons only.
+Boundaries: labels instead of the original button art, no tooltips' description text,
+special powers, sciences and other unported commands stay gray, a rising model stands in
+for the construction clip plane, the fog is multiplied into terrain, and a fogged enemy
+structure shows its current state (ghost objects are not ported). Fog draws only the local
+player's view: hidden objects are not drawn or pickable.
 
 Units are the scenario templates' W3D model at authoritative positions and facing.
 Each unit's clip follows its object conditions: rifle fire while using its primary
@@ -48,9 +80,8 @@ zero, gold a hit; the muzzle mesh shows on shots. Only the Ranger skin
 units first produced during play. Other templates draw as static bind poses. Presented templates without a supported
 draw module, and loaded templates whose model fails to load, stop preparation with
 an error naming the template (and model for load failures). Supply piles use
-W3DSupplyDraw as a static full pile; depletion box hiding is not ported. Map ObjectsList objects
-are simulated but not drawn (scenario-placed neutral objects are); their structures
-appear in the G overlay.
+W3DSupplyDraw as a static full pile; depletion box hiding is not ported. Map ObjectsList objects with
+a model draw too (trees use W3DTreeDraw, which is not ported).
 
 ## Host/core boundary
 
@@ -63,16 +94,14 @@ Map scenarios specify absolute world Z for initial actors. Authors can obtain it
 with `rsage assets terrain --profile artifacts/stock.json --point X Y`. The viewer keeps the authoritative Z instead of silently adjusting a
 misplaced actor.
 
-## Sandbox input
+## Input path
 
-Object worlds accept commands. A left click (press and release within 4 logical
-pixels; drags still orbit/pan) on one of the local player's units selects it, Shift
-adds it; a right click on an enemy attacks it, on a friendly structure repairs it (dozers) and on the ground moves there, Ctrl plus right click on the ground attack-moves there, Alt plus right click guards the point; X stops, Delete sells the selected structures;
-P writes the session scenario (default `artifacts/sessions/session.json`, `--export`
-overrides). The local player owns the first presented unit. Picking casts the camera
-ray against presented units (8-unit radius cylinders) and then the logical terrain.
 Each input becomes an original GameMessage queued with `World::queue_message` on the
-current frame (D26). Sessions drop the source's review and expectations; replay one with
+current frame (D26); picking casts the camera ray against visible selectable or structure
+objects (their geometry, at least 8 units) and then the logical terrain. The local player
+owns the first non-map object. P writes the session scenario (default
+`artifacts/sessions/session.json`, `--export` overrides); it drops the source's review and
+expectations; replay one with
 `target/release/rsage sim run --profile artifacts/stock.json artifacts/sessions/session.json`.
 
 ## Automated headless verification

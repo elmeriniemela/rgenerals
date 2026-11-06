@@ -282,10 +282,10 @@ on; an unknown power is never true). Module timers follow `SpecialPowerModule`: 
 pre-built object starts its recharge (`ReloadTime`) at creation, a construction site
 does not, `SpecialPowerCreate` restarts it on build complete, `StartsPaused` pauses it,
 and `SharedSyncedTimer` powers use the player's ready frame, which starts ready on first
-query. Sciences are not ported, so powers with a `RequiredScience` (the USA General's
-powers) are never usable; the Command Center's Spy Satellite scan is ready at once and
-its fire action, like every special power execution, is a boundary note. A synthetic
-test covers the pause arithmetic.
+query. Powers with a `RequiredScience` need that science
+([promotions](UPGRADES.md#generals-promotions)); firing OCL powers lives in
+[AIRCRAFT](AIRCRAFT.md#payload-delivery), other module kinds are a boundary note. A
+synthetic test covers the pause arithmetic.
 
 ## Victory conditions
 

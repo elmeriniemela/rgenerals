@@ -87,6 +87,7 @@ fn world() -> World {
         minor: 1.0,
     };
     let spec = c::Spec {
+        sciences: vec![],
         geometry,
         height: 2.0,
         cost: 100,

@@ -80,6 +80,10 @@ impl Shroud {
             persist,
         }
     }
+    /// The cell grid: counts, low corner and 1 / cell size.
+    pub fn grid(&self) -> ([i32; 2], [f32; 2], f32) {
+        (self.counts, self.lo, self.inv)
+    }
     fn cells(&mut self, player: u32) -> &mut Vec<[i16; 2]> {
         let n = (self.counts[0] * self.counts[1]) as usize;
         self.levels.entry(player).or_insert_with(|| vec![[1, 0]; n])

@@ -23,6 +23,42 @@ pub struct Spec {
     pub modules: Vec<(String, bool)>,
     /// A `SpecialPowerCreate` module runs `onSpecialPowerCreation` on build complete.
     pub create: bool,
+    /// What each module (same order as `modules`) does when fired.
+    #[serde(default)]
+    pub kinds: Vec<Kind>,
+}
+
+/// `OCLSpecialPowerModuleData::m_createLoc`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CreateLocation {
+    EdgeNearSource,
+    EdgeNearTarget,
+    AtLocation,
+    UseOwnerObject,
+    AboveLocation,
+    EdgeFarthestFromTarget,
+}
+/// The module behind a special power.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Kind {
+    /// `OCLSpecialPower`: the default list, science upgrades of it and where it starts.
+    Ocl {
+        ocl: String,
+        upgrades: Vec<(String, String)>,
+        location: CreateLocation,
+    },
+    /// A module type that is not ported.
+    Unported { name: String },
+}
+
+/// What a fired power aims at.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Target {
+    None,
+    At([f32; 3], f32),
+    Object(u32),
 }
 
 /// `SpecialPowerModule::m_availableOnFrame`, `m_pausedCount` and `m_pausedOnFrame`.

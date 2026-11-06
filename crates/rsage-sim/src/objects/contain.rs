@@ -101,6 +101,9 @@ impl World {
     pub fn contained_by(&self, id: u32) -> Option<u32> {
         self.object(id)?.contained_by
     }
+    pub(super) fn under_construction_site(&self, id: u32) -> bool {
+        self.under_construction(id)
+    }
     fn under_construction(&self, id: u32) -> bool {
         self.construction
             .as_ref()
@@ -162,6 +165,10 @@ impl World {
         state.extra_slots + state.riders.len() as i32 + slots <= data.slots
     }
     /// `ActionManager::canEnterObject` for a transport.
+    /// AIUpdateInterface canEnter as the right click evaluates it.
+    pub fn can_enter(&self, id: u32, target: u32) -> bool {
+        self.can_enter_object(id, target, true)
+    }
     pub(super) fn can_enter_object(&self, id: u32, target: u32, check_capacity: bool) -> bool {
         let (Some(o), Some(t)) = (self.object(id), self.object(target)) else {
             return false;
@@ -586,11 +593,12 @@ impl World {
     }
     /// `removeFromContainViaIterator` with TransportContain::onRemoving; a dead
     /// container scatters the rider.
-    fn remove_from_contain(&mut self, container: u32, rider: u32, scatter: bool) {
+    pub(super) fn remove_from_contain(&mut self, container: u32, rider: u32, scatter: bool) {
         let (Some(ci), Some(ri)) = (self.index(container), self.index(rider)) else {
             return;
         };
-        let data = self.transport_data(ci).unwrap();
+        // A ParachuteContain has no transport data.
+        let data = self.transport_data(ci);
         let state = self.objects[ci].as_mut().unwrap().contain.as_mut().unwrap();
         let Some(slot) = state.riders.iter().position(|&r| r == rider) else {
             return;
@@ -619,15 +627,15 @@ impl World {
         let slots = self.templates[template].transport_slots;
         let state = self.objects[ci].as_mut().unwrap().contain.as_mut().unwrap();
         state.extra_slots -= slots - 1;
-        state.exit_not_busy = now + data.exit_delay;
+        state.exit_not_busy = now + data.as_ref().map_or(0, |d| d.exit_delay);
         let o = self.objects[ri].as_mut().unwrap();
         o.held = false;
         o.contained_by = None;
         self.handle_shroud(rider);
-        if data.garrison.is_some() {
+        if data.as_ref().is_some_and(|d| d.garrison.is_some()) {
             self.garrison_on_removing(ci, ri);
         }
-        if data.go_aggressive {
+        if data.is_some_and(|d| d.go_aggressive) {
             self.boundary(
                 rider,
                 "transport: AI attitude (GoAggressiveOnExit) not ported",

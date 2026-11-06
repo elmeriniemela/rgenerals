@@ -88,3 +88,20 @@ point parts of `scoreTheKill`, `Upgrade_Veterancy_*` upgrades and the modules th
 trigger, weapon and armor sets conditioned on a level (a boundary note records them),
 pilot ejection and veterancy-inheriting creations, sounds and level-up animations.
 Other bonus conditions (horde, garrisoned, battle plans, solo-AI) have no provider yet.
+
+## Generals' promotions
+
+`science.rs` ports `RankInfoStore`, `ScienceStore` and the Player's rank state. A kill gives
+`addSkillPointsForKill` (`SkillPointValue`, else the victim's `ExperienceValue`), promotions
+add purchase points and granted sciences, and MSG_PURCHASE_SCIENCE follows
+`isCapableOfPurchasingScience`. `ProductionPrerequisite` sciences, button sciences and
+`RequiredScience` powers read it. The viewer's GENERAL panel lists the PlayerTemplate's
+Rank 1, 3 and 8 sets. Not ported: the stock AI spending points (`AIPlayer`'s science choice)
+and the skill modifier.
+
+## Upgraded sets
+
+`WeaponSetUpgrade` and `ArmorUpgrade` swap the object to a same-named template variant built
+from its `PLAYER_UPGRADE` sets (`ThingTemplate::variants`), with a full clip. A launch bone
+that exists only on the upgraded model launches from the object's origin. The remaining
+upgrade module types stay a boundary note.

@@ -28,6 +28,9 @@ pub struct Spec {
     pub energy_bonus: i32,
     pub allowed: Vec<String>,
     pub prerequisites: Vec<Vec<String>>,
+    /// `Science` prerequisites (`ProductionPrerequisite`): all needed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sciences: Vec<String>,
     pub buildable: bool,
     pub maximum: u32,
     pub exit_width: f32,

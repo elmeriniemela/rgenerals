@@ -4,7 +4,7 @@
 use crate::factory::{boolean, flags, int, last, real, uint};
 use rsage_assets::data::{Catalog, Entry, Value, table};
 use rsage_assets::{Error, Result};
-use rsage_sim::ocl::{self, Generic, Nugget, Ocl};
+use rsage_sim::ocl::{self, Delivery, Generic, Nugget, Ocl};
 
 /// The debris object every `CreateDebris` nugget creates.
 pub const DEBRIS_TEMPLATE: &str = "GenericDebris";
@@ -107,6 +107,57 @@ fn generic(fields: &[Entry], objects: bool) -> Result<Generic> {
     })
 }
 
+fn text(fields: &[Entry], token: &str) -> Option<String> {
+    match last(fields, token)? {
+        Value::Str(s) => Some(s.clone()),
+        Value::Tokens(t) | Value::Strings(t) => t.first().cloned(),
+        _ => None,
+    }
+}
+/// `DeliverPayloadNugget::parse`; the locomotor values come from the host's template.
+fn delivery(fields: &[Entry]) -> Delivery {
+    let coord = |token: &str| match last(fields, token) {
+        Some(Value::Reals(v)) if v.len() == 3 => [v[0], v[1], v[2]],
+        _ => [0.0; 3],
+    };
+    let payload = fields
+        .iter()
+        .filter(|e| e.token == "Payload")
+        .filter_map(|e| match &e.value {
+            Value::Tokens(t) | Value::Strings(t) => Some((
+                t.first()?.clone(),
+                t.get(1).and_then(|n| n.parse().ok()).unwrap_or(1),
+            )),
+            Value::Str(s) => Some((s.clone(), 1)),
+            _ => None,
+        })
+        .collect();
+    Delivery {
+        transport: text(fields, "Transport").unwrap_or_default(),
+        formation_size: int(fields, "FormationSize", 1),
+        formation_spacing: real(fields, "FormationSpacing", 25.0),
+        convergence_factor: real(fields, "WeaponConvergenceFactor", 0.0),
+        error_radius: real(fields, "WeaponErrorRadius", 0.0),
+        payload,
+        put_in_container: text(fields, "PutInContainer"),
+        distance_to_target: real(fields, "DeliveryDistance", 0.0),
+        pre_open_distance: real(fields, "PreOpenDistance", 0.0),
+        max_attempts: int(fields, "MaxAttempts", 0),
+        drop_offset: coord("DropOffset"),
+        drop_variance: coord("DropVariance"),
+        drop_delay: uint(fields, "DropDelay", 0),
+        fire_weapon: boolean(fields, "FireWeapon", false),
+        self_destruct: boolean(fields, "SelfDestructObject", false),
+        visible_bones: int(fields, "VisibleNumBones", 0),
+        visible_template: text(fields, "VisiblePayloadTemplateName"),
+        visible_weapon: text(fields, "VisiblePayloadWeaponTemplate"),
+        visible_per_interval: int(fields, "VisibleItemsDroppedPerInterval", 1),
+        inherit_velocity: boolean(fields, "InheritTransportVelocity", false),
+        parachute_directly: boolean(fields, "ParachuteDirectly", false),
+        ..Default::default()
+    }
+}
+
 /// The named list (the last definition replaces earlier ones, as `ocl.clear()` does).
 pub fn load(catalog: &Catalog, name: &str) -> Result<Option<Ocl>> {
     let Some(block) = catalog.definitions("ObjectCreationList", name).pop() else {
@@ -121,6 +172,12 @@ pub fn load(catalog: &Catalog, name: &str) -> Result<Option<Ocl>> {
             ("CreateDebris", Value::Block { fields, .. }) => {
                 Nugget::Generic(Box::new(generic(fields, false)?))
             }
+            ("DeliverPayload", Value::Block { fields, .. }) => {
+                Nugget::DeliverPayload(Box::new(delivery(fields)))
+            }
+            ("FireWeapon", Value::Block { fields, .. }) => Nugget::FireWeapon {
+                weapon: text(fields, "Weapon").unwrap_or_default(),
+            },
             (other, _) => Nugget::Unsupported { name: other.into() },
         });
     }
@@ -131,12 +188,21 @@ pub fn load(catalog: &Catalog, name: &str) -> Result<Option<Ocl>> {
 pub fn templates(ocl: &Ocl) -> Vec<String> {
     let mut out = vec![];
     for nugget in &ocl.nuggets {
-        if let Nugget::Generic(g) = nugget {
-            if g.names_are_objects {
-                out.extend(g.names.iter().cloned());
-            } else if !g.names.is_empty() {
-                out.push(DEBRIS_TEMPLATE.to_owned());
+        match nugget {
+            Nugget::Generic(g) => {
+                if g.names_are_objects {
+                    out.extend(g.names.iter().cloned());
+                } else if !g.names.is_empty() {
+                    out.push(DEBRIS_TEMPLATE.to_owned());
+                }
             }
+            Nugget::DeliverPayload(d) => {
+                out.push(d.transport.clone());
+                out.extend(d.payload.iter().map(|(name, _)| name.clone()));
+                out.extend(d.put_in_container.clone());
+                out.extend(d.visible_template.clone());
+            }
+            _ => {}
         }
     }
     out

@@ -1,5 +1,6 @@
 //! Read-only access to original game content. No renderer or platform services.
 pub mod big;
+pub mod csf;
 pub mod data;
 pub mod ini;
 pub mod map;
