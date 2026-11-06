@@ -127,3 +127,12 @@ once the truck machine is BUSY again and not wanted, and a dozer task pulls it s
 (`exitingSupplyTruckState`). The dozer machine only runs in AS_DOZER. `AIPlayer::findDozer` will
 not take a Worker that is ferrying. `getUpgradedSupplyBoost` pays the Chinook's Supply Lines and
 the Worker's Shoes boost per delivery. Not ported: the Worker's mine-clearing weapon set.
+
+## SpawnBehavior
+
+Stinger Sites, Tunnel Networks and Angry Mobs keep `SpawnNumber` units: `SpawnBehavior::update` polls
+every 15 frames, creates one spawn per due replacement time and cycles `SpawnTemplateName`s. A dead
+member schedules a replacement after `SpawnReplaceDelay`; `AggregateHealth` destroys a parent with no
+members; `SpawnedRequireSpawner` members die with it. Slaves follow through `SlavedUpdate`. Subset:
+a parent without a production exit stands its spawns in a ring (spawn point bones and budding are not
+read), and `MobMemberSlavedUpdate` and orphan reclaiming are not ported.

@@ -317,6 +317,9 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 {
                     wanted.push(object.clone());
                 }
+                if let rsage_sim::objects::ModuleData::Spawner { data, .. } = &module.data {
+                    wanted.extend(data.templates.iter().filter(|t| store.contains(t)).cloned());
+                }
                 if let rsage_sim::objects::ModuleData::ParticleCannon { data, .. } = &module.data {
                     wanted.extend(data.remnant.iter().filter(|t| store.contains(t)).cloned());
                 }
@@ -853,6 +856,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::AutoFindHealing { .. } => ("AutoFindHealingUpdate", true),
                 ModuleData::InactiveBody { .. } => ("InactiveBody", true),
                 ModuleData::AssistedTargeting { .. } => ("AssistedTargetingUpdate", true),
+                ModuleData::Spawner { .. } => ("SpawnBehavior", true),
                 ModuleData::OneShotSpawn { .. } => ("SpawnBehavior", true),
             };
             modules.entry(name.into()).or_default()[usize::from(!ported)] += 1;

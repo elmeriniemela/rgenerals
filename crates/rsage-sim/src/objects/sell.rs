@@ -40,6 +40,7 @@ impl World {
             },
         );
         self.objects[index].as_mut().unwrap().sold = true;
+        self.tunnel_sold(index);
         // OBJECT_STATUS_UNSELECTABLE: deselect for every player.
         for selection in self.selections.values_mut() {
             selection.retain(|&object| object != id);

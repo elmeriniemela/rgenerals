@@ -119,3 +119,11 @@ Ambulance parked beside it.
 `AffectsWholePlayer` (noted when reached), computer players' heal-pad search
 (`aiGetHealed`), its toxin-cleaning weapon and CleanupHazardUpdate, heal icons and particle systems,
 `stopHealing`/`undoUpgrade` callers and RemovesUpgrades.
+
+## Tunnel networks
+
+`TunnelContain` shares one `TunnelTracker` per player: riders are listed on the first living built
+tunnel, up to GameData `MaxTunnelCapacity`, and may leave by any tunnel, scattering around it. Each
+tunnel heals the riders over `TimeForFullHeal`. The last tunnel to die destroys them; otherwise they
+move to another tunnel, and selling the last one lets them out. Aircraft stay out. Not ported: the
+tunnel's nemesis tracking.

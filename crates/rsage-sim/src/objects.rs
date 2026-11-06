@@ -34,7 +34,7 @@ mod scripts;
 mod sell;
 mod shroud;
 pub mod skirmish_ai;
-mod spawn;
+pub mod spawn;
 mod special_power;
 mod start;
 pub mod stealth;
@@ -315,6 +315,11 @@ pub enum ModuleData {
         tag: String,
         unit: String,
     },
+    /// SpawnBehavior: slaves or free-willed units kept up to SpawnNumber.
+    Spawner {
+        tag: String,
+        data: spawn::SpawnData,
+    },
     /// SupplyCenterDockUpdate / SupplyWarehouseDockUpdate.
     Dock {
         tag: String,
@@ -383,6 +388,7 @@ impl ModuleData {
             | Self::InstantDeath { tag, .. }
             | Self::Physics { tag }
             | Self::OneShotSpawn { tag, .. }
+            | Self::Spawner { tag, .. }
             | Self::Production { tag }
             | Self::Dock { tag, .. }
             | Self::Lifetime { tag }
@@ -3733,6 +3739,7 @@ impl World {
                 ModuleData::Projectile { .. } => self.update_projectile(index, &mut emit),
                 ModuleData::Missile { .. } => self.update_missile(index, &mut emit),
                 ModuleData::OneShotSpawn { .. } => self.update_one_shot_spawn(index, slot),
+                ModuleData::Spawner { .. } => self.update_spawner(index, slot),
                 ModuleData::AutoHeal { .. } => self.update_auto_heal(index, slot),
                 ModuleData::Transport { .. } => self.update_transport(index),
                 ModuleData::Physics { .. }
@@ -4061,12 +4068,14 @@ impl World {
         // Object::onDie: handlePartitionCellMaintenance; the dead object stops looking.
         self.handle_shroud(id);
         self.cancel_all_production(id);
+        self.spawn_member_died(index);
         let mut handled = false;
         let mut slow_started = false;
         for module in modules {
             let status = self.death_status(id);
             match module {
                 ModuleData::OneShotSpawn { .. } => self.orphan_one_shot_spawns(index),
+                ModuleData::Spawner { .. } => self.spawner_died(index),
                 ModuleData::DestroyDie { mux, .. } if mux.applicable(death, level, &status) => {
                     self.queue_destroy(id);
                     handled = true;
@@ -5356,6 +5365,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::AutoFindHealing { .. }
         | ModuleData::AssistedTargeting { .. } => update,
         ModuleData::OneShotSpawn { unit, .. } => update && !unit.is_empty(),
+        ModuleData::Spawner { .. } => update,
         ModuleData::Stub { name, .. } => !name.is_empty(),
     };
     let wakes = |steps: &[ConstructStep]| {

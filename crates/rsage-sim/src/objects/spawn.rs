@@ -6,6 +6,28 @@ use super::*;
 pub(super) struct State {
     next_check: u32,
     spawned: Option<u32>,
+    /// SpawnBehavior: `m_replacementTimes`, `m_spawnIDs`, the template cursor and the
+    /// one-shot countdown.
+    inited: bool,
+    stopped: bool,
+    replacements: Vec<u32>,
+    members: Vec<u32>,
+    next_template: usize,
+    one_shot_left: u32,
+}
+
+/// `SpawnBehaviorModuleData`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SpawnData {
+    pub number: u32,
+    pub replace_delay: u32,
+    pub templates: Vec<String>,
+    pub one_shot: bool,
+    pub require_spawner: bool,
+    pub free_will: bool,
+    pub aggregate: bool,
+    pub initial_burst: u32,
 }
 
 impl World {
@@ -91,6 +113,196 @@ impl World {
         for id in children {
             if let Some(index) = self.index(id) {
                 self.objects[index].as_mut().unwrap().producer = 0;
+            }
+        }
+    }
+}
+
+impl World {
+    /// `SpawnBehavior::update`: every 15 frames, one spawn per due replacement time.
+    pub(super) fn update_spawner(&mut self, index: usize, slot: usize) -> u32 {
+        let now = self.tick;
+        let o = self.objects[index].as_ref().unwrap();
+        let ModuleData::Spawner { data, .. } = o.modules[slot].clone() else {
+            unreachable!()
+        };
+        let id = o.actor.id;
+        let produced = o.producer != 0;
+        let under_construction = self.under_construction_site(id);
+        let neutral = o.actor.player >= MAP_PLAYER_BASE;
+        let o = self.objects[index].as_mut().unwrap();
+        let state = o.spawn_states.entry(slot).or_default();
+        if !state.inited {
+            state.inited = true;
+            state.one_shot_left = data.number;
+            state.replacements = (0..data.number)
+                .map(|i| {
+                    if data.initial_burst > 0 {
+                        u32::from(produced)
+                    } else {
+                        i
+                    }
+                })
+                .collect();
+        }
+        if now < state.next_check {
+            return SLEEP_NONE;
+        }
+        state.next_check = now + 15;
+        if state.stopped || under_construction || o.sold || o.actor.health <= 0.0 || neutral {
+            return SLEEP_NONE;
+        }
+        let due: Vec<u32> = state
+            .replacements
+            .iter()
+            .copied()
+            .filter(|&r| now > r)
+            .collect();
+        for replacement in due {
+            if self.create_spawn(index, slot, &data) {
+                let state = self.spawn_state(index, slot);
+                if let Some(at) = state.replacements.iter().position(|&r| r == replacement) {
+                    state.replacements.remove(at);
+                }
+            }
+        }
+        let state = self.spawn_state(index, slot);
+        if data.one_shot && state.one_shot_left == 0 {
+            state.stopped = true;
+        }
+        SLEEP_NONE
+    }
+    fn spawn_state(&mut self, index: usize, slot: usize) -> &mut State {
+        self.objects[index]
+            .as_mut()
+            .unwrap()
+            .spawn_states
+            .entry(slot)
+            .or_default()
+    }
+    /// `SpawnBehavior::createSpawn`. The parent's exit bones are not read: without a
+    /// production exit the spawn stands around the parent at SpawnPoint distance.
+    fn create_spawn(&mut self, index: usize, slot: usize, data: &SpawnData) -> bool {
+        let o = self.objects[index].as_ref().unwrap();
+        let (id, player, template, center) = (o.actor.id, o.actor.player, o.template, o.position);
+        // A world without movement (the factory census) creates nothing.
+        if !self.movement_enabled {
+            return false;
+        }
+        let cursor = o.spawn_states.get(&slot).map_or(0, |s| s.next_template);
+        let Some(name) = data.templates.get(cursor % data.templates.len().max(1)) else {
+            return false;
+        };
+        let Some(unit) = self.templates.iter().position(|t| t.name == *name) else {
+            self.boundary(id, "spawn: template unavailable");
+            return false;
+        };
+        let spec = self
+            .production
+            .as_ref()
+            .and_then(|p| p.specs[template].clone());
+        let spawned = match spec {
+            Some(spec)
+                if matches!(
+                    spec.exit,
+                    crate::production::Exit::SupplyCenter | crate::production::Exit::Default
+                ) =>
+            {
+                self.exit_unit_notified(id, unit, &spec, 0, true)
+            }
+            _ => {
+                let major = self
+                    .retained
+                    .geometries
+                    .get(template)
+                    .map_or(10.0, |g| g.major);
+                let step = cursor as f32 * std::f32::consts::TAU / data.number.max(1) as f32;
+                let (x, y) = (
+                    center[0] + step.cos() * (major + 15.0),
+                    center[1] + step.sin() * (major + 15.0),
+                );
+                let z = self.ground_height(x, y);
+                self.new_payload_object(name, player, [x, y, z], step)
+            }
+        };
+        let Some(spawned) = spawned else {
+            return false;
+        };
+        if let Some(c) = self.index(spawned) {
+            let child = self.objects[c].as_mut().unwrap();
+            child.producer = id;
+            // SlavedUpdateInterface::onEnslave.
+            if !data.free_will {
+                child.slaver = Some(id);
+            }
+        }
+        let state = self.spawn_state(index, slot);
+        state.members.push(spawned);
+        state.next_template = cursor + 1;
+        if data.one_shot {
+            state.one_shot_left = state.one_shot_left.saturating_sub(1);
+        }
+        true
+    }
+    /// `SpawnBehavior::onSpawnDeath`, called for the dying object's producer.
+    pub(super) fn spawn_member_died(&mut self, index: usize) {
+        let o = self.objects[index].as_ref().unwrap();
+        let (id, parent) = (o.actor.id, o.producer);
+        if parent == 0 {
+            return;
+        }
+        let now = self.tick;
+        let Some(p) = self.index(parent) else {
+            return;
+        };
+        let slots: Vec<usize> = self.objects[p]
+            .as_ref()
+            .unwrap()
+            .modules
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| matches!(m, ModuleData::Spawner { .. }))
+            .map(|(slot, _)| slot)
+            .collect();
+        for slot in slots {
+            let ModuleData::Spawner { data, .. } =
+                self.objects[p].as_ref().unwrap().modules[slot].clone()
+            else {
+                continue;
+            };
+            let state = self.spawn_state(p, slot);
+            let Some(at) = state.members.iter().position(|&m| m == id) else {
+                continue;
+            };
+            state.members.remove(at);
+            state.replacements.push(now + data.replace_delay);
+            // AggregateHealth: "I'm dead without my spawn".
+            if state.members.is_empty() && data.aggregate {
+                self.queue_destroy(parent);
+            }
+        }
+    }
+    /// `SpawnBehavior::onDie`: members lose their producer; those requiring it die too.
+    pub(super) fn spawner_died(&mut self, index: usize) {
+        let o = self.objects[index].as_ref().unwrap();
+        let spawners: Vec<(usize, bool)> = o
+            .modules
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, m)| match m {
+                ModuleData::Spawner { data, .. } => Some((slot, data.require_spawner)),
+                _ => None,
+            })
+            .collect();
+        for (slot, require) in spawners {
+            let members = self.spawn_state(index, slot).members.clone();
+            for member in members {
+                if let Some(c) = self.index(member) {
+                    self.objects[c].as_mut().unwrap().producer = 0;
+                    if require {
+                        self.kill_object(member);
+                    }
+                }
             }
         }
     }

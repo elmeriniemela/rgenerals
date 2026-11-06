@@ -7,6 +7,9 @@ use super::*;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TransportData {
+    /// TunnelContain's `TimeForFullHeal`: riders live in the player's TunnelTracker.
+    #[serde(default)]
+    pub tunnel: Option<f32>,
     pub slots: i32,
     /// `HealthRegen%PerSec`.
     pub health_regen: f32,
@@ -88,9 +91,94 @@ impl World {
     }
     /// The riders of a container, in contain-list order.
     pub fn riders(&self, id: u32) -> Vec<u32> {
-        self.object(id)
+        self.object(self.tunnel_primary(id))
             .and_then(|o| o.contain.as_ref())
             .map_or(vec![], |c| c.riders.clone())
+    }
+    /// The player's TunnelTracker lives on their first living built tunnel; any other
+    /// container is its own.
+    fn tunnel_primary(&self, id: u32) -> u32 {
+        let Some(o) = self.object(id) else {
+            return id;
+        };
+        if !Self::transport_data_of(o).is_some_and(|d| d.tunnel.is_some()) {
+            return id;
+        }
+        let player = o.actor.player;
+        self.objects()
+            .filter(|t| {
+                t.actor.player == player
+                    && Self::transport_data_of(t).is_some_and(|d| d.tunnel.is_some())
+                    && !Self::effectively_dead(t)
+                    && !t.sold
+                    && !self.under_construction(t.actor.id)
+                    && !self.pending_destroy.contains(&t.actor.id)
+            })
+            .map(|t| t.actor.id)
+            .min()
+            .unwrap_or(id)
+    }
+    /// `TunnelContain::onDie` -> `TunnelTracker::onTunnelDestroyed`: the last tunnel takes
+    /// its riders with it; otherwise they move to a remaining tunnel.
+    fn tunnel_destroyed(&mut self, index: usize) {
+        let id = self.objects[index].as_ref().unwrap().actor.id;
+        let Some(state) = self.objects[index].as_mut().unwrap().contain.take() else {
+            return;
+        };
+        let primary = self.tunnel_primary(id);
+        if primary == id {
+            for rider in state.riders {
+                self.queue_destroy(rider);
+            }
+            return;
+        }
+        let riders = state.riders.clone();
+        if let Some(ci) = self.index(primary) {
+            self.objects[ci].as_mut().unwrap().contain = Some(state);
+        }
+        for rider in riders {
+            if let Some(ri) = self.index(rider) {
+                self.objects[ri].as_mut().unwrap().contained_by = Some(primary);
+            }
+        }
+    }
+    /// `TunnelContain::onSelling`: riders leave a last tunnel, else move to another.
+    pub(super) fn tunnel_sold(&mut self, index: usize) {
+        let o = self.objects[index].as_ref().unwrap();
+        if !Self::transport_data_of(o).is_some_and(|d| d.tunnel.is_some()) {
+            return;
+        }
+        let id = o.actor.id;
+        if self.tunnel_primary(id) == id {
+            for rider in self.riders(id) {
+                self.tunnel_exit(id, rider);
+            }
+        } else {
+            self.tunnel_destroyed(index);
+        }
+    }
+    /// `TunnelContain::onRemoving` and `scatterToNearbyPosition`, leaving by `container`.
+    fn tunnel_exit(&mut self, container: u32, rider: u32) {
+        let Some(primary) = self.object(rider).and_then(|o| o.contained_by) else {
+            return;
+        };
+        self.remove_from_contain(primary, rider, false);
+        let Some(c) = self.object(container) else {
+            return;
+        };
+        let (from, template) = (c.position, c.template);
+        self.set_position(rider, from).expect("tunnel position");
+        let radius = self.retained.geometries[template].major;
+        let angle = self.random.logic.real(0.0, std::f32::consts::TAU);
+        let dist = self.random.logic.real(radius, radius * 1.5);
+        let goal = [
+            from[0] + dist * angle.cos(),
+            from[1] + dist * angle.sin(),
+            0.0,
+        ];
+        let goal = [goal[0], goal[1], self.ground_height(goal[0], goal[1])];
+        self.set_orientation(rider, angle).expect("tunnel exit yaw");
+        self.group_move_to_position(&[rider], goal, CommandSource::Ai);
     }
     /// The object has a GarrisonContain module.
     pub fn garrisonable(&self, id: u32) -> bool {
@@ -119,6 +207,13 @@ impl World {
             return false;
         };
         let t = &self.templates[r.template];
+        // TunnelTracker::isValidContainerFor: anything of the owner but aircraft.
+        if data.tunnel.is_some() {
+            let count = self.riders(container).len() as i32;
+            return r.actor.player == c.actor.player
+                && !t.is_kind_of("AIRCRAFT")
+                && (!check_capacity || count < data.slots);
+        }
         if !data.allow_inside.iter().any(|k| t.is_kind_of(k))
             || data.forbid_inside.iter().any(|k| t.is_kind_of(k))
         {
@@ -209,8 +304,12 @@ impl World {
     /// `TransportContain::reserveDoorForExit` after `isExitBusy`.
     pub(super) fn exit_door(&self, id: u32, container: u32) -> Option<ai::ExitDoor> {
         let c = self.object(container)?;
-        let state = c.contain.as_ref()?;
         let data = self.transport_data(self.index(container)?)?;
+        // OpenContain's door; a tunnel's riders are listed on the primary tunnel.
+        if data.tunnel.is_some() {
+            return Some(ai::ExitDoor::Open);
+        }
+        let state = c.contain.as_ref()?;
         if data.garrison.is_some() {
             // OpenContain: never busy, always DOOR_1.
             return Some(ai::ExitDoor::Open);
@@ -239,6 +338,7 @@ impl World {
     /// `OpenContain::addToContain` with `TransportContain::onContaining` and
     /// `Object::onContainedBy`.
     pub(super) fn add_to_contain(&mut self, container: u32, rider: u32) {
+        let container = self.tunnel_primary(container);
         let (Some(ci), Some(ri)) = (self.index(container), self.index(rider)) else {
             return;
         };
@@ -299,6 +399,23 @@ impl World {
     pub(super) fn update_transport(&mut self, index: usize) -> u32 {
         let data = self.transport_data(index).unwrap();
         let id = self.objects[index].as_ref().unwrap().actor.id;
+        // TunnelContain::update: TunnelTracker::healObjects, per tunnel, as the source.
+        if let Some(frames) = data.tunnel {
+            let now = self.tick;
+            for rider in self.riders(id) {
+                let Some(ri) = self.index(rider) else {
+                    continue;
+                };
+                let o = self.objects[ri].as_ref().unwrap();
+                let amount = if (now - o.contained_frame) as f32 >= frames {
+                    o.max_health
+                } else {
+                    o.max_health / frames
+                };
+                self.heal_object(ri, amount, id);
+            }
+            return SLEEP_NONE;
+        }
         if let Some(g) = &data.garrison {
             // GarrisonContain::update: dead riders leave, points follow the targets,
             // riders heal.
@@ -348,6 +465,10 @@ impl World {
         let data = self.transport_data(ci).unwrap();
         if data.garrison.is_some() {
             self.garrison_exit(ci, ri);
+            return;
+        }
+        if data.tunnel.is_some() {
+            self.tunnel_exit(container, rider);
             return;
         }
         // removeFromContain: back into the world at the container's position.
@@ -564,6 +685,10 @@ impl World {
     pub(super) fn contain_on_die(&mut self, index: usize) {
         let id = self.objects[index].as_ref().unwrap().actor.id;
         let data = self.transport_data(index).unwrap();
+        if data.tunnel.is_some() {
+            self.tunnel_destroyed(index);
+            return;
+        }
         if data.damage_percent > 0.0 {
             // processDamageToContained: UNRESISTABLE, BURNED (or NORMAL) death.
             let death = if data.burned_death {

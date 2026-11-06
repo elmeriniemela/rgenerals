@@ -227,7 +227,13 @@ fn missile_ai(
 
 /// DumbProjectileBehaviorModuleData for the bounded tank-shell subset.
 fn dumb_projectile(fields: &[Entry]) -> Result<rsage_sim::projectile::Data> {
-    const SUPPORTED: [&str; 8] = [
+    // Tumbling is presentation; garrison hit kills are not ported.
+    const SUPPORTED: [&str; 13] = [
+        "TumbleRandomly",
+        "GarrisonHitKillRequiredKindOf",
+        "GarrisonHitKillForbiddenKindOf",
+        "GarrisonHitKillCount",
+        "GarrisonHitKillFX",
         "MaxLifespan",
         "OrientToFlightPath",
         "FirstHeight",
@@ -426,6 +432,8 @@ fn slow_death(fields: &[Entry]) -> Result<rsage_sim::objects::death::SlowDeath> 
 pub struct Globals {
     base_regen_health_percent_per_second: f32,
     base_regen_delay: u32,
+    /// GameData MaxTunnelCapacity.
+    max_tunnel_capacity: i32,
     enable_repulsors: bool,
     /// AIData ForceIdleMSEC in frames (TAiData default 1).
     force_idle_frames: u32,
@@ -467,6 +475,7 @@ impl Globals {
                 0.0,
             ),
             base_regen_delay: uint(&game, "BaseRegenDelay", 0),
+            max_tunnel_capacity: int(&game, "MaxTunnelCapacity", 0),
             enable_repulsors: boolean(&ai, "EnableRepulsors", false),
             force_idle_frames: uint(&ai, "ForceIdleMSEC", 1),
             guard_outer_human: real(&ai, "GuardOuterModifierHuman", 0.0),
@@ -977,6 +986,27 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             },
             "PhysicsBehavior" => ModuleData::Physics { tag },
             "ProductionUpdate" => ModuleData::Production { tag },
+            "SpawnBehavior" if one_shot_spawn(fields).is_none() => ModuleData::Spawner {
+                tag,
+                data: rsage_sim::objects::spawn::SpawnData {
+                    number: int(fields, "SpawnNumber", 0).max(0) as u32,
+                    replace_delay: uint(fields, "SpawnReplaceDelay", 0),
+                    templates: fields
+                        .iter()
+                        .filter(|e| e.token == "SpawnTemplateName")
+                        .flat_map(|e| match &e.value {
+                            Value::Str(s) => vec![s.clone()],
+                            Value::Tokens(t) | Value::Strings(t) => t.clone(),
+                            _ => vec![],
+                        })
+                        .collect(),
+                    one_shot: boolean(fields, "OneShot", false),
+                    require_spawner: boolean(fields, "SpawnedRequireSpawner", false),
+                    free_will: boolean(fields, "SlavesHaveFreeWill", false),
+                    aggregate: boolean(fields, "AggregateHealth", false),
+                    initial_burst: int(fields, "InitialBurst", 0).max(0) as u32,
+                },
+            },
             "SpawnBehavior" if one_shot_spawn(fields).is_some() => ModuleData::OneShotSpawn {
                 tag,
                 unit: one_shot_spawn(fields).unwrap(),
@@ -1218,7 +1248,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 name: m.module.name.clone(),
                 mux: die_mux(fields)?,
             },
-            "TransportContain" | "GarrisonContain" => {
+            "TransportContain" | "GarrisonContain" | "TunnelContain" => {
                 let garrison = m.module.name == "GarrisonContain";
                 let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
                 const PORTED: [&str; 25] = [
@@ -1251,7 +1281,11 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 ModuleData::Transport {
                     tag,
                     data: rsage_sim::objects::TransportData {
-                        slots: if garrison {
+                        tunnel: (m.module.name == "TunnelContain")
+                            .then(|| real(fields, "TimeForFullHeal", 1.0)),
+                        slots: if m.module.name == "TunnelContain" {
+                            globals.max_tunnel_capacity
+                        } else if garrison {
                             int(fields, "ContainMax", 0)
                         } else {
                             int(fields, "Slots", 0)
@@ -1568,6 +1602,7 @@ mod tests {
         let globals = Globals {
             base_regen_health_percent_per_second: 0.0,
             base_regen_delay: 0,
+            max_tunnel_capacity: 0,
             enable_repulsors: false,
             force_idle_frames: 1,
             guard_outer_human: 0.0,

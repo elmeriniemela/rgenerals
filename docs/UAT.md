@@ -486,3 +486,13 @@ cargo run --release -p rsage-viewer -- scenarios/skirmish-play-china.json
 
 Change: Gattling and Dragon tanks, Gattling Cannons, Technicals, Combat Bikes, Terrorists, MiG napalm and
 Scorpion shells work; the Strategy Center's gun waits for Bombardment. Look at: these units fighting.
+
+## Stinger Sites and tunnels
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/tunnel-network.json
+cargo run --release -p rsage-viewer -- scenarios/skirmish-play-gla.json
+```
+
+Change: Stinger Sites keep three soldiers (ring placement, no spawn point bones); Tunnel Networks share
+one set of riders. Look at: a Rebel leaving the far tunnel, a Stinger Site's soldiers firing.
