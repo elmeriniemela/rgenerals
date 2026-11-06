@@ -1,64 +1,51 @@
-# Next task: stock AI command-button abilities and remaining reached scripts
+# Next task: fog of war and shroud (milestone 6 step 3)
 
-Milestone 6 step 2's stock-AI chain now builds, fortifies and expands the USA base,
-runs its economy, researches upgrades, trains authored teams, guards their
-perimeters, orders targets by attack priority, garrisons named buildings and sends
-attack waves along the approach paths that destroy player 1's base
-([SCRIPTS](SCRIPTS.md#attack-priorities-and-reached-conditions)). [STATUS](STATUS.md)
-owns capabilities and coverage; [UAT](UAT.md) owns visual review.
+Milestone 6 step 2 is closed: the stock USA Normal opening's reached scripts run,
+including command buttons, object upgrades, tech-building detection and special power
+readiness ([SCRIPTS](SCRIPTS.md)). [STATUS](STATUS.md) owns capabilities and coverage;
+[UAT](UAT.md) owns visual review.
 
 ## Outcome
 
-The scripts the stock USA Normal skirmish still reaches as boundaries run with source
-semantics: TEAM_USE_COMMANDBUTTON_ABILITY (the power plant Control Rods upgrade from
-~1023), WAREHOUSE_SET_VALUE (the map's supply dock amounts at tick 0) and the
-conditions SKIRMISH_UNOWNED_FACTION_UNIT_EXISTS, SKIRMISH_TECH_BUILDING_WITHIN_DISTANCE
-and SKIRMISH_SPECIAL_POWER_READY. Show it in `scenarios/skirmish-start.json`; preserve
-the opening's production, economy, defenses, guards, garrisons, attack waves and
-recorded human commands.
+Every player has per-cell shroud state from the original `PartitionManager`: objects
+look (`Object::look`/`unlook` with `VisionRange`/`ShroudClearingRange`) as they move,
+cells track lookers and shrouders, and `getShroudedStatus` answers per object. The logic
+queries that consult shroud in the original (weapon and AI target checks, the script
+conditions that ask for visibility) use it. Show it in `scenarios/skirmish-start.json`
+and one small combat scenario; preserve the opening's production, waves and recorded
+commands.
 
 ## Active contract
 
-- Parts 1–8 are done: qualified scripts/players/prototypes through attack waves,
-  base defenses/upgrades, attack priority sets, map object names, UNIT_HEALTH,
-  NAMED_NOT_DESTROYED, PLAYER_LOST_OBJECT_TYPE, SUPPLY_SOURCE_SAFE,
-  SKIRMISH_VALUE_IN_AREA, PLAYER_HAS_COMPARISON_UNIT_TYPE_IN_TRIGGER_AREA,
-  TEAM_ENTER_NAMED, TEAM_EXIT_ALL and computePath's findClosestPath fallback.
-- Part 9a is done: TEAM_USE_COMMANDBUTTON_ABILITY through the general
-  `do_command_button` dispatch, object upgrades with PowerPlantUpgrade, and
-  WAREHOUSE_SET_VALUE ([SCRIPTS](SCRIPTS.md#command-buttons)).
-- Part 9b is done: SKIRMISH_UNOWNED_FACTION_UNIT_EXISTS and
-  SKIRMISH_TECH_BUILDING_WITHIN_DISTANCE.
-- Part 9c (next): SKIRMISH_SPECIAL_POWER_READY through SpecialPowerModule ready frames
-  (module timers, StartsPaused, Player shared timers) and SpecialPowerStore::
-  canUseSpecialPower (required sciences; sciences are not ported, so they fail). Firing
-  stays a boundary. Milestone 6 step 2 closes with this part.
-- Special powers are the split point: if a reached button or
-  SKIRMISH_SPECIAL_POWER_READY needs them, record an explicit boundary; they are a
-  separate task in step 6.
-- Source sizing: ScriptActions.cpp command-button and warehouse cases;
-  ScriptConditions.cpp skirmish handlers; AIPlayer/AISkirmishPlayer queries they use.
-- First unresolved question: which command-button kinds the stock scripts reach and
-  whether any needs the special power system.
-- Music actions/conditions are client audio: decide from the source whether
-  MUSIC_TRACK_HAS_COMPLETED can be answered without audio before porting it.
-- Keep boundaries explicit: transport partitioning, team target sharing, bridges,
-  the Fire Base's damage pass-through, the TOW weapon swap, build-list object scripts
-  and other factions.
+- Part 1 (next): PartitionCell lookers/shrouders and `getShroudStatusForPlayer`,
+  `Object::look`/`unlook`/`handlePartitionCellMaintenance`, `doShroudReveal` and the
+  pending undo queue, `revealMapForPlayer`/`shroudMapForPlayer`.
+- Part 2: the logic consumers: `Object::getShroudedStatus`, WeaponSet/AIUpdate target
+  checks, ChinookAIUpdate, ScriptConditions visibility.
+- Part 3: StealthUpdate/StealthDetectorUpdate (detection, stealth breaking) if the USA
+  roster needs it for the milestone exit.
+- Source sizing: PartitionManager.cpp shroud sections (~600 lines estimated),
+  Object.cpp look/shroud (~400); StealthUpdate.cpp 1,229 and StealthDetectorUpdate.cpp
+  469 are a separate part.
+- First unresolved question: which logic queries read shroud (versus client-only
+  drawing), and whether the skirmish AI ignores it.
+- Keep boundaries explicit: special power execution, sciences, capture orders, team
+  target sharing, transport partitioning, bridges and other factions.
 - Evidence: source-derived tests and stock-data expectations via `rsage sim run`,
-  outside the test suite (D34). No viewer mode or launch flag is needed.
+  outside the test suite (D34). Presentation (drawing fog) is the viewer's follow-up.
 
 ## First reads
 
-- ScriptActions.cpp `doTeamUseCommandButtonAbility`, `doWarehouseSetValue`.
-- Rust: `objects/scripts.rs`, `objects/team_scripts.rs`, `objects/upgrade.rs`.
+- PartitionManager.cpp `PartitionCell::addLooker` … `getShroudStatusForPlayer`,
+  `doShroudReveal`; Object.cpp `look`, `unlook`, `handlePartitionCellMaintenance`.
+- Rust: `partition.rs`, `objects.rs` partition registration.
 
 ## Acceptance
 
-- The listed actions and conditions run with source semantics and their scripts'
-  effects show in the stock opening.
+- Shroud state follows the original look/unlook lifecycle for moving, created and
+  destroyed objects; the consumers use it.
 - Headless stock expectations and affected crate checks pass; add changed visual
-  outcomes and user commands to UAT.
+  outcomes to UAT.
 
 ## Parked
 

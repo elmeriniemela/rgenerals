@@ -496,6 +496,10 @@ impl World {
             self.boundary(site, note);
         }
         self.objects[index].as_mut().unwrap().actor.health = 1.0;
+        // Created UNDER_CONSTRUCTION: the module constructors start no recharge.
+        for t in &mut self.objects[index].as_mut().unwrap().special_powers {
+            t.available_on = 0;
+        }
         let record = build::Site {
             producer: id,
             builder: id,
@@ -899,6 +903,7 @@ impl World {
                         self.ai_structure_produced(task.target);
                         // The completed structure runs its upgrade modules now.
                         self.update_upgrade_modules(target_index);
+                        self.special_power_build_complete(target_index);
                         let fp = self.footprint(target_index).unwrap();
                         let finder = self.pathfinder.as_mut().unwrap();
                         let _ = finder.classify_object_footprint(&fp, false, self.tick);

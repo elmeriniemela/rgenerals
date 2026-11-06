@@ -266,6 +266,25 @@ impl World {
         {
             return Eval::Value(self.supply_source_safe(engine, current, key, side, *minimum));
         }
+        if let Condition::SpecialPowerReady {
+            player: side,
+            power,
+        } = c
+        {
+            // The power parameter's int, kept per condition like custom data.
+            let key = (key.0.to_string(), key.1, key.2);
+            let at = engine.condition_cache.iter().position(|(k, _)| *k == key);
+            let mut cached = at.map_or(0, |i| engine.condition_cache[i].1.0 as i32);
+            let ready = match self.script_player(current, side) {
+                Some(p) => self.special_power_ready(p, power, &mut cached),
+                None => false,
+            };
+            match at {
+                Some(i) => engine.condition_cache[i].1 = (cached as u32, ready),
+                None => engine.condition_cache.push((key, (cached as u32, ready))),
+            }
+            return Eval::Value(ready);
+        }
         if let Condition::TechBuildingNear {
             player: side,
             distance,
@@ -464,7 +483,9 @@ impl World {
             // No object can become DISABLED_UNMANNED (pilot sniping is not ported), so
             // the neutral player's count is always zero.
             Condition::UnownedFactionUnits { comparison, count } => comparison.test(0, *count),
-            Condition::SupplySourceSafe { .. } | Condition::TechBuildingNear { .. } => {
+            Condition::SupplySourceSafe { .. }
+            | Condition::TechBuildingNear { .. }
+            | Condition::SpecialPowerReady { .. } => {
                 unreachable!()
             }
             Condition::Unported { name } => return Eval::Unported(name.clone()),

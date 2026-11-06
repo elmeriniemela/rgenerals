@@ -192,6 +192,10 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
             },
             None => Condition::False,
         },
+        "SKIRMISH_SPECIAL_POWER_READY" => Condition::SpecialPowerReady {
+            player: s(0),
+            power: s(1),
+        },
         "SKIRMISH_TECH_BUILDING_WITHIN_DISTANCE" => Condition::TechBuildingNear {
             player: s(0),
             distance: c.parameters[1].real,

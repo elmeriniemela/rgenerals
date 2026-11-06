@@ -1,0 +1,73 @@
+//! `SpecialPowerTemplate` data and the `SpecialPowerModule` ready-frame state; world
+//! lifecycle in `objects/special_power.rs`. See docs/SCRIPTS.md#special-power-readiness.
+use serde::{Deserialize, Serialize};
+
+/// One `SpecialPower` definition.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Template {
+    pub name: String,
+    /// `ReloadTime` in frames.
+    pub reload: u32,
+    /// `SharedSyncedTimer`: the ready frame lives in the player.
+    pub shared: bool,
+    /// `RequiredScience`.
+    pub science: Option<String>,
+}
+
+/// The special power modules of one object template (`MODULEINTERFACE_SPECIAL_POWER`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Spec {
+    /// Each module's `SpecialPowerTemplate` and `StartsPaused`.
+    pub modules: Vec<(String, bool)>,
+    /// A `SpecialPowerCreate` module runs `onSpecialPowerCreation` on build complete.
+    pub create: bool,
+}
+
+/// `SpecialPowerModule::m_availableOnFrame`, `m_pausedCount` and `m_pausedOnFrame`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Timer {
+    pub power: String,
+    pub starts_paused: bool,
+    pub available_on: u32,
+    pub paused: u32,
+    pub paused_on: u32,
+}
+impl Timer {
+    /// `pauseCountdown`.
+    pub fn pause(&mut self, pause: bool, now: u32) {
+        if pause {
+            if self.paused == 0 {
+                self.paused_on = now;
+            }
+            self.paused += 1;
+        } else if self.paused > 0 {
+            self.paused -= 1;
+            if self.paused == 0 {
+                self.available_on += now - self.paused_on;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pause_credits_only_the_outer_pause() {
+        let mut t = Timer {
+            available_on: 100,
+            ..Default::default()
+        };
+        t.pause(true, 10);
+        t.pause(true, 20);
+        t.pause(false, 30);
+        assert_eq!((t.paused, t.available_on), (1, 100));
+        t.pause(false, 40);
+        assert_eq!((t.paused, t.available_on), (0, 130));
+        t.pause(false, 50);
+        assert_eq!((t.paused, t.available_on), (0, 130));
+    }
+}

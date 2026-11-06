@@ -31,6 +31,7 @@ mod scripts;
 mod sell;
 pub mod skirmish_ai;
 mod spawn;
+mod special_power;
 mod start;
 mod supply;
 mod targeting;
@@ -562,6 +563,8 @@ pub struct Object {
     experience_scalar: f32,
     /// `m_objectUpgradesCompleted`: OBJECT upgrades this object researched.
     object_upgrades: std::collections::BTreeSet<String>,
+    /// One ready-frame state per special power module.
+    special_powers: Vec<crate::special_power::Timer>,
     /// `m_soleHealingBenefactorID` and its expiration frame.
     healer: Option<u32>,
     healer_until: u32,
@@ -701,6 +704,9 @@ pub struct World {
     sell_list: Vec<sell::SellInfo>,
     /// `Player::m_upgradesCompleted` / `m_upgradesInProgress` by player index.
     player_upgrades: BTreeMap<u32, crate::upgrade::PlayerState>,
+    /// `Player::m_specialPowerReadyTimerList`: (player, power) -> ready frame, in
+    /// insertion order per player.
+    shared_power_timers: Vec<(u32, String, u32)>,
     /// The victory conditions once enabled, and `Player::m_isPlayerDead` flags.
     victory: Option<victory::Victory>,
     dead_players: std::collections::BTreeSet<u32>,
@@ -747,6 +753,9 @@ struct RetainedSpecs {
     upgrades: Arc<BTreeMap<String, crate::upgrade::Template>>,
     /// `CommandButton` definitions by name.
     command_buttons: Arc<BTreeMap<String, crate::command::Button>>,
+    /// `SpecialPower` definitions by name and each template's special power modules.
+    special_powers: Arc<BTreeMap<String, crate::special_power::Template>>,
+    special_power_specs: Arc<[crate::special_power::Spec]>,
     /// ObjectCreationLists by name.
     ocls: Arc<BTreeMap<String, crate::ocl::Ocl>>,
     /// The THRUST locomotor of each missile template.
@@ -1167,6 +1176,7 @@ impl World {
             pending_destroy: vec![],
             sell_list: vec![],
             player_upgrades: BTreeMap::new(),
+            shared_power_timers: vec![],
             victory: None,
             dead_players: Default::default(),
             stub_updates: 0,
@@ -1441,6 +1451,7 @@ impl World {
             upgraded: vec![],
             experience_scalar: 1.0,
             object_upgrades: Default::default(),
+            special_powers: vec![],
             current_slot: std::cell::Cell::new(0),
             slots: std::array::from_fn(|i| SlotState {
                 ammo: data
@@ -1490,6 +1501,7 @@ impl World {
                 self.apply_step(step, None, now);
             }
         }
+        self.create_special_powers(index as usize);
         // Object::onObjectCreated: run the upgrade modules with the owner's upgrades.
         self.update_upgrade_modules(index as usize);
         if let Some(p) = &mut self.production

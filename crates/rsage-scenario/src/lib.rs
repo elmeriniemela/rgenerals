@@ -500,6 +500,13 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
         initial
             .enable_command_buttons(store.command_buttons())
             .map_err(Error)?;
+        let powers = templates
+            .iter()
+            .map(|t| store.special_power_spec(&t.name))
+            .collect::<Result<Vec<_>>>()?;
+        initial
+            .enable_special_powers(store.special_power_templates(), powers)
+            .map_err(Error)?;
         if movement {
             let specs = templates
                 .iter()

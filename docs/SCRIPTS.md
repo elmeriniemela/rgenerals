@@ -272,6 +272,21 @@ ceil(cash / BaseValuePerSupplyBox) boxes. In `scenarios/skirmish-start.json` the
 plant team presses Control Rods at tick 1023. The player command bar reuses the same
 `do_command_button` dispatch when it is ported.
 
+## Special power readiness
+
+SKIRMISH_SPECIAL_POWER_READY (`evaluateSkirmishSpecialPowerIsReady`) scans the player's
+objects that are neither under construction nor disabled for a special power module of
+the power that `SpecialPowerStore::canUseSpecialPower` allows; it is true when one is
+ready, otherwise the parameter keeps the next frame worth checking (at most ten seconds
+on; an unknown power is never true). Module timers follow `SpecialPowerModule`: a
+pre-built object starts its recharge (`ReloadTime`) at creation, a construction site
+does not, `SpecialPowerCreate` restarts it on build complete, `StartsPaused` pauses it,
+and `SharedSyncedTimer` powers use the player's ready frame, which starts ready on first
+query. Sciences are not ported, so powers with a `RequiredScience` (the USA General's
+powers) are never usable; the Command Center's Spy Satellite scan is ready at once and
+its fire action, like every special power execution, is a boundary note. A synthetic
+test covers the pause arithmetic.
+
 ## Victory conditions
 
 In a multiplayer (skirmish) game, `GameLogic::update` ends each frame with

@@ -157,6 +157,11 @@ pub enum Condition {
         distance: f32,
         area: String,
     },
+    /// SKIRMISH_SPECIAL_POWER_READY: a usable module of the power is ready.
+    SpecialPowerReady {
+        player: Side,
+        power: String,
+    },
     /// Any other condition: its internal name.
     Unported {
         name: String,

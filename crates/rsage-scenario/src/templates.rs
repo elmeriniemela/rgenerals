@@ -343,6 +343,74 @@ impl Store {
             })
             .collect()
     }
+    /// Every stock `SpecialPower` definition (`SpecialPowerStore`).
+    pub fn special_power_templates(&self) -> Vec<rsage_sim::special_power::Template> {
+        let mut names: Vec<String> = self
+            .catalog
+            .of_kind("SpecialPower")
+            .map(|b| b.name().to_owned())
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+            .iter()
+            .map(|name| {
+                let fields: Vec<&Entry> = self
+                    .catalog
+                    .definitions("SpecialPower", name)
+                    .iter()
+                    .flat_map(|b| &b.fields)
+                    .collect();
+                let find = |token: &str| fields.iter().rev().find(|e| e.token == token);
+                rsage_sim::special_power::Template {
+                    name: name.clone(),
+                    reload: match find("ReloadTime").map(|e| &e.value) {
+                        Some(Value::UInt(v)) => *v,
+                        _ => 0,
+                    },
+                    shared: matches!(
+                        find("SharedSyncedTimer").map(|e| &e.value),
+                        Some(Value::Bool(true))
+                    ),
+                    science: find("RequiredScience").and_then(|e| match &e.value {
+                        Value::Str(s) if !s.is_empty() && s != "None" => Some(s.clone()),
+                        Value::Tokens(t) => t.first().filter(|s| *s != "None").cloned(),
+                        _ => None,
+                    }),
+                }
+            })
+            .collect()
+    }
+    /// A template's special power modules (`MODULEINTERFACE_SPECIAL_POWER`) and whether
+    /// it has a `SpecialPowerCreate` module.
+    pub fn special_power_spec(&self, name: &str) -> Result<rsage_sim::special_power::Spec> {
+        let thing = self.thing(name)?;
+        let mut spec = rsage_sim::special_power::Spec::default();
+        for m in &thing.behaviors {
+            if m.module.name == "SpecialPowerCreate" {
+                spec.create = true;
+            }
+            if m.interfaces & 0x100 == 0 {
+                continue;
+            }
+            let fields = &m.module.fields;
+            let power = fields
+                .iter()
+                .rev()
+                .find(|e| e.token == "SpecialPowerTemplate")
+                .and_then(|e| match &e.value {
+                    Value::Str(s) => Some(s.clone()),
+                    Value::Tokens(t) => t.first().cloned(),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            spec.modules.push((
+                power,
+                crate::factory::boolean(fields, "StartsPaused", false),
+            ));
+        }
+        Ok(spec)
+    }
     /// Every stock `CommandButton` definition (`ControlBar::findCommandButton`).
     pub fn command_buttons(&self) -> Vec<rsage_sim::command::Button> {
         let mut names: Vec<String> = self
