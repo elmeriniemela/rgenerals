@@ -358,3 +358,11 @@ target, ends an attack on it, and is hidden from other players in the viewer; it
 darker unit. Not ported: disguises, granted and rider stealth, the upgrades that add it,
 `RevealDistanceFromTarget`, the `Stealthed` idle-acquire limit, ordering idle enemies to attack on reveal, garrisoned stealth units,
 and the Avenger/IR effects.
+
+## Capture
+
+`SpecialAbilityUpdate`'s capture subset: `UnpauseSpecialPowerUpgrade` readies the Ranger's button;
+pressing it on a building walks the unit to StartAbilityRange, waits UnpackTime and
+PreparationTime, then the building defects: production refunded, team and power moved, new shroud
+look. A colleague's capture or the target's death stops it. Not ported: other special abilities
+(charges, hacks), aborts from new orders, the capture bars and the XP award.

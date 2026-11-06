@@ -1,0 +1,151 @@
+{
+  "presented": [],
+  "review": "A Ranger with the capture upgrade walks to an enemy power plant and takes it after about 23 seconds. Details: docs/ATTACK.md.",
+  "expect": [
+    {
+      "tick": 1650,
+      "object": 4,
+      "see": "The plant still belongs to the enemy",
+      "player": 2
+    },
+    {
+      "tick": 2900,
+      "object": 4,
+      "see": "The Ranger captured the power plant",
+      "player": 1,
+      "power": 10
+    }
+  ],
+  "schema_version": 2,
+  "rules": "zero_hour_1_04_source_subset_v1",
+  "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
+  "seed": 1,
+  "tick_limit": 3000,
+  "terrain": {
+    "map": "maps/tournament desert/tournament desert.map",
+    "active_boundary": 0
+  },
+  "objects": [
+    {
+      "id": 1,
+      "player": 1,
+      "unit": "AmericaBarracks",
+      "position": [
+        1000.0,
+        1000.0,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "id": 2,
+      "player": 1,
+      "unit": "AmericaPowerPlant",
+      "position": [
+        1000.0,
+        1300.0,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "id": 3,
+      "player": 1,
+      "unit": "AmericaInfantryRanger",
+      "position": [
+        1150.0,
+        1000.0,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "id": 4,
+      "player": 2,
+      "unit": "AmericaPowerPlant",
+      "position": [
+        1300.0,
+        1000.0,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    }
+  ],
+  "messages": [
+    {
+      "tick": 0,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          1
+        ]
+      }
+    },
+    {
+      "tick": 1,
+      "player": 1,
+      "message": {
+        "type": "queue_upgrade",
+        "upgrade": "Upgrade_InfantryCaptureBuilding"
+      }
+    },
+    {
+      "tick": 1700,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          3
+        ]
+      }
+    },
+    {
+      "tick": 1701,
+      "player": 1,
+      "message": {
+        "type": "do_special_power_at_object",
+        "power": "SpecialAbilityRangerCaptureBuilding",
+        "target": 4,
+        "source": null
+      }
+    }
+  ],
+  "assertions": [],
+  "map_objects": false,
+  "construction": {
+    "players": [
+      {
+        "player": 1,
+        "money": 5000
+      },
+      {
+        "player": 2,
+        "money": 0
+      }
+    ],
+    "shroud_disabled": true
+  }
+}

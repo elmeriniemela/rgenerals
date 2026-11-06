@@ -179,6 +179,11 @@ pub enum ModuleData {
         tag: String,
         data: battle_plan::Data,
     },
+    /// SpecialAbilityUpdate: the capture subset.
+    SpecialAbility {
+        tag: String,
+        data: payload::AbilityData,
+    },
     /// SlavedUpdate: a drone serving the object that created it.
     Slaved {
         tag: String,
@@ -317,6 +322,7 @@ impl ModuleData {
             | Self::Stealth { tag, .. }
             | Self::OclUpdate { tag, .. }
             | Self::Slaved { tag, .. }
+            | Self::SpecialAbility { tag, .. }
             | Self::BattlePlan { tag, .. }
             | Self::Crate { tag, .. }
             | Self::StealthDetector { tag, .. }
@@ -682,6 +688,8 @@ pub struct Object {
     /// BattlePlanUpdate's status, and DISABLED_PARALYZED's end frame.
     battle_plan: battle_plan::State,
     paralyzed_until: u32,
+    /// SpecialAbilityUpdate's target and the frame its preparation ends.
+    ability: Option<payload::Ability>,
     /// SlavedUpdate::m_slaver.
     slaver: Option<u32>,
     /// OCLUpdate::m_nextCreationFrame.
@@ -1608,6 +1616,7 @@ impl World {
             underpowered: false,
             battle_plan: Default::default(),
             paralyzed_until: 0,
+            ability: None,
             slaver: None,
             next_ocl: 0,
             stealthed: false,
@@ -3587,6 +3596,7 @@ impl World {
                 ModuleData::FireWeaponUpdate { .. } => self.update_fire_weapon(index, slot),
                 ModuleData::OclUpdate { .. } => self.update_ocl(index, slot),
                 ModuleData::Slaved { .. } => self.update_slaved(index, slot),
+                ModuleData::SpecialAbility { .. } => SLEEP_FOREVER,
                 ModuleData::BattlePlan { .. } => self.update_battle_plan(index, slot),
                 ModuleData::Stealth { .. } => self.update_stealth(index, slot),
                 ModuleData::StealthDetector { .. } => self.update_stealth_detector(index, slot),
@@ -3892,9 +3902,8 @@ impl World {
             *since = self.tick;
             let id = o.actor.id;
             // findObjectToRepair; mine clearing is not ported.
-            match self.find_object_to_repair(id, bored_range) {
-                Some(target) => self.repair_object(id, target, CommandSource::Ai),
-                None => {}
+            if let Some(target) = self.find_object_to_repair(id, bored_range) {
+                self.repair_object(id, target, CommandSource::Ai);
             }
         }
     }
@@ -5107,6 +5116,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::InstantDeath { .. }
         | ModuleData::UnportedDie { .. } => !update,
         ModuleData::OclUpdate { .. }
+        | ModuleData::SpecialAbility { .. }
         | ModuleData::BattlePlan { .. }
         | ModuleData::Slaved { .. }
         | ModuleData::FireWeaponUpdate { .. }

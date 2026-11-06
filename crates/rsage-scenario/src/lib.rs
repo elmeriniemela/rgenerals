@@ -758,12 +758,16 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::FireWeaponUpdate { .. } => ("FireWeaponUpdate", true),
                 ModuleData::OclUpdate { .. } => ("OCLUpdate", true),
                 ModuleData::Slaved { .. } => ("SlavedUpdate", true),
+                ModuleData::SpecialAbility { .. } => ("SpecialAbilityUpdate", true),
                 ModuleData::BattlePlan { .. } => ("BattlePlanUpdate", true),
                 ModuleData::Crate { .. } => ("CrateCollide", true),
                 ModuleData::Stealth { .. } => ("StealthUpdate", true),
                 ModuleData::StealthDetector { .. } => ("StealthDetectorUpdate", true),
                 ModuleData::Upgrade { effect, .. } => match effect {
                     rsage_sim::upgrade::Effect::MaxHealth { .. } => ("MaxHealthUpgrade", true),
+                    rsage_sim::upgrade::Effect::UnpausePower { .. } => {
+                        ("UnpauseSpecialPowerUpgrade", true)
+                    }
                     rsage_sim::upgrade::Effect::ObjectCreation { .. } => {
                         ("ObjectCreationUpgrade", true)
                     }

@@ -430,3 +430,12 @@ cargo run --release -p rsage-viewer -- scenarios/strategy-center-plan.json
 ```
 
 Change: BattlePlanUpdate. Look at: the plan buttons showing checked, the health doubling.
+
+## Building capture
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/ranger-capture.json
+```
+
+Change: the Ranger's capture ability. Look at: its button after the upgrade, the walk and wait,
+the building changing tint. In `skirmish-play.json`, also try the AI using powers against you.

@@ -1038,6 +1038,24 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     }
                 },
             },
+            "SpecialAbilityUpdate"
+                if boolean(fields, "DoCaptureFX", false)
+                    && last(fields, "SpecialObject").is_none() =>
+            {
+                ModuleData::SpecialAbility {
+                    tag,
+                    data: rsage_sim::objects::payload::AbilityData {
+                        power: match last(fields, "SpecialPowerTemplate") {
+                            Some(Value::Str(s)) => s.clone(),
+                            Some(Value::Tokens(t)) => t.first().cloned().unwrap_or_default(),
+                            _ => String::new(),
+                        },
+                        start_range: real(fields, "StartAbilityRange", 0.0),
+                        unpack: uint(fields, "UnpackTime", 0),
+                        preparation: uint(fields, "PreparationTime", 0),
+                    },
+                }
+            }
             "SlavedUpdate" => ModuleData::Slaved {
                 tag,
                 data: rsage_sim::objects::payload::SlaveData {
@@ -1248,6 +1266,13 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     "PowerPlantUpgrade" => rsage_sim::upgrade::Effect::PowerPlant,
                     "WeaponSetUpgrade" => rsage_sim::upgrade::Effect::SetVariant { bit: 1 },
                     "ArmorUpgrade" => rsage_sim::upgrade::Effect::SetVariant { bit: 2 },
+                    "UnpauseSpecialPowerUpgrade" => rsage_sim::upgrade::Effect::UnpausePower {
+                        power: match last(fields, "SpecialPowerTemplate") {
+                            Some(Value::Str(s)) => s.clone(),
+                            Some(Value::Tokens(t)) => t.first().cloned().unwrap_or_default(),
+                            _ => String::new(),
+                        },
+                    },
                     "ObjectCreationUpgrade" => rsage_sim::upgrade::Effect::ObjectCreation {
                         ocl: match last(fields, "UpgradeObject") {
                             Some(Value::Str(s)) => s.clone(),

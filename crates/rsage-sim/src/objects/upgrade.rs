@@ -300,6 +300,13 @@ impl World {
                 Effect::PowerPlant => self.add_power_bonus(index, 1),
                 Effect::SetVariant { bit } => self.take_set_variant(index, bit),
                 Effect::ObjectCreation { ocl } => self.create_ocl(&ocl, id),
+                Effect::UnpausePower { power } => {
+                    let now = self.tick;
+                    let o = self.objects[index].as_mut().unwrap();
+                    for t in o.special_powers.iter_mut().filter(|t| t.power == power) {
+                        t.pause(false, now);
+                    }
+                }
                 Effect::Unported { .. } => {
                     self.boundary(id, "upgrade: module type not ported");
                 }

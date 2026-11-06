@@ -292,6 +292,31 @@ impl World {
                 self.start_power_recharge(id, slot, power);
                 self.create_ocl_at(&list, id, creation, aim, angle);
             }
+            // SpecialAbility modules run through their update.
+            Some(Kind::Unported { name }) if name == "SpecialAbility" => {
+                let Target::Object(target) = target else {
+                    self.boundary(
+                        id,
+                        "special power: ability without an object target not ported",
+                    );
+                    return;
+                };
+                let index = self.index(id).unwrap();
+                let o = self.objects[index].as_ref().unwrap();
+                let capable = o.modules.iter().any(
+                    |m| matches!(m, ModuleData::SpecialAbility { data, .. } if data.power == power),
+                );
+                if !capable {
+                    self.boundary(id, "special power: ability kind not ported");
+                    return;
+                }
+                self.start_power_recharge(id, slot, power);
+                self.objects[index].as_mut().unwrap().ability = Some(payload::Ability {
+                    target,
+                    done: None,
+                    last_order: 0,
+                });
+            }
             // The Strategy Center's plan was chosen before this call.
             _ if self.battle_plan_desired(id).is_some() => {}
             _ => self.boundary(id, "special power: module kind not ported"),
