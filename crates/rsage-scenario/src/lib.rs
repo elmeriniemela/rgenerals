@@ -336,6 +336,13 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 if let rsage_sim::objects::ModuleData::ParticleCannon { data, .. } = &module.data {
                     wanted.extend(data.remnant.iter().filter(|t| store.contains(t)).cloned());
                 }
+                // A transport's InitialPayload rides out of the factory with it.
+                if let rsage_sim::objects::ModuleData::Transport { data, .. } = &module.data
+                    && let Some((unit, _)) = &data.initial_payload
+                    && store.contains(unit)
+                {
+                    wanted.push(unit.clone());
+                }
                 // A SpecialAbilityUpdate creates its SpecialObject (charges, booby traps).
                 if let rsage_sim::objects::ModuleData::SpecialAbility { data, .. } = &module.data
                     && store.contains(&data.special_object)

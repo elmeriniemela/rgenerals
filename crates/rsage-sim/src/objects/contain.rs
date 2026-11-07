@@ -48,6 +48,9 @@ pub struct TransportData {
     /// InternetHackContain: a Hacker that enters starts hacking.
     #[serde(default)]
     pub internet_hack: bool,
+    /// InitialPayload: riders created on the transport's first update.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initial_payload: Option<(String, u32)>,
 }
 
 /// `GarrisonContainModuleData` extras and the host-read garrison points.
@@ -411,6 +414,21 @@ impl World {
     pub(super) fn update_transport(&mut self, index: usize) -> u32 {
         let data = self.transport_data(index).unwrap();
         let id = self.objects[index].as_ref().unwrap().actor.id;
+        // TransportContain::update: createPayload once.
+        if let Some((unit, count)) = &data.initial_payload
+            && !self.objects[index].as_ref().unwrap().payload_created
+        {
+            self.objects[index].as_mut().unwrap().payload_created = true;
+            let o = self.objects[index].as_ref().unwrap();
+            let (player, position) = (o.actor.player, o.position);
+            for _ in 0..*count {
+                if let Some(rider) = self.new_payload_object(unit, player, position, 0.0)
+                    && self.can_enter(rider, id)
+                {
+                    self.add_to_contain(id, rider);
+                }
+            }
+        }
         // TunnelContain::update: TunnelTracker::healObjects, per tunnel, as the source.
         if let Some(frames) = data.tunnel {
             let now = self.tick;

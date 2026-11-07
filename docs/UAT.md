@@ -554,3 +554,13 @@ cargo run --release -p rsage-viewer -- scenarios/nuke-cannon-deploy.json --pause
 Change: Nuke Cannons move (they had no AI before) and unpack for about three seconds before
 firing, then pack up before moving. Look at: the stop before the first shell, the pause
 after the move order.
+
+## Troop Crawler assault
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/troop-crawler-assault.json --paused
+```
+
+Change: Troop Crawlers come loaded with eight Red Guards and move (they had no AI before); ordered to
+attack, the squad jumps out in range, fights, and climbs back in when the target is dead or they are
+wounded. Look at: the riders list in the HUD emptying and refilling.

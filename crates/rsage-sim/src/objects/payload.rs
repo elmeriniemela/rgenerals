@@ -876,6 +876,8 @@ impl World {
         position: [f32; 3],
         angle: f32,
     ) -> Option<u32> {
+        // Spawned objects register in the partition; a world without one creates none.
+        self.partition.as_ref()?;
         let setup = Setup {
             id: None,
             player,

@@ -870,6 +870,7 @@ mod tests {
                 jet: None,
                 hack: None,
                 deploy: None,
+                assault: None,
             },
             interfaces: MODULEINTERFACE_UPDATE,
             phase: Phase::Initial,

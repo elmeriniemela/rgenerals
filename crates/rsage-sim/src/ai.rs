@@ -429,6 +429,8 @@ struct AiState {
     attitude: i8,
     randomly_offset_mood: bool,
     mood: Option<Mood>,
+    /// `m_allowedToChase` (an assault transport's members chase AI-ordered victims).
+    allowed_to_chase: bool,
     // AIAttackState status/condition
     attacking: bool,
     /// AIAttackState::m_victimTeam.
@@ -729,7 +731,8 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             self.world,
             self.id,
             victim,
-            self.last_source,
+            // An allowed chase behaves as a player's attack.
+            self.last_source.filter(|_| !self.ai.allowed_to_chase),
             self.motion.as_deref_mut(),
             self.ctx.as_deref_mut(),
         );
@@ -797,7 +800,8 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             self.world,
             self.id,
             victim,
-            self.last_source,
+            // An allowed chase behaves as a player's attack.
+            self.last_source.filter(|_| !self.ai.allowed_to_chase),
             self.motion.as_deref_mut(),
             self.ctx.as_deref_mut(),
         );
@@ -834,7 +838,8 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             self.world,
             self.id,
             victim,
-            self.last_source,
+            // An allowed chase behaves as a player's attack.
+            self.last_source.filter(|_| !self.ai.allowed_to_chase),
             self.motion.as_deref_mut(),
             self.ctx.as_deref_mut(),
         );
@@ -1227,6 +1232,7 @@ impl Ai {
                 attitude: AI_NORMAL,
                 randomly_offset_mood: false,
                 mood: None,
+                allowed_to_chase: false,
                 attacking: false,
                 victim_player: None,
                 force_idle_frames,
@@ -1367,6 +1373,14 @@ impl Ai {
     }
     pub fn attitude(&self) -> i8 {
         self.s.attitude
+    }
+    /// `setAllowedToChase`.
+    pub fn set_allowed_to_chase(&mut self, allowed: bool) {
+        self.s.allowed_to_chase = allowed;
+    }
+    /// `getGoalObject`.
+    pub fn goal_object(&self) -> Option<u32> {
+        self.s.goal_object
     }
     /// `getLastCommandSource`.
     pub fn last_source(&self) -> Option<CommandSource> {

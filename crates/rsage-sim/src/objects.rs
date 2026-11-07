@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub mod ability;
+mod assault;
 mod command;
 mod construction;
 mod contain;
@@ -168,6 +169,9 @@ pub enum ModuleData {
         /// DeployStyleAIUpdateModuleData.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         deploy: Option<deploy::DeployData>,
+        /// AssaultTransportAIUpdate `MembersGetHealedAtLifeRatio`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        assault: Option<f32>,
     },
     SlowDeath {
         tag: String,
@@ -807,6 +811,10 @@ pub struct Object {
     hacking: Option<hack::Hacking>,
     /// SpecialAbilityUpdate `m_specialObjectIDList` by module slot.
     special_objects: BTreeMap<usize, Vec<u32>>,
+    /// TransportContain `m_payloadCreated`.
+    payload_created: bool,
+    /// AssaultTransportAIUpdate's members and orders.
+    assault: assault::State,
     /// DeployStyleAIUpdate `m_state` and `m_frameToWaitForDeploy`.
     deploy: (deploy::State, u32),
     /// `m_curWeaponLockedStatus` LOCKED_TEMPORARILY on this slot.
@@ -1774,6 +1782,8 @@ impl World {
             sticky_target: None,
             weapon_lock: None,
             deploy: (deploy::State::ReadyToMove, 0),
+            assault: Default::default(),
+            payload_created: false,
             booby_trapped: false,
             hole: None,
             unselectable: false,
@@ -3389,6 +3399,17 @@ impl World {
                 }
             }
         }
+        // AssaultTransportAIUpdate::aiDoCommand for orders not from the AI.
+        if !matches!(
+            record.message,
+            Message::CreateSelectedGroup { .. }
+                | Message::QueueUnitCreate { .. }
+                | Message::QueueUpgrade { .. }
+        ) {
+            for &id in group.iter().flatten() {
+                self.assault_order(id, &record.message);
+            }
+        }
         match record.message {
             Message::ResumeConstruction { target } => {
                 if self.object(target).is_some()
@@ -3803,10 +3824,15 @@ impl World {
                     dozer,
                     jet,
                     ref deploy,
+                    assault,
                     ..
                 } => {
+                    let deploy = deploy.clone();
+                    if let Some(ratio) = assault {
+                        self.update_assault(index, ratio);
+                    }
                     // DeployStyleAIUpdate::update: (un)packing holds the AI busy.
-                    if let Some(d) = deploy.clone()
+                    if let Some(d) = deploy
                         && self.update_deploy(index, &d)
                     {
                         self.scheduler.finish_update(self.tick, SLEEP_NONE as i32);
@@ -3814,7 +3840,12 @@ impl World {
                     }
                     let sleep = self.update_ai(index, locomotor_sleep, &mut emit);
                     // JetAIUpdate::update: "for now, must not sleep".
-                    let sleep = if jet.is_some() { SLEEP_NONE } else { sleep };
+                    // AssaultTransportAIUpdate::update never sleeps either.
+                    let sleep = if jet.is_some() || assault.is_some() {
+                        SLEEP_NONE
+                    } else {
+                        sleep
+                    };
                     if let Some(bored) = dozer_bored_frames {
                         // WorkerAIUpdate runs its dozer machine only in AS_DOZER.
                         if !self.objects[index]
@@ -4852,6 +4883,10 @@ impl World {
             delay_base
         };
         let delay = real_to_int_floor(delay_base as f32 / rate) as u32;
+        // Weapon::privateFireWeapon: a DEPLOY shot begins an assault transport's assault.
+        if damage_type == crate::damage_types::DamageType::Deploy {
+            self.begin_assault(index, target);
+        }
         let j = self.index(target).unwrap();
         // A projectile weapon deals no damage until its shell detonates.
         let hit = if projectile || blast.is_some() {

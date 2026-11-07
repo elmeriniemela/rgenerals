@@ -42,10 +42,22 @@ A held rider's pursue/approach states (it simply cannot fire out of range),
 `killRidersWhoAreNotFreeToExit` for airborne containers, model-condition fire-point
 redeploys, `PassengersInTurret`, transport attack orders passed to passengers,
 `GoAggressiveOnExit` attitude
-(the mood matrix is not ported), initial payloads, exit bones without numbers on
-multi-path models, enter/exit wanters, booby traps, stealth garrisons, enemy-held
+(the mood matrix is not ported), exit bones without numbers on
+multi-path models, enter/exit wanters, stealth garrisons, enemy-held
 containers, airborne transports (`DelayExitInAir`, Chinook), collision responses
 between units, door animation and sounds.
+
+## Assault transports
+
+`InitialPayload` riders are created and loaded on the transport's first update (Troop Crawler,
+Listening Outpost). `AssaultTransportAIUpdate` (Troop Crawler) never sleeps: its DEPLOY damage
+weapon's shot designates the target; healthy riders that were aboard before the order get out,
+attack it (allowed to chase as a player's order would) and wounded ones (below
+MembersGetHealedAtLifeRatio) climb back in; riders boarding after the order stay inside. With the
+target gone an attack order calls the members back, an attack-move resumes. Attacking with no
+eligible members idles the crawler (`isAttackPointless`). A player order forgets the members (stop
+calls them back first); a member that takes another order leaves the list. If the crawler dies, the
+members outside take over its attack. Members' `GoAggressiveOnExit` stays unported.
 
 ## Garrisons: occupying civilian buildings
 

@@ -819,6 +819,8 @@ fn ai_update(
                 ),
             }
         }),
+        assault: (m.module.name == "AssaultTransportAIUpdate")
+            .then(|| real(fields, "MembersGetHealedAtLifeRatio", 0.0)),
         hack: (m.module.name == "HackInternetAIUpdate").then(|| {
             rsage_sim::objects::hack::HackData {
                 unpack: uint(fields, "UnpackTime", 0),
@@ -1339,7 +1341,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             "TransportContain" | "GarrisonContain" | "TunnelContain" | "InternetHackContain" => {
                 let garrison = m.module.name == "GarrisonContain";
                 let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
-                const PORTED: [&str; 25] = [
+                const PORTED: [&str; 26] = [
                     "ContainMax",
                     "HealObjects",
                     "TimeForFullHeal",
@@ -1365,6 +1367,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     "DoorOpenTime",
                     "ScatterNearbyOnExit",
                     "DeathTypes",
+                    "InitialPayload",
                 ];
                 ModuleData::Transport {
                     tag,
@@ -1402,6 +1405,15 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                             thresholds: globals.damage_thresholds,
                         }),
                         internet_hack: m.module.name == "InternetHackContain",
+                        initial_payload: match last(fields, "InitialPayload") {
+                            Some(Value::Tokens(t) | Value::Strings(t)) => t.first().map(|name| {
+                                (
+                                    name.clone(),
+                                    t.get(1).and_then(|c| c.parse().ok()).unwrap_or(1),
+                                )
+                            }),
+                            _ => None,
+                        },
                         unported: fields
                             .iter()
                             .map(|e| e.token.clone())
@@ -1577,7 +1589,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             | "ChinookAIUpdate"
             | "TransportAIUpdate"
             | "HackInternetAIUpdate"
-            | "DeployStyleAIUpdate" => ai_update(m, fields, thing, catalog, globals, false)?,
+            | "DeployStyleAIUpdate"
+            | "AssaultTransportAIUpdate" => ai_update(m, fields, thing, catalog, globals, false)?,
             // A helipad helicopter's JetAIUpdate (runway jets stay stubs).
             // Helipad helicopters and runway jets (`NeedsRunway`).
             "JetAIUpdate"

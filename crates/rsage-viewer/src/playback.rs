@@ -269,6 +269,7 @@ mod tests {
                         jet: None,
                         hack: None,
                         deploy: None,
+                        assault: None,
                     },
                     objects::MODULEINTERFACE_UPDATE,
                 ),
