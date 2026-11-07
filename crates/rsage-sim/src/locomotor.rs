@@ -122,7 +122,7 @@ impl Definition {
         }) && !(self.treads && self.wheels.is_some())
             && self.wheels.as_ref().is_none_or(|w| {
                 w.min_turn_speed.is_finite()
-                    && w.min_turn_speed > 0.0
+                    && w.min_turn_speed >= 0.0
                     && w.pivot.is_finite()
                     && (-1.0..=1.0).contains(&w.pivot)
                     && w.bounding_radius.is_finite()

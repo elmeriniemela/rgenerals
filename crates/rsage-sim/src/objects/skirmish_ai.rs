@@ -395,12 +395,18 @@ impl World {
         };
         self.ai(i).build_delay = 0;
         self.ai(i).team_delay = 0;
+        // AI got rebuilt: the hole's entry takes the finished structure.
+        let hole = self
+            .objects()
+            .find(|o| o.hole.as_ref().is_some_and(|h| h.reconstructing == id))
+            .map(|o| o.actor.id);
         if let Some(k) = self
             .ai(i)
             .build_list
             .iter()
-            .position(|e| e.object == Some(id))
+            .position(|e| e.object == Some(id) || (hole.is_some() && e.object == hole))
         {
+            self.ai(i).build_list[k].object = Some(id);
             self.ai(i).build_list[k].under_construction = false;
             self.ai_check_supply_center(i, k, id);
         }
@@ -513,11 +519,9 @@ impl World {
                         let entry = &mut self.ai(i).build_list[k];
                         entry.object = None;
                         entry.timestamp = tick + 1;
-                        if self
-                            .objects()
-                            .any(|o| self.templates[o.template].is_kind_of("REBUILD_HOLE"))
-                        {
-                            self.boundary(id, "skirmish AI: rebuild holes not ported");
+                        // Scan for a GLA hole rebuilding it.
+                        if let Some(hole) = self.hole_of_spawner(id) {
+                            self.ai(i).build_list[k].object = Some(hole);
                         }
                     }
                     Some(owner) if owner == player => {

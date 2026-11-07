@@ -317,6 +317,19 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 {
                     wanted.push(object.clone());
                 }
+                match &module.data {
+                    rsage_sim::objects::ModuleData::RebuildHoleExpose { hole, .. }
+                        if store.contains(hole) =>
+                    {
+                        wanted.push(hole.clone());
+                    }
+                    rsage_sim::objects::ModuleData::RebuildHole { worker, .. }
+                        if store.contains(worker) =>
+                    {
+                        wanted.push(worker.clone());
+                    }
+                    _ => {}
+                }
                 if let rsage_sim::objects::ModuleData::Spawner { data, .. } = &module.data {
                     wanted.extend(data.templates.iter().filter(|t| store.contains(t)).cloned());
                 }
@@ -743,6 +756,17 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 .or_default()
                 .push(name.clone());
         }
+        match store.move_spec(name) {
+            Ok(Some(spec)) if !spec.locomotor.validate() => definition_failures
+                .entry("invalid locomotor definition".into())
+                .or_default()
+                .push(name.clone()),
+            Err(e) => definition_failures
+                .entry(format!("move spec: {}", e.0))
+                .or_default()
+                .push(name.clone()),
+            _ => {}
+        }
         match store.load_unit(name) {
             Ok(t) => templates.push(t.clone()),
             Err(e) => failures.push((name.clone(), e.0)),
@@ -799,6 +823,8 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::ParticleCannon { .. } => ("ParticleUplinkCannonUpdate", true),
                 ModuleData::GrantUpgrade { .. } => ("GrantUpgradeCreate", true),
                 ModuleData::Deletion { .. } => ("DeletionUpdate", true),
+                ModuleData::RebuildHole { .. } => ("RebuildHoleBehavior", true),
+                ModuleData::RebuildHoleExpose { .. } => ("RebuildHoleExposeDie", true),
                 ModuleData::BaseRegenerate { .. } => ("BaseRegenerateUpdate", true),
                 ModuleData::SpecialAbility { .. } => ("SpecialAbilityUpdate", true),
                 ModuleData::BattlePlan { .. } => ("BattlePlanUpdate", true),

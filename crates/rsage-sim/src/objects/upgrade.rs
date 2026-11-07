@@ -435,6 +435,24 @@ impl World {
             self.add_power_bonus(index, -1);
         }
     }
+    /// `FireWeaponWhenDeadBehavior::onDie`: `isUpgradeActive` and no conflicting upgrade.
+    pub(super) fn death_weapon_active(
+        &self,
+        index: usize,
+        starts_active: bool,
+        trigger: &crate::upgrade::Trigger,
+    ) -> bool {
+        let o = self.objects[index].as_ref().unwrap();
+        let mut keys = o.object_upgrades.clone();
+        if let Some(state) = self.player_upgrades.get(&o.actor.player) {
+            keys.extend(state.completed.iter().cloned());
+        }
+        if trigger.conflicts_with.iter().any(|c| keys.contains(c)) {
+            return false;
+        }
+        let known = |n: &str| self.retained.upgrades.contains_key(n);
+        starts_active || trigger.would_upgrade(&keys, known)
+    }
     /// `Object::removeUpgrade`: forget them; modules they activated may fire again
     /// (`UpgradeMux::resetUpgrade`).
     fn remove_object_upgrades(&mut self, index: usize, names: &[String]) {

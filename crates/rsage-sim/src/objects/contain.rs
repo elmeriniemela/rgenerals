@@ -1072,7 +1072,7 @@ impl World {
         self.recalc_garrison_owner(ci);
     }
     /// `ActiveBody::attemptHealing`.
-    fn heal_object(&mut self, index: usize, amount: f32, source: u32) {
+    pub(super) fn heal_object(&mut self, index: usize, amount: f32, source: u32) {
         self.heal(index, amount, source);
     }
 }

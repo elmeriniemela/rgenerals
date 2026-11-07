@@ -496,3 +496,12 @@ cargo run --release -p rsage-viewer -- scenarios/skirmish-play-gla.json
 
 Change: Stinger Sites keep three soldiers (ring placement, no spawn point bones); Tunnel Networks share
 one set of riders. Look at: a Rebel leaving the far tunnel, a Stinger Site's soldiers firing.
+
+## GLA rebuild holes
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/rebuild-hole.json
+```
+
+Change: a destroyed GLA structure leaves a hole, and a Worker rebuilds it 20 seconds later. Bomb Trucks
+detonate. Look at: the hole, the Worker you cannot select, the Barracks rising again.

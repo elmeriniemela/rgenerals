@@ -401,6 +401,18 @@ impl World {
         p: [f32; 3],
         angle: f32,
     ) -> Option<u32> {
+        self.construct_with(id, unit, p, angle, false)
+    }
+    /// `DozerAIUpdate::construct`; `rebuild` (a hole's Worker) skips the affordability,
+    /// `canMakeUnit` and location checks and pays nothing.
+    pub(super) fn construct_with(
+        &mut self,
+        id: u32,
+        unit: &str,
+        p: [f32; 3],
+        angle: f32,
+        rebuild: bool,
+    ) -> Option<u32> {
         let Some(c) = &self.construction else {
             self.boundary(id, "construction: player/placement setup unavailable");
             return None;
@@ -419,7 +431,7 @@ impl World {
             return None;
         };
         let spec = &c.specs[template];
-        if !c.specs[builder].allowed.iter().any(|n| n == unit) || !spec.buildable {
+        if !rebuild && (!c.specs[builder].allowed.iter().any(|n| n == unit) || !spec.buildable) {
             self.boundary(id, "construction: cannot make template");
             return None;
         }
@@ -455,7 +467,11 @@ impl World {
         // BuildAssistant idles the dozer before construct's money/location checks.
         self.build_idle(id);
         let c = self.construction.as_ref().unwrap();
-        let cost = self.build_cost(player, template);
+        let cost = if rebuild {
+            0
+        } else {
+            self.build_cost(player, template)
+        };
         if cost > c.report.players[&player].money {
             self.boundary(id, "construction: insufficient money");
             return None;
@@ -467,7 +483,7 @@ impl World {
             self.boundary(id, "construction: invalid transform");
             return None;
         }
-        if let Err(note) = self.legal_build(player, Some(id), template, p, angle) {
+        if !rebuild && let Err(note) = self.legal_build(player, Some(id), template, p, angle) {
             self.boundary(id, note);
             return None;
         }

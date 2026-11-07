@@ -1,0 +1,149 @@
+{
+  "presented": [],
+  "review": "Bomb Trucks blow up a GLA Barracks: a hole remains, and after 20 seconds a Worker rises from it and rebuilds the Barracks. Details: docs/CONSTRUCTION.md.",
+  "expect": [
+    {
+      "tick": 100,
+      "object": 4,
+      "see": "The Bomb Trucks blew up the Barracks",
+      "removed": true
+    },
+    {
+      "tick": 500,
+      "object": 5,
+      "see": "A hole remains and slowly regains health",
+      "unit": "GLAHoleBarracks"
+    },
+    {
+      "tick": 1000,
+      "object": 66,
+      "see": "After 20 seconds a Worker rises from the hole",
+      "unit": "GLAInfantryWorker"
+    },
+    {
+      "tick": 1500,
+      "object": 67,
+      "see": "The Barracks stands again; the hole and Worker are gone",
+      "health": 1000.0
+    },
+    {
+      "tick": 1500,
+      "object": 5,
+      "see": "The hole is gone",
+      "removed": true
+    }
+  ],
+  "schema_version": 2,
+  "rules": "zero_hour_1_04_source_subset_v1",
+  "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
+  "seed": 1,
+  "tick_limit": 1600,
+  "terrain": {
+    "map": "maps/tournament desert/tournament desert.map",
+    "active_boundary": 0
+  },
+  "objects": [
+    {
+      "id": 1,
+      "player": 1,
+      "unit": "GLAVehicleBombTruck",
+      "position": [
+        1300.0,
+        900.0,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "id": 2,
+      "player": 1,
+      "unit": "GLAVehicleBombTruck",
+      "position": [
+        1280.0,
+        940.0,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "id": 3,
+      "player": 1,
+      "unit": "GLAVehicleBombTruck",
+      "position": [
+        1260.0,
+        980.0,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "id": 4,
+      "player": 2,
+      "unit": "GLABarracks",
+      "position": [
+        1400.0,
+        1000.0,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    }
+  ],
+  "messages": [
+    {
+      "tick": 5,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          1,
+          2,
+          3
+        ]
+      }
+    },
+    {
+      "tick": 6,
+      "player": 1,
+      "message": {
+        "type": "do_attack_object",
+        "target": 4
+      }
+    }
+  ],
+  "assertions": [],
+  "map_objects": false,
+  "construction": {
+    "players": [
+      {
+        "player": 1,
+        "money": 0
+      },
+      {
+        "player": 2,
+        "money": 0
+      }
+    ],
+    "shroud_disabled": true
+  }
+}

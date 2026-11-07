@@ -29,6 +29,7 @@ mod ocl;
 pub mod payload;
 mod production;
 mod projectile;
+mod rebuild;
 mod science;
 mod scripts;
 mod sell;
@@ -189,6 +190,8 @@ pub enum ModuleData {
     /// FireWeaponWhenDeadBehavior with no upgrade trigger.
     FireWeaponWhenDead {
         tag: String,
+        starts_active: bool,
+        trigger: crate::upgrade::Trigger,
         mux: death::DieMux,
         weapon: String,
     },
@@ -207,6 +210,20 @@ pub enum ModuleData {
     GrantUpgrade {
         tag: String,
         upgrade: String,
+    },
+    /// RebuildHoleBehavior: `WorkerObjectName`, `WorkerRespawnDelay`, regen per second.
+    RebuildHole {
+        tag: String,
+        worker: String,
+        delay: u32,
+        regen: f32,
+    },
+    /// RebuildHoleExposeDie.
+    RebuildHoleExpose {
+        tag: String,
+        mux: death::DieMux,
+        hole: String,
+        max_health: f32,
     },
     /// DeletionUpdate: destroyed (not killed) at its random wake.
     Deletion {
@@ -374,6 +391,8 @@ impl ModuleData {
             | Self::Flammable { tag, .. }
             | Self::GrantUpgrade { tag, .. }
             | Self::Deletion { tag }
+            | Self::RebuildHole { tag, .. }
+            | Self::RebuildHoleExpose { tag, .. }
             | Self::ParticleCannon { tag, .. }
             | Self::BaseRegenerate { tag, .. }
             | Self::BattlePlan { tag, .. }
@@ -745,6 +764,9 @@ pub struct Object {
     /// BattlePlanUpdate's status, and DISABLED_PARALYZED's end frame.
     battle_plan: battle_plan::State,
     paralyzed_until: u32,
+    /// RebuildHoleBehavior's state, and OBJECT_STATUS_UNSELECTABLE.
+    hole: Option<rebuild::Hole>,
+    unselectable: bool,
     /// UndeadBody's `m_isSecondLife`, and TurretAI's `m_enabled` (BattlePlanUpdate).
     second_life: bool,
     turret_disabled: bool,
@@ -1706,6 +1728,8 @@ impl World {
             underpowered: false,
             battle_plan: Default::default(),
             paralyzed_until: 0,
+            hole: None,
+            unselectable: false,
             second_life: false,
             turret_disabled: specs
                 .iter()
@@ -3386,6 +3410,9 @@ impl World {
                     let Some(o) = self.object(id) else { continue };
                     // GameLogic::selectObject: adding needs a mass-selectable object.
                     let t = &self.templates[o.template];
+                    if o.unselectable {
+                        continue;
+                    }
                     let mass_selectable = t.is_kind_of("SELECTABLE") && !t.is_kind_of("STRUCTURE");
                     let replace = new_group && first;
                     first = false;
@@ -3751,6 +3778,7 @@ impl World {
                     self.update_physics(index, &mut emit)
                 }
                 // LifetimeUpdate::update: kill (not destroy) when time is up.
+                ModuleData::RebuildHole { .. } => self.update_rebuild_hole(index, slot),
                 ModuleData::Deletion { .. } => {
                     destroy_list.push(self.objects[index].as_ref().unwrap().actor.id);
                     SLEEP_FOREVER
@@ -3790,6 +3818,7 @@ impl World {
                 | ModuleData::GrantUpgrade { .. }
                 | ModuleData::InstantDeath { .. }
                 | ModuleData::InactiveBody { .. }
+                | ModuleData::RebuildHoleExpose { .. }
                 | ModuleData::UnportedDie { .. } => {
                     unreachable!("non-update module")
                 }
@@ -4085,8 +4114,14 @@ impl World {
                 {
                     self.crate_die(index, killer, &crates);
                 }
-                ModuleData::FireWeaponWhenDead { mux, weapon, .. }
-                    if mux.applicable(death, level, &status) =>
+                ModuleData::FireWeaponWhenDead {
+                    mux,
+                    weapon,
+                    starts_active,
+                    trigger,
+                    ..
+                } if mux.applicable(death, level, &status)
+                    && self.death_weapon_active(index, starts_active, &trigger) =>
                 {
                     let position = self.objects[index].as_ref().unwrap().position;
                     self.fire_temp_weapon(&weapon, id, position);
@@ -4101,6 +4136,23 @@ impl World {
                     if transfer_health {
                         self.boundary(id, "death: TransferPreviousHealth not ported");
                     }
+                }
+                // RebuildHoleBehavior::onDie: the worker and the hole go.
+                ModuleData::RebuildHole { .. } => {
+                    let worker = self.objects[index].as_ref().unwrap().hole.as_ref();
+                    if let Some(worker) = worker.map(|h| h.worker).filter(|&w| w != 0) {
+                        self.queue_destroy(worker);
+                    }
+                    self.queue_destroy(id);
+                    handled = true;
+                }
+                ModuleData::RebuildHoleExpose {
+                    mux,
+                    hole,
+                    max_health,
+                    ..
+                } if mux.applicable(death, level, &status) => {
+                    self.expose_rebuild_hole(index, &hole, max_health);
                 }
                 ModuleData::UnportedDie { mux, .. } if mux.applicable(death, level, &status) => {
                     self.boundary(id, "death: die module effects not ported");
@@ -5310,6 +5362,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::Upgrade { .. }
         | ModuleData::GrantUpgrade { .. }
         | ModuleData::InstantDeath { .. }
+        | ModuleData::RebuildHoleExpose { .. }
         | ModuleData::UnportedDie { .. } => !update,
         ModuleData::OclUpdate { .. }
         | ModuleData::ParticleCannon { .. }
@@ -5365,7 +5418,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::AutoFindHealing { .. }
         | ModuleData::AssistedTargeting { .. } => update,
         ModuleData::OneShotSpawn { unit, .. } => update && !unit.is_empty(),
-        ModuleData::Spawner { .. } => update,
+        ModuleData::Spawner { .. } | ModuleData::RebuildHole { .. } => update,
         ModuleData::Stub { name, .. } => !name.is_empty(),
     };
     let wakes = |steps: &[ConstructStep]| {

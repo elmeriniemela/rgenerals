@@ -183,3 +183,16 @@ model conditions, shroud checks, and the other dozer types' tasks.
 objects and dead objects in the footprint; `moveObjectsForConstruction` orders the player's
 other units in it to a random point around the structure. Enemy and immobile objects make
 the location illegal. Neutral units do not move yet.
+
+## GLA rebuild holes
+
+`RebuildHoleExposeDie` leaves the dead structure's hole (`HoleMaxHealth`, the structure's team) unless
+it was under construction or neutral. `RebuildHoleBehavior` regains `HoleHealthRegen%PerSecond`, waits
+`WorkerRespawnDelay`, then makes an unselectable Worker that rebuilds the structure for free, skipping
+the location and `canMakeUnit` checks. A dead Worker or site starts the wait again; a finished
+structure removes the hole and the Worker, and a one-shot spawner on it does not spawn again. The
+skirmish AI's build list follows the hole to the rebuilt structure. Not ported: masking the hole,
+transferring attackers and bombs, and the hole's geometry.
+
+Upgrade-gated `FireWeaponWhenDeadBehavior`s fire only when active and no conflicting upgrade is
+complete, so a Bomb Truck's default bomb detonates without its upgrades.

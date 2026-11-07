@@ -1039,12 +1039,13 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 },
                 transfer_health: boolean(fields, "TransferPreviousHealth", false),
             },
-            "FireWeaponWhenDeadBehavior"
-                if last(fields, "TriggeredBy").is_none()
-                    && last(fields, "StartsActive").is_none() =>
-            {
+            "FireWeaponWhenDeadBehavior" => {
                 ModuleData::FireWeaponWhenDead {
                     tag,
+                    // Without an upgrade mux the behavior is always active.
+                    starts_active: last(fields, "TriggeredBy").is_none()
+                        || boolean(fields, "StartsActive", false),
+                    trigger: upgrade_trigger(fields),
                     mux: die_mux(fields)?,
                     weapon: match last(fields, "DeathWeapon") {
                         Some(Value::Str(s)) => s.clone(),
@@ -1236,10 +1237,21 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     _ => String::new(),
                 },
             },
+            "RebuildHoleExposeDie" => ModuleData::RebuildHoleExpose {
+                tag,
+                mux: die_mux(fields)?,
+                hole: field_text(fields, "HoleName").unwrap_or_default(),
+                max_health: real(fields, "HoleMaxHealth", 0.0),
+            },
+            "RebuildHoleBehavior" => ModuleData::RebuildHole {
+                tag,
+                worker: field_text(fields, "WorkerObjectName").unwrap_or_default(),
+                delay: real(fields, "WorkerRespawnDelay", 0.0) as u32,
+                regen: real(fields, "HoleHealthRegen%PerSecond", 0.0),
+            },
             "EjectPilotDie"
             | "FXListDie"
             | "KeepObjectDie"
-            | "RebuildHoleExposeDie"
             | "SpecialPowerCompletionDie"
             | "UpgradeDie"
             | "DamDie"

@@ -172,6 +172,10 @@ impl World {
         }
         SLEEP_NONE
     }
+    /// `SpawnBehavior::stopSpawning`.
+    pub(super) fn stop_spawning(&mut self, index: usize, slot: usize) {
+        self.spawn_state(index, slot).stopped = true;
+    }
     fn spawn_state(&mut self, index: usize, slot: usize) -> &mut State {
         self.objects[index]
             .as_mut()
