@@ -525,3 +525,13 @@ cargo run --release -p rsage-viewer -- scenarios/china-internet-hack.json --paus
 Change: the Hacker's Internet Hack button unpacks him and pays $5 every two seconds; a Hacker
 entering an Internet Center hacks there. Look at: the money counter, the Hacker packing up for a few
 seconds before walking when ordered to move.
+
+## Charges and booby traps
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/charges.json --paused
+```
+
+Change: a Tank Hunter's TNT, Burton's remote charge (detonated at tick 600) and timed charge, and a
+Rebel's booby trap that goes off when an enemy Ranger tries to capture the stash. Slow-death weapon
+phases now fire. Look at: the units planting and running off, the buildings blowing up.

@@ -362,7 +362,8 @@ and the Avenger/IR effects.
 ## Special abilities
 
 `SpecialAbilityUpdate` for capture (Ranger, Red Guard, Rebel, Black Lotus), the Hacker's building
-disable and the Black Lotus's vehicle disable and cash theft. The button's
+disable, the Black Lotus's vehicle disable and cash theft, the Tank Hunter's TNT, Colonel Burton's
+timed and remote charges and the Rebel's booby traps. The button's
 `canDoSpecialPowerAtObject` checks its target (structures, vehicles, cash generators, relationship,
 stealth, friendly riders). The unit walks until the 2D bounding-sphere distance is within
 StartAbilityRange, goes idle for a frame (facing), unpacks (UnpackTime with the variation draw),
@@ -379,9 +380,21 @@ plant's production and an upgraded plant's bonus leave until it recovers at the 
 its time runs out); cash theft moves up to $1000. The Hacker's internet hacking is in
 [PRODUCTION](PRODUCTION.md#internet-hacking).
 
-Not ported: the charges, booby traps, laser-guided missiles, Helix bombs and disguises (their
-buttons report a boundary); the facing turn, the approach's LOS and contact tests, pending special
-objects (lasers and data streams are visual), the capture flash, EVA and sounds, shroud checks on
+Charges: the SpecialObject is created at the unit (a full persistent list refuses), and
+`StickyBombUpdate` sticks it to the target (its producer): at the bomber's feet by a structure, on a
+vehicle's roof (OffsetZ) following it; a dying target takes it along. TNT and timed charges die at the
+end of their LifetimeUpdate and their slow death fires the charge weapon; Burton's no-target
+button detonates every remote charge. A booby trap marks its structure BOOBY_TRAPPED and goes off
+(GeometryBasedDamageWeapon, radii grown by the structure's bounding circle, every object in range)
+when the structure dies, is entered, or an enemy starts capturing or charging it. A charge list
+holds at most MaxSpecialObjects, one per target and none on a target of the other charge kind;
+remote charges vanish with Burton. LoseStealthOnTrigger and PreTriggerUnstealthTime reveal the unit
+for its StealthDelay.
+
+Not ported: laser-guided missiles, Helix bombs and disguises (their buttons report a boundary);
+the facing turn, the approach's LOS and contact tests (a StartAbilityRange of 0 accepts overlapping
+bounding circles), the detonate button's restriction without charges, the lasers and data streams
+(visual special objects), charge pings and FX, the capture flash, EVA and sounds, shroud checks on
 targets, the disabled tint, special power pausing while disabled, and a second ability running
 beside the first (starting one replaces the running one).
 

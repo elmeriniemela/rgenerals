@@ -336,6 +336,12 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                 if let rsage_sim::objects::ModuleData::ParticleCannon { data, .. } = &module.data {
                     wanted.extend(data.remnant.iter().filter(|t| store.contains(t)).cloned());
                 }
+                // A SpecialAbilityUpdate creates its SpecialObject (charges, booby traps).
+                if let rsage_sim::objects::ModuleData::SpecialAbility { data, .. } = &module.data
+                    && store.contains(&data.special_object)
+                {
+                    wanted.push(data.special_object.clone());
+                }
             }
             // A shell's detonation creates its weapon's list.
             let detonations: Vec<String> = template
@@ -827,6 +833,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::RebuildHoleExpose { .. } => ("RebuildHoleExposeDie", true),
                 ModuleData::BaseRegenerate { .. } => ("BaseRegenerateUpdate", true),
                 ModuleData::SpecialAbility { .. } => ("SpecialAbilityUpdate", true),
+                ModuleData::StickyBomb { .. } => ("StickyBombUpdate", true),
                 ModuleData::BattlePlan { .. } => ("BattlePlanUpdate", true),
                 ModuleData::Crate { .. } => ("CrateCollide", true),
                 ModuleData::Stealth { .. } => ("StealthUpdate", true),

@@ -249,6 +249,11 @@ pub enum ModuleData {
         tag: String,
         data: ability::AbilityData,
     },
+    /// StickyBombUpdate: a charge riding its target.
+    StickyBomb {
+        tag: String,
+        data: ability::StickyData,
+    },
     /// SlavedUpdate: a drone serving the object that created it.
     Slaved {
         tag: String,
@@ -393,6 +398,7 @@ impl ModuleData {
             | Self::OclUpdate { tag, .. }
             | Self::Slaved { tag, .. }
             | Self::SpecialAbility { tag, .. }
+            | Self::StickyBomb { tag, .. }
             | Self::Flammable { tag, .. }
             | Self::GrantUpgrade { tag, .. }
             | Self::Deletion { tag }
@@ -795,6 +801,11 @@ pub struct Object {
     hacked_until: u32,
     /// HackInternetAIUpdate's state machine.
     hacking: Option<hack::Hacking>,
+    /// SpecialAbilityUpdate `m_specialObjectIDList` by module slot.
+    special_objects: BTreeMap<usize, Vec<u32>>,
+    /// StickyBombUpdate `m_targetID`, and OBJECT_STATUS_BOOBY_TRAPPED.
+    sticky_target: Option<u32>,
+    booby_trapped: bool,
     /// SlavedUpdate::m_slaver.
     slaver: Option<u32>,
     /// OCLUpdate::m_nextCreationFrame.
@@ -1751,6 +1762,9 @@ impl World {
             hacked: false,
             hacked_until: 0,
             hacking: None,
+            special_objects: BTreeMap::new(),
+            sticky_target: None,
+            booby_trapped: false,
             hole: None,
             unselectable: false,
             second_life: false,
@@ -3155,6 +3169,7 @@ impl World {
         }
         self.remove_construction_power(index);
         self.remove_power_bonus(index);
+        self.abilities_destroyed(index);
         // Object::onDestroy: handlePartitionCellMaintenance unlooks a destroyed object.
         self.unlook(id);
         if let Some(p) = &mut self.production {
@@ -3783,6 +3798,7 @@ impl World {
                 ModuleData::OclUpdate { .. } => self.update_ocl(index, slot),
                 ModuleData::Slaved { .. } => self.update_slaved(index, slot),
                 ModuleData::SpecialAbility { .. }
+                | ModuleData::StickyBomb { .. }
                 | ModuleData::Flammable { .. }
                 | ModuleData::ParticleCannon { .. } => SLEEP_FOREVER,
                 ModuleData::BaseRegenerate { rate, delay, .. } => {
@@ -4123,7 +4139,9 @@ impl World {
             [usize::from(self.objects[index].as_ref().unwrap().level)];
         let modules = self.objects[index].as_ref().unwrap().modules.clone();
         let id = self.objects[index].as_ref().unwrap().actor.id;
-        // Object::onDie: handlePartitionCellMaintenance; the dead object stops looking.
+        // Object::onDie: a booby trap on the dying object goes off.
+        self.check_and_detonate_booby_trap(id, None);
+        // handlePartitionCellMaintenance; the dead object stops looking.
         self.handle_shroud(id);
         self.cancel_all_production(id);
         self.spawn_member_died(index);
@@ -4328,7 +4346,7 @@ impl World {
                 continue;
             }
             if data.unsupported {
-                self.boundary(id, "death: fling/weapon phases not ported");
+                self.boundary(id, "death: fling phases not ported");
                 return;
             }
             let state = data.begin(self.tick, &mut self.random.logic);
@@ -4545,6 +4563,13 @@ impl World {
         if !lists.is_empty() {
             let pick = self.random.logic.int(0, lists.len() as i32 - 1) as usize;
             self.create_ocl(&lists[pick], id);
+        }
+        let weapons = &data.weapons[phase];
+        if !weapons.is_empty() {
+            let pick = self.random.logic.int(0, weapons.len() as i32 - 1) as usize;
+            if let Some(position) = self.object(id).map(|o| o.position) {
+                self.fire_temp_weapon(&weapons[pick], id, position);
+            }
         }
     }
     fn update_death(&mut self, index: usize, slot: usize) -> bool {
@@ -5398,6 +5423,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::BaseRegenerate { .. }
         | ModuleData::Flammable { .. }
         | ModuleData::SpecialAbility { .. }
+        | ModuleData::StickyBomb { .. }
         | ModuleData::BattlePlan { .. }
         | ModuleData::Slaved { .. }
         | ModuleData::FireWeaponUpdate { .. }

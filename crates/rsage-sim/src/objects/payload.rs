@@ -904,6 +904,7 @@ impl World {
         // started ones here is the same frame's work.
         self.update_special_abilities();
         self.update_hacking();
+        self.update_sticky_bombs();
         let ids: Vec<u32> = self.parachutes.keys().copied().collect();
         for id in ids {
             self.update_parachute(id);

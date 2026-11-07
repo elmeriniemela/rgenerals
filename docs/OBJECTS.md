@@ -288,7 +288,8 @@ composition check against separately verified source layers.
 ## Death effects and ObjectCreationLists
 
 Destroyed vehicles now run `SlowDeathBehavior` to the end: INITIAL, MIDPOINT and FINAL
-phases pick an FX and an `ObjectCreationList` with the original logic draws, the FINAL
+phases pick an FX, an `ObjectCreationList` and a weapon (fired as a temp weapon at the
+object) with the original logic draws, the FINAL
 phase destroys the wreck, and `CreateObject`/`CreateDebris` nuggets create real objects
 (hulk, tumbling debris) that bounce, come to rest, die and sink. Evidence is
 source-derived: tumbling physics matches extracted C++ bit for bit

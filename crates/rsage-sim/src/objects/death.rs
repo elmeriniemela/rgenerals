@@ -52,7 +52,10 @@ pub struct SlowDeath {
     /// ObjectCreationList names by INITIAL, MIDPOINT, FINAL.
     #[serde(default)]
     pub ocl: [Vec<String>; 3],
-    /// Fling/OCL/weapon effects require subsystems outside the current fire path.
+    /// Weapon names by INITIAL, MIDPOINT, FINAL (`createAndFireTempWeapon`).
+    #[serde(default)]
+    pub weapons: [Vec<String>; 3],
+    /// FlingForce needs subsystems outside the current fire path.
     pub unsupported: bool,
     /// HelicopterSlowDeathBehaviorModuleData extras.
     #[serde(default, skip_serializing_if = "Option::is_none")]

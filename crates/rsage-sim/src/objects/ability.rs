@@ -1,6 +1,6 @@
 //! `SpecialAbilityUpdate`: a unit walks to its target, unpacks, prepares, triggers the
-//! effect (capture, hacks, cash theft), optionally repeats it, then packs up. DISABLED_HACKED
-//! lives here too. See docs/ATTACK.md#special-abilities.
+//! effect (capture, hacks, cash theft, charges), optionally repeats it, then packs up.
+//! DISABLED_HACKED and `StickyBombUpdate` live here too. See docs/ATTACK.md#special-abilities.
 use super::*;
 use crate::special_power::Target;
 
@@ -25,8 +25,32 @@ pub struct AbilityData {
     pub flip_after_pack: bool,
     pub flip_after_unpack: bool,
     pub skip_packing_with_no_target: bool,
+    /// SpecialObject (the charge) and its bookkeeping flags.
+    pub special_object: String,
+    pub max_special_objects: u32,
+    pub special_objects_persistent: bool,
+    pub persist_when_owner_dies: bool,
+    pub lose_stealth_on_trigger: bool,
+    pub pre_trigger_unstealth: u32,
     pub persistence_requires_recharge: bool,
 }
+/// `StickyBombUpdateModuleData`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct StickyData {
+    pub offset_z: f32,
+    /// GeometryBasedDamageWeapon: its radii grow by the target's bounding circle.
+    pub weapon: Option<String>,
+}
+/// `GeometryInfo::getBoundingCircleRadius`.
+fn bounding_circle(g: crate::partition::Geometry) -> f32 {
+    match g.shape {
+        crate::partition::Shape::Box => g.major.hypot(g.minor),
+        _ => g.major,
+    }
+}
+/// `BOOBY_TRAP_SCAN_RANGE`.
+const BOOBY_TRAP_SCAN_RANGE: f32 = 25.0;
 /// SPECIAL_ABILITY_HUGE_DISTANCE.
 const HUGE_DISTANCE: f32 = 10_000_000.0;
 /// `SpecialAbilityUpdate::PackingState`.
@@ -60,6 +84,10 @@ enum Kind {
     HackerDisable,
     VehicleHack,
     StealCash,
+    Tnt,
+    TimedCharges,
+    RemoteCharges,
+    BoobyTrap,
 }
 fn kind_of(name: &str) -> Option<Kind> {
     Some(match name {
@@ -68,6 +96,10 @@ fn kind_of(name: &str) -> Option<Kind> {
         "SPECIAL_HACKER_DISABLE_BUILDING" => Kind::HackerDisable,
         "SPECIAL_BLACKLOTUS_DISABLE_VEHICLE_HACK" => Kind::VehicleHack,
         "SPECIAL_BLACKLOTUS_STEAL_CASH_HACK" => Kind::StealCash,
+        "SPECIAL_TANKHUNTER_TNT_ATTACK" => Kind::Tnt,
+        "SPECIAL_TIMED_CHARGES" => Kind::TimedCharges,
+        "SPECIAL_REMOTE_CHARGES" => Kind::RemoteCharges,
+        "SPECIAL_BOOBY_TRAP" => Kind::BoobyTrap,
         _ => return None,
     })
 }
@@ -134,8 +166,51 @@ impl World {
                     && !kind("REBUILD_HOLE")
                     && !hidden
             }
+            Some(Kind::Tnt) => kind("STRUCTURE") || (kind("VEHICLE") && !kind("AIRCRAFT")),
+            Some(Kind::BoobyTrap) => kind("STRUCTURE") && !enemies,
+            Some(kind_ @ (Kind::TimedCharges | Kind::RemoteCharges)) => {
+                if kind("BRIDGE") || kind("BRIDGE_TOWER") || !(kind("STRUCTURE") || kind("VEHICLE"))
+                {
+                    return false;
+                }
+                let Some(slot) = self.ability_slot(id, power) else {
+                    return false;
+                };
+                let ModuleData::SpecialAbility { data, .. } = &o.modules[slot] else {
+                    return false;
+                };
+                // Room for another charge, none of ours on it, nor the other kind's.
+                let other = if kind_ == Kind::RemoteCharges {
+                    "SPECIAL_TIMED_CHARGES"
+                } else {
+                    "SPECIAL_REMOTE_CHARGES"
+                };
+                let other_slot = o.modules.iter().position(|m| {
+                    matches!(m, ModuleData::SpecialAbility { data, .. } if self.power_kind(&data.power) == other)
+                });
+                (self.special_objects(id, slot).len() as u32) < data.max_special_objects
+                    && !self.charge_on(id, slot, target)
+                    && !other_slot.is_some_and(|s| self.charge_on(id, s, target))
+            }
             None => false,
         }
+    }
+    /// `m_specialObjectIDList` with the missing ones dropped (validateSpecialObjects).
+    fn special_objects(&self, id: u32, slot: usize) -> Vec<u32> {
+        self.object(id)
+            .and_then(|o| o.special_objects.get(&slot))
+            .map_or(vec![], |list| {
+                list.iter()
+                    .copied()
+                    .filter(|&s| self.object(s).is_some())
+                    .collect()
+            })
+    }
+    /// `findSpecialObjectWithProducerID`: a charge of this module rides `target`.
+    fn charge_on(&self, id: u32, slot: usize, target: u32) -> bool {
+        self.special_objects(id, slot)
+            .iter()
+            .any(|&s| self.object(s).is_some_and(|c| c.producer == target))
     }
     fn airborne_target(&self, id: u32) -> bool {
         self.object(id).is_some_and(|o| {
@@ -208,18 +283,25 @@ impl World {
             return;
         };
         let id = o.actor.id;
-        if Self::effectively_dead(o)
-            || o.ai
-                .as_ref()
-                .is_none_or(|ai| ai.last_source() != Some(CommandSource::Ai))
+        if Self::effectively_dead(o) {
+            self.exit_ability(index, true);
+            return;
+        }
+        if o.ai
+            .as_ref()
+            .is_none_or(|ai| ai.last_source() != Some(CommandSource::Ai))
         {
-            self.exit_ability(index);
+            self.exit_ability(index, false);
             return;
         }
         // handlePackingProcessing.
         if a.anim_frames > 0 {
             a.anim_frames -= 1;
             if a.anim_frames > 0 {
+                // PreTriggerUnstealthTime: the unit shows itself before triggering.
+                if data.lose_stealth_on_trigger && a.anim_frames < data.pre_trigger_unstealth {
+                    self.mark_detected(index);
+                }
                 self.store_ability(index, a);
                 return;
             }
@@ -250,8 +332,15 @@ impl World {
                         // Captured by a colleague; a hidden target before preparation ends.
                         t.actor.player == player || hidden && a.prep_frames != 0
                     }
-                    Kind::StealCash => hidden && a.prep_frames != 0,
+                    Kind::StealCash | Kind::BoobyTrap => hidden && a.prep_frames != 0,
+                    Kind::TimedCharges | Kind::RemoteCharges => {
+                        let unpack = a.packing == Packing::Packed
+                            && !(data.skip_packing_with_no_target && a.no_target)
+                            && data.unpack > 0;
+                        !unpack && hidden && a.prep_frames != 0
+                    }
                     Kind::VehicleHack => hidden,
+                    Kind::Tnt => false,
                 };
         }
         if abort
@@ -264,7 +353,7 @@ impl World {
             self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
                 ai.idle(view, id, rng, effects, ctx, false, false, CommandSource::Ai)
             });
-            self.exit_ability(index);
+            self.exit_ability(index, false);
             return;
         }
         let persistent_recharge = data.persistent > 0 && data.persistence_requires_recharge;
@@ -334,10 +423,19 @@ impl World {
                 (None, p) => p,
             };
             if let Some(goal) = goal {
-                self.group_move_to_position(&[id], goal, CommandSource::Ai);
+                // aiMoveToObject, ignoring the target as an obstacle.
+                self.ability_move(index, goal, a.target);
             }
         }
         self.store_ability(index, a);
+    }
+    fn ability_move(&mut self, index: usize, goal: [f32; 3], ignore: Option<u32>) {
+        let o = self.objects[index].as_mut().unwrap();
+        let id = o.actor.id;
+        if let (Some(ai), Some(t)) = (o.ai.as_mut(), ignore) {
+            ai.ignore_obstacle(t);
+        }
+        self.group_move_to_position(&[id], goal, CommandSource::Ai);
     }
     fn store_ability(&mut self, index: usize, a: Ability) {
         if let Some(o) = self.objects[index].as_mut().filter(|o| o.ability.is_some()) {
@@ -420,6 +518,13 @@ impl World {
             .target
             .and_then(|t| self.object(t))
             .map(|t| t.actor.player);
+        if kind == Kind::InfantryCapture
+            && let Some(t) = a.target.filter(|_| target.is_some_and(|p| p != player))
+            && self.check_and_detonate_booby_trap(t, Some(id))
+            && self.dead_id(t)
+        {
+            return;
+        }
         match kind {
             // A colleague's capture returns before the power is marked triggered.
             Kind::InfantryCapture if target == Some(player) => return,
@@ -485,12 +590,43 @@ impl World {
         if skill > 0 {
             self.add_skill_points_for_kill(player, skill);
         }
+        if kind == Kind::RemoteCharges && a.target.is_none() && a.position.is_none() {
+            // No target: detonate every planted charge (they keep the unit hidden).
+            for charge in self.special_objects(id, a.slot) {
+                self.detonate_sticky_bomb(charge);
+            }
+            return;
+        }
         let Some(target) = a.target.filter(|&t| self.object(t).is_some()) else {
             return;
         };
+        if matches!(
+            kind,
+            Kind::InfantryCapture
+                | Kind::LotusCapture
+                | Kind::Tnt
+                | Kind::TimedCharges
+                | Kind::RemoteCharges
+                | Kind::BoobyTrap
+        ) && self.check_and_detonate_booby_trap(target, Some(id))
+            && (self.dead_id(target) || self.dead_id(id))
+        {
+            return;
+        }
+        if data.lose_stealth_on_trigger {
+            self.mark_detected(index);
+        }
         let t = self.object(target).unwrap();
         let owner = t.actor.player;
+        if kind == Kind::BoobyTrap && t.booby_trapped {
+            return;
+        }
         match kind {
+            Kind::Tnt | Kind::TimedCharges | Kind::RemoteCharges | Kind::BoobyTrap => {
+                if let Some(charge) = self.create_special_object(index, a.slot, data) {
+                    self.init_sticky_bomb(charge, target, Some(id));
+                }
+            }
             Kind::HackerDisable | Kind::VehicleHack => {
                 if owner != player {
                     let until = self.tick + data.effect_duration;
@@ -566,17 +702,261 @@ impl World {
                 position[1] + sign * angle.sin() * data.flee_range,
                 position[2],
             ];
-            self.group_move_to_position(&[id], goal, CommandSource::Ai);
+            self.ability_move(index, goal, a.target);
         } else {
             self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
                 ai.idle(view, id, rng, effects, ctx, false, false, CommandSource::Ai)
             });
         }
-        self.exit_ability(index);
+        self.exit_ability(index, false);
     }
-    /// `onExit`.
-    fn exit_ability(&mut self, index: usize) {
-        self.objects[index].as_mut().unwrap().ability = None;
+    /// `onExit`: non-persistent special objects go (persistent ones too when the owner
+    /// dies, unless they outlive it).
+    fn exit_ability(&mut self, index: usize, cleanup: bool) {
+        let o = self.objects[index].as_mut().unwrap();
+        let Some(a) = o.ability.take() else {
+            return;
+        };
+        let ModuleData::SpecialAbility { data, .. } = &o.modules[a.slot] else {
+            return;
+        };
+        if !data.special_objects_persistent || cleanup && !data.persist_when_owner_dies {
+            self.kill_special_objects(index, a.slot);
+        }
+    }
+    /// `~SpecialAbilityUpdate` (onExit(TRUE)) for every ability module of a destroyed
+    /// object.
+    pub(super) fn abilities_destroyed(&mut self, index: usize) {
+        let o = self.objects[index].as_ref().unwrap();
+        let slots: Vec<usize> = o
+            .modules
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, m)| match m {
+                ModuleData::SpecialAbility { data, .. }
+                    if !data.special_objects_persistent || !data.persist_when_owner_dies =>
+                {
+                    Some(slot)
+                }
+                _ => None,
+            })
+            .collect();
+        for slot in slots {
+            self.kill_special_objects(index, slot);
+        }
+    }
+    fn kill_special_objects(&mut self, index: usize, slot: usize) {
+        let o = self.objects[index].as_mut().unwrap();
+        for id in o.special_objects.remove(&slot).unwrap_or_default() {
+            self.queue_destroy(id);
+        }
+    }
+    /// `createSpecialObject`: a persistent full list refuses, a transient one is replaced.
+    fn create_special_object(
+        &mut self,
+        index: usize,
+        slot: usize,
+        data: &AbilityData,
+    ) -> Option<u32> {
+        let o = self.objects[index].as_ref().unwrap();
+        let (id, player, position) = (o.actor.id, o.actor.player, o.position);
+        let count = self.special_objects(id, slot).len() as u32;
+        if count == data.max_special_objects {
+            if data.special_objects_persistent {
+                return None;
+            }
+            self.kill_special_objects(index, slot);
+        }
+        let angle = self
+            .partition
+            .as_ref()
+            .and_then(|p| p.entry(id))
+            .map_or(0.0, |e| e.angle);
+        let charge = self.new_payload_object(&data.special_object, player, position, angle)?;
+        let o = self.objects[index].as_mut().unwrap();
+        let list = o.special_objects.entry(slot).or_default();
+        list.retain(|&s| s != charge);
+        list.push(charge);
+        Some(charge)
+    }
+    /// `StealthUpdate::markAsDetected()`: detected for the unit's StealthDelay.
+    fn mark_detected(&mut self, index: usize) {
+        let now = self.tick;
+        let o = self.objects[index].as_mut().unwrap();
+        let delay = o.modules.iter().find_map(|m| match m {
+            ModuleData::Stealth { delay, .. } => Some(*delay),
+            _ => None,
+        });
+        if let Some(delay) = delay {
+            o.detected_until = now + delay;
+        }
+    }
+    /// `StickyBombUpdate::initStickyBomb`: the charge names its target as producer and sits
+    /// at the bomber's feet on a structure, else on the target's roof.
+    fn init_sticky_bomb(&mut self, charge: u32, target: u32, bomber: Option<u32>) {
+        let Some(ci) = self.index(charge) else {
+            return;
+        };
+        let offset = self.sticky_data(ci).map_or(10.0, |d| d.offset_z);
+        let t = self.object(target).unwrap();
+        let immobile = self.templates[t.template].is_kind_of("IMMOBILE");
+        let mut position = t.position;
+        match bomber.and_then(|b| self.object(b)).filter(|_| immobile) {
+            Some(b) => {
+                position = b.position;
+                position[2] = self.ground_height(position[0], position[1]);
+            }
+            None => position[2] += offset,
+        }
+        let booby =
+            self.templates[self.objects[ci].as_ref().unwrap().template].is_kind_of("BOOBY_TRAP");
+        let o = self.objects[ci].as_mut().unwrap();
+        o.sticky_target = Some(target);
+        o.producer = target;
+        let _ = self.set_position(charge, position);
+        if booby && let Some(ti) = self.index(target) {
+            self.objects[ti].as_mut().unwrap().booby_trapped = true;
+        }
+    }
+    fn sticky_data(&self, index: usize) -> Option<StickyData> {
+        self.objects[index]
+            .as_ref()?
+            .modules
+            .iter()
+            .find_map(|m| match m {
+                ModuleData::StickyBomb { data, .. } => Some(data.clone()),
+                _ => None,
+            })
+    }
+    /// `StickyBombUpdate::update`: a dead target takes the charge with it; the charge
+    /// follows a mobile target and stays on the ground by a structure.
+    pub(super) fn update_sticky_bombs(&mut self) {
+        let bombs: Vec<(u32, u32)> = self
+            .objects()
+            .filter_map(|o| Some((o.actor.id, o.sticky_target?)))
+            .collect();
+        for (bomb, target) in bombs {
+            let Some(t) = self.object(target) else {
+                continue;
+            };
+            if Self::effectively_dead(t) {
+                self.queue_destroy(bomb);
+                continue;
+            }
+            let immobile = self.templates[t.template].is_kind_of("IMMOBILE");
+            let at = t.position;
+            let Some(bi) = self.index(bomb) else {
+                continue;
+            };
+            let offset = self.sticky_data(bi).map_or(10.0, |d| d.offset_z);
+            let mut position = self.objects[bi].as_ref().unwrap().position;
+            if immobile {
+                position[2] = self.ground_height(position[0], position[1]);
+            } else {
+                position = [at[0], at[1], at[2] + offset];
+            }
+            let _ = self.set_position(bomb, position);
+        }
+    }
+    /// `StickyBombUpdate::detonate`: a GeometryBasedDamageWeapon hurts everything around
+    /// the target (radii grown by its bounding circle); then the charge dies, firing its
+    /// death weapon.
+    pub(super) fn detonate_sticky_bomb(&mut self, bomb: u32) {
+        let Some(bi) = self.index(bomb) else {
+            return;
+        };
+        let target = self.objects[bi].as_ref().unwrap().sticky_target;
+        let data = self.sticky_data(bi);
+        if let (Some(weapon), Some(t)) = (
+            data.and_then(|d| d.weapon),
+            target.and_then(|t| self.object(t)),
+        ) && let Some(w) = self.retained.temp_weapons.get(&weapon).cloned()
+        {
+            let g = self.retained.geometries[t.template];
+            let circle = bounding_circle(g);
+            let (primary, secondary) = (w.primary_radius + circle, w.secondary_radius + circle);
+            let center = t.position;
+            let victims: Vec<(u32, f32)> = self
+                .objects()
+                .filter(|v| !Self::effectively_dead(v))
+                .filter_map(|v| {
+                    let vg = self.retained.geometries[v.template];
+                    let reach = bounding_circle(vg);
+                    let d = ((v.position[0] - center[0]).powi(2)
+                        + (v.position[1] - center[1]).powi(2)
+                        + (v.position[2] - center[2]).powi(2))
+                    .sqrt()
+                        - reach;
+                    (d <= primary.max(secondary)).then_some((v.actor.id, d))
+                })
+                .collect();
+            for (victim, d) in victims {
+                let amount = if d <= primary {
+                    w.damage
+                } else {
+                    w.secondary_damage
+                };
+                self.damage_from(victim, bomb, amount, w.damage_type, &w.death_type);
+            }
+        }
+        if let Some(t) = target.and_then(|t| self.index(t))
+            && self.templates[self.objects[bi].as_ref().unwrap().template].is_kind_of("BOOBY_TRAP")
+        {
+            self.objects[t].as_mut().unwrap().booby_trapped = false;
+        }
+        self.kill_object(bomb);
+    }
+    /// Missing or effectively dead.
+    pub(super) fn dead_id(&self, id: u32) -> bool {
+        self.object(id).is_none_or(Self::effectively_dead)
+    }
+    /// `attemptDamage` from a callback without an event sink: events wait for the frame end.
+    fn damage_from(
+        &mut self,
+        victim: u32,
+        source: u32,
+        amount: f32,
+        damage_type: crate::damage_types::DamageType,
+        death: &str,
+    ) {
+        let Some(j) = self.index(victim) else {
+            return;
+        };
+        let v = self.objects[j].as_ref().unwrap();
+        if !v.has_body || Self::effectively_dead(v) {
+            return;
+        }
+        let mut events = vec![];
+        if let Some(hit) = self.hit(j, amount, damage_type) {
+            self.finish_hit(source, j, hit, death, &mut |e| events.push(e));
+        }
+        self.deferred_events.extend(events);
+    }
+    /// `Object::checkAndDetonateBoobyTrap`: a booby trap on this object goes off, unless
+    /// the victim is its owner's ally.
+    pub(super) fn check_and_detonate_booby_trap(&mut self, id: u32, victim: Option<u32>) -> bool {
+        let Some(o) = self.object(id).filter(|o| o.booby_trapped) else {
+            return false;
+        };
+        let g = self.retained.geometries[o.template];
+        let reach = BOOBY_TRAP_SCAN_RANGE + bounding_circle(g);
+        let at = o.position;
+        let trap = self.objects().find(|b| {
+            b.producer == id
+                && self.templates[b.template].is_kind_of("BOOBY_TRAP")
+                && (b.position[0] - at[0]).hypot(b.position[1] - at[1]) <= reach
+        });
+        let Some((trap, owner)) = trap.map(|b| (b.actor.id, b.actor.player)) else {
+            return false;
+        };
+        if victim
+            .and_then(|v| self.object(v))
+            .is_some_and(|v| v.actor.player == owner)
+        {
+            return false;
+        }
+        self.detonate_sticky_bomb(trap);
+        true
     }
     /// `Object::defect` for a captured structure: its production is refunded, its power
     /// and team follow the new owner, and it looks for them.

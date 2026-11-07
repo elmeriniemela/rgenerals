@@ -411,9 +411,22 @@ fn slow_death(fields: &[Entry]) -> Result<rsage_sim::objects::death::SlowDeath> 
             ocl[phase].extend(t[1..].iter().cloned());
         }
     }
+    let mut weapons: [Vec<String>; 3] = Default::default();
+    for e in fields.iter().filter(|e| e.token == "Weapon") {
+        if let Value::Tokens(t) = &e.value
+            && let Some(phase) = t.first().and_then(|p| {
+                ["INITIAL", "MIDPOINT", "FINAL"]
+                    .iter()
+                    .position(|n| *n == p)
+            })
+        {
+            weapons[phase].extend(t[1..].iter().cloned());
+        }
+    }
     Ok(SlowDeath {
         mux: die_mux(fields)?,
         ocl,
+        weapons,
         sink_rate: real(fields, "SinkRate", 0.0),
         sink_delay: uint(fields, "SinkDelay", 0),
         sink_variance: uint(fields, "SinkDelayVariance", 0),
@@ -422,8 +435,7 @@ fn slow_death(fields: &[Entry]) -> Result<rsage_sim::objects::death::SlowDeath> 
         probability: int(fields, "ProbabilityModifier", 10),
         overkill_bonus: real(fields, "ModifierBonusPerOverkillPercent", 0.0),
         fx,
-        unsupported: real(fields, "FlingForce", 0.0) > 0.0
-            || fields.iter().any(|e| e.token == "Weapon"),
+        unsupported: real(fields, "FlingForce", 0.0) > 0.0,
         heli: None,
     })
 }
@@ -1098,6 +1110,17 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     }
                 },
             },
+            "StickyBombUpdate" => ModuleData::StickyBomb {
+                tag,
+                data: rsage_sim::objects::ability::StickyData {
+                    offset_z: real(fields, "OffsetZ", 10.0),
+                    weapon: match last(fields, "GeometryBasedDamageWeapon") {
+                        Some(Value::Str(s)) if !s.is_empty() => Some(s.clone()),
+                        Some(Value::Tokens(t)) => t.first().cloned(),
+                        _ => None,
+                    },
+                },
+            },
             "SpecialAbilityUpdate" => ModuleData::SpecialAbility {
                 tag,
                 data: rsage_sim::objects::ability::AbilityData {
@@ -1121,6 +1144,20 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     flip_after_pack: boolean(fields, "FlipOwnerAfterPacking", false),
                     flip_after_unpack: boolean(fields, "FlipOwnerAfterUnpacking", false),
                     skip_packing_with_no_target: boolean(fields, "SkipPackingWithNoTarget", false),
+                    special_object: match last(fields, "SpecialObject") {
+                        Some(Value::Str(s)) => s.clone(),
+                        Some(Value::Tokens(t)) => t.first().cloned().unwrap_or_default(),
+                        _ => String::new(),
+                    },
+                    max_special_objects: uint(fields, "MaxSpecialObjects", 1),
+                    special_objects_persistent: boolean(fields, "SpecialObjectsPersistent", false),
+                    persist_when_owner_dies: boolean(
+                        fields,
+                        "SpecialObjectsPersistWhenOwnerDies",
+                        false,
+                    ),
+                    lose_stealth_on_trigger: boolean(fields, "LoseStealthOnTrigger", false),
+                    pre_trigger_unstealth: uint(fields, "PreTriggerUnstealthTime", 0),
                     persistence_requires_recharge: boolean(
                         fields,
                         "PersistenceRequiresRecharge",

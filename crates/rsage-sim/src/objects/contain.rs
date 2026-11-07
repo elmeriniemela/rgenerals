@@ -348,6 +348,12 @@ impl World {
         if self.objects[ri].as_ref().unwrap().contained_by.is_some() {
             return;
         }
+        // OpenContain::addToContain: a booby-trapped container blows up on its rider.
+        if self.check_and_detonate_booby_trap(container, Some(rider))
+            && (self.dead_id(container) || self.dead_id(rider))
+        {
+            return;
+        }
         let slots = self.templates[self.objects[ri].as_ref().unwrap().template].transport_slots;
         let state = self.objects[ci]
             .as_mut()
