@@ -313,21 +313,53 @@ impl World {
             current: -1,
         });
     }
-    /// doLoadAllTransports: without both passengers and transports the partition
-    /// has no solution and nothing happens.
+    /// doLoadAllTransports: PartitionSolver's PREFER_FAST_SOLUTION places the members
+    /// by TransportSlotCount, largest first, each into the first transport (by
+    /// capacity, largest first) with room left; riders already inside still count as
+    /// room. Placed members with an AI enter their transport.
     pub(super) fn team_load_transports(&mut self, engine: &Engine, team: &str) {
         let Some(instance) = self.script_team(engine, team) else {
             return;
         };
-        let (transports, units): (Vec<u32>, Vec<u32>) =
-            self.team_members(instance).into_iter().partition(|&id| {
-                let o = self.object(id).unwrap();
-                self.templates[o.template].is_kind_of("TRANSPORT")
-            });
-        if !transports.is_empty() && !units.is_empty() {
-            self.boundary(
-                units[0],
-                "script: TEAM_LOAD_TRANSPORTS partition not ported",
+        let (mut units, mut spaces) = (vec![], vec![]);
+        for id in self.team_members(instance) {
+            let o = self.object(id).unwrap();
+            let t = &self.templates[o.template];
+            if !t.is_kind_of("TRANSPORT") {
+                units.push((id, t.transport_slots));
+            } else if let Some(data) = Self::transport_data_of(o) {
+                spaces.push((id, data.slots));
+            }
+        }
+        // MSVC's std::sort is an insertion sort below 33 elements: stable.
+        units.sort_by_key(|u| std::cmp::Reverse(u.1));
+        spaces.sort_by_key(|s| std::cmp::Reverse(s.1));
+        for (unit, slots) in units {
+            let Some(space) = spaces.iter_mut().find(|s| slots <= s.1) else {
+                continue;
+            };
+            space.1 -= slots;
+            let transport = space.0;
+            let o = self.object(unit).unwrap();
+            if o.ai.is_none() {
+                continue;
+            }
+            let mobile = !self.templates[o.template].is_kind_of("IMMOBILE");
+            self.command(
+                unit,
+                CommandSource::Script,
+                |ai, view, rng, effects, _, ctx| {
+                    ai.enter_object(
+                        view,
+                        unit,
+                        rng,
+                        effects,
+                        ctx,
+                        transport,
+                        mobile,
+                        CommandSource::Script,
+                    )
+                },
             );
         }
     }

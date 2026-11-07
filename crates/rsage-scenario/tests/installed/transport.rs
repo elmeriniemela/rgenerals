@@ -172,3 +172,36 @@ fn combat_bike_rider() {
         ],
     }));
 }
+
+/// TEAM_LOAD_TRANSPORTS partitions every member by transport slots, largest first, into
+/// the roomiest transport with room: the default team's start dozer (five slots) claims
+/// the Humvee (five) though it cannot enter it, so the three Rangers board the Ambulance.
+#[test]
+fn script_loads_team_transports() {
+    let script = json!({
+        "name": "Load", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "team_load_transports", "team": "teamplayer0"}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "AmericaVehicleMedic", [1250.0, 700.0, 0.0]],
+            [901, 1, "AmericaVehicleHumvee", [1250.0, 800.0, 0.0]],
+            [902, 1, "AmericaInfantryRanger", [1350.0, 700.0, 0.0]],
+            [903, 1, "AmericaInfantryRanger", [1350.0, 720.0, 0.0]],
+            [904, 1, "AmericaInfantryRanger", [1350.0, 740.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "expect": [
+            {"tick": 300, "object": 902, "see": "The first Ranger rides in the Ambulance", "inside": 900},
+            {"tick": 300, "object": 903, "see": "The second too", "inside": 900},
+            {"tick": 300, "object": 904, "see": "The third too", "inside": 900},
+        ],
+    }));
+}

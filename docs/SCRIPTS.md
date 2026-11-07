@@ -173,7 +173,7 @@ truncated and kept within 0..count-1. It fires once, when the living count chang
 falls to the threshold. onIdle fires on every frame after the first on which a team
 with a living AI member has all its living AI members idle. The enemy sighted, all
 clear and unit destroyed hooks record a boundary note; the stock USA teams use none of
-them. A synthetic test covers both hooks. Transport loading, reinforcement selection and team combat behavior require
+them. A synthetic test covers both hooks. Reinforcement selection and team combat behavior require
 their own original state machines; preserve explicit boundaries where scripts reach
 them rather than substitute a controller.
 
@@ -202,7 +202,7 @@ Synthetic tests cover priorities/limits, money/factory rejection, recruitment,
 required/optional completion, timeout/disband, callback timing and clone identity;
 installed checks cover qualified composition and CPU-only viewer preparation of a
 synthetic stock skirmish. This is source-derived/stock-data evidence, not executable
-verification. Transport partitioning and reinforcement selection remain open; trained
+verification. Reinforcement selection remains open; trained
 teams guard their perimeter polygons and launch their attack sequences.
 
 ## Team hooks and sequential scripts
@@ -219,8 +219,12 @@ when the team group is idle, further steps run in the same frame while it stays 
 (spin limit 20), a dead group drops its chain and a finished script loops or ends.
 Wait/timer actions are not ported, so steps never wait for frames (SkirmishAmerica uses
 none; other generals use SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_ALL). Ported sequence
-actions: TEAM_LOAD_TRANSPORTS without both passengers and transports (otherwise a
-boundary), SKIRMISH_MOVE_TO_APPROACH_PATH (closest waypoint labeled with the enemy's
+actions: TEAM_LOAD_TRANSPORTS (`doLoadAllTransports`: PartitionSolver's fast solution
+sorts the members other than transports by TransportSlotCount and the transports by
+slot capacity, both largest first, and gives each member the first transport with room;
+riders already inside and whether the member may enter are not considered, so in a
+default team the start dozer claims a Humvee; placed members with an AI enter from
+script; an installed test pins this), SKIRMISH_MOVE_TO_APPROACH_PATH (closest waypoint labeled with the enemy's
 start, groupMoveToPosition from script, with infantry and `friend_moveVehicleToPos`
 vehicle columns), SKIRMISH_FOLLOW_APPROACH_PATH as a team and TEAM_HUNT. An alert or
 aggressive AI unit's plain AI_MOVE_TO becomes an attack move and its waypoint follow
@@ -255,10 +259,12 @@ each entry leaves this list when it is ported.
 
 | Boundary | Reached | Original |
 |---|---|---|
-| TEAM_LOAD_TRANSPORTS partition | 7 from frame 6633 | ScriptActions `doLoadAllTransports` |
-| moveAllies, findClosestPath | 13 + 1 from frame 9028 | AIUpdate `aiMoveAwayFromUnit`, AIPathfind `findClosestPath` |
+| moveAllies, findClosestPath | 26 from frame 11203 (findClosestPath not in this run) | AIUpdate `aiMoveAwayFromUnit`, AIPathfind `findClosestPath` |
 | Map and start objects' onBuildComplete and team activation | 147 at frame 0 | GameLogic `startNewGame` (CreateModule `onBuildComplete`), Team `setActive` |
 | Unmapped types: PLAYER_ALL_DESTROYED, TEAM_HAS_UNITS, TEAM_ATTACK_AREA, TEAM_AVAILABLE_FOR_RECRUITMENT, TEAM_DECREASE_PRIORITY, TEAM_PARTIAL_USE_COMMANDBUTTON, TEAM_CAPTURE_NEAREST_UNOWNED_FACTION_UNIT; teamAutoReinforce | not reached against an idle player | ScriptConditions, ScriptActions, AIPlayer `selectTeamToReinforce` |
+
+A group move's findGroundPath also notes reading neighbor costs the original left
+uninitialized (once, at frame 52227); that read has no portable value and stays a note.
 
 ## Attack priorities and reached conditions
 
