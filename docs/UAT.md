@@ -35,3 +35,7 @@ USA AI: the units of a hunting attack wave focus their fire on one target togeth
 missiles at your vehicles and a hunting Colonel Burton plants timed charges on your
 buildings.
 
+
+Movement: park several of your vehicles in a tight row across a dozer's way and order
+the dozer through them. The vehicle in its path drives a few cells aside (pushing a
+neighbour along if needed) and the dozer passes.

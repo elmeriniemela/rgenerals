@@ -133,3 +133,43 @@ fn crusader_crush() {
         ],
     }));
 }
+
+/// moveAllies: a wall of idle Humvees is cheaper to cross than to drive around, so the
+/// dozer's path runs through the one at (1150, 700), which moves out of the way
+/// (aiMoveAwayFromUnit's temporary AI_MOVE_OUT_OF_THE_WAY; its machine stays idle) and in
+/// turn moves its neighbour off its own path; the dozer drives through.
+#[test]
+fn dozer_moves_allies_off_its_path() {
+    play(json!({
+        "objects": [
+            [1, "AmericaVehicleDozer", [1000.0, 700.0, 40.0]],
+            [1, "AmericaVehicleHumvee", [1150.0, 500.0, 40.0]],
+            [1, "AmericaVehicleHumvee", [1150.0, 525.0, 40.0]],
+            [1, "AmericaVehicleHumvee", [1150.0, 550.0, 40.0]],
+            [1, "AmericaVehicleHumvee", [1150.0, 575.0, 40.0]],
+            [1, "AmericaVehicleHumvee", [1150.0, 600.0, 40.0]],
+            [1, "AmericaVehicleHumvee", [1150.0, 625.0, 40.0]],
+            [1, "AmericaVehicleHumvee", [1150.0, 650.0, 40.0]],
+            [1, "AmericaVehicleHumvee", [1150.0, 675.0, 40.0]],
+            [1, "AmericaVehicleHumvee", [1150.0, 700.0, 40.0]],
+            [1, "AmericaVehicleHumvee", [1150.0, 725.0, 40.0]],
+            [1, "AmericaVehicleHumvee", [1150.0, 750.0, 40.0]],
+            [1, "AmericaVehicleHumvee", [1150.0, 775.0, 40.0]],
+            [1, "AmericaVehicleHumvee", [1150.0, 800.0, 40.0]],
+            [1, "AmericaVehicleHumvee", [1150.0, 825.0, 40.0]],
+            [1, "AmericaVehicleHumvee", [1150.0, 850.0, 40.0]],
+            [1, "AmericaVehicleHumvee", [1150.0, 875.0, 40.0]],
+            [1, "AmericaVehicleHumvee", [1150.0, 900.0, 40.0]],
+        ],
+        "messages": [
+            [30, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [31, 1, {"type": "do_move_to", "position": [1400.0, 700.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 100, "object": 10, "see": "The Humvee on the dozer's path stepped aside", "state": "AI_IDLE", "near": [1185.0, 734.0], "within": 2},
+            {"tick": 100, "object": 11, "see": "Its neighbour made way for it", "near": [1124.0, 735.0], "within": 2},
+            {"tick": 100, "object": 9, "see": "The rest of the wall stays", "near": [1155.0, 675.0], "within": 1},
+            {"tick": 600, "object": 1, "see": "The dozer drove through to its goal", "state": "AI_IDLE", "near": [1404.0, 715.0], "within": 2},
+        ],
+    }));
+}

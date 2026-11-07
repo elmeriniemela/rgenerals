@@ -643,6 +643,8 @@ mod tests {
                         infantry: true,
                         vehicle: false,
                         dozer: false,
+                        harvester: false,
+                        no_collide: false,
                         surfaces: crate::pathfinding::LOCOMOTORSURFACE_GROUND,
                         downhill_only: false,
                         ignored_obstacle: 0,

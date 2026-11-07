@@ -1144,6 +1144,14 @@ impl Units for UnitsView<'_> {
             .and_then(|o| o.ai.as_ref())
             .is_some_and(|a| a.state() == Some(ai::AI_IDLE))
     }
+    fn can_move_aside(&self, id: u32) -> bool {
+        // AI_BUSY is not ported, so no AI is busy.
+        self.0.object(id).is_some_and(|o| {
+            o.ai.as_ref()
+                .is_some_and(|a| !a.is_moving() && !a.in_attack_state())
+                && o.ability.is_none()
+        })
+    }
 }
 
 /// Outputs of the movement services after one AI callback chain.
@@ -1152,6 +1160,8 @@ struct MotionOutcome {
     wake_after: Option<u32>,
     wake_now: bool,
     boundaries: Vec<&'static str>,
+    move_away: Vec<u32>,
+    allies_depth: u32,
 }
 
 /// Read-only world view for AI callbacks.
@@ -1291,6 +1301,13 @@ impl ai::World for View<'_> {
     }
     fn facts(&self, id: u32) -> Option<ai::Facts> {
         self.0.object_facts(id)
+    }
+    fn ai_path(&self, id: u32) -> Option<&crate::route::Path> {
+        self.0.object(id)?.ai.as_ref()?.motion()?.path()
+    }
+    fn path_radius(&self, id: u32) -> Option<(i32, bool)> {
+        let mover = self.0.mover(self.0.index(id)?)?;
+        Some(Pathfinder::radius_and_center(&mover))
     }
     fn can_enter(&self, id: u32, target: u32, check_capacity: bool) -> bool {
         self.0.can_enter_object(id, target, check_capacity)
@@ -2266,6 +2283,8 @@ impl World {
             infantry: spec.infantry,
             vehicle: self.templates[o.template].is_kind_of("VEHICLE"),
             dozer: self.templates[o.template].is_kind_of("DOZER"),
+            harvester: self.templates[o.template].is_kind_of("HARVESTER"),
+            no_collide: self.templates[o.template].is_kind_of("NO_COLLIDE"),
             surfaces: spec.surfaces,
             downhill_only: spec.locomotor.downhill_only,
             ignored_obstacle: 0,
@@ -2707,6 +2726,8 @@ impl World {
             wake_after: None,
             wake_now: false,
             boundaries: vec![],
+            move_away: vec![],
+            allies_depth: 0,
         });
         let r = f(self, ctx.as_mut());
         let outcome = ctx.map(|c| MotionOutcome {
@@ -2714,6 +2735,8 @@ impl World {
             wake_after: c.wake_after,
             wake_now: c.wake_now,
             boundaries: c.boundaries,
+            move_away: c.move_away,
+            allies_depth: c.allies_depth,
         });
         self.pathfinder = finder;
         (r, outcome)
@@ -2739,6 +2762,23 @@ impl World {
                 self.scheduler.wake_ai(handle, self.tick);
             }
         }
+        // moveAllies' aiMoveAwayFromUnit calls, after the mover's callback chain.
+        for ally in outcome.move_away {
+            self.move_away_from_unit(ally, id, outcome.allies_depth + 1);
+        }
+    }
+    /// aiMoveAwayFromUnit(CMD_FROM_AI) for an ally on `unit`'s path, from a moveAllies
+    /// `depth` deep.
+    fn move_away_from_unit(&mut self, ally: u32, unit: u32, depth: u32) {
+        let Some(o) = self.object(ally) else { return };
+        let jet_parked = o.jet.is_some_and(|j| !j.allow_air_loco)
+            || o.ai.as_ref().is_some_and(|a| a.jet_takeoff_or_landing());
+        let allowed = !self.templates[o.template].is_kind_of("IMMOBILE") && !jet_parked;
+        self.command(ally, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
+            let Some(ctx) = ctx else { return false };
+            ctx.allies_depth = depth;
+            ai.move_away_from_unit(view, ally, rng, effects, ctx, unit, allowed)
+        });
     }
     /// TheAI->UPDATE: Pathfinder::processPathfindQueue after the module updates.
     fn process_pathfind_queue(&mut self) {

@@ -7,6 +7,7 @@
 //! Scope: one ground layer over the static classified grid. Obstacles/fences,
 //! bridges, walls, aircraft goals and attack/closest/patch/safe searches are not
 //! ported; their cell state stays empty, so those original branches cannot trigger.
+mod avoid;
 mod group;
 use crate::pathfinding::*;
 use crate::terrain::Terrain;
@@ -644,6 +645,10 @@ pub struct Mover {
     pub vehicle: bool,
     /// KINDOF_DOZER (may path through non-enemy obstacles).
     pub dozer: bool,
+    /// KINDOF_HARVESTER (moveAllies always clears its path, as for dozers).
+    pub harvester: bool,
+    /// KINDOF_NO_COLLIDE (tells no ally to move away).
+    pub no_collide: bool,
     pub surfaces: u32,
     pub downhill_only: bool,
     /// AIUpdateInterface::getIgnoredObstacleID (0 = INVALID_ID).
@@ -671,6 +676,10 @@ pub trait Units {
     /// a->getRelationship(b) == ENEMIES.
     fn enemies(&self, a: u32, b: u32) -> bool {
         self.exists(b) && !self.allies(a, b)
+    }
+    /// moveAllies' test: an AI that is not moving, attacking, busy or using an ability.
+    fn can_move_aside(&self, _id: u32) -> bool {
+        false
     }
 }
 /// No other objects exist.
@@ -3105,7 +3114,7 @@ impl Pathfinder {
             }
             self.closed = self.put_on_closed_list(parent, self.closed);
             // checkChangeLayers: ground cells connect to no layer.
-            self.examine_neighboring_cells(ctx, parent, goal, center, radius, start_ndx, 0);
+            self.examine_neighboring_cells(ctx, parent, Some(goal), center, radius, start_ndx, 0);
         }
         self.tunneling = false;
         self.release_info(goal);
@@ -3118,7 +3127,7 @@ impl Pathfinder {
         &mut self,
         ctx: &Ctx,
         parent: usize,
-        goal: usize,
+        goal: Option<usize>,
         center: bool,
         radius: i32,
         start: [i32; 2],
@@ -3127,7 +3136,11 @@ impl Pathfinder {
         let mover = ctx.mover;
         let crusher = mover.crusher;
         let surfaces = mover.surfaces;
-        if attack_distance == 0 && !self.tunneling && !mover.downhill_only {
+        if attack_distance == 0
+            && !self.tunneling
+            && !mover.downhill_only
+            && let Some(goal) = goal
+        {
             let s = [self.x_index(parent), self.y_index(parent)];
             let e = [self.x_index(goal), self.y_index(goal)];
             let human = mover.human;
@@ -3274,9 +3287,9 @@ impl Pathfinder {
                 }
                 new_cost += 3 * COST_DIAGONAL as u32;
             }
-            let mut remaining: i32 = if attack_distance == 0 {
+            let mut remaining: i32 = if let Some(goal) = goal.filter(|_| attack_distance == 0) {
                 self.cost_to_goal(new, goal) as i32
-            } else {
+            } else if let Some(goal) = goal {
                 let dx = coord[0] - self.x_index(goal);
                 let dy = coord[1] - self.y_index(goal);
                 // COST_ORTHOGONAL*sqrt(...) is a double expression truncated to Int.
@@ -3293,6 +3306,8 @@ impl Pathfinder {
                     };
                 }
                 r
+            } else {
+                0
             };
             if not_zone_passable {
                 new_cost += 100 * COST_ORTHOGONAL as u32;
@@ -3494,7 +3509,7 @@ impl Pathfinder {
                 cell_count += self.examine_neighboring_cells(
                     &ctx,
                     parent,
-                    goal,
+                    Some(goal),
                     center,
                     radius,
                     start_ndx,

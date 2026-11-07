@@ -4,7 +4,7 @@
 //! copyright Electronic Arts; see docs/LICENSE.md and docs/NOTICE.md.
 //!
 //! Explicit boundaries: aircraft paths,
-//! patchPath, moveAllies' aiMoveAwayFromUnit, blocked/collision handling, bridges,
+//! patchPath, blocked/collision handling, bridges,
 //! ultra-accurate locomotors and move sounds are recorded, never approximated.
 use crate::route::{AttackQuery, LAYER_GROUND, Mover, Path, Pathfinder, Units};
 use rsage_compat::checksum::Crc;
@@ -32,6 +32,10 @@ pub struct Ctx<'a> {
     /// wakeUpNow outside an update.
     pub wake_now: bool,
     pub boundaries: Vec<&'static str>,
+    /// Allies moveAllies tells to aiMoveAwayFromUnit, in order, once the chain ends.
+    pub move_away: Vec<u32>,
+    /// m_moveAlliesDepth of the chain: 1 inside a move-away an outer moveAllies asked for.
+    pub allies_depth: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -259,6 +263,29 @@ impl Motion {
     pub fn is_moving(&self) -> bool {
         self.moving
     }
+    pub fn take_path(&mut self) -> Option<Path> {
+        self.path.take()
+    }
+    /// destroyPath, then `m_path = path` (privateMoveAwayFromUnit).
+    pub fn replace_path(&mut self, path: Path) {
+        self.destroy_path();
+        self.path = Some(path);
+    }
+    /// m_locomotorGoalType.
+    pub fn goal_type(&self) -> GoalType {
+        self.goal_type
+    }
+    /// Pathfinder::moveAllies on the current path, unless the mover is NO_COLLIDE or
+    /// the recursion is already two deep.
+    pub fn move_allies(&self, ctx: &mut Ctx) {
+        if self.mover.no_collide || ctx.allies_depth >= 2 {
+            return;
+        }
+        if let Some(path) = &self.path {
+            let allies = ctx.finder.move_allies(&self.mover, ctx.units, path);
+            ctx.move_away.extend(allies);
+        }
+    }
     pub fn waiting_for_path(&self) -> bool {
         self.waiting_for_path
     }
@@ -437,14 +464,9 @@ impl Motion {
         ctx.finder.set_ignore_obstacle(0);
         if let Some(p) = new_path {
             self.destroy_path();
-            let blocked = p.blocked_by_ally;
             self.path = Some(p);
             self.goal_type = GoalType::OnPath;
-            // moveAllies only acts when the path is blocked by an ally (non-dozer).
-            if blocked {
-                ctx.boundaries
-                    .push("move: moveAllies/aiMoveAwayFromUnit not ported");
-            }
+            self.move_allies(ctx);
         } else if self.path.is_some() && self.blocked_and_stuck {
             ctx.boundaries
                 .push("move: blocked-and-stuck recovery not ported");
@@ -877,8 +899,7 @@ impl Motion {
             let (goal, layer, blocked) = (last.pos, last.layer, path.blocked_by_ally);
             ctx.finder.update_goal(&mover, goal, layer);
             if blocked {
-                ctx.boundaries
-                    .push("move: moveAllies/aiMoveAwayFromUnit not ported");
+                self.move_allies(ctx);
             }
         }
         // An early `return false` above leaves the ignore ID set, as the original does.

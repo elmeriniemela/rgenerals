@@ -94,6 +94,8 @@ pub fn infantry() -> Mover {
         infantry: true,
         vehicle: false,
         dozer: false,
+        harvester: false,
+        no_collide: false,
         ignored_obstacle: 0,
         can_path_through_units: false,
         airborne: false,

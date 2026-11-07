@@ -430,8 +430,15 @@ impl Pathfinder {
                 continue;
             }
             if !found_goal {
-                count +=
-                    self.examine_neighboring_cells(&ctx, parent, goal, center, radius, start, 0);
+                count += self.examine_neighboring_cells(
+                    &ctx,
+                    parent,
+                    Some(goal),
+                    center,
+                    radius,
+                    start,
+                    0,
+                );
             }
         }
         self.tunneling = false;

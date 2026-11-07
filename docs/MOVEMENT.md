@@ -60,9 +60,26 @@ Ranger 1 ends with 25 health.
 
 Recorded as diagnostics and never approximated: waypoint-append (off-map) moves,
 aircraft paths, `patchPath`,
-`moveAllies`, blocked/stuck recovery (collisions are unported, so units never block),
+blocked/stuck recovery (collisions are unported, so units never block),
 source undefined reads described below, damaged locomotor speeds and climbing
 model conditions.
+
+## Moving allies out of the way
+
+A new path (computePath) or a blocked attack path runs `moveAllies` unless the mover is
+NO_COLLIDE: dozers and harvesters always, others only when the path is blocked by an
+ally. Each ally whose position cell lies under the mover's footprint on a path node
+(the first node excepted; infantry ignores infantry and pushes vehicles only off a
+blocked path) that is not moving, attacking, busy or using an ability gets
+`aiMoveAwayFromUnit`. It takes `getMoveAwayFromPath`, an A* to the nearest cell whose
+box clears both this unit's path and the previous one's (it always moves at least a
+cell; if no path is found it retries pathing through units, which stays set), and
+runs it as the temporary AI_MOVE_OUT_OF_THE_WAY for up to ten seconds. The main
+state machine keeps its state (an idle unit still reports AI_IDLE) and resumes after
+it. The moved unit then tells its own allies to move, two levels deep. A unit already
+moving out of the way of the same unit ignores the request. The original calls run
+inside the mover's path computation; here they run once its callback chain ends, in
+the same frame. An installed test drives a dozer through a wall of Humvees.
 
 ## Evidence
 

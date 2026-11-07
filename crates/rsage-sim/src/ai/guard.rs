@@ -79,7 +79,7 @@ pub(super) struct Guard {
     pub mode: u8,
     pub nemesis: Option<u32>,
     exit: Exit,
-    attack_live: bool,
+    pub attack_live: bool,
     next_return_scan: u32,
     next_enemy_scan: u32,
     ret: MoveState,

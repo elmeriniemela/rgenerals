@@ -28,6 +28,7 @@ pub const AI_MOVE_TO: u32 = 1;
 pub const AI_FOLLOW_WAYPOINT_PATH_AS_TEAM: u32 = 2;
 pub const AI_FOLLOW_PATH: u32 = 6;
 pub const AI_FOLLOW_EXITPRODUCTION_PATH: u32 = 7;
+pub const AI_MOVE_OUT_OF_THE_WAY: u32 = 23;
 pub const AI_MOVE_AND_TIGHTEN: u32 = 24;
 pub const AI_ATTACK_OBJECT: u32 = 10;
 pub const AI_DEAD: u32 = 13;
@@ -256,6 +257,14 @@ pub trait World {
         None
     }
     fn facts(&self, _id: u32) -> Option<Facts> {
+        None
+    }
+    /// The object's AI path (getAI()->getPath()).
+    fn ai_path(&self, _id: u32) -> Option<&crate::route::Path> {
+        None
+    }
+    /// Pathfinder::getRadiusAndCenter of the object.
+    fn path_radius(&self, _id: u32) -> Option<(i32, bool)> {
         None
     }
     /// `ActionManager::canEnterObject` (CHECK_CAPACITY or not).
@@ -519,6 +528,12 @@ struct AiState {
     waypoints: [waypoint::Follow; 2],
     /// The AI_HUNT state instance.
     hunt: waypoint::Hunt,
+    /// AIStateMachine's temporary state and its last frame (m_temporaryStateFramEnd).
+    temporary: Option<(u32, u32)>,
+    /// The AI_MOVE_OUT_OF_THE_WAY state's AIInternalMoveToState instance.
+    out_of_way: motion::MoveState,
+    /// m_moveOutOfWay1 and m_moveOutOfWay2.
+    move_out_of_way: [u32; 2],
 }
 /// AIAttackMoveToState: its own move state, retry counters and the nested
 /// AIAttackMoveStateMachine (AI_IDLE without scanning, AI_ATTACK_OBJECT).
@@ -1028,6 +1043,14 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
     fn enter(&mut self, state: u32) -> i32 {
         let now = self.world.now();
         match state {
+            AI_MOVE_OUT_OF_THE_WAY => match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
+                // AIMoveOutOfTheWayState::onEnter: the existing path is required.
+                (Some(m), Some(c)) => match m.take_path() {
+                    Some(path) => m.enter_out_of_the_way(&mut self.ai.out_of_way, c, path),
+                    None => sm::FAILURE,
+                },
+                _ => sm::FAILURE,
+            },
             AI_IDLE => {
                 // AIIdleState::onEnter: resetNextMoodCheckTime, then a random offset.
                 self.ai.next_mood_check = now.wrapping_add(self.ai.force_idle_frames);
@@ -1118,6 +1141,15 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
     fn update(&mut self, state: u32) -> i32 {
         let now = self.world.now();
         match state {
+            AI_MOVE_OUT_OF_THE_WAY => {
+                if self.world.effectively_dead(self.id) {
+                    return sm::SUCCESS;
+                }
+                match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
+                    (Some(m), Some(c)) => m.update_out_of_the_way(&mut self.ai.out_of_way, c),
+                    _ => sm::FAILURE,
+                }
+            }
             AI_IDLE => {
                 // doInitIdleState: ground movers settle onto their goal cell.
                 if self.ai.idle_inited {
@@ -1209,6 +1241,12 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
         }
     }
     fn exit(&mut self, state: u32) {
+        if state == AI_MOVE_OUT_OF_THE_WAY {
+            if let Some(m) = self.motion.as_deref_mut() {
+                m.exit_out_of_the_way(&mut self.ai.out_of_way);
+            }
+            self.ai.move_out_of_way = [0; 2]; // clearMoveOutOfWay
+        }
         match state {
             jet::TAXI_FROM_HANGAR | jet::TAXI_TO_TAKEOFF | jet::TAXI_FROM_LANDING => {
                 self.jet_taxi_exit()
@@ -1331,6 +1369,9 @@ impl Ai {
                 goal_waypoint: None,
                 waypoints: Default::default(),
                 hunt: Default::default(),
+                temporary: None,
+                out_of_way: motion::MoveState::default(),
+                move_out_of_way: [0; 2],
                 attack_move: AttackMove {
                     machine: Some(
                         Machine::new(vec![state(AI_IDLE), state(AI_ATTACK_OBJECT)]).unwrap(),
@@ -1471,6 +1512,43 @@ impl Ai {
     pub fn is_idle(&self) -> bool {
         self.state().is_none_or(|s| s == AI_IDLE)
     }
+    /// AIUpdateInterface::isMoving: not idle, with a locomotor goal or moving.
+    pub fn is_moving(&self) -> bool {
+        !self.is_idle()
+            && self
+                .motion
+                .as_ref()
+                .is_some_and(|m| m.goal_type() != motion::GoalType::None || m.is_moving())
+    }
+    /// StateMachine::isInAttackState (a stateless machine counts) for the ported
+    /// states: attacking, or a nested attack-move, hunt or guard machine attacking.
+    pub fn in_attack_state(&self) -> bool {
+        let nested = |m: &Option<Machine>| {
+            m.as_ref()
+                .is_some_and(|m| m.snapshot().current.is_none_or(|s| s == AI_ATTACK_OBJECT))
+        };
+        match self.state() {
+            None | Some(AI_ATTACK_OBJECT) => true,
+            Some(AI_ATTACK_MOVE_TO | AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM) => {
+                nested(&self.s.attack_move.machine)
+            }
+            Some(AI_HUNT) => nested(&self.s.hunt.machine),
+            Some(AI_GUARD) => {
+                self.s
+                    .guard
+                    .machine
+                    .as_ref()
+                    .is_some_and(|m| match m.snapshot().current {
+                        None => true,
+                        Some(guard::INNER | guard::OUTER | guard::AGGRESSOR) => {
+                            self.s.guard.attack_live
+                        }
+                        Some(_) => false,
+                    })
+            }
+            Some(_) => false,
+        }
+    }
     pub fn hash_mood(&self, crc: &mut rsage_compat::checksum::Crc) {
         if self.s.mood.is_some() {
             crc.update(b"mood-v1");
@@ -1579,6 +1657,18 @@ impl Ai {
             if self.s.hunt.used {
                 crc.update(b"hunt-v1");
                 self.s.hunt.hash_state(crc);
+            }
+            if let Some((state, end)) = self.s.temporary {
+                crc.update(b"temporary-v1");
+                for v in [
+                    state,
+                    end,
+                    self.s.move_out_of_way[0],
+                    self.s.move_out_of_way[1],
+                ] {
+                    crc.update(&v.to_le_bytes());
+                }
+                self.s.out_of_way.hash_state(crc);
             }
             self.attack.hash_state(crc);
             if self.s.group_used {
@@ -1729,8 +1819,20 @@ impl Ai {
         mut ctx: Option<&mut motion::Ctx>,
     ) -> u32 {
         // The state machine runs first: a unit marked dead can still complete an
-        // attack step in this update before it enters AI_DEAD.
+        // attack step in this update before it enters AI_DEAD. AIStateMachine's
+        // temporary state runs alone until it ends or its time runs out.
         let status = self.with(world, id, rng, effects, ctx.as_deref_mut(), |m, b| {
+            if let Some((state, end)) = b.ai.temporary {
+                let mut status = b.update(state);
+                if end < world.now() && status == sm::CONTINUE {
+                    status = sm::SUCCESS;
+                }
+                if status == sm::CONTINUE {
+                    return status;
+                }
+                b.exit(state);
+                b.ai.temporary = None;
+            }
             m.update(world.now(), b)
         });
         let turret_sleep = if !self.dead {
@@ -1828,6 +1930,104 @@ impl Ai {
         };
         sleep = sleep.min(loco_sleep);
         sleep
+    }
+    /// AIStateMachine::setTemporaryState (at most a minute).
+    #[allow(clippy::too_many_arguments)]
+    fn set_temporary<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        state: u32,
+        frames: u32,
+    ) -> i32 {
+        self.with(world, id, rng, effects, ctx, |_, b| {
+            if let Some((old, _)) = b.ai.temporary.take() {
+                b.exit(old);
+            }
+            let ret = b.enter(state);
+            if ret != sm::CONTINUE {
+                b.exit(state);
+                return ret;
+            }
+            b.ai.temporary = Some((state, world.now() + frames.min(60 * 30)));
+            ret
+        })
+    }
+    /// The temporary state, if any (getTemporaryState).
+    pub fn temporary_state(&self) -> Option<u32> {
+        self.s.temporary.map(|t| t.0)
+    }
+    /// aiMoveAwayFromUnit(CMD_FROM_AI) -> privateMoveAwayFromUnit: step off `unit`'s
+    /// path (and the previous unit's) for up to ten seconds as a temporary state, then
+    /// tell this unit's own allies to move. `allowed` is isMobile and
+    /// isAllowedToMoveAwayFromUnit. Returns whether the AI must wake.
+    #[allow(clippy::too_many_arguments)]
+    pub fn move_away_from_unit<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: &mut motion::Ctx,
+        unit: u32,
+        allowed: bool,
+    ) -> bool {
+        if !self.allowed(world.effectively_dead(id), false, CommandSource::Ai)
+            || self.dead
+            || !allowed
+        {
+            return false;
+        }
+        if self.temporary_state() == Some(AI_MOVE_OUT_OF_THE_WAY)
+            && self.s.move_out_of_way.contains(&unit)
+        {
+            // m_isBlocked's two-second collision cheat: collisions are not ported.
+            return false;
+        }
+        self.s.move_out_of_way = [unit, self.s.move_out_of_way[0]];
+        let Some(m) = self.motion.as_mut() else {
+            return false;
+        };
+        let (Some(unit_path), Some(other)) = (world.ai_path(unit), world.path_radius(unit)) else {
+            return false;
+        };
+        let path2 = world.ai_path(self.s.move_out_of_way[1]);
+        let find = |m: &mut Motion, ctx: &mut motion::Ctx| {
+            ctx.finder.get_move_away_from_path(
+                &m.mover,
+                ctx.units,
+                ctx.position,
+                other,
+                unit_path,
+                path2,
+            )
+        };
+        let mut path = find(m, ctx);
+        if path.is_none() && !m.mover.can_path_through_units {
+            m.mover.can_path_through_units = true;
+            path = find(m, ctx);
+        }
+        let Some(path) = path else {
+            return false;
+        };
+        m.replace_path(path);
+        ctx.wake_now = true;
+        self.set_temporary(
+            world,
+            id,
+            rng,
+            effects,
+            Some(&mut *ctx),
+            AI_MOVE_OUT_OF_THE_WAY,
+            10 * 30,
+        );
+        if let Some(m) = self.motion.as_ref() {
+            m.move_allies(ctx);
+        }
+        true
     }
     /// aiDoCommand gate (isAllowedToRespondToAiCommands for the ported fields).
     pub(crate) fn allowed(&self, dead: bool, forbid_player: bool, source: CommandSource) -> bool {

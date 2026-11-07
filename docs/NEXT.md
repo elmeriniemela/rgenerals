@@ -13,16 +13,15 @@ Every entry in [SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai) port
 its order. Done: the list itself (SkirmishAmerica uses no sequential-script waits),
 `teamAttackCommonTarget` sharing in hunt, guard, mood and attack states, and script
 special-power buttons, TEAM_HUNT_WITH_COMMAND_BUTTON's CommandButtonHuntUpdate, team
-onDestroyed/onIdle hooks, TEAM_LOAD_TRANSPORTS's partition. Next: moveAllies
-(aiMoveAwayFromUnit) and findClosestPath. When the list is
+onDestroyed/onIdle hooks, TEAM_LOAD_TRANSPORTS's partition, moveAllies. Next:
+computeAttackPath's findClosestPath fallback. When the list is
 empty, one installed skirmish test pins the AI's stable outcomes (base built, first
 attack reaching the enemy, a result on a long run).
 
 ## First reads
 
 - [SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai), [MOVEMENT](MOVEMENT.md).
-- Original `AIUpdate.cpp` `aiMoveAwayFromUnit`, `AIPathfind.cpp` `moveAllies`,
-  `findClosestPath`.
+- Original `AIUpdate.cpp` `computeAttackPath`, `AIPathfind.cpp` `findClosestPath`.
 
 ## Acceptance
 

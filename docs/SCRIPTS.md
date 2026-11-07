@@ -259,7 +259,7 @@ each entry leaves this list when it is ported.
 
 | Boundary | Reached | Original |
 |---|---|---|
-| moveAllies, findClosestPath | 26 from frame 11203 (findClosestPath not in this run) | AIUpdate `aiMoveAwayFromUnit`, AIPathfind `findClosestPath` |
+| findAttackPath's findClosestPath | 1 at frame 18465 | AIUpdate `computeAttackPath`, AIPathfind `findClosestPath` |
 | Map and start objects' onBuildComplete and team activation | 147 at frame 0 | GameLogic `startNewGame` (CreateModule `onBuildComplete`), Team `setActive` |
 | Unmapped types: PLAYER_ALL_DESTROYED, TEAM_HAS_UNITS, TEAM_ATTACK_AREA, TEAM_AVAILABLE_FOR_RECRUITMENT, TEAM_DECREASE_PRIORITY, TEAM_PARTIAL_USE_COMMANDBUTTON, TEAM_CAPTURE_NEAREST_UNOWNED_FACTION_UNIT; teamAutoReinforce | not reached against an idle player | ScriptConditions, ScriptActions, AIPlayer `selectTeamToReinforce` |
 
