@@ -18,5 +18,5 @@ weapons, runway jet sorties, stealth and detection, the Supply Drop Zone, drones
 
 ## Acceptance
 
-- Each part: the button works through the player's command path; a stock-data expectation
-  or installed test covers it; the [UAT](UAT.md) entry names what to look at.
+- Each part: the button works through the player's command path; an installed gameplay
+  test covers it; the [UAT](UAT.md) entry names what to look at.

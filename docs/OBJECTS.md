@@ -113,11 +113,6 @@ The rifle pose sampler is independently checked by extracted
 original C++ routines. Evidence is synthetic/source-derived/local integration,
 **not stock-executable verification or full original AI/module/draw parity**.
 
-```bash
-target/release/rsage --json sim run --profile artifacts/stock.json scenarios/ranger-move-attack.json --trace
-target/release/rsage --json sim bench --profile artifacts/stock.json scenarios/ranger-group-move.json --repeats 3
-```
-
 The checksum schema `rsage-object-world-state-v4` (spatial/physics/locomotor/movement
 variants v2) is a diagnostic binary word CRC, not retail snapshot compatibility.
 It covers configuration, module identities, scheduler, RNG, objects, messages,
@@ -150,7 +145,7 @@ unit with no position is skipped. Money is the template's StartMoney, else the l
 cash (Player::init). Objects are placed after the map objects, once movement and
 construction exist; the building's power counts at once. onBuildComplete create
 modules, teams and player stats are boundaries. Tournament Desert has no rally
-waypoints. Demo: `scenarios/skirmish-start.json`, a ten-minute game against the stock-script
+waypoints. Evidence: `skirmish::skirmish_start`, a ten-minute game against the stock-script
 USA AI ([SCRIPTS](SCRIPTS.md#skirmish-ai-base-building)).
 
 ## Message and frame loop
@@ -193,13 +188,8 @@ move and occupy pathfinder cells like scenario units. The map sides list no alli
 are NEUTRAL to every other player (scenario players stay mutual enemies); a map that
 declares relationship strings is rejected.
 
-```bash
-target/release/rsage --json sim run --profile artifacts/stock.json \
-  scenarios/ranger-move-map.json
-```
-
 Tournament Desert spawns 142 of 784 entries (138 civilian, 4 neutral) before the
-scenario Rangers (IDs 143 and 144); 32 structures mark 1,329 obstacle cells. The viewer simulates
+scenario Rangers (IDs 143 and 144 in `movement::ranger_move_map`); 32 structures mark 1,329 obstacle cells. The viewer simulates
 map objects but presents only scenario-placed actors (players below 1000); map object
 presentation is not ported. The G overlay paints footprint cells magenta.
 
@@ -217,7 +207,7 @@ wakes the state machine, deselects the unit, clears weapon conditions and scrubs
 infantry velocity. Destruction unregisters modules, partition, occupancy and goals.
 
 Source-derived Rust timing/draw/filter vectors and synthetic lifecycle tests cover
-this subset; move/attack and sandbox scenario expectations cover corpse removal.
+this subset; `combat::ranger_move_attack` and `combat::ranger_sandbox` cover corpse removal.
 Headless viewer checks retain survivor tracks by ID and verify the first DYING
 ONCE clip, its held final pose, sinking positions and removal against the shared
 core. This is a preview: client random clip selection, FX/audio playback, fling,
@@ -294,15 +284,7 @@ phase destroys the wreck, and `CreateObject`/`CreateDebris` nuggets create real 
 (hulk, tumbling debris) that bounce, come to rest, die and sink. Evidence is
 source-derived: tumbling physics matches extracted C++ bit for bit
 (`tools/physics.py`, 24 added cases); lists and death flow are stock-data
-scenarios with replay. No stock executable was used.
-
-### Demo
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/crusader-duel.json --paused
-```
-
-Both Crusaders die at ticks 929/930; about 60 frames later each wreck is removed and
+gameplay tests. No stock executable was used. In `combat::crusader_duel` both Crusaders die at ticks 929/930; about 60 frames later each wreck is removed and
 a hulk plus debris pieces appear (drawn yaw-only, see below), sinking and vanishing
 over the next few seconds.
 

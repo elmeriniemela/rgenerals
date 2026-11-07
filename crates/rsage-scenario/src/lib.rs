@@ -102,8 +102,11 @@ pub fn load(profile: &Path, scenario: &Path) -> Result<Prepared> {
 
 /// Reuse verified immutable content, but construct a fresh world for every request.
 pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepared> {
-    let bytes = fs::read(scenario)?;
-    let mut header: serde_json::Value = serde_json::from_slice(&bytes)?;
+    load_value(vfs, serde_json::from_slice(&fs::read(scenario)?)?)
+}
+
+/// A scenario already parsed as JSON (installed gameplay tests build them inline).
+pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Result<Prepared> {
     // Host-level review fields; the simulation scenario never sees them.
     let review = match header.as_object_mut().and_then(|o| o.remove("review")) {
         Some(v) => serde_json::from_value(v)?,

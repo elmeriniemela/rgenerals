@@ -13,17 +13,9 @@ OBJECT upgrades (`Type = OBJECT`) skip the affordability and player-state checks
 producer must not own the upgrade yet and one of its upgrade modules must be able to fire
 with it (`Object::affectedByUpgrade`); `Money::withdraw` takes at most the money left, and
 completion is `Object::giveUpgrade` on the producer alone, whose modules see the player's
-and its own completed upgrades. `MSG_CANCEL_UPGRADE` removes the entry and refunds. Evidence is source-derived logic plus a
-stock-data scenario with replay; no stock executable was used.
-
-## Demo
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/upgrade-composite-armor.json --paused
-```
-
-The Strategy Center researches Composite Armor ($2000, 1800 frames, visible in the HUD
-queue); at tick 1812 the existing Crusader goes from 480 to 680 health and a Crusader
+and its own completed upgrades. `MSG_CANCEL_UPGRADE` removes the entry and refunds. Evidence is source-derived logic plus
+`base::upgrade_composite_armor`; no stock executable was used. In it the Strategy Center
+researches Composite Armor ($2000, 1800 frames, visible in the HUD queue); at tick 1812 the existing Crusader goes from 480 to 680 health and a Crusader
 built afterwards is born with 680.
 
 ## Original path and implemented subset
@@ -41,7 +33,7 @@ built afterwards is born with 680.
 Stock data note: the Crusader carries two identical `MaxHealthUpgrade` modules for Composite
 Armor (+100 each, `ADD_CURRENT_HEALTH_TOO`), so both fire.
 
-The stock AI's Control Rods research in `scenarios/skirmish-start.json` is the object-upgrade
+The stock AI's Control Rods research in `skirmish::skirmish_start` is the object-upgrade
 and PowerPlantUpgrade evidence (the plant's `EnergyBonus` raises its owner's production).
 
 Not ported: `RemovesUpgrades`, removing object upgrades, the rod-extension animation,
@@ -53,18 +45,10 @@ bonuses.
 
 Kills feed experience, experience sets a level, and levels change maximum health and
 weapon damage and rate of fire, as in Zero Hour's `ExperienceTracker`. Evidence is
-source-derived arithmetic plus stock-data scenarios; no stock executable was used.
-
-### Demo
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/crusader-veterancy.json --paused
-```
-
-A produced Crusader kills five Humvees (50 experience each). At 200 experience it
-becomes a veteran: 480 health becomes 576 with the same health fraction, its shells hit
-for 66 and it fires every 50 frames instead of 60. The HUD shows experience, level,
-health and shots.
+source-derived arithmetic plus `combat::crusader_veterancy`; no stock executable was
+used. In it a produced Crusader kills Humvees worth 50 experience each. At 200
+experience it becomes a veteran: 480 health becomes 576 with the same health fraction,
+its shells hit for 66 and it fires every 50 frames instead of 60.
 
 ### Original path and implemented subset
 
@@ -113,7 +97,7 @@ upgrade module types stay a boundary note.
 `ObjectCreationUpgrade` runs its OCL at the object; a created `SlavedUpdate` object serves its
 source once a second: repair a master below `RepairWhenBelowHealth%`, close on its victim, or
 return within `GuardMaxRange`, and dies with the master (the original disables it to crash).
-`scenarios/humvee-drone.json` shows it. Not ported: scouting, drone spotting's range bonus,
+`base::humvee_drone` covers it. Not ported: scouting, drone spotting's range bonus,
 repair timing and sparks, drone-only weapon conditions.
 
 ## Battle plans

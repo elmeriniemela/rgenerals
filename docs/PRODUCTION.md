@@ -23,7 +23,7 @@ authoritative world. This is a bounded milestone 5 increment.
 | Producer death | Every entry is refunded in order. | `ProductionUpdate::onDie`, `cancelAndRefundAllProduction` |
 
 Producers built by a dozer get their queue at creation, so a finished barracks, supply center or war
-factory produces like a placed one (`scenarios/base-expansion.json`).
+factory produces like a placed one (`base::base_expansion`).
 
 Unit creation happens inside a scheduler update, so `Scheduler::register` accepts a
 registration while an update runs (`GameLogic::registerObject` pushes and sifts up like
@@ -37,16 +37,10 @@ with four per-space doors ([AIRCRAFT](AIRCRAFT.md)).
 `TransportAIUpdate` (the Humvee) loads as the base AI: its only overrides forward attack
 orders to passengers and answer exit checks, and nothing can be contained yet.
 
-## Demos
+## Presentation
 
-```bash
-cargo run --release -p rsage-viewer -- scenarios/base-expansion.json --paused
-cargo run --release -p rsage-viewer -- scenarios/humvee-turret-attack.json --paused
-```
-
-The HUD shows money and each expectation. The supply center model is not drawn (its
-materials are unsupported); produced Chinooks and Humvees are static models, produced
-Rangers use the shared animation clips.
+The supply center model is not drawn (its materials are unsupported); produced Chinooks
+and Humvees are static models, produced Rangers use the shared animation clips.
 
 ## Evidence and boundaries
 
@@ -56,14 +50,14 @@ Detached, free-willed one-shot `SpawnBehavior` now spawns the supply center's fr
 Chinook through its normal exit, polling every 15 frames after construction. It
 notifies the AI before exiting; paid production notifies after exiting. The spawn
 costs nothing and survives its parent's death; other SpawnBehavior modes remain
-stubs. Economy work orders and scenarios: [SCRIPTS](SCRIPTS.md#economy-production-lifecycle).
+stubs. Economy work orders and their tests: [SCRIPTS](SCRIPTS.md#economy-production-lifecycle).
 
 Not ported: the `Queue`/`SpawnPoint` exit modules, door
 model conditions and `UseSpawnRallyPoint`, a produced Crusader drives (tread locomotor) and fires
 its shell gun ([PROJECTILE](PROJECTILE.md)), upgrades in the queue, sold/disabled/special-power producers,
 `MaxSimultaneousLinkKey`, handicap and faction cost/time modifiers, `onUnitCreated`
 score/script callbacks (AI economy notifications are ported), create-module `onBuildComplete`, veterancy/stealth grants
-and audio. Producer-death refunds follow the source but have no scenario that kills a
+and audio. Producer-death refunds follow the source but no gameplay test kills a
 producer. Locomotor construction draws after the AI's creation draws, as for setup
 objects. Sources: [SOURCE_INDEX](SOURCE_INDEX.md); coverage: [STATUS](STATUS.md).
 
@@ -97,13 +91,11 @@ must be within `SupplyWarehouseScanDistance` and have boxes, centers must belong
 the same player and the truck must carry boxes. A player's stop turns autopilot off.
 Each center action pays `ValuePerSupplyBox` ($75 in stock GameData) per box.
 
-Docks and trucks run in every terrain scenario ([OBJECTS](OBJECTS.md#one-world)); the
+Docks and trucks run in every terrain world ([OBJECTS](OBJECTS.md#one-world)); the
 construction player table holds the money. Expectations `boxes` (carried) and `stored`
-(warehouse) join the existing fields. Run
-`cargo run --release -p rsage-viewer -- scenarios/base-expansion.json --paused`: the
-Chinook is drawn as a static model; the supply center's untextured W3D materials are
-unsupported, so it is simulated and noted but not drawn. The HUD shows money and
-the carried boxes.
+(warehouse) join the existing fields; `base::base_expansion` covers a trained Chinook's
+delivery. The Chinook is drawn as a static model; the supply center's untextured W3D
+materials are unsupported, so it is simulated and noted but not drawn.
 
 ### Evidence and boundaries
 

@@ -2,21 +2,10 @@
 
 The stock USA Crusader's `CrusaderTankGun` fires a `GenericTankShell` through the
 ported turret, attack and production paths. Evidence is source-derived (extracted C++
-routines) plus stock-data scenarios; no stock executable has been used as an oracle.
-
-## Demo
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/crusader-duel.json --paused
-```
-
-`scenarios/crusader-duel.json` pits a produced Crusader against an enemy Crusader that
-shoots back; `scenarios/crusader-victory.json` has it shell the enemy's power plant. Shells are drawn as the static `AVTankShel` model (yaw only, no
-turret animation); read the HUD expectations (health, shots, shell altitude/removal).
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/crusader-victory.json --paused
-```
+routines) plus stock-data gameplay tests; no stock executable has been used as an oracle.
+`combat::crusader_duel` pits a produced Crusader against an enemy Crusader that
+shoots back; `combat::crusader_victory` has it shell the enemy's power plant. Shells
+are drawn as the static `AVTankShel` model (yaw only, no turret animation).
 
 ## Original path and implemented subset
 
@@ -79,20 +68,12 @@ turret animation and shell pitch are not presented.
 
 The stock USA Tomahawk launcher's `TomahawkMissileWeapon` launches `TomahawkMissile`
 objects driven by `MissileAIUpdate` and the THRUST locomotor. Evidence is
-source-derived (ported routines, extracted collision vectors) plus a stock-data
-scenario; no stock executable has been used as an oracle.
+source-derived (ported routines, extracted collision vectors) plus
+`combat::tomahawk_structure_attack`; no stock executable has been used as an oracle. In
+it a produced Tomahawk launcher destroys an enemy power plant with six missiles from
+about 400 units away. Missiles are drawn as the static `AVTomahawk_M` model (yaw only).
 
-### Demo
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/tomahawk-structure-attack.json --paused
-```
-
-A produced Tomahawk launcher destroys an enemy power plant with six missiles from about
-400 units away. Missiles are drawn as the static `AVTomahawk_M` model (yaw only); read
-the HUD altitude, health and shot expectations.
-
-Infantry launch them too: `scenarios/missile-defender-squad.json` has three Missile
+Infantry launch them too: `combat::missile_defender_squad` has three Missile
 Defenders track a Humvee and scatter shots at Rangers. A scattered (non-tracking) shot
 that locks re-enters AI_MOVE_TO as `AIStateMachine::setTemporaryState` (the same state,
 20-second limit, the main state updating in the frame it ends).
@@ -131,16 +112,8 @@ extracted oracle; the moving-target lead uses the target's yaw (ground units).
 
 The stock USA `AmericaPatriotBattery` guards a base with `PatriotMissileWeapon`
 through the ported turret, idle acquisition and missile paths ([MISSILE](#guided-missiles-tomahawk)).
-Evidence is source-derived plus a stock-data scenario; no stock executable has been
-used as an oracle.
-
-### Demo
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/patriot-base-defense.json --paused
-```
-
-A powered Patriot destroys an attack-moving Crusader with clips of four missiles; once
+Evidence is source-derived plus `combat::patriot_base_defense`; no stock executable has
+been used as an oracle. In it a powered Patriot destroys an attack-moving Crusader with clips of four missiles; once
 its power plant is sold it goes dark and a second Crusader destroys it.
 
 ### Implemented

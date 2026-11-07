@@ -1,18 +1,18 @@
 # Scenario viewer
 
-There is one way to look at progress: pick a scenario. The viewer renders that
-scenario's own map and units over the same authoritative `World` that
-`rsage sim run` steps, and shows the scenario's review text and expectations as
-they pass (D29). Scenarios without a map are headless-only.
+There is one way to look at progress: play a skirmish (`scenarios/skirmish-play*.json`,
+D35). The viewer renders the scenario's map and units over the same authoritative
+`World` that `rsage sim run` steps, and shows a scenario's review text and expectations
+as they pass (D29). Scenarios without a map are headless-only.
 
 ## User visual verification
 
 From the repository root (the profile defaults to `artifacts/stock.json`):
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/ranger-group-move.json --paused
+cargo run --release -p rsage-viewer -- scenarios/skirmish-play.json --paused
 # Extracted release package:
-./rsage-viewer --profile <profile.json> scenarios/ranger-group-move.json --paused
+./rsage-viewer --profile <profile.json> scenarios/skirmish-play.json --paused
 ```
 
 `cargo run --release` rebuilds after code changes. A Linux desktop and Vulkan
@@ -107,15 +107,10 @@ expectations; replay one with
 
 ## Automated headless verification
 
-AI agents run only automated headless tests and scenarios; they never open a window.
-Visual verification belongs to the user; [UAT](UAT.md) owns its current state.
-
-```bash
-target/release/rsage sim run --profile artifacts/stock.json scenarios/ranger-group-move.json
-```
-
-`sim run` prints the review text and every expectation with PASS/FAIL and the observed
-state. No test runs scenarios (D34). The viewer's own tests prepare HUD, playback,
+AI agents run only automated headless tests; they never open a window. Visual
+verification belongs to the user; [UAT](UAT.md) owns its current state. Gameplay is
+checked by `rsage-scenario`'s installed gameplay tests (D35); `sim run` prints a
+scenario's expectations with PASS/FAIL and the observed state. The viewer's own tests prepare HUD, playback,
 poses and draw data without an event loop, window or GPU, and both WGSL shaders
 validate through Naga; this is not GPU execution, visual fidelity or
 stock-executable compatibility.

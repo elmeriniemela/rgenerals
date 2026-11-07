@@ -1,0 +1,213 @@
+//! Stock base building, production, upgrades and battle plans.
+//! Skips without RSAGE_PROFILE.
+use crate::common::play;
+use serde_json::json;
+
+/// A dozer builds a barracks and a supply center (a spot beside the pile is refused); the
+/// barracks trains a Ranger and the supply center's Chinooks gather.
+#[test]
+fn base_expansion() {
+    play(json!({
+        "money": [[1, 9000]],
+        "objects": [
+            [1, "AmericaVehicleDozer", [350.0, 500.0, 60.0]],
+            [1, "AmericaPowerPlant", [350.0, 800.0, 58.125]],
+            [1000, "SupplyPileSmall", [900.0, 500.0, 0.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [30, 1, {"type": "dozer_construct", "unit": "AmericaBarracks", "position": [600, 500, 0.0], "angle": 0}],
+            [600, 1, {"type": "dozer_construct", "unit": "AmericaSupplyCenter", "position": [820.0, 500.0, 0.0], "angle": 0}],
+            [605, 1, {"type": "dozer_construct", "unit": "AmericaSupplyCenter", "position": [650, 800, 0.0], "angle": 0}],
+            [610, 1, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
+            [611, 1, {"type": "queue_unit_create", "unit": "AmericaInfantryRanger", "production_id": 1}],
+            [1320, 1, {"type": "create_selected_group", "new_group": true, "objects": [5]}],
+            [1321, 1, {"type": "queue_unit_create", "unit": "AmericaVehicleChinook", "production_id": 2}],
+            [1500, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1501, 1, {"type": "dozer_construct", "unit": "AmericaWarFactory", "position": [900, 800, 0.0], "angle": 0}],
+            [2310, 1, {"type": "create_selected_group", "new_group": true, "objects": [8]}],
+            [2311, 1, {"type": "queue_unit_create", "unit": "AmericaVehicleHumvee", "production_id": 3}],
+        ],
+        "expect": [
+            {"tick": 601, "object": 1, "see": "A supply center beside the pile is refused and nothing is charged", "money": 8400},
+            {"tick": 606, "object": 5, "see": "The legal supply center site is placed and $2000 leaves the account", "construction": 0, "money": 6400},
+            {"tick": 1000, "object": 6, "see": "The barracks' Ranger waits at the natural rally point", "state": "AI_IDLE", "near": [674.0, 500.0], "within": 15},
+            {"tick": 1300, "object": 5, "see": "The supply center is complete", "construction": -1},
+            {"tick": 1700, "object": 9, "see": "The Chinook from the new center flies to the pile by itself", "state": "AI_DOCK"},
+            {"tick": 1700, "object": 8, "see": "The war factory site exists once the supply center prerequisite is met", "construction": 0, "money": 2975},
+            {"tick": 2300, "object": 8, "see": "The war factory is complete", "construction": -1},
+            {"tick": 2312, "object": 8, "see": "The Humvee is queued and $700 is gone", "queued": 1, "money": 2875},
+            {"tick": 2500, "object": 9, "see": "The paid Chinook has delivered its load; the free one is loading again", "boxes": 0, "money": 3475},
+            {"tick": 2720, "object": 10, "see": "The Humvee leaves the new factory", "state": "AI_FOLLOW_EXITPRODUCTION_PATH"},
+            {"tick": 2800, "object": 10, "see": "The Humvee parks at the factory's natural rally point", "state": "AI_IDLE", "near": [970.0, 760.0], "within": 15},
+        ],
+    }));
+}
+
+/// A dozer builds, stops and resumes a power plant, cancels a second one for a full
+/// refund, builds a replacement and sells the first.
+#[test]
+fn dozer_structures() {
+    play(json!({
+        "money": [[1, 10000]],
+        "objects": [
+            [1, "AmericaVehicleDozer", [350, 500, 60.0]],
+            [2, "AmericaInfantryRanger", [1050, 500, 40.0]],
+            [1, "AmericaInfantryRanger", [860, 580, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [30, 1, {"type": "dozer_construct", "unit": "AmericaPowerPlant", "position": [600, 500, 0], "angle": 0}],
+            [400, 1, {"type": "do_stop"}],
+            [600, 1, {"type": "resume_construction", "target": 4}],
+            [1300, 1, {"type": "dozer_construct", "unit": "AmericaPowerPlant", "position": [800, 500, 0], "angle": 0}],
+            [1499, 1, {"type": "create_selected_group", "new_group": true, "objects": [5]}],
+            [1500, 1, {"type": "dozer_cancel_construct"}],
+            [1501, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1560, 1, {"type": "dozer_construct", "unit": "AmericaPowerPlant", "position": [800, 500, 0], "angle": 0}],
+            [2600, 1, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
+            [2601, 1, {"type": "sell"}],
+            [2700, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [2701, 2, {"type": "do_attack_object", "target": 45}],
+        ],
+        "expect": [
+            {"tick": 31, "object": 4, "see": "Plant ordered: health 1, $9200, no power yet", "health": 1, "construction": 0, "money": 9200, "power": 0},
+            {"tick": 600, "object": 1, "see": "Stopped dozer, unfinished plant retains its progress", "state": "AI_IDLE", "money": 9200, "power": 0},
+            {"tick": 1200, "object": 4, "see": "Resumed plant complete", "health": 800, "construction": -1, "money": 9200, "power": 5},
+            {"tick": 1301, "object": 5, "see": "Second plant paid for", "health": 1, "construction": 0, "money": 8400, "power": 5},
+            {"tick": 1501, "object": 5, "see": "Cancelled plant removed", "removed": true},
+            {"tick": 1501, "object": 1, "see": "Full construction refund", "money": 9200, "power": 5},
+            {"tick": 1561, "object": 45, "see": "Replacement uses cleared footprint", "health": 1, "construction": 0, "money": 8400, "power": 5},
+            {"tick": 2400, "object": 45, "see": "Replacement completed", "health": 800, "construction": -1, "money": 8400, "power": 10},
+            {"tick": 2602, "object": 4, "see": "Sold: the countdown starts just below complete", "construction": 99.9, "money": 8400, "power": 10},
+            {"tick": 2700, "object": 4, "see": "The sold plant has been sinking for 54 frames", "construction": 39.899902},
+            {"tick": 2780, "object": 4, "see": "Almost at the end of the sale", "construction": -48.98896, "money": 8400},
+            {"tick": 2781, "object": 4, "see": "Sold: removed without debris", "removed": true},
+            {"tick": 2781, "object": 1, "see": "Half the cost is refunded and the power is gone", "money": 8800, "power": 5},
+            {"tick": 2900, "object": 45, "see": "The replacement is under fire", "health": 795},
+            {"tick": 2975, "object": 45, "see": "The bored dozer repairs it on its own", "health": 799.89966},
+            {"tick": 3250, "object": 45, "see": "Repair continues while the enemy Ranger fires", "health": 771.96606},
+            {"tick": 3300, "object": 2, "see": "The player's Ranger killed the attacker", "dead": true},
+            {"tick": 3330, "object": 45, "see": "The last damage is repaired", "health": 800},
+            {"tick": 3330, "object": 1, "see": "The dozer rests beside the plant", "state": "AI_IDLE"},
+        ],
+    }));
+}
+
+/// Bomb Trucks blow up a GLA Barracks: a hole remains, and after 20 seconds a Worker
+/// rises from it and rebuilds the Barracks.
+#[test]
+fn rebuild_hole() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "GLAVehicleBombTruck", [1300.0, 900.0, 40.0]],
+            [2, 1, "GLAVehicleBombTruck", [1280.0, 940.0, 40.0]],
+            [3, 1, "GLAVehicleBombTruck", [1260.0, 980.0, 40.0]],
+            [4, 2, "GLABarracks", [1400.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [5, 1, {"type": "create_selected_group", "new_group": true, "objects": [1, 2, 3]}],
+            [6, 1, {"type": "do_attack_object", "target": 4}],
+        ],
+        "expect": [
+            {"tick": 100, "object": 4, "see": "The Bomb Trucks blew up the Barracks", "removed": true},
+            {"tick": 500, "object": 5, "see": "A hole remains and slowly regains health", "unit": "GLAHoleBarracks"},
+            {"tick": 1000, "object": 66, "see": "After 20 seconds a Worker rises from the hole", "unit": "GLAInfantryWorker"},
+            {"tick": 1500, "object": 67, "see": "The Barracks stands again; the hole and Worker are gone", "health": 1000.0},
+            {"tick": 1500, "object": 5, "see": "The hole is gone", "removed": true},
+        ],
+    }));
+}
+
+/// A Strategy Center researches Composite Armor: the existing Crusader and one produced
+/// later gain 200 maximum health.
+#[test]
+fn upgrade_composite_armor() {
+    play(json!({
+        "money": [[1, 5000]],
+        "objects": [
+            [1, "AmericaWarFactory", [450.0, 500.0, 43.75]],
+            [1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [1, "AmericaStrategyCenter", [250.0, 500.0, 60.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "queue_unit_create", "unit": "AmericaTankCrusader", "production_id": 1}],
+            [8, 1, {"type": "set_rally_point", "object": 1, "position": [650.0, 400.0, 0.0]}],
+            [10, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [12, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaCompositeArmor"}],
+            [1900, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1901, 1, {"type": "queue_unit_create", "unit": "AmericaTankCrusader", "production_id": 2}],
+        ],
+        "expect": [
+            {"tick": 14, "object": 3, "see": "Composite Armor is queued for $2000", "money": 2100, "queued": 1, "progress": 0.1},
+            {"tick": 700, "object": 4, "see": "The first Crusader waits at the rally point with stock health", "state": "AI_IDLE", "health": 480},
+            {"tick": 1810, "object": 3, "see": "The research is about to finish", "queued": 1, "progress": 99.9},
+            {"tick": 1813, "object": 3, "see": "Research complete: the queue is empty", "queued": 0},
+            {"tick": 1813, "object": 4, "see": "The upgrade reached the existing Crusader: +200 maximum and current health", "health": 680},
+            {"tick": 2300, "object": 5, "see": "A Crusader built after the research is born upgraded", "state": "AI_FOLLOW_EXITPRODUCTION_PATH", "health": 680},
+        ],
+    }));
+}
+
+/// A Humvee researches a Battle Drone: it spawns on its master, hovers at its height and
+/// follows when the Humvee drives east.
+#[test]
+fn humvee_drone() {
+    play(json!({
+        "money": [[1, 5000], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaVehicleHumvee", [450.0, 500.0, 43.75]],
+            [2, 2, "AmericaInfantryRanger", [600.0, 500.0, 43.75]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaBattleDrone"}],
+            [400, 1, {"type": "do_move_to", "position": [800.0, 500.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 160, "object": 3, "see": "The Battle Drone is created at the Humvee", "unit": "AmericaVehicleBattleDrone"},
+            {"tick": 1200, "object": 3, "see": "It followed the Humvee east", "near": [800, 500], "within": 50, "altitude": 50},
+        ],
+    }));
+}
+
+/// A Command Center grants its owner the radar (GrantUpgradeCreate, RadarUpgrade); a
+/// player without one has a dark minimap.
+#[test]
+fn radar() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaCommandCenter", [800.0, 1000.0, 40.0]],
+            [2, 2, "AmericaPowerPlant", [1400.0, 1000.0, 40.0]],
+        ],
+        "expect": [
+            {"tick": 5, "object": 1, "see": "The Command Center gives player 1 a radar", "radar": true},
+            {"tick": 5, "object": 2, "see": "Player 2 has no radar", "radar": false},
+        ],
+    }));
+}
+
+/// A Strategy Center adopts Hold the Line (double health after the 7 s transition), then
+/// switches to Bombardment.
+#[test]
+fn strategy_center_plan() {
+    play(json!({
+        "money": [[1, 5000]],
+        "objects": [
+            [1, "AmericaStrategyCenter", [1000.0, 1000.0, 40.0]],
+            [1, "AmericaPowerPlant", [1000.0, 1200.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [10, 1, {"type": "do_special_power", "power": "SpecialAbilityChangeBattlePlans", "source": null, "option": 2}],
+            [400, 1, {"type": "do_special_power", "power": "SpecialAbilityChangeBattlePlans", "source": null, "option": 1}],
+        ],
+        "expect": [
+            {"tick": 300, "object": 1, "see": "Hold the Line doubled the center's health", "health": 3000},
+            {"tick": 500, "object": 1, "see": "Leaving it restored the health", "health": 1500},
+        ],
+    }));
+}

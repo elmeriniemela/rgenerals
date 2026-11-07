@@ -1,7 +1,14 @@
 //! Installed-content tests in one binary, so they share one content mount and run in
-//! parallel. Each module skips without RSAGE_PROFILE. Shipped scenarios are not part
-//! of the suite; run them with `rsage sim run` or the viewer.
+//! parallel. Each module skips without RSAGE_PROFILE. The gameplay modules play stock
+//! units on Tournament Desert and check tick-anchored expectations.
+mod abilities;
+mod aircraft;
+mod base;
+mod combat;
 #[path = "../common/mod.rs"]
 mod common;
 mod content;
+mod movement;
+mod skirmish;
 mod stock;
+mod transport;

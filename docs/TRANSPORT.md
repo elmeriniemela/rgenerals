@@ -2,19 +2,11 @@
 
 Infantry enter a friendly `TransportContain` (the stock USA Ambulance), ride out of the
 world while regenerating, and leave through its exit paths on evacuation. Evidence is
-source-derived plus a stock-data scenario; no stock executable has been used as an
-oracle.
-
-## Demo
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/ambulance-transport.json --paused
-```
-
-Two Missile Defenders (one badly wounded) board an Ambulance, regenerate inside and
-are evacuated through its rear and side exit paths. In
-`scenarios/humvee-passengers.json` two Rangers fire from a Humvee's fire points and die
-with it.
+source-derived plus stock-data gameplay tests; no stock executable has been used as an
+oracle. In `transport::ambulance_transport` two Missile Defenders (one badly wounded)
+board an Ambulance, regenerate inside and are evacuated through its rear and side exit
+paths. In `transport::humvee_passengers` two Rangers fire from a Humvee's fire points
+and die with it.
 
 ## Lifecycle
 
@@ -71,17 +63,10 @@ set, the veterancy hand-over, and swapping a rider for another (`aiEvacuateInsta
 
 Infantry garrison a `GarrisonContain` structure (the stock `CivilianBunker01`), take it
 over, fire from its garrison points with the GARRISONED weapon bonus and burst out on
-evacuation. Evidence is source-derived plus a stock-data scenario; no stock executable
-has been used as an oracle.
-
-### Demo
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/garrison-bunker.json --paused
-```
-
-Three Rangers garrison a neutral bunker, which turns to their player; they kill three
-attacking enemy Rangers from inside and are evacuated, and the bunker reverts to neutral.
+evacuation. Evidence is source-derived plus `transport::garrison_bunker`; no stock executable
+has been used as an oracle. In it three Rangers garrison a neutral bunker, which turns
+to their player; they kill three attacking enemy Rangers from inside and are evacuated,
+and the bunker reverts to neutral.
 
 ### Lifecycle
 
@@ -112,17 +97,9 @@ academy statistics.
 
 `AutoHealBehavior` modules heal their owner or nearby friends in pulses; the stock USA
 Ambulance (`AmericaVehicleMedic`) carries two that start active (infantry, and vehicles
-other than aircraft). Evidence is source-derived plus a stock-data scenario; no stock
-executable has been used as an oracle.
-
-### Demo
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/ambulance-transport.json --paused
-```
-
-A Missile Defender left at 10 health after a fight is healed back to 100 by a produced
-Ambulance parked beside it.
+other than aircraft). Evidence is source-derived plus `transport::ambulance_transport`, whose
+wounded Missile Defender the Ambulance's aura heals on the way in and after evacuation;
+no stock executable has been used as an oracle.
 
 ### Implemented
 

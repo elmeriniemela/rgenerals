@@ -4,7 +4,7 @@ The stock skirmish AI is mostly scripts: `Data/Scripts/SkirmishScripts.scb` hold
 script list per AI player, and `SidesList::prepareForMP_or_Skirmish` loads it when a
 skirmish map carries no scripts of its own. Scripts are decoded and reported, and the
 sim's ScriptEngine runs the subset the USA AI's base building, economy and team production need. Evidence is
-source-derived readers and stock-data scenario expectations.
+source-derived readers and the stock-data `skirmish::` gameplay tests.
 
 ## Decoding
 
@@ -103,7 +103,7 @@ scripts' SKIRMISH_BUILD_BUILDING marks them), the power override and the source'
 nearer the enemy's structures, and prepends a priority entry beside it; findDozer,
 isLocationSafe, acquireEnemy and checkForSupplyCenter are ported. Tournament Desert: the
 AI builds a power plant, supply center, barracks, airfield, war factory, strategy
-center and a second power plant (`scenarios/skirmish-start.json`).
+center and a second power plant (`skirmish::skirmish_start`).
 
 SKIRMISH_BUILD_BASE_DEFENSE_FRONT/FLANK build the side's `BaseDefenseStructure1`, and
 SKIRMISH_BUILD_STRUCTURE_FRONT/FLANK a named one, through `buildAIBaseDefenseStructure`
@@ -134,8 +134,8 @@ with five-second retries shortcut by structure/unit completion. Cancellation ret
 the work order while its factory exists, as `validateFactory` does in the source.
 Missing/captured factories clear on validation and retry on the following poll.
 
-`scenarios/skirmish-start.json` covers the free Chinook, paid gatherers and
-supply-funded expansion. `scenarios/skirmish-ai-recovery.json` kills the first dozer,
+`skirmish::skirmish_start` covers the free Chinook, paid gatherers and
+supply-funded expansion. `skirmish::skirmish_ai_recovery` kills the first dozer,
 withdraws the attackers, then verifies the script-trained reserve resumes base building and
 supply gathering. Synthetic tests cover rejection, queue/accounting, producer death,
 disabled building and clone agreement. Computer trucks double the warehouse scan
@@ -186,7 +186,7 @@ next ScriptEngine update; production actions run twice, first without player/tea
 context, then with the created instance, as the source does.
 
 The Normal opening trains its reserve dozer, Ranger/Humvee teams and later teams in
-`scenarios/skirmish-start.json`; `team_active` expectations cover staging and activation.
+`skirmish::skirmish_start`; `team_active` expectations cover staging and activation.
 The free-spawn construction check now uses the site's under-construction status,
 not the builder's CONSTRUCTING condition, so supply orders receive their free unit
 after completion. Host-prepared products whose movement is unsupported stay named
@@ -227,7 +227,7 @@ back is chosen next, and a skirmish team arrives when its center is within count
 SkirmishGroupFudgeDistance of the goal. AIHuntState scans every second for the
 closest attackable enemy at any range and succeeds when none is left. Computer
 players' units acquire enemy buildings, and their mood scans ignore attack range
-(WITHIN_ATTACK_RANGE is for human players). In `scenarios/skirmish-start.json` the
+(WITHIN_ATTACK_RANGE is for human players). In `skirmish::skirmish_start` the
 5403 wave attack-follows into player 1's base, destroys it by about 12100 and idles
 at the path end; later waves take the Center and Flank paths. Boundaries: wall or off-map waypoint goals, checkBridges
 repairs, team target sharing, crates and as-individual follows.
@@ -248,7 +248,7 @@ SKIRMISH_VALUE_IN_AREA sums BuildCost and
 PLAYER_HAS_COMPARISON_UNIT_TYPE_IN_TRIGGER_AREA counts members inside the area,
 recomputed each evaluation. TEAM_ENTER_NAMED (groupEnter) and TEAM_EXIT_ALL
 (groupEvacuate; airborne aircraft are a boundary) let the stock garrison teams occupy
-the named neutral buildings. In `scenarios/skirmish-start.json` the safe supply
+the named neutral buildings. In `skirmish::skirmish_start` the safe supply
 center starts the base expansion (airfield, power, strategy center) and three teams
 garrison the bunker, industrial building and hangar. A synthetic test covers the
 lost-object cache. SKIRMISH_TECH_BUILDING_WITHIN_DISTANCE keeps its first answer
@@ -268,7 +268,7 @@ does nothing) and every team member runs `Object::doCommandButton` from the scri
 sells the member; a member disabled by low power ignores the button. Special powers
 and the other kinds (weapon switch, fire weapon, hack, stop) record a boundary note.
 WAREHOUSE_SET_VALUE (`doSetWarehouseValue`) sets the named supply warehouse to
-ceil(cash / BaseValuePerSupplyBox) boxes. In `scenarios/skirmish-start.json` the power
+ceil(cash / BaseValuePerSupplyBox) boxes. In `skirmish::skirmish_start` the power
 plant team presses Control Rods at tick 1023. The player command bar reuses the same
 `do_command_button` dispatch when it is ported.
 
@@ -296,18 +296,9 @@ player is defeated once it has no live structure that counts for victory
 the frame it happens `Player::killPlayer` kills every remaining object, empties the
 player's money and stops its object-creation lists from spawning useful objects
 (`RequiresLivePlayer`). When at most one side is left the game is effectively over.
-Evidence is source-derived logic plus a stock-data scenario with replay; no stock
-executable was used.
-
-### Demo
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/crusader-victory.json --paused
-```
-
-A Crusader destroys the enemy's only power plant (tick 1370); at the end of that frame
-the enemy is defeated, its Humvee is killed, and the HUD shows `PLAYER 2 DEFEATED T1370 /
-WINNER 1`.
+Evidence is source-derived logic plus the stock-data `combat::crusader_victory` test; no
+stock executable was used. In it a Crusader destroys the enemy's only power plant (tick
+1370); at the end of that frame the enemy is defeated and its Humvee is killed.
 
 ### Original path and implemented subset
 

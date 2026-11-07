@@ -61,7 +61,7 @@ player's automatic targeting (`getNextMoodTarget` called by the AI) to such obje
 Scenario expectations `clear_to`/`unseen_by` read it. Not ported: shrouders (GPS
 scrambler, `doShroudCover`), stealth and detection, vision spying, setShroudClearingRange
 changes, ghost objects and the client drawing. Synthetic tests cover the cell levels and
-the circle; `scenarios/skirmish-start.json` checks what player 1 sees.
+the circle; `skirmish::skirmish_start` checks what player 1 sees.
 
 ## Identity and shared reports
 

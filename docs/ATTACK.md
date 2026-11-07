@@ -66,7 +66,7 @@ branches; it explicitly stubs movement, geometry, mood/team and audiovisual path
 Five cases compare every tick's state, aim/fire flags, shot indicator, ammo and
 ready frame (`rsage-sim` `attack` test). Source hashes and compiler flags accompany
 committed vectors. Run both generators with `--check`. This is source-derived
-evidence; stock scenarios cover the integrated path.
+evidence; the stock-data gameplay tests cover the integrated path.
 
 ## Approach and chase for ground movers
 
@@ -91,7 +91,7 @@ two-node path when the line is passable. Auto-acquired human Rangers fail the
 original non-contact chase gate when targets leave range; guard/deploy/contact
 exceptions and `findClosestPath` remain unsupported.
 
-`scenarios/ranger-move-attack.json` exercises it on stock data; its expectations
+`combat::ranger_move_attack` exercises it on stock data; its expectations
 assert the move/stop, approach, first shot, return fire and outcome.
 
 ## Turning to aim
@@ -103,7 +103,7 @@ locomotor turns in place) and `onExit` clears the goal it set. `doLocomotor`'s A
 runs `locoUpdate_moveTowardsAngle`: `rotateObjAroundLocoPivot` toward a point 1000
 units along the angle at the turn rate, then `handleBehaviorZ`. Objects without a
 locomotor in the world (structures, transport riders) keep the scenario's explicit
-angle inputs. `scenarios/ranger-move-attack.json` shows a Ranger turning to face its target
+angle inputs. `combat::ranger_move_attack` shows a Ranger turning to face its target
 before its first shot.
 
 ## Idle acquisition and return fire
@@ -132,8 +132,8 @@ Evidence: source-derived partition radius tables for five configurations and
 synthetic timing/RNG, strict-range/tie/radius and no-command return-fire tests.
 Legacy probes remain frozen; object-world identity/state includes mood config and
 its random-offset flag. This is source-derived/local integration, not stock
-executable verification. Sandbox/replay acceptance uses the existing headless
-CLI/viewer checks; visual review is recorded only in [UAT](UAT.md).
+executable verification. The `combat::ranger_sandbox` gameplay test covers return
+fire; visual review is recorded only in [UAT](UAT.md).
 
 Full headless stock-profile acceptance passed:
 `artifacts/verify-acquire-accepted/summary.json` (including session replay).
@@ -143,7 +143,7 @@ Full headless stock-profile acceptance passed:
 Weapon cadence (inter-shot delay, clip size, reload replacing the delay), armor
 coefficients, overkill clipping and NORMAL death run in the object world through
 the attack states (ATTACK) and the scheduler ([SCHEDULER](OBJECTS.md#sleepy-update-scheduler)).
-Stock scenarios such as `crusader-duel.json` and `ranger-move-attack.json` exercise
+Gameplay tests such as `combat::crusader_duel` and `combat::ranger_move_attack` exercise
 them. `tools/combat.py` extracts the original Weapon.cpp, Armor.cpp and
 ActiveBody.cpp methods for the attack oracle. Every unported Behavior module of
 a template is a stub ([OBJECTS](OBJECTS.md)).
@@ -178,9 +178,8 @@ stock-data integration checks, with no stock-executable evidence.
 | Defaults, overrides, all type bindings and stock values | Armor/projection tests; installed armor-table spot checks |
 | Typed victim lookup, immunity, bypass and normal kill/removal | Synthetic object-world damage/death tests |
 | Unknown/special types, bad tables and numeric overflow | Catalog/projection and object-world rejection tests |
-| Stop/reengage, competing orders, invalid targets | Existing command/attack regressions; stock armor scenario stop |
-| Ranger arithmetic and draws; fresh replay | Unchanged source vectors, object replay and installed scenarios |
-| CLI/viewer agreement and review contract | Headless map-scenario presentation sweep; UAT pending |
+| Stop/reengage, competing orders, invalid targets | Existing command/attack regressions; `combat::humvee_turret_attack` stop |
+| Ranger arithmetic and draws; fresh replay | Unchanged source vectors, object replay and installed gameplay tests |
 
 ## Weapon range geometry
 
@@ -223,17 +222,10 @@ minimum/maximum boundaries, signed zero, clamping and authored stock coordinates
 
 Idle units choose targets with `AI::findClosestEnemy` and its partition filters, so
 tanks, vehicles and (when the mood allows) structures are acquired like infantry
-were. Evidence is source-derived logic plus stock-data scenarios; no stock executable
-was used.
-
-### Demo
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/crusader-veterancy.json --paused
-```
-
-The enemy Humvee now acquires the Crusader and shoots back until it dies (the tank
-ends at 415 of 480 health); `crusader-veterancy.json` shows the same return fire.
+were. Evidence is source-derived logic plus stock-data gameplay tests; no stock
+executable was used. In `combat::crusader_victory` the enemy Humvee acquires the
+Crusader and shoots back until it dies; `combat::crusader_veterancy` shows the same
+return fire.
 
 ### Original path and implemented subset
 
@@ -259,18 +251,10 @@ priority, and each candidate's priority drops by distance / AttackPriorityDistan
 `AI_ATTACK_MOVE_TO`; units that cannot attack plainly move. While marching, a unit
 scans for targets with its mood (`AIUpdateInterface::getNextMoodTarget`), stops to kill
 what it finds in a nested `AIAttackMoveStateMachine`, then resumes toward the goal.
-Evidence is source-derived logic plus a stock-data scenario with replay; no stock
-executable was used.
-
-### Demo
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/crusader-attack-move.json --paused
-```
-
-A produced Crusader attack-moves past two enemy Humvees and a power plant: it stops
-twice to destroy the Humvees (the HUD stays in `AI ATTACK MOVE TO`), keeps going,
-idles at the destination and never shoots the structure. In the sandbox, Ctrl plus
+Evidence is source-derived logic plus `combat::crusader_attack_move`; no stock
+executable was used. In it a produced Crusader attack-moves past two enemy Humvees and a
+power plant: it stops twice to destroy the Humvees (staying in `AI_ATTACK_MOVE_TO`),
+keeps going, idles at the destination and never shoots the structure. In play, Ctrl plus
 right click on the ground issues the command.
 
 ### Original path and implemented subset
@@ -298,18 +282,11 @@ goal.
 `MSG_DO_GUARD_POSITION` makes every selected unit guard the clicked point in `AI_GUARD`.
 The unit returns to the point, scans for enemies within its inner guard range, attacks
 what it finds, chases for a limited time, hits back at attackers and returns again.
-Evidence is source-derived logic plus a stock-data scenario with replay; no stock
-executable was used.
-
-### Demo
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/crusader-guard.json --paused
-```
-
-A produced Crusader guards (600, 520): it shoots the Humvee 215 units away (inside the
-270-unit inner circle, outside weapon range), drives back to its post and ignores a
-second Humvee 445 units away. In the sandbox, Alt plus right click on the ground guards it.
+Evidence is source-derived logic plus `combat::crusader_guard`; no stock executable was
+used. In it a produced Crusader guards (600, 520): it shoots the Humvee 215 units away
+(inside the 270-unit inner circle, outside weapon range), drives back to its post and
+ignores a second Humvee 445 units away. In play, Alt plus right click on the ground
+guards it.
 
 ### Original path and implemented subset
 
@@ -327,7 +304,7 @@ second Humvee 445 units away. In the sandbox, Alt plus right click on the ground
 
 A stock team's TEAM_GUARD_AREA reaches `doTeamGuardArea` → `groupGuardArea` →
 `privateGuardArea` for every member with an AI (`objects/triggers.rs`). Source quirks
-kept, each with a synthetic test or the `skirmish-guard-area` scenario:
+kept, each with a synthetic test or `skirmish::skirmish_guard_area`:
 
 | Behavior | Source |
 |---|---|
@@ -337,10 +314,6 @@ kept, each with a synthetic test or the `skirmish-guard-area` scenario:
 | Scan: closest enemy inside the polygon within `getRadius` (its half height adds the y bounds), only within GuardEnemyScanRate of the last area change | `lookForInnerTarget`, `PolygonTrigger::updateBounds` |
 | Area changes: object creation/destruction and integer-position moves across polygons, testing exits at the previous position, with the compaction loop as written | `Object::setTriggerAreaFlagsForChangeInPosition`, `updateTriggerAreaFlags` |
 | AI-owned ranges use `GuardInner/OuterModifierAI` and the team's attitude (alert 1.1, aggressive 1.5, sleep 0); only human units refuse AI-sourced chases | `getAdjustedVisionRangeForObject`, `AIAttackApproachTargetState::onEnter` |
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/skirmish-guard-area.json --paused
-```
 
 Not ported: guarding an object, enter/hijack guards, team targets (`teamAttackCommonTarget`),
 crates (the crate state ends at once), the machine lock, the `follow` variant of the

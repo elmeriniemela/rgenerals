@@ -204,3 +204,11 @@
   tests and the viewer's installed presentation tests are deleted. Scenarios are
   separate headless (`rsage sim run`, one file per run) and visual (viewer) checks.
   Gameplay evidence for a change is its scenario's expectations run that way.
+- **D35 — Gameplay checks are installed tests.** At the user's request every scenario
+  except the playable skirmishes (`scenarios/skirmish-play*.json`) is ported into
+  `rsage-scenario`'s installed tests and deleted. `common::play` builds the stock-data
+  world inline on Tournament Desert, runs it to its last expectation and fails with the
+  observed state of each expectation that does not hold; the gameplay modules group the
+  tests by subsystem. The viewer opens only the playable skirmishes. Supersedes D34's
+  scenario evidence; D34's rule that no test loads `scenarios/*.json` stays, apart from
+  the viewer's skirmish preparation test.

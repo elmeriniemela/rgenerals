@@ -7,7 +7,7 @@ Estimates are labelled.
 
 The port is in milestone 6, step 2 of its PLAN sequence (Player/Team and ScriptEngine
 for the stock skirmish scripts). Step 1 (unified skirmish world) is done.
-`scenarios/skirmish-start.json` runs 18,000 ticks (10 minutes) in about 3.7 s: the stock
+`skirmish::skirmish_start` runs 18,000 ticks (10 minutes) in about 3.7 s: the stock
 USA Normal AI builds, expands, researches, trains teams, garrisons buildings and sends
 attack waves that destroy player 1's base. Of the 34 commits since the last review,
 about 17 are stock AI and scripts work. The other half is cleanup: docs went from 51 to

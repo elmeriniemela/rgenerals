@@ -8,7 +8,6 @@ and base-pose builder, outside authoritative gameplay.
 ```bash
 ./target/release/rsage --json assets model --profile artifacts/stock.json \
   art/w3d/airngr_skn.w3d
-cargo run --release -p rsage-viewer -- scenarios/ranger-move-attack.json --paused
 ```
 
 `AmericaInfantryRanger` in stock `data/ini/object/americainfantry.ini` selects

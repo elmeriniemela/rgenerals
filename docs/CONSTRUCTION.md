@@ -18,7 +18,7 @@ Science prerequisites and sphere footprints reject; cylinder footprints (Patriot
 the footprint radius plus twice `SupplyBuildBorder` is tested, against its footprint expanded by the
 border. A finished structure runs `SupplyCenterCreate::onBuildComplete` (the center joins the supply
 managers; its dock exists from site creation) and a producer's queue exists from creation. Barracks,
-supply center and war factory are covered by [PRODUCTION](PRODUCTION.md) and the base-expansion scenario.
+supply center and war factory are covered by [PRODUCTION](PRODUCTION.md) and `base::base_expansion`.
 
 The command validates the builder's command set, idles the dozer, checks money and
 legal placement, and uses the shared object factory (including module constructor
@@ -50,7 +50,7 @@ clears construction flags, adds power/build/spend accounting, refreshes the path
 footprint and orders the dozer to leave. Player move/stop interrupts an active task;
 the original site's active-construction flag remains set on interruption.
 
-The USA base-expansion scenario (`scenarios/base-expansion.json`) builds a barracks, a supply center and a war
+The USA base-expansion test (`base::base_expansion`) builds a barracks, a supply center and a war
 factory in sequence; the center and factory prerequisites, the refused site beside a supply pile, a
 cancelled center and full-base lockstep replay are checked with stock data.
 
@@ -67,16 +67,12 @@ same-owner scope; alliances remain unported. Entry points are in
 
 Death OCL/FX/script callbacks remain explicitly unsupported.
 
-## Presentation and demo
+## Presentation and evidence
 
-```bash
-cargo run --release -p rsage-viewer -- scenarios/dozer-structures.json --paused
-```
-
-The scenario's construction part checks site creation at tick 31 ($9200, one health,
+`base::dozer_structures` checks site creation at tick 31 ($9200, one health,
 no power), pause/resume, completed health 800/five power, full refund and footprint
-reuse, ending with two completed plants, $8400 and ten power before the sale. Existing HUD panels show progress,
-cash and power. Construction-state meshes/crane clips are unported: the first normal
+reuse, ending with two completed plants, $8400 and ten power before the sale. The HUD
+shows progress, cash and power. Construction-state meshes/crane clips are unported: the first normal
 ABPWRPLANT model appears at completion. Its required single-pass material/shader
 arrays, untextured meshes and alpha test are supported; triangles with mixed vertex
 materials still reject. Alpha testing uses the original `0x60` reference with
@@ -99,7 +95,7 @@ expectations and restart without opening a window. No stock-executable oracle or
 agent visual/GPU verification is claimed.
 
 Moving friendly units from a footprint and clearing removable scenery explicitly
-reject until ported. This scenario omits map-object spawning. Repair/mines, rebuilds, damage/disabled-builder behavior, alliances, handicap/faction
+reject until ported. That test omits map-object spawning. Repair/mines, rebuilds, damage/disabled-builder behavior, alliances, handicap/faction
 bonuses and sabotage remain open. StructureBody supplies the
 shared health interface; rubble/death effects, script/upgrade/maintenance/OCL/audio
 completion callbacks remain explicit module boundaries. Human command-bar placement,
@@ -114,17 +110,10 @@ refunds its production queue and starts a countdown; `BuildAssistant::update` (a
 update, before the partition) lets the scaffold stand for 1.5 s, then lowers the percent by
 100/90 per frame. Once it passes -50 the owner receives `SellPercentage` (50% in the stock
 rules) of the build cost, the object is destroyed (no death explosion) and its power is
-lost. Evidence is source-derived logic plus a stock-data scenario with replay; no stock
-executable was used.
-
-### Demo
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/dozer-structures.json --paused
-```
-
-The first built power plant is sold at tick 2601 (percent 99.9, counting down from tick 2646)
-and is gone at 2781 with $400 refunded and its five power lost. In the sandbox, Delete sells the selection.
+lost. Evidence is source-derived logic plus `base::dozer_structures`; no stock executable was
+used. In it the first built power plant is sold at tick 2601 (percent 99.9, counting
+down from tick 2646) and is gone at 2781 with $400 refunded and its five power lost. In
+play, Delete sells the selection.
 
 ### Original path and implemented subset
 
@@ -150,18 +139,11 @@ construction uses), drives there, and every frame heals
 `Object::attemptHealingFromSoleBenefactor` (one dozer at a time; the healer is remembered
 for two frames) until the building is whole. An idle dozer that has been bored for
 `BoredTime` also looks for the closest damaged friendly structure within `BoredRange` and
-repairs it by itself. Evidence is source-derived logic plus a stock-data scenario with
-replay; no stock executable was used.
-
-### Demo
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/dozer-structures.json --paused
-```
-
-From tick 2701 an enemy Ranger chips at the replacement power plant; the idle dozer repairs it
-back to 800 health at 16 health per second, including while it is still under fire. In the
-sandbox, right click a damaged friendly structure with a dozer selected.
+repairs it by itself. Evidence is source-derived logic plus
+`base::dozer_structures`; no stock executable was used. In it, from tick 2701, an enemy
+Ranger chips at the replacement power plant; the idle dozer repairs it back to 800 health
+at 16 health per second, including while it is still under fire. In play, right click a
+damaged friendly structure with a dozer selected.
 
 ### Original path and implemented subset
 

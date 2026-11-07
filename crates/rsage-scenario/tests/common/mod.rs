@@ -198,3 +198,83 @@ pub fn values(value: &serde_json::Value) -> Vec<u64> {
         .map(|v| v.as_u64().unwrap())
         .collect()
 }
+
+/// Plays a stock-data world on Tournament Desert up to its last expectation and fails
+/// with every expectation that does not hold. `objects` are `[id, player, unit,
+/// position]`, `[player, unit, position]` (the next free ID) or full setups, `messages` are `[tick, player, message]` and `money`
+/// lists `[player, money]` with the shroud disabled; other keys pass through.
+pub fn play(mut setup: serde_json::Value) {
+    use serde_json::{Value, json};
+    let Some(vfs) = vfs() else { return };
+    let s = setup.as_object_mut().unwrap();
+    let mut objects = vec![];
+    for o in s.remove("objects").unwrap_or(json!([])).as_array().unwrap() {
+        let mut full = json!({"aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0,
+            "preventing_aim": false}, "module_tags": null});
+        let given = match o {
+            Value::Array(a) if a.len() == 3 => {
+                json!({"player": a[0], "unit": a[1], "position": a[2]})
+            }
+            Value::Array(a) => json!({"id": a[0], "player": a[1], "unit": a[2], "position": a[3]}),
+            _ => o.clone(),
+        };
+        full.as_object_mut()
+            .unwrap()
+            .extend(given.as_object().unwrap().clone());
+        objects.push(full);
+    }
+    let messages: Vec<Value> = s
+        .remove("messages")
+        .unwrap_or(json!([]))
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| json!({"tick": m[0], "player": m[1], "message": m[2]}))
+        .collect();
+    if let Some(money) = s.remove("money") {
+        let players: Vec<Value> = money
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| json!({"player": p[0], "money": p[1]}))
+            .collect();
+        s.insert(
+            "construction".into(),
+            json!({"players": players, "shroud_disabled": true}),
+        );
+    }
+    let ticks = s["expect"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["tick"].as_u64().unwrap())
+        .max()
+        .unwrap();
+    let mut scenario = json!({
+        "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
+        "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": ticks,
+        "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+        "objects": objects, "messages": messages, "assertions": [],
+    });
+    scenario.as_object_mut().unwrap().extend(s.clone());
+    let prepared = rsage_scenario::load_value(vfs, scenario).unwrap();
+    let mut world = prepared.initial;
+    let mut checker = rsage_scenario::expect::Checker::new(&prepared.expect);
+    for _ in 0..ticks {
+        world.step(|_| {});
+        checker.observe(&world);
+    }
+    let failures: Vec<String> = checker
+        .outcomes
+        .iter()
+        .filter(|o| o.passed != Some(true))
+        .map(|o| {
+            let e = &o.expectation;
+            format!(
+                "tick {} object {}: {} [{}]",
+                e.tick, e.object, e.see, o.observed
+            )
+        })
+        .collect();
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}

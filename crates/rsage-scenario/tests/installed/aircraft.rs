@@ -1,0 +1,182 @@
+//! Stock aircraft, anti-air and airborne special powers.
+//! Skips without RSAGE_PROFILE.
+use crate::common::play;
+use serde_json::json;
+
+/// A USA Comanche lifts off and at tick 120 is ordered to attack an enemy Crusader.
+#[test]
+fn comanche_attack() {
+    play(json!({
+        "objects": [
+            [1, "AmericaVehicleComanche", [350.0, 500.0, 40.0]],
+            [2, "AmericaTankCrusader", [750.0, 500.0, 40.0]],
+            [2, "AmericaInfantryRanger", [760.0, 650.0, 40.0]],
+            [2, "AmericaInfantryRanger", [770.0, 660.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "do_move_to", "position": [400.0, 500.0, 0.0]}],
+            [120, 1, {"type": "do_attack_object", "target": 2}],
+            [800, 1, {"type": "do_attack_object", "target": 3}],
+        ],
+        "expect": [
+            {"tick": 150, "object": 1, "see": "The Comanche flies toward the Crusader at hover height", "state": "AI_ATTACK_OBJECT", "altitude": 101.8},
+            {"tick": 300, "object": 1, "see": "It has fired one missile clip from its approach point", "shots": 4, "near": [581, 510], "within": 3},
+            {"tick": 300, "object": 2, "see": "Four missiles hit the Crusader", "health": 280},
+            {"tick": 600, "object": 1, "see": "Still reloading the clip (15 s)", "shots": 4},
+            {"tick": 760, "object": 2, "see": "The second clip leaves the Crusader at 80", "health": 80},
+            {"tick": 950, "object": 3, "see": "The cannon has killed the ordered Ranger", "dead": true},
+            {"tick": 1250, "object": 2, "see": "The Comanche went back to the Crusader by itself and destroyed it", "dead": true},
+            {"tick": 1300, "object": 4, "see": "The last Ranger is dead", "dead": true},
+            {"tick": 1300, "object": 1, "see": "The Comanche hovers idle as a veteran", "state": "AI_IDLE", "level": 1, "altitude": 100},
+        ],
+    }));
+}
+
+/// An enemy Comanche lifts off and at tick 120 attacks a power plant guarded by a powered
+/// Patriot battery.
+#[test]
+fn patriot_comanche() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [1, "AmericaPatriotBattery", [650.0, 450.0, 40.0]],
+            [2, "AmericaVehicleComanche", [1000.0, 450.0, 40.0]],
+        ],
+        "messages": [
+            [0, 2, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [5, 2, {"type": "do_move_to", "position": [1000.0, 460.0, 0.0]}],
+            [120, 2, {"type": "do_attack_object", "target": 1}],
+        ],
+        "expect": [
+            {"tick": 300, "object": 3, "see": "The Comanche attacks the power plant from the air", "state": "AI_ATTACK_OBJECT", "altitude": 100},
+            {"tick": 330, "object": 2, "see": "The Patriot fires at the hovering Comanche", "shots": 8},
+            {"tick": 340, "object": 3, "see": "The Comanche is shot down", "dead": true},
+            {"tick": 420, "object": 3, "see": "It is still spiralling down", "state": "AI_DEAD", "altitude": 59.8},
+            {"tick": 490, "object": 3, "see": "It has crashed on the ground", "altitude": 0.0, "near": [609, 695], "within": 3},
+            {"tick": 535, "object": 3, "see": "After the final blow-up it is gone", "removed": true},
+            {"tick": 535, "object": 41, "see": "A rubble hull lies at the crash site", "near": [609, 695], "within": 3},
+        ],
+    }));
+}
+
+/// An Airfield queues two Raptors at ticks 5 and 6; each queue entry reserves a parking
+/// space (and its door) at queue time.
+#[test]
+fn raptor_takeoff() {
+    play(json!({
+        "money": [[1, 5000]],
+        "objects": [
+            [1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+            [1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 1}],
+            [6, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 2}],
+            [780, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [781, 1, {"type": "do_move_to", "position": [1100.0, 600.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 10, "object": 1, "see": "Two Raptors are queued ($1400 each)", "money": 2200, "queued": 2},
+            {"tick": 680, "object": 3, "see": "The first Raptor taxis out of its hangar", "state": "TAXI_FROM_HANGAR", "near": [429, 540], "within": 3},
+            {"tick": 700, "object": 3, "see": "It rests in parking space 1", "state": "AI_IDLE", "near": [429, 524], "within": 2},
+            {"tick": 782, "object": 3, "see": "The order starts a takeoff: taxiing to the runway", "state": "TAXI_TO_TAKEOFF"},
+            {"tick": 880, "object": 3, "see": "It waits at the runway start, facing down the runway", "state": "PAUSE_BEFORE_TAKEOFF", "near": [481, 451], "within": 3},
+            {"tick": 920, "object": 3, "see": "The takeoff roll", "state": "TAKING_OFF", "near": [531, 451], "within": 3},
+            {"tick": 960, "object": 3, "see": "Airborne, it runs the stored move order", "state": "AI_MOVE_TO", "altitude": 58.8},
+            {"tick": 1050, "object": 3, "see": "It circles its destination at hover height", "state": "AI_IDLE", "near": [1100, 600], "within": 40, "altitude": 100},
+            {"tick": 1340, "object": 4, "see": "The second Raptor taxis out of hangar 2", "state": "TAXI_FROM_HANGAR", "near": [460, 551], "within": 3},
+            {"tick": 1400, "object": 4, "see": "It rests in parking space 2", "state": "AI_IDLE", "near": [460, 524], "within": 2},
+        ],
+    }));
+}
+
+/// A Raptor sortie: it takes off, fires its missiles at the enemy power plant, flies back
+/// when empty, lands, taxis to its space and reloads.
+#[test]
+fn raptor_sortie() {
+    play(json!({
+        "money": [[1, 5000]],
+        "objects": [
+            [1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+            [1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [2, "AmericaPowerPlant", [1100.0, 600.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 1}],
+            [6, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 2}],
+            [780, 1, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
+            [781, 1, {"type": "do_attack_object", "target": 3}],
+        ],
+        "expect": [
+            {"tick": 1100, "object": 3, "see": "The missiles hit the power plant", "health": 400},
+            {"tick": 1400, "object": 4, "see": "Empty, it landed and reloads in its space", "state": "RELOAD_AMMO", "near": [429, 523], "within": 10},
+            {"tick": 1900, "object": 4, "see": "Rearmed and parked, ready for another order", "state": "AI_IDLE", "near": [429, 523], "within": 10},
+        ],
+    }));
+}
+
+/// The Supply Drop Zone calls a cargo plane every two minutes; six crates parachute onto
+/// it and pay out.
+#[test]
+fn supply_drop_zone() {
+    play(json!({
+        "money": [[1, 5000]],
+        "objects": [
+            [1, "AmericaSupplyDropZone", [1000.0, 1000.0, 40.0]],
+            [1, "AmericaPowerPlant", [1000.0, 1200.0, 40.0]],
+        ],
+        "expect": [
+            {"tick": 3599, "object": 1, "see": "The first timer has not run out yet", "money": 5000},
+            {"tick": 4600, "object": 1, "see": "All six crates landed on the zone and paid $250 each", "money": 6500},
+        ],
+    }));
+}
+
+/// The Particle Cannon fires across an enemy War Factory: a slow beam burns through it.
+#[test]
+fn particle_cannon() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaParticleCannonUplink", [800.0, 1000.0, 40.0]],
+            [2, 1, "AmericaPowerPlant", [800.0, 1300.0, 40.0]],
+            [3, 1, "AmericaPowerPlant", [800.0, 700.0, 40.0]],
+            [4, 2, "AmericaWarFactory", [1400.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [7300, 1, {"type": "do_special_power_at_location", "power": "SuperweaponParticleUplinkCannon", "position": [1400.0, 1000.0, 40.0], "angle": 0.0, "source": 1}],
+        ],
+        "expect": [
+            {"tick": 7300, "object": 4, "see": "The War Factory stands untouched as the cannon is ordered to fire", "health": 2000.0},
+            {"tick": 7500, "object": 4, "see": "The beam has burned through the War Factory", "removed": true},
+        ],
+    }));
+}
+
+/// A Helix researches its napalm bomb, flies over an enemy power plant and drops a bomb
+/// every ten seconds while it hovers there.
+#[test]
+fn helix_napalm_bomb() {
+    play(json!({
+        "money": [[1, 2000], [2, 0]],
+        "objects": [
+            [1, 1, "ChinaVehicleHelix", [1150, 900, 40.0]],
+            [2, 2, "AmericaPowerPlant", [1000, 1300, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_HelixNapalmBomb"}],
+            [1200, 1, {"type": "do_special_power_at_location", "power": "SpecialAbilityHelixNapalmBomb", "position": [1000.0, 1300.0, 40.0], "angle": 0.0, "source": null}],
+        ],
+        "expect": [
+            {"tick": 1300, "object": 1, "see": "Upgraded, the Helix flies toward the plant", "state": "AI_MOVE_TO"},
+            {"tick": 1500, "object": 2, "see": "The first napalm bomb hit the plant", "health": 725.0},
+            {"tick": 1500, "object": 1, "see": "The Helix hovers over the plant", "near": [1002.0, 1324.0], "within": 3.0},
+            {"tick": 1745, "object": 2, "see": "Ten seconds later a second bomb hit", "health": 702.0393},
+        ],
+    }));
+}

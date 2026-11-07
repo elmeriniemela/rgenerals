@@ -1,9 +1,9 @@
 # rsage
 
 rsage is a Rust reimplementation of Command & Conquer: Generals – Zero Hour,
-targeting the original 1.04 gameplay on Linux. It currently runs scenarios for
-combat, movement, construction, supply gathering and unit production, with a
-viewer for stock maps and units. Full matches are still in development.
+targeting the original 1.04 gameplay on Linux. It currently plays a Tournament
+Desert skirmish against the stock AI with combat, movement, construction, supply
+gathering and unit production. Full matches are still in development.
 
 You need your own installations of **Generals** and **Zero Hour**. Game data is
 not included. See [STATUS](STATUS.md) for current capabilities.
@@ -41,29 +41,24 @@ The profile records local paths and file hashes; your game files stay unchanged.
 The output must be a new file. If you later change the game files, capture a new
 profile and use its path with `--profile`.
 
-Launch the base-expansion scenario:
+Play USA against the stock AI (`skirmish-play-china.json` and `skirmish-play-gla.json`
+play China and GLA):
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/base-expansion.json --paused
+cargo run --release -p rsage-viewer -- scenarios/skirmish-play.json --paused
 ```
 
 Press **Space** to play or pause, **Right arrow** to advance one tick, and **R**
 to restart. Use **WASD** to pan and the mouse wheel to zoom. See [VIEWER](VIEWER.md)
-for all controls. Try other map scenarios from `scenarios/` with the same command.
+for all controls.
 
 If startup reports `No such file or directory (os error 2)`, check that you are
 in the repository root and have created `artifacts/stock.json`. To use a profile
 stored elsewhere:
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/base-expansion.json --paused \
+cargo run --release -p rsage-viewer -- scenarios/skirmish-play.json --paused \
   --profile /path/to/stock.json
-```
-
-To run the same scenario without a desktop or GPU:
-
-```bash
-./target/release/rsage sim run --profile artifacts/stock.json scenarios/base-expansion.json
 ```
 
 ## Run the tests
@@ -89,7 +84,7 @@ cargo test --profile checked --locked -p rsage-sim      # one crate, no game dat
 RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked --locked -p rsage-compat -p rsage-assets -p rsage-sim -p rsage-scenario -p rsage-cli -p rsage-viewer
 ```
 
-Scenarios are not part of the tests; check one headlessly with `rsage sim run` as above
-(add `--only-fail` to list only failing expectations), or watch it in the viewer.
+With the profile set, the installed `rsage-scenario` tests also play stock units on
+Tournament Desert and check each gameplay outcome.
 
 Source and licensing: [NOTICE](NOTICE.md), [LICENSE](LICENSE.md).

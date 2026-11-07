@@ -9,12 +9,7 @@ NO_Z_MOTIVE_FORCE. Evidence is synthetic/source-derived plus stock-data integrat
 no stock executable has been used as an oracle. [MOVEMENT](MOVEMENT.md) owns the
 live GameMessage path.
 
-## Demo and input boundary
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/ranger-group-move.json --paused
-cargo run --release -p rsage-viewer -- scenarios/dozer-move-map.json --paused
-```
+## Input boundary
 
 The shared core owns position, orientation, velocity and terrain contact; move orders
 reach the controllers through the pathfinder ([MOVEMENT](MOVEMENT.md)); an AIUpdate
@@ -128,7 +123,7 @@ two-node `getAircraftPath` immediately (`canComputeQuickPath`), measure
 `computeFlightDistToGoal`, skip ground goal/occupancy bookkeeping and the ground
 arrival sanity check, and `checkForAdjust` assumes aircraft paths exist; a goal on a
 cliff cell still moves to the nearest legal cell like the original. The diagonal
-overshoot visible in `scenarios/base-expansion.json` comes from the original
+overshoot visible in `base::base_expansion` comes from the original
 `getForwardSpeed2D` product quirk (above), not from the port.
 
 The oracle gained 40 HOVER cases (sloped synthetic surface, damaged lift, hold,
@@ -137,8 +132,7 @@ Z damping/speed limit, airborne blocked input; 6,400 frames) that match bit for 
 ultra-accurate/precise-Z takeoff and landing, pitch/roll suspension,
 tall-building path jogs, aircraft goal cells, WINGS/THRUST and ChinookAIUpdate's
 passenger/airfield/combat-drop states remain unported. Sources: [SOURCE_INDEX](SOURCE_INDEX.md).
-Demo: `cargo run --release -p rsage-viewer -- scenarios/base-expansion.json --paused`
-(static Chinook bind pose; rotor animation is unported).
+The viewer draws the Chinook in its static bind pose; rotor animation is unported.
 
 ## Ground force and translation physics
 
@@ -146,10 +140,7 @@ Terrain-backed object worlds now run the original PhysicsBehavior force,
 friction, gravity, translation and sleep path. This is synthetic/source-derived plus local integration evidence, not
 stock-executable verification or completed move-command gameplay.
 
-### Demo
-
-Every unit's movement goes through this path; watch any moving scenario, for example
-`cargo run --release -p rsage-viewer -- scenarios/ranger-group-move.json --paused`.
+Every unit's movement goes through this path, so every moving gameplay test covers it.
 
 ### Original behavior and boundaries
 

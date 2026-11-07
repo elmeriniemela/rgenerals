@@ -1,16 +1,8 @@
 # Helicopter aircraft (Comanche)
 
 USA Airfields produce Comanches at their helipad; the helicopter lifts off with its
-HOVER locomotor, flies where ordered and attacks ground targets with both weapons. Evidence is source-derived plus a stock-data
-scenario; no stock executable has been used as an oracle.
-
-## Demo
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/comanche-attack.json --paused
-cargo run --release -p rsage-viewer -- scenarios/patriot-comanche.json --paused
-cargo run --release -p rsage-viewer -- scenarios/raptor-takeoff.json --paused
-```
+HOVER locomotor, flies where ordered and attacks ground targets with both weapons. Evidence is source-derived plus the stock-data
+`aircraft::` gameplay tests; no stock executable has been used as an oracle.
 
 ## Lifecycle
 
@@ -40,7 +32,7 @@ update) back to SET_NORMAL; a JetAIUpdate never does ground movement.
 | Aim | A zero-rate turret falls through to the body's aim (`AIAttackAimAtTargetState`) | `Ai::set_turret`, `Turret::turns` |
 | Missiles | Per-slot `WeaponLaunchBone` launch data; the missile starts from the flying launcher's transform | `ProjectileSpec::extra_launch`, `launch_projectile` |
 
-`scenarios/comanche-attack.json` shows both weapons. Aircraft goal cells are not
+`aircraft::comanche_attack` covers both weapons. Aircraft goal cells are not
 tracked, so `checkDestination` passes every on-map cell (exact for one aircraft); the
 minimum-range retreat of `computeApproachTarget` and contact weapons are not ported.
 The Comanche turns its body to aim ([ATTACK](ATTACK.md#turning-to-aim)).
@@ -62,7 +54,7 @@ JetAIStateMachine states.
 | Reload | `JetOrHeliReloadAmmoState`: the longest reload biased by emptiness, clips refilled in proportion | `jet_reload_update` |
 | Delete | `JetAIUpdate::onDelete` releases the space | `destroy` |
 
-`scenarios/raptor-takeoff.json` shows two Raptors filling spaces 1 and 2. Weapons with
+`aircraft::raptor_takeoff` covers two Raptors filling spaces 1 and 2. Weapons with
 `AutoReloadsClip = RETURN_TO_BASE` stay OUT_OF_AMMO when empty.
 
 ## Runway jets: takeoff and flight
@@ -77,7 +69,7 @@ JetAIStateMachine states.
 | Pending | Idle (not reloading): the stored order runs | `jet_idle_update` |
 | WINGS | `moveTowardsPositionOther` with MinSpeed slowdown, `maintainCurrentPositionWings` circling the maintain position, `handleBehaviorZ` toward the goal height under PRECISE_Z_POS, ultra-accurate lift (2x net accel, 3x lift cap, negative lift), `m_maxSpeed` | `locomotor.rs` |
 
-`scenarios/raptor-takeoff.json` shows a parked Raptor ordered east.
+`aircraft::raptor_takeoff` covers a parked Raptor ordered east.
 
 ## Runway jets: sortie and return
 
@@ -86,7 +78,7 @@ An attack order takes off, closes and fires; a jet too close flies to the opposi
 state fails (`isOutOfAmmo`) and an idle jet runs RETURNING_FOR_LANDING to the runway approach,
 LANDING_AWAIT_CLEARANCE, LANDING (approach, runway end, runway start at reduced speed),
 TAXI_FROM_LANDING, the park orient and RELOAD_AMMO; so does `ReturnToBaseIdleTime`.
-`scenarios/raptor-sortie.json` shows it. Subset: landing speed is the larger of MinSpeed and
+`aircraft::raptor_sortie` covers it. Subset: landing speed is the larger of MinSpeed and
 half speed, and the first landing runway reservation has no circling pattern.
 
 ## Shot down
@@ -101,7 +93,7 @@ weapons. `HelicopterSlowDeathBehavior` extends the slow death:
 | Spiral | Each frame until grounded: pre-rotate by the self spin (ping-ponging between Min/MaxSelfSpin every SelfSpinUpdateDelay), motive force along the orbit angle, damping; blade OCL when the timer runs out | `update_heli_death` |
 | Crash | At ground + 1: hit-ground OCL and DISABLED_HELD; after DelayFromGroundToFinalDeath the final OCL, the FinalRubbleObject at the copter's transform, destruction | `update_heli_death`, `create_rubble` |
 
-`scenarios/patriot-comanche.json` shows the fall and crash.
+`aircraft::patriot_comanche` covers the fall and crash.
 
 ## Not ported
 

@@ -9,7 +9,7 @@ game files. The toolchain is pinned in `rust-toolchain.toml`.
 `-p` (there is no whole-workspace run) and use the `checked` profile: release
 optimization with debug assertions and integer-overflow panics on. Tests that need game
 data print `skipped` and pass unless `RSAGE_PROFILE` names a content profile; such a run
-is not pre-commit acceptance. Scenarios are not tests (D34). All verification is
+is not pre-commit acceptance. Gameplay is checked by installed tests (D35). All verification is
 headless: no window, GPU, screenshots or visual interaction.
 
 ```bash
@@ -18,8 +18,7 @@ cargo test --profile checked --locked -p rsage-sim      # iterate on the crate y
 cargo fmt --all --check
 cargo clippy --locked -p rsage-sim -p rsage-scenario --all-targets -- -D warnings
 RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked --locked -p rsage-sim -p rsage-scenario
-cargo test --profile checked -p rsage-scenario --test installed content::  # one module
-target/release/rsage sim run --profile artifacts/stock.json scenarios/<name>.json --only-fail
+RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-scenario --test installed combat::  # one module
 cargo test --profile checked -p rsage-cli --test docs   # documentation-only edits
 ```
 
@@ -29,50 +28,25 @@ build loop). `tools/*.py` also generate the committed source-derived vectors
 that ordinary tests compare against; rerun one (with `--check`) only when changing
 its harness or the original routine it extracts.
 
-## Compact diagnostics and scenario setup
+## Compact diagnostics and gameplay tests
 
 Keep test output bounded: redirect long runs to a log under `target/` and read only the
 first failure (`grep -n -m1 -A20 'panicked\|^error' target/test.log`).
 
 ```bash
-cargo run --profile checked -p rsage-cli -- sim run --profile artifacts/stock.json scenarios/base-expansion.json --observe 1,5,6@601,1000 --notes
-cargo run --profile checked -p rsage-cli -- sim run --profile artifacts/stock.json scenarios/base-expansion.json --only-fail
 cargo run --profile checked -p rsage-cli -- assets terrain --profile artifacts/stock.json 'maps/tournament desert/tournament desert.map' --point 600 500
 ```
 
-Observations are read-only rows at completed ticks `1..=tick_limit`; IDs absent at
-that tick report `object missing`. IDs/ticks are sorted/deduplicated, with at most
-10,000 rows. Observing hides successful expectation rows; failures and exit codes
-remain. JSON retains all expectations and adds `observations` when requested.
-`--notes` prints recorded boundary notes with their original tick/object; JSON
-already includes these. `assets terrain --point X Y` supplies logical height,
+`assets terrain --point X Y` supplies logical height,
 normal and maximum cell height, so no separate height command or throwaway test
 is needed; repeat `--point` for several coordinates.
 
-For a new stock-data scenario, copy `scenarios/base-expansion.json` to a new
-`scenarios/<name>.json`, retain its schema/rules/fingerprint and terrain header,
-and replace objects, messages, review and expectations together.
-Keep only the enabled systems needed by the outcome. Probe it with `--observe`
-before writing tick-anchored expectations. Use `target/` for temporary variants.
-A minimal headless object-world template (replace the fingerprint and unit):
-
-```json
-{
-  "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
-  "content_fingerprint": "REPLACE_WITH_PROFILE_FINGERPRINT",
-  "seed": 7, "tick_limit": 30,
-  "objects": [{"id": 1, "player": 1, "unit": "AmericaInfantryRanger",
-    "position": [0, 0, 0], "aim_inputs": {"relative_angle": 0,
-    "aim_delta": 0, "preventing_aim": false}, "module_tags": null}],
-  "messages": [], "review": "Describe the visible outcome", "expect": []
-}
-```
-
-Optional host-only `presented` entries, for example
-`[{"unit":"AmericaVehicleChinook","ids":[4]}]`, declare runtime-created objects
-for the viewer. Empty
-ID groups, zero/duplicate IDs and unknown fields are rejected. This metadata
-never enters simulation state. Retained geometry/physics/movement/supply catalogs live in `World::retained`.
+A new gameplay check is a test in the matching `crates/rsage-scenario/tests/installed/`
+module that calls `play` (`tests/common/mod.rs`) with the objects, the recorded messages
+and tick-anchored `expect` entries (`tick`, `object`, `see`, plus any field of
+`expect::Expectation`). `play` runs to the last expectation, so keep the world small and
+the ticks short; a failing run lists each failing expectation with the observed state,
+which also serves as the probe before writing tick-anchored values.
 
 ## Known setup pitfalls
 
@@ -83,28 +57,26 @@ never enters simulation state. Retained geometry/physics/movement/supply catalog
   Rust scaffolding; use struct updates in tests. Defaults do not relax JSON schemas.
 - Object scenarios deny unknown fields. Host-only `review`, `expect`
   and `presented` are stripped in the scenario loader before core deserialization.
-- Expectation IDs created during play require construction enabled (`expect::validate`).
-- Keep probes within `tick_limit`; step clone lockstep worlds the same number of times.
+- Expectation IDs created during play require construction enabled (`play`'s `money`,
+  `expect::validate`).
+- Step clone lockstep worlds the same number of times.
 - Boundary notes use static strings (`&'static str`).
 - Add one UAT entry per changed visual outcome after headless checks; remove none
   without user review. Tooling/refactors with unchanged visuals need no new review.
 
 ## Visual checkpoints (user only)
 
-A scenario file is the contract between agent checks and user review. Each
-viewable scenario names a map, its units and commands, a `review` text and
-tick-anchored `expect` entries (`tick`, `object`, `see`, plus any of `state`,
-`near`/`within`, `health`, `shots`, `min_shots`, `dead`). Agents check it with
-`rsage sim run` (above); the user opens the same file:
+The user reviews visible outcomes by playing the playable skirmishes
+(`scenarios/skirmish-play*.json`); the installed gameplay tests are the agents' checks:
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/<name>.json --paused
+cargo run --release -p rsage-viewer -- scenarios/skirmish-play.json
 ```
 
-AI agents must not execute this launch. When a task adds or changes behaviour, add
-or update the scenario's expectations, then add the scenario to [UAT](UAT.md)
-with the change and what to inspect. The user removes reviewed entries; agents
-keep entries pending until the user reports review or removes them. Controls: [VIEWER](VIEWER.md).
+AI agents must not execute this launch. When a task changes what a player sees, add a
+[UAT](UAT.md) entry with the playable scenario, the change and how to reach it in play.
+The user removes reviewed entries; agents keep entries pending until the user reports
+review or removes them. Controls: [VIEWER](VIEWER.md).
 
 ## Work cadence
 
@@ -117,20 +89,19 @@ keep entries pending until the user reports review or removes them. Controls: [V
    owning feature document. Reuse the extracted oracle harnesses.
 2. Check affected interface/schema/vertex-layout contracts first, then iterate with
    `cargo test --profile checked -p <crate>` or one test module. New behaviour gets a
-   Rust test or a scenario expectation, never a separate script. Scratch logs go under
+   Rust test (a gameplay test for stock-data behavior), never a separate script. Scratch logs go under
    `target/`; `artifacts/` holds profiles and sessions.
 3. Acceptance matrix: cover success, invalid commands/targets, interruption,
    competing orders, removal and accounting where they apply. Then run the pre-commit
-   check and the affected scenario once (see Verification); repeat only checks a
-   later change or failure affects. Give the user the scenario to open in the viewer
-   and add it to [UAT](UAT.md).
+   check once (see Verification); repeat only checks a later change or failure affects.
+   Add changed visible outcomes to [UAT](UAT.md).
 4. Update the documents as the ownership table below says. Do not restate values the
    checks already assert (checksums, shot counts, ticks) in prose.
 
 ## Documentation ownership
 
 Each fact has one owner. The feature doc describes behavior, limits and evidence, and the
-scenario's `expect` entries prove it; every other document holds at most one line and a
+gameplay tests' `expect` entries prove it; every other document holds at most one line and a
 link. Markdown and legal documents live in `docs/` (packages keep that layout); only
 `AGENTS.md` stays at the root. The `docs` test checks placement, local links and the
 STATUS/NEXT budgets.
@@ -141,7 +112,6 @@ STATUS/NEXT budgets.
 | STATUS | One row per capability: status, evidence, owning doc | Only when a capability or its status changes |
 | Feature docs | Supported behavior, boundaries, lifecycle tables, evidence | When that feature changes |
 | UAT | Pending user reviews: scenario, change, what to look at (≤ 6 lines) | Add one entry per changed visual outcome; the user removes it |
-| Scenario `review` | What to watch, ≤ 5 lines; details link to the feature doc | When the visible outcome changes |
 | SOURCE_INDEX | One row per subsystem: original files, Rust modules, doc | When a subsystem is added |
 | DECISIONS | Durable choices and their tradeoffs | When a new choice is settled |
 | PLAN | Milestones and long-term requirements | When the roadmap changes |

@@ -6,18 +6,12 @@ occupancy, the pathfind queue, `findPath`, path following and arrival back to
 AI_IDLE. Evidence is source-derived/synthetic plus local stock-data integration; no
 stock executable comparison has run.
 
-## Demo
+## Stock routes
 
-```bash
-cargo run --release -p rsage-viewer -- scenarios/ranger-group-move.json --paused  # G: pathfinder overlay
-```
-
-On Tournament Desert, Ranger 1 starts at (1010, 649) and is ordered to (1899, 1597)
-at 1 second. It settles onto its pathfind cell at start, walks north-east, turns at
-the cliff band near (1216, 1134), then heads to the adjusted goal (1890.5, 1580.5)
-and returns to idle at tick 1662 (about 55 seconds). Ranger 2 stands near the
-destination and never moves; both acquire each other and fight after arrival. With the G overlay the route can be compared with
-the cliff/water classification. The Ranger plays its run clip while moving, at a
+On Tournament Desert, Rangers ordered from (1010, 649) to (1899, 1597) settle onto
+their pathfind cells, walk north-east, turn at the cliff band near (1216, 1134) and stop
+near the adjusted goal (`movement::ranger_group_move`). With the viewer's G overlay a
+route can be compared with the cliff/water classification. A Ranger plays its run clip while moving, at a
 rate matched to its speed ([MODELS](MODELS.md#run-animation)).
 
 ## Ported path
@@ -46,28 +40,18 @@ each mover's position is registered in the pathfinder.
 
 ## Around map structures
 
-```bash
-cargo run --release -p rsage-viewer -- scenarios/ranger-move-map.json --paused  # G: pathfinder overlay
-```
-
 Tournament Desert with its ObjectsList: Ranger 1 (ID 143) starts at (1220, 1215) west
 of two civilian buildings and is ordered at 1 s to (1500, 1250), straight through
 them. The goal adjusts to (1480.5, 1280.5); the route detours north around both
-buildings (magenta cells), turns down to the goal and arrives at tick 502 (about
-17 s). Map objects are simulated but not drawn. The path cells avoid every footprint;
+buildings, turns down to the goal and arrives (`movement::ranger_move_map`). Map objects are simulated but not drawn. The path cells avoid every footprint;
 the infantry locomotor cuts one corner cell for three ticks between path nodes
 (structure collision response is not ported).
 
 ## Attack approach
 
 Attack orders approach out-of-range targets through the same services; see
-[ATTACK](ATTACK.md#approach-and-chase-for-ground-movers). Two-unit demo:
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/ranger-move-attack.json --paused
-```
-
-Ranger 1 walks north-east (1 s), stops at 10 s, is ordered at 11 s to attack Ranger 2
+[ATTACK](ATTACK.md#approach-and-chase-for-ground-movers). In
+`combat::ranger_move_attack`, Ranger 1 walks north-east (1 s), stops at 10 s, is ordered at 11 s to attack Ranger 2
 out of range, walks to a firing spot near (1240, 950) and fires from about 18 s.
 Ranger 2 automatically returns fire without moving and dies at about 29.5 s;
 Ranger 1 ends with 25 health.
@@ -86,14 +70,10 @@ Search, occupancy, adjustment and point-on-path methods are covered by the route
 oracle ([PATHFINDING](PATHFINDING.md#route-search)). Synthetic sim tests order a unit
 across a cliff wall (it routes through the gap, arrives within one unit of its goal
 and leaves fixed goal/position occupancy) and into an unreachable zone (boundary,
-back to idle), with clone lockstep checksums every tick. The scenario expectations
+back to idle), with clone lockstep checksums every tick. The gameplay tests
 assert the stock route and arrival.
 
 ## Infantry group orders
-
-```bash
-cargo run --release -p rsage-viewer -- scenarios/ranger-group-move.json --paused
-```
 
 Three Rangers gather at 1 s, then march from 10 s around the Tournament Desert cliff
 band in columns and finish near (1900, 1600) at about 68 s. Left-click selects one;
@@ -133,12 +113,8 @@ executable has been used as an oracle.
 
 ## USA dozer orders
 
-```bash
-cargo run --release -p rsage-viewer -- scenarios/dozer-move-map.json --paused
-```
-
 Dozer 143 backs west at 1 s, drives east around map structures at 5 s, stops at
-12 s and resumes at 15 s. G shows structure footprints. The original single-vehicle
+12 s and resumes at 15 s (`movement::dozer_move_map`). G shows structure footprints. The original single-vehicle
 individual fallback applies below MinVehiclesForGroup (stock 4); multiple vehicles
 and mixed groups remain explicit boundaries. FOUR_WHEELS uses live pathfinder
 projection checks and PhysicsBehavior ([LOCOMOTOR](LOCOMOTOR.md#usa-dozer-wheels)).
