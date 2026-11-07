@@ -544,3 +544,13 @@ cargo run --release -p rsage-viewer -- scenarios/laser-guided-missiles.json --pa
 
 Change: the Missile Defender's laser button walks him into range of an enemy vehicle, paints it for a
 second and fires laser-guided missiles until it dies. Look at: the pause before the first missile.
+
+## Nuke Cannon deploying
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/nuke-cannon-deploy.json --paused
+```
+
+Change: Nuke Cannons and Sentry Drones move (they had no AI before) and unpack for about three
+seconds before firing, then pack up before moving. Look at: the stop before the first shell, the pause
+after the move order.

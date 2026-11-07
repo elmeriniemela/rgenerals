@@ -401,6 +401,15 @@ bounding circles), the detonate button's restriction without charges, the lasers
 targets, the disabled tint, special power pausing while disabled, and a second ability running
 beside the first (starting one replaces the running one).
 
+## Deploying units
+
+`DeployStyleAIUpdate` (Nuke Cannon, Sentry Drone) runs before the AI each frame: an attack whose
+victim is within range starts DEPLOY (UnpackTime), a path while deployed starts UNDEPLOY (PackTime),
+and either reverses mid-way keeping its progress. While (un)packing the AI is held busy and the
+locomotor goal cleared. With TurretsFunctionOnlyWhenDeployed the weapon is chosen but cannot fire
+until READY_TO_ATTACK. Not ported: deploying from guard idle, an attack at a position, turret
+recentering before packing (ALIGNING_TURRETS), and the manual deploy animation frames.
+
 ## Weapon coverage
 
 `rsage sim factory --json` reports `definition_failures`: templates whose weapons stay unrepresented
@@ -413,6 +422,5 @@ detonates; `AutoReloadsClip = NO` never refills. `ImmortalBody`, `HighlanderBody
 damage in `hit`. Objects with no armor take the raw amount. Turrets accept `NaturalTurretAngle` and
 `FiresWhileTurning`; the Strategy Center's gun fires only under Bombardment.
 
-Not ported: fire angle sweeps (`TurretFireAngleSweep`), a turret's `InitiallyDisabled` (needs
-DeployStyleAIUpdate), an unturreted weapon's `PreAttackDelay`, `AltTurret`s, scatter target patterns
+Not ported: fire angle sweeps (`TurretFireAngleSweep`), an unturreted weapon's `PreAttackDelay`, `AltTurret`s, scatter target patterns
 and the second life's slow death presentation.

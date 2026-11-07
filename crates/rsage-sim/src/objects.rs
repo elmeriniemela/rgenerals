@@ -20,6 +20,7 @@ mod command;
 mod construction;
 mod contain;
 pub mod death;
+pub mod deploy;
 mod group;
 pub mod hack;
 mod heal;
@@ -164,6 +165,9 @@ pub enum ModuleData {
         /// HackInternetAIUpdateModuleData.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hack: Option<hack::HackData>,
+        /// DeployStyleAIUpdateModuleData.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        deploy: Option<deploy::DeployData>,
     },
     SlowDeath {
         tag: String,
@@ -803,6 +807,8 @@ pub struct Object {
     hacking: Option<hack::Hacking>,
     /// SpecialAbilityUpdate `m_specialObjectIDList` by module slot.
     special_objects: BTreeMap<usize, Vec<u32>>,
+    /// DeployStyleAIUpdate `m_state` and `m_frameToWaitForDeploy`.
+    deploy: (deploy::State, u32),
     /// `m_curWeaponLockedStatus` LOCKED_TEMPORARILY on this slot.
     weapon_lock: Option<usize>,
     /// StickyBombUpdate `m_targetID`, and OBJECT_STATUS_BOOBY_TRAPPED.
@@ -1767,13 +1773,16 @@ impl World {
             special_objects: BTreeMap::new(),
             sticky_target: None,
             weapon_lock: None,
+            deploy: (deploy::State::ReadyToMove, 0),
             booby_trapped: false,
             hole: None,
             unselectable: false,
             second_life: false,
-            turret_disabled: specs
-                .iter()
-                .any(|m| matches!(m.data, ModuleData::BattlePlan { .. })),
+            // A DeployStyleAIUpdate's turret works only once deployed.
+            turret_disabled: specs.iter().any(|m| {
+                matches!(m.data, ModuleData::BattlePlan { .. })
+                    || matches!(&m.data, ModuleData::AiUpdate { deploy: Some(d), .. } if d.turrets_only_when_deployed)
+            }),
             command_set_override: None,
             weapon_bonus_upgrade: false,
             can_stealth: false,
@@ -2936,7 +2945,10 @@ impl World {
         let owner = self.object(source)?;
         let victim = self.object(target)?;
         let definition = self.templates[owner.template].definitions.as_ref()?;
-        if owner.turret_disabled || !self.within_target_pitch(owner, victim) {
+        // A packed DeployStyleAIUpdate still chooses its weapon; it just cannot fire yet.
+        if (owner.turret_disabled && !Self::deploys(owner))
+            || !self.within_target_pitch(owner, victim)
+        {
             return None;
         }
         let Some(slots) = &definition.weapon_slots else {
@@ -2984,6 +2996,22 @@ impl World {
             0 => o.actor.ready_at,
             _ => o.slots[slot - 1].ready_at,
         }
+    }
+    /// A DeployStyleAIUpdate unit.
+    fn deploys(o: &Object) -> bool {
+        o.modules.iter().any(|m| {
+            matches!(
+                m,
+                ModuleData::AiUpdate {
+                    deploy: Some(_),
+                    ..
+                }
+            )
+        })
+    }
+    /// A DeployStyleAIUpdate unit whose turret only works deployed and is not.
+    fn packed(o: &Object) -> bool {
+        o.turret_disabled && Self::deploys(o)
     }
     /// The current weapon's next-shot frame.
     pub(super) fn ready_at(o: &Object) -> u32 {
@@ -3099,7 +3127,7 @@ impl World {
             orientation: aim.map(|a| a.2),
             weapon_status: if self.tick < o.pre_attack_until {
                 attack::WeaponStatus::PreAttack
-            } else if self.tick >= Self::ready_at(o) {
+            } else if self.tick >= Self::ready_at(o) && !Self::packed(o) {
                 attack::WeaponStatus::Ready
             } else {
                 attack::WeaponStatus::NotReady
@@ -3135,7 +3163,7 @@ impl World {
             victim_alive: target.actor.health > 0.0,
             in_range: self.query(id, victim)?.within_range,
             preventing_aim: target.aim.preventing_aim,
-            weapon_ready: self.tick >= Self::ready_at(source),
+            weapon_ready: self.tick >= Self::ready_at(source) && !Self::packed(source),
             pre_attack: self.tick < source.pre_attack_until,
             pitch_vector,
             ground_target,
@@ -3774,8 +3802,16 @@ impl World {
                     dozer_bored_frames,
                     dozer,
                     jet,
+                    ref deploy,
                     ..
                 } => {
+                    // DeployStyleAIUpdate::update: (un)packing holds the AI busy.
+                    if let Some(d) = deploy.clone()
+                        && self.update_deploy(index, &d)
+                    {
+                        self.scheduler.finish_update(self.tick, SLEEP_NONE as i32);
+                        continue;
+                    }
                     let sleep = self.update_ai(index, locomotor_sleep, &mut emit);
                     // JetAIUpdate::update: "for now, must not sleep".
                     let sleep = if jet.is_some() { SLEEP_NONE } else { sleep };

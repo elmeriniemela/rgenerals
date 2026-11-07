@@ -9,7 +9,7 @@ open; player-visible gaps go first.
 ## Outcome
 
 Every USA unit and building does what its stock button promises. Done: the unarmed roster's
-weapons, runway jet sorties, stealth and detection, the Supply Drop Zone, drones, battle plans, capture, crushing, burning, base regeneration, the Particle Cannon, the behavior upgrade modules, China and GLA gatherers, the Hacker's and Black Lotus's hacks, internet hacking, charges and booby traps, laser-guided missiles. In order: the Helix bomb, the bomb truck disguise, `DeployStyleAIUpdate` (Nuke Cannon, Sentry Drone) and `AssaultTransportAIUpdate` (Troop Crawler), then vehicle turrets and the remaining model condition states in the viewer.
+weapons, runway jet sorties, stealth and detection, the Supply Drop Zone, drones, battle plans, capture, crushing, burning, base regeneration, the Particle Cannon, the behavior upgrade modules, China and GLA gatherers, the Hacker's and Black Lotus's hacks, internet hacking, charges and booby traps, laser-guided missiles, `DeployStyleAIUpdate`. In order: the Helix bomb, the bomb truck disguise and `AssaultTransportAIUpdate` (Troop Crawler), then vehicle turrets and the remaining model condition states in the viewer.
 
 ## First reads
 

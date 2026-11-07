@@ -268,6 +268,7 @@ mod tests {
                         turret: None,
                         jet: None,
                         hack: None,
+                        deploy: None,
                     },
                     objects::MODULEINTERFACE_UPDATE,
                 ),

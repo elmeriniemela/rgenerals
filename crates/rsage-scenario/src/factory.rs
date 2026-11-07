@@ -808,6 +808,17 @@ fn ai_update(
             out_of_ammo_damage_per_second: real(fields, "OutOfAmmoDamagePerSecond", 0.0),
             return_to_base_idle: uint(fields, "ReturnToBaseIdleTime", 0),
         }),
+        deploy: (m.module.name == "DeployStyleAIUpdate").then(|| {
+            rsage_sim::objects::deploy::DeployData {
+                unpack: uint(fields, "UnpackTime", 0),
+                pack: uint(fields, "PackTime", 0),
+                turrets_only_when_deployed: boolean(
+                    fields,
+                    "TurretsFunctionOnlyWhenDeployed",
+                    false,
+                ),
+            }
+        }),
         hack: (m.module.name == "HackInternetAIUpdate").then(|| {
             rsage_sim::objects::hack::HackData {
                 unpack: uint(fields, "UnpackTime", 0),
@@ -1565,7 +1576,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             | "SupplyTruckAIUpdate"
             | "ChinookAIUpdate"
             | "TransportAIUpdate"
-            | "HackInternetAIUpdate" => ai_update(m, fields, thing, catalog, globals, false)?,
+            | "HackInternetAIUpdate"
+            | "DeployStyleAIUpdate" => ai_update(m, fields, thing, catalog, globals, false)?,
             // A helipad helicopter's JetAIUpdate (runway jets stay stubs).
             // Helipad helicopters and runway jets (`NeedsRunway`).
             "JetAIUpdate"

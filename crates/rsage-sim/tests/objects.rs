@@ -35,6 +35,7 @@ fn ai() -> ModuleSpec {
             turret: None,
             jet: None,
             hack: None,
+            deploy: None,
         },
         MODULEINTERFACE_UPDATE,
         Phase::Initial,
