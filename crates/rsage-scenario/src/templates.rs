@@ -437,6 +437,14 @@ impl Store {
                     radius: find("RadiusCursorRadius")
                         .and_then(|e| e.value.real())
                         .unwrap_or(0.0),
+                    kind: match find("Enum").map(|e| &e.value) {
+                        Some(Value::Index(i)) => {
+                            rsage_assets::data::table::names("SpecialPowerMaskType::getBitNames()")
+                                .and_then(|n| n.get(*i as usize))
+                                .map_or_else(String::new, |s| (*s).to_owned())
+                        }
+                        _ => String::new(),
+                    },
                     science: find("RequiredScience").and_then(|e| match &e.value {
                         Value::Str(s) if !s.is_empty() && s != "None" => Some(s.clone()),
                         Value::Tokens(t) => t.first().filter(|s| *s != "None").cloned(),

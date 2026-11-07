@@ -1368,6 +1368,10 @@ impl Ai {
     pub fn attitude(&self) -> i8 {
         self.s.attitude
     }
+    /// `getLastCommandSource`.
+    pub fn last_source(&self) -> Option<CommandSource> {
+        self.last_source
+    }
     /// AIUpdateInterface::isIdle for the plain AIUpdate; a stateless machine is idle.
     pub fn is_idle(&self) -> bool {
         self.state().is_none_or(|s| s == AI_IDLE)

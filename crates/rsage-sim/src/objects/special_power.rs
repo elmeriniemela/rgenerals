@@ -244,8 +244,7 @@ impl World {
         let Some(o) = self.object(id) else {
             return;
         };
-        let (player, template, under_power) =
-            (o.actor.player, o.template, o.underpowered || o.subdued);
+        let (player, template, under_power) = (o.actor.player, o.template, o.disabled(self.tick));
         let Some(slot) = o.special_powers.iter().position(|t| t.power == power) else {
             return;
         };
@@ -313,30 +312,19 @@ impl World {
                 let index = self.index(id).unwrap();
                 self.fire_particle_cannon(index, aim);
             }
-            // SpecialAbility modules run through their update.
+            // A SpecialAbilityUpdate starts the attack (UpdateModuleStartsAttack) and
+            // marks the power triggered when its preparation starts.
             Some(Kind::Unported { name }) if name == "SpecialAbility" => {
-                let Target::Object(target) = target else {
-                    self.boundary(
-                        id,
-                        "special power: ability without an object target not ported",
-                    );
-                    return;
-                };
-                let index = self.index(id).unwrap();
-                let o = self.objects[index].as_ref().unwrap();
-                let capable = o.modules.iter().any(
-                    |m| matches!(m, ModuleData::SpecialAbility { data, .. } if data.power == power),
-                );
-                if !capable {
+                let Some(ability) = self.ability_slot(id, power) else {
                     self.boundary(id, "special power: ability kind not ported");
                     return;
+                };
+                if let Target::Object(target) = target
+                    && !self.can_do_ability_at(id, power, target)
+                {
+                    return;
                 }
-                self.start_power_recharge(id, slot, power);
-                self.objects[index].as_mut().unwrap().ability = Some(payload::Ability {
-                    target,
-                    done: None,
-                    last_order: 0,
-                });
+                self.initiate_ability(id, ability, target);
             }
             // The Strategy Center's plan was chosen before this call.
             _ if self.battle_plan_desired(id).is_some() => {}
@@ -344,7 +332,7 @@ impl World {
         }
     }
     /// `SpecialPowerModule::startPowerRecharge`.
-    fn start_power_recharge(&mut self, id: u32, slot: usize, power: &str) {
+    pub(super) fn start_power_recharge(&mut self, id: u32, slot: usize, power: &str) {
         // ScriptEngine::notifyOfTriggeredSpecialPower and ...Completed.
         if let Some(o) = self.object(id) {
             let note = (o.actor.player, power.to_owned());
@@ -472,7 +460,8 @@ impl World {
                     .as_ref()
                     .and_then(|c| c.report.sites.get(&o.actor.id))
                     .is_some_and(|s| s.under_construction);
-                (o.actor.player == player && !constructing && !o.underpowered).then_some((i, slot))
+                (o.actor.player == player && !constructing && !o.disabled(self.tick))
+                    .then_some((i, slot))
             })
             .collect();
         for (index, slot) in candidates {

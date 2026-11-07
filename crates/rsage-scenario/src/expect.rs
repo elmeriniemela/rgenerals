@@ -69,6 +69,9 @@ pub struct Expectation {
     pub money: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub power: Option<i32>,
+    /// DISABLED_HACKED (a Hacker's or Black Lotus's hack).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hacked: Option<bool>,
     /// Supply boxes the object carries (a supply truck).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boxes: Option<i32>,
@@ -176,6 +179,7 @@ impl Checker {
                         .is_none_or(|set| world.core().attack_set_name(e.object) == Some(set))
                     && e.power
                         .is_none_or(|m| player.is_some_and(|p| p.production == m))
+                    && e.hacked.is_none_or(|h| object.hacked() == h)
                     && e.boxes
                         .is_none_or(|b| world.core().truck_boxes(e.object) == Some(b))
                     && e.stored
@@ -244,6 +248,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.money.is_some()
                 || e.radar.is_some()
                 || e.power.is_some()
+                || e.hacked.is_some()
                 || e.boxes.is_some()
                 || e.stored.is_some()
                 || e.queued.is_some()
@@ -352,6 +357,9 @@ pub fn describe(world: &World, id: u32) -> String {
     }
     if let Some(s) = site {
         observed.push_str(&format!(" construction {}", s.percent));
+    }
+    if world.core().object(id).is_some_and(|o| o.hacked()) {
+        observed.push_str(" hacked");
     }
     if let Some(p) = player {
         observed.push_str(&format!(" money {} power {}", p.money, p.production));

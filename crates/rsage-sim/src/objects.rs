@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+pub mod ability;
 mod command;
 mod construction;
 mod contain;
@@ -239,10 +240,10 @@ pub enum ModuleData {
         tag: String,
         data: payload::FlameData,
     },
-    /// SpecialAbilityUpdate: the capture subset.
+    /// SpecialAbilityUpdate.
     SpecialAbility {
         tag: String,
-        data: payload::AbilityData,
+        data: ability::AbilityData,
     },
     /// SlavedUpdate: a drone serving the object that created it.
     Slaved {
@@ -781,8 +782,11 @@ pub struct Object {
     beam: Option<payload::Beam>,
     /// FlammableUpdate's state.
     flame: payload::FlameState,
-    /// SpecialAbilityUpdate's target and the frame its preparation ends.
-    ability: Option<payload::Ability>,
+    /// The running SpecialAbilityUpdate.
+    ability: Option<ability::Ability>,
+    /// DISABLED_HACKED and its end frame.
+    hacked: bool,
+    hacked_until: u32,
     /// SlavedUpdate::m_slaver.
     slaver: Option<u32>,
     /// OCLUpdate::m_nextCreationFrame.
@@ -862,6 +866,14 @@ pub struct ModuleRef {
     pub slot: usize,
 }
 impl Object {
+    /// `Object::isDisabled` for the ported types: underpowered, subdued, paralyzed, hacked.
+    pub fn disabled(&self, now: u32) -> bool {
+        self.underpowered || self.subdued || self.paralyzed_until > now || self.hacked
+    }
+    /// DISABLED_HACKED (the viewer's disabled tint).
+    pub fn hacked(&self) -> bool {
+        self.hacked
+    }
     pub fn attack_snapshot(&self) -> attack::Snapshot {
         self.ai
             .as_ref()
@@ -1728,6 +1740,8 @@ impl World {
             underpowered: false,
             battle_plan: Default::default(),
             paralyzed_until: 0,
+            hacked: false,
+            hacked_until: 0,
             hole: None,
             unselectable: false,
             second_life: false,
@@ -3688,10 +3702,9 @@ impl World {
             let slot = reference.slot;
             // GameLogic::update: a disabled object's module runs only if it processes
             // one of the object's disabled types (else it is retried next frame).
-            // DISABLED_UNDERPOWERED is the only ported type; PhysicsBehavior and
-            // SlowDeathBehavior process every type.
+            // PhysicsBehavior and SlowDeathBehavior process every type.
             let o = self.objects[index].as_ref().unwrap();
-            if o.underpowered || o.subdued || o.paralyzed_until > self.tick {
+            if o.disabled(self.tick) {
                 let physics = self
                     .physics
                     .get(&reference.object)
@@ -3849,6 +3862,7 @@ impl World {
         self.update_flames(&mut emit);
         self.update_beams(&mut emit);
         self.flush_temp_weapons(&mut emit);
+        self.update_hacked();
         for id in destroy_list {
             self.queue_destroy(id);
         }

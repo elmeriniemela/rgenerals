@@ -16,6 +16,9 @@ pub struct Template {
     /// `RadiusCursorRadius`.
     #[serde(default)]
     pub radius: f32,
+    /// `Enum`: the SpecialPowerType name (SPECIAL_...).
+    #[serde(default)]
+    pub kind: String,
 }
 
 /// The special power modules of one object template (`MODULEINTERFACE_SPECIAL_POWER`).

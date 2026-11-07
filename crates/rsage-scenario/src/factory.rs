@@ -1082,24 +1082,36 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     }
                 },
             },
-            "SpecialAbilityUpdate"
-                if boolean(fields, "DoCaptureFX", false)
-                    && last(fields, "SpecialObject").is_none() =>
-            {
-                ModuleData::SpecialAbility {
-                    tag,
-                    data: rsage_sim::objects::payload::AbilityData {
-                        power: match last(fields, "SpecialPowerTemplate") {
-                            Some(Value::Str(s)) => s.clone(),
-                            Some(Value::Tokens(t)) => t.first().cloned().unwrap_or_default(),
-                            _ => String::new(),
-                        },
-                        start_range: real(fields, "StartAbilityRange", 0.0),
-                        unpack: uint(fields, "UnpackTime", 0),
-                        preparation: uint(fields, "PreparationTime", 0),
+            "SpecialAbilityUpdate" => ModuleData::SpecialAbility {
+                tag,
+                data: rsage_sim::objects::ability::AbilityData {
+                    power: match last(fields, "SpecialPowerTemplate") {
+                        Some(Value::Str(s)) => s.clone(),
+                        Some(Value::Tokens(t)) => t.first().cloned().unwrap_or_default(),
+                        _ => String::new(),
                     },
-                }
-            }
+                    // SPECIAL_ABILITY_HUGE_DISTANCE.
+                    start_range: real(fields, "StartAbilityRange", 10_000_000.0),
+                    abort_range: real(fields, "AbilityAbortRange", 10_000_000.0),
+                    unpack: uint(fields, "UnpackTime", 0),
+                    pack: uint(fields, "PackTime", 0),
+                    variation: real(fields, "PackUnpackVariationFactor", 0.0),
+                    preparation: uint(fields, "PreparationTime", 0),
+                    persistent: uint(fields, "PersistentPrepTime", 0),
+                    effect_duration: uint(fields, "EffectDuration", 0),
+                    award_xp: int(fields, "AwardXPForTriggering", 0),
+                    skill_points: int(fields, "SkillPointsForTriggering", -1),
+                    flee_range: real(fields, "FleeRangeAfterCompletion", 0.0),
+                    flip_after_pack: boolean(fields, "FlipOwnerAfterPacking", false),
+                    flip_after_unpack: boolean(fields, "FlipOwnerAfterUnpacking", false),
+                    skip_packing_with_no_target: boolean(fields, "SkipPackingWithNoTarget", false),
+                    persistence_requires_recharge: boolean(
+                        fields,
+                        "PersistenceRequiresRecharge",
+                        false,
+                    ),
+                },
+            },
             "BaseRegenerateUpdate" if globals.base_regen_health_percent_per_second > 0.0 => {
                 ModuleData::BaseRegenerate {
                     tag,
@@ -1498,7 +1510,9 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             | "WorkerAIUpdate"
             | "SupplyTruckAIUpdate"
             | "ChinookAIUpdate"
-            | "TransportAIUpdate" => ai_update(m, fields, thing, catalog, globals, false)?,
+            | "TransportAIUpdate"
+            // The Hacker's internet states are not ported; it moves like any unit.
+            | "HackInternetAIUpdate" => ai_update(m, fields, thing, catalog, globals, false)?,
             // A helipad helicopter's JetAIUpdate (runway jets stay stubs).
             // Helipad helicopters and runway jets (`NeedsRunway`).
             "JetAIUpdate"

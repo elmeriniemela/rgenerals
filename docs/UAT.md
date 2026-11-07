@@ -505,3 +505,13 @@ cargo run --release -p rsage-viewer -- scenarios/rebuild-hole.json
 
 Change: a destroyed GLA structure leaves a hole, and a Worker rebuilds it 20 seconds later. Bomb Trucks
 detonate. Look at: the hole, the Worker you cannot select, the Barracks rising again.
+
+## Hackers and the Black Lotus
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/china-hackers.json --paused
+```
+
+Change: a Hacker walks up to an enemy power plant, unpacks and keeps it disabled (its owner loses the
+power); one Black Lotus steals $1000 from a supply center, another freezes a Humvee for 15 seconds.
+Look at: the units stopping at range for a few seconds before the effect, the HUD money change.

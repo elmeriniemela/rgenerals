@@ -9,12 +9,12 @@ open; player-visible gaps go first.
 ## Outcome
 
 Every USA unit and building does what its stock button promises. Done: the unarmed roster's
-weapons, runway jet sorties, stealth and detection, the Supply Drop Zone, drones, battle plans, capture, crushing, burning, base regeneration, the Particle Cannon, the behavior upgrade modules, China and GLA gatherers. In order: the other SpecialAbility powers, then vehicle turrets and the remaining model condition states in the viewer.
+weapons, runway jet sorties, stealth and detection, the Supply Drop Zone, drones, battle plans, capture, crushing, burning, base regeneration, the Particle Cannon, the behavior upgrade modules, China and GLA gatherers, the Hacker's and Black Lotus's hacks. In order: the Hacker's internet hacking (`HackInternetAIUpdate`), charges and booby traps (`StickyBombUpdate`), laser-guided missiles, the Helix bomb, `DeployStyleAIUpdate` (Nuke Cannon, Sentry Drone) and `AssaultTransportAIUpdate` (Troop Crawler), then vehicle turrets and the remaining model condition states in the viewer.
 
 ## First reads
 
 - `definitions.rs` `load_named` errors (the probe in the viewer's installed test shows them).
-- Original `JetAIUpdate.cpp`, `StealthUpdate.cpp`, `SpecialAbilityUpdate.cpp`.
+- Original `HackInternetAIUpdate.cpp`, `StickyBombUpdate.cpp`, `SpecialAbilityUpdate.cpp`.
 
 ## Acceptance
 

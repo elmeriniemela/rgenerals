@@ -475,7 +475,7 @@ impl World {
                     ModuleData::Upgrade {
                         effect: Effect::Radar { disable_proof },
                         ..
-                    } => disable_proof || !(o.underpowered || o.subdued),
+                    } => disable_proof || !(o.underpowered || o.subdued || o.hacked),
                     _ => false,
                 })
         })

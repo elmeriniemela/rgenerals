@@ -359,13 +359,31 @@ darker unit. Not ported: disguises, granted and rider stealth, the upgrades that
 `RevealDistanceFromTarget`, the `Stealthed` idle-acquire limit, ordering idle enemies to attack on reveal, garrisoned stealth units,
 and the Avenger/IR effects.
 
-## Capture
+## Special abilities
 
-`SpecialAbilityUpdate`'s capture subset: `UnpauseSpecialPowerUpgrade` readies the Ranger's button;
-pressing it on a building walks the unit to StartAbilityRange, waits UnpackTime and
-PreparationTime, then the building defects: production refunded, team and power moved, new shroud
-look. A colleague's capture or the target's death stops it. Not ported: other special abilities
-(charges, hacks), aborts from new orders, the capture bars and the XP award.
+`SpecialAbilityUpdate` for capture (Ranger, Red Guard, Rebel, Black Lotus), the Hacker's building
+disable and the Black Lotus's vehicle disable and cash theft. The button's
+`canDoSpecialPowerAtObject` checks its target (structures, vehicles, cash generators, relationship,
+stealth, friendly riders). The unit walks until the 2D bounding-sphere distance is within
+StartAbilityRange, goes idle for a frame (facing), unpacks (UnpackTime with the variation draw),
+starts preparation (the power's recharge starts here: `UpdateModuleStartsAttack`) and triggers once
+PreparationTime ends; a PersistentPrepTime repeats the trigger (the Hacker's 333 ms pulses), others
+pack (PackTime) and finish, fleeing FleeRangeAfterCompletion. A new player order (the last command
+source is no longer the AI), the target's death, a colleague's capture or a hidden target stops it;
+AbilityAbortRange aborts preparation. Triggering awards AwardXPForTriggering and its skill points.
+
+Effects: the captured building defects (production refunded, power and team moved, new shroud
+look; a garrisonable building only ejects its riders); DISABLED_HACKED lasts EffectDuration (a hacked
+object's modules except physics and slow death stop, its buttons are restricted, a hacked power
+plant's production and an upgraded plant's bonus leave until it recovers at the end of the frame
+its time runs out); cash theft moves up to $1000. `HackInternetAIUpdate` builds a plain AIUpdate: the
+Hacker moves and uses his ability, but internet hacking is not ported.
+
+Not ported: the charges, booby traps, laser-guided missiles, Helix bombs and disguises (their
+buttons report a boundary); the facing turn, the approach's LOS and contact tests, pending special
+objects (lasers and data streams are visual), the capture flash, EVA and sounds, shroud checks on
+targets, the disabled tint, special power pausing while disabled, and a second ability running
+beside the first (starting one replaces the running one).
 
 ## Weapon coverage
 

@@ -77,23 +77,6 @@ pub struct SlaveData {
     /// RepairWhenBelowHealth%.
     pub repair_below: i32,
 }
-/// `SpecialAbilityUpdateModuleData`, as capture uses it.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct AbilityData {
-    pub power: String,
-    pub start_range: f32,
-    pub unpack: u32,
-    pub preparation: u32,
-}
-/// A special ability in progress.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Ability {
-    pub target: u32,
-    /// Frame the preparation completes; None while still walking there.
-    pub done: Option<u32>,
-    pub last_order: u32,
-}
 /// `ParticleUplinkCannonUpdateModuleData`, in frames.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -310,96 +293,6 @@ impl World {
             self.group_move_to_position(&[id], goal, CommandSource::Ai);
         }
         SLAVED_UPDATE_RATE
-    }
-    /// `SpecialAbilityUpdate` for SPECIAL_INFANTRY_CAPTURE_BUILDING: walk to the target,
-    /// unpack and prepare, then the target defects. Starting another order does not abort it
-    /// here; a colleague's capture, a dead target or the unit's own death do.
-    pub(super) fn update_special_ability(&mut self, index: usize, slot: usize) -> u32 {
-        let now = self.tick;
-        let o = self.objects[index].as_ref().unwrap();
-        let ModuleData::SpecialAbility { data, .. } = &o.modules[slot] else {
-            return SLEEP_FOREVER;
-        };
-        let data = data.clone();
-        let (id, player, position) = (o.actor.id, o.actor.player, o.position);
-        let Some(mut ability) = o.ability else {
-            return SLEEP_NONE;
-        };
-        let target = self
-            .object(ability.target)
-            .map(|t| (t.actor.player, t.position, t.template));
-        let Some((owner, at, template)) = target.filter(|_| !Self::effectively_dead(o)) else {
-            self.objects[index].as_mut().unwrap().ability = None;
-            return SLEEP_NONE;
-        };
-        if owner == player {
-            self.objects[index].as_mut().unwrap().ability = None;
-            return SLEEP_NONE;
-        }
-        // getDistanceSquared(FROM_BOUNDINGSPHERE_2D): a box's corner reach.
-        let g = self.retained.geometries[template];
-        let radius = g.major.hypot(g.minor);
-        let distance = (position[0] - at[0]).hypot(position[1] - at[1]) - radius;
-        match ability.done {
-            None if distance <= data.start_range => {
-                self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
-                    ai.idle(view, id, rng, effects, ctx, false, false, CommandSource::Ai)
-                });
-                ability.done = Some(now + data.unpack + data.preparation);
-            }
-            None => {
-                if now >= ability.last_order + 30 {
-                    ability.last_order = now;
-                    self.group_move_to_position(&[id], at, CommandSource::Ai);
-                }
-            }
-            Some(done) if now >= done => {
-                self.objects[index].as_mut().unwrap().ability = None;
-                self.capture_object(ability.target, player);
-                return SLEEP_NONE;
-            }
-            Some(_) => {}
-        }
-        self.objects[index].as_mut().unwrap().ability = Some(ability);
-        SLEEP_NONE
-    }
-    /// `Object::defect` for a captured structure: its production is refunded, its power
-    /// and team follow the new owner, and it looks for them.
-    fn capture_object(&mut self, target: u32, player: u32) {
-        self.cancel_all_production(target);
-        let Some(index) = self.index(target) else {
-            return;
-        };
-        let o = self.objects[index].as_ref().unwrap();
-        let (old, template, complete) = (
-            o.actor.player,
-            o.template,
-            !self.under_construction_site(target),
-        );
-        let team = self
-            .players
-            .as_ref()
-            .and_then(|r| r.player(player).map(|p| p.default_team));
-        let teams = self.teams.is_some();
-        let o = self.objects[index].as_mut().unwrap();
-        o.actor.player = player;
-        o.team = team;
-        o.team_instance = team.filter(|_| teams).map(|t| t as u32);
-        if complete && let Some(c) = self.construction.as_mut() {
-            let energy = c.specs[template].energy;
-            let mut move_power = |who: u32, sign: i32| {
-                if let Some(p) = c.report.players.get_mut(&who) {
-                    if energy > 0 {
-                        p.production += sign * energy;
-                    } else {
-                        p.consumption += sign * -energy;
-                    }
-                }
-            };
-            move_power(old, -1);
-            move_power(player, 1);
-        }
-        self.handle_shroud(target);
     }
     /// `SquishCollide::onCollide`: a crusher that is not the victim's ally, whose geometry
     /// reaches the victim's center and which is moving toward it, kills it.
@@ -1009,20 +902,7 @@ impl World {
         }
         // SpecialAbilityUpdate's constructor sleeps until the ability starts: running the
         // started ones here is the same frame's work.
-        let abilities: Vec<(usize, usize)> = (0..self.objects.len())
-            .filter_map(|i| {
-                let o = self.objects[i].as_ref()?;
-                o.ability?;
-                let slot = o
-                    .modules
-                    .iter()
-                    .position(|m| matches!(m, ModuleData::SpecialAbility { .. }))?;
-                Some((i, slot))
-            })
-            .collect();
-        for (index, slot) in abilities {
-            self.update_special_ability(index, slot);
-        }
+        self.update_special_abilities();
         let ids: Vec<u32> = self.parachutes.keys().copied().collect();
         for id in ids {
             self.update_parachute(id);
