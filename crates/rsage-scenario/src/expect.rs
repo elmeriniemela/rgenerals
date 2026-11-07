@@ -60,6 +60,9 @@ pub struct Expectation {
     /// The object's attack priority set name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attack_set: Option<String>,
+    /// The AI's attitude (AttitudeType: -2 sleep to 2 aggressive).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attitude: Option<i8>,
     /// Thing template name (objects created during play).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit: Option<String>,
@@ -171,6 +174,8 @@ impl Checker {
                     && e.attack_set
                         .as_deref()
                         .is_none_or(|set| world.core().attack_set_name(e.object) == Some(set))
+                    && e.attitude
+                        .is_none_or(|a| attitude(world, e.object) == Some(a))
                     && e.power
                         .is_none_or(|m| player.is_some_and(|p| p.production == m))
                     && e.hacked.is_none_or(|h| object.hacked() == h)
@@ -253,6 +258,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.team.is_some()
                 || e.team_active.is_some()
                 || e.attack_set.is_some()
+                || e.attitude.is_some()
                 || e.unit.is_some())
         {
             return Err(crate::Error(
@@ -330,6 +336,9 @@ pub fn describe(world: &World, id: u32) -> String {
     if let Some(set) = world.core().attack_set_name(id) {
         observed.push_str(&format!(" attack set {set}"));
     }
+    if let Some(a) = attitude(world, id).filter(|&a| a != 0) {
+        observed.push_str(&format!(" attitude {a}"));
+    }
     if let Some(u) = unit_name(world, id) {
         observed.push_str(&format!(" unit {u}"));
     }
@@ -362,4 +371,8 @@ pub fn describe(world: &World, id: u32) -> String {
         ));
     }
     observed
+}
+
+fn attitude(world: &crate::world::World, id: u32) -> Option<i8> {
+    Some(world.core().object(id)?.ai()?.attitude())
 }

@@ -180,8 +180,9 @@ fluff stay client-side, and every other entry is created in file order on
 `validateTeam(originalOwner)` at map XY with Z plus ground height and the normalized
 angle. Map sides become players 1000 + side index; a skirmish validates against its own
 teams ([SCRIPTS](SCRIPTS.md#players-and-teams)). The ported property subset is
-`objectInitialHealth` 100 and negative `objectMaxHPs` (no-ops); other values are
-rejected, and other property effects are recorded per object as boundaries.
+`objectInitialHealth` 100 and negative `objectMaxHPs` (no-ops) and `objectAggressiveness`
+(setAttitude after creation: Tournament Desert's civilian vehicles sleep,
+`skirmish::skirmish_start`); other values are rejected, and other property effects are recorded per object as boundaries.
 `onBuildComplete` runs as for start objects, and enabling teams runs `setActive` on each
 placed object's team. TeamFactory creates other singletons inactive: only the players'
 default teams (`setDefaultTeam`) start active, so scripts cannot name an unused one. Every created object goes through `addObjectToPathfindMap` in

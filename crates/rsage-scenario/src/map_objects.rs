@@ -36,6 +36,8 @@ pub struct Spawn {
     pub notes: Vec<Vec<&'static str>>,
     /// Per setup: its map objectName (ScriptEngine::addObjectToCache).
     pub names: Vec<Option<String>>,
+    /// Per setup: its objectAggressiveness (AIUpdateInterface::setAttitude).
+    pub attitudes: Vec<Option<i32>>,
     pub report: Report,
 }
 
@@ -142,9 +144,6 @@ fn properties(d: &Dict, notes: &mut Vec<&'static str>) -> Result<()> {
     if d.get("objectVeterancy").is_some() {
         notes.push("map: objectVeterancy not ported");
     }
-    if d.get("objectAggressiveness").is_some() {
-        notes.push("map: objectAggressiveness not ported");
-    }
     if d.boolean("objectSelectable") == Some(false) {
         notes.push("map: objectSelectable override not ported");
     }
@@ -210,7 +209,7 @@ pub fn spawn(
             )));
         }
     }
-    let (mut setups, mut notes, mut names) = (vec![], vec![], vec![]);
+    let (mut setups, mut notes, mut names, mut attitudes) = (vec![], vec![], vec![], vec![]);
     for o in &world.objects {
         if flagged(o) {
             report.road_or_bridge_pieces += 1;
@@ -282,12 +281,14 @@ pub fn spawn(
         }
         notes.push(object_notes);
         names.push(o.properties.ascii("objectName").map(str::to_string));
+        attitudes.push(o.properties.int("objectAggressiveness"));
     }
     report.spawned = setups.len();
     Ok(Spawn {
         setups,
         notes,
         names,
+        attitudes,
         report,
     })
 }

@@ -213,6 +213,15 @@ impl World {
             })
             .count() as i32
     }
+    /// updateObjValuesFromMapProperties' objectAggressiveness: setAttitude on the AI.
+    pub fn set_attitude(&mut self, id: u32, attitude: i8) {
+        if let Some(ai) = self
+            .index(id)
+            .and_then(|i| self.objects[i].as_mut().unwrap().ai.as_mut())
+        {
+            ai.set_attitude(attitude);
+        }
+    }
     /// ScriptEngine::addObjectToCache: an object created with a map name.
     pub fn name_object(&mut self, id: u32, name: &str) {
         self.named.push((name.into(), id));

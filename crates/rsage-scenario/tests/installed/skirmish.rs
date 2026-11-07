@@ -22,6 +22,7 @@ fn skirmish_start() {
             {"tick": 1, "object": 144, "see": "Its dozer waits beside it", "player": 1, "state": "AI_IDLE", "near": [925, 545], "within": 2},
             {"tick": 1, "object": 146, "see": "Its dozer waits beside it", "player": 2, "state": "AI_IDLE", "near": [1095, 2055], "within": 2},
             {"tick": 1, "object": 143, "see": "Shroud: player 1's Command Center clears the cells around it for player 1", "clear_to": 1},
+            {"tick": 1, "object": 117, "see": "The map's civilian forklift sleeps (objectAggressiveness)", "unit": "ForkliftSmall", "attitude": -2},
             {"tick": 100, "object": 143, "see": "Player 1's Command Center trains a dozer ($1000) while the first plant is paid for ($800)", "queued": 1, "money": 8200},
         ],
     }));

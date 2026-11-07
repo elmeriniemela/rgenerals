@@ -209,7 +209,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 shroud_disabled: false,
             });
         }
-        let (mut map_notes, mut map_names) = (vec![], vec![]);
+        let (mut map_notes, mut map_names, mut map_attitudes) = (vec![], vec![], vec![]);
         // The skirmish AI players' build lists and every list's scripts.
         let mut script_lists = vec![];
         let mut ai_setups = vec![];
@@ -245,6 +245,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 map_objects::spawn(vfs, &setup.map, &logical, &store, source.players.as_ref())?;
             map_notes = spawn.notes;
             map_names = spawn.names;
+            map_attitudes = spawn.attitudes;
             map_count = spawn.setups.len() as u32;
             let own = std::mem::take(&mut source.objects);
             source.objects = spawn.setups;
@@ -537,6 +538,11 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         for (id, name) in ids.iter().zip(&map_names) {
             if let Some(name) = name {
                 initial.name_object(*id, name);
+            }
+        }
+        for (id, attitude) in ids.iter().zip(&map_attitudes) {
+            if let Some(attitude) = attitude {
+                initial.set_attitude(*id, *attitude as i8);
             }
         }
         if source.terrain.is_some() {
