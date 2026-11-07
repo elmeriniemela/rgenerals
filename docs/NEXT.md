@@ -9,19 +9,20 @@ damage lifecycle.
 
 ## Outcome
 
-A list in [SCRIPTS](SCRIPTS.md) of every script action, condition and AI path the stock
-USA AI reaches on Tournament Desert that is still a boundary, and each one ported in
-order. Sequential-script waits come first (`setSequentialTimer`, `m_framesToWait`, the
-`TEAM_WAIT_FOR_NOT_CONTAINED_*` and `SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_*` steps),
-so waves leave on the original timing. When the list is empty, one installed skirmish
-test pins the AI's stable outcomes (base built, first attack reaching the enemy, a result
-on a long run).
+Every entry in [SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai) ported in
+its order. Done: the list itself (SkirmishAmerica uses no sequential-script waits) and
+`teamAttackCommonTarget` sharing in hunt, guard, mood and attack states. Next:
+special-power command buttons used by teams (`TEAM_USE_COMMANDBUTTON_ABILITY` on a
+`SPECIAL_POWER` button), through the player's special power path. When the list is
+empty, one installed skirmish test pins the AI's stable outcomes (base built, first
+attack reaching the enemy, a result on a long run).
 
 ## First reads
 
-- [SCRIPTS](SCRIPTS.md#team-hooks-and-sequential-scripts) and `objects/team_scripts.rs`.
-- Original `ScriptEngine.cpp` `evaluateAndProgressAllSequentialScripts`,
-  `setSequentialTimer`; `ScriptActions.cpp` for each listed boundary.
+- [SCRIPTS](SCRIPTS.md#command-buttons), `objects/command.rs` and
+  `objects/special_power.rs`.
+- Original `ScriptActions.cpp` `doTeamUseCommandButtonAbility`, `AIGroup.cpp`
+  `groupDoSpecialPower*`.
 
 ## Acceptance
 

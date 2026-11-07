@@ -105,6 +105,38 @@ pub enum CommandSource {
     Ai,
 }
 
+/// Team::getTeamTargetObject for the object's team; a target that fails its checks
+/// is cleared.
+fn team_target_object<W: World>(world: &W, effects: &mut Effects, id: u32) -> Option<u32> {
+    let target = effects
+        .team_target
+        .unwrap_or_else(|| world.team_target(id))?;
+    if world.team_target_valid(target) {
+        return Some(target);
+    }
+    effects.team_target = Some(None);
+    None
+}
+/// Team::setTeamTargetObject: only computer players share a target (rsage's lobby
+/// difficulty is Normal, never the Easy that opts out).
+fn set_team_target_object<W: World>(
+    world: &W,
+    effects: &mut Effects,
+    id: u32,
+    target: Option<u32>,
+) {
+    if target.is_none() || world.ai_controlled(id) {
+        effects.team_target = Some(target);
+    }
+}
+/// AIAttackFireWeaponState::onEnter: a common-target team without a target adopts
+/// the victim.
+fn claim_team_target<W: World>(world: &W, effects: &mut Effects, id: u32, victim: u32) {
+    if world.team_attacks_common_target(id) && team_target_object(world, effects, id).is_none() {
+        set_team_target_object(world, effects, id, Some(victim));
+    }
+}
+
 /// What the AI needs to know about the world for one callback.
 pub trait World {
     fn now(&self) -> u32;
@@ -124,6 +156,25 @@ pub trait World {
     }
     /// The object's team template sets m_attackCommonTarget.
     fn team_attacks_common_target(&self, _id: u32) -> bool {
+        false
+    }
+    /// The object's team's m_commonAttackTarget, unchecked.
+    fn team_target(&self, _id: u32) -> Option<u32> {
+        None
+    }
+    /// Team::getTeamTargetObject's checks: the target is not stealthed and undetected
+    /// (unless disguised), dead, contained or an aircraft.
+    fn team_target_valid(&self, _target: u32) -> bool {
+        false
+    }
+    /// AttackPriorityInfo::getPriority of the object's attack info for `target`
+    /// (`None` without attack info).
+    fn attack_priority(&self, _id: u32, _target: u32) -> Option<i32> {
+        None
+    }
+    /// getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, CMD_FROM_AI) is possible,
+    /// perhaps after moving.
+    fn able_to_attack_new(&self, _id: u32, _target: u32) -> bool {
         false
     }
     /// TerrainLogic waypoint `index`: its snapped location and links in getLink order.
@@ -359,6 +410,8 @@ pub struct Effects {
     attack_follow: Option<usize>,
     /// Team::setCurrentWaypoint on the object's team.
     pub team_waypoint: Option<Option<usize>>,
+    /// Team::setTeamTargetObject on the object's team.
+    pub team_target: Option<Option<u32>>,
     /// doLocomotor's command and sleep for a ground mover.
     pub loco: Option<(motion::LocoCommand, u32)>,
     /// Diagnostic boundary notes (not authoritative state).
@@ -581,13 +634,20 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             _ => range,
         }
     }
-    /// `AIUpdateInterface::getNextMoodTarget` (no team target, passive mood, stealth
-    /// or container).
+    /// `AIUpdateInterface::getNextMoodTarget` (no passive mood, stealth or container).
     fn next_mood_target(&mut self, called_by_ai: bool, during_idle: bool) -> Option<u32> {
         let now = self.world.now();
         let mood = self.ai.mood?;
         if self.world.effectively_dead(self.id) || (during_idle && !mood.idle) {
             return None;
+        }
+        // A common-target team's victim, if this member can attack it.
+        if called_by_ai && self.world.team_attacks_common_target(self.id) {
+            let victim = team_target_object(self.world, self.effects, self.id)
+                .filter(|&v| self.world.able_to_attack_new(self.id, v));
+            if victim.is_some() && self.ai.attitude >= AI_NORMAL {
+                return victim;
+            }
         }
         if called_by_ai {
             if now < self.ai.next_mood_check {
@@ -736,15 +796,26 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             self.motion.as_deref_mut(),
             self.ctx.as_deref_mut(),
         );
+        let firing = self.attack.snapshot().firing;
         let status = self.attack.begin(now, &context, mobile.as_mut());
+        self.fire_entered(firing, victim);
         if status == sm::CONTINUE {
             self.ai.attacking = true;
             if let Some(turret) = self.turret.as_deref_mut() {
                 let fire = turret.set_target(Some(victim), now, self.ai.next_mood_check, self.rng);
                 self.effects.weapon_calls.push(fire);
+                if fire.pre_fire {
+                    claim_team_target(self.world, self.effects, self.id, victim);
+                }
             }
         }
         status
+    }
+    /// The attack machine entered its FIRE state (AIAttackFireWeaponState::onEnter).
+    fn fire_entered(&mut self, was_firing: bool, victim: u32) {
+        if !was_firing && self.attack.snapshot().firing {
+            claim_team_target(self.world, self.effects, self.id, victim);
+        }
     }
     /// `AIAttackState::update`.
     fn attack_update(&mut self, exit: Option<&guard::Exit>) -> i32 {
@@ -773,6 +844,9 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             && !self.world.enemies(self.id, victim)
         {
             self.ai.goal_object = None;
+            if team_target_object(self.world, self.effects, self.id) == Some(victim) {
+                set_team_target_object(self.world, self.effects, self.id, None);
+            }
             return sm::FAILURE;
         }
         if self
@@ -805,10 +879,15 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             self.motion.as_deref_mut(),
             self.ctx.as_deref_mut(),
         );
+        let firing = self.attack.snapshot().firing;
         let (status, fired) = self.attack.step(now, &context, mobile.as_mut());
+        self.fire_entered(firing, victim);
         if let Some(turret) = self.turret.as_deref_mut() {
             let fire = turret.set_target(Some(victim), now, self.ai.next_mood_check, self.rng);
             self.effects.weapon_calls.push(fire);
+            if fire.pre_fire {
+                claim_team_target(self.world, self.effects, self.id, victim);
+            }
         }
         if fired {
             self.effects.fired = Some(victim);
@@ -1661,6 +1740,11 @@ impl Ai {
                 let (sleep, shot, fire) =
                     turret.update(world.now(), rng, input, self.s.next_mood_check);
                 effects.weapon_calls.push(fire);
+                if fire.pre_fire
+                    && let Some(victim) = turret.snapshot().target
+                {
+                    claim_team_target(world, effects, id, victim);
+                }
                 if let Some(target) = shot {
                     effects.fired = Some(target);
                 }

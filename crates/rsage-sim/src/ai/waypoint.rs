@@ -7,8 +7,11 @@
 //! same segment and a skirmish team arrives when its center is close enough.
 //!
 //! Explicit boundaries: wall waypoints, goals off the map (appended path nodes),
-//! crates, out-of-ammo exits, team target sharing and attack priority sets.
-use super::{AI_AGGRESSIVE, AI_ALERT, AI_ATTACK_OBJECT, AI_IDLE, Bound, Nest, World};
+//! crates and out-of-ammo exits.
+use super::{
+    AI_AGGRESSIVE, AI_ALERT, AI_ATTACK_OBJECT, AI_IDLE, Bound, Nest, World, set_team_target_object,
+    team_target_object,
+};
 use crate::motion::{FAST_AS_POSSIBLE, MoveState};
 use crate::state_machine::{self as sm, Definition, Machine};
 
@@ -375,13 +378,33 @@ impl<W: World> Bound<'_, '_, W> {
         }
         if now >= self.ai.hunt.next_scan {
             self.ai.hunt.next_scan = now + ENEMY_SCAN_RATE;
-            if self.world.team_attacks_common_target(self.id) {
-                self.effects
-                    .boundaries
-                    .push("hunt: team common target not ported");
-            }
-            // No line-of-sight check: everything is found.
-            let victim = self.world.hunt_target(self.id, self.ctx.as_deref());
+            // Check if the team auto-targets the same victim.
+            let common = self.world.team_attacks_common_target(self.id);
+            let team_victim = common
+                .then(|| team_target_object(self.world, self.effects, self.id))
+                .flatten();
+            let priority = |b: &Self, target| b.world.attack_priority(b.id, target);
+            let victim = match team_victim {
+                Some(team_victim) if priority(self, team_victim).is_none() => Some(team_victim),
+                _ => {
+                    // No line-of-sight check: everything is found.
+                    let mut victim = self.world.hunt_target(self.id, self.ctx.as_deref());
+                    if common {
+                        // The team's victim wins unless the found one has a higher
+                        // attack priority.
+                        if let Some(team_victim) = team_victim {
+                            let found = victim.unwrap_or(team_victim);
+                            if priority(self, team_victim) >= priority(self, found) {
+                                victim = Some(team_victim);
+                            } else {
+                                victim = Some(found);
+                            }
+                        }
+                        set_team_target_object(self.world, self.effects, self.id, victim);
+                    }
+                    victim
+                }
+            };
             self.ai.hunt.goal = victim;
             let idle = |b: &Self| {
                 b.ai.hunt

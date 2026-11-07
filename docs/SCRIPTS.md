@@ -210,7 +210,8 @@ ground) is inside the area. TEAM_EXECUTE_SEQUENTIAL_SCRIPT(_LOOPING) idles the t
 chains the script behind its running sequence. After `updateTeamStates`, each step runs
 when the team group is idle, further steps run in the same frame while it stays idle
 (spin limit 20), a dead group drops its chain and a finished script loops or ends.
-Wait/timer actions are not ported, so steps never wait for frames. Ported sequence
+Wait/timer actions are not ported, so steps never wait for frames (SkirmishAmerica uses
+none; other generals use SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_ALL). Ported sequence
 actions: TEAM_LOAD_TRANSPORTS without both passengers and transports (otherwise a
 boundary), SKIRMISH_MOVE_TO_APPROACH_PATH (closest waypoint labeled with the enemy's
 start, groupMoveToPosition from script, with infantry and `friend_moveVehicleToPos`
@@ -225,12 +226,34 @@ members keep their offset from the team group's center at the group's speed, the
 team's current waypoint keeps them on one segment, a random link other than the way
 back is chosen next, and a skirmish team arrives when its center is within count ×
 SkirmishGroupFudgeDistance of the goal. AIHuntState scans every second for the
-closest attackable enemy at any range and succeeds when none is left. Computer
+closest attackable enemy at any range and succeeds when none is left. Members of a
+`teamAttackCommonTarget` team share a victim (Team::get/setTeamTargetObject, computer
+players only): a hunter without attack info takes it outright, one with attack info
+keeps it unless the closest enemy has a higher priority, and either stores its choice;
+the first member to fire claims a free target; guards take it before scanning and the
+inner and aggressor guard states clear it on exit; mood scans return it when the
+member can attack it. A dead, contained, undetected-stealthed or aircraft target is
+dropped. A synthetic test covers the hunt and guard choices. Computer
 players' units acquire enemy buildings, and their mood scans ignore attack range
 (WITHIN_ATTACK_RANGE is for human players). In the playable skirmish the
 5403 wave attack-follows into player 1's base, destroys it by about 12100 and idles
 at the path end; later waves take the Center and Flank paths. Boundaries: wall or off-map waypoint goals, checkBridges
-repairs, team target sharing, crates and as-individual follows.
+repairs, crates and as-individual follows.
+
+### Reached boundaries of the stock USA AI
+
+Tournament Desert, USA against an idle player 1 for 54,000 frames (`rsage sim run
+--notes`), plus the SkirmishAmerica types that have no mapping yet. Port in this order;
+each entry leaves this list when it is ported.
+
+| Boundary | Reached | Original |
+|---|---|---|
+| Special-power command buttons for teams | 29 notes from frame 21773 | ScriptActions `doTeamUseCommandButtonAbility`, AIGroup `groupDoSpecialPower*` |
+| Team idle/destroyed/sighted hooks, reinforcements | 10 from frame 2237 | Team `updateState`, TeamTemplateInfo `m_scriptOnIdle` and siblings |
+| TEAM_LOAD_TRANSPORTS partition | 7 from frame 6633 | ScriptActions `doLoadAllTransports` |
+| moveAllies, findClosestPath | 13 + 1 from frame 9028 | AIUpdate `aiMoveAwayFromUnit`, AIPathfind `findClosestPath` |
+| Map and start objects' onBuildComplete and team activation | 147 at frame 0 | GameLogic `startNewGame` (CreateModule `onBuildComplete`), Team `setActive` |
+| Unmapped types: PLAYER_ALL_DESTROYED, TEAM_HAS_UNITS, TEAM_ATTACK_AREA, TEAM_AVAILABLE_FOR_RECRUITMENT, TEAM_DECREASE_PRIORITY, TEAM_PARTIAL_USE_COMMANDBUTTON, TEAM_CAPTURE_NEAREST_UNOWNED_FACTION_UNIT | not reached against an idle player | ScriptConditions, ScriptActions |
 
 ## Attack priorities and reached conditions
 

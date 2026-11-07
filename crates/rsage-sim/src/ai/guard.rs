@@ -6,10 +6,10 @@
 //! A trigger-area guard returns to the area's center and scans the closest enemy
 //! inside the polygon within its radius, only shortly after objects changed areas.
 //!
-//! Explicit boundaries: guarding objects, enter/hijack guards, team target sharing,
+//! Explicit boundaries: guarding objects, enter/hijack guards,
 //! crates (the guard crate state ends at once), and the machine lock. An aggressor
 //! attack uses the ported approach rather than the `follow` variant.
-use super::{Bound, Nest, World};
+use super::{Bound, Nest, World, set_team_target_object, team_target_object};
 use crate::motion::MoveState;
 use crate::state_machine::{self as sm, Definition, Machine, Transition};
 
@@ -217,6 +217,13 @@ impl<W: World> Bound<'_, '_, W> {
         if !self.world.can_attack(self.id) {
             return false;
         }
+        // Check if the team auto-targets the same victim.
+        if self.world.team_attacks_common_target(self.id)
+            && let Some(victim) = team_target_object(self.world, self.effects, self.id)
+        {
+            self.ai.guard.nemesis = Some(victim);
+            return true;
+        }
         let mut center = self.ai.guard.position;
         // getStdGuardRange
         let mut range = self.adjusted_vision_range(true);
@@ -401,6 +408,10 @@ impl<W: World> Bound<'_, '_, W> {
                 if self.ai.guard.attack_live {
                     self.attack_exit();
                     self.ai.guard.attack_live = false;
+                }
+                // The inner and aggressor states clear the team's target.
+                if state != OUTER {
+                    set_team_target_object(self.world, self.effects, self.id, None);
                 }
             }
             RETURN => {

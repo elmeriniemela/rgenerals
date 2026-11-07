@@ -1167,6 +1167,31 @@ impl ai::World for View<'_> {
             .as_ref()
             .is_some_and(|t| t.specs[t.instances[instance as usize].prototype].attack_common_target)
     }
+    fn team_target(&self, id: u32) -> Option<u32> {
+        let instance = self.0.object(id)?.team_instance?;
+        self.0.teams.as_ref()?.instances[instance as usize].common_target
+    }
+    fn team_target_valid(&self, target: u32) -> bool {
+        let w = self.0;
+        w.object(target).is_some_and(|o| {
+            !(w.stealthed_undetected(target) && o.disguise.is_none())
+                && !World::effectively_dead(o)
+                && w.contained_by(target).is_none()
+                && !w.templates[o.template].is_kind_of("AIRCRAFT")
+        })
+    }
+    fn attack_priority(&self, id: u32, target: u32) -> Option<i32> {
+        let info = self.0.object(id)?.attack_info?;
+        let target = self.0.object(target)?;
+        let set = &self.0.teams.as_ref()?.attack_sets[info];
+        Some(set.priority(&self.0.templates[target.template].name))
+    }
+    fn able_to_attack_new(&self, id: u32, target: u32) -> bool {
+        let (Some(me), Some(victim)) = (self.0.object(id), self.0.object(target)) else {
+            return false;
+        };
+        self.0.able_to_attack(me, victim, false, false).possible()
+    }
     fn waypoint(&self, index: usize) -> Option<([f32; 3], Vec<usize>)> {
         let w = self.0.waypoints.get(index)?;
         let [x, y] = w.position;
@@ -4725,6 +4750,12 @@ impl World {
     fn apply_contain_effects(&mut self, id: u32, effects: &ai::Effects) {
         if let Some(waypoint) = effects.team_waypoint {
             self.set_team_waypoint(id, waypoint);
+        }
+        if let Some(target) = effects.team_target
+            && let Some(instance) = self.object(id).and_then(|o| o.team_instance)
+            && let Some(teams) = self.teams.as_mut()
+        {
+            teams.instances[instance as usize].common_target = target;
         }
         if let Some(container) = effects.force_contain {
             self.add_to_contain(container, id);

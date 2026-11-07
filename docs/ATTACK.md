@@ -235,8 +235,8 @@ Crusader and shoots back.
 | Weapon masks | `Anti*` weapon fields, `m_totalAntiMask` | `weapon_set::ANTI_*`, `Definitions.anti` |
 
 Not ported: fog/shroud, stealth detection (stealth-capable victims are never
-acquired), containers and garrisons, the insignificant-building filter,
-team common targets and airborne target statuses.
+acquired), containers and garrisons, the insignificant-building filter and airborne target
+statuses. Team common targets: [SCRIPTS](SCRIPTS.md#team-hooks-and-sequential-scripts).
 
 With a non-default `AttackPriorityInfo`, findClosestEnemy walks the in-range
 candidates near to far: priority 0 is skipped, a container takes its riders' highest

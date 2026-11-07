@@ -29,3 +29,6 @@ cargo run --release -p rsage-viewer -- scenarios/skirmish-play-china.json
 cargo run --release -p rsage-viewer -- scenarios/skirmish-play-gla.json
 ```
 
+USA AI: the units of a hunting attack wave focus their fire on one target together
+(the next target once it dies) instead of each shooting its own closest enemy.
+

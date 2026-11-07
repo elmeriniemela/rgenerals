@@ -69,6 +69,8 @@ pub struct Instance {
     pub generic: [bool; 16],
     /// m_currentWaypoint (an index into the map's waypoints).
     pub waypoint: Option<usize>,
+    /// m_commonAttackTarget (teamAttackCommonTarget teams' shared victim).
+    pub common_target: Option<u32>,
 }
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct ConditionCopy {
