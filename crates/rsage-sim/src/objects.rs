@@ -816,6 +816,8 @@ pub struct Object {
     hacking: Option<hack::Hacking>,
     /// SpecialAbilityUpdate `m_specialObjectIDList` by module slot.
     special_objects: BTreeMap<usize, Vec<u32>>,
+    /// RiderChangeContain `m_scuttledOnFrame` + ScuttleDelay.
+    scuttle_at: Option<u32>,
     /// StealthUpdate `m_disguiseAsTemplate` and `m_enabled` of a disguiser.
     disguise: Option<usize>,
     disguise_enabled: bool,
@@ -1794,6 +1796,7 @@ impl World {
             payload_created: false,
             disguise: None,
             disguise_enabled: false,
+            scuttle_at: None,
             booby_trapped: false,
             hole: None,
             unselectable: false,
@@ -3994,6 +3997,7 @@ impl World {
         self.update_beams(&mut emit);
         self.flush_temp_weapons(&mut emit);
         self.update_hacked();
+        self.update_scuttle();
         for id in destroy_list {
             self.queue_destroy(id);
         }

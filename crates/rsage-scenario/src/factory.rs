@@ -984,6 +984,25 @@ pub fn upgraded_template(
         })
     };
     let mut thing = thing.clone();
+    // Bits from 4 up: the WEAPON_RIDERn set a RiderChangeContain rider brings.
+    if bits >= 4 {
+        let n = (bits >> 2).trailing_zeros() + 1;
+        let flag = format!("WEAPON_RIDER{n}");
+        let set = thing.weapon_sets.iter().find(|set| {
+            set.iter().any(|e| {
+                e.token == "Conditions"
+                    && matches!(&e.value, Value::Flags(f) if f.len() == 1 && f[0] == flag)
+            })
+        })?;
+        let mut set = set.clone();
+        for e in &mut set {
+            if e.token == "Conditions" {
+                e.value = Value::Flags(vec!["None".to_owned()]);
+            }
+        }
+        thing.weapon_sets = vec![set];
+        return template(catalog, globals, &thing).ok();
+    }
     if bits & 1 != 0 {
         thing.weapon_sets = vec![upgraded(&thing.weapon_sets)?];
     }
@@ -1340,10 +1359,14 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 name: m.module.name.clone(),
                 mux: die_mux(fields)?,
             },
-            "TransportContain" | "GarrisonContain" | "TunnelContain" | "InternetHackContain" => {
+            "TransportContain"
+            | "GarrisonContain"
+            | "TunnelContain"
+            | "InternetHackContain"
+            | "RiderChangeContain" => {
                 let garrison = m.module.name == "GarrisonContain";
                 let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
-                const PORTED: [&str; 26] = [
+                const PORTED: [&str; 36] = [
                     "ContainMax",
                     "HealObjects",
                     "TimeForFullHeal",
@@ -1370,6 +1393,16 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     "ScatterNearbyOnExit",
                     "DeathTypes",
                     "InitialPayload",
+                    "Rider1",
+                    "Rider2",
+                    "Rider3",
+                    "Rider4",
+                    "Rider5",
+                    "Rider6",
+                    "Rider7",
+                    "Rider8",
+                    "ScuttleDelay",
+                    "ScuttleStatus",
                 ];
                 ModuleData::Transport {
                     tag,
@@ -1407,6 +1440,16 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                             thresholds: globals.damage_thresholds,
                         }),
                         internet_hack: m.module.name == "InternetHackContain",
+                        rider_change: (1..=8)
+                            .filter_map(|i| match last(fields, &format!("Rider{i}")) {
+                                Some(Value::Tokens(t) | Value::Strings(t)) if t.len() >= 5 => {
+                                    let n = t[2].strip_prefix("WEAPON_RIDER")?.parse().ok()?;
+                                    Some((t[0].clone(), n, t[4].clone()))
+                                }
+                                _ => None,
+                            })
+                            .collect(),
+                        scuttle_delay: uint(fields, "ScuttleDelay", 0),
                         initial_payload: match last(fields, "InitialPayload") {
                             Some(Value::Tokens(t) | Value::Strings(t)) => t.first().map(|name| {
                                 (

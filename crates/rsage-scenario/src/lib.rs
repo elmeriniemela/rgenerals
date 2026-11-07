@@ -444,6 +444,31 @@ pub fn load_with_vfs(vfs: &VirtualFileSystem, scenario: &Path) -> Result<Prepare
                     )
                 })
             };
+            // A RiderChangeContain's riders bring their WEAPON_RIDERn sets.
+            for module in &template.modules {
+                if let rsage_sim::objects::ModuleData::Transport { data, .. } = &module.data {
+                    for (rider, n, _) in &data.rider_change {
+                        if store.contains(rider) {
+                            wanted.push(rider.clone());
+                        }
+                        if let Some(mut variant) =
+                            store.upgraded_template(&template.name, 4 << (n - 1))
+                        {
+                            variant.variant_bits = 4 << (n - 1);
+                            wanted.extend(
+                                variant
+                                    .definitions
+                                    .iter()
+                                    .flat_map(|d| {
+                                        (0..3).filter_map(|slot| d.slot(slot)?.projectile)
+                                    })
+                                    .map(|p| p.template),
+                            );
+                            variants.push(variant);
+                        }
+                    }
+                }
+            }
             let (weapon, armor) = (has(1), has(2));
             for bits in 1..4 {
                 if (bits & 1 != 0 && !weapon) || (bits & 2 != 0 && !armor) {

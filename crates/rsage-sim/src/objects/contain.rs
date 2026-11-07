@@ -48,6 +48,12 @@ pub struct TransportData {
     /// InternetHackContain: a Hacker that enters starts hacking.
     #[serde(default)]
     pub internet_hack: bool,
+    /// RiderChangeContain: each allowed rider's template, WEAPON_RIDERn (1-8) and
+    /// command set, and the ScuttleDelay once the rider leaves.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rider_change: Vec<(String, u32, String)>,
+    #[serde(default)]
+    pub scuttle_delay: u32,
     /// InitialPayload: riders created on the transport's first update.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initial_payload: Option<(String, u32)>,
@@ -305,6 +311,13 @@ impl World {
         if check && ot.transport_slots == 0 {
             return false;
         }
+        // RiderChangeContain::isValidContainerFor: listed riders only, never once scuttled.
+        let data = self.transport_data(self.index(target).unwrap()).unwrap();
+        if !data.rider_change.is_empty()
+            && (t.scuttle_at.is_some() || !data.rider_change.iter().any(|r| r.0 == ot.name))
+        {
+            return false;
+        }
         self.valid_container_for(target, id, check)
     }
     /// `TransportContain::reserveDoorForExit` after `isExitBusy`.
@@ -401,6 +414,7 @@ impl World {
             self.recalc_garrison_owner(ci);
         }
         self.redeploy_occupants(container);
+        self.rider_changed(ci, ri, true);
         if self.transport_data(ci).is_some_and(|d| d.internet_hack) {
             self.hack_internet(rider, CommandSource::Ai);
         }
@@ -537,6 +551,7 @@ impl World {
         let o = self.objects[ri].as_mut().unwrap();
         o.held = false;
         o.contained_by = None;
+        self.rider_changed(ci, ri, false);
         // Object::onRemovedFrom: relook from outside.
         self.handle_shroud(rider);
         // ResetMoodCheckTimeOnExit: wakeUpAndAttemptToTarget acts only on an idle AI,
@@ -789,6 +804,7 @@ impl World {
         let o = self.objects[ri].as_mut().unwrap();
         o.held = false;
         o.contained_by = None;
+        self.rider_changed(ci, ri, false);
         self.handle_shroud(rider);
         if data.as_ref().is_some_and(|d| d.garrison.is_some()) {
             self.garrison_on_removing(ci, ri);
@@ -1104,6 +1120,51 @@ impl World {
     /// `ActiveBody::attemptHealing`.
     pub(super) fn heal_object(&mut self, index: usize, amount: f32, source: u32) {
         self.heal(index, amount, source);
+    }
+    /// `RiderChangeContain::onContaining` / `onRemoving`: the rider's weapon set and
+    /// command set go to the bike; a rider leaving a live bike scuttles it.
+    fn rider_changed(&mut self, ci: usize, ri: usize, entering: bool) {
+        let Some(data) = self
+            .transport_data(ci)
+            .filter(|d| !d.rider_change.is_empty())
+        else {
+            return;
+        };
+        let name = &self.templates[self.objects[ri].as_ref().unwrap().template].name;
+        let Some((_, n, commands)) = data.rider_change.iter().find(|r| &r.0 == name).cloned()
+        else {
+            return;
+        };
+        let c = self.objects[ci].as_ref().unwrap();
+        if !entering && Self::effectively_dead(c) {
+            return;
+        }
+        let base = self.templates[c.template].variant_bits & 3;
+        let bits = if entering {
+            base | (4 << (n - 1))
+        } else {
+            base
+        };
+        self.take_variant(ci, bits);
+        let c = self.objects[ci].as_mut().unwrap();
+        if entering {
+            c.command_set_override = Some(commands);
+        } else {
+            c.unselectable = true;
+            c.scuttle_at = Some(self.tick + data.scuttle_delay);
+        }
+    }
+    /// RiderChangeContain::update: a scuttled bike dies (TOPPLED) after its delay.
+    pub(super) fn update_scuttle(&mut self) {
+        let now = self.tick;
+        let due: Vec<u32> = self
+            .objects()
+            .filter(|o| o.scuttle_at.is_some_and(|at| at <= now) && !Self::effectively_dead(o))
+            .map(|o| o.actor.id)
+            .collect();
+        for id in due {
+            self.kill_object(id);
+        }
     }
 }
 

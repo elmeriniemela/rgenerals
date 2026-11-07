@@ -387,9 +387,25 @@ impl World {
     /// template with that set takes over, its clip full.
     fn take_set_variant(&mut self, index: usize, bit: usize) {
         let o = self.objects[index].as_ref().unwrap();
+        let bits = self.templates[o.template].variant_bits | bit;
+        self.take_variant(index, bits);
+    }
+    /// Swap to the same-named template whose variant bits are `bits` (0: the default).
+    pub(super) fn take_variant(&mut self, index: usize, bits: usize) {
+        let o = self.objects[index].as_ref().unwrap();
         let current = &self.templates[o.template];
-        let bits = current.variant_bits | bit;
-        let Some(&(_, variant)) = current.variants.iter().find(|&&(b, _)| b == bits) else {
+        let variant = if bits == 0 {
+            self.templates
+                .iter()
+                .position(|t| t.name == current.name && t.variant_bits == 0)
+        } else {
+            current
+                .variants
+                .iter()
+                .find(|&&(b, _)| b == bits)
+                .map(|&(_, v)| v)
+        };
+        let Some(variant) = variant.filter(|&v| v != o.template) else {
             return;
         };
         let clip = self.templates[variant]

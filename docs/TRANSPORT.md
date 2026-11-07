@@ -59,6 +59,14 @@ eligible members idles the crawler (`isAttackPointless`). A player order forgets
 calls them back first); a member that takes another order leaves the list. If the crawler dies, the
 members outside take over its attack. Members' `GoAggressiveOnExit` stays unported.
 
+## Rider change
+
+`RiderChangeContain` (Combat Bike) only takes its listed riders. A rider entering swaps the bike to
+the same-named template variant built from that rider's `WEAPON_RIDERn` weapon set and takes the
+rider's command set; leaving restores the default set, makes the bike unselectable and kills it
+(TOPPLED) after ScuttleDelay. Not ported: the rider's model condition, status bit and locomotor
+set, the veterancy hand-over, and swapping a rider for another (`aiEvacuateInstantly`).
+
 ## Garrisons: occupying civilian buildings
 
 Infantry garrison a `GarrisonContain` structure (the stock `CivilianBunker01`), take it

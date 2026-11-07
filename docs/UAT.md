@@ -600,4 +600,13 @@ cargo run --release -p rsage-viewer -- scenarios/combat-bike.json --paused
 ```
 
 Change: GLA Combat Bikes move (their MOTORCYCLE locomotor was rejected). Look at: the bike driving
-east and stopping; its rider weapons are not ported yet, so it cannot fire.
+east and stopping.
+
+## Combat Bike riders
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/combat-bike-rider.json --paused
+```
+
+Change: a Combat Bike comes with its Rebel and fires the rider's machine gun; when the rider gets off,
+the bike topples. Look at: the Ranger dying, the bike vanishing after the evacuate at tick 600.
