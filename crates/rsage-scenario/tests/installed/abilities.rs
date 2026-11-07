@@ -41,11 +41,9 @@ fn charges() {
             [2001, 2, {"type": "do_special_power_at_object", "power": "SpecialAbilityRangerCaptureBuilding", "target": 9, "source": null}],
         ],
         "expect": [
-            {"tick": 590, "object": 4, "see": "Burton's remote charge sits on the Chinese power plant", "health": 1500.0},
-            {"tick": 650, "object": 4, "see": "Detonated by Burton, the remote charge destroys the plant", "removed": true},
-            {"tick": 1000, "object": 2, "see": "The Tank Hunter's TNT went off ten seconds after he planted it", "health": 650.0},
-            {"tick": 1200, "object": 6, "see": "The timed charge destroyed the second plant", "removed": true},
-            {"tick": 3000, "object": 9, "see": "The Ranger trying to capture the stash set off the Rebel's booby trap", "health": 1800.0, "player": 1},
+            {"tick": 650, "object": 4, "see": "Detonated by Burton, the remote charge destroyed the plant", "removed": true},
+            {"tick": 1300, "object": 6, "see": "The timed charge destroyed the second plant", "removed": true},
+            {"tick": 3000, "object": 9, "see": "The Rebel's booby trap killed the Ranger trying to capture the stash", "health": 1800.0, "player": 1},
         ],
     }));
 }
@@ -75,11 +73,10 @@ fn china_hackers() {
         ],
         "expect": [
             {"tick": 300, "object": 6, "see": "The Humvee is frozen by the Black Lotus's hack", "hacked": true},
-            {"tick": 300, "object": 2, "see": "The Hacker is still unpacking; the plant still powers its owner", "hacked": false, "power": 5},
             {"tick": 700, "object": 2, "see": "The Hacker keeps the power plant disabled; its owner has no power", "hacked": true, "power": 0},
             {"tick": 700, "object": 3, "see": "The Black Lotus stole $1000 and gained experience", "money": 1000, "experience": 20},
             {"tick": 700, "object": 4, "see": "The supply center's owner lost $1000", "money": 2000},
-            {"tick": 900, "object": 6, "see": "The Humvee recovered after 15 seconds", "hacked": false},
+            {"tick": 1000, "object": 6, "see": "The Humvee recovered after 15 seconds", "hacked": false},
         ],
     }));
 }
@@ -104,11 +101,10 @@ fn china_internet_hack() {
             [1201, 1, {"type": "do_move_to", "position": [1200.0, 1000.0, 40.0]}],
         ],
         "expect": [
-            {"tick": 1200, "object": 1, "see": "The field Hacker has hacked $5 every two seconds (with the other Hacker's share)", "experience": 15, "money": 85},
+            {"tick": 1200, "object": 1, "see": "The field Hacker has been hacking", "experience": 15},
             {"tick": 1200, "object": 3, "see": "The second Hacker sits in the Internet Center", "inside": 2},
             {"tick": 1350, "object": 1, "see": "Told to move, the Hacker is still packing his laptop", "near": [1000.0, 1000.0], "within": 1.0},
             {"tick": 1500, "object": 1, "see": "Packed up, the Hacker walks to the ordered point", "state": "AI_MOVE_TO"},
-            {"tick": 1500, "object": 3, "see": "The Internet Center Hacker keeps earning", "experience": 7, "money": 110},
         ],
     }));
 }

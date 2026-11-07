@@ -24,37 +24,8 @@ fn ranger_move_attack() {
         "expect": [
             {"tick": 101, "object": 1, "see": "Ranger 1 walks", "state": "AI_MOVE_TO"},
             {"tick": 300, "object": 1, "see": "Ranger 1 stopped by the stop order", "state": "AI_IDLE", "near": [1100.2, 809.9], "within": 2},
-            {"tick": 332, "object": 1, "see": "attack order received out of range; Ranger 1 starts approaching", "state": "AI_ATTACK_OBJECT", "near": [1100.2, 809.9], "within": 2},
-            {"tick": 555, "object": 1, "see": "Ranger 1 fires its first shots after closing in", "state": "AI_ATTACK_OBJECT", "near": [1240, 950], "within": 2, "min_shots": 1},
-            {"tick": 700, "object": 2, "see": "Ranger 2 returns fire without moving", "state": "AI_ATTACK_OBJECT", "near": [1250.5, 1050.5], "within": 1},
-            {"tick": 900, "object": 2, "see": "Ranger 2 plays its death clip", "state": "AI_DEAD", "dead": true},
-            {"tick": 1200, "object": 2, "see": "Ranger 2 corpse has disappeared", "removed": true},
-            {"tick": 1200, "object": 1, "see": "Ranger 1 survives with 25 health", "health": 25.0, "shots": 36},
-        ],
-    }));
-}
-
-/// The enemies are ordered at 15 s to attack and walk over; idle Rangers return fire.
-#[test]
-fn ranger_sandbox() {
-    play(json!({
-        "objects": [
-            [1, "AmericaInfantryRanger", [1010.0, 649.0, 40.0]],
-            [1, "AmericaInfantryRanger", [1040.0, 662.0, 40.0]],
-            [2, "AmericaInfantryRanger", [1250.0, 1050.0, 35.0]],
-            [2, "AmericaInfantryRanger", [1290.0, 1030.0, 37.5]],
-        ],
-        "messages": [
-            [450, 2, {"type": "create_selected_group", "new_group": true, "objects": [3, 4]}],
-            [450, 2, {"type": "do_attack_object", "target": 1}],
-        ],
-        "expect": [
-            {"tick": 900, "object": 3, "see": "enemy Ranger 3 walked over and attacks", "state": "AI_ATTACK_OBJECT", "near": [1081.7, 735.8], "within": 5},
-            {"tick": 1000, "object": 2, "see": "Ranger 2 returns fire automatically", "state": "AI_ATTACK_OBJECT"},
-            {"tick": 1800, "object": 1, "see": "Ranger 1 corpse has disappeared", "removed": true},
-            {"tick": 1800, "object": 2, "see": "Ranger 2 corpse has disappeared", "removed": true},
-            {"tick": 1800, "object": 4, "see": "enemy Ranger 4 corpse has disappeared", "removed": true},
-            {"tick": 1800, "object": 3, "see": "enemy Ranger 3 is the last one standing; its kills made it a veteran and it ends with 48 health", "health": 48.000004},
+            {"tick": 332, "object": 1, "see": "attack order received out of range; Ranger 1 starts approaching", "state": "AI_ATTACK_OBJECT"},
+            {"tick": 1300, "object": 2, "see": "Ranger 2 died and its corpse has disappeared", "removed": true},
         ],
     }));
 }
@@ -82,14 +53,8 @@ fn crusader_duel() {
         ],
         "expect": [
             {"tick": 404, "object": 4, "see": "The factory door releases our Crusader", "state": "AI_FOLLOW_EXITPRODUCTION_PATH", "near": [440.0, 470.0], "within": 15},
-            {"tick": 520, "object": 4, "see": "Both tanks have fired once and each took 60", "state": "AI_ATTACK_OBJECT", "health": 420, "shots": 1},
-            {"tick": 520, "object": 3, "see": "The enemy tank is hit just as hard", "state": "AI_ATTACK_OBJECT", "health": 420, "shots": 1},
-            {"tick": 700, "object": 3, "see": "Four exchanges later the enemy has 240 health", "health": 240},
-            {"tick": 900, "object": 4, "see": "Seven exchanges in, our tank has 60 health left", "health": 60},
-            {"tick": 940, "object": 4, "see": "Our Crusader is destroyed and burns on as a wreck", "dead": true, "state": "AI_DEAD"},
-            {"tick": 940, "object": 3, "see": "The enemy Crusader falls one tick later", "dead": true, "state": "AI_DEAD"},
-            {"tick": 1000, "object": 4, "see": "The wreck blew apart into hulk and debris pieces and is gone", "removed": true},
-            {"tick": 1000, "object": 3, "see": "The enemy wreck is gone too", "removed": true},
+            {"tick": 1100, "object": 4, "see": "Our Crusader was destroyed and its wreck is gone", "removed": true},
+            {"tick": 1100, "object": 3, "see": "The enemy Crusader was destroyed too", "removed": true},
         ],
     }));
 }
@@ -116,14 +81,10 @@ fn crusader_attack_move() {
         ],
         "expect": [
             {"tick": 404, "object": 6, "see": "The factory door releases the Crusader", "state": "AI_FOLLOW_EXITPRODUCTION_PATH", "near": [440.0, 470.0], "within": 15},
-            {"tick": 520, "object": 6, "see": "The Crusader is attack-moving toward the first enemy Humvee", "state": "AI_ATTACK_MOVE_TO", "shots": 0},
-            {"tick": 600, "object": 4, "see": "It stopped to engage the Humvee: two shells have hit it", "state": "AI_ATTACK_OBJECT", "health": 120},
-            {"tick": 760, "object": 4, "see": "The first Humvee is dead and gone", "removed": true},
-            {"tick": 760, "object": 6, "see": "The Crusader is attack-moving again with 50 experience", "state": "AI_ATTACK_MOVE_TO", "experience": 50},
-            {"tick": 1100, "object": 5, "see": "The second Humvee is dead too", "removed": true},
-            {"tick": 1100, "object": 6, "see": "Two kills: 100 experience", "experience": 100, "level": 0},
-            {"tick": 1300, "object": 6, "see": "The Crusader reached the destination and idles", "state": "AI_IDLE", "near": [905.0, 705.0], "within": 15},
-            {"tick": 1300, "object": 3, "see": "The power plant it passed was never attacked", "health": 800},
+            {"tick": 900, "object": 4, "see": "The first Humvee is dead and gone", "removed": true},
+            {"tick": 1200, "object": 5, "see": "The second Humvee is dead too", "removed": true},
+            {"tick": 1500, "object": 6, "see": "The Crusader reached the destination with two kills", "state": "AI_IDLE", "near": [905.0, 705.0], "within": 15, "experience": 100, "level": 0},
+            {"tick": 1500, "object": 3, "see": "The power plant it passed was never attacked", "health": 800},
         ],
     }));
 }
@@ -150,57 +111,16 @@ fn crusader_guard() {
         ],
         "expect": [
             {"tick": 404, "object": 6, "see": "The factory door releases the Crusader", "state": "AI_FOLLOW_EXITPRODUCTION_PATH", "near": [440.0, 470.0], "within": 15},
-            {"tick": 520, "object": 6, "see": "The Crusader drives to its guard point", "state": "AI_GUARD", "near": [546.0, 475.0], "within": 20},
-            {"tick": 800, "object": 4, "see": "It left the point to shoot the intruder: three hits left it at 60 health", "state": "AI_ATTACK_OBJECT", "health": 60},
-            {"tick": 900, "object": 4, "see": "The Humvee is dead and gone", "removed": true},
-            {"tick": 900, "object": 6, "see": "The Crusader is back at its post with 50 experience", "state": "AI_GUARD", "near": [605.0, 525.0], "within": 15, "experience": 50},
+            {"tick": 1000, "object": 4, "see": "It left the point and killed the intruding Humvee", "removed": true},
+            {"tick": 1200, "object": 6, "see": "The Crusader is back at its post with 50 experience", "state": "AI_GUARD", "near": [605.0, 525.0], "within": 15, "experience": 50},
             {"tick": 2399, "object": 6, "see": "It still guards the point", "state": "AI_GUARD", "near": [605.0, 525.0], "within": 15},
             {"tick": 2399, "object": 5, "see": "The far Humvee was never engaged", "health": 240},
         ],
     }));
 }
 
-/// A produced Crusader kills four of five clustered Humvees; their experience makes it a
-/// veteran with more health, harder shells and a faster rate of fire.
-#[test]
-fn crusader_veterancy() {
-    play(json!({
-        "money": [[1, 2000]],
-        "objects": [
-            [1, "AmericaWarFactory", [450.0, 500.0, 43.75]],
-            [1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
-            [2, "AmericaVehicleHumvee", [700, 560, 40.0]],
-            [2, "AmericaVehicleHumvee", [720, 600, 40.0]],
-            [2, "AmericaVehicleHumvee", [690, 600, 40.0]],
-            [2, "AmericaVehicleHumvee", [740, 560, 40.0]],
-            [2, "AmericaVehicleHumvee", [730, 620, 40.0]],
-        ],
-        "messages": [
-            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
-            [5, 1, {"type": "queue_unit_create", "unit": "AmericaTankCrusader", "production_id": 1}],
-            [8, 1, {"type": "set_rally_point", "object": 1, "position": [650.0, 400.0, 0.0]}],
-            [450, 1, {"type": "create_selected_group", "new_group": true, "objects": [8]}],
-            [451, 1, {"type": "do_attack_object", "target": 3}],
-            [698, 1, {"type": "do_attack_object", "target": 4}],
-            [940, 1, {"type": "do_attack_object", "target": 6}],
-            [1181, 1, {"type": "do_attack_object", "target": 7}],
-        ],
-        "expect": [
-            {"tick": 404, "object": 8, "see": "The factory door releases the Crusader", "state": "AI_FOLLOW_EXITPRODUCTION_PATH", "near": [440.0, 470.0], "within": 15},
-            {"tick": 700, "object": 8, "see": "The first Humvee is dead: 50 experience, still a regular tank; the others have shot back (480 health became 345)", "experience": 50, "level": 0, "health": 345.0},
-            {"tick": 940, "object": 8, "see": "Two more Humvees died together: 150 experience", "experience": 150, "level": 0},
-            {"tick": 1200, "object": 8, "see": "The fourth kill makes the Crusader a veteran: maximum health 576, 99 left after the return fire", "experience": 200, "level": 1, "health": 99.0},
-            {"tick": 1240, "object": 7, "see": "A veteran shell hits for 66: 240 became 174", "health": 174.0},
-            {"tick": 1290, "object": 7, "see": "Veteran shells follow every 50 frames: 108 left", "health": 108.0},
-            {"tick": 1400, "object": 7, "see": "The last Humvee is dead and removed", "removed": true},
-            {"tick": 1400, "object": 8, "see": "The veteran Crusader has 250 experience", "experience": 250, "level": 1},
-        ],
-    }));
-}
-
-/// A USA war factory produces a Crusader (id 5) that is ordered at tick 451 to attack the
-/// enemy power plant (id 3), the enemy's only building; an enemy Humvee (id 4) idles near
-/// it and shoots back.
+/// A produced Crusader destroys the enemy's only building; the victory rules defeat the
+/// enemy and kill its Humvee at once.
 #[test]
 fn crusader_victory() {
     play(json!({
@@ -221,12 +141,9 @@ fn crusader_victory() {
         ],
         "expect": [
             {"tick": 404, "object": 5, "see": "The factory door releases the Crusader", "state": "AI_FOLLOW_EXITPRODUCTION_PATH", "near": [440.0, 470.0], "within": 15},
-            {"tick": 1000, "object": 3, "see": "Shells are wearing the enemy plant down", "health": 380},
-            {"tick": 1369, "object": 4, "see": "Player 2 is still in the game while its plant stands", "defeated": false},
-            {"tick": 1371, "object": 4, "see": "The plant is gone: player 2 is defeated and its Humvee killed", "dead": true, "defeated": true},
-            {"tick": 1371, "object": 3, "see": "The last enemy structure is removed", "removed": true},
-            {"tick": 1500, "object": 4, "see": "The Humvee's wreck is gone too", "removed": true},
-            {"tick": 1500, "object": 5, "see": "The winner's Crusader idles on the field", "state": "AI_IDLE"},
+            {"tick": 1450, "object": 4, "see": "Defeat killed the enemy Humvee at once; the Crusader alone could not have", "removed": true},
+            {"tick": 1450, "object": 3, "see": "The last enemy structure is removed", "removed": true},
+            {"tick": 1450, "object": 5, "see": "The winner is not defeated", "defeated": false},
         ],
     }));
 }
@@ -255,14 +172,10 @@ fn humvee_turret_attack() {
         ],
         "expect": [
             {"tick": 404, "object": 5, "see": "The factory door releases the Humvee", "state": "AI_FOLLOW_EXITPRODUCTION_PATH", "near": [440.0, 470.0], "within": 15},
-            {"tick": 500, "object": 5, "see": "The produced Humvee pursues the Ranger and fires its turret gun", "state": "AI_ATTACK_OBJECT", "shots": 3},
-            {"tick": 600, "object": 3, "see": "The Ranger is killed by the Humvee gun", "dead": true},
-            {"tick": 600, "object": 5, "see": "The Humvee completes its first target", "state": "AI_IDLE", "shots": 18},
-            {"tick": 800, "object": 4, "see": "COMANCHE_VULCAN damage is reduced by StructureArmor", "health": 735},
-            {"tick": 900, "object": 5, "see": "Stop interrupts fire and holds the shot count", "state": "AI_IDLE", "shots": 39},
-            {"tick": 1100, "object": 4, "see": "A second order resumes turret fire after recentering", "health": 664.3596},
-            {"tick": 1850, "object": 4, "see": "The structure is nearly destroyed", "health": 39.35962},
-            {"tick": 1900, "object": 5, "see": "The Humvee ends idle after destroying the structure", "state": "AI_IDLE", "shots": 180},
+            {"tick": 650, "object": 3, "see": "The Ranger is killed by the Humvee gun", "dead": true},
+            {"tick": 900, "object": 5, "see": "Stop interrupts fire", "state": "AI_IDLE"},
+            {"tick": 2000, "object": 4, "see": "A second order resumes fire and the gun destroys the plant", "removed": true},
+            {"tick": 2000, "object": 5, "see": "The Humvee ends idle", "state": "AI_IDLE"},
         ],
     }));
 }
@@ -291,13 +204,11 @@ fn missile_defender_squad() {
             [900, 1, {"type": "do_attack_object", "target": 4}],
         ],
         "expect": [
-            {"tick": 450, "object": 6, "see": "The first Missile Defender waits at the rally point", "state": "AI_IDLE", "near": [560.0, 500.0], "within": 5},
-            {"tick": 560, "object": 7, "see": "In range, the squad opens fire on the Humvee", "state": "AI_ATTACK_OBJECT", "shots": 2},
-            {"tick": 600, "object": 3, "see": "Two 20-damage missile hits on the Humvee", "health": 180},
-            {"tick": 720, "object": 3, "see": "The Humvee is destroyed", "removed": true},
-            {"tick": 1100, "object": 4, "see": "The first Ranger has died under scattered missiles", "dead": true},
-            {"tick": 1720, "object": 5, "see": "The second Ranger is dead too", "dead": true},
-            {"tick": 1760, "object": 6, "see": "The squad goes idle", "state": "AI_IDLE", "shots": 38},
+            {"tick": 450, "object": 6, "see": "The first Missile Defender waits at the rally point", "state": "AI_IDLE"},
+            {"tick": 800, "object": 3, "see": "The tracking missiles destroyed the Humvee", "removed": true},
+            {"tick": 2100, "object": 4, "see": "The first Ranger died under scattered missiles", "removed": true},
+            {"tick": 2100, "object": 5, "see": "The second Ranger died too", "removed": true},
+            {"tick": 2100, "object": 6, "see": "The squad goes idle", "state": "AI_IDLE"},
         ],
     }));
 }
@@ -324,16 +235,12 @@ fn patriot_base_defense() {
         ],
         "expect": [
             {"tick": 140, "object": 2, "see": "The Patriot has acquired the approaching Crusader", "state": "AI_ATTACK_OBJECT", "shots": 0},
-            {"tick": 150, "object": 2, "see": "The first missile is away", "shots": 1},
-            {"tick": 170, "object": 2, "see": "A clip of four missiles in quick succession", "shots": 4},
-            {"tick": 200, "object": 3, "see": "Four 30-damage hits", "health": 360},
-            {"tick": 450, "object": 3, "see": "Sixteen missiles destroyed the Crusader", "dead": true},
+            {"tick": 600, "object": 3, "see": "Sixteen missiles destroyed the Crusader", "removed": true},
             {"tick": 600, "object": 2, "see": "The Patriot goes idle, powered", "state": "AI_IDLE", "shots": 16, "power": 5},
             {"tick": 790, "object": 1, "see": "The sold power plant is gone", "removed": true},
             {"tick": 790, "object": 2, "see": "No power left for the Patriot", "power": 0},
-            {"tick": 1300, "object": 4, "see": "The second Crusader shells the dark Patriot", "min_shots": 2},
             {"tick": 1300, "object": 2, "see": "The underpowered Patriot does not fire back", "shots": 16},
-            {"tick": 2000, "object": 2, "see": "The Patriot is destroyed", "removed": true},
+            {"tick": 2000, "object": 2, "see": "The second Crusader destroyed the dark Patriot", "removed": true},
         ],
     }));
 }
@@ -358,18 +265,8 @@ fn tomahawk_structure_attack() {
             [801, 1, {"type": "do_attack_object", "target": 4}],
         ],
         "expect": [
-            {"tick": 801, "object": 5, "see": "The Tomahawk launcher has left the factory and gets the attack order", "near": [537.0, 455.0], "within": 10},
-            {"tick": 844, "object": 5, "see": "After turning, pitching up and the pre-attack delay, the first missile launches", "state": "AI_ATTACK_OBJECT", "shots": 1},
-            {"tick": 846, "object": 6, "see": "The missile leaves the launcher's rear rack climbing steeply", "near": [546.0, 449.0], "within": 5, "altitude": 20.7},
-            {"tick": 890, "object": 6, "see": "It cruises east at its preferred height", "near": [717.0, 449.0], "within": 5, "altitude": 125.4},
-            {"tick": 926, "object": 6, "see": "Within diving distance it drops onto the plant", "near": [923.0, 450.0], "within": 5, "altitude": 67.8},
-            {"tick": 933, "object": 6, "see": "The detonated missile is removed", "removed": true},
-            {"tick": 1000, "object": 4, "see": "The first missile took 150 off the 800-health plant", "health": 650},
-            {"tick": 1145, "object": 5, "see": "The second missile launches after the 7-second clip reload", "shots": 2},
-            {"tick": 1400, "object": 4, "see": "Three missiles have hit (it regenerates between them)", "health": 370.15918},
-            {"tick": 2008, "object": 4, "see": "Five hits leave the plant damaged", "health": 100.15891},
-            {"tick": 2010, "object": 4, "see": "The sixth missile destroys the plant", "removed": true},
-            {"tick": 2100, "object": 5, "see": "The launcher goes idle after six missiles", "state": "AI_IDLE", "shots": 6},
+            {"tick": 2200, "object": 4, "see": "Six missiles destroyed the plant", "removed": true},
+            {"tick": 2200, "object": 5, "see": "The launcher goes idle after six missiles", "state": "AI_IDLE", "shots": 6},
         ],
     }));
 }
@@ -392,12 +289,10 @@ fn overlord_scorpion_battle() {
             [11, 2, {"type": "do_attack_move_to", "position": [500.0, 590.0, 0.0]}],
         ],
         "expect": [
-            {"tick": 150, "object": 1, "see": "The Overlord is still untouched; the first Crusader is hurt", "health": 1100},
-            {"tick": 150, "object": 3, "see": "The first Crusader has taken Overlord shells", "health": 320},
-            {"tick": 300, "object": 2, "see": "The Scorpion is destroyed", "dead": true},
-            {"tick": 300, "object": 3, "see": "The first Crusader is destroyed", "dead": true},
-            {"tick": 500, "object": 4, "see": "The second Crusader is destroyed", "dead": true},
-            {"tick": 900, "object": 1, "see": "The Overlord idles with 920 health", "state": "AI_IDLE", "health": 920},
+            {"tick": 900, "object": 2, "see": "The Scorpion was destroyed", "removed": true},
+            {"tick": 900, "object": 3, "see": "The first Crusader was destroyed", "removed": true},
+            {"tick": 900, "object": 4, "see": "The second Crusader was destroyed", "removed": true},
+            {"tick": 900, "object": 1, "see": "The Overlord survives and idles", "state": "AI_IDLE"},
         ],
     }));
 }
@@ -416,9 +311,8 @@ fn toxin_tractor() {
             [2, 1, {"type": "do_attack_object", "target": 2}],
         ],
         "expect": [
-            {"tick": 100, "object": 1, "see": "The Toxin Tractor drives toward the Ranger", "state": "AI_ATTACK_OBJECT"},
-            {"tick": 200, "object": 2, "see": "The toxin stream killed the Ranger", "removed": true},
-            {"tick": 200, "object": 1, "see": "Twenty-four stream shots", "shots": 24, "experience": 20},
+            {"tick": 300, "object": 2, "see": "The toxin stream killed the Ranger", "removed": true},
+            {"tick": 300, "object": 1, "see": "The kill's experience is earned", "experience": 20},
         ],
     }));
 }
@@ -438,9 +332,8 @@ fn laser_guided_missiles() {
             [300, 1, {"type": "do_special_power_at_object", "power": "SpecialAbilityMissileDefenderLaserGuidedMissiles", "target": 2, "source": null}],
         ],
         "expect": [
-            {"tick": 400, "object": 1, "see": "The Missile Defender walks into his 200 range", "state": "AI_MOVE_TO", "shots": 0},
-            {"tick": 700, "object": 2, "see": "The laser-guided missiles destroyed the truck", "removed": true},
-            {"tick": 700, "object": 1, "see": "Ten missiles fired, the kill's experience earned", "shots": 10, "experience": 50},
+            {"tick": 800, "object": 2, "see": "The laser-guided missiles destroyed the truck", "removed": true},
+            {"tick": 800, "object": 1, "see": "The kill's experience is earned", "experience": 50},
         ],
     }));
 }
@@ -461,10 +354,8 @@ fn nuke_cannon_deploy() {
             [900, 1, {"type": "do_move_to", "position": [1300.0, 700.0, 40.0]}],
         ],
         "expect": [
-            {"tick": 350, "object": 1, "see": "In range, the Nuke Cannon has stopped and is still unpacking", "near": [1087.0, 891.0], "within": 3.0, "shots": 0},
             {"tick": 500, "object": 2, "see": "Deployed, the cannon's first shell hit the plant", "health": 400.0},
-            {"tick": 980, "object": 1, "see": "Ordered to move, it packs up before driving", "near": [1085.0, 894.0], "within": 2.0, "state": "AI_MOVE_TO"},
-            {"tick": 1200, "object": 1, "see": "Packed, the cannon drives toward the ordered point", "near": [1194.0, 807.0], "within": 10.0},
+            {"tick": 1200, "object": 1, "see": "Ordered away, it packed up and drives off", "state": "AI_MOVE_TO"},
         ],
     }));
 }

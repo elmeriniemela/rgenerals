@@ -145,8 +145,8 @@ unit with no position is skipped. Money is the template's StartMoney, else the l
 cash (Player::init). Objects are placed after the map objects, once movement and
 construction exist; the building's power counts at once. onBuildComplete create
 modules, teams and player stats are boundaries. Tournament Desert has no rally
-waypoints. Evidence: `skirmish::skirmish_start`, a ten-minute game against the stock-script
-USA AI ([SCRIPTS](SCRIPTS.md#skirmish-ai-base-building)).
+waypoints. Evidence: `skirmish::skirmish_start` checks the start objects; the playable
+skirmish is a game against the stock-script USA AI ([SCRIPTS](SCRIPTS.md#skirmish-ai-base-building)).
 
 ## Message and frame loop
 
@@ -189,7 +189,7 @@ are NEUTRAL to every other player (scenario players stay mutual enemies); a map 
 declares relationship strings is rejected.
 
 Tournament Desert spawns 142 of 784 entries (138 civilian, 4 neutral) before the
-scenario Rangers (IDs 143 and 144 in `movement::ranger_move_map`); 32 structures mark 1,329 obstacle cells. The viewer simulates
+scenario Ranger (ID 143 in `movement::ranger_move_map`); 32 structures mark 1,329 obstacle cells. The viewer simulates
 map objects but presents only scenario-placed actors (players below 1000); map object
 presentation is not ported. The G overlay paints footprint cells magenta.
 
@@ -207,7 +207,7 @@ wakes the state machine, deselects the unit, clears weapon conditions and scrubs
 infantry velocity. Destruction unregisters modules, partition, occupancy and goals.
 
 Source-derived Rust timing/draw/filter vectors and synthetic lifecycle tests cover
-this subset; `combat::ranger_move_attack` and `combat::ranger_sandbox` cover corpse removal.
+this subset; `combat::ranger_move_attack` covers corpse removal.
 Headless viewer checks retain survivor tracks by ID and verify the first DYING
 ONCE clip, its held final pose, sinking positions and removal against the shared
 core. This is a preview: client random clip selection, FX/audio playback, fling,

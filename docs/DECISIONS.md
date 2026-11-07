@@ -209,6 +209,8 @@
   `rsage-scenario`'s installed tests and deleted. `common::play` builds the stock-data
   world inline on Tournament Desert, runs it to its last expectation and fails with the
   observed state of each expectation that does not hold; the gameplay modules group the
-  tests by subsystem. The viewer opens only the playable skirmishes. Supersedes D34's
+  tests by subsystem and pin only fully ported outcomes that later ports will not move
+([WORKFLOW](WORKFLOW.md#compact-diagnostics-and-gameplay-tests)). The viewer opens only
+the playable skirmishes. Supersedes D34's
   scenario evidence; D34's rule that no test loads `scenarios/*.json` stays, apart from
   the viewer's skirmish preparation test.

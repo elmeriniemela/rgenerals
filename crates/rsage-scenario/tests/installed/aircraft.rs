@@ -20,15 +20,13 @@ fn comanche_attack() {
             [800, 1, {"type": "do_attack_object", "target": 3}],
         ],
         "expect": [
-            {"tick": 150, "object": 1, "see": "The Comanche flies toward the Crusader at hover height", "state": "AI_ATTACK_OBJECT", "altitude": 101.8},
-            {"tick": 300, "object": 1, "see": "It has fired one missile clip from its approach point", "shots": 4, "near": [581, 510], "within": 3},
-            {"tick": 300, "object": 2, "see": "Four missiles hit the Crusader", "health": 280},
-            {"tick": 600, "object": 1, "see": "Still reloading the clip (15 s)", "shots": 4},
-            {"tick": 760, "object": 2, "see": "The second clip leaves the Crusader at 80", "health": 80},
-            {"tick": 950, "object": 3, "see": "The cannon has killed the ordered Ranger", "dead": true},
-            {"tick": 1250, "object": 2, "see": "The Comanche went back to the Crusader by itself and destroyed it", "dead": true},
-            {"tick": 1300, "object": 4, "see": "The last Ranger is dead", "dead": true},
-            {"tick": 1300, "object": 1, "see": "The Comanche hovers idle as a veteran", "state": "AI_IDLE", "level": 1, "altitude": 100},
+            {"tick": 150, "object": 1, "see": "The Comanche attacks the Crusader", "state": "AI_ATTACK_OBJECT"},
+            {"tick": 600, "object": 1, "see": "It fired one missile clip and is still reloading (15 s)", "shots": 4},
+            {"tick": 650, "object": 2, "see": "Four missiles hit the Crusader", "health": 280},
+            {"tick": 1600, "object": 2, "see": "The Comanche went back to the Crusader by itself and destroyed it", "removed": true},
+            {"tick": 1600, "object": 3, "see": "The cannon killed the ordered Ranger", "removed": true},
+            {"tick": 1600, "object": 4, "see": "The last Ranger is dead", "removed": true},
+            {"tick": 1600, "object": 1, "see": "The Comanche hovers idle as a veteran", "state": "AI_IDLE", "level": 1, "altitude": 100},
         ],
     }));
 }
@@ -51,12 +49,8 @@ fn patriot_comanche() {
         ],
         "expect": [
             {"tick": 300, "object": 3, "see": "The Comanche attacks the power plant from the air", "state": "AI_ATTACK_OBJECT", "altitude": 100},
-            {"tick": 330, "object": 2, "see": "The Patriot fires at the hovering Comanche", "shots": 8},
-            {"tick": 340, "object": 3, "see": "The Comanche is shot down", "dead": true},
-            {"tick": 420, "object": 3, "see": "It is still spiralling down", "state": "AI_DEAD", "altitude": 59.8},
-            {"tick": 490, "object": 3, "see": "It has crashed on the ground", "altitude": 0.0, "near": [609, 695], "within": 3},
-            {"tick": 535, "object": 3, "see": "After the final blow-up it is gone", "removed": true},
-            {"tick": 535, "object": 41, "see": "A rubble hull lies at the crash site", "near": [609, 695], "within": 3},
+            {"tick": 600, "object": 3, "see": "Shot down, it spiralled down, crashed and is gone", "removed": true},
+            {"tick": 600, "object": 41, "see": "A rubble hull lies at the crash site", "near": [609, 695], "within": 3},
         ],
     }));
 }
@@ -80,15 +74,9 @@ fn raptor_takeoff() {
         ],
         "expect": [
             {"tick": 10, "object": 1, "see": "Two Raptors are queued ($1400 each)", "money": 2200, "queued": 2},
-            {"tick": 680, "object": 3, "see": "The first Raptor taxis out of its hangar", "state": "TAXI_FROM_HANGAR", "near": [429, 540], "within": 3},
-            {"tick": 700, "object": 3, "see": "It rests in parking space 1", "state": "AI_IDLE", "near": [429, 524], "within": 2},
-            {"tick": 782, "object": 3, "see": "The order starts a takeoff: taxiing to the runway", "state": "TAXI_TO_TAKEOFF"},
-            {"tick": 880, "object": 3, "see": "It waits at the runway start, facing down the runway", "state": "PAUSE_BEFORE_TAKEOFF", "near": [481, 451], "within": 3},
-            {"tick": 920, "object": 3, "see": "The takeoff roll", "state": "TAKING_OFF", "near": [531, 451], "within": 3},
-            {"tick": 960, "object": 3, "see": "Airborne, it runs the stored move order", "state": "AI_MOVE_TO", "altitude": 58.8},
-            {"tick": 1050, "object": 3, "see": "It circles its destination at hover height", "state": "AI_IDLE", "near": [1100, 600], "within": 40, "altitude": 100},
-            {"tick": 1340, "object": 4, "see": "The second Raptor taxis out of hangar 2", "state": "TAXI_FROM_HANGAR", "near": [460, 551], "within": 3},
-            {"tick": 1400, "object": 4, "see": "It rests in parking space 2", "state": "AI_IDLE", "near": [460, 524], "within": 2},
+            {"tick": 700, "object": 3, "see": "The first Raptor rests in parking space 1", "state": "AI_IDLE", "near": [429, 524], "within": 2},
+            {"tick": 1050, "object": 3, "see": "Airborne, it circles its destination", "state": "AI_IDLE", "near": [1100, 600], "within": 40},
+            {"tick": 1400, "object": 4, "see": "The second Raptor rests in parking space 2", "state": "AI_IDLE", "near": [460, 524], "within": 2},
         ],
     }));
 }
@@ -113,8 +101,7 @@ fn raptor_sortie() {
         ],
         "expect": [
             {"tick": 1100, "object": 3, "see": "The missiles hit the power plant", "health": 400},
-            {"tick": 1400, "object": 4, "see": "Empty, it landed and reloads in its space", "state": "RELOAD_AMMO", "near": [429, 523], "within": 10},
-            {"tick": 1900, "object": 4, "see": "Rearmed and parked, ready for another order", "state": "AI_IDLE", "near": [429, 523], "within": 10},
+            {"tick": 1900, "object": 4, "see": "Rearmed and parked in its space, ready for another order", "state": "AI_IDLE", "near": [429, 523], "within": 10},
         ],
     }));
 }

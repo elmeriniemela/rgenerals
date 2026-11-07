@@ -33,7 +33,7 @@ built afterwards is born with 680.
 Stock data note: the Crusader carries two identical `MaxHealthUpgrade` modules for Composite
 Armor (+100 each, `ADD_CURRENT_HEALTH_TOO`), so both fire.
 
-The stock AI's Control Rods research in `skirmish::skirmish_start` is the object-upgrade
+The stock AI's Control Rods research in the playable skirmish is the object-upgrade
 and PowerPlantUpgrade evidence (the plant's `EnergyBonus` raises its owner's production).
 
 Not ported: `RemovesUpgrades`, removing object upgrades, the rod-extension animation,
@@ -45,9 +45,9 @@ bonuses.
 
 Kills feed experience, experience sets a level, and levels change maximum health and
 weapon damage and rate of fire, as in Zero Hour's `ExperienceTracker`. Evidence is
-source-derived arithmetic plus `combat::crusader_veterancy`; no stock executable was
-used. In it a produced Crusader kills Humvees worth 50 experience each. At 200
-experience it becomes a veteran: 480 health becomes 576 with the same health fraction,
+source-derived arithmetic, the synthetic veterancy tests and the experience and level
+checks of `combat::crusader_attack_move` and `aircraft::comanche_attack`; no stock
+executable was used. A Crusader that earns 200 experience becomes a veteran: 480 health becomes 576 with the same health fraction,
 its shells hit for 66 and it fires every 50 frames instead of 60.
 
 ### Original path and implemented subset

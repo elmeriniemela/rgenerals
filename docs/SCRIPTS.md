@@ -4,7 +4,8 @@ The stock skirmish AI is mostly scripts: `Data/Scripts/SkirmishScripts.scb` hold
 script list per AI player, and `SidesList::prepareForMP_or_Skirmish` loads it when a
 skirmish map carries no scripts of its own. Scripts are decoded and reported, and the
 sim's ScriptEngine runs the subset the USA AI's base building, economy and team production need. Evidence is
-source-derived readers and the stock-data `skirmish::` gameplay tests.
+source-derived readers, synthetic tests and the playable skirmish; while the AI is a
+partial port no gameplay test pins its outcomes (D35).
 
 ## Decoding
 
@@ -103,7 +104,7 @@ scripts' SKIRMISH_BUILD_BUILDING marks them), the power override and the source'
 nearer the enemy's structures, and prepends a priority entry beside it; findDozer,
 isLocationSafe, acquireEnemy and checkForSupplyCenter are ported. Tournament Desert: the
 AI builds a power plant, supply center, barracks, airfield, war factory, strategy
-center and a second power plant (`skirmish::skirmish_start`).
+center and a second power plant in the playable skirmish.
 
 SKIRMISH_BUILD_BASE_DEFENSE_FRONT/FLANK build the side's `BaseDefenseStructure1`, and
 SKIRMISH_BUILD_STRUCTURE_FRONT/FLANK a named one, through `buildAIBaseDefenseStructure`
@@ -134,10 +135,9 @@ with five-second retries shortcut by structure/unit completion. Cancellation ret
 the work order while its factory exists, as `validateFactory` does in the source.
 Missing/captured factories clear on validation and retry on the following poll.
 
-`skirmish::skirmish_start` covers the free Chinook, paid gatherers and
-supply-funded expansion. `skirmish::skirmish_ai_recovery` kills the first dozer,
-withdraws the attackers, then verifies the script-trained reserve resumes base building and
-supply gathering. Synthetic tests cover rejection, queue/accounting, producer death,
+In the playable skirmish the AI gets the free Chinook, trains paid gatherers and expands
+on supply income; a script-trained reserve dozer resumes base building after the first
+dies. Synthetic tests cover rejection, queue/accounting, producer death,
 disabled building and clone agreement. Computer trucks double the warehouse scan
 radius. Evidence is source-derived and stock-data, not stock-executable verified.
 
@@ -186,7 +186,7 @@ next ScriptEngine update; production actions run twice, first without player/tea
 context, then with the created instance, as the source does.
 
 The Normal opening trains its reserve dozer, Ranger/Humvee teams and later teams in
-`skirmish::skirmish_start`; `team_active` expectations cover staging and activation.
+the playable skirmish; the economy tests cover staging and activation.
 The free-spawn construction check now uses the site's under-construction status,
 not the builder's CONSTRUCTING condition, so supply orders receive their free unit
 after completion. Host-prepared products whose movement is unsupported stay named
@@ -227,7 +227,7 @@ back is chosen next, and a skirmish team arrives when its center is within count
 SkirmishGroupFudgeDistance of the goal. AIHuntState scans every second for the
 closest attackable enemy at any range and succeeds when none is left. Computer
 players' units acquire enemy buildings, and their mood scans ignore attack range
-(WITHIN_ATTACK_RANGE is for human players). In `skirmish::skirmish_start` the
+(WITHIN_ATTACK_RANGE is for human players). In the playable skirmish the
 5403 wave attack-follows into player 1's base, destroys it by about 12100 and idles
 at the path end; later waves take the Center and Flank paths. Boundaries: wall or off-map waypoint goals, checkBridges
 repairs, team target sharing, crates and as-individual follows.
@@ -248,7 +248,7 @@ SKIRMISH_VALUE_IN_AREA sums BuildCost and
 PLAYER_HAS_COMPARISON_UNIT_TYPE_IN_TRIGGER_AREA counts members inside the area,
 recomputed each evaluation. TEAM_ENTER_NAMED (groupEnter) and TEAM_EXIT_ALL
 (groupEvacuate; airborne aircraft are a boundary) let the stock garrison teams occupy
-the named neutral buildings. In `skirmish::skirmish_start` the safe supply
+the named neutral buildings. In the playable skirmish the safe supply
 center starts the base expansion (airfield, power, strategy center) and three teams
 garrison the bunker, industrial building and hangar. A synthetic test covers the
 lost-object cache. SKIRMISH_TECH_BUILDING_WITHIN_DISTANCE keeps its first answer
@@ -268,7 +268,7 @@ does nothing) and every team member runs `Object::doCommandButton` from the scri
 sells the member; a member disabled by low power ignores the button. Special powers
 and the other kinds (weapon switch, fire weapon, hack, stop) record a boundary note.
 WAREHOUSE_SET_VALUE (`doSetWarehouseValue`) sets the named supply warehouse to
-ceil(cash / BaseValuePerSupplyBox) boxes. In `skirmish::skirmish_start` the power
+ceil(cash / BaseValuePerSupplyBox) boxes. In the playable skirmish the power
 plant team presses Control Rods at tick 1023. The player command bar reuses the same
 `do_command_button` dispatch when it is ported.
 

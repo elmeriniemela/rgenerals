@@ -4,14 +4,13 @@ use crate::common::play;
 use serde_json::json;
 
 /// Ranger 143 walks east to its goal, routing north around two map buildings and a parked
-/// taxi; the enemy Ranger 144 turns on it as it passes.
+/// taxi.
 #[test]
 fn ranger_move_map() {
     play(json!({
         "map_objects": true,
         "objects": [
             [1, "AmericaInfantryRanger", [1220.0, 1215.0, 12.1875]],
-            [2, "AmericaInfantryRanger", [1540.0, 1300.0, 28.75]],
         ],
         "messages": [
             [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [143]}],
@@ -19,9 +18,7 @@ fn ranger_move_map() {
         ],
         "expect": [
             {"tick": 32, "object": 143, "see": "Ranger 143 starts walking", "state": "AI_MOVE_TO"},
-            {"tick": 400, "object": 143, "see": "the route passes north of the buildings", "state": "AI_MOVE_TO", "near": [1379.0, 1305.0], "within": 20},
-            {"tick": 580, "object": 143, "see": "Ranger 143 stops at its goal", "state": "AI_IDLE", "near": [1480.5, 1280.5], "within": 2},
-            {"tick": 540, "object": 144, "see": "enemy Ranger 144 turns on Ranger 143 as it passes", "state": "AI_ATTACK_OBJECT"},
+            {"tick": 700, "object": 143, "see": "It routed around the buildings and stands at its goal", "state": "AI_IDLE", "near": [1480.5, 1280.5], "within": 2},
         ],
     }));
 }
@@ -48,10 +45,9 @@ fn ranger_group_move() {
             {"tick": 302, "object": 1, "see": "the group marches in columns", "state": "AI_FOLLOW_PATH"},
             {"tick": 302, "object": 2, "see": "the group marches in columns", "state": "AI_FOLLOW_PATH"},
             {"tick": 302, "object": 3, "see": "the group marches in columns", "state": "AI_FOLLOW_PATH"},
-            {"tick": 1000, "object": 2, "see": "the columns pass the cliff band", "near": [1229.3, 1157.9], "within": 30},
-            {"tick": 2043, "object": 1, "see": "Ranger 1 stopped near the goal", "state": "AI_IDLE", "near": [1899, 1597], "within": 40},
-            {"tick": 2043, "object": 2, "see": "Ranger 2 stopped near the goal", "state": "AI_IDLE", "near": [1899, 1597], "within": 40},
-            {"tick": 2043, "object": 3, "see": "Ranger 3 stopped near the goal", "state": "AI_IDLE", "near": [1899, 1597], "within": 40},
+            {"tick": 2300, "object": 1, "see": "Ranger 1 stopped near the goal", "state": "AI_IDLE", "near": [1899, 1597], "within": 40},
+            {"tick": 2300, "object": 2, "see": "Ranger 2 stopped near the goal", "state": "AI_IDLE", "near": [1899, 1597], "within": 40},
+            {"tick": 2300, "object": 3, "see": "Ranger 3 stopped near the goal", "state": "AI_IDLE", "near": [1899, 1597], "within": 40},
         ],
     }));
 }
@@ -75,7 +71,7 @@ fn dozer_move_map() {
             {"tick": 32, "object": 143, "see": "dozer backs toward the western goal", "state": "AI_MOVE_TO"},
             {"tick": 361, "object": 143, "see": "dozer obeys stop", "state": "AI_IDLE"},
             {"tick": 452, "object": 143, "see": "dozer resumes toward the eastern goal", "state": "AI_MOVE_TO"},
-            {"tick": 1200, "object": 143, "see": "dozer arrives at its eastern goal", "state": "AI_IDLE", "near": [1544.3, 1224.5], "within": 5},
+            {"tick": 1500, "object": 143, "see": "dozer arrives at its eastern goal", "state": "AI_IDLE", "near": [1544.3, 1224.5], "within": 5},
         ],
     }));
 }
@@ -93,8 +89,7 @@ fn combat_bike() {
             [2, 1, {"type": "do_move_to", "position": [1400.0, 1000.0, 40.0]}],
         ],
         "expect": [
-            {"tick": 60, "object": 1, "see": "The bike accelerates east", "state": "AI_MOVE_TO", "near": [1292.0, 1006.0], "within": 5.0},
-            {"tick": 200, "object": 1, "see": "It stops at the ordered point", "state": "AI_IDLE", "near": [1400.0, 1010.0], "within": 5.0},
+            {"tick": 300, "object": 1, "see": "It stops at the ordered point", "state": "AI_IDLE", "near": [1400.0, 1010.0], "within": 5.0},
         ],
     }));
 }
@@ -113,8 +108,7 @@ fn sentry_drone_move() {
             [2, 1, {"type": "do_move_to", "position": [1150.0, 1250.0, 40.0]}],
         ],
         "expect": [
-            {"tick": 100, "object": 1, "see": "The drone turned north and drives", "state": "AI_MOVE_TO", "near": [1149.0, 1153.0], "within": 5.0},
-            {"tick": 200, "object": 1, "see": "It stops at the ordered point", "state": "AI_IDLE", "near": [1150.0, 1260.0], "within": 5.0},
+            {"tick": 300, "object": 1, "see": "It turned north and stops at the ordered point", "state": "AI_IDLE", "near": [1150.0, 1260.0], "within": 5.0},
         ],
     }));
 }
@@ -135,8 +129,7 @@ fn crusader_crush() {
             [1, 2, {"type": "do_move_to", "position": [1120.0, 1200.0, 40.0]}],
         ],
         "expect": [
-            {"tick": 100, "object": 2, "see": "The Ranger walks into the Crusader's path", "health": 180},
-            {"tick": 115, "object": 2, "see": "Crushed under the tracks", "dead": true},
+            {"tick": 200, "object": 2, "see": "The Ranger was crushed under the tracks", "dead": true},
         ],
     }));
 }

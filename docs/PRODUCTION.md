@@ -93,8 +93,8 @@ Each center action pays `ValuePerSupplyBox` ($75 in stock GameData) per box.
 
 Docks and trucks run in every terrain world ([OBJECTS](OBJECTS.md#one-world)); the
 construction player table holds the money. Expectations `boxes` (carried) and `stored`
-(warehouse) join the existing fields; `base::base_expansion` covers a trained Chinook's
-delivery. The Chinook is drawn as a static model; the supply center's untextured W3D
+(warehouse) join the existing fields. No gameplay test pins delivery times while the
+Chinook's takeoff and landing are unported. The Chinook is drawn as a static model; the supply center's untextured W3D
 materials are unsupported, so it is simulated and noted but not drawn.
 
 ### Evidence and boundaries

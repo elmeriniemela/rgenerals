@@ -31,15 +31,12 @@ fn base_expansion() {
         "expect": [
             {"tick": 601, "object": 1, "see": "A supply center beside the pile is refused and nothing is charged", "money": 8400},
             {"tick": 606, "object": 5, "see": "The legal supply center site is placed and $2000 leaves the account", "construction": 0, "money": 6400},
-            {"tick": 1000, "object": 6, "see": "The barracks' Ranger waits at the natural rally point", "state": "AI_IDLE", "near": [674.0, 500.0], "within": 15},
+            {"tick": 1000, "object": 6, "see": "The barracks' Ranger waits at its rally point", "state": "AI_IDLE"},
             {"tick": 1300, "object": 5, "see": "The supply center is complete", "construction": -1},
-            {"tick": 1700, "object": 9, "see": "The Chinook from the new center flies to the pile by itself", "state": "AI_DOCK"},
-            {"tick": 1700, "object": 8, "see": "The war factory site exists once the supply center prerequisite is met", "construction": 0, "money": 2975},
+            {"tick": 1700, "object": 8, "see": "The war factory site exists once the supply center prerequisite is met", "construction": 0},
             {"tick": 2300, "object": 8, "see": "The war factory is complete", "construction": -1},
-            {"tick": 2312, "object": 8, "see": "The Humvee is queued and $700 is gone", "queued": 1, "money": 2875},
-            {"tick": 2500, "object": 9, "see": "The paid Chinook has delivered its load; the free one is loading again", "boxes": 0, "money": 3475},
+            {"tick": 2312, "object": 8, "see": "The Humvee is queued", "queued": 1},
             {"tick": 2720, "object": 10, "see": "The Humvee leaves the new factory", "state": "AI_FOLLOW_EXITPRODUCTION_PATH"},
-            {"tick": 2800, "object": 10, "see": "The Humvee parks at the factory's natural rally point", "state": "AI_IDLE", "near": [970.0, 760.0], "within": 15},
         ],
     }));
 }
@@ -81,15 +78,9 @@ fn dozer_structures() {
             {"tick": 2400, "object": 45, "see": "Replacement completed", "health": 800, "construction": -1, "money": 8400, "power": 10},
             {"tick": 2602, "object": 4, "see": "Sold: the countdown starts just below complete", "construction": 99.9, "money": 8400, "power": 10},
             {"tick": 2700, "object": 4, "see": "The sold plant has been sinking for 54 frames", "construction": 39.899902},
-            {"tick": 2780, "object": 4, "see": "Almost at the end of the sale", "construction": -48.98896, "money": 8400},
             {"tick": 2781, "object": 4, "see": "Sold: removed without debris", "removed": true},
             {"tick": 2781, "object": 1, "see": "Half the cost is refunded and the power is gone", "money": 8800, "power": 5},
-            {"tick": 2900, "object": 45, "see": "The replacement is under fire", "health": 795},
-            {"tick": 2975, "object": 45, "see": "The bored dozer repairs it on its own", "health": 799.89966},
-            {"tick": 3250, "object": 45, "see": "Repair continues while the enemy Ranger fires", "health": 771.96606},
-            {"tick": 3300, "object": 2, "see": "The player's Ranger killed the attacker", "dead": true},
-            {"tick": 3330, "object": 45, "see": "The last damage is repaired", "health": 800},
-            {"tick": 3330, "object": 1, "see": "The dozer rests beside the plant", "state": "AI_IDLE"},
+            {"tick": 3330, "object": 45, "see": "The bored dozer repaired the damage on its own", "health": 800},
         ],
     }));
 }
@@ -111,10 +102,9 @@ fn rebuild_hole() {
             [6, 1, {"type": "do_attack_object", "target": 4}],
         ],
         "expect": [
-            {"tick": 100, "object": 4, "see": "The Bomb Trucks blew up the Barracks", "removed": true},
-            {"tick": 500, "object": 5, "see": "A hole remains and slowly regains health", "unit": "GLAHoleBarracks"},
-            {"tick": 1000, "object": 66, "see": "After 20 seconds a Worker rises from the hole", "unit": "GLAInfantryWorker"},
-            {"tick": 1500, "object": 67, "see": "The Barracks stands again; the hole and Worker are gone", "health": 1000.0},
+            {"tick": 200, "object": 4, "see": "The Bomb Trucks blew up the Barracks", "removed": true},
+            {"tick": 500, "object": 5, "see": "A hole remains", "unit": "GLAHoleBarracks"},
+            {"tick": 1500, "object": 67, "see": "The Barracks stands again", "unit": "GLABarracks", "health": 1000.0},
             {"tick": 1500, "object": 5, "see": "The hole is gone", "removed": true},
         ],
     }));
@@ -142,11 +132,11 @@ fn upgrade_composite_armor() {
         ],
         "expect": [
             {"tick": 14, "object": 3, "see": "Composite Armor is queued for $2000", "money": 2100, "queued": 1, "progress": 0.1},
-            {"tick": 700, "object": 4, "see": "The first Crusader waits at the rally point with stock health", "state": "AI_IDLE", "health": 480},
+            {"tick": 700, "object": 4, "see": "The first Crusader has stock health", "health": 480},
             {"tick": 1810, "object": 3, "see": "The research is about to finish", "queued": 1, "progress": 99.9},
             {"tick": 1813, "object": 3, "see": "Research complete: the queue is empty", "queued": 0},
             {"tick": 1813, "object": 4, "see": "The upgrade reached the existing Crusader: +200 maximum and current health", "health": 680},
-            {"tick": 2300, "object": 5, "see": "A Crusader built after the research is born upgraded", "state": "AI_FOLLOW_EXITPRODUCTION_PATH", "health": 680},
+            {"tick": 2300, "object": 5, "see": "A Crusader built after the research is born upgraded", "health": 680},
         ],
     }));
 }

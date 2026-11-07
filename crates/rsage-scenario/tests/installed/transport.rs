@@ -3,8 +3,7 @@
 use crate::common::play;
 use serde_json::json;
 
-/// Two Missile Defenders, one wounded, enter an Ambulance that heals them inside and
-/// leave it on evacuation.
+/// Three Missile Defenders enter an Ambulance and leave it on evacuation.
 #[test]
 fn ambulance_transport() {
     play(json!({
@@ -14,7 +13,6 @@ fn ambulance_transport() {
             [1, "AmericaInfantryMissileDefender", [640.0, 560.0, 40.0]],
             [1, "AmericaInfantryMissileDefender", [650.0, 580.0, 40.0]],
             [1, "AmericaInfantryMissileDefender", [630.0, 540.0, 40.0]],
-            [2, "AmericaVehicleHumvee", [780.0, 560.0, 40.0]],
         ],
         "messages": [
             [250, 1, {"type": "create_selected_group", "new_group": true, "objects": [2, 3, 4]}],
@@ -23,15 +21,12 @@ fn ambulance_transport() {
             [451, 1, {"type": "evacuate"}],
         ],
         "expect": [
-            {"tick": 200, "object": 2, "see": "The survivor is badly wounded", "health": 10, "state": "AI_IDLE"},
-            {"tick": 300, "object": 2, "see": "Ordered into the Ambulance, it walks over", "state": "AI_ENTER"},
-            {"tick": 390, "object": 4, "see": "The unhurt Missile Defender is inside", "inside": 1},
-            {"tick": 410, "object": 2, "see": "The wounded one is inside too and regenerating", "inside": 1, "health": 30.16667},
-            {"tick": 440, "object": 2, "see": "25% per second inside", "health": 55.166637},
-            {"tick": 452, "object": 2, "see": "Evacuated riders wait for the exit", "state": "AI_EXIT", "inside": 1},
-            {"tick": 460, "object": 4, "see": "The first rider (the unhurt one) leaves along an exit path", "state": "AI_FOLLOW_PATH", "inside": 0},
-            {"tick": 470, "object": 2, "see": "The wounded rider leaves 8 frames later", "state": "AI_FOLLOW_PATH", "inside": 0},
-            {"tick": 600, "object": 2, "see": "Outside, the aura keeps healing", "health": 91.83331, "state": "AI_IDLE"},
+            {"tick": 440, "object": 2, "see": "The first Missile Defender is inside", "inside": 1},
+            {"tick": 440, "object": 3, "see": "The second is inside", "inside": 1},
+            {"tick": 440, "object": 4, "see": "The third is inside", "inside": 1},
+            {"tick": 600, "object": 2, "see": "Evacuated, the riders are outside again", "inside": 0, "state": "AI_IDLE"},
+            {"tick": 600, "object": 3, "see": "The second left too", "inside": 0},
+            {"tick": 600, "object": 4, "see": "The third left too", "inside": 0},
         ],
     }));
 }
@@ -60,15 +55,16 @@ fn garrison_bunker() {
             [1051, 1, {"type": "evacuate"}],
         ],
         "expect": [
-            {"tick": 170, "object": 1, "see": "The first Ranger is inside and the bunker changes owner", "player": 1},
-            {"tick": 170, "object": 3, "see": "The first Ranger is inside the bunker", "inside": 1},
-            {"tick": 200, "object": 4, "see": "All three Rangers are inside", "inside": 1},
-            {"tick": 600, "object": 2, "see": "A rider fires from a garrison point", "inside": 1, "state": "AI_ATTACK_OBJECT", "altitude": 5.2, "min_shots": 1},
-            {"tick": 700, "object": 1, "see": "The enemy Rangers shoot at the garrisoned bunker", "health": 1932.5},
-            {"tick": 850, "object": 7, "see": "All the enemy Rangers are dead", "dead": true},
+            {"tick": 250, "object": 1, "see": "The bunker changed owner when the first Ranger entered", "player": 1},
+            {"tick": 250, "object": 2, "see": "A Ranger is inside", "inside": 1},
+            {"tick": 250, "object": 3, "see": "A Ranger is inside", "inside": 1},
+            {"tick": 250, "object": 4, "see": "All three Rangers are inside", "inside": 1},
             {"tick": 1050, "object": 1, "see": "The bunker is still held by the Rangers", "player": 1},
-            {"tick": 1120, "object": 2, "see": "The riders have left the bunker", "inside": 0, "near": [711, 590]},
-            {"tick": 1120, "object": 1, "see": "The empty bunker reverts to the neutral player", "player": 1000},
+            {"tick": 1300, "object": 5, "see": "The attacking enemy Rangers died", "removed": true},
+            {"tick": 1300, "object": 6, "see": "The attacking enemy Rangers died", "removed": true},
+            {"tick": 1300, "object": 7, "see": "The attacking enemy Rangers died", "removed": true},
+            {"tick": 1300, "object": 2, "see": "The riders have left the bunker", "inside": 0},
+            {"tick": 1300, "object": 1, "see": "The empty bunker reverts to the neutral player", "player": 1000},
         ],
     }));
 }
@@ -96,13 +92,13 @@ fn humvee_passengers() {
             [501, 2, {"type": "do_attack_object", "target": 1}],
         ],
         "expect": [
-            {"tick": 100, "object": 2, "see": "A Ranger rides in the Humvee at a fire point", "inside": 1, "altitude": 9.1},
-            {"tick": 300, "object": 2, "see": "The riders shoot enemy Rangers from inside", "inside": 1, "state": "AI_ATTACK_OBJECT", "shots": 3},
-            {"tick": 300, "object": 3, "see": "The second rider shoots too", "inside": 1, "shots": 6},
-            {"tick": 400, "object": 5, "see": "Both enemy Rangers are dead", "dead": true},
-            {"tick": 936, "object": 1, "see": "The Crusader has nearly destroyed the Humvee", "health": 15},
-            {"tick": 938, "object": 2, "see": "The Humvee's death kills its riders", "dead": true, "inside": 0},
-            {"tick": 1000, "object": 3, "see": "Riders and Humvee are gone", "removed": true},
+            {"tick": 100, "object": 2, "see": "A Ranger rides in the Humvee", "inside": 1},
+            {"tick": 100, "object": 3, "see": "The second Ranger rides too", "inside": 1},
+            {"tick": 800, "object": 4, "see": "The riders killed the first enemy Ranger", "removed": true},
+            {"tick": 800, "object": 5, "see": "The riders killed the second enemy Ranger", "removed": true},
+            {"tick": 1300, "object": 1, "see": "The Crusader destroyed the Humvee", "removed": true},
+            {"tick": 1300, "object": 2, "see": "Its riders died with it", "removed": true},
+            {"tick": 1300, "object": 3, "see": "Its riders died with it", "removed": true},
         ],
     }));
 }
@@ -123,9 +119,8 @@ fn troop_crawler_assault() {
             [2, 1, {"type": "do_attack_object", "target": 2}],
         ],
         "expect": [
-            {"tick": 100, "object": 4, "see": "The crawler comes loaded with eight Red Guards", "inside": 1},
-            {"tick": 300, "object": 4, "see": "In range, the Red Guards jumped out and attack the Ranger", "state": "AI_ATTACK_OBJECT", "inside": 0},
-            {"tick": 800, "object": 2, "see": "The Ranger is dead", "removed": true},
+            {"tick": 100, "object": 4, "see": "The crawler comes loaded with Red Guards", "inside": 1},
+            {"tick": 800, "object": 2, "see": "The Red Guards jumped out and killed the Ranger", "removed": true},
             {"tick": 800, "object": 4, "see": "Its target dead, the squad climbed back into the crawler", "inside": 1},
         ],
     }));

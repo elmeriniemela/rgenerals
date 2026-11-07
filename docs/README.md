@@ -45,7 +45,7 @@ Play USA against the stock AI (`skirmish-play-china.json` and `skirmish-play-gla
 play China and GLA):
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/skirmish-play.json --paused
+cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json --paused
 ```
 
 Press **Space** to play or pause, **Right arrow** to advance one tick, and **R**
@@ -57,7 +57,7 @@ in the repository root and have created `artifacts/stock.json`. To use a profile
 stored elsewhere:
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/skirmish-play.json --paused \
+cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json --paused \
   --profile /path/to/stock.json
 ```
 

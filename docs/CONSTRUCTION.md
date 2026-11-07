@@ -51,8 +51,8 @@ footprint and orders the dozer to leave. Player move/stop interrupts an active t
 the original site's active-construction flag remains set on interruption.
 
 The USA base-expansion test (`base::base_expansion`) builds a barracks, a supply center and a war
-factory in sequence; the center and factory prerequisites, the refused site beside a supply pile, a
-cancelled center and full-base lockstep replay are checked with stock data.
+factory in sequence; the factory prerequisite and the refused site beside a supply pile are
+checked with stock data.
 
 The following source-derived ordering governs resume/cancel within the current
 same-owner scope; alliances remain unported. Entry points are in

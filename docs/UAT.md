@@ -21,14 +21,11 @@ cargo run --release -p rsage-viewer -- scenarios/<name>.json --paused
 
 ## Pending reviews
 
-
-## China and GLA
+## Play USA, China or GLA
 
 ```bash
+cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json
 cargo run --release -p rsage-viewer -- scenarios/skirmish-play-china.json
 cargo run --release -p rsage-viewer -- scenarios/skirmish-play-gla.json
 ```
-
-Change: China and GLA can be played, and their gatherers work. Look at: Supply Trucks and Workers
-gathering, Workers building, models that fail to draw. Faction powers are still partial.
 

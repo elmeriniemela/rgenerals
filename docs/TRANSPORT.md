@@ -3,9 +3,8 @@
 Infantry enter a friendly `TransportContain` (the stock USA Ambulance), ride out of the
 world while regenerating, and leave through its exit paths on evacuation. Evidence is
 source-derived plus stock-data gameplay tests; no stock executable has been used as an
-oracle. In `transport::ambulance_transport` two Missile Defenders (one badly wounded)
-board an Ambulance, regenerate inside and are evacuated through its rear and side exit
-paths. In `transport::humvee_passengers` two Rangers fire from a Humvee's fire points
+oracle. In `transport::ambulance_transport` three Missile Defenders board an
+Ambulance and are evacuated through its exit paths. In `transport::humvee_passengers` two Rangers fire from a Humvee's fire points
 and die with it.
 
 ## Lifecycle
@@ -97,9 +96,8 @@ academy statistics.
 
 `AutoHealBehavior` modules heal their owner or nearby friends in pulses; the stock USA
 Ambulance (`AmericaVehicleMedic`) carries two that start active (infantry, and vehicles
-other than aircraft). Evidence is source-derived plus `transport::ambulance_transport`, whose
-wounded Missile Defender the Ambulance's aura heals on the way in and after evacuation;
-no stock executable has been used as an oracle.
+other than aircraft). Evidence is source-derived; no gameplay test pins the healing (its stock-data
+check needed a wounding fight) and no stock executable has been used as an oracle.
 
 ### Implemented
 

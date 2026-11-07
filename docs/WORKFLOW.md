@@ -48,6 +48,13 @@ and tick-anchored `expect` entries (`tick`, `object`, `see`, plus any field of
 the ticks short; a failing run lists each failing expectation with the observed state,
 which also serves as the probe before writing tick-anchored values.
 
+Pin only fully ported behavior that porting other systems will not move, so failures
+mean regressions: end states checked with tick slack (deaths as `removed` well after
+they happen), ownership, containment, fixed-cost money and power, construction and queue
+progress, experience and level. Do not pin intermediate positions or states of ground
+movers (collisions are unported), exact health or shot totals of fights with return fire,
+transient altitudes, or the skirmish AI's outcomes while its scripts are partly ported.
+
 ## Known setup pitfalls
 
 - Placed objects are not snapped to ground. Query terrain first and set building
@@ -70,7 +77,7 @@ The user reviews visible outcomes by playing the playable skirmishes
 (`scenarios/skirmish-play*.json`); the installed gameplay tests are the agents' checks:
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/skirmish-play.json
+cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json
 ```
 
 AI agents must not execute this launch. When a task changes what a player sees, add a

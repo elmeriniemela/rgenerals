@@ -132,8 +132,7 @@ Evidence: source-derived partition radius tables for five configurations and
 synthetic timing/RNG, strict-range/tie/radius and no-command return-fire tests.
 Legacy probes remain frozen; object-world identity/state includes mood config and
 its random-offset flag. This is source-derived/local integration, not stock
-executable verification. The `combat::ranger_sandbox` gameplay test covers return
-fire; visual review is recorded only in [UAT](UAT.md).
+executable verification. Synthetic tests cover return fire; visual review is recorded only in [UAT](UAT.md).
 
 Full headless stock-profile acceptance passed:
 `artifacts/verify-acquire-accepted/summary.json` (including session replay).
@@ -224,8 +223,7 @@ Idle units choose targets with `AI::findClosestEnemy` and its partition filters,
 tanks, vehicles and (when the mood allows) structures are acquired like infantry
 were. Evidence is source-derived logic plus stock-data gameplay tests; no stock
 executable was used. In `combat::crusader_victory` the enemy Humvee acquires the
-Crusader and shoots back until it dies; `combat::crusader_veterancy` shows the same
-return fire.
+Crusader and shoots back.
 
 ### Original path and implemented subset
 
@@ -304,7 +302,7 @@ guards it.
 
 A stock team's TEAM_GUARD_AREA reaches `doTeamGuardArea` → `groupGuardArea` →
 `privateGuardArea` for every member with an AI (`objects/triggers.rs`). Source quirks
-kept, each with a synthetic test or `skirmish::skirmish_guard_area`:
+kept, covered by synthetic tests:
 
 | Behavior | Source |
 |---|---|

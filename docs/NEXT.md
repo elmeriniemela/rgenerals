@@ -1,6 +1,6 @@
 # Next task: the player's rosters (milestone 6 step 6)
 
-A human can now play `scenarios/skirmish-play.json`: command bar, placement, minimap,
+A human can now play `scenarios/skirmish-play-usa.json`: command bar, placement, minimap,
 fog drawing, promotions, OCL powers with payload delivery and upgraded weapon and armor
 sets ([VIEWER](VIEWER.md#playing), [AIRCRAFT](AIRCRAFT.md#payload-delivery),
 [UPGRADES](UPGRADES.md#generals-promotions)). Fog part 2 and the damage lifecycle step stay

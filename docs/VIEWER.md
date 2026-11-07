@@ -10,9 +10,9 @@ as they pass (D29). Scenarios without a map are headless-only.
 From the repository root (the profile defaults to `artifacts/stock.json`):
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/skirmish-play.json --paused
+cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json --paused
 # Extracted release package:
-./rsage-viewer --profile <profile.json> scenarios/skirmish-play.json --paused
+./rsage-viewer --profile <profile.json> scenarios/skirmish-play-usa.json --paused
 ```
 
 `cargo run --release` rebuilds after code changes. A Linux desktop and Vulkan
@@ -55,7 +55,7 @@ Scenarios with expectations add their review text and checks under the top bar.
 ## Playing
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/skirmish-play.json
+cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json
 ```
 
 You are USA (north) against the stock USA AI on Tournament Desert. The command grid
