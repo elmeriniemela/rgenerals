@@ -376,8 +376,8 @@ Effects: the captured building defects (production refunded, power and team move
 look; a garrisonable building only ejects its riders); DISABLED_HACKED lasts EffectDuration (a hacked
 object's modules except physics and slow death stop, its buttons are restricted, a hacked power
 plant's production and an upgraded plant's bonus leave until it recovers at the end of the frame
-its time runs out); cash theft moves up to $1000. `HackInternetAIUpdate` builds a plain AIUpdate: the
-Hacker moves and uses his ability, but internet hacking is not ported.
+its time runs out); cash theft moves up to $1000. The Hacker's internet hacking is in
+[PRODUCTION](PRODUCTION.md#internet-hacking).
 
 Not ported: the charges, booby traps, laser-guided missiles, Helix bombs and disguises (their
 buttons report a boundary); the facing turn, the approach's LOS and contact tests, pending special

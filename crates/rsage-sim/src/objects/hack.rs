@@ -1,0 +1,195 @@
+//! `HackInternetAIUpdate`: the Hacker unpacks, then earns cash every CashUpdateDelay
+//! (CashUpdateDelayFast inside an Internet Center) until an order makes him pack up.
+//! See docs/PRODUCTION.md#internet-hacking.
+use super::*;
+
+/// `HackInternetAIUpdateModuleData`, durations in frames.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct HackData {
+    pub unpack: u32,
+    pub pack: u32,
+    pub variation: f32,
+    pub delay: u32,
+    pub delay_fast: u32,
+    /// Regular, veteran, elite and heroic cash amounts.
+    pub cash: [u32; 4],
+    pub xp: i32,
+}
+/// `HackInternetStateMachine`'s states.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Stage {
+    Unpacking,
+    Hacking,
+    Packing,
+}
+/// The running hack state and `m_pendingCommand`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Hacking {
+    pub stage: Stage,
+    pub frames: u32,
+    pub(crate) pending: Option<(JetCommand, CommandSource)>,
+}
+
+impl World {
+    fn hack_data(&self, index: usize) -> Option<HackData> {
+        self.objects[index]
+            .as_ref()?
+            .modules
+            .iter()
+            .find_map(|m| match m {
+                ModuleData::AiUpdate { hack, .. } => hack.clone(),
+                _ => None,
+            })
+    }
+    /// `isHackingPackingOrUnpacking` (the button is restricted meanwhile).
+    pub fn hacking(&self, id: u32) -> bool {
+        self.object(id).is_some_and(|o| o.hacking.is_some())
+    }
+    /// `AIUpdateInterface::privateHackInternet`: the machine clears, then UNPACKING.
+    pub(super) fn hack_internet(&mut self, id: u32, source: CommandSource) {
+        let Some(index) = self.index(id) else {
+            return;
+        };
+        let Some(data) = self.hack_data(index) else {
+            return;
+        };
+        let o = self.objects[index].as_ref().unwrap();
+        if o.hacking.is_some()
+            || o.ai
+                .as_ref()
+                .is_none_or(|ai| !ai.allowed(Self::effectively_dead(o), false, source))
+        {
+            return;
+        }
+        self.command(id, source, |ai, view, rng, effects, _, ctx| {
+            ai.idle(view, id, rng, effects, ctx, false, false, source)
+        });
+        let v = self
+            .random
+            .logic
+            .real(1.0 - data.variation, 1.0 + data.variation);
+        self.objects[index].as_mut().unwrap().hacking = Some(Hacking {
+            stage: Stage::Unpacking,
+            frames: (data.unpack as f32 * v) as u32,
+            pending: None,
+        });
+    }
+    /// `HackInternetAIUpdate::aiDoCommand` while hacking or packing: the order waits
+    /// until the Hacker has packed up. True when the order was held.
+    pub(super) fn hack_gate(&mut self, id: u32, source: CommandSource, cmd: JetCommand) -> bool {
+        let Some(index) = self.index(id) else {
+            return false;
+        };
+        let o = self.objects[index].as_ref().unwrap();
+        let Some(h) = o.hacking.filter(|h| h.stage != Stage::Unpacking) else {
+            return false;
+        };
+        if o.ai
+            .as_ref()
+            .is_none_or(|ai| !ai.allowed(Self::effectively_dead(o), false, source))
+        {
+            return true;
+        }
+        let contained = o.contained_by.is_some();
+        let mut h = Hacking {
+            pending: Some((cmd, source)),
+            ..h
+        };
+        if h.stage == Stage::Hacking {
+            let data = self.hack_data(index).unwrap();
+            let v = self
+                .random
+                .logic
+                .real(1.0 - data.variation, 1.0 + data.variation);
+            // getPackTime: no packing when leaving a building.
+            let pack = if contained { 0 } else { data.pack };
+            h.stage = Stage::Packing;
+            h.frames = (pack as f32 * v) as u32;
+        }
+        self.objects[index].as_mut().unwrap().hacking = Some(h);
+        true
+    }
+    /// The HackInternetStateMachine states, once a frame.
+    pub(super) fn update_hacking(&mut self) {
+        let now = self.tick;
+        let active: Vec<usize> = (0..self.objects.len())
+            .filter(|&i| {
+                self.objects[i]
+                    .as_ref()
+                    .is_some_and(|o| o.hacking.is_some() && !o.disabled(now))
+            })
+            .collect();
+        for index in active {
+            self.update_hack(index);
+        }
+    }
+    fn update_hack(&mut self, index: usize) {
+        let o = self.objects[index].as_ref().unwrap();
+        let mut h = o.hacking.unwrap();
+        let id = o.actor.id;
+        // Any other order clears the machine (only moves and attacks wait).
+        if Self::effectively_dead(o) || !o.ai.as_ref().is_some_and(Ai::is_idle) {
+            self.objects[index].as_mut().unwrap().hacking = None;
+            return;
+        }
+        let data = self.hack_data(index).unwrap();
+        let contained = o.contained_by.is_some();
+        if h.frames > 0 {
+            h.frames -= 1;
+            self.objects[index].as_mut().unwrap().hacking = Some(h);
+            return;
+        }
+        match h.stage {
+            Stage::Unpacking => {
+                h.stage = Stage::Hacking;
+                h.frames = if contained {
+                    data.delay_fast
+                } else {
+                    data.delay
+                };
+            }
+            Stage::Hacking => {
+                // The veterancy amount, falling back to lower levels, else 1.
+                let level = o.level.min(3) as usize;
+                let amount = (0..=level)
+                    .rev()
+                    .map(|l| data.cash[l])
+                    .find(|&a| a > 0)
+                    .unwrap_or(1);
+                let player = o.actor.player;
+                if let Some(p) = self
+                    .construction
+                    .as_mut()
+                    .and_then(|c| c.report.players.get_mut(&player))
+                {
+                    p.money = p.money.wrapping_add(amount);
+                }
+                self.add_experience_points(index, data.xp);
+                h.frames = if contained {
+                    data.delay_fast
+                } else {
+                    data.delay
+                };
+            }
+            Stage::Packing => {
+                // PACKING succeeds to AI_IDLE; the idle Hacker runs the held order.
+                self.objects[index].as_mut().unwrap().hacking = None;
+                if let Some((cmd, source)) = h.pending {
+                    match cmd {
+                        JetCommand::MoveTo(p) => self.group_move_to_position(&[id], p, source),
+                        JetCommand::Attack(t) => {
+                            self.command(id, source, |ai, view, rng, effects, _, ctx| {
+                                ai.attack_object(view, id, rng, effects, ctx, t, false, source)
+                            });
+                        }
+                    }
+                }
+                return;
+            }
+        }
+        if let Some(o) = self.objects[index].as_mut() {
+            o.hacking = Some(h);
+        }
+    }
+}

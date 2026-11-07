@@ -21,6 +21,7 @@ mod construction;
 mod contain;
 pub mod death;
 mod group;
+pub mod hack;
 mod heal;
 pub use contain::{GarrisonData, TransportData};
 pub use heal::AutoHealData;
@@ -160,6 +161,9 @@ pub enum ModuleData {
         /// JetAIUpdateModuleData: its update never sleeps.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         jet: Option<JetData>,
+        /// HackInternetAIUpdateModuleData.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hack: Option<hack::HackData>,
     },
     SlowDeath {
         tag: String,
@@ -633,6 +637,8 @@ pub enum Message {
     Enter { target: u32 },
     /// MSG_EVACUATE: selected containers order their riders out.
     Evacuate,
+    /// MSG_INTERNET_HACK: the selected Hackers start hacking.
+    InternetHack,
     /// MSG_DOCK: the selected group docks with a supply warehouse or center.
     Dock { target: u32 },
     /// MSG_QUEUE_UNIT_CREATE: template ID resolved to its catalog name by the host.
@@ -787,6 +793,8 @@ pub struct Object {
     /// DISABLED_HACKED and its end frame.
     hacked: bool,
     hacked_until: u32,
+    /// HackInternetAIUpdate's state machine.
+    hacking: Option<hack::Hacking>,
     /// SlavedUpdate::m_slaver.
     slaver: Option<u32>,
     /// OCLUpdate::m_nextCreationFrame.
@@ -1742,6 +1750,7 @@ impl World {
             paralyzed_until: 0,
             hacked: false,
             hacked_until: 0,
+            hacking: None,
             hole: None,
             unselectable: false,
             second_life: false,
@@ -3462,6 +3471,7 @@ impl World {
                 for (_, id) in ordered {
                     if id == target
                         || self.jet_gate(id, CommandSource::Player, JetCommand::Attack(target))
+                        || self.hack_gate(id, CommandSource::Player, JetCommand::Attack(target))
                     {
                         continue;
                     }
@@ -3616,6 +3626,11 @@ impl World {
                             )
                         },
                     );
+                }
+            }
+            Message::InternetHack => {
+                for id in group.unwrap_or_default() {
+                    self.hack_internet(id, CommandSource::Player);
                 }
             }
             Message::Evacuate => {

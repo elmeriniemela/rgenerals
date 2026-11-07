@@ -199,7 +199,10 @@ impl World {
         let ids: Vec<u32> = ids
             .iter()
             .copied()
-            .filter(|&id| !self.jet_gate(id, source, JetCommand::MoveTo(position)))
+            .filter(|&id| {
+                !self.jet_gate(id, source, JetCommand::MoveTo(position))
+                    && !self.hack_gate(id, source, JetCommand::MoveTo(position))
+            })
             .collect();
         let ids = ids.as_slice();
         if ids.is_empty() {

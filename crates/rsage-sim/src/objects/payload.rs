@@ -903,6 +903,7 @@ impl World {
         // SpecialAbilityUpdate's constructor sleeps until the ability starts: running the
         // started ones here is the same frame's work.
         self.update_special_abilities();
+        self.update_hacking();
         let ids: Vec<u32> = self.parachutes.keys().copied().collect();
         for id in ids {
             self.update_parachute(id);

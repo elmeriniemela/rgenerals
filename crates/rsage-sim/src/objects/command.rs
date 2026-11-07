@@ -135,6 +135,13 @@ impl World {
             | "GUARD_WITHOUT_PURSUIT"
             | "GUARD_FLYING_UNITS_ONLY"
             | "SET_RALLY_POINT" => Availability::Ready,
+            "HACK_INTERNET" => {
+                if self.hacking(id) {
+                    Availability::Restricted
+                } else {
+                    Availability::Ready
+                }
+            }
             "EVACUATE" => {
                 if self.riders(id).is_empty() {
                     Availability::Restricted
@@ -237,6 +244,7 @@ impl World {
                 self.queue_unit(id, unit, production_id);
             }
             "SELL" => self.sell_object(id),
+            "HACK_INTERNET" => self.hack_internet(id, CommandSource::Ai),
             "SPECIAL_POWER" => self.boundary(id, "command button: special powers not ported"),
             _ => self.boundary(id, "command button: kind not ported"),
         }

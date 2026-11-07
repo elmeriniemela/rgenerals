@@ -796,6 +796,22 @@ fn ai_update(
             out_of_ammo_damage_per_second: real(fields, "OutOfAmmoDamagePerSecond", 0.0),
             return_to_base_idle: uint(fields, "ReturnToBaseIdleTime", 0),
         }),
+        hack: (m.module.name == "HackInternetAIUpdate").then(|| {
+            rsage_sim::objects::hack::HackData {
+                unpack: uint(fields, "UnpackTime", 0),
+                pack: uint(fields, "PackTime", 0),
+                variation: real(fields, "PackUnpackVariationFactor", 0.0),
+                delay: uint(fields, "CashUpdateDelay", 0),
+                delay_fast: uint(fields, "CashUpdateDelayFast", 0),
+                cash: [
+                    uint(fields, "RegularCashAmount", 0),
+                    uint(fields, "VeteranCashAmount", 0),
+                    uint(fields, "EliteCashAmount", 0),
+                    uint(fields, "HeroicCashAmount", 0),
+                ],
+                xp: uint(fields, "XpPerCashUpdate", 0) as i32,
+            }
+        }),
         turret: (thing.name == "AmericaVehicleHumvee" || definitions::single_gun_turret(thing))
             .then(|| humvee_turret(fields))
             .transpose()?,
@@ -1272,7 +1288,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 name: m.module.name.clone(),
                 mux: die_mux(fields)?,
             },
-            "TransportContain" | "GarrisonContain" | "TunnelContain" => {
+            "TransportContain" | "GarrisonContain" | "TunnelContain" | "InternetHackContain" => {
                 let garrison = m.module.name == "GarrisonContain";
                 let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
                 const PORTED: [&str; 25] = [
@@ -1337,6 +1353,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                                 .then(|| real(fields, "TimeForFullHeal", 1.0)),
                             thresholds: globals.damage_thresholds,
                         }),
+                        internet_hack: m.module.name == "InternetHackContain",
                         unported: fields
                             .iter()
                             .map(|e| e.token.clone())
@@ -1511,7 +1528,6 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             | "SupplyTruckAIUpdate"
             | "ChinookAIUpdate"
             | "TransportAIUpdate"
-            // The Hacker's internet states are not ported; it moves like any unit.
             | "HackInternetAIUpdate" => ai_update(m, fields, thing, catalog, globals, false)?,
             // A helipad helicopter's JetAIUpdate (runway jets stay stubs).
             // Helipad helicopters and runway jets (`NeedsRunway`).

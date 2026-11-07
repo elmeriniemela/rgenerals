@@ -568,6 +568,7 @@ pub fn press_slot(player: &mut Playback, slot: &Slot) -> (Option<Message>, Optio
         "SELL" => (Some(Message::Sell), None),
         "STOP" => (Some(Message::DoStop), None),
         "EVACUATE" => (Some(Message::Evacuate), None),
+        "HACK_INTERNET" => (Some(Message::InternetHack), None),
         "DOZER_CONSTRUCT_CANCEL" => (Some(Message::DozerCancelConstruct), None),
         "ATTACK_MOVE" => (None, Some(Mode::AttackMove)),
         "GUARD" => (None, Some(Mode::Guard(0))),

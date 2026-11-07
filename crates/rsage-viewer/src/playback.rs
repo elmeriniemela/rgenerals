@@ -267,6 +267,7 @@ mod tests {
                         mood: None,
                         turret: None,
                         jet: None,
+                        hack: None,
                     },
                     objects::MODULEINTERFACE_UPDATE,
                 ),

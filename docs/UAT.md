@@ -515,3 +515,13 @@ cargo run --release -p rsage-viewer -- scenarios/china-hackers.json --paused
 Change: a Hacker walks up to an enemy power plant, unpacks and keeps it disabled (its owner loses the
 power); one Black Lotus steals $1000 from a supply center, another freezes a Humvee for 15 seconds.
 Look at: the units stopping at range for a few seconds before the effect, the HUD money change.
+
+## Internet hacking
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/china-internet-hack.json --paused
+```
+
+Change: the Hacker's Internet Hack button unpacks him and pays $5 every two seconds; a Hacker
+entering an Internet Center hacks there. Look at: the money counter, the Hacker packing up for a few
+seconds before walking when ordered to move.

@@ -45,6 +45,9 @@ pub struct TransportData {
     /// A `GarrisonContain` (otherwise TransportContain).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub garrison: Option<GarrisonData>,
+    /// InternetHackContain: a Hacker that enters starts hacking.
+    #[serde(default)]
+    pub internet_hack: bool,
 }
 
 /// `GarrisonContainModuleData` extras and the host-read garrison points.
@@ -389,6 +392,9 @@ impl World {
             self.recalc_garrison_owner(ci);
         }
         self.redeploy_occupants(container);
+        if self.transport_data(ci).is_some_and(|d| d.internet_hack) {
+            self.hack_internet(rider, CommandSource::Ai);
+        }
         // OBJECT_STATUS_UNSELECTABLE: the client drops it from the selection.
         for selection in self.selections.values_mut() {
             selection.retain(|&s| s != rider);

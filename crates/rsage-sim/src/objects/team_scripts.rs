@@ -868,6 +868,7 @@ mod tests {
                 mood: None,
                 turret: None,
                 jet: None,
+                hack: None,
             },
             interfaces: MODULEINTERFACE_UPDATE,
             phase: Phase::Initial,

@@ -34,6 +34,7 @@ fn ai() -> ModuleSpec {
             mood: None,
             turret: None,
             jet: None,
+            hack: None,
         },
         MODULEINTERFACE_UPDATE,
         Phase::Initial,
