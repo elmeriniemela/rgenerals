@@ -322,7 +322,10 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             source: s(0),
             target: s(1),
         },
-        "TEAM_HUNT_WITH_COMMAND_BUTTON" => Action::TeamHunt { team: s(0) },
+        "TEAM_HUNT_WITH_COMMAND_BUTTON" => Action::TeamHuntWithButton {
+            team: s(0),
+            ability: s(1),
+        },
         "TEAM_GARRISON_NEAREST_BUILDING" => Action::TeamGarrisonNearest { team: s(0) },
         "TEAM_MOVE_TOWARDS_NEAREST_OBJECT_TYPE" => Action::TeamMoveTowardsNearest {
             team: s(0),

@@ -34,6 +34,14 @@ impl Button {
     }
 }
 
+/// `CommandSet`s: each template's buttons and every set by its own name (for
+/// CommandSetUpgrade's overrides).
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Sets {
+    pub templates: std::collections::BTreeMap<String, Vec<String>>,
+    pub named: std::collections::BTreeMap<String, Vec<String>>,
+}
+
 /// `CommandAvailability`: how the control bar shows a button for one object.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Availability {

@@ -37,6 +37,7 @@ fn is_every_source(v: &u32) -> bool {
 }
 /// CommandSourceType values.
 pub const FROM_PLAYER: u32 = 0;
+pub const FROM_SCRIPT: u32 = 1;
 pub const FROM_AI: u32 = 2;
 /// `CMD_DEFAULT_SWITCH_WEAPON` (4) is tested as a mask, which is the FROM_AI bit.
 const DEFAULT_SWITCH_AS_MASK: u32 = 4;

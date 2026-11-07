@@ -158,3 +158,35 @@ fn ranger_capture() {
         ],
     }));
 }
+
+/// TEAM_HUNT_WITH_COMMAND_BUTTON: a scripted Colonel Burton scans for the closest enemy
+/// his timed charge can take, walks over and blows it up, then rescans and charges the
+/// farther one once the charge is ready again.
+#[test]
+fn script_hunts_with_a_command_button() {
+    let script = json!({
+        "name": "Burton Hunt", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "team_hunt_with_button", "team": "teamplayer0",
+            "ability": "Command_ColonelBurtonTimedDemoCharge"}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "AmericaInfantryColonelBurton", [1250.0, 700.0, 0.0]],
+            [901, 2, "ChinaPowerPlant", [1450.0, 700.0, 0.0]],
+            [902, 2, "ChinaPowerPlant", [1250.0, 1000.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "expect": [
+            {"tick": 1100, "object": 901, "see": "Burton's first charge destroyed the nearer plant", "removed": true},
+            {"tick": 1100, "object": 902, "see": "The farther plant still stands", "health": 1500},
+            {"tick": 2500, "object": 902, "see": "His rescan charged and destroyed it too", "removed": true},
+        ],
+    }));
+}

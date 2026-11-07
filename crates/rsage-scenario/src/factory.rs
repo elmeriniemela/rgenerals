@@ -1081,6 +1081,11 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             },
             "LifetimeUpdate" => ModuleData::Lifetime { tag },
             "DeletionUpdate" => ModuleData::Deletion { tag },
+            "CommandButtonHuntUpdate" => ModuleData::CommandButtonHunt {
+                tag,
+                scan_frames: uint(fields, "ScanRate", 30),
+                scan_range: real(fields, "ScanRange", 9999.0),
+            },
             "ParkingPlaceBehavior" => ModuleData::ParkingPlace { tag },
             "AutoFindHealingUpdate" => ModuleData::AutoFindHealing { tag },
             "InactiveBody" => ModuleData::InactiveBody { tag },

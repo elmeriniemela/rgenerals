@@ -102,6 +102,8 @@ pub struct Qualifiers {
 #[serde(rename_all = "snake_case")]
 pub enum CommandSource {
     Player,
+    /// CMD_FROM_SCRIPT.
+    Script,
     Ai,
 }
 
@@ -1979,7 +1981,7 @@ impl Ai {
         mode: u8,
         mobile: bool,
     ) -> bool {
-        if !self.allowed(world.effectively_dead(id), false, CommandSource::Ai) || !mobile {
+        if !self.allowed(world.effectively_dead(id), false, CommandSource::Script) || !mobile {
             return false;
         }
         self.s.guard.set_target(guard::TARGET_AREA);
@@ -1992,7 +1994,7 @@ impl Ai {
             rng,
             effects,
             ctx,
-            CommandSource::Ai,
+            CommandSource::Script,
             AI_GUARD,
             |_| {},
         );

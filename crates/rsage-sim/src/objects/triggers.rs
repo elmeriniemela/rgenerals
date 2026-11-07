@@ -206,19 +206,23 @@ impl World {
             }
             let t = &self.templates[o.template];
             let mobile = !t.is_kind_of("IMMOBILE") && !t.is_kind_of("PROJECTILE");
-            self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
-                ai.guard_area(
-                    view,
-                    id,
-                    rng,
-                    effects,
-                    ctx,
-                    area,
-                    center,
-                    GUARDMODE_NORMAL,
-                    mobile,
-                )
-            });
+            self.command(
+                id,
+                CommandSource::Script,
+                |ai, view, rng, effects, _, ctx| {
+                    ai.guard_area(
+                        view,
+                        id,
+                        rng,
+                        effects,
+                        ctx,
+                        area,
+                        center,
+                        GUARDMODE_NORMAL,
+                        mobile,
+                    )
+                },
+            );
         }
     }
 }

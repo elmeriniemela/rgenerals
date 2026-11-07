@@ -678,8 +678,18 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         initial
             .enable_upgrades(store.upgrade_templates())
             .map_err(Error)?;
+        let control_bar = store.control_bar(vfs, &templates);
+        let names = |sets: &BTreeMap<String, Vec<(usize, String)>>| {
+            sets.iter()
+                .map(|(k, v)| (k.clone(), v.iter().map(|(_, b)| b.clone()).collect()))
+                .collect()
+        };
+        let sets = rsage_sim::command::Sets {
+            templates: names(&control_bar.command_sets),
+            named: names(&control_bar.named_sets),
+        };
         initial
-            .enable_command_buttons(store.command_buttons())
+            .enable_command_buttons(store.command_buttons(), sets)
             .map_err(Error)?;
         let powers = templates
             .iter()
@@ -746,7 +756,6 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         };
         let initial: World = initial.into();
         expect::validate(&expectations, &initial, scenario.tick_limit)?;
-        let control_bar = store.control_bar(vfs, &templates);
         let player_templates = skirmish
             .iter()
             .flat_map(|s| &s.players)
@@ -864,6 +873,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::ParticleCannon { .. } => ("ParticleUplinkCannonUpdate", true),
                 ModuleData::GrantUpgrade { .. } => ("GrantUpgradeCreate", true),
                 ModuleData::Deletion { .. } => ("DeletionUpdate", true),
+                ModuleData::CommandButtonHunt { .. } => ("CommandButtonHuntUpdate", true),
                 ModuleData::RebuildHole { .. } => ("RebuildHoleBehavior", true),
                 ModuleData::RebuildHoleExpose { .. } => ("RebuildHoleExposeDie", true),
                 ModuleData::BaseRegenerate { .. } => ("BaseRegenerateUpdate", true),

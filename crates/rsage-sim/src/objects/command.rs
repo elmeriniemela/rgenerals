@@ -7,7 +7,11 @@ use crate::scripts::Engine;
 
 impl World {
     /// Prepare the stock `CommandButton` definitions once, before simulation.
-    pub fn enable_command_buttons(&mut self, buttons: Vec<Button>) -> Result<(), String> {
+    pub fn enable_command_buttons(
+        &mut self,
+        buttons: Vec<Button>,
+        sets: crate::command::Sets,
+    ) -> Result<(), String> {
         if self.tick != 0 || !self.retained.command_buttons.is_empty() {
             return Err("command buttons must be prepared once before simulation".into());
         }
@@ -15,7 +19,9 @@ impl World {
         identity.update(&self.config_crc.to_le_bytes());
         identity.update(b"command-buttons-v1");
         identity.update(&serde_json::to_vec(&buttons).map_err(|e| e.to_string())?);
+        identity.update(&serde_json::to_vec(&sets).map_err(|e| e.to_string())?);
         self.config_crc = identity.value();
+        self.retained.command_sets = Arc::new(sets);
         self.retained.command_buttons =
             Arc::new(buttons.into_iter().map(|b| (b.name.clone(), b)).collect());
         Ok(())
@@ -244,7 +250,7 @@ impl World {
                 self.queue_unit(id, unit, production_id);
             }
             "SELL" => self.sell_object(id),
-            "HACK_INTERNET" => self.hack_internet(id, CommandSource::Ai),
+            "HACK_INTERNET" => self.hack_internet(id, CommandSource::Script),
             "SPECIAL_POWER" => {
                 let Some(power) = &button.special_power else {
                     return;

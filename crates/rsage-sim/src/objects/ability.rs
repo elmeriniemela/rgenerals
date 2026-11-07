@@ -43,7 +43,7 @@ pub struct StickyData {
     pub weapon: Option<String>,
 }
 /// `GeometryInfo::getBoundingCircleRadius`.
-fn bounding_circle(g: crate::partition::Geometry) -> f32 {
+pub(super) fn bounding_circle(g: crate::partition::Geometry) -> f32 {
     match g.shape {
         crate::partition::Shape::Box => g.major.hypot(g.minor),
         _ => g.major,
@@ -110,7 +110,7 @@ fn kind_of(name: &str) -> Option<Kind> {
     })
 }
 impl World {
-    fn power_kind(&self, power: &str) -> &str {
+    pub(super) fn power_kind(&self, power: &str) -> &str {
         self.retained
             .special_powers
             .get(power)

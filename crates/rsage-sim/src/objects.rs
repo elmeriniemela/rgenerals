@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 pub mod ability;
 mod assault;
+mod button_hunt;
 mod command;
 mod construction;
 mod contain;
@@ -242,6 +243,12 @@ pub enum ModuleData {
     Deletion {
         tag: String,
     },
+    /// CommandButtonHuntUpdate: hunts with a script's command button.
+    CommandButtonHunt {
+        tag: String,
+        scan_frames: u32,
+        scan_range: f32,
+    },
     /// ParticleUplinkCannonUpdate.
     ParticleCannon {
         tag: String,
@@ -415,6 +422,7 @@ impl ModuleData {
             | Self::Flammable { tag, .. }
             | Self::GrantUpgrade { tag, .. }
             | Self::Deletion { tag }
+            | Self::CommandButtonHunt { tag, .. }
             | Self::RebuildHole { tag, .. }
             | Self::RebuildHoleExpose { tag, .. }
             | Self::ParticleCannon { tag, .. }
@@ -809,6 +817,8 @@ pub struct Object {
     flame: payload::FlameState,
     /// The running SpecialAbilityUpdate.
     ability: Option<ability::Ability>,
+    /// CommandButtonHuntUpdate's m_commandButtonName.
+    hunt_button: Option<String>,
     /// DISABLED_HACKED and its end frame.
     hacked: bool,
     hacked_until: u32,
@@ -1056,6 +1066,8 @@ struct RetainedSpecs {
     upgrades: Arc<BTreeMap<String, crate::upgrade::Template>>,
     /// `CommandButton` definitions by name.
     command_buttons: Arc<BTreeMap<String, crate::command::Button>>,
+    /// Each template's `CommandSet` buttons and every set by its own name.
+    command_sets: Arc<crate::command::Sets>,
     /// `SpecialPower` definitions by name and each template's special power modules.
     special_powers: Arc<BTreeMap<String, crate::special_power::Template>>,
     special_power_specs: Arc<[crate::special_power::Spec]>,
@@ -1839,6 +1851,7 @@ impl World {
             beam: None,
             flame: Default::default(),
             ability: None,
+            hunt_button: None,
             slaver: None,
             next_ocl: 0,
             stealthed: false,
@@ -3019,6 +3032,7 @@ impl World {
         };
         let from = match from {
             ai::CommandSource::Player => crate::weapon_set::FROM_PLAYER,
+            ai::CommandSource::Script => crate::weapon_set::FROM_SCRIPT,
             ai::CommandSource::Ai => crate::weapon_set::FROM_AI,
         };
         // A locked weapon stays the current one.
@@ -3951,6 +3965,9 @@ impl World {
                 }
                 // LifetimeUpdate::update: kill (not destroy) when time is up.
                 ModuleData::RebuildHole { .. } => self.update_rebuild_hole(index, slot),
+                ModuleData::CommandButtonHunt { .. } => {
+                    self.update_command_button_hunt(index, slot)
+                }
                 ModuleData::Deletion { .. } => {
                     destroy_list.push(self.objects[index].as_ref().unwrap().actor.id);
                     SLEEP_FOREVER
@@ -5607,6 +5624,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::Dock { .. }
         | ModuleData::Lifetime { .. }
         | ModuleData::Deletion { .. }
+        | ModuleData::CommandButtonHunt { .. }
         | ModuleData::FiringTracker { .. }
         | ModuleData::ParkingPlace { .. }
         | ModuleData::AutoFindHealing { .. }

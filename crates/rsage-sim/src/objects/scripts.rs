@@ -714,6 +714,9 @@ impl World {
                 Action::TeamUseCommandButton { team, ability } => {
                     self.team_use_command_button(engine, team, ability)
                 }
+                Action::TeamHuntWithButton { team, ability } => {
+                    self.team_hunt_with_button(engine, team, ability)
+                }
                 Action::WarehouseSetValue { warehouse, cash } => {
                     self.warehouse_set_value(warehouse, *cash)
                 }

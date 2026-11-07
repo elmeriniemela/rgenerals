@@ -31,5 +31,7 @@ cargo run --release -p rsage-viewer -- scenarios/skirmish-play-gla.json
 
 USA AI: the units of a hunting attack wave focus their fire on one target together
 (the next target once it dies) instead of each shooting its own closest enemy. Around
-12 minutes its Strategy Center switches to Hold the Line.
+12 minutes its Strategy Center switches to Hold the Line. Hunting Missile Defenders fire laser-guided
+missiles at your vehicles and a hunting Colonel Burton plants timed charges on your
+buildings.
 

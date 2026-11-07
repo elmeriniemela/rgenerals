@@ -284,7 +284,7 @@ impl World {
             let projectile = self.templates[o.template].is_kind_of("PROJECTILE");
             self.command(
                 id,
-                CommandSource::Ai,
+                CommandSource::Script,
                 |ai, view, rng, effects, data, ctx| {
                     let ModuleData::AiUpdate {
                         forbid_player_commands,
@@ -301,7 +301,7 @@ impl World {
                         ctx,
                         projectile,
                         forbid_player_commands,
-                        CommandSource::Ai,
+                        CommandSource::Script,
                     )
                 },
             );
@@ -384,7 +384,7 @@ impl World {
             })
             .collect();
         if !group.is_empty() {
-            self.group_move_to_position(&group, goal, CommandSource::Ai);
+            self.group_move_to_position(&group, goal, CommandSource::Script);
         }
     }
     /// AISkirmishPlayer::checkBridges: from `waypoint` along the waypoint list, a
@@ -442,19 +442,23 @@ impl World {
                 continue;
             }
             let mobile = !self.templates[o.template].is_kind_of("IMMOBILE");
-            self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
-                ai.follow_waypoint_path(
-                    view,
-                    id,
-                    rng,
-                    effects,
-                    ctx,
-                    waypoint,
-                    false,
-                    mobile,
-                    CommandSource::Ai,
-                )
-            });
+            self.command(
+                id,
+                CommandSource::Script,
+                |ai, view, rng, effects, _, ctx| {
+                    ai.follow_waypoint_path(
+                        view,
+                        id,
+                        rng,
+                        effects,
+                        ctx,
+                        waypoint,
+                        false,
+                        mobile,
+                        CommandSource::Script,
+                    )
+                },
+            );
         }
     }
     /// ScriptEngine::setPriorityThing: the set (created on first use, at most 255
@@ -621,18 +625,22 @@ impl World {
                 let Some(id) = riders.next() else {
                     return;
                 };
-                self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
-                    ai.enter_object(
-                        view,
-                        id,
-                        rng,
-                        effects,
-                        ctx,
-                        building,
-                        true,
-                        CommandSource::Ai,
-                    )
-                });
+                self.command(
+                    id,
+                    CommandSource::Script,
+                    |ai, view, rng, effects, _, ctx| {
+                        ai.enter_object(
+                            view,
+                            id,
+                            rng,
+                            effects,
+                            ctx,
+                            building,
+                            true,
+                            CommandSource::Script,
+                        )
+                    },
+                );
             }
         }
     }
@@ -674,7 +682,7 @@ impl World {
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, p)| p);
         if let Some(goal) = goal {
-            self.group_move_to_position(&group, goal, CommandSource::Ai);
+            self.group_move_to_position(&group, goal, CommandSource::Script);
         }
     }
     /// Player::sellEverythingUnderTheSun: its buildings.
@@ -702,18 +710,22 @@ impl World {
             }
             let t = &self.templates[o.template];
             let (mobile, projectile) = (!t.is_kind_of("IMMOBILE"), t.is_kind_of("PROJECTILE"));
-            self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
-                ai.hunt(
-                    view,
-                    id,
-                    rng,
-                    effects,
-                    ctx,
-                    mobile,
-                    projectile,
-                    CommandSource::Ai,
-                )
-            });
+            self.command(
+                id,
+                CommandSource::Script,
+                |ai, view, rng, effects, _, ctx| {
+                    ai.hunt(
+                        view,
+                        id,
+                        rng,
+                        effects,
+                        ctx,
+                        mobile,
+                        projectile,
+                        CommandSource::Script,
+                    )
+                },
+            );
         }
     }
     /// doTeamEnterNamed: groupEnter, every AI member's aiEnter into the named unit.
@@ -730,18 +742,22 @@ impl World {
                 continue;
             }
             let mobile = !self.templates[o.template].is_kind_of("IMMOBILE");
-            self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
-                ai.enter_object(
-                    view,
-                    id,
-                    rng,
-                    effects,
-                    ctx,
-                    target,
-                    mobile,
-                    CommandSource::Ai,
-                )
-            });
+            self.command(
+                id,
+                CommandSource::Script,
+                |ai, view, rng, effects, _, ctx| {
+                    ai.enter_object(
+                        view,
+                        id,
+                        rng,
+                        effects,
+                        ctx,
+                        target,
+                        mobile,
+                        CommandSource::Script,
+                    )
+                },
+            );
         }
     }
     /// doTeamExitAll: groupEvacuate, each member container's riders exit (an
@@ -763,9 +779,17 @@ impl World {
             for rider in self.riders(container) {
                 self.command(
                     rider,
-                    CommandSource::Ai,
+                    CommandSource::Script,
                     |ai, view, rng, effects, _, ctx| {
-                        ai.exit_object(view, rider, rng, effects, ctx, container, CommandSource::Ai)
+                        ai.exit_object(
+                            view,
+                            rider,
+                            rng,
+                            effects,
+                            ctx,
+                            container,
+                            CommandSource::Script,
+                        )
                     },
                 );
             }

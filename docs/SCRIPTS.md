@@ -248,7 +248,6 @@ each entry leaves this list when it is ported.
 
 | Boundary | Reached | Original |
 |---|---|---|
-| TEAM_HUNT_WITH_COMMAND_BUTTON hunts without its button (silent) | Laser-guided missiles, Burton's charges, capture | ScriptActions `doTeamHuntWithCommandButton` |
 | Team idle/destroyed/sighted hooks, reinforcements | 10 from frame 2237 | Team `updateState`, TeamTemplateInfo `m_scriptOnIdle` and siblings |
 | TEAM_LOAD_TRANSPORTS partition | 7 from frame 6633 | ScriptActions `doLoadAllTransports` |
 | moveAllies, findClosestPath | 13 + 1 from frame 9028 | AIUpdate `aiMoveAwayFromUnit`, AIPathfind `findClosestPath` |
@@ -295,6 +294,21 @@ reach BattlePlanUpdate and members without the power do nothing. A member disabl
 low power ignores the button. The other kinds (weapon switch, fire weapon, stop) record
 a boundary note. In the playable skirmish the default team presses Hold the Line at
 frame 21773; an installed test runs the script on a Strategy Center.
+TEAM_HUNT_WITH_COMMAND_BUTTON (`doTeamHuntWithCommandButton`) takes object-target
+special powers, weapon and enter buttons. Each member with an AI whose current
+`CommandSet` holds the button and that has a `CommandButtonHuntUpdate` idles (from the
+AI), updates once and wakes every ScanRate (30 frames). Any later script or player
+command ends the hunt. While idle and its ability is not running, the member scans
+within ScanRange (9999) near to far for enemies (a building capture also takes neutral
+buildings, never its own or allies'), skips undetected stealth, already disabled
+vehicles for the vehicle hack and targets the ability refuses, weighs them like
+findClosestEnemy (attack info priority, else ScanRange less the distance, less the
+distance over AttackPriorityDistanceModifier, at least 1) and uses the button at the
+best one through the player's readiness path; a disabled member does nothing. The
+original's check for own mines near charge targets never runs (it sits under the
+capture branch). Weapon and enter hunts record a boundary note; the stock USA scripts
+use only the laser-guided missiles, Burton's timed charge and Ranger capture. An
+installed test has a scripted Burton charge the nearer and then the farther plant.
 WAREHOUSE_SET_VALUE (`doSetWarehouseValue`) sets the named supply warehouse to
 ceil(cash / BaseValuePerSupplyBox) boxes. In the playable skirmish the power
 plant team presses Control Rods at tick 1023. The player command bar reuses the same

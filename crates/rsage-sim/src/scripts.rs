@@ -299,6 +299,11 @@ pub enum Action {
         team: String,
         ability: String,
     },
+    /// TEAM_HUNT_WITH_COMMAND_BUTTON: CommandButtonHuntUpdate's hunt with the button.
+    TeamHuntWithButton {
+        team: String,
+        ability: String,
+    },
     /// WAREHOUSE_SET_VALUE on the named warehouse.
     WarehouseSetValue {
         warehouse: String,
