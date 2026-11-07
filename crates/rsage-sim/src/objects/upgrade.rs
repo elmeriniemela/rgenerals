@@ -399,7 +399,8 @@ impl World {
         let o = self.objects[index].as_mut().unwrap();
         o.template = variant;
         if let Some(clip) = clip {
-            o.actor.ammo = clip;
+            // ClipSize 0 is an unlimited clip.
+            o.actor.ammo = if clip == 0 { i32::MAX as u32 } else { clip };
         }
     }
     /// `Player::addPowerBonus` (`sign` 1) or `removePowerBonus` (-1): production changes
