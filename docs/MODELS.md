@@ -129,8 +129,10 @@ contiguous binding runs. UVs use original `U, 1.0f - V` arithmetic. The body use
 white ambient/diffuse, zero emissive, opacity one, ONE/ZERO blending and depth
 writes. The muzzle uses zero diffuse, white emissive, opacity zero, ONE/ONE blending
 and no depth writes. Both use LEQUAL. Opacity zero does not hide additive RGB.
-Alpha test retains the original 0x60 GREATEREQUAL reference. Other
-shader/mapping/color-array/detail/prelit branches reject, as does per-face UV remapping;
+Alpha test retains the original 0x60 GREATEREQUAL reference. A pass's per-vertex
+DCG/DIG/SCG color arrays are read past (the vertex material's colors draw), and an unlit
+PriGradient DISABLE shader draws as MODULATE. Other
+shader/mapping/detail/prelit branches reject, as does per-face UV remapping;
 a texture's info chunk (mip levels, colormap/bumpmap type, as on the stock airfield) is
 read past. Geometry-only synthetic
 models retain the diagnostic white fallback.

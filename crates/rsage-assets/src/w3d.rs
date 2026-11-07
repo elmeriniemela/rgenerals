@@ -345,14 +345,17 @@ fn material(
         .iter()
         .find(|c| c.id == 0x38)
         .ok_or_else(|| Error("W3D material pass missing".into()))?;
-    only(pass, &[0x39, 0x3a, 0x48])?;
+    // W3D_CHUNK_DCG/DIG/SCG per-vertex colors are read past: the static preview keeps
+    // the vertex material's colors.
+    only(pass, &[0x39, 0x3a, 0x3b, 0x3c, 0x3e, 0x48])?;
     let triangle_shader_ids = material_ids(pass.one(0x3a)?.data, nt, shaders.len())?;
     for &id in &triangle_shader_ids {
         let shader = &shaders[id];
         if shader[0] != 3
             || shader[1] > 1
             || !matches!((shader[7], shader[3]), (1, 0 | 1) | (2, 5))
-            || shader[5] != 1
+            // PriGradient DISABLE (unlit) draws as MODULATE.
+            || shader[5] > 1
             || shader[6] != 0
             || shader[8] > 1
             || shader[12] > 1
