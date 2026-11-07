@@ -898,7 +898,8 @@ mod tests {
                 preventing_aim: false,
             },
             module_tags: None,
-            team: None,
+            // Placed on the singleton, which placement activates.
+            team: Some("attackers".into()),
         };
         let s = Scenario {
             schema_version: 2,
@@ -909,7 +910,12 @@ mod tests {
             objects: vec![setup(1, "Unit", 5.5), setup(3, "Rock", 50.5)],
             players: Some(Registry {
                 players: vec![player(1000, "", 0), player(2, "ai", 1)],
-                teams: vec![team("team", 1000), team("teamai", 2), team("attackers", 2)],
+                teams: vec![
+                    team("team", 1000),
+                    team("teamai", 2),
+                    team("attackers", 2),
+                    team("reserve", 2),
+                ],
             }),
             ..Default::default()
         };
@@ -966,10 +972,8 @@ mod tests {
             max_recruit_distance: 10.0,
             attack_priority_distance: 100.0,
         };
-        w.enable_team_production(vec![spec(0), spec(1), attackers], rules)
+        w.enable_team_production(vec![spec(0), spec(1), attackers, spec(3)], rules)
             .unwrap();
-        w.assign_team_instance(1, 2);
-        w.assign_team_instance(3, 2);
         w.enable_scripts(vec![List {
             player: 2,
             difficulty: Difficulty::Normal,
@@ -1126,6 +1130,26 @@ mod tests {
         assert_eq!(at("CENTER1"), Some(0));
         assert_eq!(at("Center3"), None);
         assert_eq!(at(""), None);
+    }
+
+    /// TeamFactory::initTeam creates singletons inactive: the default teams
+    /// (setDefaultTeam) and placed objects' teams activate, an unused one stays out of
+    /// scripts' reach.
+    #[test]
+    fn singleton_teams_start_inactive() {
+        let w = world(vec![], &[]);
+        let active: Vec<bool> = w
+            .teams
+            .as_ref()
+            .unwrap()
+            .instances
+            .iter()
+            .map(|t| t.active)
+            .collect();
+        assert_eq!(active, [true, true, true, false]);
+        let engine = w.scripts.as_ref().unwrap();
+        assert_eq!(w.script_team(engine, "attackers"), Some(2));
+        assert_eq!(w.script_team(engine, "reserve"), None);
     }
 
     /// Team::updateState: onIdle runs on every frame after the first the AI members are

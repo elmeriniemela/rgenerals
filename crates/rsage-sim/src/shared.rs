@@ -68,6 +68,9 @@ pub struct Definitions {
     /// in weapon choice).
     #[serde(default, skip_serializing_if = "no_extra_weapons")]
     pub extra_weapons: [Option<SlotWeapon>; 2],
+    /// `WeaponLockSharedAcrossSets`: switching to this set keeps the weapon lock.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub weapon_lock_shared: bool,
 }
 fn no_extra_weapons(v: &[Option<SlotWeapon>; 2]) -> bool {
     v.iter().all(Option::is_none)

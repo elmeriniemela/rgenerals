@@ -143,8 +143,9 @@ the `Player_N_Rally` waypoint, else half the building's bounding-sphere radius s
 of it (0.7 to 1.3 radii); a mobile unit takes its adjusted pathfinder destination. A
 unit with no position is skipped. Money is the template's StartMoney, else the lobby
 cash (Player::init). Objects are placed after the map objects, once movement and
-construction exist; the building's power counts at once. onBuildComplete create
-modules, teams and player stats are boundaries. Tournament Desert has no rally
+construction exist; the building's power counts at once. Their `onBuildComplete`
+effects (special powers, supply centers, granted upgrades, weapon locks) run as the
+host enables those systems; player stats are a boundary. Tournament Desert has no rally
 waypoints. Evidence: `skirmish::skirmish_start` checks the start objects; the playable
 skirmish is a game against the stock-script USA AI ([SCRIPTS](SCRIPTS.md#skirmish-ai-base-building)).
 
@@ -180,8 +181,10 @@ fluff stay client-side, and every other entry is created in file order on
 angle. Map sides become players 1000 + side index; a skirmish validates against its own
 teams ([SCRIPTS](SCRIPTS.md#players-and-teams)). The ported property subset is
 `objectInitialHealth` 100 and negative `objectMaxHPs` (no-ops); other values are
-rejected, and other property effects and onBuildComplete/team activation are recorded
-per object as boundaries. Every created object goes through `addObjectToPathfindMap` in
+rejected, and other property effects are recorded per object as boundaries.
+`onBuildComplete` runs as for start objects, and enabling teams runs `setActive` on each
+placed object's team. TeamFactory creates other singletons inactive: only the players'
+default teams (`setDefaultTeam`) start active, so scripts cannot name an unused one. Every created object goes through `addObjectToPathfindMap` in
 creation order, so immobile structures become Pathfinder obstacles
 ([PATHFINDING](PATHFINDING.md#route-search)); destruction removes them. Map units
 move and occupy pathfinder cells like scenario units. The map sides list no allies/enemies, so map players

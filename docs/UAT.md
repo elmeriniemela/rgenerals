@@ -39,3 +39,6 @@ buildings.
 Movement: park several of your vehicles in a tight row across a dozer's way and order
 the dozer through them. The vehicle in its path drives a few cells aside (pushing a
 neighbour along if needed) and the dozer passes.
+
+USA AI Rangers keep firing rifles after the AI buys flash-bang grenades; they never
+throw a grenade on their own.

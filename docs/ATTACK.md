@@ -147,6 +147,17 @@ them. `tools/combat.py` extracts the original Weapon.cpp, Armor.cpp and
 ActiveBody.cpp methods for the attack oracle. Every unported Behavior module of
 a template is a stub ([OBJECTS](OBJECTS.md)).
 
+### Weapon locks
+
+`WeaponSet::setWeaponLock` makes a slot current and keeps it through weapon choice.
+LockWeaponCreate's `onBuildComplete` locks `SlotToLock` permanently (the Ranger's
+rifle); a temporary lock (laser missiles, a dead laser's PRIMARY) never replaces a
+permanent one, and attack, move, guard, enter and stop orders release only temporary
+locks. A new weapon set (WeaponSetUpgrade) refills every slot's clip and releases every
+lock unless the set has `WeaponLockSharedAcrossSets`, so a Ranger with flash-bangs keeps
+its rifle until switched; the player's SWITCH_WEAPON button is not ported. Evidence:
+`combat::ranger_flash_bang_stays_locked`.
+
 ### Damage-type integration
 
 | Lifecycle | Original source | Shared path |

@@ -24,14 +24,17 @@ impl World {
         {
             return Err("invalid fresh team production setup".into());
         }
+        // TeamFactory::initTeam creates singletons inactive; Player::setDefaultTeam
+        // activates each player's default team.
+        let defaults: Vec<usize> = registry.players.iter().map(|p| p.default_team).collect();
         let instances = registry
             .teams
             .iter()
             .enumerate()
             .map(|(i, t)| Instance {
                 prototype: i,
-                active: t.singleton,
-                created: t.singleton,
+                active: defaults.contains(&i),
+                created: defaults.contains(&i),
                 removed: !t.singleton,
                 generic: [true; 16],
                 waypoint: None,
@@ -47,11 +50,13 @@ impl World {
             rules,
             instances,
         }));
+        // Map and start objects joined their team before the first frame; their
+        // placement ran team->setActive().
         for o in self.objects.iter_mut().flatten() {
             if let Some(t) = o.team {
                 o.team_instance = Some(t as u32);
                 let instance = &mut self.teams.as_mut().unwrap().instances[t];
-                instance.created |= instance.removed;
+                instance.created |= !instance.active;
                 instance.removed = false;
                 instance.active = true;
             }

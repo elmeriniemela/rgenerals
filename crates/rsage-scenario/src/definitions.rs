@@ -177,6 +177,7 @@ pub fn load_named(
                 | "AutoChooseSources"
                 | "PreferredAgainst"
                 | "ShareWeaponReloadTime"
+                | "WeaponLockSharedAcrossSets"
         )
     }) {
         return Err(Error("unsupported unconditional WeaponSet field".into()));
@@ -256,6 +257,11 @@ pub fn load_named(
         aim_delta: 0.0,
         return_to_base: false,
         extra_weapons: [None, None],
+        weapon_lock_shared: weapon_set
+            .iter()
+            .rev()
+            .find(|e| e.token == "WeaponLockSharedAcrossSets")
+            .is_some_and(|e| matches!(e.value, Value::Bool(true))),
         excluded_modules: declared_behaviors(catalog, unit),
     };
     apply_weapon(template, &one("Weapon", &weapon)?, positioned, &mut d)?;

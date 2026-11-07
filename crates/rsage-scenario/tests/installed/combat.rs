@@ -359,3 +359,28 @@ fn nuke_cannon_deploy() {
         ],
     }));
 }
+
+/// A Ranger keeps its rifle after the flash-bang upgrade: LockWeaponCreate locked the
+/// primary weapon permanently and the upgraded set shares the lock, so it answers the
+/// approaching Rebel with rifle bursts only (unlocked, it adds a grenade).
+#[test]
+fn ranger_flash_bang_stays_locked() {
+    play(json!({
+        "money": [[1, 5000], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaBarracks", [1000.0, 1300.0, 40.0]],
+            [2, 1, "AmericaInfantryRanger", [1000.0, 1000.0, 40.0]],
+            [3, 2, "GLAInfantryRebel", [1400.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaRangerFlashBangGrenade"}],
+            [1000, 2, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [1001, 2, {"type": "do_move_to", "position": [1100.0, 1000.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 1500, "object": 2, "see": "The upgraded Ranger fought back with its rifle only", "state": "AI_ATTACK_OBJECT", "shots": 3, "money": 4200},
+            {"tick": 1500, "object": 3, "see": "Rifle bursts hurt the Rebel", "health": 105.0},
+        ],
+    }));
+}

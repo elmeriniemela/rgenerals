@@ -111,10 +111,8 @@ impl World {
             let brown_out = p.production < p.consumption;
             self.power_brown_out(player, brown_out);
         }
-        self.boundary(
-            id,
-            "start: onBuildComplete create modules and team activation not ported",
-        );
+        // onBuildComplete and team->setActive() run when the special power, supply,
+        // upgrade and team systems are enabled (PreorderCreate is presentation only).
         Ok(id)
     }
 }

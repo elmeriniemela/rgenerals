@@ -14,15 +14,19 @@ its order. Done: the list itself (SkirmishAmerica uses no sequential-script wait
 `teamAttackCommonTarget` sharing in hunt, guard, mood and attack states, and script
 special-power buttons, TEAM_HUNT_WITH_COMMAND_BUTTON's CommandButtonHuntUpdate, team
 onDestroyed/onIdle hooks, TEAM_LOAD_TRANSPORTS's partition, moveAllies,
-computeAttackPath's findClosestPath fallback. Next: map and start objects'
-onBuildComplete and team activation. When the list is
+computeAttackPath's findClosestPath fallback, map and start objects' onBuildComplete
+and team activation (with LockWeaponCreate's permanent weapon lock). Next: production's
+and construction's completion callbacks (89 and 25 notes on the 54k run,
+[PRODUCTION](PRODUCTION.md), [CONSTRUCTION](CONSTRUCTION.md)). When the list is
 empty, one installed skirmish test pins the AI's stable outcomes (base built, first
 attack reaching the enemy, a result on a long run).
 
 ## First reads
 
-- [SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai), `objects/start.rs`.
-- Original `GameLogic.cpp` `startNewGame`, `Team.cpp` `setActive`.
+- [SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai), `objects/production.rs`
+  (`production:` callbacks note), `objects/construction.rs`.
+- Original `ProductionUpdate.cpp` (after the unit is created), `DozerAIUpdate.cpp`
+  build completion, `ScoreKeeper`/`Player::onUnitCreated`.
 
 ## Acceptance
 

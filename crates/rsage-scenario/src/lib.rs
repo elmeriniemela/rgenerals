@@ -872,6 +872,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::Flammable { .. } => ("FlammableUpdate", true),
                 ModuleData::ParticleCannon { .. } => ("ParticleUplinkCannonUpdate", true),
                 ModuleData::GrantUpgrade { .. } => ("GrantUpgradeCreate", true),
+                ModuleData::LockWeapon { .. } => ("LockWeaponCreate", true),
                 ModuleData::Deletion { .. } => ("DeletionUpdate", true),
                 ModuleData::CommandButtonHunt { .. } => ("CommandButtonHuntUpdate", true),
                 ModuleData::RebuildHole { .. } => ("RebuildHoleBehavior", true),

@@ -257,7 +257,8 @@ pub fn spawn(
             object_notes.push("map: unknown team falls back to the neutral default team");
         }
         properties(&o.properties, &mut object_notes)?;
-        object_notes.push("map: onBuildComplete and team activation not ported");
+        // onBuildComplete and team->setActive() run when the special power, supply,
+        // upgrade and team systems are enabled (PreorderCreate is presentation only).
         let ground = terrain
             .sample(o.position[0], o.position[1])
             .map_err(Error)?

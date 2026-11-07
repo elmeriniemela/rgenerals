@@ -412,8 +412,22 @@ impl World {
             .definitions
             .as_ref()
             .map(|d| d.clip_size);
+        // WeaponSet::updateWeaponSet: a new weapon set releases every lock unless it
+        // shares the lock.
+        let new_set = (self.templates[o.template].variant_bits ^ bits) & !2 != 0;
+        let shared = self.templates[variant]
+            .definitions
+            .as_ref()
+            .is_some_and(|d| d.weapon_lock_shared);
         let o = self.objects[index].as_mut().unwrap();
         o.template = variant;
+        if new_set && !shared {
+            o.weapon_lock = None;
+            o.current_slot.set(0);
+        }
+        if new_set {
+            o.slots = SlotState::loaded(self.templates[variant].definitions.as_ref());
+        }
         if let Some(clip) = clip {
             // ClipSize 0 is an unlimited clip.
             o.actor.ammo = if clip == 0 { i32::MAX as u32 } else { clip };

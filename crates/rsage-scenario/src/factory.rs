@@ -1209,6 +1209,13 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     delay: globals.base_regen_delay,
                 }
             }
+            "LockWeaponCreate" => ModuleData::LockWeapon {
+                tag,
+                slot: match last(fields, "SlotToLock") {
+                    Some(Value::Index(i)) => *i as usize,
+                    _ => 0,
+                },
+            },
             "GrantUpgradeCreate" => ModuleData::GrantUpgrade {
                 tag,
                 upgrade: field_text(fields, "UpgradeToGrant").unwrap_or_default(),

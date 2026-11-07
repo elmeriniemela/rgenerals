@@ -972,6 +972,7 @@ impl World {
                         // The completed structure runs its upgrade modules now.
                         self.update_upgrade_modules(target_index);
                         self.special_power_build_complete(target_index);
+                        self.lock_weapon_build_complete(target_index);
                         let fp = self.footprint(target_index).unwrap();
                         let finder = self.pathfinder.as_mut().unwrap();
                         let _ = finder.classify_object_footprint(&fp, false, self.tick);

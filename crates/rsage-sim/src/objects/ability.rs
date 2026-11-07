@@ -657,7 +657,7 @@ impl World {
                     .as_ref()
                     .is_some_and(|d| d.slot(1).is_some());
                 if has_secondary {
-                    self.objects[index].as_mut().unwrap().weapon_lock = Some(1);
+                    self.set_weapon_lock(index, 1, false);
                     self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
                         ai.attack_object(
                             view,
@@ -770,7 +770,7 @@ impl World {
             self.kill_special_objects(index, a.slot);
             // killSpecialObjects: the laser goes and the primary weapon is locked.
             if kind_of(self.power_kind(&data.power)) == Some(Kind::LaserMissiles) {
-                self.objects[index].as_mut().unwrap().weapon_lock = Some(0);
+                self.set_weapon_lock(index, 0, false);
             }
         }
     }

@@ -225,6 +225,11 @@ pub enum ModuleData {
         tag: String,
         upgrade: String,
     },
+    /// LockWeaponCreate: `SlotToLock` is locked permanently when built.
+    LockWeapon {
+        tag: String,
+        slot: usize,
+    },
     /// RebuildHoleBehavior: `WorkerObjectName`, `WorkerRespawnDelay`, regen per second.
     RebuildHole {
         tag: String,
@@ -421,6 +426,7 @@ impl ModuleData {
             | Self::StickyBomb { tag, .. }
             | Self::Flammable { tag, .. }
             | Self::GrantUpgrade { tag, .. }
+            | Self::LockWeapon { tag, .. }
             | Self::Deletion { tag }
             | Self::CommandButtonHunt { tag, .. }
             | Self::RebuildHole { tag, .. }
@@ -837,8 +843,9 @@ pub struct Object {
     assault: assault::State,
     /// DeployStyleAIUpdate `m_state` and `m_frameToWaitForDeploy`.
     deploy: (deploy::State, u32),
-    /// `m_curWeaponLockedStatus` LOCKED_TEMPORARILY on this slot.
-    weapon_lock: Option<usize>,
+    /// The locked slot (`m_curWeapon` while `m_curWeaponLockedStatus` is set) and
+    /// whether the lock is LOCKED_PERMANENTLY.
+    weapon_lock: Option<(usize, bool)>,
     /// StickyBombUpdate `m_targetID`, and OBJECT_STATUS_BOOBY_TRAPPED.
     sticky_target: Option<u32>,
     booby_trapped: bool,
@@ -914,6 +921,23 @@ struct SlotState {
     ready_at: u32,
     reloading: bool,
     last_shot: Option<u32>,
+}
+impl SlotState {
+    /// The extra slots' new weapons, their clips full (`loadAmmoNow`).
+    fn loaded(definitions: Option<&Definitions>) -> [Self; 2] {
+        std::array::from_fn(|i| Self {
+            ammo: definitions
+                .and_then(|d| d.extra_weapons[i].as_ref())
+                .map_or(0, |w| {
+                    if w.clip_size == 0 {
+                        i32::MAX as u32
+                    } else {
+                        w.clip_size
+                    }
+                }),
+            ..Default::default()
+        })
+    }
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct ModuleRef {
@@ -1890,20 +1914,7 @@ impl World {
             last_look: None,
             last_reveal_all: None,
             current_slot: std::cell::Cell::new(0),
-            slots: std::array::from_fn(|i| SlotState {
-                ammo: data
-                    .definitions
-                    .as_ref()
-                    .and_then(|d| d.extra_weapons[i].as_ref())
-                    .map_or(0, |w| {
-                        if w.clip_size == 0 {
-                            i32::MAX as u32
-                        } else {
-                            w.clip_size
-                        }
-                    }),
-                ..Default::default()
-            }),
+            slots: SlotState::loaded(data.definitions.as_ref()),
             force_reload_at: 0,
             taxiing: false,
             producer: 0,
@@ -1941,6 +1952,14 @@ impl World {
         self.create_special_powers(index as usize);
         // Object::onObjectCreated: run the upgrade modules with the owner's upgrades.
         self.update_upgrade_modules(index as usize);
+        if !self.objects[index as usize]
+            .as_ref()
+            .unwrap()
+            .conditions
+            .constructing
+        {
+            self.lock_weapon_build_complete(index as usize);
+        }
         if let Some(p) = &mut self.production
             && p.specs[template].is_some()
         {
@@ -3042,6 +3061,42 @@ impl World {
         self.weapon_bonus(template, self.weapon_bonus_flags(index))
             .field(crate::veterancy::RANGE)
     }
+    /// WeaponSet::setWeaponLock: an existing slot becomes the current, locked one; a
+    /// temporary lock never replaces a permanent one.
+    pub(super) fn set_weapon_lock(&mut self, index: usize, slot: usize, permanent: bool) {
+        let o = self.objects[index].as_ref().unwrap();
+        let exists = self.templates[o.template]
+            .definitions
+            .as_ref()
+            .is_some_and(|d| d.slot(slot).is_some());
+        if exists && (permanent || !o.weapon_lock.is_some_and(|(_, p)| p)) {
+            o.current_slot.set(slot);
+            self.objects[index].as_mut().unwrap().weapon_lock = Some((slot, permanent));
+        }
+    }
+    /// WeaponSet::releaseWeaponLock: LOCKED_PERMANENTLY releases every lock,
+    /// LOCKED_TEMPORARILY only a temporary one.
+    pub(super) fn release_weapon_lock(&mut self, index: usize, permanent: bool) {
+        let o = self.objects[index].as_mut().unwrap();
+        if permanent || o.weapon_lock.is_some_and(|(_, p)| !p) {
+            o.weapon_lock = None;
+        }
+    }
+    /// LockWeaponCreate::onBuildComplete.
+    pub(super) fn lock_weapon_build_complete(&mut self, index: usize) {
+        let o = self.objects[index].as_ref().unwrap();
+        let slots: Vec<usize> = o
+            .modules
+            .iter()
+            .filter_map(|m| match m {
+                ModuleData::LockWeapon { slot, .. } => Some(*slot),
+                _ => None,
+            })
+            .collect();
+        for slot in slots {
+            self.set_weapon_lock(index, slot, true);
+        }
+    }
     fn choose_weapon(&self, source: u32, target: u32, from: ai::CommandSource) -> Option<usize> {
         let owner = self.object(source)?;
         let victim = self.object(target)?;
@@ -3076,7 +3131,10 @@ impl World {
             ai::CommandSource::Ai => crate::weapon_set::FROM_AI,
         };
         // A locked weapon stays the current one.
-        if let Some(slot) = owner.weapon_lock.filter(|&s| definition.slot(s).is_some()) {
+        if let Some((slot, _)) = owner
+            .weapon_lock
+            .filter(|&(s, _)| definition.slot(s).is_some())
+        {
             owner.current_slot.set(slot);
             return Some(slot);
         }
@@ -3487,7 +3545,7 @@ impl World {
         ) {
             for &id in group.iter().flatten() {
                 if let Some(i) = self.index(id) {
-                    self.objects[i].as_mut().unwrap().weapon_lock = None;
+                    self.release_weapon_lock(i, false);
                 }
             }
         }
@@ -4045,6 +4103,7 @@ impl World {
                 | ModuleData::Crate { .. }
                 | ModuleData::Upgrade { .. }
                 | ModuleData::GrantUpgrade { .. }
+                | ModuleData::LockWeapon { .. }
                 | ModuleData::InstantDeath { .. }
                 | ModuleData::InactiveBody { .. }
                 | ModuleData::RebuildHoleExpose { .. }
@@ -5611,6 +5670,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::Crate { .. }
         | ModuleData::Upgrade { .. }
         | ModuleData::GrantUpgrade { .. }
+        | ModuleData::LockWeapon { .. }
         | ModuleData::InstantDeath { .. }
         | ModuleData::RebuildHoleExpose { .. }
         | ModuleData::UnportedDie { .. } => !update,
