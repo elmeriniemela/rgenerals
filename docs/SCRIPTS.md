@@ -166,7 +166,14 @@ priority, limits, timeouts and qualified production/OnCreate script names.
 | Ready on idle/60-second timeout; mark active, run OnCreate next ScriptEngine update | AIPlayer `checkReadyTeams`; Team `setActive`/`updateState` |
 
 Activated teams' OnCreate guards run TEAM_GUARD_AREA on the original polygon guard
-machine. Transport loading, reinforcement selection and team combat behavior require
+machine. Each ScriptEngine update, Team `updateState` then runs an active team's hooks
+with it as `<This Team>`. onDestroyed counts every member at creation (the dead
+included) and sets the threshold to the count less count × teamDestroyedThreshold,
+truncated and kept within 0..count-1. It fires once, when the living count changes and
+falls to the threshold. onIdle fires on every frame after the first on which a team
+with a living AI member has all its living AI members idle. The enemy sighted, all
+clear and unit destroyed hooks record a boundary note; the stock USA teams use none of
+them. A synthetic test covers both hooks. Transport loading, reinforcement selection and team combat behavior require
 their own original state machines; preserve explicit boundaries where scripts reach
 them rather than substitute a controller.
 
@@ -248,11 +255,10 @@ each entry leaves this list when it is ported.
 
 | Boundary | Reached | Original |
 |---|---|---|
-| Team idle/destroyed/sighted hooks, reinforcements | 10 from frame 2237 | Team `updateState`, TeamTemplateInfo `m_scriptOnIdle` and siblings |
 | TEAM_LOAD_TRANSPORTS partition | 7 from frame 6633 | ScriptActions `doLoadAllTransports` |
 | moveAllies, findClosestPath | 13 + 1 from frame 9028 | AIUpdate `aiMoveAwayFromUnit`, AIPathfind `findClosestPath` |
 | Map and start objects' onBuildComplete and team activation | 147 at frame 0 | GameLogic `startNewGame` (CreateModule `onBuildComplete`), Team `setActive` |
-| Unmapped types: PLAYER_ALL_DESTROYED, TEAM_HAS_UNITS, TEAM_ATTACK_AREA, TEAM_AVAILABLE_FOR_RECRUITMENT, TEAM_DECREASE_PRIORITY, TEAM_PARTIAL_USE_COMMANDBUTTON, TEAM_CAPTURE_NEAREST_UNOWNED_FACTION_UNIT | not reached against an idle player | ScriptConditions, ScriptActions |
+| Unmapped types: PLAYER_ALL_DESTROYED, TEAM_HAS_UNITS, TEAM_ATTACK_AREA, TEAM_AVAILABLE_FOR_RECRUITMENT, TEAM_DECREASE_PRIORITY, TEAM_PARTIAL_USE_COMMANDBUTTON, TEAM_CAPTURE_NEAREST_UNOWNED_FACTION_UNIT; teamAutoReinforce | not reached against an idle player | ScriptConditions, ScriptActions, AIPlayer `selectTeamToReinforce` |
 
 ## Attack priorities and reached conditions
 

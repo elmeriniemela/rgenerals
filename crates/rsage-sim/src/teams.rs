@@ -23,7 +23,15 @@ pub struct Spec {
     pub home: Option<[f32; 3]>,
     pub recruitable: bool,
     pub reinforce: bool,
-    /// Idle/destroyed/sighted hooks, decoded but not executed.
+    /// teamOnIdleScript.
+    #[serde(default)]
+    pub on_idle: String,
+    /// teamOnDestroyedScript and teamDestroyedThreshold.
+    #[serde(default)]
+    pub on_destroyed: String,
+    #[serde(default)]
+    pub destroyed_threshold: f32,
+    /// Enemy sighted, all clear and unit destroyed hooks, decoded but not executed.
     pub other_hooks: Vec<String>,
     /// teamGenericScriptHook0..15 (empty names included).
     #[serde(default)]
@@ -71,6 +79,17 @@ pub struct Instance {
     pub waypoint: Option<usize>,
     /// m_commonAttackTarget (teamAttackCommonTarget teams' shared victim).
     pub common_target: Option<u32>,
+    pub hooks: Hooks,
+}
+/// Team::updateState's onDestroyed and onIdle bookkeeping.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Hooks {
+    /// m_curUnits.
+    pub units: i32,
+    /// m_destroyThreshold (-1 once fired).
+    pub destroy_threshold: i32,
+    /// m_wasIdle.
+    pub was_idle: bool,
 }
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct ConditionCopy {

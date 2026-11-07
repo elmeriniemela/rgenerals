@@ -12,15 +12,15 @@ damage lifecycle.
 Every entry in [SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai) ported in
 its order. Done: the list itself (SkirmishAmerica uses no sequential-script waits),
 `teamAttackCommonTarget` sharing in hunt, guard, mood and attack states, and script
-special-power buttons, TEAM_HUNT_WITH_COMMAND_BUTTON's CommandButtonHuntUpdate. Next:
-team idle/destroyed/sighted hooks and reinforcements. When the list is
+special-power buttons, TEAM_HUNT_WITH_COMMAND_BUTTON's CommandButtonHuntUpdate, team
+onDestroyed/onIdle hooks. Next: TEAM_LOAD_TRANSPORTS's partition. When the list is
 empty, one installed skirmish test pins the AI's stable outcomes (base built, first
 attack reaching the enemy, a result on a long run).
 
 ## First reads
 
-- [SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai), `objects/teams.rs`.
-- Original `Team.cpp` `updateState`, TeamTemplateInfo `m_scriptOnIdle` and siblings.
+- [SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai), `objects/team_scripts.rs`.
+- Original `ScriptActions.cpp` `doLoadAllTransports`.
 
 ## Acceptance
 

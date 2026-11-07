@@ -36,6 +36,7 @@ impl World {
                 generic: [true; 16],
                 waypoint: None,
                 common_target: None,
+                hooks: Default::default(),
             })
             .collect();
         self.teams = Some(Box::new(System {
@@ -220,6 +221,7 @@ impl World {
                 generic: [true; 16],
                 waypoint: None,
                 common_target: None,
+                hooks: Default::default(),
             });
             id
         };
@@ -501,6 +503,45 @@ impl World {
             t.created = true;
         }
     }
+    /// Team::updateState's onDestroyed check (the living member count changed and fell
+    /// to the threshold, once) and onIdle check (idle on two consecutive frames).
+    fn update_team_hooks(
+        &mut self,
+        engine: &mut crate::scripts::Engine,
+        owner: u32,
+        id: u32,
+        spec: &crate::teams::Spec,
+    ) {
+        let members = self.team_members(id);
+        if !spec.on_destroyed.is_empty() {
+            let units = members
+                .iter()
+                .filter(|&&m| !Self::effectively_dead(self.object(m).unwrap()))
+                .count() as i32;
+            let hooks = &mut self.teams.as_mut().unwrap().instances[id as usize].hooks;
+            let fire = units != hooks.units && units <= hooks.destroy_threshold;
+            hooks.units = units;
+            if fire {
+                hooks.destroy_threshold = -1; // don't trigger again
+                self.run_team_script(engine, owner, id, &spec.on_destroyed);
+            }
+        }
+        if !spec.on_idle.is_empty() {
+            let ais: Vec<bool> = members
+                .iter()
+                .filter_map(|&m| self.object(m))
+                .filter(|o| !Self::effectively_dead(o))
+                .filter_map(|o| o.ai.as_ref().map(|ai| ai.is_idle()))
+                .collect();
+            let idle = ais.iter().all(|&i| i);
+            let hooks = &mut self.teams.as_mut().unwrap().instances[id as usize].hooks;
+            let fire = !ais.is_empty() && idle && hooks.was_idle;
+            hooks.was_idle = idle;
+            if fire {
+                self.run_team_script(engine, owner, id, &spec.on_idle);
+            }
+        }
+    }
     /// ScriptEngine::updateTeamStates, after ordinary scripts. Empty active
     /// non-singletons are removed; prototypes and identities remain stable.
     pub(super) fn update_authored_team_states(&mut self, engine: &mut crate::scripts::Engine) {
@@ -543,14 +584,23 @@ impl World {
             let owner = self.players.as_ref().unwrap().teams[t.prototype].owner;
             if t.created {
                 self.teams.as_mut().unwrap().instances[id].created = false;
-                self.run_team_creation_script(engine, owner, id as u32, &spec.on_create);
+                self.run_team_script(engine, owner, id as u32, &spec.on_create);
+                if !spec.on_destroyed.is_empty() {
+                    // Every member counts here, the dead included.
+                    let units = t.hooks.units + self.team_members(id as u32).len() as i32;
+                    let threshold = (units as f32 - units as f32 * spec.destroyed_threshold) as i32;
+                    let hooks = &mut self.teams.as_mut().unwrap().instances[id].hooks;
+                    hooks.units = units;
+                    hooks.destroy_threshold = threshold.min(units - 1).max(0);
+                }
                 if !spec.other_hooks.is_empty() || spec.reinforce {
                     self.boundary(
                         0,
-                        "team: idle/destroyed/sighted hooks and reinforcement behavior not ported",
+                        "team: sighted/unit destroyed hooks and reinforcement behavior not ported",
                     );
                 }
             }
+            self.update_team_hooks(engine, owner, id as u32, &spec);
             if self.team_members(id as u32).is_empty()
                 && !self.players.as_ref().unwrap().teams[t.prototype].singleton
             {

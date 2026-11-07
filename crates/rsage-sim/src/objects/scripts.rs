@@ -847,7 +847,8 @@ impl World {
             engine.calling_team = old;
         }
     }
-    pub(super) fn run_team_creation_script(
+    /// ScriptEngine::runScript with the team as `<This Team>`.
+    pub(super) fn run_team_script(
         &mut self,
         engine: &mut Engine,
         player: u32,

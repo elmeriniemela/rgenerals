@@ -87,10 +87,11 @@ fn production(d: &Dict) -> rsage_sim::teams::Spec {
         on_create: text("teamOnCreateScript"),
         recruitable: d.boolean("teamIsAIRecruitable").unwrap_or(false),
         reinforce: d.boolean("teamAutoReinforce").unwrap_or(false),
+        on_idle: text("teamOnIdleScript"),
+        on_destroyed: text("teamOnDestroyedScript"),
+        destroyed_threshold: d.real("teamDestroyedThreshold").unwrap_or(0.0),
         other_hooks: [
-            "teamOnIdleScript",
             "teamOnUnitDestroyedScript",
-            "teamOnDestroyedScript",
             "teamEnemySightedScript",
             "teamAllClearScript",
         ]
@@ -362,6 +363,8 @@ pub fn skirmish(
                         let mut data = t.production.clone();
                         for name in std::iter::once(&mut data.condition)
                             .chain(std::iter::once(&mut data.on_create))
+                            .chain(std::iter::once(&mut data.on_idle))
+                            .chain(std::iter::once(&mut data.on_destroyed))
                             .chain(data.other_hooks.iter_mut())
                             .chain(data.generic_hooks.iter_mut())
                         {

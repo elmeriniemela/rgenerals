@@ -1095,4 +1095,36 @@ mod tests {
         assert_eq!(at("Center3"), None);
         assert_eq!(at(""), None);
     }
+
+    /// Team::updateState: onIdle runs on every frame after the first the AI members are
+    /// all idle; onDestroyed runs once when the living count changes to the threshold.
+    #[test]
+    fn team_idle_and_destroyed_hooks() {
+        let hook = |name: &str, value| Script {
+            subroutine: true,
+            ..script(name, vec![Condition::True], vec![add(value)])
+        };
+        let mut w = world(vec![hook("idle", 1), hook("destroyed", 100)], &[]);
+        let spec = &mut w.teams.as_mut().unwrap().specs[2];
+        spec.on_idle = "idle".into();
+        spec.on_destroyed = "destroyed".into();
+        spec.destroyed_threshold = 0.5; // two members: fires at one
+        w.step(|_| {});
+        assert_eq!(counter(&w), 0, "the first idle frame only records it");
+        w.step(|_| {});
+        w.step(|_| {});
+        assert_eq!(counter(&w), 2);
+        set_state(&mut w, true);
+        w.step(|_| {});
+        assert_eq!(counter(&w), 2, "a moving member keeps the team busy");
+        set_state(&mut w, false);
+        w.step(|_| {});
+        w.step(|_| {});
+        assert_eq!(counter(&w), 3);
+        w.queue_destroy(3);
+        w.step(|_| {});
+        w.step(|_| {});
+        w.step(|_| {});
+        assert_eq!(counter(&w), 106, "the rock's loss fires onDestroyed once");
+    }
 }
