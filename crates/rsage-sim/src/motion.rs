@@ -887,8 +887,14 @@ impl Motion {
                     goal[2] - ctx.position[2],
                 );
                 if (dx * dx + dy * dy + dz * dz).sqrt() < 3.0 * CELL {
+                    // No firing spot nearby: unstack with a closest path to where we are.
                     self.destroy_path();
-                    ctx.boundaries.push("move: findClosestPath not ported");
+                    let mut to = ctx.position;
+                    ctx.finder
+                        .adjust_destination(&mover, ctx.units, ctx.position, &mut to, None);
+                    self.path =
+                        ctx.finder
+                            .find_closest_path(&mover, ctx.units, ctx.position, &mut to, 0.2);
                 }
                 if self.path.is_none() {
                     return false;
