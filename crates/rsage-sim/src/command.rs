@@ -25,6 +25,13 @@ impl Button {
     pub fn has_option(&self, option: &str) -> bool {
         self.options.iter().any(|o| o == option)
     }
+    /// The button's OPTION_ONE..OPTION_THREE as 1..3, 0 for none.
+    pub fn option(&self) -> u8 {
+        ["OPTION_ONE", "OPTION_TWO", "OPTION_THREE"]
+            .iter()
+            .position(|o| self.has_option(o))
+            .map_or(0, |i| i as u8 + 1)
+    }
 }
 
 /// `CommandAvailability`: how the control bar shows a button for one object.

@@ -157,7 +157,7 @@ impl World {
             let Some(at) = self.compute_superweapon_target(enemy, radius) else {
                 return;
             };
-            self.do_special_power(id, power, Target::At(at, 0.0));
+            self.do_special_power(id, power, Target::At(at, 0.0), false);
         }
     }
     /// `AIPlayer::computeSuperweaponTarget`: a grid of up to 10x10 over the enemy's
@@ -237,10 +237,12 @@ impl World {
             None => group.unwrap_or_default(),
         };
         for id in members {
-            self.do_special_power(id, power, target);
+            self.do_special_power(id, power, target, false);
         }
     }
-    fn do_special_power(&mut self, id: u32, power: &str, target: Target) {
+    /// `Object::doSpecialPower*`; a `forced` (script) call skips canUseSpecialPower's
+    /// science check and the player path's readiness, keeping the module's pause.
+    pub(super) fn do_special_power(&mut self, id: u32, power: &str, target: Target, forced: bool) {
         let Some(o) = self.object(id) else {
             return;
         };
@@ -248,10 +250,22 @@ impl World {
         let Some(slot) = o.special_powers.iter().position(|t| t.power == power) else {
             return;
         };
-        if under_power
-            || self.special_power_locked(player, power)
-            || self.under_construction_site(id)
-            || !self.special_power_status(id, power).is_some_and(|s| s.0)
+        let usable = if forced {
+            o.special_powers[slot].paused == 0
+        } else {
+            !self.special_power_locked(player, power)
+                && self.special_power_status(id, power).is_some_and(|s| s.0)
+        };
+        if under_power || self.under_construction_site(id) || !usable {
+            return;
+        }
+        // The Strategy Center's BattlePlanUpdate took the plan before this call.
+        if self
+            .object(id)
+            .unwrap()
+            .modules
+            .iter()
+            .any(|m| matches!(m, ModuleData::BattlePlan { data, .. } if data.power == power))
         {
             return;
         }
@@ -326,8 +340,6 @@ impl World {
                 }
                 self.initiate_ability(id, ability, target);
             }
-            // The Strategy Center's plan was chosen before this call.
-            _ if self.battle_plan_desired(id).is_some() => {}
             _ => self.boundary(id, "special power: module kind not ported"),
         }
     }

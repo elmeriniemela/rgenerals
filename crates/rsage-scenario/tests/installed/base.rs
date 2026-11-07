@@ -180,6 +180,35 @@ fn radar() {
     }));
 }
 
+/// A script's TEAM_USE_COMMANDBUTTON_ABILITY presses Hold the Line for every member of
+/// player 1's default team: the Strategy Center adopts it (forced by the script, the
+/// readiness check is skipped); members without the power ignore it.
+#[test]
+fn script_presses_a_battle_plan_button() {
+    let script = json!({
+        "name": "Use Battle Plans", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "team_use_command_button", "team": "teamplayer0",
+            "ability": "Command_InitiateBattlePlanHoldTheLine"}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "AmericaStrategyCenter", [1250.0, 700.0, 0.0]],
+            [901, 1, "AmericaPowerPlant", [1250.0, 900.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "expect": [
+            {"tick": 300, "object": 900, "see": "Hold the Line doubled the center's health", "health": 3000},
+        ],
+    }));
+}
+
 /// A Strategy Center adopts Hold the Line (double health after the 7 s transition), then
 /// switches to Bombardment.
 #[test]

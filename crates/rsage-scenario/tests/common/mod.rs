@@ -202,7 +202,8 @@ pub fn values(value: &serde_json::Value) -> Vec<u64> {
 /// Plays a stock-data world on Tournament Desert up to its last expectation and fails
 /// with every expectation that does not hold. `objects` are `[id, player, unit,
 /// position]`, `[player, unit, position]` (the next free ID) or full setups, `messages` are `[tick, player, message]` and `money`
-/// lists `[player, money]` with the shroud disabled; other keys pass through.
+/// lists `[player, money]` with the shroud disabled; `scripts` (script lists) replace
+/// the world's scripts; other keys pass through.
 pub fn play(mut setup: serde_json::Value) {
     use serde_json::{Value, json};
     let Some(vfs) = vfs() else { return };
@@ -256,9 +257,16 @@ pub fn play(mut setup: serde_json::Value) {
         "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
         "objects": objects, "messages": messages, "assertions": [],
     });
+    let scripts = s.remove("scripts");
     scenario.as_object_mut().unwrap().extend(s.clone());
     let prepared = rsage_scenario::load_value(vfs, scenario).unwrap();
     let mut world = prepared.initial;
+    if let Some(lists) = scripts {
+        world
+            .core_mut()
+            .enable_scripts(serde_json::from_value(lists).unwrap())
+            .unwrap();
+    }
     let mut checker = rsage_scenario::expect::Checker::new(&prepared.expect);
     for _ in 0..ticks {
         world.step(|_| {});

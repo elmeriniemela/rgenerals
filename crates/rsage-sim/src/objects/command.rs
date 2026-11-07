@@ -245,7 +245,14 @@ impl World {
             }
             "SELL" => self.sell_object(id),
             "HACK_INTERNET" => self.hack_internet(id, CommandSource::Ai),
-            "SPECIAL_POWER" => self.boundary(id, "command button: special powers not ported"),
+            "SPECIAL_POWER" => {
+                let Some(power) = &button.special_power else {
+                    return;
+                };
+                // BattlePlanUpdate::initiateIntentToDoSpecialPower reads the option.
+                self.choose_battle_plan(id, power, button.option());
+                self.do_special_power(id, power, crate::special_power::Target::None, true);
+            }
             _ => self.boundary(id, "command button: kind not ported"),
         }
     }

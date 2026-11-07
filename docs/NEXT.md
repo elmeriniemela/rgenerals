@@ -10,19 +10,19 @@ damage lifecycle.
 ## Outcome
 
 Every entry in [SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai) ported in
-its order. Done: the list itself (SkirmishAmerica uses no sequential-script waits) and
-`teamAttackCommonTarget` sharing in hunt, guard, mood and attack states. Next:
-special-power command buttons used by teams (`TEAM_USE_COMMANDBUTTON_ABILITY` on a
-`SPECIAL_POWER` button), through the player's special power path. When the list is
+its order. Done: the list itself (SkirmishAmerica uses no sequential-script waits),
+`teamAttackCommonTarget` sharing in hunt, guard, mood and attack states, and script
+special-power buttons. Next: TEAM_HUNT_WITH_COMMAND_BUTTON's button (the Missile
+Defender's laser-guided missiles, Burton's charges, Ranger capture) through the
+player's ability path. When the list is
 empty, one installed skirmish test pins the AI's stable outcomes (base built, first
 attack reaching the enemy, a result on a long run).
 
 ## First reads
 
-- [SCRIPTS](SCRIPTS.md#command-buttons), `objects/command.rs` and
-  `objects/special_power.rs`.
-- Original `ScriptActions.cpp` `doTeamUseCommandButtonAbility`, `AIGroup.cpp`
-  `groupDoSpecialPower*`.
+- [SCRIPTS](SCRIPTS.md#command-buttons), `objects/command.rs` and `objects/ability.rs`.
+- Original `ScriptActions.cpp` `doTeamHuntWithCommandButton`, `AIGroup.cpp`
+  `groupDoCommandButtonAtObject`.
 
 ## Acceptance
 

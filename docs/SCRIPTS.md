@@ -248,7 +248,7 @@ each entry leaves this list when it is ported.
 
 | Boundary | Reached | Original |
 |---|---|---|
-| Special-power command buttons for teams | 29 notes from frame 21773 | ScriptActions `doTeamUseCommandButtonAbility`, AIGroup `groupDoSpecialPower*` |
+| TEAM_HUNT_WITH_COMMAND_BUTTON hunts without its button (silent) | Laser-guided missiles, Burton's charges, capture | ScriptActions `doTeamHuntWithCommandButton` |
 | Team idle/destroyed/sighted hooks, reinforcements | 10 from frame 2237 | Team `updateState`, TeamTemplateInfo `m_scriptOnIdle` and siblings |
 | TEAM_LOAD_TRANSPORTS partition | 7 from frame 6633 | ScriptActions `doLoadAllTransports` |
 | moveAllies, findClosestPath | 13 + 1 from frame 9028 | AIUpdate `aiMoveAwayFromUnit`, AIPathfind `findClosestPath` |
@@ -288,8 +288,13 @@ ported.
 does nothing) and every team member runs `Object::doCommandButton` from the script:
 `OBJECT_UPGRADE`/`PLAYER_UPGRADE` queue the button's upgrade at the member
 ([UPGRADES](UPGRADES.md)), `UNIT_BUILD`/`DOZER_CONSTRUCT` queue its object and `SELL`
-sells the member; a member disabled by low power ignores the button. Special powers
-and the other kinds (weapon switch, fire weapon, hack, stop) record a boundary note.
+sells the member, `HACK_INTERNET` starts the hack, and `SPECIAL_POWER` runs
+`Object::doSpecialPower` forced by the script: canUseSpecialPower's science check and
+readiness are skipped, a paused module still ignores it, the button's OPTION_ONE..THREE
+reach BattlePlanUpdate and members without the power do nothing. A member disabled by
+low power ignores the button. The other kinds (weapon switch, fire weapon, stop) record
+a boundary note. In the playable skirmish the default team presses Hold the Line at
+frame 21773; an installed test runs the script on a Strategy Center.
 WAREHOUSE_SET_VALUE (`doSetWarehouseValue`) sets the named supply warehouse to
 ceil(cash / BaseValuePerSupplyBox) boxes. In the playable skirmish the power
 plant team presses Control Rods at tick 1023. The player command bar reuses the same

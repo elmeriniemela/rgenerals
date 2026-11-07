@@ -596,10 +596,7 @@ pub fn press_slot(player: &mut Playback, slot: &Slot) -> (Option<Message>, Optio
                     Some(Message::DoSpecialPower {
                         power,
                         source: Some(first),
-                        option: [(1, "OPTION_ONE"), (2, "OPTION_TWO"), (3, "OPTION_THREE")]
-                            .into_iter()
-                            .find(|(_, name)| button.has_option(name))
-                            .map_or(0, |(option, _)| option),
+                        option: button.option(),
                     }),
                     None,
                 )
