@@ -4277,7 +4277,9 @@ impl World {
                 if height_die {
                     self.kill_object(id);
                 }
-                self.boundary(id, "physics: ground-contact callbacks not ported");
+                // obj->onCollide(NULL): every collide module but ParachuteContain
+                // ignores the ground, and a parachute lands through its own update;
+                // doBounceSound is audio.
             }
         }
         if result.kill {
