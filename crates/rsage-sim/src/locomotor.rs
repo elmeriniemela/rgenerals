@@ -10,9 +10,12 @@ use std::f32::consts::PI;
 pub struct Definition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wheels: Option<Wheels>,
-    /// TREADS appearance (`moveTowardsPositionTreads`); zero pivot, no reversing.
+    /// TREADS appearance (`moveTowardsPositionTreads`); no reversing.
     #[serde(default)]
     pub treads: bool,
+    /// A TREADS TurnPivotOffset and the bounding circle radius it scales.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tread_pivot: Option<(f32, f32)>,
     pub speed: f32,
     pub damaged_speed: f32,
     pub turn_rate: f32,
@@ -120,6 +123,13 @@ impl Definition {
                 .iter()
                 .all(|v| v.is_finite() && (0.0..=999_999.0).contains(v))
         }) && !(self.treads && self.wheels.is_some())
+            && self.tread_pivot.is_none_or(|(p, r)| {
+                self.treads
+                    && p.is_finite()
+                    && (-1.0..=1.0).contains(&p)
+                    && r.is_finite()
+                    && r >= 0.0
+            })
             && self.wheels.as_ref().is_none_or(|w| {
                 w.min_turn_speed.is_finite()
                     && w.min_turn_speed >= 0.0
@@ -485,7 +495,7 @@ impl Locomotor {
             angle = if self.definition.air.is_some() {
                 self.move_hover(now, position, angle, physics, input)
             } else if self.definition.treads {
-                self.move_treads(now, position, angle, physics, input)
+                self.move_treads(now, &mut position, angle, physics, input)
             } else if self.definition.wheels.is_some() {
                 self.move_wheels(now, &mut position, angle, physics, input, &mut passable)
             } else {
@@ -527,10 +537,15 @@ impl Locomotor {
         goal: [f32; 3],
         rate: f32,
     ) -> f32 {
+        let (pivot_offset, radius) = match (&self.definition.wheels, self.definition.tread_pivot) {
+            (Some(w), _) => (w.pivot, w.bounding_radius),
+            (None, Some(p)) => p,
+            (None, None) => (0.0, 0.0),
+        };
         let offset = if self.state.braking {
             0.0
         } else {
-            self.definition.wheels.as_ref().map_or(0.0, |w| w.pivot)
+            pivot_offset
         };
         if offset == 0.0 {
             let angle = self.rotate(*position, angle, goal, rate);
@@ -540,7 +555,6 @@ impl Locomotor {
             }
             return angle;
         }
-        let radius = self.definition.wheels.as_ref().unwrap().bounding_radius;
         let pivot = [
             position[0] + angle.cos() * (offset * radius),
             position[1] + angle.sin() * (offset * radius),
@@ -570,18 +584,21 @@ impl Locomotor {
         let y = (s * position[0] + c * position[1] + 0.0 * position[2]) + ty;
         position[0] = x;
         position[1] = y;
-        let w = self.state.wheels.as_mut().unwrap();
-        let old = w
-            .rotation
-            .filter(|_| w.angle_bits == angle.to_bits())
+        let old = self
+            .state
+            .wheels
+            .as_ref()
+            .and_then(|w| w.rotation.filter(|_| w.angle_bits == angle.to_bits()))
             .unwrap_or([angle.cos(), angle.sin()]);
         let rotation = [
             c * old[0] + -s * old[1] + 0.0,
             s * old[0] + c * old[1] + 0.0,
         ];
         let angle = atan2(rotation[1], rotation[0]);
-        w.rotation = Some(rotation);
-        w.angle_bits = angle.to_bits();
+        if let Some(w) = &mut self.state.wheels {
+            w.rotation = Some(rotation);
+            w.angle_bits = angle.to_bits();
+        }
         angle
     }
     fn move_wheels(
@@ -727,19 +744,20 @@ impl Locomotor {
         }
         angle
     }
-    /// moveTowardsPositionTreads with a zero pivot (rotateObjAroundLocoPivot's
-    /// setOrientation branch).
+    /// moveTowardsPositionTreads; a pivot rotates the object around its TurnPivotOffset
+    /// (the relative angle is still measured from the center).
     fn move_treads(
         &mut self,
         now: u32,
-        position: [f32; 3],
+        position: &mut [f32; 3],
         angle: f32,
         physics: &mut Physics,
         input: Inputs,
     ) -> f32 {
         let relative =
             normalize(atan2(input.goal[1] - position[1], input.goal[0] - position[0]) - angle);
-        let angle = self.rotate(position, angle, input.goal, self.turn_rate(input.damaged));
+        let angle = self.rotate_pivot(position, angle, input.goal, self.turn_rate(input.damaged));
+        let position = *position;
         let coefficient = (relative.abs() / (PI / 4.0)).min(1.0);
         let dx = position[0] - input.goal[0];
         let dy = position[1] - input.goal[1];

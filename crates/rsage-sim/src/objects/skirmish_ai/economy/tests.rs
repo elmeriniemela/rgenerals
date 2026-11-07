@@ -134,6 +134,7 @@ fn world() -> World {
         locomotor: crate::locomotor::Definition {
             wheels: None,
             treads: false,
+            tread_pivot: None,
             speed: 1.0,
             damaged_speed: 1.0,
             turn_rate: 1.0,

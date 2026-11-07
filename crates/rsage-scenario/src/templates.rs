@@ -981,9 +981,7 @@ impl Store {
         {
             return Err(Error(format!("unsupported ground locomotor {loco}")));
         }
-        if matches!(appearance.as_str(), "TWO_LEGS" | "TREADS")
-            && scalar("TurnPivotOffset", 0.0)? != 0.0
-        {
+        if appearance == "TWO_LEGS" && scalar("TurnPivotOffset", 0.0)? != 0.0 {
             return Err(Error("unsupported legs turn pivot".into()));
         }
         let boolean = |token| matches!(field(token), Some(Value::Bool(true)));
@@ -1016,6 +1014,18 @@ impl Store {
                 None
             },
             treads: appearance == "TREADS",
+            tread_pivot: match scalar("TurnPivotOffset", 0.0)? {
+                p if appearance == "TREADS" && p != 0.0 => {
+                    let g = self.geometry(name)?;
+                    let radius = if g.shape == rsage_sim::partition::Shape::Box {
+                        (g.major * g.major + g.minor * g.minor).sqrt()
+                    } else {
+                        g.major
+                    };
+                    Some((p, radius))
+                }
+                _ => None,
+            },
             damaged_speed: heal(damaged("SpeedDamaged", speed)?),
             turn_rate,
             damaged_turn_rate: damaged("TurnRateDamaged", turn_rate)?,

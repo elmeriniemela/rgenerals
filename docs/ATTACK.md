@@ -416,8 +416,7 @@ victim is within range starts DEPLOY (UnpackTime), a path while deployed starts 
 and either reverses mid-way keeping its progress. While (un)packing the AI is held busy and the
 locomotor goal cleared. With TurretsFunctionOnlyWhenDeployed the weapon is chosen but cannot fire
 until READY_TO_ATTACK. Not ported: deploying from guard idle, an attack at a position, turret
-recentering before packing (ALIGNING_TURRETS), and the manual deploy animation frames. The Sentry
-Drone's locomotor is still unsupported (legs turn pivot), so it does not move.
+recentering before packing (ALIGNING_TURRETS), and the manual deploy animation frames.
 
 ## Weapon coverage
 

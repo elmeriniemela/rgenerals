@@ -873,6 +873,7 @@ fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> Wo
             speed: 1.0,
             wheels: None,
             treads: false,
+            tread_pivot: None,
             damaged_speed: 0.5,
             turn_rate: 0.3,
             damaged_turn_rate: 0.1,

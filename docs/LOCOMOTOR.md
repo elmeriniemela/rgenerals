@@ -2,7 +2,9 @@
 
 Original TWO_LEGS, FOUR_WHEELS and TREADS controllers drive authoritative ground positions
 through PhysicsBehavior; MOTORCYCLE (the Combat Bike) uses the FOUR_WHEELS controller, as the
-original does. The supported configurations use zero minimum speed and
+original does. A TREADS TurnPivotOffset (the Sentry Drone) turns the object around that point
+of its bounding circle (`rotateObjAroundLocoPivot`); the treads' relative angle is still measured
+from the center. A TWO_LEGS pivot stays unsupported. The supported configurations use zero minimum speed and
 NO_Z_MOTIVE_FORCE. Evidence is synthetic/source-derived plus stock-data integration;
 no stock executable has been used as an oracle. [MOVEMENT](MOVEMENT.md) owns the
 live GameMessage path.

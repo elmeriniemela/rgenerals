@@ -610,3 +610,12 @@ cargo run --release -p rsage-viewer -- scenarios/combat-bike-rider.json --paused
 
 Change: a Combat Bike comes with its Rebel and fires the rider's machine gun; when the rider gets off,
 the bike topples. Look at: the Ranger dying, the bike vanishing after the evacuate at tick 600.
+
+## Sentry Drone movement
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/sentry-drone-move.json --paused
+```
+
+Change: the Sentry Drone moves (its treads' rear turn pivot was rejected), so the USA AI's teams that
+include it are built again. Look at: the drone swinging north around its rear and stopping.
