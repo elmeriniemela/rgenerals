@@ -1012,7 +1012,7 @@ impl World {
     }
     /// `Object::defect` for a captured structure: its production is refunded, its power
     /// and team follow the new owner, and it looks for them.
-    fn capture_object(&mut self, target: u32, player: u32) {
+    pub(super) fn capture_object(&mut self, target: u32, player: u32) {
         self.cancel_all_production(target);
         let Some(index) = self.index(target) else {
             return;

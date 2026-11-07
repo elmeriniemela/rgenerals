@@ -582,7 +582,7 @@ impl World {
         self.new_build_task(id, site);
         self.boundary(
             site,
-            "construction: create-complete upgrade/script/audio callbacks not ported",
+            "construction: ScoreKeeper and academy stats not ported",
         );
         Some(site)
     }

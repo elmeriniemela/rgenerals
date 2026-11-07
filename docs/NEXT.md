@@ -15,18 +15,17 @@ its order. Done: the list itself (SkirmishAmerica uses no sequential-script wait
 special-power buttons, TEAM_HUNT_WITH_COMMAND_BUTTON's CommandButtonHuntUpdate, team
 onDestroyed/onIdle hooks, TEAM_LOAD_TRANSPORTS's partition, moveAllies,
 computeAttackPath's findClosestPath fallback, map and start objects' onBuildComplete
-and team activation (with LockWeaponCreate's permanent weapon lock). Next: production's
-and construction's completion callbacks (89 and 25 notes on the 54k run,
-[PRODUCTION](PRODUCTION.md), [CONSTRUCTION](CONSTRUCTION.md)). When the list is
+and team activation (with LockWeaponCreate's permanent weapon lock), the object-count
+condition cache behind production's and construction's completion callbacks. Next: the
+whole-skirmish test below; the 54k run's other notes belong to step 5's damage lifecycle
+(physics ground contact, death FX), map properties and ScoreKeeper stats. When the list is
 empty, one installed skirmish test pins the AI's stable outcomes (base built, first
 attack reaching the enemy, a result on a long run).
 
 ## First reads
 
-- [SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai), `objects/production.rs`
-  (`production:` callbacks note), `objects/construction.rs`.
-- Original `ProductionUpdate.cpp` (after the unit is created), `DozerAIUpdate.cpp`
-  build completion, `ScoreKeeper`/`Player::onUnitCreated`.
+- [SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai), the existing
+  `crates/rsage-scenario/tests/installed/skirmish.rs` tests.
 
 ## Acceptance
 

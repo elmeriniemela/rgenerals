@@ -10,6 +10,16 @@ const THIS_PLAYER: &str = "<This Player>";
 const THIS_PLAYER_ENEMY: &str = "<This Player's Enemy>";
 const THIS_OBJECT: &str = "<This Object>";
 
+enum Counted {
+    /// Not a cached condition.
+    No,
+    /// A parameter is missing: false, the cache untouched.
+    Invalid,
+    Cached(bool),
+    /// Evaluate and cache the answer.
+    Stale,
+}
+
 enum Eval {
     Value(bool),
     /// The condition (or the unported part it reached), by name.
@@ -315,10 +325,16 @@ impl World {
                 self.tech_building_near(engine, current, key, side, *distance, area),
             );
         }
+        let counted = self.counted_condition(engine, current, key, c);
+        match counted {
+            Counted::No | Counted::Stale => {}
+            Counted::Invalid => return Eval::Value(false),
+            Counted::Cached(value) => return Eval::Value(value),
+        }
         let this = &*self;
         let player = |side: &str| this.script_player(current, side);
         let registry = self.players.as_ref();
-        Eval::Value(match c {
+        let value = match c {
             Condition::True => true,
             Condition::False => false,
             Condition::Flag { flag, value } => *engine.flag(flag) == *value,
@@ -518,6 +534,71 @@ impl World {
                 unreachable!()
             }
             Condition::Unported { name } => return Eval::Unported(name.clone()),
+        };
+        if let Counted::Stale = counted {
+            let key = (key.0.to_string(), key.1, key.2);
+            let cache = (self.object_count_changed, value);
+            match engine.condition_cache.iter().position(|(k, _)| *k == key) {
+                Some(at) => engine.condition_cache[at].1 = cache,
+                None => engine.condition_cache.push((key, cache)),
+            }
+        }
+        Eval::Value(value)
+    }
+    /// The custom data/frame cache of BUILT_BY_PLAYER, PLAYER_HAS_OBJECT_COMPARISON,
+    /// PLAYER_HAS_COMPARISON_UNIT_TYPE_IN_TRIGGER_AREA and SKIRMISH_VALUE_IN_AREA: the
+    /// answer stands until notifyOfObjectCreationOrDestruction stamps a new frame (the
+    /// area ones also recount when one of the player's teams entered or exited an
+    /// area). Missing parameters answer false uncached.
+    fn counted_condition(
+        &self,
+        engine: &Engine,
+        current: u32,
+        key: (&str, usize, usize),
+        c: &Condition,
+    ) -> Counted {
+        let (side, area, types, newer) = match c {
+            Condition::BuiltByPlayer { types, player } => (player, None, Some(types), false),
+            Condition::PlayerHasObjects { player, .. } => (player, None, None, false),
+            Condition::UnitTypeInArea { player, area, .. } => (player, Some(area), None, true),
+            Condition::ValueInArea { player, area, .. } => (player, Some(area), None, false),
+            _ => return Counted::No,
+        };
+        let Some(p) = self.script_player(current, side) else {
+            return Counted::Invalid;
+        };
+        if area.is_some_and(|a| self.qualified_trigger_area(current, a).is_none())
+            || types.is_some_and(|t| !self.templates.iter().any(|x| x.name == *t))
+        {
+            return Counted::Invalid;
+        }
+        let cached = engine
+            .condition_cache
+            .iter()
+            .find(|(k, _)| k.0 == key.0 && k.1 == key.1 && k.2 == key.2)
+            .map(|(_, v)| *v);
+        let Some((frame, value)) = cached else {
+            return Counted::Stale;
+        };
+        let changed = match area {
+            None => self.object_count_changed != frame,
+            // evaluatePlayerHasUnitTypeInArea tests for a newer frame only.
+            Some(_) if newer => self.object_count_changed > frame,
+            Some(_) => self.object_count_changed != frame,
+        } || area.is_some() && self.player_team_entered_or_exited(p);
+        if changed {
+            Counted::Stale
+        } else {
+            Counted::Cached(value)
+        }
+    }
+    /// Team::didEnterOrExit on any of the player's teams.
+    fn player_team_entered_or_exited(&self, player: u32) -> bool {
+        let (Some(teams), Some(registry)) = (self.teams.as_ref(), self.players.as_ref()) else {
+            return false;
+        };
+        teams.instances.iter().any(|t| {
+            !t.removed && t.entered_or_exited && registry.teams[t.prototype].owner == player
         })
     }
     /// evaluateSkirmishSupplySourceSafe: re-evaluated at most every two seconds;

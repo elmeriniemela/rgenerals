@@ -385,8 +385,10 @@ impl World {
             self.ai(i).build_list[k].current_gatherers = -1;
         }
     }
-    /// Player::onStructureConstructionComplete -> AIPlayer::onStructureProduced.
+    /// Player::onStructureConstructionComplete: notifyOfObjectCreationOrDestruction,
+    /// then AIPlayer::onStructureProduced.
     pub(super) fn ai_structure_produced(&mut self, id: u32) {
+        self.object_count_changed = self.tick;
         let Some(player) = self.object(id).map(|o| o.actor.player) else {
             return;
         };

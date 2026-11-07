@@ -1059,6 +1059,8 @@ pub struct World {
     /// GameLogic::m_frameObjectsChangedTriggerAreas.
     trigger_areas: Option<Arc<[crate::triggers::TriggerArea]>>,
     triggers_changed: u32,
+    /// ScriptEngine `m_frameObjectCountChanged` (notifyOfObjectCreationOrDestruction).
+    object_count_changed: u32,
     waypoints: Arc<[crate::triggers::Waypoint]>,
 }
 
@@ -1608,6 +1610,7 @@ impl World {
             teams: None,
             trigger_areas: None,
             triggers_changed: 0,
+            object_count_changed: 0,
             waypoints: Arc::new([]),
         };
         for setup in &s.objects {
@@ -3520,6 +3523,9 @@ impl World {
         }
         self.apply_supply_effects(&mut effects);
         self.apply_contain_effects(id, &effects);
+        if effects.count_changed {
+            self.object_count_changed = self.tick;
+        }
         for note in effects.boundaries {
             self.boundary(id, note);
         }
@@ -4325,6 +4331,9 @@ impl World {
         o.ai = Some(module);
         self.apply_supply_effects(&mut effects);
         self.apply_contain_effects(id, &effects);
+        if effects.count_changed {
+            self.object_count_changed = self.tick;
+        }
         for note in effects.boundaries {
             self.boundary(id, note);
         }

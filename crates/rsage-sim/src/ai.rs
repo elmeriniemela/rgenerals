@@ -412,6 +412,8 @@ pub struct Ai {
 #[derive(Debug, Default)]
 pub struct Effects {
     pub fired: Option<u32>,
+    /// AIDeadState::onEnter's notifyOfObjectCreationOrDestruction.
+    pub count_changed: bool,
     /// The turret FIRE state's `preFireCurrentWeapon` / pre-attack reset, in order.
     pub weapon_calls: Vec<turret::Fire>,
     mood_target: Option<u32>,
@@ -1914,6 +1916,7 @@ impl Ai {
                 m.clear(b);
                 m.set(AI_DEAD, world.now(), b).unwrap();
             });
+            effects.count_changed = true;
             self.locked = true;
             sleep = SLEEP_NONE;
         }

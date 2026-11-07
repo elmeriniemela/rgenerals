@@ -1152,6 +1152,39 @@ mod tests {
         assert_eq!(w.script_team(engine, "reserve"), None);
     }
 
+    /// ScriptConditions' object-count cache: PLAYER_HAS_OBJECT_COMPARISON keeps its
+    /// answer while nothing is created or destroyed, so a captured rock still counts
+    /// until a destruction makes it recount.
+    #[test]
+    fn object_count_conditions_cache_until_the_count_changes() {
+        let rocks = Condition::PlayerHasObjects {
+            player: "<This Player>".into(),
+            comparison: crate::scripts::Comparison::GreaterEqual,
+            count: 1,
+            types: "Rock".into(),
+        };
+        let mut w = world(vec![script("rocks", vec![rocks], vec![add(1)])], &[]);
+        w.step(|_| {});
+        assert_eq!(counter(&w), 1);
+        w.capture_object(3, 1000);
+        w.step(|_| {});
+        w.step(|_| {});
+        assert_eq!(
+            counter(&w),
+            3,
+            "the capture changed no count: the answer stands"
+        );
+        w.queue_destroy(1);
+        for _ in 0..3 {
+            w.step(|_| {});
+        }
+        assert_eq!(
+            counter(&w),
+            4,
+            "the frame after the destruction recounts: no rock left"
+        );
+    }
+
     /// Team::updateState: onIdle runs on every frame after the first the AI members are
     /// all idle; onDestroyed runs once when the living count changes to the threshold.
     #[test]

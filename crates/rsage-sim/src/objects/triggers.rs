@@ -83,12 +83,22 @@ impl World {
         let o = self.objects[index].as_mut().unwrap();
         if o.triggers.moved(&areas, o.position, now) {
             self.triggers_changed = now;
+            // Team::setEnteredExited.
+            if let Some(t) = o.team_instance
+                && let Some(teams) = self.teams.as_mut()
+            {
+                teams.instances[t as usize].entered_or_exited = true;
+            }
         }
     }
     /// The Object constructor and destructor's updateObjectsChangedTriggerAreas.
+    /// The script engine's notifyOfObjectCreationOrDestruction too.
     pub(super) fn trigger_object_changed(&mut self, index: usize) {
-        if self.trigger_areas.is_some() && self.tracks_triggers(index) {
-            self.triggers_changed = self.tick;
+        if self.tracks_triggers(index) {
+            self.object_count_changed = self.tick;
+            if self.trigger_areas.is_some() {
+                self.triggers_changed = self.tick;
+            }
         }
     }
     pub(super) fn hash_triggers(&self, crc: &mut rsage_compat::checksum::Crc) {

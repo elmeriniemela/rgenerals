@@ -277,8 +277,15 @@ UNIT_HEALTH (rounded percentage of InitialHealth) and NAMED_NOT_DESTROYED read t
 ported. PLAYER_LOST_OBJECT_TYPE caches each (player, type) living count;
 SUPPLY_SOURCE_SAFE holds its AI isSupplySourceSafe answer for two seconds;
 SKIRMISH_VALUE_IN_AREA sums BuildCost and
-PLAYER_HAS_COMPARISON_UNIT_TYPE_IN_TRIGGER_AREA counts members inside the area,
-recomputed each evaluation. TEAM_ENTER_NAMED (groupEnter) and TEAM_EXIT_ALL
+PLAYER_HAS_COMPARISON_UNIT_TYPE_IN_TRIGGER_AREA counts members inside the area.
+These two, BUILT_BY_PLAYER and PLAYER_HAS_OBJECT_COMPARISON keep their answer in the
+condition until `notifyOfObjectCreationOrDestruction` stamps a different frame (object
+creation and destruction other than projectiles and inert objects, a produced unit, a
+finished structure, entering AI_DEAD); the unit-type count only recounts for a newer
+frame, and both area counts also recount when one of the player's teams entered or left
+a trigger area since its last `Team::updateState`. Ownership changes are not notified,
+so a captured object keeps counting for its old owner until the next stamp
+(`team_scripts::tests::object_count_conditions_cache_until_the_count_changes`). TEAM_ENTER_NAMED (groupEnter) and TEAM_EXIT_ALL
 (groupEvacuate; airborne aircraft are a boundary) let the stock garrison teams occupy
 the named neutral buildings. In the playable skirmish the safe supply
 center starts the base expansion (airfield, power, strategy center) and three teams

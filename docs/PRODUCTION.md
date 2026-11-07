@@ -55,8 +55,8 @@ stubs. Economy work orders and their tests: [SCRIPTS](SCRIPTS.md#economy-product
 Not ported: the `Queue`/`SpawnPoint` exit modules, door
 model conditions and `UseSpawnRallyPoint`, a produced Crusader drives (tread locomotor) and fires
 its shell gun ([PROJECTILE](PROJECTILE.md)), upgrades in the queue, sold/disabled/special-power producers,
-`MaxSimultaneousLinkKey`, handicap and faction cost/time modifiers, `onUnitCreated`
-score/script callbacks (AI economy notifications are ported), create-module `onBuildComplete` other than LockWeaponCreate, veterancy/stealth grants
+`MaxSimultaneousLinkKey`, handicap and faction cost/time modifiers, `onUnitCreated`'s
+ScoreKeeper and academy stats (its script notification and AI callback are ported), create-module `onBuildComplete` other than LockWeaponCreate, veterancy/stealth grants
 and audio. Producer-death refunds follow the source but no gameplay test kills a
 producer. Locomotor construction draws after the AI's creation draws, as for setup
 objects. Sources: [SOURCE_INDEX](SOURCE_INDEX.md); coverage: [STATUS](STATUS.md).

@@ -40,6 +40,7 @@ impl World {
                 waypoint: None,
                 common_target: None,
                 hooks: Default::default(),
+                entered_or_exited: false,
             })
             .collect();
         self.teams = Some(Box::new(System {
@@ -227,6 +228,7 @@ impl World {
                 waypoint: None,
                 common_target: None,
                 hooks: Default::default(),
+                entered_or_exited: false,
             });
             id
         };
@@ -581,6 +583,7 @@ impl World {
             );
         }
         for id in ids {
+            self.teams.as_mut().unwrap().instances[id].entered_or_exited = false;
             let t = self.teams.as_ref().unwrap().instances[id].clone();
             if t.removed || !t.active {
                 continue;

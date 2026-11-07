@@ -120,8 +120,10 @@ impl World {
         }
     }
 
-    /// Player::onUnitCreated -> AIPlayer::onUnitProduced, first matching order.
+    /// Player::onUnitCreated: notifyOfObjectCreationOrDestruction, then
+    /// AIPlayer::onUnitProduced for the first matching order.
     pub(in crate::objects) fn ai_unit_produced(&mut self, factory: u32, unit: u32) {
+        self.object_count_changed = self.tick;
         let Some(o) = self.object(unit) else { return };
         let (player, template) = (o.actor.player, o.template);
         let Some(i) = self.ai_index(player) else {

@@ -80,6 +80,9 @@ pub struct Instance {
     /// m_commonAttackTarget (teamAttackCommonTarget teams' shared victim).
     pub common_target: Option<u32>,
     pub hooks: Hooks,
+    /// m_enteredOrExited: a member entered or left a trigger area since the last
+    /// Team::updateState.
+    pub entered_or_exited: bool,
 }
 /// Team::updateState's onDestroyed and onIdle bookkeeping.
 #[derive(Debug, Clone, Default, Serialize)]
