@@ -1,8 +1,8 @@
 # Status: capabilities and coverage
 
 Target: Zero Hour 1.04 gameplay that plays the same to a human player (D32),
-Rust/Linux first. Milestone 6 (first complete skirmish) is active, at step 3 of its
-[PLAN](PLAN.md#milestone-6-sequence-d32) sequence. Next: [NEXT](NEXT.md).
+Rust/Linux first. Milestone 6 (first complete skirmish) is active; steps 5, 7 and 8 of its
+[PLAN](PLAN.md#milestone-6-sequence-d32) sequence are open. Next: [NEXT](NEXT.md).
 User review queue: [UAT](UAT.md). Build and checks: [WORKFLOW](WORKFLOW.md).
 
 Evidence: **S** synthetic fixtures, **D** source-derived (extracted original routines),
@@ -56,5 +56,5 @@ an executable oracle is not a goal (D32). Feature docs own scope, limits and evi
 | Campaigns, Generals Challenge | Not started | – | [PLAN](PLAN.md) |
 | rsage saves/replays, LAN/direct IP | Not started | – | [PLAN](PLAN.md) |
 
-Remaining gameplay dependencies: collision response, grid water, full targeting/outer
-AI, module lifecycle/sleep calculation and broader death/experience callbacks.
+Remaining gameplay dependencies: collision response, sequential script waits, grid water,
+full targeting/outer AI, module lifecycle/sleep calculation, death/experience callbacks.

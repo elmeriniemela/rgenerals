@@ -125,5 +125,9 @@ subsystem task:
 4. `AISkirmishPlayer` build lists and the USA stock AI.
 5. Damage lifecycle and collision: status/subdual damage, the object helper modules,
    flammability, transition damage states and `SquishCollide`.
-6. Command set shared by the AI and the player, then special powers, then the
-   remaining USA tech tree (including parked runway jet sorties).
+6. Command set shared by the AI and the player, then special powers (done).
+7. The remaining USA tech tree (including runway jet sorties). Other factions' rosters
+   belong to milestone 7.
+8. Exit: no reached stock-AI boundaries on Tournament Desert, then a whole-skirmish
+   outcome test, fog part 2 and a user play-test of USA vs. the USA AI against the stock
+   game.

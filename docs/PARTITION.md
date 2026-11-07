@@ -59,8 +59,8 @@ transport's riders do not look, a garrison's do. A lobby with shroud off runs
 partition or every cell it touches is clear; the UNFOGGED qualifier limits a human
 player's automatic targeting (`getNextMoodTarget` called by the AI) to such objects.
 Scenario expectations `clear_to`/`unseen_by` read it. Not ported: shrouders (GPS
-scrambler, `doShroudCover`), stealth and detection, vision spying, setShroudClearingRange
-changes, ghost objects and the client drawing. Synthetic tests cover the cell levels and
+scrambler, `doShroudCover`), vision spying, setShroudClearingRange changes, ghost objects
+and the client drawing ([stealth](ATTACK.md#stealth) is ported). Synthetic tests cover the cell levels and
 the circle; `skirmish::skirmish_start` checks what player 1 sees.
 
 ## Identity and shared reports

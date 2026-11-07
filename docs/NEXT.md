@@ -1,22 +1,30 @@
-# Next task: the player's rosters (milestone 6 step 6)
+# Next task: finish the stock USA AI's reached paths (milestone 6 step 8)
 
-A human can now play `scenarios/skirmish-play-usa.json`: command bar, placement, minimap,
-fog drawing, promotions, OCL powers with payload delivery and upgraded weapon and armor
-sets ([VIEWER](VIEWER.md#playing), [AIRCRAFT](AIRCRAFT.md#payload-delivery),
-[UPGRADES](UPGRADES.md#generals-promotions)). Fog part 2 and the damage lifecycle step stay
-open; player-visible gaps go first.
+A human can play `scenarios/skirmish-play-usa.json` against the stock USA AI
+([VIEWER](VIEWER.md#playing)), but the AI still reaches unported script and AI paths.
+Its tests stop at tick 100 while its later moves keep changing. Done in step 7: the USA
+roster through the command set, plus the first China and GLA units. Later in step 7:
+vehicle turrets and the remaining model condition states in the viewer. Then step 5's
+damage lifecycle.
 
 ## Outcome
 
-Every USA unit and building does what its stock button promises. Done: the unarmed roster's
-weapons, runway jet sorties, stealth and detection, the Supply Drop Zone, drones, battle plans, capture, crushing, burning, base regeneration, the Particle Cannon, the behavior upgrade modules, China and GLA gatherers, the Hacker's and Black Lotus's hacks, internet hacking, charges and booby traps, laser-guided missiles, `DeployStyleAIUpdate`, the Troop Crawler and initial payloads, the Helix bomb, the Bomb Truck disguise, the Toxin Tractor, Combat Bikes and their riders. In order: vehicle turrets and the remaining model condition states in the viewer.
+A list in [SCRIPTS](SCRIPTS.md) of every script action, condition and AI path the stock
+USA AI reaches on Tournament Desert that is still a boundary, and each one ported in
+order. Sequential-script waits come first (`setSequentialTimer`, `m_framesToWait`, the
+`TEAM_WAIT_FOR_NOT_CONTAINED_*` and `SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_*` steps),
+so waves leave on the original timing. When the list is empty, one installed skirmish
+test pins the AI's stable outcomes (base built, first attack reaching the enemy, a result
+on a long run).
 
 ## First reads
 
-- `definitions.rs` `load_named` errors (the probe in the viewer's installed test shows them).
-- Original `SpecialAbilityUpdate.cpp`, `LaserUpdate.cpp`, `DeployStyleAIUpdate.cpp`.
+- [SCRIPTS](SCRIPTS.md#team-hooks-and-sequential-scripts) and `objects/team_scripts.rs`.
+- Original `ScriptEngine.cpp` `evaluateAndProgressAllSequentialScripts`,
+  `setSequentialTimer`; `ScriptActions.cpp` for each listed boundary.
 
 ## Acceptance
 
-- Each part: the button works through the player's command path; an installed gameplay
-  test covers it; the [UAT](UAT.md) entry names what to look at.
+- Each ported path has a focused test as it lands. The whole-skirmish test is added only
+  once the list is empty and guards finished behavior.
+- A [UAT](UAT.md) entry names what to look at in the AI's play.
