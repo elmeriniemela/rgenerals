@@ -89,6 +89,7 @@ enum Kind {
     RemoteCharges,
     BoobyTrap,
     LaserMissiles,
+    HelixNapalm,
 }
 fn kind_of(name: &str) -> Option<Kind> {
     Some(match name {
@@ -102,6 +103,7 @@ fn kind_of(name: &str) -> Option<Kind> {
         "SPECIAL_REMOTE_CHARGES" => Kind::RemoteCharges,
         "SPECIAL_BOOBY_TRAP" => Kind::BoobyTrap,
         "SPECIAL_MISSILE_DEFENDER_LASER_GUIDED_MISSILES" => Kind::LaserMissiles,
+        "SPECIAL_HELIX_NAPALM_BOMB" => Kind::HelixNapalm,
         _ => return None,
     })
 }
@@ -171,7 +173,7 @@ impl World {
             Some(Kind::Tnt) => kind("STRUCTURE") || (kind("VEHICLE") && !kind("AIRCRAFT")),
             Some(Kind::BoobyTrap) => kind("STRUCTURE") && !enemies,
             Some(Kind::LaserMissiles) => kind("VEHICLE") && enemies,
-            Some(kind_ @ (Kind::TimedCharges | Kind::RemoteCharges)) => {
+            Some(kind_ @ (Kind::TimedCharges | Kind::RemoteCharges | Kind::HelixNapalm)) => {
                 if kind("BRIDGE") || kind("BRIDGE_TOWER") || !(kind("STRUCTURE") || kind("VEHICLE"))
                 {
                     return false;
@@ -346,7 +348,7 @@ impl World {
                     Kind::LaserMissiles => {
                         self.templates[t.template].is_kind_of("STRUCTURE") || hidden
                     }
-                    Kind::Tnt => false,
+                    Kind::Tnt | Kind::HelixNapalm => false,
                 };
         }
         if abort
@@ -599,6 +601,11 @@ impl World {
         if skill > 0 {
             self.add_skill_points_for_kill(player, skill);
         }
+        if kind == Kind::HelixNapalm {
+            // The special object is the bomb: it falls from the helicopter.
+            self.create_special_object(index, a.slot, data);
+            return;
+        }
         if kind == Kind::RemoteCharges && a.target.is_none() && a.position.is_none() {
             // No target: detonate every planted charge (they keep the unit hidden).
             for charge in self.special_objects(id, a.slot) {
@@ -631,6 +638,7 @@ impl World {
             return;
         }
         match kind {
+            Kind::HelixNapalm => {}
             Kind::Tnt | Kind::TimedCharges | Kind::RemoteCharges | Kind::BoobyTrap => {
                 if let Some(charge) = self.create_special_object(index, a.slot, data) {
                     self.init_sticky_bomb(charge, target, Some(id));

@@ -363,7 +363,7 @@ and the Avenger/IR effects.
 
 `SpecialAbilityUpdate` for capture (Ranger, Red Guard, Rebel, Black Lotus), the Hacker's building
 disable, the Black Lotus's vehicle disable and cash theft, the Tank Hunter's TNT, Colonel Burton's
-timed and remote charges, the Rebel's booby traps and the Missile Defender's laser-guided missiles. The button's
+timed and remote charges, the Rebel's booby traps, the Missile Defender's laser-guided missiles and the Helix's napalm bomb. The button's
 `canDoSpecialPowerAtObject` checks its target (structures, vehicles, cash generators, relationship,
 stealth, friendly riders). The unit walks until the 2D bounding-sphere distance is within
 StartAbilityRange, goes idle for a frame (facing), unpacks (UnpackTime with the variation draw),
@@ -394,7 +394,12 @@ attack the target on every 500 ms pulse; leaving the ability locks PRIMARY. Move
 enter and stop orders release temporary locks first. LoseStealthOnTrigger and PreTriggerUnstealthTime reveal the unit
 for its StealthDelay.
 
-Not ported: Helix bombs and disguises (their buttons report a boundary);
+The Helix's napalm bomb (a position or a structure/vehicle) flies the Helix over the spot, and its
+PersistenceRequiresRecharge pulse drops a NapalmBomb from the Helix whenever the power has
+recharged (every ten seconds) until it gets another order; the bomb falls and its HeightDieUpdate and
+death weapon do the damage.
+
+Not ported: the bomb truck disguise (their buttons report a boundary);
 the facing turn, the approach's LOS and contact tests (a StartAbilityRange of 0 accepts overlapping
 bounding circles), the detonate button's restriction without charges, the lasers and data streams
 (visual special objects), charge pings and FX, the capture flash, EVA and sounds, shroud checks on

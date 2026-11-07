@@ -564,3 +564,12 @@ cargo run --release -p rsage-viewer -- scenarios/troop-crawler-assault.json --pa
 Change: Troop Crawlers come loaded with eight Red Guards and move (they had no AI before); ordered to
 attack, the squad jumps out in range, fights, and climbs back in when the target is dead or they are
 wounded. Look at: the riders list in the HUD emptying and refilling.
+
+## Helix napalm bomb
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/helix-napalm-bomb.json --paused
+```
+
+Change: an upgraded Helix's Drop Napalm Bomb button flies it over the spot and drops a bomb every ten
+seconds while it hovers there. Look at: the bomb falling and the plant's health dropping twice.
