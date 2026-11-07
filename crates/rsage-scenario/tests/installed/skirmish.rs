@@ -4,8 +4,7 @@ use crate::common::play;
 use serde_json::json;
 
 /// A Tournament Desert skirmish places each slot's start objects; player 1's Command
-/// Center trains a dozer while its dozer pays for a power plant. The stock AI's later
-/// moves are not pinned while its scripts are partly ported.
+/// Center trains a dozer while its dozer pays for a power plant.
 #[test]
 fn skirmish_start() {
     play(json!({
@@ -24,6 +23,26 @@ fn skirmish_start() {
             {"tick": 1, "object": 143, "see": "Shroud: player 1's Command Center clears the cells around it for player 1", "clear_to": 1},
             {"tick": 1, "object": 117, "see": "The map's civilian forklift sleeps (objectAggressiveness)", "unit": "ForkliftSmall", "attitude": -2},
             {"tick": 100, "object": 143, "see": "Player 1's Command Center trains a dozer ($1000) while the first plant is paid for ($800)", "queued": 1, "money": 8200},
+        ],
+    }));
+}
+
+/// The stock USA AI against an idle player 1: by 5 minutes it has built its base (the
+/// barracks and war factory finished) and its first Ranger wave fights in player 1's
+/// base; by 10.6 minutes it has destroyed player 1's Command Center and dozer, and its
+/// own Command Center stands undamaged.
+#[test]
+fn usa_ai_destroys_an_idle_player() {
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
+        "expect": [
+            {"tick": 9000, "object": 152, "see": "The AI's barracks is finished", "unit": "AmericaBarracks", "player": 2, "construction": -1.0},
+            {"tick": 9000, "object": 155, "see": "Its war factory is finished", "unit": "AmericaWarFactory", "player": 2, "construction": -1.0},
+            {"tick": 9000, "object": 156, "see": "The first wave's Rangers fight in player 1's base", "team": "USA N 1ST Wave Rangers1", "state": "AI_ATTACK_OBJECT", "near": [971, 771], "within": 150},
+            {"tick": 19100, "object": 143, "see": "Player 1's Command Center is destroyed", "removed": true},
+            {"tick": 19100, "object": 144, "see": "Player 1's dozer is destroyed", "removed": true},
+            {"tick": 19100, "object": 147, "see": "The AI's Command Center stands undamaged", "health": 5000.0, "defeated": false},
         ],
     }));
 }

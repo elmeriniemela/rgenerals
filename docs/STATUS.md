@@ -42,7 +42,7 @@ an executable oracle is not a goal (D32). Feature docs own scope, limits and evi
 | Player upgrades and veterancy | Subset | D | [UPGRADES](UPGRADES.md) |
 | Skirmish start from PlayerTemplates | Subset | L | [OBJECTS](OBJECTS.md#skirmish-start) |
 | Map objects, sides, waypoints, triggers | Reader | S, L | [TERRAIN](TERRAIN.md#map-world-chunks) |
-| Skirmish scripts and the stock USA AI opening | Subset | D, L | [SCRIPTS](SCRIPTS.md) |
+| Skirmish scripts; the stock USA AI's whole Tournament Desert game | Subset | D, L | [SCRIPTS](SCRIPTS.md) |
 | Skirmish victory conditions | Subset | D | [SCRIPTS](SCRIPTS.md#victory-conditions) |
 | Fog of war and shroud | Subset | D, L | [PARTITION](PARTITION.md#shroud-and-fog) |
 | Command bar | Subset | D, L | [VIEWER](VIEWER.md#playing) |

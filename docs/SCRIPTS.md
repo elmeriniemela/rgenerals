@@ -263,6 +263,10 @@ each entry leaves this list when it is ported.
 
 A group move's findGroundPath also notes reading neighbor costs the original left
 uninitialized (once, at frame 52227); that read has no portable value and stays a note.
+The run's other notes are presentation (FX, objectSelectable), ScoreKeeper stats and
+step 5's death lifecycle. `skirmish::usa_ai_destroys_an_idle_player` pins the outcome:
+the AI's base is built and its first Ranger wave fights in player 1's base by frame
+9000, and player 1's Command Center and dozer are gone by 19100.
 
 ## Attack priorities and reached conditions
 

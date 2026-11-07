@@ -1,34 +1,27 @@
-# Next task: finish the stock USA AI's reached paths (milestone 6 step 8)
+# Next task: finish the damage lifecycle (milestone 6 step 5)
 
-A human can play `scenarios/skirmish-play-usa.json` against the stock USA AI
-([VIEWER](VIEWER.md#playing)), but the AI still reaches unported script and AI paths.
-Its tests stop at tick 100 while its later moves keep changing. Done in step 7: the USA
-roster through the command set, plus the first China and GLA units. Later in step 7:
-vehicle turrets and the remaining model condition states in the viewer. Then step 5's
-damage lifecycle.
+The stock USA AI on Tournament Desert reaches no unported script or AI path, and
+`skirmish::usa_ai_destroys_an_idle_player` pins its game against an idle player
+([SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai)). Step 5 is partly done:
+damage states, poison, toppling, pilots, temporary weapon bonuses and collision response
+are still stubs or notes. Then step 8's fog part 2 and the user play-test.
 
 ## Outcome
 
-Every entry in [SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai) ported in
-its order. Done: the list itself (SkirmishAmerica uses no sequential-script waits),
-`teamAttackCommonTarget` sharing in hunt, guard, mood and attack states, and script
-special-power buttons, TEAM_HUNT_WITH_COMMAND_BUTTON's CommandButtonHuntUpdate, team
-onDestroyed/onIdle hooks, TEAM_LOAD_TRANSPORTS's partition, moveAllies,
-computeAttackPath's findClosestPath fallback, map and start objects' onBuildComplete
-and team activation (with LockWeaponCreate's permanent weapon lock), the object-count
-condition cache behind production's and construction's completion callbacks. Next: the
-whole-skirmish test below; the 54k run's other notes belong to step 5's damage lifecycle
-(physics ground contact, death FX), map properties and ScoreKeeper stats. When the list is
-empty, one installed skirmish test pins the AI's stable outcomes (base built, first
-attack reaching the enemy, a result on a long run).
+`TransitionDamageFX` damage states, `PoisonedBehavior`, `ToppleUpdate`, `EjectPilotDie`,
+`TempWeaponBonusHelper`/weapon status and collision response on every object that has
+them, each with its own module kind so the factory report counts ports honestly. The
+death lifecycle notes the 54k run still reaches (fling phases, a shell's physics push,
+OCL `LIKE_EXISTING` placement) go with them.
 
 ## First reads
 
-- [SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai), the existing
-  `crates/rsage-scenario/tests/installed/skirmish.rs` tests.
+- [OBJECTS](OBJECTS.md) death and damage sections, `objects.rs` die modules,
+  `crates/rsage-scenario/src/factory.rs` module mapping.
+- Original `Object/Behavior` and `Object/Die` sources for each module.
 
 ## Acceptance
 
-- Each ported path has a focused test as it lands. The whole-skirmish test is added only
-  once the list is empty and guards finished behavior.
-- A [UAT](UAT.md) entry names what to look at in the AI's play.
+- Each ported module has a focused stock-data or synthetic test as it lands.
+- The whole-skirmish test still passes; its expectations change only with a reason.
+- A [UAT](UAT.md) entry names each visible damage-state or death change.
