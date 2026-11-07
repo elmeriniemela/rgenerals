@@ -211,6 +211,6 @@
   observed state of each expectation that does not hold; the gameplay modules group the
   tests by subsystem and pin only fully ported outcomes that later ports will not move
 ([WORKFLOW](WORKFLOW.md#compact-diagnostics-and-gameplay-tests)). The viewer opens only
-the playable skirmishes. Supersedes D34's
+the playable skirmishes; neither its HUD nor `rsage sim run` checks expectations. Supersedes D34's
   scenario evidence; D34's rule that no test loads `scenarios/*.json` stays, apart from
   the viewer's skirmish preparation test.

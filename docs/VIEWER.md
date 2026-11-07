@@ -2,8 +2,7 @@
 
 There is one way to look at progress: play a skirmish (`scenarios/skirmish-play*.json`,
 D35). The viewer renders the scenario's map and units over the same authoritative
-`World` that `rsage sim run` steps, and shows a scenario's review text and expectations
-as they pass (D29). Scenarios without a map are headless-only.
+`World` that `rsage sim run` steps (D29). Scenarios without a map are headless-only.
 
 ## User visual verification
 
@@ -19,12 +18,9 @@ cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json --paused
 driver are needed for viewing; automated verification needs neither. Packages:
 [README](README.md#build-and-try-it).
 
-The top panel shows the tick, state checksum, PASS/FAIL, the scenario's `review`
-text and the expectations nearest the current tick (PASS green, FAIL red, upcoming
-gray). The agent's headless checks evaluate exactly these expectations, so a
-scenario that ends `COMPLETE / PASS` matches the command-line result; your
-review judges whether what you *see* matches each `see` line. The bottom panel
-lists each unit's health, shots and AI state, plus the latest "not ported" boundary.
+The top panel shows the tick, state checksum and, at the tick limit, whether the
+scenario's assertions passed. The bottom panel lists each selected unit's health,
+shots and AI state, plus the latest "not ported" boundary.
 
 | Control | Action |
 |---|---|
@@ -43,14 +39,13 @@ lists each unit's health, shots and AI state, plus the latest "not ported" bound
 | X / Delete | Stop / sell the selection |
 | Space or Pause/Play | Pause/resume |
 | Right arrow or Step | Pause and advance exactly one simulation tick |
-| F5 or Restart | Restore initial world, RNG, command cursor, expectations and indicators |
+| F5 or Restart | Restore initial world, RNG, command cursor and indicators |
 | Minus / Plus or Slower/Faster | 0.25x, 0.5x, 1x, 2x, 4x or 8x playback |
 | P | Save the session scenario |
 | Escape | Cancel the armed command, else exit |
 
 The top bar shows the time, money and power; the bottom panel the minimap, selection and
 production queue (click a row to cancel it), the command grid and playback controls.
-Scenarios with expectations add their review text and checks under the top bar.
 
 ## Playing
 
@@ -87,7 +82,7 @@ a model draw too (trees use W3DTreeDraw, which is not ported).
 ## Host/core boundary
 
 `rsage-scenario` shares profile verification, definitions, JSON parsing, initial
-world validation and the expectation checker between hosts. Playback schedules exact
+world validation and observation between hosts. Playback schedules exact
 `World::step` calls; clocks, camera, asset reads and presentation never enter
 authoritative state. Stalls slow playback instead of skipping ticks; restart clones
 the initial world. Animation advances from observed ticks, independent of redraws.
@@ -109,8 +104,8 @@ expectations; replay one with
 
 AI agents run only automated headless tests; they never open a window. Visual
 verification belongs to the user; [UAT](UAT.md) owns its current state. Gameplay is
-checked by `rsage-scenario`'s installed gameplay tests (D35); `sim run` prints a
-scenario's expectations with PASS/FAIL and the observed state. The viewer's own tests prepare HUD, playback,
+checked by `rsage-scenario`'s installed gameplay tests alone (D35); neither `sim run`
+nor the viewer checks expectations. The viewer's own tests prepare HUD, playback,
 poses and draw data without an event loop, window or GPU, and both WGSL shaders
 validate through Naga; this is not GPU execution, visual fidelity or
 stock-executable compatibility.

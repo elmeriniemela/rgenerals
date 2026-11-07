@@ -15,13 +15,11 @@ pub struct Playback {
     pub static_anim: Vec<(String, crate::rifle::Binding)>,
     pub templates: std::sync::Arc<[rsage_sim::objects::ThingTemplate]>,
     pub checksums: Option<Vec<u32>>,
-    pub review: String,
     /// The human player: the first object's owner that is not a map player.
     pub local: Option<u32>,
     /// The local player's PlayerTemplate.
     pub local_template: Option<String>,
     pub control_bar: rsage_scenario::templates::ControlBar,
-    pub checker: rsage_scenario::expect::Checker,
     initial: World,
     credit: u128,
     speed: usize,
@@ -51,8 +49,6 @@ impl Playback {
             static_anim: vec![],
             templates: prepared.templates,
             checksums: verify.then(Vec::new),
-            review: prepared.review,
-            checker: rsage_scenario::expect::Checker::new(&prepared.expect),
             credit: 0,
             speed: 2,
         }
@@ -67,7 +63,6 @@ impl Playback {
                 .assertions
                 .iter()
                 .all(|a| self.world.check_assertion(a))
-            && self.checker.passed()
     }
     pub fn speed_label(&self) -> &'static str {
         ["0.25X", "0.5X", "1X", "2X", "4X", "8X"][self.speed]
@@ -88,7 +83,6 @@ impl Playback {
         self.world = self.initial.clone();
         self.credit = 0;
         self.recent.clear();
-        self.checker.reset();
         if let Some(rifle) = &mut self.rifle {
             rifle.reset();
         }
@@ -123,7 +117,6 @@ impl Playback {
             return;
         }
         self.world.step(|event| self.recent.push(event));
-        self.checker.observe(&self.world);
         if let Some(rifle) = &mut self.rifle
             && let Some(conditions) = self.world.conditions()
         {

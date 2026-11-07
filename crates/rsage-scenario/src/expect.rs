@@ -1,4 +1,4 @@
-//! Tick-anchored scenario expectations shared by the CLI report and the viewer HUD.
+//! Tick-anchored scenario expectations, checked by the installed gameplay tests (D35).
 //! Each one is checked once, after its tick is simulated; observation never feeds
 //! back into the world.
 use crate::World;
@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 pub struct Expectation {
     pub tick: u32,
     pub object: u32,
-    /// What the user should see at this point in the viewer.
+    /// What happens at this point, the failure message of a gameplay test.
     pub see: String,
     /// AI state name, for example `AI_MOVE_TO`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -122,12 +122,6 @@ impl Checker {
                 .collect(),
         }
     }
-    pub fn reset(&mut self) {
-        for o in &mut self.outcomes {
-            o.passed = None;
-            o.observed.clear();
-        }
-    }
     /// Call after every simulated tick.
     pub fn observe(&mut self, world: &World) {
         let tick = world.tick();
@@ -226,10 +220,6 @@ impl Checker {
             );
             o.observed = describe(world, e.object);
         }
-    }
-    /// Every expectation was reached and held.
-    pub fn passed(&self) -> bool {
-        self.outcomes.iter().all(|o| o.passed == Some(true))
     }
 }
 

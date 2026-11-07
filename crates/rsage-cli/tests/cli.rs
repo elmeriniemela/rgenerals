@@ -62,8 +62,7 @@ fn synthetic_scenario_cli_traces_timings_bench_and_failure_codes() {
         "messages": [
             {"tick": 0, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
             {"tick": 0, "player": 1, "message": {"type": "do_move_to", "position": [100,0,0]}}
-        ],
-        "expect": [{"tick": 1, "object": 1, "see": "healthy", "health": 10}]
+        ]
     });
     let invoke = |extra: &[&str], subcommand: &str| {
         Command::new(env!("CARGO_BIN_EXE_rsage"))
@@ -88,10 +87,7 @@ fn synthetic_scenario_cli_traces_timings_bench_and_failure_codes() {
     assert_eq!(baseline.stdout, timed.stdout);
     let bench = invoke(&["--warmup", "1", "--repeats", "2"], "bench");
     assert!(bench.status.success());
-    let observed = invoke(
-        &["--observe", "1,999@1,10", "--notes", "--only-fail"],
-        "run",
-    );
+    let observed = invoke(&["--observe", "1,999@1,10", "--notes"], "run");
     assert!(observed.status.success());
     let baseline: serde_json::Value = serde_json::from_slice(&baseline.stdout).unwrap();
     let observed: serde_json::Value = serde_json::from_slice(&observed.stdout).unwrap();
@@ -100,17 +96,19 @@ fn synthetic_scenario_cli_traces_timings_bench_and_failure_codes() {
     assert_eq!(traced["checksum"], baseline["checksum"]);
     assert_eq!(bench["checksum"], baseline["checksum"]);
     assert_eq!(traced["tick_checksums"].as_array().unwrap().len(), 10);
-    for key in ["checksum", "actors", "random", "messages", "expectations"] {
+    for key in ["checksum", "actors", "random", "messages"] {
         assert_eq!(baseline[key], observed[key]);
     }
     assert_eq!(observed["observations"].as_array().unwrap().len(), 4);
-    assert_eq!(
-        observed["observations"][0]["observed"],
-        baseline["expectations"][0]["observed"]
+    assert!(
+        observed["observations"][0]["observed"]
+            .as_str()
+            .unwrap()
+            .contains("health 10")
     );
     assert_eq!(observed["observations"][1]["observed"], "object missing");
     assert_eq!(invoke(&["--observe", "1@11"], "run").status.code(), Some(2));
-    // Exercise text filtering and boundary notes as well as the JSON contract.
+    // Exercise text observations and boundary notes as well as the JSON contract.
     let text = |flags: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_rsage"))
             .args(["sim", "run", "--profile"])
@@ -120,23 +118,11 @@ fn synthetic_scenario_cli_traces_timings_bench_and_failure_codes() {
             .output()
             .unwrap()
     };
-    let quiet = text(&["--only-fail"]);
-    assert!(quiet.status.success());
-    let quiet = String::from_utf8_lossy(&quiet.stdout);
-    assert!(
-        !quiet.contains("PASS tick") && !quiet.contains("Actor ") && !quiet.contains("Review:")
-    );
     let notes = text(&["--notes", "--observe", "1,999@1"]);
     assert!(notes.status.success());
     let notes = String::from_utf8_lossy(&notes.stdout);
     assert!(notes.contains("tick 1 object 999: object missing"));
     assert!(notes.contains("NOTE tick 0 object 1:"));
-    scenario["expect"][0]["health"] = 9.into();
-    fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
-    let failed = text(&["--only-fail"]);
-    assert_eq!(failed.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&failed.stdout).contains("FAIL tick 1 object 1"));
-    scenario["expect"] = serde_json::json!([]);
     scenario["presented"] = serde_json::json!([{"unit": "AmericaInfantryRanger", "ids": [1]}]);
     fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
     assert!(invoke(&[], "run").status.success());

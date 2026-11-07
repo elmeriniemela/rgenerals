@@ -90,8 +90,8 @@ Stock-data integration checks money/terrain/overlap rejection, interruption,
 construction health/power/accounting, pause/resume/cancel/replacement, group builder
 handoff, busy-target rejection and fresh-world lockstep. Synthetic mixed die-module
 tests check callback order and DESTROYED filters. The installed viewer
-check compares CLI/world checksums every tick, model groups, authoritative placement,
-expectations and restart without opening a window. No stock-executable oracle or
+check compares CLI/world checksums every tick, model groups, authoritative placement
+and restart without opening a window. No stock-executable oracle or
 agent visual/GPU verification is claimed.
 
 Moving friendly units from a footprint and clearing removable scenery explicitly

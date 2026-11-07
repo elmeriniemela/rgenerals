@@ -147,8 +147,7 @@ impl<'a> Hud<'a> {
         }
     }
 }
-/// The one viewer HUD: the command bar over the rendered world, and the scenario's
-/// review text and expectations when it has any.
+/// The one viewer HUD: the command bar over the rendered world.
 pub fn draw(hud: &Hud, name: &str) -> Canvas {
     let player = hud.player;
     let mut c = Canvas::default();
@@ -156,9 +155,6 @@ pub fn draw(hud: &Hud, name: &str) -> Canvas {
         world_markers(&mut c, hud, view);
     }
     top_bar(&mut c, player, name);
-    if !player.checker.outcomes.is_empty() {
-        review(&mut c, player);
-    }
     if let Some(report) = player.world.core().victory_report() {
         let mut line: Vec<String> = report
             .defeated
@@ -290,32 +286,6 @@ fn top_bar(c: &mut Canvas, player: &Playback, name: &str) {
     }
     let name: String = name.chars().take(60).collect();
     c.text(660.0, 8.0, 1.2, &name, MUTED);
-}
-/// The scenario contract: review text and the expectations nearest the current tick.
-fn review(c: &mut Canvas, player: &Playback) {
-    let top = 24.0 + 16.0 * player.checker.outcomes.len().min(6) as f32 + 16.0;
-    c.rect(0.0, TOP_BAR, 1200.0, top - TOP_BAR, PANEL);
-    let text: String = player.review.chars().take(125).collect();
-    c.text(24.0, 28.0, 1.3, &text, MUTED);
-    // Due or failed first, then upcoming.
-    let tick = player.world.tick();
-    let mut shown: Vec<_> = player.checker.outcomes.iter().collect();
-    shown.sort_by_key(|o| (o.passed == Some(true), o.expectation.tick.abs_diff(tick)));
-    shown.truncate(6);
-    shown.sort_by_key(|o| o.expectation.tick);
-    for (row, o) in shown.iter().enumerate() {
-        let (label, color) = match o.passed {
-            Some(true) => ("PASS", GREEN),
-            Some(false) => ("FAIL", RED),
-            None => ("    ", MUTED),
-        };
-        let e = &o.expectation;
-        let line: String = format!("{label} T{} #{} {}", e.tick, e.object, e.see)
-            .chars()
-            .take(120)
-            .collect();
-        c.text(24.0, 44.0 + 16.0 * row as f32, 1.3, &line, color);
-    }
 }
 /// Health bars over the selection, the build rectangle and the drag box.
 fn world_markers(c: &mut Canvas, hud: &Hud, view: &crate::terrain::View) {
@@ -493,19 +463,7 @@ fn selection_panel(c: &mut Canvas, hud: &Hud) {
     let core = player.world.core();
     let selected = crate::input::selection(player);
     let (x, mut y) = (160.0, 648.0);
-    let mut shown = selected.clone();
-    if shown.is_empty() {
-        // Nothing selected: the first scenario actors, for the headless contract.
-        shown = crate::presentation::actors(player)
-            .iter()
-            .filter(|a| a.player < rsage_sim::objects::MAP_PLAYER_BASE)
-            .take(3)
-            .map(|a| a.id)
-            .collect();
-        if player.checker.outcomes.is_empty() {
-            shown.clear();
-        }
-    }
+    let shown = &selected;
     if selected.len() > 3 {
         c.text(
             x,
