@@ -249,7 +249,14 @@ fn prepare(map: &LoadedMap) -> Plan {
 /// The static model an object draws as: its template, or `GenericDebris:MODEL` for
 /// debris (one template, many models).
 pub fn model_key(player: &crate::playback::Playback, o: &rsage_sim::objects::Object) -> String {
-    let name = &player.templates[o.template].name;
+    // Other players see a disguised object as its disguise.
+    let template = player
+        .world
+        .core()
+        .disguised_as(o.actor.id)
+        .filter(|_| player.local.is_some_and(|l| l != o.actor.player))
+        .unwrap_or(o.template);
+    let name = &player.templates[template].name;
     match o.debris_model() {
         Some(model) => format!("{name}:{model}"),
         None => name.clone(),

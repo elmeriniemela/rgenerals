@@ -33,7 +33,8 @@ pub fn visible(player: &Playback, reveal: bool, o: &rsage_sim::objects::Object) 
     if reveal || o.actor.player == local {
         return true;
     }
-    if core.stealthed_undetected(o.actor.id) {
+    // A disguised stealther shows as its disguise.
+    if core.stealthed_undetected(o.actor.id) && core.disguised_as(o.actor.id).is_none() {
         return false;
     }
     if core.shroud().is_none() {

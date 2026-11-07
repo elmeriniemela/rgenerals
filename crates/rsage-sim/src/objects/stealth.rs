@@ -27,6 +27,30 @@ impl World {
         self.object(id)
             .is_some_and(|o| o.stealthed && self.tick >= o.detected_until)
     }
+    /// The template a disguised object shows other players.
+    pub fn disguised_as(&self, id: u32) -> Option<usize> {
+        self.object(id)?.disguise
+    }
+    /// `disguiseAsObject`: the target's template (or its own disguise), stealth on.
+    pub(super) fn disguise_as(&mut self, index: usize, target: u32) {
+        let Some(t) = self.object(target) else {
+            return;
+        };
+        let template = t.disguise.unwrap_or(t.template);
+        let o = self.objects[index].as_mut().unwrap();
+        o.disguise = Some(template);
+        o.disguise_enabled = true;
+        self.enable_stealth(index);
+    }
+    /// `disguiseAsObject(NULL)` from markAsDetected: the disguise and its stealth end
+    /// (the reveal transition is presentation).
+    pub(super) fn reveal_disguise(&mut self, index: usize) {
+        let o = self.objects[index].as_mut().unwrap();
+        if o.disguise.take().is_some() {
+            o.disguise_enabled = false;
+            o.stealthed = false;
+        }
+    }
     /// STEALTHED, whether or not detected (the owner's translucent draw).
     pub fn stealthed(&self, id: u32) -> bool {
         self.object(id).is_some_and(|o| o.stealthed)
@@ -71,13 +95,24 @@ impl World {
             delay,
             forbidden,
             innate,
+            reveal_distance,
             ..
         } = o.modules[slot]
         else {
             return SLEEP_FOREVER;
         };
-        if !(innate || o.can_stealth) || Self::effectively_dead(o) {
+        if !(innate || o.can_stealth || o.disguise_enabled) || Self::effectively_dead(o) {
             return SLEEP_FOREVER;
+        }
+        // RevealDistanceFromTarget: closing on the victim gives the disguise away.
+        if reveal_distance > 0.0
+            && let Some(victim) = o.ai.as_ref().and_then(Ai::current_victim)
+            && let Some(v) = self.object(victim)
+            && (v.position[0] - o.position[0]).hypot(v.position[1] - o.position[1])
+                <= reveal_distance
+        {
+            self.mark_detected(index);
+            return SLEEP_NONE;
         }
         let allowed = self.allowed_to_stealth(o, forbidden);
         let o = self.objects[index].as_mut().unwrap();
@@ -145,9 +180,10 @@ impl World {
             })
             .collect();
         for i in found {
-            // markAsDetected(updateRate + 1).
+            // markAsDetected(updateRate + 1); a disguise falls.
             let other = self.objects[i].as_mut().unwrap();
             other.detected_until = other.detected_until.max(now + data.rate + 1);
+            self.reveal_disguise(i);
         }
         data.rate.max(1)
     }

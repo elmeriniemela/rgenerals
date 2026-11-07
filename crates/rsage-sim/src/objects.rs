@@ -288,6 +288,11 @@ pub enum ModuleData {
         /// StealthForbiddenConditions bits.
         forbidden: u32,
         innate: bool,
+        /// DisguisesAsTeam and RevealDistanceFromTarget.
+        #[serde(default)]
+        disguises: bool,
+        #[serde(default)]
+        reveal_distance: f32,
     },
     /// StealthDetectorUpdate.
     StealthDetector {
@@ -811,6 +816,9 @@ pub struct Object {
     hacking: Option<hack::Hacking>,
     /// SpecialAbilityUpdate `m_specialObjectIDList` by module slot.
     special_objects: BTreeMap<usize, Vec<u32>>,
+    /// StealthUpdate `m_disguiseAsTemplate` and `m_enabled` of a disguiser.
+    disguise: Option<usize>,
+    disguise_enabled: bool,
     /// TransportContain `m_payloadCreated`.
     payload_created: bool,
     /// AssaultTransportAIUpdate's members and orders.
@@ -1784,6 +1792,8 @@ impl World {
             deploy: (deploy::State::ReadyToMove, 0),
             assault: Default::default(),
             payload_created: false,
+            disguise: None,
+            disguise_enabled: false,
             booby_trapped: false,
             hole: None,
             unselectable: false,

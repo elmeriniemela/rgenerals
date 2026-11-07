@@ -1295,6 +1295,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     forbidden,
                     innate: boolean(fields, "InnateStealth", true)
                         && !boolean(fields, "DisguisesAsTeam", false),
+                    disguises: boolean(fields, "DisguisesAsTeam", false),
+                    reveal_distance: real(fields, "RevealDistanceFromTarget", 0.0),
                 }
             }
             "StealthDetectorUpdate" => ModuleData::StealthDetector {

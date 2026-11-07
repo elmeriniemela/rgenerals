@@ -1,0 +1,145 @@
+{
+  "presented": [],
+  "review": "A GLA Bomb Truck disguises itself as an enemy Humvee, drives past another Humvee that does not shoot it, and is revealed only when it reaches the power plant it blows up. Details: docs/ATTACK.md#stealth.",
+  "expect": [
+    {
+      "tick": 450,
+      "object": 4,
+      "see": "Disguised, the truck drove past this Humvee without being shot",
+      "shots": 0
+    },
+    {
+      "tick": 450,
+      "object": 1,
+      "see": "The truck is untouched as it reaches the plant",
+      "health": 220.0
+    },
+    {
+      "tick": 600,
+      "object": 3,
+      "see": "Revealed at the plant, the truck blew it up",
+      "removed": true
+    }
+  ],
+  "schema_version": 2,
+  "rules": "zero_hour_1_04_source_subset_v1",
+  "content_fingerprint": "a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9",
+  "seed": 1,
+  "tick_limit": 900,
+  "terrain": {
+    "map": "maps/tournament desert/tournament desert.map",
+    "active_boundary": 0
+  },
+  "objects": [
+    {
+      "id": 1,
+      "player": 1,
+      "unit": "GLAVehicleBombTruck",
+      "position": [
+        1150,
+        800,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "id": 2,
+      "player": 2,
+      "unit": "AmericaVehicleHumvee",
+      "position": [
+        1900,
+        700,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "id": 3,
+      "player": 2,
+      "unit": "AmericaPowerPlant",
+      "position": [
+        1000,
+        1300,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    },
+    {
+      "id": 4,
+      "player": 2,
+      "unit": "AmericaVehicleHumvee",
+      "position": [
+        1120,
+        1080,
+        40.0
+      ],
+      "aim_inputs": {
+        "relative_angle": 0.0,
+        "aim_delta": 0.0,
+        "preventing_aim": false
+      },
+      "module_tags": null
+    }
+  ],
+  "messages": [
+    {
+      "tick": 1,
+      "player": 1,
+      "message": {
+        "type": "create_selected_group",
+        "new_group": true,
+        "objects": [
+          1
+        ]
+      }
+    },
+    {
+      "tick": 100,
+      "player": 1,
+      "message": {
+        "type": "do_special_power_at_object",
+        "power": "SpecialAbilityDisguiseAsVehicle",
+        "target": 2,
+        "source": null
+      }
+    },
+    {
+      "tick": 200,
+      "player": 1,
+      "message": {
+        "type": "do_attack_object",
+        "target": 3
+      }
+    }
+  ],
+  "assertions": [],
+  "map_objects": false,
+  "construction": {
+    "players": [
+      {
+        "player": 1,
+        "money": 0
+      },
+      {
+        "player": 2,
+        "money": 0
+      }
+    ],
+    "shroud_disabled": true
+  }
+}

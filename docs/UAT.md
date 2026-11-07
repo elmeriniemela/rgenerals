@@ -573,3 +573,13 @@ cargo run --release -p rsage-viewer -- scenarios/helix-napalm-bomb.json --paused
 
 Change: an upgraded Helix's Drop Napalm Bomb button flies it over the spot and drops a bomb every ten
 seconds while it hovers there. Look at: the bomb falling and the plant's health dropping twice.
+
+## Bomb Truck disguise
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/bomb-truck-disguise.json --paused
+```
+
+Change: the Bomb Truck's disguise button turns it into a copy of the clicked vehicle for other
+players; enemies do not shoot it until it is within 100 of its target. Look at: the truck drawn as a
+Humvee for player 2, the enemy Humvee holding fire, the plant blowing up.

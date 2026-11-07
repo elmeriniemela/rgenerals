@@ -90,6 +90,7 @@ enum Kind {
     BoobyTrap,
     LaserMissiles,
     HelixNapalm,
+    Disguise,
 }
 fn kind_of(name: &str) -> Option<Kind> {
     Some(match name {
@@ -104,6 +105,7 @@ fn kind_of(name: &str) -> Option<Kind> {
         "SPECIAL_BOOBY_TRAP" => Kind::BoobyTrap,
         "SPECIAL_MISSILE_DEFENDER_LASER_GUIDED_MISSILES" => Kind::LaserMissiles,
         "SPECIAL_HELIX_NAPALM_BOMB" => Kind::HelixNapalm,
+        "SPECIAL_DISGUISE_AS_VEHICLE" => Kind::Disguise,
         _ => return None,
     })
 }
@@ -173,6 +175,9 @@ impl World {
             Some(Kind::Tnt) => kind("STRUCTURE") || (kind("VEHICLE") && !kind("AIRCRAFT")),
             Some(Kind::BoobyTrap) => kind("STRUCTURE") && !enemies,
             Some(Kind::LaserMissiles) => kind("VEHICLE") && enemies,
+            Some(Kind::Disguise) => {
+                kind("VEHICLE") && !kind("AIRCRAFT") && !kind("BOAT") && !kind("CLIFF_JUMPER")
+            }
             Some(kind_ @ (Kind::TimedCharges | Kind::RemoteCharges | Kind::HelixNapalm)) => {
                 if kind("BRIDGE") || kind("BRIDGE_TOWER") || !(kind("STRUCTURE") || kind("VEHICLE"))
                 {
@@ -348,7 +353,7 @@ impl World {
                     Kind::LaserMissiles => {
                         self.templates[t.template].is_kind_of("STRUCTURE") || hidden
                     }
-                    Kind::Tnt | Kind::HelixNapalm => false,
+                    Kind::Tnt | Kind::HelixNapalm | Kind::Disguise => false,
                 };
         }
         if abort
@@ -639,6 +644,7 @@ impl World {
         }
         match kind {
             Kind::HelixNapalm => {}
+            Kind::Disguise => self.disguise_as(index, target),
             Kind::Tnt | Kind::TimedCharges | Kind::RemoteCharges | Kind::BoobyTrap => {
                 if let Some(charge) = self.create_special_object(index, a.slot, data) {
                     self.init_sticky_bomb(charge, target, Some(id));
@@ -823,8 +829,10 @@ impl World {
         list.push(charge);
         Some(charge)
     }
-    /// `StealthUpdate::markAsDetected()`: detected for the unit's StealthDelay.
-    fn mark_detected(&mut self, index: usize) {
+    /// `StealthUpdate::markAsDetected()`: detected for the unit's StealthDelay; a disguise
+    /// falls.
+    pub(super) fn mark_detected(&mut self, index: usize) {
+        self.reveal_disguise(index);
         let now = self.tick;
         let o = self.objects[index].as_mut().unwrap();
         let delay = o.modules.iter().find_map(|m| match m {

@@ -355,8 +355,11 @@ passive AI mood scan and CMD_FROM_SCRIPT as its own source (scripts command as A
 `StealthDetectorUpdate` scans DetectionRange (else the vision range) every DetectionRate and
 keeps enemies in it DETECTED until the next scan. A stealthed undetected victim is not a valid
 target, ends an attack on it, and is hidden from other players in the viewer; its owner sees a
-darker unit. Not ported: disguises, granted and rider stealth, the upgrades that add it,
-`RevealDistanceFromTarget`, the `Stealthed` idle-acquire limit, ordering idle enemies to attack on reveal, garrisoned stealth units,
+darker unit. A disguiser (`DisguisesAsTeam`, the Bomb Truck's SpecialAbility on any ground vehicle)
+takes the vehicle's template (or its disguise) and stealths; other players see that model instead
+of nothing. Coming within RevealDistanceFromTarget of its victim, or any detection or
+markAsDetected, drops the disguise and its stealth. Not ported: granted and rider stealth, the
+upgrades that add it, the disguise's opacity transitions and FX, the `Stealthed` idle-acquire limit, ordering idle enemies to attack on reveal, garrisoned stealth units,
 and the Avenger/IR effects.
 
 ## Special abilities
@@ -399,7 +402,7 @@ PersistenceRequiresRecharge pulse drops a NapalmBomb from the Helix whenever the
 recharged (every ten seconds) until it gets another order; the bomb falls and its HeightDieUpdate and
 death weapon do the damage.
 
-Not ported: the bomb truck disguise (their buttons report a boundary);
+Not ported:
 the facing turn, the approach's LOS and contact tests (a StartAbilityRange of 0 accepts overlapping
 bounding circles), the detonate button's restriction without charges, the lasers and data streams
 (visual special objects), charge pings and FX, the capture flash, EVA and sounds, shroud checks on
