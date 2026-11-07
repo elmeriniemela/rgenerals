@@ -184,7 +184,8 @@ impl Definitions {
                 }) || slots
                     .iter()
                     .flatten()
-                    .any(|candidate| !candidate.damage.is_finite() || candidate.damage <= 0.0)
+                    // A spray (PrimaryDamage 0, secondary radius damage only) is a weapon too.
+                    .any(|candidate| !candidate.damage.is_finite() || candidate.damage < 0.0)
             })
         {
             return Err("unsupported weapon/body numeric domain".into());

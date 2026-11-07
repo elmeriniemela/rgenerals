@@ -424,7 +424,8 @@ Drone's locomotor is still unsupported (legs turn pivot), so it does not move.
 `rsage sim factory --json` reports `definition_failures`: templates whose weapons stay unrepresented
 and why. A missing `Conditions` line is the empty mask (a default set). Weapons without a projectile
 that have a damage radius or SUICIDE go through `fire_blast`, `dealDamageInternal`'s direct path,
-at the victim or (`DamageDealtAtSelfPosition`) the shooter; a named victim always takes the primary
+at the victim or (`DamageDealtAtSelfPosition`) the shooter; a non-primary slot may have
+PrimaryDamage 0 (the Toxin Tractor's sprayer); a named victim always takes the primary
 damage. `DelayBetweenShots` ranges draw per shot; `ProjectileDetonationOCL` runs when the shell
 detonates; `AutoReloadsClip = NO` never refills. `ImmortalBody`, `HighlanderBody` and `UndeadBody`
 (the killing blow starts the second life at full `SecondLifeMaxHealth` with its ArmorSet) bound

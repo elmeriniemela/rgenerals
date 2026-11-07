@@ -583,3 +583,12 @@ cargo run --release -p rsage-viewer -- scenarios/bomb-truck-disguise.json --paus
 Change: the Bomb Truck's disguise button turns it into a copy of the clicked vehicle for other
 players; enemies do not shoot it until it is within 100 of its target. Look at: the truck drawn as a
 Humvee for player 2, the enemy Humvee holding fire, the plant blowing up.
+
+## Toxin Tractor
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/toxin-tractor.json --paused
+```
+
+Change: the GLA Toxin Tractor is built and fights (its sprayer slot no longer rejects the template).
+Look at: the tractor killing the Ranger; the toxin field and stream drawing are not presented.
