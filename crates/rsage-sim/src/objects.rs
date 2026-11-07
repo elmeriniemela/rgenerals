@@ -4469,8 +4469,18 @@ impl World {
                 } if mux.applicable(death, level, &status) => {
                     self.expose_rebuild_hole(index, &hole, max_health);
                 }
-                ModuleData::UnportedDie { mux, .. } if mux.applicable(death, level, &status) => {
-                    self.boundary(id, "death: die module effects not ported");
+                ModuleData::UnportedDie { mux, name, .. }
+                    if mux.applicable(death, level, &status) =>
+                {
+                    // FXListDie only plays its FXList.
+                    self.boundary(
+                        id,
+                        if name == "FXListDie" {
+                            "death: FXListDie playback not ported"
+                        } else {
+                            "death: die module effects not ported"
+                        },
+                    );
                 }
                 ModuleData::Transport { data, .. }
                     if data.mux.applicable(death, level, &status) =>
