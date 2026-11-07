@@ -363,7 +363,7 @@ and the Avenger/IR effects.
 
 `SpecialAbilityUpdate` for capture (Ranger, Red Guard, Rebel, Black Lotus), the Hacker's building
 disable, the Black Lotus's vehicle disable and cash theft, the Tank Hunter's TNT, Colonel Burton's
-timed and remote charges and the Rebel's booby traps. The button's
+timed and remote charges, the Rebel's booby traps and the Missile Defender's laser-guided missiles. The button's
 `canDoSpecialPowerAtObject` checks its target (structures, vehicles, cash generators, relationship,
 stealth, friendly riders). The unit walks until the 2D bounding-sphere distance is within
 StartAbilityRange, goes idle for a frame (facing), unpacks (UnpackTime with the variation draw),
@@ -388,10 +388,13 @@ button detonates every remote charge. A booby trap marks its structure BOOBY_TRA
 (GeometryBasedDamageWeapon, radii grown by the structure's bounding circle, every object in range)
 when the structure dies, is entered, or an enemy starts capturing or charging it. A charge list
 holds at most MaxSpecialObjects, one per target and none on a target of the other charge kind;
-remote charges vanish with Burton. LoseStealthOnTrigger and PreTriggerUnstealthTime reveal the unit
+remote charges vanish with Burton. Laser-guided missiles (enemy vehicles only, aborted on a
+structure or hidden target and beyond AbilityAbortRange) lock the SECONDARY weapon temporarily and
+attack the target on every 500 ms pulse; leaving the ability locks PRIMARY. Move, attack, guard,
+enter and stop orders release temporary locks first. LoseStealthOnTrigger and PreTriggerUnstealthTime reveal the unit
 for its StealthDelay.
 
-Not ported: laser-guided missiles, Helix bombs and disguises (their buttons report a boundary);
+Not ported: Helix bombs and disguises (their buttons report a boundary);
 the facing turn, the approach's LOS and contact tests (a StartAbilityRange of 0 accepts overlapping
 bounding circles), the detonate button's restriction without charges, the lasers and data streams
 (visual special objects), charge pings and FX, the capture flash, EVA and sounds, shroud checks on

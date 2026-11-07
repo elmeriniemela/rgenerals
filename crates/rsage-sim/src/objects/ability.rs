@@ -88,6 +88,7 @@ enum Kind {
     TimedCharges,
     RemoteCharges,
     BoobyTrap,
+    LaserMissiles,
 }
 fn kind_of(name: &str) -> Option<Kind> {
     Some(match name {
@@ -100,6 +101,7 @@ fn kind_of(name: &str) -> Option<Kind> {
         "SPECIAL_TIMED_CHARGES" => Kind::TimedCharges,
         "SPECIAL_REMOTE_CHARGES" => Kind::RemoteCharges,
         "SPECIAL_BOOBY_TRAP" => Kind::BoobyTrap,
+        "SPECIAL_MISSILE_DEFENDER_LASER_GUIDED_MISSILES" => Kind::LaserMissiles,
         _ => return None,
     })
 }
@@ -168,6 +170,7 @@ impl World {
             }
             Some(Kind::Tnt) => kind("STRUCTURE") || (kind("VEHICLE") && !kind("AIRCRAFT")),
             Some(Kind::BoobyTrap) => kind("STRUCTURE") && !enemies,
+            Some(Kind::LaserMissiles) => kind("VEHICLE") && enemies,
             Some(kind_ @ (Kind::TimedCharges | Kind::RemoteCharges)) => {
                 if kind("BRIDGE") || kind("BRIDGE_TOWER") || !(kind("STRUCTURE") || kind("VEHICLE"))
                 {
@@ -340,6 +343,9 @@ impl World {
                         !unpack && hidden && a.prep_frames != 0
                     }
                     Kind::VehicleHack => hidden,
+                    Kind::LaserMissiles => {
+                        self.templates[t.template].is_kind_of("STRUCTURE") || hidden
+                    }
                     Kind::Tnt => false,
                 };
         }
@@ -559,7 +565,10 @@ impl World {
         let o = self.objects[index].as_ref().unwrap();
         let (id, player) = (o.actor.id, o.actor.player);
         match kind {
-            Kind::VehicleHack | Kind::InfantryCapture | Kind::LotusCapture => {
+            Kind::VehicleHack
+            | Kind::InfantryCapture
+            | Kind::LotusCapture
+            | Kind::LaserMissiles => {
                 let Some(t) = a.target.and_then(|t| self.object(t)) else {
                     return false;
                 };
@@ -625,6 +634,28 @@ impl World {
             Kind::Tnt | Kind::TimedCharges | Kind::RemoteCharges | Kind::BoobyTrap => {
                 if let Some(charge) = self.create_special_object(index, a.slot, data) {
                     self.init_sticky_bomb(charge, target, Some(id));
+                }
+            }
+            Kind::LaserMissiles => {
+                // The secondary weapon stays locked while the AI attacks the target.
+                let has_secondary = self.templates[self.objects[index].as_ref().unwrap().template]
+                    .definitions
+                    .as_ref()
+                    .is_some_and(|d| d.slot(1).is_some());
+                if has_secondary {
+                    self.objects[index].as_mut().unwrap().weapon_lock = Some(1);
+                    self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
+                        ai.attack_object(
+                            view,
+                            id,
+                            rng,
+                            effects,
+                            ctx,
+                            target,
+                            false,
+                            CommandSource::Ai,
+                        )
+                    });
                 }
             }
             Kind::HackerDisable | Kind::VehicleHack => {
@@ -720,8 +751,13 @@ impl World {
         let ModuleData::SpecialAbility { data, .. } = &o.modules[a.slot] else {
             return;
         };
+        let data = data.clone();
         if !data.special_objects_persistent || cleanup && !data.persist_when_owner_dies {
             self.kill_special_objects(index, a.slot);
+            // killSpecialObjects: the laser goes and the primary weapon is locked.
+            if kind_of(self.power_kind(&data.power)) == Some(Kind::LaserMissiles) {
+                self.objects[index].as_mut().unwrap().weapon_lock = Some(0);
+            }
         }
     }
     /// `~SpecialAbilityUpdate` (onExit(TRUE)) for every ability module of a destroyed

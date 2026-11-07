@@ -803,6 +803,8 @@ pub struct Object {
     hacking: Option<hack::Hacking>,
     /// SpecialAbilityUpdate `m_specialObjectIDList` by module slot.
     special_objects: BTreeMap<usize, Vec<u32>>,
+    /// `m_curWeaponLockedStatus` LOCKED_TEMPORARILY on this slot.
+    weapon_lock: Option<usize>,
     /// StickyBombUpdate `m_targetID`, and OBJECT_STATUS_BOOBY_TRAPPED.
     sticky_target: Option<u32>,
     booby_trapped: bool,
@@ -1764,6 +1766,7 @@ impl World {
             hacking: None,
             special_objects: BTreeMap::new(),
             sticky_target: None,
+            weapon_lock: None,
             booby_trapped: false,
             hole: None,
             unselectable: false,
@@ -2958,6 +2961,11 @@ impl World {
             ai::CommandSource::Player => crate::weapon_set::FROM_PLAYER,
             ai::CommandSource::Ai => crate::weapon_set::FROM_AI,
         };
+        // A locked weapon stays the current one.
+        if let Some(slot) = owner.weapon_lock.filter(|&s| definition.slot(s).is_some()) {
+            owner.current_slot.set(slot);
+            return Some(slot);
+        }
         let ready = std::array::from_fn(|slot| self.tick >= Self::slot_ready_at(owner, slot));
         let chosen =
             crate::weapon_set::choose(slots, kind, armor, ready, from, &victim_template.kind_of);
@@ -3338,6 +3346,21 @@ impl World {
     fn dispatch(&mut self, record: MessageRecord) {
         let player = record.player;
         let group = self.selected_group(player);
+        // GameLogicDispatch: orders release any temporary weapon locks first.
+        if matches!(
+            record.message,
+            Message::DoAttackObject { .. }
+                | Message::DoMoveTo { .. }
+                | Message::DoGuardPosition { .. }
+                | Message::Enter { .. }
+                | Message::DoStop
+        ) {
+            for &id in group.iter().flatten() {
+                if let Some(i) = self.index(id) {
+                    self.objects[i].as_mut().unwrap().weapon_lock = None;
+                }
+            }
+        }
         match record.message {
             Message::ResumeConstruction { target } => {
                 if self.object(target).is_some()

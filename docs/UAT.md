@@ -535,3 +535,12 @@ cargo run --release -p rsage-viewer -- scenarios/charges.json --paused
 Change: a Tank Hunter's TNT, Burton's remote charge (detonated at tick 600) and timed charge, and a
 Rebel's booby trap that goes off when an enemy Ranger tries to capture the stash. Slow-death weapon
 phases now fire. Look at: the units planting and running off, the buildings blowing up.
+
+## Laser-guided missiles
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/laser-guided-missiles.json --paused
+```
+
+Change: the Missile Defender's laser button walks him into range of an enemy vehicle, paints it for a
+second and fires laser-guided missiles until it dies. Look at: the pause before the first missile.
