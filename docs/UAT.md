@@ -592,3 +592,12 @@ cargo run --release -p rsage-viewer -- scenarios/toxin-tractor.json --paused
 
 Change: the GLA Toxin Tractor is built and fights (its sprayer slot no longer rejects the template).
 Look at: the tractor killing the Ranger; the toxin field and stream drawing are not presented.
+
+## Combat Bike movement
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/combat-bike.json --paused
+```
+
+Change: GLA Combat Bikes move (their MOTORCYCLE locomotor was rejected). Look at: the bike driving
+east and stopping; its rider weapons are not ported yet, so it cannot fire.

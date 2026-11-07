@@ -1,7 +1,8 @@
 # Ground controllers
 
 Original TWO_LEGS, FOUR_WHEELS and TREADS controllers drive authoritative ground positions
-through PhysicsBehavior. The supported configurations use zero minimum speed and
+through PhysicsBehavior; MOTORCYCLE (the Combat Bike) uses the FOUR_WHEELS controller, as the
+original does. The supported configurations use zero minimum speed and
 NO_Z_MOTIVE_FORCE. Evidence is synthetic/source-derived plus stock-data integration;
 no stock executable has been used as an oracle. [MOVEMENT](MOVEMENT.md) owns the
 live GameMessage path.

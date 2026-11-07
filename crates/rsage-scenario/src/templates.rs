@@ -954,7 +954,8 @@ impl Store {
             "NO_Z_MOTIVE_FORCE",
         )?;
         let ground_mover = ground_surfaces
-            && matches!(appearance.as_str(), "TWO_LEGS" | "FOUR_WHEELS" | "TREADS")
+            // LOCO_MOTORCYCLE moves and holds position as LOCO_WHEELS_FOUR does.
+            && matches!(appearance.as_str(), "TWO_LEGS" | "FOUR_WHEELS" | "MOTORCYCLE" | "TREADS")
             && behavior_z == "NO_Z_MOTIVE_FORCE";
         // Flying HOVER (Chinook) or WINGS (jets) with lift; other airborne appearances
         // stay unsupported.
@@ -997,7 +998,7 @@ impl Store {
         let heal = |v: f32| if thrust && v <= 0.0 { 0.01 } else { v };
         Ok(rsage_sim::locomotor::Definition {
             speed: heal(speed),
-            wheels: if appearance == "FOUR_WHEELS" {
+            wheels: if matches!(appearance.as_str(), "FOUR_WHEELS" | "MOTORCYCLE") {
                 let g = self.geometry(name)?;
                 let radius = if g.shape == rsage_sim::partition::Shape::Box {
                     (g.major * g.major + g.minor * g.minor).sqrt()
