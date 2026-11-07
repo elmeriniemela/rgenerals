@@ -1620,3 +1620,73 @@ fn kills_grant_experience_and_levels_scale_health_and_rate_of_fire() {
     }
     assert_eq!(a.checksum(), world.checksum());
 }
+
+/// PhysicsBehavior: a body without a locomotor dropped from 300 lands at about
+/// sqrt(2 * 0.1 * 300) = 7.7 per frame, over the 2.0 MinFallHeightForDamage speed, and
+/// takes (7.7 - 2.0) * mass 5 * FallHeightDamageFactor 1 as DAMAGE_FALLING.
+#[test]
+fn falling_bodies_take_falling_damage_on_landing() {
+    let (mut s, t) = setup();
+    s.objects.truncate(1);
+    s.objects[0].position = [300.0, 300.0, 300.0];
+    s.terrain = Some(TerrainSetup {
+        map: "synthetic.map".into(),
+        active_boundary: 0,
+    });
+    let mut templates = t.to_vec();
+    templates[0].modules.push(spec(
+        ModuleData::Physics {
+            tag: "physics".into(),
+        },
+        MODULEINTERFACE_UPDATE,
+        Phase::Physics,
+        vec![ConstructStep::Wake {
+            phase: Phase::Physics,
+            delay: 1,
+        }],
+    ));
+    let terrain = Arc::new(
+        rsage_sim::terrain::Terrain::new(
+            122,
+            122,
+            1,
+            vec![0; 122 * 122],
+            vec![0u8; 16 * 122],
+            vec![[120, 120]],
+            0,
+        )
+        .unwrap(),
+    );
+    let mut w = World::with_terrain(&s, templates.into(), "synthetic", Some(terrain)).unwrap();
+    let unit = rsage_sim::partition::Geometry {
+        shape: rsage_sim::partition::Shape::Cylinder,
+        small: true,
+        major: 7.0,
+        minor: 7.0,
+    };
+    w.enable_partition(40.0, &[unit]).unwrap();
+    let physics = rsage_sim::physics::Definition {
+        mass: 5.0,
+        gravity: -0.1,
+        forward_friction: 0.15,
+        lateral_friction: 0.15,
+        aerodynamic_friction: 0.0,
+        min_fall_speed: 2.0,
+        fall_damage_factor: 1.0,
+        allow_bounce: false,
+        kill_when_resting: false,
+        pitch_roll_yaw_factor: 2.0,
+        center_of_mass_offset: 0.0,
+        ground_stiffness: 0.5,
+    };
+    w.enable_physics(&[Some(physics)]).unwrap();
+    for _ in 0..77 {
+        w.step(|_| {});
+    }
+    assert_eq!(w.object(91).unwrap().actor.health, 180.0, "still falling");
+    w.step(|_| {});
+    let o = w.object(91).unwrap();
+    assert_eq!(o.position[2], 0.0);
+    assert!((o.actor.health - 151.5).abs() < 0.01, "{}", o.actor.health);
+    assert!(w.boundaries().is_empty(), "{:?}", w.boundaries());
+}

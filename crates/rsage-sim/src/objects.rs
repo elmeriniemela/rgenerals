@@ -4285,9 +4285,21 @@ impl World {
         if result.kill {
             self.kill_object(id);
         }
-        // Projectiles carry a projectile-update interface: no falling damage.
+        // Projectiles carry a projectile-update interface: no falling damage. Otherwise
+        // attemptDamage(DAMAGE_FALLING, DEATH_SPLATTED) from the object itself; the
+        // SPLATTED model condition on death is presentation.
         if result.falling_damage > 0.0 && !projectile {
-            self.boundary(id, "physics: falling-damage application not ported");
+            let o = self.objects[index].as_ref().unwrap();
+            if o.has_body
+                && !Self::effectively_dead(o)
+                && let Some(hit) = self.hit(
+                    index,
+                    result.falling_damage,
+                    crate::damage_types::DamageType::Falling,
+                )
+            {
+                self.finish_hit(id, index, hit, "SPLATTED", emit);
+            }
         }
         result.sleep
     }

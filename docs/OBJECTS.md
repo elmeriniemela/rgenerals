@@ -312,8 +312,10 @@ Structures run their `CreateObjectDie` lists the same way (a destroyed power pla
 systems, `EjectPilotDie` pilots (veteran vehicles only), crate creation, fling/weapon
 slow-death phases, `FireWeapon`/`DeliverPayload`/`Attack`/`ApplyRandomForce` nuggets,
 formation/container/health/invulnerability/veterancy nugget options, object collision
-response, falling damage, stun. Landing runs no collide module: all but ParachuteContain
-ignore the ground, and parachutes land through their own update. Debris and hulks are drawn
+response, stun. Landing runs no collide module (all but ParachuteContain ignore the
+ground, and parachutes land through their own update); a steep landing faster than
+MinFallHeightForDamage's speed deals DAMAGE_FALLING (DEATH_SPLATTED) of the excess speed
+times mass and FallHeightDamageFactor (`falling_bodies_take_falling_damage_on_landing`). Debris and hulks are drawn
 as static yaw-only models: the pitch/roll tumble is simulated but not presented.
 
 ## Subdual and status damage

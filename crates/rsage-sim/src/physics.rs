@@ -118,7 +118,7 @@ pub struct Result {
     pub position: [f32; 3],
     pub sleep: u32,
     pub landed: bool,
-    /// Original falling-damage amount; application/callback remains a boundary.
+    /// Original falling-damage amount (DAMAGE_FALLING from the object itself).
     pub falling_damage: f32,
     /// `Get_Z_Rotation` of the new transform when this step rotated the object.
     pub orientation: Option<f32>,
