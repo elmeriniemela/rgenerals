@@ -334,6 +334,16 @@ stays a stub), and KeepObjectDie does nothing, so the factory counts them as por
 client-only modules; the viewer presents neither the effects nor the damaged model
 conditions.
 
+## Poison
+
+PoisonedBehavior: a POISON hit that lowers health poisons the victim with the hit's
+actual damage and death type. Every `PoisonDamageInterval` it takes that dose again as
+sourceless UNRESISTABLE damage (no killer, so a poison kill earns no experience) until
+`PoisonDuration` after the last dose; a new dose never postpones the running timer, and
+healing (attemptHealing) cures it. A poisoned corpse stays poisoned. Evidence:
+`combat::poison_keeps_hurting_after_the_attack`, `combat::toxin_tractor`. The green tint is
+not presented.
+
 ## Subdual and status damage
 
 `ActiveBody` subdual damage accumulates to `SubdualDamageCap` and heals on its rate; an object

@@ -1359,6 +1359,11 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     _ => String::new(),
                 },
             },
+            "PoisonedBehavior" => ModuleData::Poisoned {
+                tag,
+                interval: uint(fields, "PoisonDamageInterval", 0),
+                duration: uint(fields, "PoisonDuration", 0),
+            },
             "PointDefenseLaserUpdate" => {
                 let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
                 ModuleData::PointDefenseLaser {

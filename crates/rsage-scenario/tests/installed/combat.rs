@@ -324,7 +324,8 @@ fn overlord_scorpion_battle() {
     }));
 }
 
-/// A GLA Toxin Tractor drives up to an enemy Ranger and kills him with its toxin stream.
+/// A GLA Toxin Tractor drives up to an enemy Ranger and poisons him to death: the
+/// sourceless poison dose that kills him earns the tractor no experience.
 #[test]
 fn toxin_tractor() {
     play(json!({
@@ -338,8 +339,33 @@ fn toxin_tractor() {
             [2, 1, {"type": "do_attack_object", "target": 2}],
         ],
         "expect": [
-            {"tick": 300, "object": 2, "see": "The toxin stream killed the Ranger", "removed": true},
-            {"tick": 300, "object": 1, "see": "The kill's experience is earned", "experience": 20},
+            {"tick": 300, "object": 2, "see": "The poison killed the Ranger", "removed": true},
+            {"tick": 300, "object": 1, "see": "Poison kills earn no experience", "experience": 0},
+        ],
+    }));
+}
+
+/// A Toxin Tractor drives off after eight shots: the poison keeps taking the last
+/// dose (10) from the Ranger every PoisonDamageInterval (3 frames) until he dies.
+#[test]
+fn poison_keeps_hurting_after_the_attack() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "GLAVehicleToxinTruck", [1150, 1000, 40.0]],
+            [2, 2, "AmericaInfantryRanger", [1150, 1250, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "do_attack_object", "target": 2}],
+            [155, 1, {"type": "do_move_to", "position": [1150.0, 700.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 157, "object": 1, "see": "The tractor drives off after eight shots", "state": "AI_MOVE_TO", "shots": 8},
+            {"tick": 172, "object": 2, "see": "The poison takes 10 every 3 frames", "health": 40},
+            {"tick": 175, "object": 2, "see": "The poison takes 10 every 3 frames", "health": 30},
+            {"tick": 184, "object": 1, "see": "The tractor fired no more", "shots": 8},
+            {"tick": 187, "object": 2, "see": "The poison killed the Ranger", "removed": true},
         ],
     }));
 }

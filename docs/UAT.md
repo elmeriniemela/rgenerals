@@ -51,3 +51,7 @@ at the building. The Paladin's laser shoots the missiles down before they land.
 
 Damage states: drive a vehicle until its health bar is red (below about a third). It
 moves at its damaged speed (a Humvee at half speed) until repaired.
+
+Poison: let an enemy Toxin Tractor spray your Rangers, then pull them out. They keep
+losing health for a few seconds and usually die; a hit Ranger healed by an
+ambulance is cured.

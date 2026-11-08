@@ -1038,10 +1038,14 @@ impl World {
         o.healer = Some(source);
         o.healer_until = now + duration;
         if !Self::effectively_dead(o) && healing > 0.0 {
+            let before = o.actor.health;
             o.actor.health = (o.actor.health + healing).min(o.max_health);
             o.last_damage_source = Some(source);
             o.last_damage_frame = now;
             o.last_damage_cleared.set(false);
+            if o.actor.health > before {
+                self.poison_on_healing(index);
+            }
         }
         true
     }

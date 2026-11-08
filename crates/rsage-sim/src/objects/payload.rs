@@ -179,7 +179,12 @@ impl World {
     }
     /// `ActiveBody::internalAddSubdualDamage` and `onSubdualChange`: an object whose
     /// maximum health is not above its subdual damage is DISABLED_SUBDUED.
-    pub(super) fn subdual_hit(&mut self, j: usize, damage: f32) -> Hit {
+    pub(super) fn subdual_hit(
+        &mut self,
+        j: usize,
+        damage: f32,
+        damage_type: crate::damage_types::DamageType,
+    ) -> Hit {
         let o = self.objects[j].as_mut().unwrap();
         let cap = o.modules.iter().find_map(|m| match m {
             ModuleData::ActiveBody { subdual, .. } => subdual.map(|s| s.0),
@@ -197,6 +202,7 @@ impl World {
         }
         let o = self.objects[j].as_ref().unwrap();
         Hit {
+            damage_type,
             damage: 0.0,
             before: o.actor.health,
             health: o.actor.health,

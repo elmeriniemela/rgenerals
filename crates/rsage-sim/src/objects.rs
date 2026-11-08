@@ -34,6 +34,7 @@ mod missile;
 mod ocl;
 pub mod payload;
 pub mod point_defense;
+mod poison;
 mod production;
 mod projectile;
 mod rebuild;
@@ -313,6 +314,12 @@ pub enum ModuleData {
         tag: String,
         data: stealth::DetectorData,
     },
+    /// PoisonedBehavior: POISON damage repeats (frames).
+    Poisoned {
+        tag: String,
+        interval: u32,
+        duration: u32,
+    },
     /// FireWeaponUpdate: the weapon at the object's own position.
     FireWeaponUpdate {
         tag: String,
@@ -439,6 +446,7 @@ impl ModuleData {
             | Self::FireWeaponWhenDead { tag, .. }
             | Self::FireWeaponUpdate { tag, .. }
             | Self::PointDefenseLaser { tag, .. }
+            | Self::Poisoned { tag, .. }
             | Self::Stealth { tag, .. }
             | Self::OclUpdate { tag, .. }
             | Self::Slaved { tag, .. }
@@ -883,6 +891,8 @@ pub struct Object {
     airborne_target: bool,
     /// PointDefenseLaserUpdate state by module slot.
     point_defense: BTreeMap<usize, point_defense::PointDefense>,
+    /// PoisonedBehavior state by module slot.
+    poison: BTreeMap<usize, poison::Poison>,
     /// `ActiveBody::m_currentSubdualDamage`.
     subdual_damage: f32,
     /// DISABLED_SUBDUED: maximum health is not above the subdual damage.
@@ -1094,6 +1104,7 @@ pub struct World {
 /// One victim's health change from `hit`.
 #[derive(Debug, Clone, Copy)]
 struct Hit {
+    damage_type: crate::damage_types::DamageType,
     damage: f32,
     before: f32,
     health: f32,
@@ -1931,6 +1942,7 @@ impl World {
             detected_until: 0,
             airborne_target: false,
             point_defense: BTreeMap::new(),
+            poison: BTreeMap::new(),
             subdual_damage: 0.0,
             subdued: false,
             heal_soonest: BTreeMap::new(),
@@ -4073,6 +4085,7 @@ impl World {
                 }
                 ModuleData::FireWeaponUpdate { .. } => self.update_fire_weapon(index, slot),
                 ModuleData::PointDefenseLaser { .. } => self.update_point_defense(index, slot),
+                ModuleData::Poisoned { .. } => self.update_poisoned(index, slot),
                 ModuleData::OclUpdate { .. } => self.update_ocl(index, slot),
                 ModuleData::Slaved { .. } => self.update_slaved(index, slot),
                 ModuleData::SpecialAbility { .. }
@@ -5310,6 +5323,7 @@ impl World {
         if damage_type == crate::damage_types::DamageType::Status {
             let health = victim.actor.health;
             return Some(Hit {
+                damage_type,
                 damage: 0.0,
                 before: health,
                 health,
@@ -5318,7 +5332,7 @@ impl World {
             });
         }
         if damage_type.is_subdual() {
-            return Some(self.subdual_hit(j, damage));
+            return Some(self.subdual_hit(j, damage, damage_type));
         }
         if template.modules.iter().any(
             |m| matches!(&m.data, ModuleData::ActiveBody { hive, .. } if hive.contains(&damage_type)),
@@ -5370,6 +5384,7 @@ impl World {
             self.classify_footprint(j, true);
         }
         Some(Hit {
+            damage_type,
             damage,
             before,
             health,
@@ -5417,6 +5432,7 @@ impl World {
         emit: &mut impl FnMut(Event),
     ) {
         let Hit {
+            damage_type,
             damage,
             before,
             health,
@@ -5437,6 +5453,9 @@ impl World {
         }
         // BodyModule onDamage reaches the damage modules (AutoHealBehavior).
         self.auto_heal_on_damage(j);
+        if health < before && damage_type == crate::damage_types::DamageType::Poison {
+            self.poison_on_damage(j, damage, death);
+        }
         // ActiveBody::attemptDamage's fear check precedes onDie; audio itself is
         // outside the core. Exact threshold hits intentionally consume no draw.
         if before / maximum > 0.25 && health / maximum < 0.25 && health > 0.0 {
@@ -5801,6 +5820,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::FireWeaponUpdate { .. }
         | ModuleData::Stealth { .. }
         | ModuleData::StealthDetector { .. } => update,
+        ModuleData::Poisoned { .. } => update,
         ModuleData::PointDefenseLaser { data, .. } => {
             update && data.scan_range.is_finite() && data.scan_frames <= 1_000_000
         }
