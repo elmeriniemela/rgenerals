@@ -231,7 +231,8 @@ fn raptor_shot_down() {
 }
 
 /// The Particle Cannon beam ignites the palms it sweeps; FireSpreadUpdate
-/// then lights the untouched palm beside them while it is still burning.
+/// then lights the untouched palm beside them while it is still burning. The shot's
+/// SuperweaponPing reveals an enemy plant 170 away for ViewObjectDuration.
 #[test]
 fn particle_beam_lights_trees() {
     play(json!({
@@ -244,6 +245,7 @@ fn particle_beam_lights_trees() {
             [5, 2, "TreePalm1", [1440.0, 1000.0, 40.0]],
             [6, 2, "TreePalm1", [1480.0, 1000.0, 40.0]],
             [7, 2, "TreePalm1", [1530.0, 1000.0, 40.0]],
+            [8, 2, "AmericaPowerPlant", [1400.0, 1170.0, 40.0]],
         ],
         "messages": [
             [7300, 1, {"type": "do_special_power_at_location", "power": "SuperweaponParticleUplinkCannon", "position": [1400.0, 1000.0, 40.0], "angle": 0.0, "source": 1}],
@@ -253,6 +255,10 @@ fn particle_beam_lights_trees() {
             {"tick": 7600, "object": 5, "see": "the beam set the palm alight", "aflame": true},
             {"tick": 7600, "object": 7, "see": "the far palm is untouched", "aflame": false, "health": 50},
             {"tick": 7700, "object": 7, "see": "fire spread to the far palm", "aflame": true, "health": 50},
+            {"tick": 7299, "object": 8, "see": "the enemy plant is under the shroud", "unseen_by": 1},
+            {"tick": 7301, "object": 8, "see": "the shot's view object reveals it", "clear_to": 1},
+            {"tick": 8351, "object": 8, "see": "for 900 frames and UnlookPersistDuration", "clear_to": 1},
+            {"tick": 8352, "object": 8, "see": "then the fog grows back", "unseen_by": 1},
         ],
     }));
 }

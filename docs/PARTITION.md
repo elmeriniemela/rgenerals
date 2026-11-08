@@ -58,8 +58,12 @@ transport's riders do not look, a garrison's do. A lobby with shroud off runs
 `Object::getShroudedStatus` is clear when the object is ALWAYS_VISIBLE, outside the
 partition or every cell it touches is clear; the UNFOGGED qualifier limits a human
 player's automatic targeting (`getNextMoodTarget` called by the AI) to such objects.
-Scenario expectations `clear_to`/`unseen_by` read it. Not ported: shrouders (GPS
-scrambler, `doShroudCover`), vision spying, setShroudClearingRange changes, ghost objects
+Scenario expectations `clear_to`/`unseen_by` read it. `setShroudClearingRange` relooks
+with the new range unless the object is still at the origin. `triggerSpecialPower` with a
+location creates GameData's SpecialPowerViewObject (SuperweaponPing) for the controller with
+ViewObjectRange, deleted after ViewObjectDuration (`createViewObject`); evidence
+`aircraft::particle_beam_lights_trees`. Not ported: shrouders (GPS scrambler,
+`doShroudCover`), vision spying, the battle plans' range changes, ghost objects
 and the client drawing ([stealth](ATTACK.md#stealth) is ported). Synthetic tests cover the cell levels and
 the circle; `skirmish::skirmish_start` checks what player 1 sees.
 

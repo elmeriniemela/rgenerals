@@ -19,6 +19,11 @@ pub struct Template {
     /// `Enum`: the SpecialPowerType name (SPECIAL_...).
     #[serde(default)]
     pub kind: String,
+    /// `ViewObjectRange` and `ViewObjectDuration` (frames) of the view object.
+    #[serde(default)]
+    pub view_range: f32,
+    #[serde(default)]
+    pub view_duration: u32,
 }
 
 /// The special power modules of one object template (`MODULEINTERFACE_SPECIAL_POWER`).

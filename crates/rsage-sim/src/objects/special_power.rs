@@ -8,11 +8,12 @@ use crate::special_power::{CreateLocation, Kind, Spec, Template, Timer};
 
 impl World {
     /// Prepare the stock `SpecialPower` definitions and each template's special power
-    /// modules once, before simulation.
+    /// modules once, before simulation; `view_object` is GameData SpecialPowerViewObject.
     pub fn enable_special_powers(
         &mut self,
         templates: Vec<Template>,
         specs: Vec<Spec>,
+        view_object: Option<&str>,
     ) -> Result<(), String> {
         if self.tick != 0 || !self.retained.special_powers.is_empty() {
             return Err("special powers must be prepared once before simulation".into());
@@ -23,7 +24,10 @@ impl World {
         let mut identity = Crc::default();
         identity.update(&self.config_crc.to_le_bytes());
         identity.update(b"special-powers-v1");
-        identity.update(&serde_json::to_vec(&(&templates, &specs)).map_err(|e| e.to_string())?);
+        identity.update(
+            &serde_json::to_vec(&(&templates, &specs, view_object)).map_err(|e| e.to_string())?,
+        );
+        self.retained.view_object = view_object.and_then(|name| self.template_index(name));
         self.config_crc = identity.value();
         self.retained.special_powers =
             Arc::new(templates.into_iter().map(|t| (t.name.clone(), t)).collect());
@@ -302,7 +306,8 @@ impl World {
                     (_, CreateLocation::AtLocation | CreateLocation::UseOwnerObject) => aim,
                     (_, CreateLocation::AboveLocation) => [aim[0], aim[1], aim[2] + 500.0],
                 };
-                self.start_power_recharge(id, slot, power);
+                let location = (!matches!(target, Target::None)).then_some(aim);
+                self.trigger_special_power(id, slot, power, location);
                 self.create_ocl_at(&list, id, creation, aim, angle);
             }
             // The Particle Cannon's SpecialAbility drives its update module.
@@ -322,7 +327,7 @@ impl World {
                     },
                     Target::None => return,
                 };
-                self.start_power_recharge(id, slot, power);
+                self.trigger_special_power(id, slot, power, Some(aim));
                 let index = self.index(id).unwrap();
                 self.fire_particle_cannon(index, aim);
             }
@@ -341,6 +346,67 @@ impl World {
                 self.initiate_ability(id, ability, target);
             }
             _ => self.boundary(id, "special power: module kind not ported"),
+        }
+    }
+    /// `SpecialPowerModule::triggerSpecialPower`: a view object at the location, then the
+    /// recharge.
+    pub(super) fn trigger_special_power(
+        &mut self,
+        id: u32,
+        slot: usize,
+        power: &str,
+        location: Option<[f32; 3]>,
+    ) {
+        if let Some(location) = location {
+            self.create_view_object(id, power, location);
+        }
+        self.start_power_recharge(id, slot, power);
+    }
+    /// `SpecialPowerModule::createViewObject`: the SpecialPowerViewObject of the
+    /// controller sees ViewObjectRange for ViewObjectDuration (`DeletionUpdate`).
+    fn create_view_object(&mut self, id: u32, power: &str, location: [f32; 3]) {
+        let Some(template) = self.retained.special_powers.get(power) else {
+            return;
+        };
+        let (range, duration) = (template.view_range, template.view_duration);
+        let (Some(view), Some(o)) = (self.retained.view_object, self.object(id)) else {
+            return;
+        };
+        if range == 0.0 || duration == 0 {
+            return;
+        }
+        let setup = Setup {
+            id: None,
+            player: o.actor.player,
+            unit: self.templates[view].name.clone(),
+            position: location,
+            angle: 0.0,
+            aim_inputs: AimInputs {
+                relative_angle: 0.0,
+                aim_delta: 0.0,
+                preventing_aim: false,
+            },
+            module_tags: None,
+            team: None,
+        };
+        let Ok(view) = self.new_object(&setup) else {
+            return;
+        };
+        self.register_spawned(view)
+            .expect("registration of a view object");
+        self.set_shroud_clearing_range(view, range);
+        // DeletionUpdate::setLifetimeRange(duration, duration).
+        let o = self.object(view).unwrap();
+        let handle = o.handles.iter().copied().find(|&h| {
+            matches!(
+                o.modules[self.module_refs[h].slot],
+                ModuleData::Deletion { .. }
+            )
+        });
+        if let Some(handle) = handle {
+            let delay = (self.random.logic.int(duration as i32, duration as i32) as u32).max(1);
+            let now = self.tick;
+            self.scheduler.set_wake_delay(handle, now, delay);
         }
     }
     /// `SpecialPowerModule::startPowerRecharge`.

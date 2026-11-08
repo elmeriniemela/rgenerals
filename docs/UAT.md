@@ -91,3 +91,6 @@ step aside. Destroy a tank: its debris pieces bounce apart instead of overlappin
 
 Fire spread: fire the Particle Cannon or a Daisy Cutter into a grove of palms. The trees it
 hits burn, and a few seconds later the unhit trees beside them catch fire too.
+
+Superweapon view: fire the Particle Cannon or a Daisy Cutter into the shroud. The area around
+the target stays revealed for about 30 seconds, then fogs over again a few seconds later.

@@ -66,6 +66,25 @@ impl World {
         self.unlook(id);
         self.look(id);
     }
+    /// `Object::setShroudClearingRange`: a changed range relooks unless the object is
+    /// still at the origin.
+    pub(super) fn set_shroud_clearing_range(&mut self, id: u32, range: f32) {
+        let Some(index) = self.index(id) else { return };
+        let o = self.objects[index].as_mut().unwrap();
+        let current = o.shroud_clearing_range.unwrap_or(
+            self.retained
+                .shroud_ranges
+                .get(o.template)
+                .map_or(0.0, |r| r.0),
+        );
+        if range == current {
+            return;
+        }
+        o.shroud_clearing_range = Some(range);
+        if o.position != [0.0; 3] {
+            self.handle_shroud(id);
+        }
+    }
     /// `Object::unlook`: queue undoing the last look (and the reveal-to-all look).
     pub(super) fn unlook(&mut self, id: u32) {
         let Some(index) = self.index(id) else { return };
@@ -100,6 +119,7 @@ impl World {
             .and_then(|c| c.report.sites.get(&id))
             .is_some_and(|s| s.under_construction);
         let (mut range, reveal_all) = self.retained.shroud_ranges[template];
+        range = o.shroud_clearing_range.unwrap_or(range);
         // getShroudClearingRange: a structure under construction sees only itself.
         if constructing {
             range = self.bounding_circle_radius(template).unwrap_or(0.0);

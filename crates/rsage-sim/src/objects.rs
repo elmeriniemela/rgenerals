@@ -881,6 +881,8 @@ pub struct Object {
     /// `m_partitionLastLook` and `m_partitionRevealAllLastLook`.
     last_look: Option<shroud::Look>,
     last_reveal_all: Option<shroud::Look>,
+    /// `m_shroudClearingRange` once `setShroudClearingRange` changed it.
+    shroud_clearing_range: Option<f32>,
     /// `m_soleHealingBenefactorID` and its expiration frame.
     healer: Option<u32>,
     healer_until: u32,
@@ -1207,6 +1209,8 @@ struct RetainedSpecs {
     /// `SpecialPower` definitions by name and each template's special power modules.
     special_powers: Arc<BTreeMap<String, crate::special_power::Template>>,
     special_power_specs: Arc<[crate::special_power::Spec]>,
+    /// GameData SpecialPowerViewObject's template.
+    view_object: Option<usize>,
     /// Per template: (shroud clearing range, ShroudRevealToAllRange).
     shroud_ranges: Arc<[(f32, f32)]>,
     /// ObjectCreationLists by name.
@@ -2056,6 +2060,7 @@ impl World {
             special_powers: vec![],
             last_look: None,
             last_reveal_all: None,
+            shroud_clearing_range: None,
             current_slot: std::cell::Cell::new(0),
             slots: SlotState::loaded(data.definitions.as_ref()),
             force_reload_at: 0,

@@ -384,6 +384,13 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                     .flat_map(|d| (0..3).filter_map(|slot| d.slot(slot)?.projectile))
                     .map(|p| p.template),
             );
+            // A special power's trigger creates the SpecialPowerViewObject.
+            if !store.special_power_spec(&name)?.modules.is_empty()
+                && let Some(view) = store.special_power_view_object()
+                && store.contains(&view)
+            {
+                wanted.push(view);
+            }
             // Death effects create objects from their lists.
             let powers = store.special_power_lists(&name)?;
             for list_name in &powers {
@@ -753,7 +760,11 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             .map(|t| store.special_power_spec(&t.name))
             .collect::<Result<Vec<_>>>()?;
         initial
-            .enable_special_powers(store.special_power_templates(), powers)
+            .enable_special_powers(
+                store.special_power_templates(),
+                powers,
+                store.special_power_view_object().as_deref(),
+            )
             .map_err(Error)?;
         initial
             .enable_temp_weapons(store.temp_weapons())

@@ -421,6 +421,18 @@ impl Store {
             })
             .unwrap_or(30)
     }
+    /// GameData SpecialPowerViewObject.
+    pub fn special_power_view_object(&self) -> Option<String> {
+        self.catalog
+            .of_kind("GameData")
+            .flat_map(|b| &b.fields)
+            .filter(|e| e.token == "SpecialPowerViewObject")
+            .last()
+            .and_then(|e| match &e.value {
+                Value::Str(s) if !s.is_empty() => Some(s.clone()),
+                _ => None,
+            })
+    }
     /// Every stock `SpecialPower` definition (`SpecialPowerStore`).
     pub fn special_power_templates(&self) -> Vec<rsage_sim::special_power::Template> {
         let mut names: Vec<String> = self
@@ -460,6 +472,13 @@ impl Store {
                                 .map_or_else(String::new, |s| (*s).to_owned())
                         }
                         _ => String::new(),
+                    },
+                    view_range: find("ViewObjectRange")
+                        .and_then(|e| e.value.real())
+                        .unwrap_or(0.0),
+                    view_duration: match find("ViewObjectDuration").map(|e| &e.value) {
+                        Some(Value::UInt(v)) => *v,
+                        _ => 0,
                     },
                     science: find("RequiredScience").and_then(|e| match &e.value {
                         Value::Str(s) if !s.is_empty() && s != "None" => Some(s.clone()),

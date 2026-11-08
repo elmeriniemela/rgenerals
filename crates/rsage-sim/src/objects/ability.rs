@@ -482,7 +482,7 @@ impl World {
             false
         }
     }
-    /// `SpecialPowerModule::startPowerRecharge` of the ability's own power.
+    /// `markSpecialPowerTriggered(NULL)` of the ability's own power: no view object.
     fn recharge_ability(&mut self, id: u32, power: &str) {
         let Some(slot) = self
             .object(id)
@@ -490,7 +490,7 @@ impl World {
         else {
             return;
         };
-        self.start_power_recharge(id, slot, power);
+        self.trigger_special_power(id, slot, power, None);
     }
     /// `isWithinStartAbilityRange` (2D bounding-sphere distance; no LOS or contact test).
     fn within_start_range(&self, index: usize, a: &Ability, data: &AbilityData) -> bool {
