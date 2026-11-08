@@ -169,7 +169,7 @@ impl World {
                 .iter()
                 .any(|m| matches!(m, ModuleData::Slaved { .. }));
             if slave {
-                self.objects[index].as_mut().unwrap().slaver = Some(source);
+                self.enslave(id, source);
             }
             // ParachuteContain::isValidContainerFor: one rider.
             if let Some(chute) = container

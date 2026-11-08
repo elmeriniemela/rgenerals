@@ -46,6 +46,7 @@ mod scripts;
 mod sell;
 mod shroud;
 pub mod skirmish_ai;
+pub mod slaved;
 pub mod spawn;
 mod special_power;
 mod start;
@@ -296,7 +297,7 @@ pub enum ModuleData {
     /// SlavedUpdate: a drone serving the object that created it.
     Slaved {
         tag: String,
-        data: payload::SlaveData,
+        data: slaved::Data,
     },
     /// OCLUpdate: the list on a timer (`FactionTriggered` is not ported).
     OclUpdate {
@@ -947,6 +948,9 @@ pub struct Object {
     booby_trapped: bool,
     /// SlavedUpdate::m_slaver.
     slaver: Option<u32>,
+    slave: slaved::State,
+    drone_spotting: bool,
+    unmanned: bool,
     /// OCLUpdate::m_nextCreationFrame.
     next_ocl: u32,
     /// OBJECT_STATUS_STEALTHED, `m_stealthAllowedFrame`, `m_detectionExpiresFrame`.
@@ -1057,9 +1061,13 @@ pub struct ModuleRef {
     pub slot: usize,
 }
 impl Object {
-    /// `Object::isDisabled` for the ported types: underpowered, subdued, paralyzed, hacked.
+    /// `Object::isDisabled`: underpowered, subdued, paralyzed, hacked or unmanned.
     pub fn disabled(&self, now: u32) -> bool {
-        self.underpowered || self.subdued || self.paralyzed_until > now || self.hacked
+        self.underpowered
+            || self.subdued
+            || self.paralyzed_until > now
+            || self.hacked
+            || self.unmanned
     }
     /// DISABLED_HACKED (the viewer's disabled tint).
     pub fn hacked(&self) -> bool {
@@ -1233,6 +1241,8 @@ pub struct MoveSpec {
     pub crusher_level: i32,
     /// Locomotor CloseEnoughDist.
     pub close_enough: f32,
+    #[serde(default)]
+    pub close_enough_3d: bool,
     pub crusher: bool,
     /// Locomotor GroupMovementPriority, generated index (back/middle/front).
     pub group_priority: i32,
@@ -1248,6 +1258,9 @@ pub struct MoveSpec {
     /// The SET_NORMAL_UPGRADED locomotor set (`LocomotorSetUpgrade`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub upgraded: Option<Box<MoveSpec>>,
+    /// Battle drones use SET_PANIC while changing repair spots.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panic: Option<Box<MoveSpec>>,
 }
 
 /// Map sides become players MAP_PLAYER_BASE + side index (scenario players stay below).
@@ -1372,6 +1385,10 @@ impl ai::World for View<'_> {
         let target = self.0.object(target)?;
         let set = &self.0.teams.as_ref()?.attack_sets[info];
         Some(set.priority(&self.0.templates[target.template].name))
+    }
+    fn team_identity(&self, id: u32) -> Option<u32> {
+        let o = self.0.object(id)?;
+        o.team_instance.or_else(|| o.team.map(|t| t as u32))
     }
     fn able_to_attack_new(&self, id: u32, target: u32) -> bool {
         let (Some(me), Some(victim)) = (self.0.object(id), self.0.object(target)) else {
@@ -1555,7 +1572,9 @@ impl ai::World for View<'_> {
     fn locomotor_set(&self, id: u32, taxi: bool) -> Option<ai::jet::LocoSet> {
         let o = self.0.object(id)?;
         let normal = self.0.retained.move_specs[o.template].as_ref()?;
-        let spec = if taxi {
+        let spec = if o.slave.panic {
+            normal.panic.as_deref().unwrap_or(normal)
+        } else if taxi {
             normal.taxi.as_deref()?
         } else {
             normal
@@ -2043,6 +2062,9 @@ impl World {
             ability: None,
             hunt_button: None,
             slaver: None,
+            slave: Default::default(),
+            drone_spotting: false,
+            unmanned: false,
             next_ocl: 0,
             stealthed: false,
             stealth_allowed: 0,
@@ -2473,6 +2495,7 @@ impl World {
             // JetAIUpdate::isDoingGroundMovement is false even while taxiing.
             airborne: spec.locomotor.air.is_some() || self.jet_module(index),
             aircraft: self.templates[o.template].is_kind_of("AIRCRAFT"),
+            adjusts_aircraft_destination: spec.locomotor.air.is_some(),
         };
         let max_speed = locomotor.max_speed(false);
         self.objects[index]
@@ -2484,6 +2507,8 @@ impl World {
             .set_motion({
                 let mut motion = Motion::new(mover, spec.close_enough, max_speed);
                 motion.works_when_dead = locomotor.works_when_dead();
+                motion.mover.adjusts_aircraft_destination = spec.locomotor.air.is_some();
+                motion.set_close_enough_3d(spec.close_enough_3d);
                 motion
             });
         self.locomotors.insert(id, locomotor);
@@ -2565,7 +2590,9 @@ impl World {
         let Some(normal) = self.retained.move_specs[o.template].clone() else {
             return Ok(());
         };
-        let spec = if taxi {
+        let spec = if o.slave.panic {
+            normal.panic.as_deref().unwrap_or(&normal).clone()
+        } else if taxi {
             match &normal.taxi {
                 Some(t) => (**t).clone(),
                 None => return Ok(()),
@@ -2583,6 +2610,8 @@ impl World {
         let o = self.objects[index].as_mut().unwrap();
         o.taxiing = taxi;
         if let Some(motion) = o.ai.as_mut().and_then(Ai::motion_mut) {
+            motion.mover.adjusts_aircraft_destination = spec.locomotor.air.is_some();
+            motion.set_close_enough_3d(spec.close_enough_3d);
             motion.set_locomotor(
                 spec.surfaces,
                 spec.locomotor.downhill_only,
@@ -4461,7 +4490,11 @@ impl World {
                 // doBounceSound is audio.
             }
         }
-        if result.kill {
+        if result.kill
+            && (!self.templates[self.objects[index].as_ref().unwrap().template].is_kind_of("DRONE")
+                || Self::effectively_dead(self.objects[index].as_ref().unwrap())
+                || self.objects[index].as_ref().unwrap().unmanned)
+        {
             self.kill_object(id);
         }
         // Projectiles carry a projectile-update interface: no falling damage. Otherwise
@@ -5875,6 +5908,9 @@ impl World {
                 opt(o.team.map(|t| t as u32)),
                 opt(o.team_instance),
                 o.producer,
+                opt(o.slaver),
+                u32::from(o.drone_spotting),
+                u32::from(o.unmanned),
             ] {
                 word(v);
             }
@@ -5956,6 +5992,7 @@ impl World {
             }
         }
         for o in self.objects.iter().flatten() {
+            o.slave.hash_state(&mut crc);
             if let Some(ai) = &o.ai {
                 ai.hash_mood(&mut crc);
                 ai.hash_turret(&mut crc);

@@ -1283,13 +1283,23 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             },
             "SlavedUpdate" => ModuleData::Slaved {
                 tag,
-                data: rsage_sim::objects::payload::SlaveData {
-                    guard_max: real(fields, "GuardMaxRange", 0.0),
-                    guard_wander: real(fields, "GuardWanderRange", 0.0),
-                    attack_range: real(fields, "AttackRange", 0.0),
-                    attack_wander: real(fields, "AttackWanderRange", 0.0),
+                data: rsage_sim::objects::slaved::Data {
+                    guard_max: int(fields, "GuardMaxRange", 0) as f32,
+                    guard_wander: int(fields, "GuardWanderRange", 0) as f32,
+                    attack_range: int(fields, "AttackRange", 0) as f32,
+                    attack_wander: int(fields, "AttackWanderRange", 0) as f32,
                     repair_rate: real(fields, "RepairRatePerSecond", 0.0) / 30.0,
                     repair_below: int(fields, "RepairWhenBelowHealth%", 0),
+                    scout_range: int(fields, "ScoutRange", 0) as f32,
+                    scout_wander: int(fields, "ScoutWanderRange", 0) as f32,
+                    spotting_range: int(fields, "DistToTargetToGrantRangeBonus", 0) as f32,
+                    repair_range: int(fields, "RepairRange", 0) as f32,
+                    repair_min_altitude: real(fields, "RepairMinAltitude", 0.0),
+                    repair_max_altitude: real(fields, "RepairMaxAltitude", 0.0),
+                    min_ready: uint(fields, "RepairMinReadyTime", 0),
+                    max_ready: uint(fields, "RepairMaxReadyTime", 0),
+                    min_weld: uint(fields, "RepairMinWeldTime", 0),
+                    max_weld: uint(fields, "RepairMaxWeldTime", 0),
                 },
             },
             "OCLUpdate" if !boolean(fields, "FactionTriggered", false) => ModuleData::OclUpdate {

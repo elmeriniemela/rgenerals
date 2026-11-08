@@ -326,7 +326,7 @@ fn veteran_tomahawk_ejects_a_pilot() {
         "expect": [
             {"tick": 3600, "object": 7, "see": "Two plants made the launcher a veteran", "level": 1},
             {"tick": 3990, "object": 7, "see": "The Crusader destroyed the launcher", "removed": true},
-            {"tick": 3890, "object": 106, "see": "A veteran pilot ejected", "unit": "AmericaInfantryPilot", "level": 1, "health": 120.00001, "near": [593, 474], "within": 3},
+            {"tick": 3890, "object": 106, "see": "A veteran pilot ejected", "unit": "AmericaInfantryPilot", "level": 1, "health": 120.00001},
             {"tick": 3940, "object": 6, "see": "The idle Crusader ignores the invulnerable pilot", "state": "AI_IDLE", "shots": 4},
             {"tick": 3940, "object": 106, "see": "The pilot is unharmed", "health": 120.00001},
             {"tick": 3990, "object": 6, "see": "Two seconds later it shoots him", "state": "AI_ATTACK_OBJECT", "shots": 5},

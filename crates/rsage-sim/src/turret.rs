@@ -71,6 +71,8 @@ pub struct Snapshot {
     pub angle: f32,
     pub pitch: f32,
     pub target: Option<u32>,
+    pub idle_mood_target: bool,
+    pub idle_target_team: Option<u32>,
     pub next_idle_scan: u32,
     pub hold_until: u32,
     pub scan_angle: f32,
@@ -91,6 +93,8 @@ pub struct Turret {
     angle: f32,
     pitch: f32,
     target: Option<u32>,
+    idle_mood_target: bool,
+    idle_target_team: Option<u32>,
     next_idle_scan: u32,
     hold_until: u32,
     scan_angle: f32,
@@ -381,6 +385,8 @@ impl Turret {
             angle: data.natural_angle,
             pitch: data.pitch.map_or(0.0, |p| p.natural_pitch),
             target: None,
+            idle_mood_target: false,
+            idle_target_team: None,
             next_idle_scan: 0,
             hold_until: 0,
             scan_angle: 0.0,
@@ -427,6 +433,8 @@ impl Turret {
         rng: &mut Random,
     ) -> Fire {
         self.target = target;
+        self.idle_mood_target = false;
+        self.idle_target_team = None;
         let state = self.machine.snapshot().current;
         let next = match target {
             Some(_) if !matches!(state, Some(AIM | FIRE)) => Some(AIM),
@@ -443,6 +451,20 @@ impl Turret {
         fire
     }
 
+    pub fn set_idle_target(
+        &mut self,
+        target: u32,
+        team: Option<u32>,
+        now: u32,
+        next_mood_check: u32,
+        rng: &mut Random,
+    ) -> Fire {
+        let fire = self.set_target(Some(target), now, next_mood_check, rng);
+        self.idle_mood_target = true;
+        self.idle_target_team = team;
+        fire
+    }
+
     /// Update after the owner's body state machine and before its locomotor.
     pub fn update(
         &mut self,
@@ -451,6 +473,12 @@ impl Turret {
         input: Option<Inputs>,
         next_mood_check: u32,
     ) -> (u32, Option<u32>, Fire) {
+        let cleared =
+            if self.idle_mood_target && input.is_none_or(|i| !i.victim_alive || !i.in_range) {
+                self.set_target(None, now, next_mood_check, rng)
+            } else {
+                Fire::default()
+            };
         let mut shot = false;
         let mut fire = Fire::default();
         let status = self.bind(now, rng, input, next_mood_check, |machine, bound| {
@@ -459,6 +487,7 @@ impl Turret {
             fire = bound.fire;
             status
         });
+        fire.cancel_pre_attack |= cleared.cancel_pre_attack;
         (
             if status > 0 { status as u32 } else { 0 },
             shot.then_some(self.target).flatten(),
@@ -472,6 +501,8 @@ impl Turret {
             angle: self.angle,
             pitch: self.pitch,
             target: self.target,
+            idle_mood_target: self.idle_mood_target,
+            idle_target_team: self.idle_target_team,
             next_idle_scan: self.next_idle_scan,
             hold_until: self.hold_until,
             scan_angle: self.scan_angle,
@@ -508,6 +539,34 @@ mod tests {
             ground_target: true,
             attack_range: 100.0,
         }
+    }
+
+    #[test]
+    fn an_opportunity_target_leaving_range_cancels_its_pending_shot() {
+        let mut rng = Random::new(7);
+        let mut turret = Turret::new(data(), 0, &mut rng);
+        turret.set_idle_target(9, Some(3), 0, 60, &mut rng);
+        let waiting = Inputs {
+            pre_attack: true,
+            ..ready(0.0)
+        };
+        for tick in 0..4 {
+            assert!(turret.update(tick, &mut rng, Some(waiting), 60).1.is_none());
+        }
+        assert_eq!(turret.snapshot().machine.current, Some(FIRE));
+        let (_, shot, calls) = turret.update(
+            4,
+            &mut rng,
+            Some(Inputs {
+                in_range: false,
+                ..waiting
+            }),
+            60,
+        );
+        assert!(shot.is_none());
+        assert!(calls.cancel_pre_attack);
+        assert!(turret.snapshot().target.is_none());
+        assert!(!turret.snapshot().idle_mood_target);
     }
 
     #[test]

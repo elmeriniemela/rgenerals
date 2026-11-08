@@ -95,6 +95,7 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
         // Music is client state: the skirmish's track never reports finishing here.
         "MUSIC_TRACK_HAS_COMPLETED" => Condition::False,
         "TEAM_DESTROYED" => Condition::TeamDestroyed { team: s(0) },
+        "TEAM_HAS_UNITS" => Condition::TeamHasUnits { team: s(0) },
         "PLAYER_ACQUIRED_SCIENCE" => Condition::ScienceAcquired {
             player: s(0),
             science: s(1),

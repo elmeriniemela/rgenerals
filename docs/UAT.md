@@ -104,3 +104,13 @@ dimmed, as you last saw them: damage done after you left does not show, a buildi
 in the fog stays until you look again, and buildings raised in the fog never appear. Enemy
 units in the fog are hidden; a unit at the edge of your sight shows as soon as part of it
 is in the clear.
+
+Drones (USA skirmish above): buy each Humvee drone. Scout Drones scout ahead and
+reveal a wider area; Hellfire Drones circle and fire their own missiles. A Battle
+Drone repairs an idle damaged vehicle even above 60% health, pausing to move between
+repair spots (sparks and arm animation are absent). Kill the master: its drone falls
+and dies. Shoot down a drone: its upgrade can be bought again.
+
+Turrets (USA skirmish above): drive a Humvee past enemy infantry. Its turret fires
+while the vehicle keeps its move order, then stops tracking a victim that dies or
+leaves range. The Hellfire Drone uses the same independent turret acquisition.

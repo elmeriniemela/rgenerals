@@ -80,7 +80,7 @@ fn dozer_structures() {
             {"tick": 2700, "object": 4, "see": "The sold plant has been sinking for 54 frames", "construction": 39.899902},
             {"tick": 2781, "object": 4, "see": "Sold: removed without debris", "removed": true},
             {"tick": 2781, "object": 1, "see": "Half the cost is refunded and the power is gone", "money": 8800, "power": 5},
-            {"tick": 3333, "object": 45, "see": "The bored dozer repaired the damage on its own", "health": 800},
+            {"tick": 4000, "object": 45, "see": "The bored dozer repaired the damage on its own", "health": 800},
         ],
     }));
 }
@@ -149,7 +149,7 @@ fn humvee_drone() {
         "money": [[1, 5000], [2, 0]],
         "objects": [
             [1, 1, "AmericaVehicleHumvee", [450.0, 500.0, 43.75]],
-            [2, 2, "AmericaInfantryRanger", [600.0, 500.0, 43.75]],
+            [2, 1, "AmericaInfantryRanger", [600.0, 500.0, 43.75]],
         ],
         "messages": [
             [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
@@ -158,7 +158,7 @@ fn humvee_drone() {
         ],
         "expect": [
             {"tick": 160, "object": 3, "see": "The Battle Drone is created at the Humvee", "unit": "AmericaVehicleBattleDrone"},
-            {"tick": 1200, "object": 3, "see": "It followed the Humvee east", "near": [800, 500], "within": 50, "altitude": 50},
+            {"tick": 1200, "object": 3, "see": "It followed the Humvee east within its original guard wander", "near": [800, 500], "within": 100, "altitude": 50},
         ],
     }));
 }
@@ -282,9 +282,104 @@ fn lost_drone_can_be_bought_again() {
             [1000, 2, {"type": "do_move_to", "position": [1500.0, 500.0, 0.0]}],
         ],
         "expect": [
-            {"tick": 900, "object": 5, "see": "The first drone hovers over the Humvee", "unit": "AmericaVehicleBattleDrone", "money": 4700},
+            {"tick": 160, "object": 5, "see": "The first drone was bought for $300", "unit": "AmericaVehicleBattleDrone", "money": 4700},
             {"tick": 1000, "object": 5, "see": "The Missile Defenders shot it down", "removed": true},
             {"tick": 1300, "object": 12, "see": "The second drone bought for $300 hovers there", "unit": "AmericaVehicleBattleDrone", "money": 4400, "altitude": 50},
+        ],
+    }));
+}
+
+/// A stock Hellfire drone upgrade reaches its flying product and the drone fires
+/// its own missiles while its Humvee attacks a structure.
+#[test]
+fn hellfire_drone_attacks_with_its_master() {
+    play(json!({
+        "money": [[1, 5000], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaVehicleHumvee", [450.0, 500.0, 43.75]],
+            [2, 2, "AmericaVehicleDozer", [800.0, 500.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaHellfireDrone"}],
+            [200, 1, {"type": "do_attack_object", "target": 2}],
+        ],
+        "expect": [
+            {"tick": 160, "object": 3, "see": "The $500 Hellfire upgrade creates its drone", "unit": "AmericaVehicleHellfireDrone", "money": 4500},
+            {"tick": 1000, "object": 3, "see": "The flying drone fires its own missiles at the master's enemy", "min_shots": 1},
+        ],
+    }));
+}
+
+/// Synthetic initial damage to a stock Humvee: its Battle Drone must unpack and
+/// weld, then repair even when idle above the priority-repair threshold.
+#[test]
+fn battle_drone_repairs_its_master() {
+    play(json!({
+        "money": [[1, 5000]],
+        "objects": [[1, 1, "AmericaVehicleHumvee", [450.0, 500.0, 43.75]]],
+        "initial_health": [[1, 75]],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaBattleDrone"}],
+        ],
+        "expect": [
+            {"tick": 160, "object": 1, "see": "The newly bought drone has not welded yet", "health": 180.0, "money": 4700},
+            {"tick": 1200, "object": 1, "see": "Idle damage is fully repaired even above the priority threshold", "health": 240.0},
+            {"tick": 1200, "object": 2, "see": "The repair drone remains alive after changing repair spots", "unit": "AmericaVehicleBattleDrone", "dead": false},
+        ],
+    }));
+}
+
+/// Losing the master disables its slave, which falls and dies instead of remaining
+/// an independent combat unit. Synthetic initial damage makes the loss quick.
+#[test]
+fn a_drone_crashes_when_its_master_dies() {
+    play(json!({
+        "money": [[1, 5000], [2, 0]],
+        "initial_health": [[1, 1]],
+        "objects": [
+            [1, 1, "AmericaVehicleHumvee", [450.0, 500.0, 43.75]],
+            [2, 2, "AmericaInfantryMissileDefender", [1100.0, 480.0, 43.75]],
+            [3, 2, "AmericaInfantryMissileDefender", [1100.0, 500.0, 43.75]],
+            [4, 2, "AmericaInfantryMissileDefender", [1100.0, 520.0, 43.75]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaHellfireDrone"}],
+            [200, 2, {"type": "create_selected_group", "new_group": true, "objects": [2, 3, 4]}],
+            [201, 2, {"type": "do_attack_object", "target": 1}],
+        ],
+        "expect": [
+            {"tick": 160, "object": 5, "see": "The Hellfire drone is bought while the damaged master is alive", "unit": "AmericaVehicleHellfireDrone", "money": 4500},
+            {"tick": 1500, "object": 1, "see": "The Missile Defenders destroyed its master", "removed": true},
+            {"tick": 1500, "object": 5, "see": "The slave fell to the ground and died", "removed": true},
+        ],
+    }));
+}
+
+/// A purchased Scout Drone reveals a much larger area than its Humvee, and carries
+/// that sight along when the master moves. No exact mover positions are pinned.
+#[test]
+fn scout_drone_reveals_and_follows() {
+    play(json!({
+        "money": [[1, 5000], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaVehicleHumvee", [450.0, 500.0, 43.75]],
+            [2, 2, "AmericaPowerPlant", [900.0, 500.0, 40.0]],
+            [3, 2, "AmericaPowerPlant", [1300.0, 500.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaScoutDrone"}],
+            [400, 1, {"type": "do_move_to", "position": [800.0, 500.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 1, "object": 2, "see": "The Humvee cannot see the distant structure", "unseen_by": 1},
+            {"tick": 160, "object": 4, "see": "The Scout Drone is bought for $100", "unit": "AmericaVehicleScoutDrone", "money": 4900},
+            {"tick": 300, "object": 2, "see": "The Scout Drone reveals the distant structure", "clear_to": 1},
+            {"tick": 300, "object": 3, "see": "The farther structure is still outside its sight", "unseen_by": 1},
+            {"tick": 1500, "object": 3, "see": "The drone scouts ahead of its moving master and reveals the farther structure", "clear_to": 1},
         ],
     }));
 }

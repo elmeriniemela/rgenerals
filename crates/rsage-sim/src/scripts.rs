@@ -47,6 +47,9 @@ pub type Side = String;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Condition {
+    TeamHasUnits {
+        team: String,
+    },
     TeamDestroyed {
         team: String,
     },

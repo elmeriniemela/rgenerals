@@ -37,6 +37,7 @@ SHA-256 of every file they read.
 | Contain, healing | OpenContain, TransportContain, GarrisonContain, AutoHealBehavior, AutoFindHealingUpdate | objects/contain, heal | [TRANSPORT](TRANSPORT.md) |
 | Aircraft | JetAIUpdate, ParkingPlaceBehavior, HelicopterSlowDeathUpdate, JetSlowDeathBehavior | sim/ai/jet | [AIRCRAFT](AIRCRAFT.md) |
 | Death, OCLs, debris | SlowDeathBehavior, DieModule, ObjectCreationList, CreateObjectDie | sim/ocl, objects/death, ocl, scenario/ocl | [OBJECTS](OBJECTS.md#death-effects-and-objectcreationlists) |
+| Drones | SlavedUpdate, AIUpdate, TurretAI | sim/objects/slaved, scenario/factory | [UPGRADES](UPGRADES.md#drones) |
 | Upgrades, veterancy | Upgrade, UpgradeModule, MaxHealthUpgrade, ExperienceScalarUpgrade, ExperienceTracker | sim/upgrade, veterancy, objects/upgrade, objects/veterancy | [UPGRADES](UPGRADES.md) |
 | Skirmish start, players | PlayerTemplate, Player, GameLogic (`startNewGame`) | sim/players, objects/start, scenario/players | [OBJECTS](OBJECTS.md#skirmish-start) |
 | Scripts and skirmish AI | Scripts, ScriptEngine, ScriptActions, ScriptConditions, AIPlayer, AISkirmishPlayer, Team | sim/scripts, teams, objects/scripts, team_scripts, skirmish_ai | [SCRIPTS](SCRIPTS.md) |

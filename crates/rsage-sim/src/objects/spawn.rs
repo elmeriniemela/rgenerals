@@ -237,7 +237,7 @@ impl World {
             child.producer = id;
             // SlavedUpdateInterface::onEnslave.
             if !data.free_will {
-                child.slaver = Some(id);
+                self.enslave(spawned, id);
             }
         }
         let state = self.spawn_state(index, slot);

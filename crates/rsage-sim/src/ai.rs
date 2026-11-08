@@ -175,6 +175,10 @@ pub trait World {
     fn attack_priority(&self, _id: u32, _target: u32) -> Option<i32> {
         None
     }
+    /// The identity of an object's Team, stable until it changes teams.
+    fn team_identity(&self, _id: u32) -> Option<u32> {
+        None
+    }
     /// getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, CMD_FROM_AI) is possible,
     /// perhaps after moving.
     fn able_to_attack_new(&self, _id: u32, _target: u32) -> bool {
@@ -1608,6 +1612,8 @@ impl Ai {
             s.angle.to_bits(),
             s.pitch.to_bits(),
             s.target.unwrap_or(u32::MAX),
+            u32::from(s.idle_mood_target),
+            s.idle_target_team.unwrap_or(u32::MAX),
             s.next_idle_scan,
             s.hold_until,
             s.scan_angle.to_bits(),
@@ -1844,6 +1850,43 @@ impl Ai {
             }
             m.update(world.now(), b)
         });
+        let lost_opportunity = self.turret.as_ref().is_some_and(|t| {
+            let s = t.snapshot();
+            s.idle_mood_target
+                && s.target.is_none_or(|v| {
+                    !world.able_to_attack_new(id, v) || world.team_identity(v) != s.idle_target_team
+                })
+        });
+        if lost_opportunity {
+            let fire = self.turret.as_mut().unwrap().set_target(
+                None,
+                world.now(),
+                self.s.next_mood_check,
+                rng,
+            );
+            effects.weapon_calls.push(fire);
+        }
+        // TurretAIIdleState checks its own mood even while the body is moving.
+        let turret_idle = self.turret.as_ref().is_some_and(|t| {
+            let s = t.snapshot();
+            s.machine.current == Some(crate::turret::IDLE) && s.machine.sleep_till <= world.now()
+        });
+        if !self.dead && turret_idle {
+            let victim = self.with(world, id, rng, effects, ctx.as_deref_mut(), |_, b| {
+                b.next_mood_target(true, true)
+            });
+            if let Some(victim) = victim {
+                world.choose_weapon(id, victim, CommandSource::Ai);
+                let fire = self.turret.as_mut().unwrap().set_idle_target(
+                    victim,
+                    world.team_identity(victim),
+                    world.now(),
+                    self.s.next_mood_check,
+                    rng,
+                );
+                effects.weapon_calls.push(fire);
+            }
+        }
         let turret_sleep = if !self.dead {
             self.turret.as_mut().map(|turret| {
                 let input = turret
@@ -2127,6 +2170,11 @@ impl Ai {
         }
         if let Some(m) = self.motion.as_mut() {
             m.clear_blocked();
+        }
+        if source == CommandSource::Ai && !self.is_idle() {
+            self.s.goal_position = position;
+            self.set_temporary(world, id, rng, effects, ctx, AI_MOVE_TO, 20 * 30);
+            return true;
         }
         self.command(world, id, rng, effects, ctx, source, AI_MOVE_TO, |s| {
             s.goal_position = position

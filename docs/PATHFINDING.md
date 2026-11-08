@@ -54,7 +54,12 @@ the cell flag transitions), `checkForMovement`/`checkDestination` with ally/enem
 infantry-through-infantry and ally-blocked costs, `snapPosition`,
 `snapClosestGoalPosition`, `goalPosition`, `adjustDestination` with its 400-cell
 spiral, `tightenPath`, `checkPathCost` (including its list-leaking early return) and
-ground `Path::computePointOnPath` with its 20-use cache are ported. `tightenPath`
+ground `Path::computePointOnPath` with its 20-use cache are ported.
+HOVER/WINGS destinations use separate aircraft goal cells (`updateAircraftGoal`):
+`checkDestination` ignores ground occupancy for those movers and rejects another
+aircraft's goal. Moving or removing an aircraft frees its old reservation.
+Evidence: source-derived `aircraft_destinations_reserve_separately_from_ground_units`
+and the stock [drone](UPGRADES.md#drones) command paths. `tightenPath`
 passes an uninitialized position into `checkForAdjust`; where the original would read
 it, the port rejects the cell and counts the read as an explicit boundary.
 
@@ -72,7 +77,7 @@ predicates, `checkDestination`, `internalFindPath`'s goal re-zoning, the dozer
 allowance and `attackBlockedByObstacleCallback` in the attack line of sight. A frame
 whose `m_nextFrameToCalculateZones` has come recalculates zones and processes no
 pathfind requests. `classifyFence` reads an uninitialized `cellBounds.hi`, so fences
-(and wall-layer removal) are explicit boundaries. Bridges, walls, aircraft goals,
+(and wall-layer removal) are explicit boundaries. Bridges, walls,
 crusher levels above zero and closest/patch/safe searches are not ported.
 
 ## Inspection and viewing

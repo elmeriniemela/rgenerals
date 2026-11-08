@@ -202,7 +202,9 @@ pub fn values(value: &serde_json::Value) -> Vec<u64> {
 /// Plays a stock-data world on Tournament Desert up to its last expectation and fails
 /// with every expectation that does not hold. `objects` are `[id, player, unit,
 /// position]`, `[player, unit, position]` (the next free ID) or full setups, `messages` are `[tick, player, message]` and `money`
-/// lists `[player, money]` with the shroud disabled; `scripts` (script lists) replace
+/// lists `[player, money]` with the shroud disabled; `initial_health` lists
+/// `[object, percent]` for synthetic initial damage; `allowed_boundaries` optionally
+/// rejects any reached boundary other than its listed names; `scripts` (script lists) replace
 /// the world's scripts; other keys pass through.
 pub fn play(mut setup: serde_json::Value) {
     use serde_json::{Value, json};
@@ -251,6 +253,8 @@ pub fn play(mut setup: serde_json::Value) {
         .map(|e| e["tick"].as_u64().unwrap())
         .max()
         .unwrap();
+    let initial_health = s.remove("initial_health").unwrap_or(json!([]));
+    let allowed_boundaries = s.remove("allowed_boundaries");
     let mut scenario = json!({
         "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
         "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": ticks,
@@ -261,6 +265,15 @@ pub fn play(mut setup: serde_json::Value) {
     scenario.as_object_mut().unwrap().extend(s.clone());
     let prepared = rsage_scenario::load_value(vfs, scenario).unwrap();
     let mut world = prepared.initial;
+    for entry in initial_health.as_array().unwrap() {
+        world
+            .core_mut()
+            .set_initial_health(
+                entry[0].as_u64().unwrap() as u32,
+                entry[1].as_i64().unwrap() as i32,
+            )
+            .unwrap();
+    }
     if let Some(lists) = scripts {
         world
             .core_mut()
@@ -285,4 +298,24 @@ pub fn play(mut setup: serde_json::Value) {
         })
         .collect();
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+    if let Some(allowed) = allowed_boundaries {
+        let allowed: Vec<_> = allowed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n.as_str().unwrap())
+            .collect();
+        let unexpected: std::collections::BTreeSet<_> = world
+            .core()
+            .boundaries()
+            .iter()
+            .map(|b| b.note)
+            .filter(|n| !allowed.contains(n))
+            .collect();
+        assert!(
+            unexpected.is_empty(),
+            "unexpected reached boundaries: {unexpected:?}; script calls: {:?}",
+            world.core().script_engine().map(|e| &e.unported)
+        );
+    }
 }

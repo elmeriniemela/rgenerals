@@ -997,8 +997,12 @@ impl Store {
             && behavior_z == "NO_Z_MOTIVE_FORCE";
         // Flying HOVER (Chinook) or WINGS (jets) with lift; other airborne appearances
         // stay unsupported.
-        let wings =
-            air_surfaces && appearance == "WINGS" && behavior_z == "SURFACE_RELATIVE_HEIGHT";
+        let wings = air_surfaces
+            && appearance == "WINGS"
+            && matches!(
+                behavior_z.as_str(),
+                "SURFACE_RELATIVE_HEIGHT" | "RELATIVE_TO_HIGHEST_LAYER"
+            );
         let hover = wings
             || appearance == "HOVER"
                 && matches!(
@@ -1124,6 +1128,7 @@ impl Store {
         };
         // SET_TAXIING (jets and helicopters on the ground).
         spec.taxi = self.move_spec_for(name, "SET_TAXIING")?.map(Box::new);
+        spec.panic = self.move_spec_for(name, "SET_PANIC")?.map(Box::new);
         spec.upgraded = self
             .move_spec_for(name, "SET_NORMAL_UPGRADED")
             .ok()
@@ -1163,9 +1168,6 @@ impl Store {
                 .find(|e| e.token == token)
                 .map(|e| &e.value)
         };
-        if matches!(field("CloseEnoughDist3D"), Some(Value::Bool(true))) {
-            return Err(Error(format!("unsupported ground mover {name}")));
-        }
         let close_enough = match field("CloseEnoughDist") {
             None => 1.0,
             Some(Value::Real(v)) => *v,
@@ -1213,6 +1215,7 @@ impl Store {
                 _ => 0,
             },
             close_enough,
+            close_enough_3d: matches!(field("CloseEnoughDist3D"), Some(Value::Bool(true))),
             group_priority: match field("GroupMovementPriority") {
                 None => 1,
                 Some(Value::Index(v)) => *v,
@@ -1225,6 +1228,7 @@ impl Store {
                 && thing.is_kind_of("ATTACK_NEEDS_LINE_OF_SIGHT"),
             taxi: None,
             upgraded: None,
+            panic: None,
         }))
     }
     /// GeometryInfo getMaxHeightAbovePosition and getZDeltaToCenterPosition

@@ -651,6 +651,7 @@ mod tests {
                         can_path_through_units: false,
                         airborne: false,
                         aircraft: false,
+                        adjusts_aircraft_destination: false,
                     },
                 })
                 .collect();

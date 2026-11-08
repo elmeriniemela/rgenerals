@@ -100,6 +100,7 @@ pub fn infantry() -> Mover {
         can_path_through_units: false,
         airborne: false,
         aircraft: false,
+        adjusts_aircraft_destination: false,
         surfaces: pathfinding::LOCOMOTORSURFACE_GROUND | pathfinding::LOCOMOTORSURFACE_RUBBLE,
         downhill_only: false,
     }

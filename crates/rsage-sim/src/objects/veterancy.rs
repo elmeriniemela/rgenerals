@@ -55,6 +55,7 @@ impl World {
         level
             | u32::from(o.garrisoned)
             | (u32::from(o.weapon_bonus_upgrade) << 5)
+            | (u32::from(o.drone_spotting) << 6)
             | (u32::from(o.target_faerie_fire) << TARGET_FAERIE_FIRE)
             | self.battle_plan_flags(o)
     }

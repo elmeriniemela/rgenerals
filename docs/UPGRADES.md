@@ -101,14 +101,31 @@ upgrade module types stay a boundary note.
 
 ## Drones
 
-`ObjectCreationUpgrade` runs its OCL at the object; a created `SlavedUpdate` object serves its
-source once a second: repair a master below `RepairWhenBelowHealth%`, close on its victim, or
-return within `GuardMaxRange`, and dies with the master (the original disables it to crash).
-`base::humvee_drone` covers it. OCL objects take their source as producer, and a drone's
-`UpgradeDie` takes its upgrade off that producer (`Object::removeUpgrade` resets the upgrade
-modules it fired), so a lost drone can be bought again (`base::lost_drone_can_be_bought_again`).
-Not ported: scouting, drone spotting's range bonus,
-repair timing and sparks, drone-only weapon conditions.
+The stock Battle, Scout and Hellfire drone upgrades run `ObjectCreationUpgrade`'s OCL
+through the normal production queue. `SlavedUpdate` reads its integer range fields
+as integers and checks priorities every seven frames (30 / 4): urgent repair, the
+master's victim, scouting its path destination, idle repair, then guard wandering.
+Guard wandering retains the source's use of GuardMaxRange and its addition to the
+previous pinned point. The Hellfire drone uses WINGS with RELATIVE_TO_HIGHEST_LAYER;
+[aircraft destination reservations](PATHFINDING.md) keep drones over ground units
+without stacking flying goals. Evidence is source-derived control flow and local
+integration with stock data; no stock-executable comparison was run.
+
+| Lifecycle | Original source | Core |
+|---|---|---|
+| Buy/create | ObjectCreationUpgrade; ObjectCreationList `reallyCreate`; SlavedUpdate `startSlavedEffects` | upgrade production → OCL → `enslave` (unselectable, guard offset, stealth grant) |
+| Serve | SlavedUpdate `update`, `doAttackLogic`, `doScoutLogic`, `doGuardLogic` | `objects/slaved.rs`; Scout Drone's DRONE_SPOTTING flag feeds the existing weapon bonus calculation |
+| Repair | SlavedUpdate `doRepairLogic`, `setRepairState`, `moveToNewRepairSpot`, `endRepair` | unpack (15 frames), random ready, extend (5), weld, retract (5); per-frame healing after welding begins, SET_PANIC and precise-Z movement between spots |
+| Lose master | SlavedUpdate `stopSlavedEffects`, `update`; PhysicsBehavior `update` | clear slave effects, DISABLED_UNMANNED, fall and ground death; live manned drones are exempt from KillWhenRestingOnGround |
+| Lose drone | UpgradeDie; Object `removeUpgrade` | remove its upgrade from the producer, reset its fired upgrade modules, permit replacement |
+
+OCL objects retain their source as producer. Evidence: `base::humvee_drone`,
+`hellfire_drone_attacks_with_its_master`, `battle_drone_repairs_its_master`,
+`scout_drone_reveals_and_follows`, `a_drone_crashes_when_its_master_dies` and
+`lost_drone_can_be_bought_again`. The repair and master-loss tests use synthetic
+initial damage on stock units. DRONE_SPOTTING sets only the bonuses authored on a
+weapon; it is not a blanket range increase for every USA vehicle. Repair sparks,
+arm animations and bridge layers remain unported.
 
 ## Battle plans
 

@@ -4,8 +4,8 @@ The stock skirmish AI is mostly scripts: `Data/Scripts/SkirmishScripts.scb` hold
 script list per AI player, and `SidesList::prepareForMP_or_Skirmish` loads it when a
 skirmish map carries no scripts of its own. Scripts are decoded and reported, and the
 sim's ScriptEngine runs the subset the USA AI's base building, economy and team production need. Evidence is
-source-derived readers, synthetic tests and the playable skirmish; while the AI is a
-partial port no gameplay test pins its outcomes (D35).
+source-derived readers, synthetic tests and stock-data installed tests, including
+the [USA skirmish outcome](#reached-boundaries-of-the-stock-usa-ai) (D35).
 
 ## Decoding
 
@@ -259,14 +259,19 @@ each entry leaves this list when it is ported.
 
 | Boundary | Reached | Original |
 |---|---|---|
-| Unmapped types: PLAYER_ALL_DESTROYED, TEAM_HAS_UNITS, TEAM_ATTACK_AREA, TEAM_AVAILABLE_FOR_RECRUITMENT, TEAM_DECREASE_PRIORITY, TEAM_PARTIAL_USE_COMMANDBUTTON, TEAM_CAPTURE_NEAREST_UNOWNED_FACTION_UNIT; teamAutoReinforce | not reached against an idle player | ScriptConditions, ScriptActions, AIPlayer `selectTeamToReinforce` |
+| Unmapped types: PLAYER_ALL_DESTROYED, TEAM_ATTACK_AREA, TEAM_AVAILABLE_FOR_RECRUITMENT, TEAM_DECREASE_PRIORITY, TEAM_PARTIAL_USE_COMMANDBUTTON, TEAM_CAPTURE_NEAREST_UNOWNED_FACTION_UNIT; teamAutoReinforce | not reached against an idle player | ScriptConditions, ScriptActions, AIPlayer `selectTeamToReinforce` |
 
-A group move's findGroundPath also notes reading neighbor costs the original left
-uninitialized (once, at frame 52227); that read has no portable value and stays a note.
-The 54k run reaches no other boundary. `skirmish::usa_ai_destroys_an_idle_player` pins
-the outcome: the AI's base is built and its first Ranger wave fights in player 1's base
-by frame 9000, player 1's Command Center and dozer are gone by 19100, and the AI's score
-is 43600.
+`skirmish::usa_ai_destroys_an_idle_player` runs with victory enabled for the full
+54,000 frames and rejects reached unsupported boundaries, allowing only the documented
+undefined-read notes in [PATHFINDING](PATHFINDING.md). It pins base construction,
+the first wave, the destruction of player 1's Command Center and dozer, and the AI
+as sole winner. The test owns tick and score expectations.
+
+TEAM_HAS_UNITS (`ScriptConditions::evaluateHasUnits`, `Team::hasAnyUnits`) tests the
+calling/condition team when its name matches; otherwise it tests every instance of
+the named prototype. Missing teams are false; dead/destroyed members, structures,
+projectiles and mines do not count. Evidence: the whole-skirmish test and the
+synthetic `team_has_units_distinguishes_calling_team_and_prototype_instances` test.
 
 ## Attack priorities and reached conditions
 

@@ -33,6 +33,9 @@ pub struct Expectation {
     pub min_shots: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dead: Option<bool>,
+    /// A surviving player reported as winner by the skirmish victory rules.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub winner: Option<u32>,
     /// Object is no longer in the authoritative world.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub removed: Option<bool>,
@@ -170,7 +173,13 @@ impl Checker {
                 .production_report()
                 .and_then(|p| p.queues.get(&e.object));
             o.passed = Some(
-                e.construction
+                e.winner.is_none_or(|p| {
+                    world
+                        .core()
+                        .victory_report()
+                        .is_some_and(|v| v.winners == [p])
+                }) && e
+                    .construction
                     .is_none_or(|p| site.is_some_and(|s| s.percent == p))
                     && e.money.is_none_or(|m| player.is_some_and(|p| p.money == m))
                     && e.score
@@ -248,6 +257,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.shots.is_some()
                 || e.min_shots.is_some()
                 || e.dead.is_some()
+                || e.winner.is_some()
                 || e.construction.is_some()
                 || e.money.is_some()
                 || e.score.is_some()
@@ -331,6 +341,13 @@ pub fn describe(world: &World, id: u32) -> String {
     }
     if defeated {
         observed.push_str(" owner defeated");
+    }
+    if let Some(v) = world
+        .core()
+        .victory_report()
+        .filter(|v| !v.winners.is_empty())
+    {
+        observed.push_str(&format!(" winners {:?}", v.winners));
     }
     if let Some(c) = world.core().contained_by(id) {
         observed.push_str(&format!(" inside {c}"));

@@ -536,6 +536,7 @@ impl World {
             // No object can become DISABLED_UNMANNED (pilot sniping is not ported), so
             // the neutral player's count is always zero.
             Condition::UnownedFactionUnits { comparison, count } => comparison.test(0, *count),
+            Condition::TeamHasUnits { team } => this.team_has_units(engine, team),
             // evaluateIsDestroyed: a nonexistent team is not destroyed.
             Condition::TeamDestroyed { team } => this
                 .script_team(engine, team)

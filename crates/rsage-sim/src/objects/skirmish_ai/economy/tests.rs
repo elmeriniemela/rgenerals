@@ -155,6 +155,7 @@ fn world() -> World {
             airborne_targeting_height: crate::locomotor::never_airborne(),
         },
         close_enough: 1.0,
+        close_enough_3d: false,
         crusher: false,
         crusher_level: 0,
         group_priority: 0,
@@ -164,6 +165,7 @@ fn world() -> World {
         line_of_sight: false,
         taxi: None,
         upgraded: None,
+        panic: None,
     };
     w.retained.move_specs = vec![None, Some(movement)].into();
     w.production = Some(p::System {

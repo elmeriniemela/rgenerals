@@ -196,6 +196,7 @@ pub struct Locomotor {
     max_turn_rate: f32,
     /// ULTRA_ACCURATE (with PRECISE_Z_POS and ALLOW_INVALID_POSITION).
     ultra_accurate: bool,
+    precise_z: bool,
     /// `m_maxSpeed` runtime cap (BIGNUM until set).
     max_speed_cap: f32,
     /// `m_maintainPos` while MAINTAIN_POS_IS_VALID (non-thrust appearances).
@@ -315,6 +316,7 @@ impl Locomotor {
             max_braking: BIGNUM,
             max_turn_rate: BIGNUM,
             ultra_accurate: false,
+            precise_z: false,
             max_speed_cap: BIGNUM,
             maintain_pos: None,
             air_rotation: None,
@@ -383,6 +385,10 @@ impl Locomotor {
     /// states set all three together).
     pub fn set_ultra_accurate(&mut self, on: bool) {
         self.ultra_accurate = on;
+        self.precise_z = on;
+    }
+    pub fn set_precise_z(&mut self, on: bool) {
+        self.precise_z = on;
     }
     /// `setPhysicsOptions`' extra 2D friction (ULTRA_ACCURATE adds 0.5).
     pub fn extra_friction(&self) -> f32 {
@@ -974,10 +980,10 @@ impl Locomotor {
             return;
         };
         // PRECISE_Z_POS (set with ULTRA_ACCURATE) aims for the goal's height.
-        if air.preferred_height == 0.0 && !self.ultra_accurate {
+        if air.preferred_height == 0.0 && !self.precise_z {
             return;
         }
-        let mut preferred = if self.ultra_accurate {
+        let mut preferred = if self.precise_z {
             goal[2]
         } else {
             air.preferred_height + surface
@@ -1489,6 +1495,7 @@ impl Locomotor {
         // persists until a later move update sets it again.
     }
     pub fn hash_state(&self, crc: &mut Crc) {
+        crc.update(&[u8::from(self.ultra_accurate), u8::from(self.precise_z)]);
         if let Some(w) = &self.state.wheels {
             crc.update(b"wheels-v1");
             for v in [

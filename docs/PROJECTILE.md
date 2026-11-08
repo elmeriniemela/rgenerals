@@ -23,6 +23,13 @@ are drawn as the static `AVTankShel` model (yaw only, no turret animation).
 | Pitch limit | `Weapon::isWithinTargetPitch`, `GeometryInfo::calcPitches` | `projectile::within_target_pitch`, used by weapon choice |
 | Turret/gun | one-gun `Turret` block, `AIUpdateInterface` turret loop | the Humvee turret AI, reused for any `single_gun_turret` template (one lone PRIMARY gun in the unconditional set, empty `None` slots ignored; conditioned sets are never selected); stock Overlord (`W3DOverlordTankDraw`) and Scorpion qualify. `ShotsPerBarrel` must be 1; `DetonateCallsKill` shells die DETONATED instead of being destroyed |
 
+An idle turret checks `getNextMoodTarget(true, true)` independently of the body's
+movement state (`TurretAI::friend_checkForIdleMoodTarget`). Its opportunity target
+uses normal weapon choice and is dropped when out of range, no longer attackable,
+or on a different team; it does not
+replace the body's order. This lets the [Hellfire drone](UPGRADES.md#drones) fire
+while following its master. Evidence: `base::hellfire_drone_attacks_with_its_master`.
+
 The shell is a real object: it takes the next object ID, its `DumbProjectileBehavior`
 and `PhysicsBehavior` run in the sleepy-update heap, gravity acts on it each frame and
 the launcher's velocity is added at launch. A shell without a flight path (never

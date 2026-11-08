@@ -129,10 +129,16 @@ overshoot visible in `base::base_expansion` comes from the original
 The oracle gained 40 HOVER cases (sloped synthetic surface, damaged lift, hold,
 Z damping/speed limit, airborne blocked input; 6,400 frames) that match bit for bit.
 `AllowAirborneMotiveForce` replaces a misspelled host token. Water surfaces,
-ultra-accurate/precise-Z takeoff and landing, pitch/roll suspension,
-tall-building path jogs, aircraft goal cells, WINGS/THRUST and ChinookAIUpdate's
+pitch/roll suspension, tall-building path jogs and ChinookAIUpdate's
 passenger/airfield/combat-drop states remain unported. Sources: [SOURCE_INDEX](SOURCE_INDEX.md).
 The viewer draws the Chinook in its static bind pose; rotor animation is unported.
+
+WINGS also accepts RELATIVE_TO_HIGHEST_LAYER for the Hellfire drone (highest layer
+is ground until bridges are ported). SET_PANIC supplies the Battle Drone's repair
+movement; PRECISE_Z_POS can be toggled independently of ULTRA_ACCURATE, and
+CloseEnoughDist3D measures 3D arrival. These paths are covered by the stock
+[drone tests](UPGRADES.md#drones). Aircraft goals are owned by [PATHFINDING](PATHFINDING.md);
+runway flight and THRUST missiles by [AIRCRAFT](AIRCRAFT.md) and [PROJECTILE](PROJECTILE.md).
 
 ## Ground force and translation physics
 

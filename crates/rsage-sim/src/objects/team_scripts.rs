@@ -15,6 +15,45 @@ impl World {
         let prototype = self.teams.as_ref().unwrap().instances[instance as usize].prototype;
         self.players.as_ref().unwrap().teams[prototype].owner
     }
+    /// ScriptConditions::evaluateHasUnits: the calling team when it matches,
+    /// otherwise any instance of the named prototype. Team::hasAnyUnits ignores
+    /// dead/destroyed members, structures, projectiles and mines.
+    pub(super) fn team_has_units(&self, engine: &Engine, name: &str) -> bool {
+        let has_units = |instance| {
+            self.objects().any(|o| {
+                let t = &self.templates[o.template];
+                o.team_instance == Some(instance)
+                    && !Self::effectively_dead(o)
+                    && !self.pending_destroy.contains(&o.actor.id)
+                    && !["STRUCTURE", "PROJECTILE", "MINE"]
+                        .iter()
+                        .any(|k| t.is_kind_of(k))
+            })
+        };
+        let Some(registry) = &self.players else {
+            return false;
+        };
+        let Some(system) = &self.teams else {
+            return false;
+        };
+        let calling = self.script_team(engine, "<This Team>");
+        if name == "<This Team>" {
+            return calling.is_some_and(has_units);
+        }
+        if let Some(team) = calling
+            && registry.teams[system.instances[team as usize].prototype].name == name
+        {
+            return has_units(team);
+        }
+        let Some(prototype) = registry.team(name) else {
+            return false;
+        };
+        system
+            .instances
+            .iter()
+            .enumerate()
+            .any(|(i, t)| t.prototype == prototype && !t.removed && has_units(i as u32))
+    }
     /// Team::getTeamAsAIGroup: members with an AI, structures and always-selectables.
     pub(super) fn team_group(&self, instance: u32) -> Vec<u32> {
         self.team_members(instance)
@@ -1022,6 +1061,42 @@ mod tests {
                 }
             },
         );
+    }
+
+    #[test]
+    fn team_has_units_distinguishes_calling_team_and_prototype_instances() {
+        let mut w = world(vec![], &[]);
+        Arc::make_mut(&mut w.templates)[1].kind_of = vec!["STRUCTURE".into()];
+        let mut engine = w.script_engine().unwrap().clone();
+        assert!(w.team_has_units(&engine, "attackers"));
+        assert!(!w.team_has_units(&engine, THIS_TEAM));
+        assert!(!w.team_has_units(&engine, "missing"));
+        // The newest instance is empty; the older instance still has a unit.
+        let system = w.teams.as_mut().unwrap();
+        let empty = system.instances.len() as u32;
+        system.instances.push(system.instances[2].clone());
+        assert!(w.team_has_units(&engine, "attackers"));
+        engine.calling_team = Some(empty);
+        assert!(!w.team_has_units(&engine, "attackers"));
+        assert!(!w.team_has_units(&engine, THIS_TEAM));
+        engine.calling_team = Some(2);
+        assert!(w.team_has_units(&engine, THIS_TEAM));
+        engine.calling_team = None;
+        for kind in ["PROJECTILE", "MINE", "STRUCTURE"] {
+            Arc::make_mut(&mut w.templates)[0].kind_of = vec![kind.into()];
+            assert!(
+                !w.team_has_units(&engine, "attackers"),
+                "{kind} is not a unit"
+            );
+        }
+        Arc::make_mut(&mut w.templates)[0].kind_of = vec!["VEHICLE".into()];
+        w.pending_destroy.push(1);
+        assert!(!w.team_has_units(&engine, "attackers"));
+        w.pending_destroy.clear();
+        let o = w.objects[w.lookup[1].unwrap() as usize].as_mut().unwrap();
+        o.has_body = true;
+        o.actor.health = 0.0;
+        assert!(!w.team_has_units(&engine, "attackers"));
     }
 
     #[test]

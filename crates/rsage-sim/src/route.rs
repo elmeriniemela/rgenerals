@@ -655,10 +655,12 @@ pub struct Mover {
     pub ignored_obstacle: u32,
     pub can_path_through_units: bool,
     /// The current locomotor flies (`!isDoingGroundMovement`): updateGoal/updatePos
-    /// leave the ground occupancy maps alone (aircraft goal cells are unported).
+    /// leave the ground occupancy maps alone.
     pub airborne: bool,
     /// KINDOF_AIRCRAFT (checkForAdjust assumes a path exists).
     pub aircraft: bool,
+    /// isAircraftThatAdjustsDestination: current HOVER or WINGS locomotor.
+    pub adjusts_aircraft_destination: bool,
 }
 
 /// Object queries the original pathfinder makes through TheGameLogic.
@@ -1074,6 +1076,7 @@ pub struct Pathfinder {
     cumulative_cells: i32,
     zones: ZoneManager,
     units: std::collections::BTreeMap<u32, UnitCells>,
+    aircraft_goals: std::collections::BTreeMap<usize, u32>,
     /// Undefined source reads rejected in tightenPath (position) or findGroundPath (neighbor cost).
     uninitialized_reads: u32,
     /// m_ignoreObstacleID (setIgnoreObstacleID around searches).
@@ -1186,6 +1189,7 @@ impl Pathfinder {
             cumulative_cells: 0,
             zones,
             units: Default::default(),
+            aircraft_goals: Default::default(),
             uninitialized_reads: 0,
             ignore_obstacle: 0,
             static_cells: grid.cells().into(),
@@ -1342,6 +1346,10 @@ impl Pathfinder {
         while slot != self.queue_tail {
             crc.update(&self.queue[slot].to_le_bytes());
             slot = (slot + 1) % PATHFIND_QUEUE_LEN;
+        }
+        for (cell, id) in &self.aircraft_goals {
+            crc.update(&(*cell as u32).to_le_bytes());
+            crc.update(&id.to_le_bytes());
         }
         for (id, u) in &self.units {
             for v in [
@@ -2162,12 +2170,10 @@ impl Pathfinder {
         }
         (true, info)
     }
-    /// Pathfinder::checkDestination for a ground unit (no aircraft goals).
     /// `Pathfinder::adjustTargetDestination` for an aircraft that adjusts its
     /// destination (HOVER): spiral out from `dest` to the first cell whose footprint is
     /// on the map and whose center can fire at the victim. `checkDestination` only
-    /// tests other aircraft's goal cells for such movers; those are not tracked (they
-    /// are empty while a single aircraft flies).
+    /// tests other aircraft's reserved goal cells for such movers.
     pub fn adjust_aircraft_target_destination(
         &self,
         mover: &Mover,
@@ -2188,7 +2194,14 @@ impl Pathfinder {
             let above = radius + center as i32;
             let on_map = (i - radius..i + above)
                 .all(|x| (j - radius..j + above).all(|y| self.get_cell(x, y).is_some()));
-            if !on_map {
+            let free = (i - radius..i + above).all(|x| {
+                (j - radius..j + above).all(|y| {
+                    self.get_cell(x, y).is_some_and(|c| {
+                        self.aircraft_goals.get(&c).is_none_or(|&id| id == mover.id)
+                    })
+                })
+            });
+            if !on_map || !free {
                 return false;
             }
             let goal = self.adjust_coord_to_cell(i, j, center);
@@ -2247,6 +2260,12 @@ impl Pathfinder {
                 let Some(c) = self.get_cell(i, j) else {
                     return false;
                 };
+                if ctx.mover.adjusts_aircraft_destination {
+                    if self.aircraft_goals.get(&c).is_some_and(|&id| id != me) {
+                        return false;
+                    }
+                    continue;
+                }
                 if self.cells[c].kind == CELL_OBSTACLE {
                     if self.is_obstacle_present(c, ignore) {
                         continue;
@@ -2292,6 +2311,21 @@ impl Pathfinder {
     /// Pathfinder::updateGoal for a ground mover.
     pub fn update_goal(&mut self, mover: &Mover, pos: [f32; 3], layer: u8) {
         if mover.airborne {
+            self.remove_goal(mover);
+            if !mover.adjusts_aircraft_destination {
+                return;
+            }
+            let (radius, center) = Self::radius_and_center(mover);
+            let above = radius + center as i32;
+            let new = Self::occupy_cell(mover, pos);
+            self.units.entry(mover.id).or_default().goal = new;
+            for i in new[0] - radius..new[0] + above {
+                for j in new[1] - radius..new[1] + above {
+                    if let Some(c) = self.get_cell(i, j) {
+                        self.aircraft_goals.insert(c, mover.id);
+                    }
+                }
+            }
             return;
         }
         let unit = self.unit_cells(mover.id);
@@ -2316,6 +2350,7 @@ impl Pathfinder {
     }
     /// Pathfinder::removeGoal.
     pub fn remove_goal(&mut self, mover: &Mover) {
+        self.aircraft_goals.retain(|_, id| *id != mover.id);
         let goal = self.unit_cells(mover.id).goal;
         let (mut radius, center) = Self::radius_and_center(mover);
         if radius == 0 {

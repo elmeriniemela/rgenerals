@@ -87,8 +87,9 @@ pub struct Motion {
     goal_angle: f32,
     /// The current locomotor's `LocomotorWorksWhenDead`.
     pub works_when_dead: bool,
-    /// Locomotor CloseEnoughDist (CloseEnoughDist3D is rejected by the host).
+    /// Locomotor CloseEnoughDist, optionally measured directly in 3D.
     close_enough: f32,
+    close_enough_3d: bool,
     max_speed: f32,
     path: Option<Path>,
     waiting_for_path: bool,
@@ -122,6 +123,7 @@ impl Motion {
             goal_angle: 0.0,
             works_when_dead: false,
             close_enough,
+            close_enough_3d: false,
             max_speed,
             path: None,
             waiting_for_path: false,
@@ -214,6 +216,7 @@ impl Motion {
         }
     }
     pub fn hash_state(&self, crc: &mut Crc) {
+        crc.update(&[u8::from(self.close_enough_3d)]);
         let mut word = |v: u32| crc.update(&v.to_le_bytes());
         if self.is_approach_path {
             word(0x61707072);
@@ -301,6 +304,9 @@ impl Motion {
     /// The current locomotor's `getMaxSpeedForCondition`.
     pub fn set_max_speed(&mut self, max_speed: f32) {
         self.max_speed = max_speed;
+    }
+    pub fn set_close_enough_3d(&mut self, on: bool) {
+        self.close_enough_3d = on;
     }
     /// `setLocomotorGoalOrientation`.
     pub fn set_goal_orientation(&mut self, angle: f32) {
@@ -543,6 +549,14 @@ impl Motion {
                     return 0.0;
                 };
                 let pos = ctx.position;
+                if self.close_enough_3d {
+                    return pos
+                        .into_iter()
+                        .zip(path.last().pos)
+                        .map(|(a, b)| (a - b) * (a - b))
+                        .sum::<f32>()
+                        .sqrt();
+                }
                 if self.mover.airborne {
                     // Flying: distance direct to the goal, ignoring obstacles.
                     let (dist, _) = path.flight_distance_to_goal(pos);

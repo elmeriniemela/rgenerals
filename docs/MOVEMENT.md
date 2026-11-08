@@ -20,7 +20,8 @@ Every terrain scenario moves ([OBJECTS](OBJECTS.md#one-world)). The host builds 
 ground grid on the world's terrain and a per-template spec from SET_NORMAL ground
 locomotors (`CloseEnoughDist`, `Surfaces`, `GroupMovementPriority`, bounding circle
 radius). CrusherLevel > 0 supplies the original pathfinder crusher flag; crushing
-collisions remain unported. CloseEnoughDist3D is rejected. Locomotors are created after objects in
+collisions are described [below](#collisions). CloseEnoughDist3D uses the direct
+3D center distance to the last path node. Locomotors are created after objects in
 object-ID order (three constructor draws each), and
 each mover's position is registered in the pathfinder.
 
@@ -35,6 +36,9 @@ each mover's position is registered in the pathfinder.
   `doPathfind`/`computePath`, wake rules, the movement-complete goal snap,
   `doLocomotor` POSITION_ON_PATH via `computePointOnPath` with bump-speed rules, and
   `getLocomotorDistanceToGoal`. `setFinalPosition` never enables its slide in 1.04.
+- `privateMoveToPosition` from AI while non-idle runs AI_MOVE_TO as a temporary
+  state for up to 20 seconds, preserving the underlying state; player/script moves
+  use the ordinary state change. This serves the [drone](UPGRADES.md#drones) controller.
 - AIIdleState::doInitIdleState moves ground units onto their goal cell on frames 0–1.
 - Every position change updates pathfinder position occupancy; destruction removes it.
 

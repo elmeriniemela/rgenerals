@@ -1,27 +1,32 @@
-# Next task: fog part 2 (milestone 6 step 8)
+# Next task: USA countermeasures (milestone 6 step 7)
 
-The stock USA AI on Tournament Desert reaches no unported script or AI path, and
-`skirmish::usa_ai_destroys_an_idle_player` pins its game against an idle player
-([SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai)). Step 5's damage lifecycle
-is done. Step 8 continues with fog part 2, then the user play-test.
+The first complete USA skirmish remains the objective. The three drone upgrades now
+run their connected command, movement and loss/replacement paths
+([UPGRADES](UPGRADES.md#drones)). Implemented fog changes still await the user's
+[UAT](UAT.md); continue the remaining USA tech tree while that review is pending.
 
 ## Outcome
 
-What the USA player sees under fog matches the original. Done: `setShroudClearingRange`,
-the superweapon view object (`createViewObject`), the Search and Destroy sight ranges and
-stealth detection, and the viewer's ghost objects and partial-clear visibility. Fog part 2
-closes with the user's UAT of these entries. Shrouders (GPS scrambler) and vision
-spying are GLA/China and go with milestone 7.
+USA aircraft with the Countermeasures upgrade react to incoming missiles, launch
+stock flare volleys, divert eligible missiles after the original delay and reload
+at the airfield. Port the connected CountermeasuresBehavior, projectile diversion
+and flare movement/lifetime path. Keep rendering-only FX separate from simulation.
 
 ## First reads
 
-- [PARTITION](PARTITION.md#shroud-and-fog), [UPGRADES](UPGRADES.md#battle-plans),
-  `objects/shroud.rs`, `objects/battle_plan.rs`.
-- Original `BattlePlanUpdate.cpp`, `Player::applyBattlePlanBonusesForObject`,
-  `Object::look`, and the client's `GhostObject`.
+- [AIRCRAFT](AIRCRAFT.md), [PROJECTILE](PROJECTILE.md#guided-missiles-tomahawk),
+  `objects/missile.rs`, `objects/upgrade.rs`, `missile.rs` and `scenario/templates.rs`.
+- Original `CountermeasuresBehavior.cpp`, `MissileAIUpdate`, projectile-update
+  interface and CountermeasureFlare's stock INI/locomotor.
+- First unresolved question: where missile launch reports its victim's active
+  countermeasures, and how diversion timing interacts with the module update order.
 
 ## Acceptance
 
-- Each logic change has a focused stock-data test (`clear_to`/`unseen_by`).
-- The whole-skirmish test still passes; its expectations change only with a reason.
-- A [UAT](UAT.md) entry names each visible fog change.
+- Stock-data `play` tests cover inactive/active upgrades, volley/reaction timing,
+  diversion and flare expiry, depleted ammunition and airfield reload.
+- The complete USA skirmish regression still proves an AI victory; changed
+  expectations need a source-backed reason ([SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai)).
+- Add the visible behavior to [UAT](UAT.md); keep pending fog and drone reviews.
+- Remaining USA product/command boundaries stay explicit; do not infer complete
+  gameplay from factory construction or an idle-opponent run.
