@@ -45,7 +45,7 @@ of two civilian buildings and is ordered at 1 s to (1500, 1250), straight throug
 them. The goal adjusts to (1480.5, 1280.5); the route detours north around both
 buildings, turns down to the goal and arrives (`movement::ranger_move_map`). Map objects are simulated but not drawn. The path cells avoid every footprint;
 the infantry locomotor cuts one corner cell for three ticks between path nodes
-(structure collision response is not ported).
+(a unit that touches a structure only ignores it: the structure has no AI).
 
 ## Attack approach
 
@@ -60,7 +60,7 @@ Ranger 1 ends with 25 health.
 
 Recorded as diagnostics and never approximated: waypoint-append (off-map) moves,
 aircraft paths, `patchPath`,
-blocked/stuck recovery (collisions are unported, so units never block),
+`findClosestPath` and path recovery for a blocked-and-stuck unit,
 source undefined reads described below, damaged locomotor speeds and climbing
 model conditions.
 
@@ -81,6 +81,39 @@ moving out of the way of the same unit ignores the request. The original calls r
 inside the mover's path computation; here they run once its callback chain ends, in
 the same frame. An installed test drives a dozer through a wall of Humvees.
 
+## Collisions
+
+`processContactList` runs every touching pair (the partition's `collidesWith`) that is
+not NO_COLLIDE or OBJECT_STATUS_NO_COLLISIONS (spent projectiles, rubble structures,
+unopened or empty parachutes and their riders): each object's collide modules run in
+behavior order (PhysicsBehavior, SquishCollide, ToppleUpdate, transport entry), the
+second only if neither object was destroyed, then mobile survivors recheck next frame.
+
+`PhysicsBehavior::onCollide` hands projectiles to their projectile code and otherwise
+ignores containers and riders, two parachuting objects, ignored obstacles and objects
+with neither physics nor IMMOBILE. A crusher passing the front, back or center crush
+point of a crushable object (CrusherLevel above its CrushableLevel) crushes it with
+HUGE damage; a crushable object is never pushed by its crusher. An object with an AI
+asks `processCollision` (skipped when dead or parachuting against an immobile object);
+it applies the push only to a dead infantryman lying under a squisher. Otherwise the
+overlap (at most 5) pushes the object away from the other's center, or an immobile
+object stops it with `StructureStiffness` times its momentum; a non-AI object above
+`DefaultStructureRubbleHeight` falling onto a lower structure is destroyed (a vehicle
+fires `VehicleCrashesIntoBuildingWeapon` first). Debris pushes itself apart this way.
+
+`processCollision` acts only between two AIs doing ground movement and not while
+ignoring collisions (two seconds after a stuck repath or a repeated move-away request,
+one second after leaving a transport or garrison) or pathing through units. A moving
+unit is blocked by a unit ahead within 45 degrees of its heading (34 against a
+stationary one) unless it is close to its goal, can crush or squish the other, is
+reversing, or both are infantry not walking the same way. Blocked, it slows to the
+other's speed away from it; a vehicle asks blocking infantry to move away; otherwise it
+is blocked and stuck against a stationary blocker, and of two units blocking each other
+the one with lower path priority (infantry before vehicles, the one behind, then the
+higher ID) moves away. Two idle units within half a cell are each ordered to the
+closest free spot. AI_PANIC and AI_BUSY are not ported. `movement::stacked_units_spread_out`
+pins the idle case.
+
 ## Evidence
 
 Search, occupancy, adjustment and point-on-path methods are covered by the route
@@ -96,7 +129,7 @@ Three Rangers gather at 1 s, then march from 10 s around the Tournament Desert c
 band in columns and finish near (1900, 1600) at about 68 s. Left-click selects one;
 Shift-left-click adds another; right-click ground orders the selection. A click
 inside the scaled group rectangle gathers the members. X stops and P saves a
-replayable session. Collision response remains unported.
+replayable session.
 
 AIData supplies MinInfantryForGroup, MinDistanceForGroup and DistanceRequiresGroup;
 GameData supplies GroupMoveClickToGatherFactor. The ground search uses diameter six

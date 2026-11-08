@@ -75,6 +75,8 @@ pub struct Ability {
     pub no_target: bool,
     /// `m_facingInitiated`: facing completes the next frame (no turn is ported).
     pub facing: bool,
+    /// OBJECT_STATUS_IS_USING_ABILITY: set once the preparation starts.
+    pub using: bool,
 }
 /// The SpecialPowerTypes this update ports.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -260,6 +262,7 @@ impl World {
             within_range: false,
             no_target,
             facing: false,
+            using: false,
         });
     }
     /// The started abilities, once a frame.
@@ -550,6 +553,7 @@ impl World {
         self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
             ai.idle(view, id, rng, effects, ctx, false, false, CommandSource::Ai)
         });
+        a.using = true;
     }
     /// `continuePreparation`: false aborts.
     fn continue_preparation(

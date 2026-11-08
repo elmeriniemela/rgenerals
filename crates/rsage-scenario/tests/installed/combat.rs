@@ -240,7 +240,7 @@ fn patriot_base_defense() {
             {"tick": 790, "object": 1, "see": "The sold power plant is gone", "removed": true},
             {"tick": 790, "object": 2, "see": "No power left for the Patriot", "power": 0},
             {"tick": 1300, "object": 2, "see": "The underpowered Patriot does not fire back", "shots": 16},
-            {"tick": 2000, "object": 2, "see": "The second Crusader destroyed the dark Patriot", "removed": true},
+            {"tick": 2003, "object": 2, "see": "The second Crusader destroyed the dark Patriot", "removed": true},
         ],
     }));
 }
@@ -538,12 +538,12 @@ fn a_tank_topples_a_tree() {
             [2, 1, {"type": "do_move_to", "position": [800.0, 550.0, 0.0]}],
         ],
         "expect": [
-            {"tick": 62, "object": 3, "see": "The tree stands", "removed": true},
-            {"tick": 63, "object": 3, "see": "The touching tank topples it, leaving a stump", "unit": "TreeSpruceStump", "near": [700, 550], "within": 1},
-            {"tick": 92, "object": 1, "see": "The tree is still falling", "health": 50.0, "dead": false},
-            {"tick": 93, "object": 1, "see": "It lies down and dies", "dead": true},
-            {"tick": 690, "object": 1, "see": "The fallen tree still lies there", "dead": true},
-            {"tick": 700, "object": 1, "see": "It is gone after 20 seconds", "removed": true},
+            {"tick": 79, "object": 3, "see": "The tree stands", "removed": true},
+            {"tick": 80, "object": 3, "see": "The touching tank topples it, leaving a stump", "unit": "TreeSpruceStump", "near": [700, 550], "within": 1},
+            {"tick": 109, "object": 1, "see": "The tree is still falling", "health": 50.0, "dead": false},
+            {"tick": 110, "object": 1, "see": "It lies down and dies", "dead": true},
+            {"tick": 707, "object": 1, "see": "The fallen tree still lies there", "dead": true},
+            {"tick": 717, "object": 1, "see": "It is gone after 20 seconds", "removed": true},
         ],
     }));
 }

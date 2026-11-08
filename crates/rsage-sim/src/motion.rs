@@ -50,11 +50,12 @@ pub enum GoalType {
 /// What doLocomotor asks the current locomotor to do this frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum LocoCommand {
-    /// locoUpdate_moveTowardsPosition(goal, distance, speed).
+    /// locoUpdate_moveTowardsPosition(goal, distance, speed, &blocked).
     Move {
         goal: [f32; 3],
         path_distance: f32,
         speed: f32,
+        blocked: bool,
     },
     /// locoUpdate_maintainCurrentPosition (TWO_LEGS: no constant calling).
     Maintain,
@@ -106,6 +107,8 @@ pub struct Motion {
     retry_path: bool,
     bump_speed_limit: f32,
     cur_max_blocked_speed: f32,
+    /// `m_ignoreCollisionsUntil`: processCollision does nothing before this frame.
+    ignore_collisions_until: u32,
     model_moving: bool,
     is_attack_path: bool,
     requested_victim: u32,
@@ -137,6 +140,7 @@ impl Motion {
             retry_path: false,
             bump_speed_limit: FAST_AS_POSSIBLE,
             cur_max_blocked_speed: 0.0,
+            ignore_collisions_until: 0,
             model_moving: false,
             is_attack_path: false,
             requested_victim: 0,
@@ -158,6 +162,56 @@ impl Motion {
     }
     pub fn path(&self) -> Option<&Path> {
         self.path.as_ref()
+    }
+    /// processCollision's `m_isBlocked = TRUE` with `m_curMaxBlockedSpeed` lowered to
+    /// `max_speed` (doLocomotor reads both next frame).
+    pub fn set_blocked(&mut self, max_speed: f32) {
+        self.blocked = true;
+        if max_speed < self.cur_max_blocked_speed {
+            self.cur_max_blocked_speed = max_speed;
+        }
+    }
+    /// `m_isBlocked` (set by a collision this frame).
+    pub fn blocked(&self) -> bool {
+        self.blocked
+    }
+    pub fn cur_max_blocked_speed(&self) -> f32 {
+        self.cur_max_blocked_speed
+    }
+    pub fn set_blocked_and_stuck(&mut self) {
+        self.blocked_and_stuck = true;
+    }
+    pub fn blocked_and_stuck(&self) -> bool {
+        self.blocked_and_stuck
+    }
+    /// `getNumFramesBlocked`.
+    pub fn blocked_frames(&self) -> u32 {
+        self.blocked_frames
+    }
+    /// processCollision's `if (m_blockedFrames == 0) m_blockedFrames = 1` and the
+    /// rotating reset to 1.
+    pub fn set_blocked_frames(&mut self, frames: u32) {
+        self.blocked_frames = frames;
+    }
+    /// privateMoveToPosition's `m_blockedFrames = 0; m_isBlocked = m_isBlockedAndStuck
+    /// = FALSE`.
+    pub fn clear_blocked(&mut self) {
+        self.blocked_frames = 0;
+        self.blocked = false;
+        self.blocked_and_stuck = false;
+    }
+    /// `setIgnoreCollisionTime(frames)`.
+    pub fn set_ignore_collision_time(&mut self, now: u32, frames: u32) {
+        self.ignore_collisions_until = now + frames;
+    }
+    pub fn ignoring_collisions(&self, now: u32) -> bool {
+        self.ignore_collisions_until > now
+    }
+    /// doLocomotor after `locoUpdate_moveTowardsPosition` reported `blocked`.
+    pub fn after_move(&mut self, blocked: bool) {
+        if !blocked && self.blocked_frames > 1 {
+            self.blocked_frames = 1;
+        }
     }
     pub fn hash_state(&self, crc: &mut Crc) {
         let mut word = |v: u32| crc.update(&v.to_le_bytes());
@@ -185,6 +239,7 @@ impl Motion {
             self.path_timestamp,
             self.queue_for_path_frame,
             self.blocked_frames,
+            self.ignore_collisions_until,
             self.requested_victim,
         ] {
             word(v);
@@ -316,8 +371,7 @@ impl Motion {
         if self.path_timestamp > ctx.now.wrapping_sub(3) {
             self.set_queue_for_path_time(ctx, LOGICFRAMES_PER_SECOND);
             if self.path.is_some() && self.blocked_and_stuck {
-                ctx.boundaries
-                    .push("move: ignore-collision time not ported");
+                self.set_ignore_collision_time(ctx.now, 2 * LOGICFRAMES_PER_SECOND);
                 self.blocked_frames = 0;
                 self.blocked = false;
                 self.blocked_and_stuck = false;
@@ -554,8 +608,7 @@ impl Motion {
             Some(self.queue_for_path_frame - ctx.now)
         }
     }
-    /// doLocomotor for a TWO_LEGS ground locomotor (never blocked: collisions are
-    /// unported).
+    /// doLocomotor for a ground locomotor.
     /// Returns the command and doLocomotor's sleep (requiresConstantCalling is
     /// false only for TWO_LEGS maintain).
     pub fn locomotor(&mut self, ctx: &mut Ctx, dead: bool) -> (LocoCommand, u32) {
@@ -612,11 +665,11 @@ impl Motion {
                             speed = self.bump_speed_limit;
                         }
                     }
-                    let _ = blocked;
                     LocoCommand::Move {
                         goal: info.pos_on_path,
                         path_distance: info.dist_along_path + self.path_extra_distance,
                         speed,
+                        blocked,
                     }
                 } else {
                     if self.waiting_for_path {
@@ -631,7 +684,8 @@ impl Motion {
                 angle: self.goal_angle,
             },
         };
-        if !blocked && self.blocked_frames > 1 {
+        // A Move command clamps after the locomotor reports (`after_move`).
+        if !matches!(command, LocoCommand::Move { .. }) && !blocked && self.blocked_frames > 1 {
             self.blocked_frames = 1;
         }
         self.cur_max_blocked_speed = FAST_AS_POSSIBLE;
@@ -829,8 +883,7 @@ impl Motion {
             && self.path.is_some()
             && self.blocked_and_stuck
         {
-            ctx.boundaries
-                .push("move: ignore-collision time not ported");
+            self.set_ignore_collision_time(ctx.now, 2 * LOGICFRAMES_PER_SECOND);
             self.blocked_frames = 0;
             self.blocked = false;
             self.blocked_and_stuck = false;

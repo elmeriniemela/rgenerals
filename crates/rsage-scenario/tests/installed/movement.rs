@@ -173,3 +173,27 @@ fn dozer_moves_allies_off_its_path() {
         ],
     }));
 }
+
+/// processCollision's idle branch: two Rangers and two Humvees placed on top of each
+/// other touch on the first frame; each idle unit is ordered to the closest free spot
+/// (adjustToPossibleDestination), so one of each pair stays and the other steps clear.
+#[test]
+fn stacked_units_spread_out() {
+    play(json!({
+        "objects": [
+            [1, "AmericaInfantryRanger", [1000.0, 700.0, 40.0]],
+            [1, "AmericaInfantryRanger", [1001.0, 700.0, 40.0]],
+            [1, "AmericaVehicleHumvee", [1100.0, 700.0, 40.0]],
+            [1, "AmericaVehicleHumvee", [1102.0, 702.0, 40.0]],
+        ],
+        "expect": [
+            {"tick": 2, "object": 1, "see": "The touching Rangers are both ordered to a free spot", "state": "AI_MOVE_TO"},
+            {"tick": 2, "object": 2, "see": "(the second one)", "state": "AI_MOVE_TO"},
+            {"tick": 2, "object": 4, "see": "So are the Humvees", "state": "AI_MOVE_TO"},
+            {"tick": 60, "object": 1, "see": "One Ranger walked clear", "state": "AI_IDLE", "near": [1020.0, 691.0], "within": 1},
+            {"tick": 60, "object": 2, "see": "The other kept its cell", "state": "AI_IDLE", "near": [1000.0, 700.0], "within": 1},
+            {"tick": 60, "object": 3, "see": "One Humvee stays", "state": "AI_IDLE", "near": [1105.0, 705.0], "within": 1},
+            {"tick": 60, "object": 4, "see": "The other drove clear", "state": "AI_IDLE", "near": [1134.0, 685.0], "within": 1},
+        ],
+    }));
+}

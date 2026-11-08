@@ -629,6 +629,9 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                     .set_group_config(store.group_config())
                     .map_err(Error)?;
                 initial
+                    .set_collide_config(store.collide_config())
+                    .map_err(Error)?;
+                initial
                     .enable_movement(&specs, &heights, &grid)
                     .map_err(Error)?;
             }

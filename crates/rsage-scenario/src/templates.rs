@@ -920,6 +920,9 @@ impl Store {
     pub fn group_config(&self) -> rsage_sim::objects::GroupConfig {
         self.globals.group
     }
+    pub fn collide_config(&self) -> rsage_sim::objects::CollideConfig {
+        self.globals.collide
+    }
     pub fn ground_locomotor(&self, name: &str) -> Result<rsage_sim::locomotor::Definition> {
         self.set_locomotor(name, "SET_NORMAL")
     }
@@ -1824,6 +1827,7 @@ impl Store {
             pitch_roll_yaw_factor: scalar("PitchRollYawFactor", 2.0)?,
             center_of_mass_offset: scalar("CenterOfMassOffset", 0.0)?,
             ground_stiffness: self.globals.ground_stiffness,
+            no_collide_force: matches!(field("AllowCollideForce"), Some(Value::Bool(false))),
         }))
     }
     /// GeometryInfo INI setters assign fields independently (changing Geometry

@@ -1984,10 +1984,12 @@ impl Ai {
         {
             return false;
         }
-        if self.temporary_state() == Some(AI_MOVE_OUT_OF_THE_WAY)
-            && self.s.move_out_of_way.contains(&unit)
-        {
-            // m_isBlocked's two-second collision cheat: collisions are not ported.
+        if self.is_moving_away_from(unit) {
+            if let Some(m) = self.motion.as_mut()
+                && m.blocked()
+            {
+                m.set_ignore_collision_time(ctx.now, 2 * 30); // cheat for 2 seconds.
+            }
             return false;
         }
         self.s.move_out_of_way = [unit, self.s.move_out_of_way[0]];
@@ -2094,6 +2096,11 @@ impl Ai {
         );
         true
     }
+    /// `isMovingAwayFrom`: in the move-out-of-the-way temporary state for `unit`.
+    pub fn is_moving_away_from(&self, unit: u32) -> bool {
+        self.temporary_state() == Some(AI_MOVE_OUT_OF_THE_WAY)
+            && self.s.move_out_of_way.contains(&unit)
+    }
     /// privateMoveToPosition (player/script branch; clipping needs map extents).
     #[allow(clippy::too_many_arguments)]
     pub fn move_to_position<W: World>(
@@ -2110,6 +2117,9 @@ impl Ai {
     ) -> bool {
         if !self.allowed(world.effectively_dead(id), forbid_player, source) || !mobile {
             return false;
+        }
+        if let Some(m) = self.motion.as_mut() {
+            m.clear_blocked();
         }
         self.command(world, id, rng, effects, ctx, source, AI_MOVE_TO, |s| {
             s.goal_position = position

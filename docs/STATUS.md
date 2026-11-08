@@ -56,5 +56,5 @@ an executable oracle is not a goal (D32). Feature docs own scope, limits and evi
 | Campaigns, Generals Challenge | Not started | – | [PLAN](PLAN.md) |
 | rsage saves/replays, LAN/direct IP | Not started | – | [PLAN](PLAN.md) |
 
-Remaining gameplay dependencies: collision response, sequential script waits, grid water,
+Remaining gameplay dependencies: sequential script waits, grid water,
 full targeting/outer AI, module lifecycle/sleep calculation, death/experience callbacks.

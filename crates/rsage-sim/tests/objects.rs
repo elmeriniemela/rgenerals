@@ -873,6 +873,7 @@ fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> Wo
         pitch_roll_yaw_factor: 2.0,
         center_of_mass_offset: 0.0,
         ground_stiffness: 0.5,
+        no_collide_force: false,
     });
     w.enable_physics(&[physics, None][..templates_len(wall)])
         .unwrap();
@@ -1728,6 +1729,7 @@ fn falling_bodies_take_falling_damage_on_landing() {
         pitch_roll_yaw_factor: 2.0,
         center_of_mass_offset: 0.0,
         ground_stiffness: 0.5,
+        no_collide_force: false,
     };
     w.enable_physics(&[Some(physics)]).unwrap();
     for _ in 0..77 {

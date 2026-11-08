@@ -84,3 +84,7 @@ lands and lies there about 8 seconds before it is removed.
 Jet crash: fly a Raptor over an enemy Patriot battery until it is shot down. It falls
 straight ahead along its heading without turning, hits the ground, slides a little and
 explodes into debris a moment later.
+
+Collisions: order a column of tanks along one road, or two tanks head-on. Tanks behind
+slow down instead of driving through the leader; a tank meeting your Rangers makes them
+step aside. Destroy a tank: its debris pieces bounce apart instead of overlapping.

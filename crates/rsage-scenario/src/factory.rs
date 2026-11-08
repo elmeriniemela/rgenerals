@@ -475,6 +475,7 @@ pub struct Globals {
     /// AIData AttackUsesLineOfSight (TAiData default true).
     pub attack_uses_line_of_sight: bool,
     pub group: rsage_sim::objects::GroupConfig,
+    pub collide: rsage_sim::objects::CollideConfig,
     /// GameData UnitDamagedThreshold / UnitReallyDamagedThreshold.
     pub damage_thresholds: [f32; 2],
     /// GameData MovementPenaltyDamageState (GlobalData default REALLYDAMAGED).
@@ -534,6 +535,10 @@ impl Globals {
                 distance_requires_group: real(&ai, "DistanceRequiresGroup", 0.0),
                 click_to_gather: real(&game, "GroupMoveClickToGatherFactor", 1.0),
                 skirmish_fudge: real(&ai, "SkirmishGroupFudgeDistance", 0.0),
+            },
+            collide: rsage_sim::objects::CollideConfig {
+                structure_stiffness: real(&game, "StructureStiffness", 0.5),
+                structure_rubble_height: real(&game, "DefaultStructureRubbleHeight", 1.0),
             },
         }
     }
@@ -1823,6 +1828,16 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             Some(Value::UInt(n)) => *n as i32,
             _ => 0,
         },
+        crusher_level: match thing.field("CrusherLevel") {
+            Some(Value::Int(n)) => *n,
+            Some(Value::UInt(n)) => *n as i32,
+            _ => 0,
+        },
+        crushable_level: match thing.field("CrushableLevel") {
+            Some(Value::Int(n)) => *n,
+            Some(Value::UInt(n)) => *n as i32,
+            _ => 255,
+        },
         fence_width: match thing.field("FenceWidth") {
             None => 0.0,
             Some(Value::Real(v)) => *v,
@@ -1867,6 +1882,7 @@ mod tests {
             supply_box_value: 100,
             attack_uses_line_of_sight: true,
             group: Default::default(),
+            collide: Default::default(),
             damage_thresholds: [0.7, 0.35],
             movement_penalty: rsage_sim::objects::body::BodyDamage::ReallyDamaged,
         };

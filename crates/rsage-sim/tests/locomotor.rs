@@ -88,6 +88,7 @@ fn physics() -> Physics {
         pitch_roll_yaw_factor: 2.0,
         center_of_mass_offset: 0.0,
         ground_stiffness: 0.5,
+        no_collide_force: false,
     })
     .unwrap()
 }

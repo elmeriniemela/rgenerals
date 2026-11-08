@@ -672,7 +672,7 @@ impl World {
         self.blast_damage(&blast, position, emit);
     }
     /// `PartitionData::collidesWith` input for one object.
-    fn collider(&self, id: u32) -> Option<proj::Collider> {
+    pub(super) fn collider(&self, id: u32) -> Option<proj::Collider> {
         let o = self.object(id)?;
         let g = self.retained.geometries[o.template];
         Some(proj::Collider {
@@ -683,123 +683,6 @@ impl World {
             bounds: self.projectiles.as_ref()?.bounds[o.template],
             angle: self.partition.as_ref()?.entry(id)?.angle,
         })
-    }
-    /// `PartitionContactList::processContactList` for the pairs that involve a
-    /// shell. Other pairs would run physics collision responses, which remain a
-    /// boundary of the partition.
-    pub(super) fn process_contacts(&mut self, contacts: &[[u32; 2]], emit: &mut impl FnMut(Event)) {
-        for &[first, second] in contacts {
-            self.squish_collide(first, second, emit);
-            self.squish_collide(second, first, emit);
-            self.topple_collide(first, second);
-            self.topple_collide(second, first);
-            let (Some(a), Some(b)) = (self.index(first), self.index(second)) else {
-                continue;
-            };
-            let system = self.projectiles.as_ref().unwrap();
-            let flying = |id| system.flights.contains_key(&id) || system.missiles.contains_key(&id);
-            let projectile_pair = flying(first) || flying(second);
-            // A unit touching the transport it is entering (OpenContain::onCollide).
-            let entering = |container: u32, index: usize, rider: u32| {
-                self.transport_data(index).is_some()
-                    && self
-                        .object(rider)
-                        .and_then(|o| o.ai.as_ref())
-                        .and_then(Ai::enter_target)
-                        == Some(container)
-            };
-            let enter = if entering(first, a, second) {
-                Some((first, second))
-            } else if entering(second, b, first) {
-                Some((second, first))
-            } else {
-                None
-            };
-            if !projectile_pair && enter.is_none() {
-                continue;
-            }
-            let no_collide = |world: &World, index: usize| {
-                let o = world.objects[index].as_ref().unwrap();
-                world.templates[o.template].is_kind_of("NO_COLLIDE")
-            };
-            if no_collide(self, a) || no_collide(self, b) {
-                continue;
-            }
-            let (Some(this), Some(that)) = (self.collider(first), self.collider(second)) else {
-                continue;
-            };
-            match proj::collides(&this, &that) {
-                Some(true) => {}
-                Some(false) => continue,
-                None => {
-                    self.boundary(
-                        first,
-                        "projectile: collision test for this geometry pair not ported",
-                    );
-                    continue;
-                }
-            }
-            if !projectile_pair {
-                // Only the container's contain module acts; the units' physics
-                // collision responses remain a partition boundary.
-                let (container, rider) = enter.unwrap();
-                self.contain_on_collide(container, rider);
-                continue;
-            }
-            let ignoring = |world: &World, id: u32| {
-                let system = world.projectiles.as_ref().unwrap();
-                system.flights.get(&id).is_some_and(|f| f.no_collisions)
-                    || system.missiles.get(&id).is_some_and(|m| m.no_collisions)
-            };
-            if ignoring(self, first) || ignoring(self, second) {
-                continue;
-            }
-            self.object_on_collide(first, second, emit);
-            if !self.pending_destroy.contains(&first) && !self.pending_destroy.contains(&second) {
-                self.object_on_collide(second, first, emit);
-            }
-            // Mobile survivors recheck their collisions next frame.
-            for id in [first, second] {
-                let immobile = self
-                    .object(id)
-                    .is_some_and(|o| self.templates[o.template].is_kind_of("IMMOBILE"));
-                if !self.pending_destroy.contains(&id)
-                    && !immobile
-                    && let Some(p) = &mut self.partition
-                    && p.entry(id).is_some()
-                {
-                    p.make_dirty(id, false).expect("registered object");
-                }
-            }
-        }
-    }
-    /// `Object::onCollide`: a shell's physics hands the collision to its projectile
-    /// interface; an AI object ignores the shell (`processCollision`).
-    fn object_on_collide(&mut self, id: u32, other: u32, emit: &mut impl FnMut(Event)) {
-        if self.missile(id).is_some() {
-            // A missile's PhysicsBehavior::onCollide -> projectileHandleCollision.
-            if !self.missile(id).unwrap().no_collisions {
-                self.missile_collide(id, Some(other), emit);
-            }
-            return;
-        }
-        let shell = self.projectiles.as_ref().unwrap().flights.get(&id);
-        match shell {
-            Some(flight) if flight.no_collisions => {}
-            Some(_) => self.projectile_collide(id, Some(other), emit),
-            // PhysicsBehavior::onCollide with a shell: an object with an AI returns
-            // from `processCollision` (the shell has no AI), so nothing moves it. A
-            // physics object without AI would be pushed (not ported).
-            None => {
-                let has_ai = self.object(id).is_some_and(|o| o.ai.is_some());
-                if self.physics.contains_key(&id) && !has_ai {
-                    self.boundary(
-                        id,
-                        "projectile: physics push of a non-AI object by a shell not ported",
-                    );
-                }
-            }
-        }
     }
     /// `DumbProjectileBehavior::projectileHandleCollision`.
     pub(super) fn projectile_collide(

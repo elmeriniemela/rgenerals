@@ -55,9 +55,7 @@ reaches the second object's `onCollide`.
 
 ## Not ported
 
-Physics pushes of objects that have physics but no AI (a shell passing debris;
-recorded as a boundary note: AI objects ignore shells exactly like the original's
-`processCollision`), veterancy, weapon bonuses, `Locomotor` pitch/roll,
+Veterancy, weapon bonuses, `Locomotor` pitch/roll,
 tumbling and garrison-kill shells, countermeasures, projectile
 streams, lasers, the damaged `AVLeopard_D` model's bones, other tanks' conditional
 weapon sets and their upgrade switches, draw-side recoil and the turret pitch bone, airfield parking

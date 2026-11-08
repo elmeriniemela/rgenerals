@@ -631,7 +631,8 @@ impl World {
             finder.adjust_to_possible_destination(&m, &UnitsView(self), start, &mut end);
         }
         self.pathfinder = Some(finder);
-        // setIgnoreCollisionTime: collision responses are not ported anyway.
+        // The units often come out at the same position: ignore collisions briefly.
+        self.set_ignore_collision_time(rider, 30);
         let path = vec![end, end];
         self.command(
             rider,
@@ -1108,6 +1109,9 @@ impl World {
             finder.adjust_to_possible_destination(m, &UnitsView(self), start, &mut end);
         }
         self.pathfinder = Some(finder);
+        if mover.is_some() {
+            self.set_ignore_collision_time(rider, 30);
+        }
         let path = vec![end];
         self.command(
             rider,

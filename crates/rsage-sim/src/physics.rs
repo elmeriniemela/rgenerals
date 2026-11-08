@@ -1,6 +1,6 @@
 //! PhysicsBehavior translation/force/friction path, original Zero Hour source, with
-//! tumbling rotation, ground bounce and kill-when-resting. No object collision
-//! response, stun or containment.
+//! tumbling rotation, ground bounce and kill-when-resting. Object collision responses
+//! live in `objects::collide`.
 use crate::matrix::Matrix;
 use crate::scheduler::{SLEEP_FOREVER, SLEEP_NONE};
 use rsage_compat::checksum::Crc;
@@ -34,6 +34,9 @@ pub struct Definition {
         skip_serializing_if = "is_default_stiffness"
     )]
     pub ground_stiffness: f32,
+    /// `AllowCollideForce = No` (flame and toxin fields).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub no_collide_force: bool,
 }
 fn is_false(v: &bool) -> bool {
     !*v
@@ -225,6 +228,19 @@ impl Physics {
         for (v, a) in self.state.velocity.iter_mut().zip(velocity) {
             *v += a;
         }
+    }
+    /// `getMass`.
+    pub fn mass(&self) -> f32 {
+        self.state.extras.0
+    }
+    /// `getVelocityMagnitude`.
+    pub fn velocity_magnitude(&self) -> f32 {
+        let v = self.state.velocity;
+        (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
+    }
+    /// onCollide's `m_vel = 0` against an immobile object.
+    pub fn stop(&mut self) {
+        self.state.velocity = [0.0; 3];
     }
     pub fn locomotor_braking(&self) -> bool {
         self.locomotor_braking

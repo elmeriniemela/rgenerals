@@ -214,8 +214,7 @@ runs midpoint/final choices and queues removal after partition update. A module 
 throws it with a random force (`calcRandomForce` of FlingForce/FlingPitch plus their
 variances), falling and bouncing with 0.1 less friction and turned to the throw; its sink,
 midpoint and destruction timers wait one frame per frame until it first touches the ground.
-Evidence: `combat::rocket_killed_ranger_is_flung`. Not ported: a flung corpse snagged by a
-tree on the way down (it needs the physics collision response), freeing a held slave
+Evidence: `combat::rocket_killed_ranger_is_flung`. Not ported: freeing a held slave
 first (a boundary), and the flailing/bouncing model conditions. AI death
 wakes the state machine, deselects the unit, clears weapon conditions and scrubs
 infantry velocity. Destruction unregisters modules, partition, occupancy and goals.

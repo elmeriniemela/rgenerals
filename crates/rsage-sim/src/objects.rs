@@ -18,6 +18,7 @@ use std::sync::Arc;
 pub mod ability;
 mod assault;
 mod button_hunt;
+mod collide;
 mod command;
 mod construction;
 mod contain;
@@ -58,6 +59,7 @@ mod triggers;
 mod upgrade;
 mod veterancy;
 mod victory;
+pub use collide::CollideConfig;
 pub use group::GroupConfig;
 pub use projectile::{ProjectileSpec, System as ProjectileSystem};
 pub use start::Start;
@@ -622,6 +624,11 @@ pub struct ThingTemplate {
     /// TransportSlotCount (`getRawTransportSlotCount`).
     #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub transport_slots: i32,
+    /// `CrusherLevel` and `CrushableLevel` (ThingTemplate defaults 0 and 255).
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub crusher_level: i32,
+    #[serde(default = "uncrushable")]
+    pub crushable_level: i32,
     /// FenceWidth: Pathfinder::classifyFence footprints (not ported).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fence_width: f32,
@@ -1091,6 +1098,7 @@ pub struct World {
     movers: Arc<[bool]>,
     move_priorities: Arc<[i32]>,
     group_config: GroupConfig,
+    collide_config: CollideConfig,
     construction: Option<crate::construction::System>,
     retained: RetainedSpecs,
     production: Option<crate::production::System>,
@@ -1224,6 +1232,9 @@ pub struct MoveSpec {
 pub const MAP_PLAYER_BASE: u32 = 1000;
 /// Player relationships: the same player is ALLIES; distinct scenario players are
 /// ENEMIES; map players (whose sides list no allies/enemies) are NEUTRAL to all others.
+fn uncrushable() -> i32 {
+    255
+}
 pub fn relationship_enemies(a: u32, b: u32) -> bool {
     a != b && a < MAP_PLAYER_BASE && b < MAP_PLAYER_BASE
 }
@@ -1266,8 +1277,9 @@ impl Units for UnitsView<'_> {
         // The updating object's module is lent out, but the pathfinder skips itself.
         self.0.object(id).is_some_and(|o| o.ai.is_some())
     }
-    fn can_crush_or_squish(&self, _: u32, _: u32) -> bool {
-        false // movers are enabled only with CrusherLevel 0
+    fn can_crush_or_squish(&self, a: u32, b: u32) -> bool {
+        self.0
+            .can_crush_or_squish(a, b, collide::CrushTest::CrushOrSquish)
     }
     fn idle(&self, id: u32) -> bool {
         self.0
@@ -1683,6 +1695,7 @@ impl World {
             movers: Arc::new([]),
             move_priorities: Arc::new([]),
             group_config: GroupConfig::default(),
+            collide_config: CollideConfig::default(),
             construction: None,
             retained: RetainedSpecs::default(),
             production: None,
@@ -2951,11 +2964,12 @@ impl World {
         }
     }
     /// Execute doLocomotor's command with the object's ground locomotor and physics.
-    fn run_locomotor(&mut self, id: u32, command: LocoCommand) {
+    /// Returns the locomotor's `blocked` result for a Move.
+    fn run_locomotor(&mut self, id: u32, command: LocoCommand) -> bool {
         let mover = self.index(id).and_then(|index| self.mover(index));
         let damaged = self.movement_damaged(id);
         let Some(loco) = self.locomotors.get_mut(&id) else {
-            return;
+            return false;
         };
         // A transport rider is out of the world: its locomotor has nothing to move.
         let Some(p) = self.partition.as_ref().unwrap().entry(id) else {
@@ -2970,6 +2984,7 @@ impl World {
                 goal,
                 path_distance,
                 speed,
+                blocked,
             } => {
                 let ground = self
                     .terrain
@@ -2990,7 +3005,7 @@ impl World {
                         path_distance,
                         desired_speed: speed,
                         damaged,
-                        blocked: false,
+                        blocked,
                         stunned: false,
                         no_slow_down: false,
                     },
@@ -3006,6 +3021,7 @@ impl World {
                 self.set_orientation(id, r.angle)
                     .expect("bounded locomotor angle");
                 self.scheduler.set_wake_delay(handle, self.tick, SLEEP_NONE);
+                return r.blocked;
             }
             LocoCommand::Maintain if loco.definition().air.is_some() => {
                 let ground = self
@@ -3046,6 +3062,7 @@ impl World {
             LocoCommand::Maintain => loco.maintain(self.tick, physics),
             LocoCommand::Wait | LocoCommand::Nothing => {}
         }
+        false
     }
     /// An AIUpdate frame without a locomotor command maintains the current position.
     fn maintain_locomotor(&mut self, id: u32) -> u32 {
@@ -4500,7 +4517,18 @@ impl World {
         self.apply_motion(index, outcome);
         let sleep = match effects.loco {
             Some((command, _)) => {
-                self.run_locomotor(id, command);
+                let moved = matches!(command, LocoCommand::Move { .. });
+                let blocked = self.run_locomotor(id, command);
+                if moved
+                    && let Some(m) = self.objects[index]
+                        .as_mut()
+                        .unwrap()
+                        .ai
+                        .as_mut()
+                        .and_then(|a| a.motion_mut())
+                {
+                    m.after_move(blocked);
+                }
                 sleep
             }
             None => sleep.min(self.maintain_locomotor(id)),

@@ -34,9 +34,9 @@ pub(super) struct Flight {
 /// One `ParachuteContain`.
 #[derive(Debug, Clone)]
 pub(super) struct Parachute {
-    rider: u32,
+    pub(super) rider: u32,
     start_z: Option<f32>,
-    opened: bool,
+    pub(super) opened: bool,
     fall_speed: f32,
     landing: Option<[f32; 3]>,
 }

@@ -35,8 +35,7 @@ redeploys, `PassengersInTurret`, transport attack orders passed to passengers,
 `GoAggressiveOnExit` attitude
 (the mood matrix is not ported), exit bones without numbers on
 multi-path models, enter/exit wanters, stealth garrisons, enemy-held
-containers, airborne transports (`DelayExitInAir`, Chinook), collision responses
-between units, door animation and sounds.
+containers, airborne transports (`DelayExitInAir`, Chinook), door animation and sounds.
 
 ## Assault transports
 

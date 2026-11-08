@@ -122,6 +122,7 @@ fn rejected_forces_preserve_motive_state_and_reset_keeps_source_expiry() {
         pitch_roll_yaw_factor: 2.0,
         center_of_mass_offset: 0.0,
         ground_stiffness: 0.5,
+        no_collide_force: false,
     };
     let mut invalid = d.clone();
     invalid.mass = 0.0;
@@ -161,6 +162,7 @@ fn allow_to_fall_drops_a_ground_stuck_object_until_it_lands() {
         pitch_roll_yaw_factor: 2.0,
         center_of_mass_offset: 0.0,
         ground_stiffness: 0.5,
+        no_collide_force: false,
     };
     let inputs = Inputs {
         stick_to_ground: true,

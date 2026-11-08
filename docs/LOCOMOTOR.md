@@ -169,7 +169,7 @@ state.
 World integration supplies ordinary ground flags; locomotors set
 braking/stick/friction options. Tumbling rotation (yaw/pitch/roll rates with damping), ground bounce, extra friction and
 kill-when-resting follow the original update ([OCL](OBJECTS.md#death-effects-and-objectcreationlists); 24 extracted-C++ cases).
-Containment, object collision response, freefall/stun state, deck/layer handling, fall-damage application and
+Containment, freefall/stun state, deck/layer handling, fall-damage application and
 landing callbacks remain open. The core calculates source falling-damage amounts
 but reports the unported application boundary. No overlap is treated as a collision.
 The module remains a stub in worlds without logical terrain.

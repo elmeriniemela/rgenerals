@@ -52,7 +52,7 @@ Pin only fully ported behavior that porting other systems will not move, so fail
 mean regressions: end states checked with tick slack (deaths as `removed` well after
 they happen), ownership, containment, fixed-cost money and power, construction and queue
 progress, experience and level. Do not pin intermediate positions or states of ground
-movers (collisions are unported), exact health or shot totals of fights with return fire,
+movers (collisions and repaths move them), exact health or shot totals of fights with return fire,
 transient altitudes, or the skirmish AI's outcomes while its scripts are partly ported.
 
 ## Known setup pitfalls

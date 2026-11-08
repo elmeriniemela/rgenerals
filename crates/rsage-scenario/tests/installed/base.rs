@@ -80,7 +80,7 @@ fn dozer_structures() {
             {"tick": 2700, "object": 4, "see": "The sold plant has been sinking for 54 frames", "construction": 39.899902},
             {"tick": 2781, "object": 4, "see": "Sold: removed without debris", "removed": true},
             {"tick": 2781, "object": 1, "see": "Half the cost is refunded and the power is gone", "money": 8800, "power": 5},
-            {"tick": 3330, "object": 45, "see": "The bored dozer repaired the damage on its own", "health": 800},
+            {"tick": 3333, "object": 45, "see": "The bored dozer repaired the damage on its own", "health": 800},
         ],
     }));
 }
@@ -248,12 +248,12 @@ fn lost_drone_can_be_bought_again() {
             [1, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaBattleDrone"}],
             [200, 2, {"type": "create_selected_group", "new_group": true, "objects": [2, 3, 4]}],
             [201, 2, {"type": "do_attack_object", "target": 5}],
-            [940, 2, {"type": "do_move_to", "position": [1500.0, 500.0, 0.0]}],
             [1000, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaBattleDrone"}],
+            [1000, 2, {"type": "do_move_to", "position": [1500.0, 500.0, 0.0]}],
         ],
         "expect": [
             {"tick": 900, "object": 5, "see": "The first drone hovers over the Humvee", "unit": "AmericaVehicleBattleDrone", "money": 4700},
-            {"tick": 940, "object": 5, "see": "The Missile Defenders shot it down", "removed": true},
+            {"tick": 1000, "object": 5, "see": "The Missile Defenders shot it down", "removed": true},
             {"tick": 1300, "object": 12, "see": "The second drone bought for $300 hovers there", "unit": "AmericaVehicleBattleDrone", "money": 4400, "altitude": 50},
         ],
     }));
