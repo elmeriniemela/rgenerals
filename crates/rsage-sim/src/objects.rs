@@ -3030,7 +3030,7 @@ impl World {
     }
     /// `ParkingPlaceBehavior::killAllParkedUnits` (onDie): every living occupant that
     /// is on the ground, or taking off or landing, is killed.
-    fn kill_all_parked_units(&mut self, airfield: u32) {
+    pub(super) fn kill_all_parked_units(&mut self, airfield: u32) {
         let Some(p) = self.parking_state(airfield) else {
             return;
         };

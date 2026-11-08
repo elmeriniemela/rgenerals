@@ -199,8 +199,36 @@ impl World {
             }
         }
     }
+    /// `ContainModuleInterface::onSelling` (the tunnel's is `tunnel_sold`): a
+    /// GarrisonContain removes everyone at once, then an OpenContain orders all riders
+    /// out (`orderAllPassengersToExit`, CMD_FROM_AI).
+    pub(super) fn contain_on_selling(&mut self, index: usize) {
+        let o = self.objects[index].as_ref().unwrap();
+        let Some(data) = Self::transport_data_of(o) else {
+            return;
+        };
+        if data.tunnel.is_some() {
+            self.tunnel_sold(index);
+            return;
+        }
+        let id = o.actor.id;
+        if data.garrison.is_some() {
+            for rider in self.riders(id) {
+                self.remove_from_contain(id, rider, false);
+            }
+        }
+        for rider in self.riders(id) {
+            self.command(
+                rider,
+                CommandSource::Ai,
+                |ai, view, rng, effects, _, ctx| {
+                    ai.exit_object(view, rider, rng, effects, ctx, id, CommandSource::Ai)
+                },
+            );
+        }
+    }
     /// `TunnelContain::onSelling`: riders leave a last tunnel, else move to another.
-    pub(super) fn tunnel_sold(&mut self, index: usize) {
+    fn tunnel_sold(&mut self, index: usize) {
         let o = self.objects[index].as_ref().unwrap();
         if !Self::transport_data_of(o).is_some_and(|d| d.tunnel.is_some()) {
             return;

@@ -267,6 +267,14 @@ undefined-read notes in [PATHFINDING](PATHFINDING.md). It pins base construction
 the first wave, the destruction of player 1's Command Center and dozer, and the AI
 as sole winner. The test owns tick and score expectations.
 
+`skirmish::player_defeats_the_usa_ai` supplies active-opponent local integration
+evidence: player-controlled Crusaders destroy the AI's Command Center, power and
+replacement construction while its Rangers fight back and destroy a tank. After
+losing its dozer, the AI runs `SELL_EVERYTHING`; removal of its last structure
+defeats it and makes player 1 the winner. The test also permits the deferred helicopter
+death smoke/sound presentation note when defeat kills its Chinooks. This early base
+assault does not establish later-wave recovery or reinforcement coverage.
+
 TEAM_HAS_UNITS (`ScriptConditions::evaluateHasUnits`, `Team::hasAnyUnits`) tests the
 calling/condition team when its name matches; otherwise it tests every instance of
 the named prototype. Missing teams are false; dead/destroyed members, structures,

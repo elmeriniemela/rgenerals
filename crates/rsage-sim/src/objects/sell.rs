@@ -40,16 +40,32 @@ impl World {
             },
         );
         self.objects[index].as_mut().unwrap().sold = true;
-        self.tunnel_sold(index);
         // OBJECT_STATUS_UNSELECTABLE: deselect for every player.
         for selection in self.selections.values_mut() {
             selection.retain(|&object| object != id);
         }
         self.cancel_all_production(id);
-        self.boundary(
-            id,
-            "sell: contain, parking places, mines and the scaffold model are not ported",
-        );
+        self.contain_on_selling(index);
+        // "Tell it to stop attacking or anything else it is doing."
+        self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
+            ai.idle(view, id, rng, effects, ctx, false, false, CommandSource::Ai)
+        });
+        let o = self.objects[index].as_ref().unwrap();
+        if o.modules
+            .iter()
+            .any(|m| matches!(m, ModuleData::ParkingPlace { .. }))
+        {
+            self.kill_all_parked_units(id);
+        }
+        // Mines this structure produced are destroyed right away.
+        let mines: Vec<u32> = self
+            .objects()
+            .filter(|m| m.producer == id && self.templates[m.template].is_kind_of("MINE"))
+            .map(|m| m.actor.id)
+            .collect();
+        for mine in mines {
+            self.queue_destroy(mine);
+        }
     }
     fn set_construction_percent(&mut self, id: u32, percent: f32) {
         if let Some(site) = self

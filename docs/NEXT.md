@@ -41,10 +41,17 @@ in its owning feature doc.
   `play` tests under `crates/rsage-scenario/tests/installed/`, the USA command sets in
   the stock `CommandSet.ini` and the boundaries listed in each feature doc's "Not
   ported" section.
+- Next connected roster path: Chinook boarding, flight and COMBATDROP, from
+  `ChinookAIUpdate` through `AIRappelIntoState`. First resolve its deferred commands
+  during takeoff, landing and rappelling; then cover drops onto terrain and into
+  occupied buildings, competing orders and transport loss through the player command.
 - Spectre deployment, orbit, retargeting, fire and cleanup are connected
   ([AIRCRAFT](AIRCRAFT.md#spectre-gunship)); Leaflet Drop is also done.
 - Technical wreck impulses now run through `ApplyRandomForce`, with a Crusader attack
   regression ([OBJECTS](OBJECTS.md#death-effects-and-objectcreationlists)).
+- Active-opponent player victory and the AI's final sell-off have coverage
+  ([SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai)); sale callbacks release
+  occupants and clear parked aircraft ([CONSTRUCTION](CONSTRUCTION.md#selling-structures)).
 - Patriot assistance, finite shot limits and shared reloads are connected
   ([PROJECTILE](PROJECTILE.md#base-defenses-patriot-battery)).
 - War Factory repair ([PRODUCTION](PRODUCTION.md#repair-docks)) and Barracks healing,

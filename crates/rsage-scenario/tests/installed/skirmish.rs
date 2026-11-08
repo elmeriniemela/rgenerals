@@ -57,3 +57,49 @@ fn usa_ai_destroys_an_idle_player() {
         ],
     }));
 }
+
+/// Player 1 against the active USA AI: a Crusader company outside the AI's base destroys
+/// its Command Center and first Power Plant while its Rangers fight back, then the next
+/// plant site and the dozer. With nothing to rebuild with, the AI's script sells what is
+/// left (SELL_EVERYTHING); once its last structure goes it is defeated and player 1 wins.
+#[test]
+fn player_defeats_the_usa_ai() {
+    play(json!({
+        "map_objects": true,
+        "victory": true,
+        // Defeat also kills the AI's Chinooks; their smoke and sound are deferred.
+        "allowed_boundaries": ["move: findGroundPath uninitialized neighbor cost read", "move: tightenPath uninitialized position read", "death: helicopter smoke trail and death sound are presentation"],
+        "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
+        "objects": [
+            [900, 1, "AmericaTankCrusader", [900.0, 1800.0, 0.0]],
+            [901, 1, "AmericaTankCrusader", [940.0, 1800.0, 0.0]],
+            [902, 1, "AmericaTankCrusader", [980.0, 1800.0, 0.0]],
+            [903, 1, "AmericaTankCrusader", [1020.0, 1800.0, 0.0]],
+            [904, 1, "AmericaTankCrusader", [1060.0, 1800.0, 0.0]],
+            [905, 1, "AmericaTankCrusader", [900.0, 1840.0, 0.0]],
+            [906, 1, "AmericaTankCrusader", [940.0, 1840.0, 0.0]],
+            [907, 1, "AmericaTankCrusader", [980.0, 1840.0, 0.0]],
+            [908, 1, "AmericaTankCrusader", [1020.0, 1840.0, 0.0]],
+            [909, 1, "AmericaTankCrusader", [1060.0, 1840.0, 0.0]]
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [900, 901, 902, 903, 904, 905, 906, 907, 908, 909]}],
+            [2, 1, {"type": "do_attack_object", "target": 914}],
+            [1500, 1, {"type": "do_attack_object", "target": 916}],
+            [2400, 1, {"type": "do_attack_object", "target": 1164}],
+        ],
+        "expect": [
+            {"tick": 1, "object": 914, "see": "The AI's Command Center", "unit": "AmericaCommandCenter", "player": 2},
+            {"tick": 1500, "object": 914, "see": "is destroyed", "removed": true},
+            {"tick": 1500, "object": 916, "see": "Its first Power Plant is finished", "unit": "AmericaPowerPlant", "construction": -1.0},
+            {"tick": 2400, "object": 916, "see": "and destroyed", "removed": true},
+            {"tick": 2400, "object": 902, "see": "The AI's Rangers destroyed a Crusader", "removed": true},
+            {"tick": 2400, "object": 1071, "see": "It built a Supply Center", "unit": "AmericaSupplyCenter", "player": 2},
+            {"tick": 3000, "object": 1164, "see": "Its next plant site is destroyed", "removed": true},
+            {"tick": 3000, "object": 913, "see": "and the idle Crusaders destroyed its dozer", "removed": true},
+            {"tick": 3507, "object": 1071, "see": "The AI sells the Supply Center", "unit": "AmericaSupplyCenter"},
+            {"tick": 3509, "object": 1071, "see": "The last structure is gone", "removed": true},
+            {"tick": 3509, "object": 910, "see": "Player 1 wins", "winner": 1, "defeated": false},
+        ],
+    }));
+}

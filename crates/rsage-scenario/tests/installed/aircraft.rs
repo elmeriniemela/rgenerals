@@ -201,6 +201,40 @@ fn raptor_takeoff() {
     }));
 }
 
+/// Selling an Airfield refunds its queue and immediately kills parked aircraft,
+/// while a Raptor already circling in the air survives the start of the sale.
+#[test]
+fn selling_airfield_clears_parking_and_refunds_queue() {
+    play(json!({
+        "money": [[1, 6400]],
+        "allowed_boundaries": [],
+        "objects": [
+            [1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+            [1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 1}],
+            [6, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 2}],
+            [1400, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [1401, 1, {"type": "do_move_to", "position": [1100.0, 600.0, 0.0]}],
+            [1599, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1600, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 3}],
+            [1601, 1, {"type": "sell"}],
+            [1602, 1, {"type": "sell"}],
+        ],
+        "expect": [
+            {"tick": 1400, "object": 4, "see": "The second Raptor is parked", "state": "AI_IDLE"},
+            {"tick": 1601, "object": 1, "see": "Another Raptor is paid for and queued", "queued": 1, "money": 2200},
+            {"tick": 1603, "object": 1, "see": "Selling refunds the queue once", "queued": 0, "money": 3600},
+            {"tick": 1603, "object": 4, "see": "The parked Raptor dies at the start of selling", "removed": true},
+            {"tick": 1603, "object": 3, "see": "The airborne Raptor survives", "dead": false, "health": 160},
+            {"tick": 1800, "object": 1, "see": "The sold Airfield is removed", "removed": true},
+            {"tick": 1800, "object": 2, "see": "Half the Airfield cost is refunded", "money": 4100},
+        ],
+    }));
+}
+
 /// A Raptor sortie: it takes off, fires its missiles at the enemy power plant, flies back
 /// when empty, lands, taxis to its space and reloads.
 #[test]

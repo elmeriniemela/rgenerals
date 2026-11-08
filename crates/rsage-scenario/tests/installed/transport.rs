@@ -97,6 +97,35 @@ fn garrison_bunker() {
     }));
 }
 
+/// GarrisonContain::onSelling removes every occupant before the structure sinks.
+#[test]
+fn selling_garrison_releases_occupants() {
+    play(json!({
+        "money": [[1, 0]],
+        "allowed_boundaries": [],
+        "objects": [
+            [1, 1, "CivilianBunker01", [700.0, 560.0, 40.0]],
+            [2, 1, "AmericaInfantryRanger", [560.0, 540.0, 40.0]],
+            [3, 1, "AmericaInfantryRanger", [565.0, 580.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2, 3]}],
+            [2, 1, {"type": "enter", "target": 1}],
+            [250, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [251, 1, {"type": "sell"}],
+        ],
+        "expect": [
+            {"tick": 250, "object": 2, "see": "The first Ranger is garrisoned", "inside": 1},
+            {"tick": 250, "object": 3, "see": "The second Ranger is garrisoned", "inside": 1},
+            {"tick": 252, "object": 2, "see": "Selling immediately releases the first occupant", "inside": 0, "dead": false},
+            {"tick": 252, "object": 3, "see": "and the second occupant", "inside": 0, "dead": false},
+            {"tick": 450, "object": 1, "see": "The structure has been sold", "removed": true},
+            {"tick": 450, "object": 2, "see": "Its occupants survive the removal", "inside": 0, "dead": false},
+            {"tick": 450, "object": 3, "see": "Both survive", "inside": 0, "dead": false},
+        ],
+    }));
+}
+
 /// Two Rangers ride a Humvee and kill two enemy Rangers from its fire points; when an
 /// enemy Crusader kills the Humvee its riders die with it.
 #[test]

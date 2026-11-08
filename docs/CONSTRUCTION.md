@@ -134,12 +134,20 @@ play, Delete sells the selection.
 |---|---|---|
 | Command | `MSG_SELL`, `AIGroup::groupSell` | `Message::Sell` |
 | Start | `BuildAssistant::sellObject` | `World::sell_object` |
+| Occupants | `ContainModuleInterface::onSelling`: garrisons remove everyone, open containers order exits, tunnels transfer or release riders | `contain_on_selling` |
+| Stop and cleanup | `aiIdle`, `ParkingPlaceBehavior::killAllParkedUnits`, destroy produced mines | `sell_object`, `kill_all_parked_units` |
 | Countdown, refund, destroy | `BuildAssistant::update` | `World::update_sell` |
 | Frozen production | `ProductionUpdate::update` (`OBJECT_STATUS_SOLD`) | `update_production` |
 
-Not ported (one boundary note per sale): the scaffold model condition and animation speed,
-contained units, parking places, mines owned by the structure, a template `RefundValue`
-override and the AI sell of captured buildings.
+Selling kills parked jets immediately; jets already airborne outside takeoff/landing
+survive. Queue refunds happen at the start, the structure refund at completion, with
+no duplicate refund from repeated sale orders. Stock-data local integration evidence:
+`aircraft::selling_airfield_clears_parking_and_refunds_queue` and
+`transport::selling_garrison_releases_occupants`. The active-opponent
+`skirmish::player_defeats_the_usa_ai` reaches the AI's `SELL_EVERYTHING` cleanup.
+
+Not ported: the scaffold animation speed, a template `RefundValue` override and the
+AI sell of captured buildings.
 
 ## Dozer repair
 

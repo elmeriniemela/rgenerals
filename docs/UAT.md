@@ -21,6 +21,11 @@ cargo run --release -p rsage-viewer -- scenarios/<name>.json --paused
 
 ## Pending reviews
 
+Selling: in `scenarios/skirmish-play-usa.json`, train two Raptors, send one into the
+air, queue a third and sell the Airfield with Delete. The queue is refunded and
+the parked Raptor dies immediately; the airborne one survives the start of selling.
+The building refund arrives after the scaffold sinks. Review pending.
+
 ## Play USA, China or GLA
 
 ```bash
