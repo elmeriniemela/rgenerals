@@ -18,6 +18,20 @@ impl World {
     pub fn unselectable(&self, id: u32) -> bool {
         self.object(id).is_some_and(|o| o.unselectable)
     }
+    /// `Object::isSelectable`: ALWAYS_SELECTABLE, else `m_isSelectable` (the
+    /// template's SELECTABLE or a map's objectSelectable) while not UNSELECTABLE or dead.
+    pub fn selectable(&self, id: u32) -> bool {
+        self.object(id).is_some_and(|o| {
+            self.templates[o.template].is_kind_of("ALWAYS_SELECTABLE")
+                || (o.selectable && !o.unselectable && !Self::effectively_dead(o))
+        })
+    }
+    /// `Object::setSelectable`.
+    pub fn set_selectable(&mut self, id: u32, selectable: bool) {
+        if let Some(index) = self.index(id) {
+            self.objects[index].as_mut().unwrap().selectable = selectable;
+        }
+    }
     /// `RebuildHoleExposeDie::onDie`.
     pub(super) fn expose_rebuild_hole(&mut self, index: usize, hole: &str, max_health: f32) {
         let o = self.objects[index].as_ref().unwrap();

@@ -96,7 +96,7 @@ pub fn pick(view: &View, player: &Playback, cursor: [f32; 2]) -> Option<Pick> {
             || a == 0.0
             || core.contained_by(o.actor.id).is_some()
             || core.unselectable(o.actor.id)
-            || !(kind(player, o, "SELECTABLE") || kind(player, o, "STRUCTURE"))
+            || !(core.selectable(o.actor.id) || kind(player, o, "STRUCTURE"))
             || !crate::presentation::visible(player, view.reveal, o)
         {
             continue;
@@ -220,7 +220,7 @@ fn on_screen_units(
         .filter(|o| {
             Some(o.actor.player) == player.local
                 && o.actor.health > 0.0
-                && kind(player, o, "SELECTABLE")
+                && core.selectable(o.actor.id)
                 && core.contained_by(o.actor.id).is_none()
                 && view
                     .camera

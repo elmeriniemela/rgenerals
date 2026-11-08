@@ -556,6 +556,13 @@ fn messages_route_through_selection_groups_to_the_ai_state_machine() {
     w.step(|_| {});
     assert_eq!(w.selection(1), [91, 7]);
     assert_eq!(ai(&w, 91), Some(AI_IDLE));
+
+    // A map's objectSelectable = No keeps the object out of a group it is added to.
+    let mut w = World::new(&s, t.clone(), "synthetic").unwrap();
+    w.set_selectable(7, false);
+    assert!(w.selectable(91) && !w.selectable(7));
+    w.step(|_| {});
+    assert_eq!(w.selection(1), [91]);
 }
 
 #[test]

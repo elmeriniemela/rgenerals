@@ -181,7 +181,9 @@ fluff stay client-side, and every other entry is created in file order on
 angle. Map sides become players 1000 + side index; a skirmish validates against its own
 teams ([SCRIPTS](SCRIPTS.md#players-and-teams)). The ported property subset is
 `objectInitialHealth` (setInitialHealth: that percentage of the body's InitialHealth),
-then `objectVeterancy` (setVeterancyLevel of a trainable object), negative `objectMaxHPs` (a no-op) and `objectAggressiveness`
+then `objectVeterancy` (setVeterancyLevel of a trainable object), `objectSelectable`
+(setSelectable: `m_isSelectable`, which otherwise is the template's SELECTABLE; group
+selection and the viewer's picking read `isSelectable`), negative `objectMaxHPs` (a no-op) and `objectAggressiveness`
 (setAttitude after creation: Tournament Desert's civilian vehicles sleep,
 `skirmish::skirmish_start`); other values are rejected, and other property effects are recorded per object as boundaries.
 `onBuildComplete` runs as for start objects, and enabling teams runs `setActive` on each

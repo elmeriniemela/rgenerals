@@ -861,6 +861,8 @@ pub struct Object {
     /// RebuildHoleBehavior's state, and OBJECT_STATUS_UNSELECTABLE.
     hole: Option<rebuild::Hole>,
     unselectable: bool,
+    /// `m_isSelectable`.
+    selectable: bool,
     /// UndeadBody's `m_isSecondLife`, and TurretAI's `m_enabled` (BattlePlanUpdate).
     second_life: bool,
     turret_disabled: bool,
@@ -1961,6 +1963,7 @@ impl World {
             booby_trapped: false,
             hole: None,
             unselectable: false,
+            selectable: self.templates[template].is_kind_of("SELECTABLE"),
             second_life: false,
             // A DeployStyleAIUpdate's turret works only once deployed.
             turret_disabled: specs.iter().any(|m| {
@@ -3766,7 +3769,7 @@ impl World {
                     if o.unselectable {
                         continue;
                     }
-                    let mass_selectable = t.is_kind_of("SELECTABLE") && !t.is_kind_of("STRUCTURE");
+                    let mass_selectable = o.selectable && !t.is_kind_of("STRUCTURE");
                     let replace = new_group && first;
                     first = false;
                     if !mass_selectable && !replace {

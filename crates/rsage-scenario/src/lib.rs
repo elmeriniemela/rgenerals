@@ -210,7 +210,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             });
         }
         let (mut map_notes, mut map_names, mut map_attitudes) = (vec![], vec![], vec![]);
-        let (mut map_health, mut map_veterancy) = (vec![], vec![]);
+        let (mut map_health, mut map_veterancy, mut map_selectable) = (vec![], vec![], vec![]);
         // The skirmish AI players' build lists and every list's scripts.
         let mut script_lists = vec![];
         let mut ai_setups = vec![];
@@ -249,6 +249,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             map_attitudes = spawn.attitudes;
             map_health = spawn.initial_health;
             map_veterancy = spawn.veterancy;
+            map_selectable = spawn.selectable;
             map_count = spawn.setups.len() as u32;
             let own = std::mem::take(&mut source.objects);
             source.objects = spawn.setups;
@@ -554,6 +555,11 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         for (id, percent) in ids.iter().zip(&map_health) {
             if let Some(percent) = percent {
                 initial.set_initial_health(*id, *percent).map_err(Error)?;
+            }
+        }
+        for (id, selectable) in ids.iter().zip(&map_selectable) {
+            if let Some(selectable) = selectable {
+                initial.set_selectable(*id, *selectable);
             }
         }
         for (id, level) in ids.iter().zip(&map_veterancy) {
