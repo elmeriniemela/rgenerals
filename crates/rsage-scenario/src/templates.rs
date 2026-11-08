@@ -622,6 +622,9 @@ impl Store {
                         location,
                     }
                 }
+                "CleanupAreaPower" => rsage_sim::special_power::Kind::CleanupArea {
+                    move_range: crate::factory::real(fields, "MaxMoveDistanceFromLocation", 0.0),
+                },
                 "SpyVisionSpecialPower" => rsage_sim::special_power::Kind::SpyVision {
                     base: crate::factory::uint(fields, "BaseDuration", 0),
                     bonus: crate::factory::uint(fields, "BonusDurationPerCaptured", 0),

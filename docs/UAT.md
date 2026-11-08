@@ -280,3 +280,11 @@ enemies in range are not shelled. Choose Bombardment: after the unpacking animat
 roof gun turns toward enemies within 400 and shells them every 7 seconds. Choose another
 plan while enemies stay in range: the gun keeps firing; once they leave it turns back to
 face the rear and the center packs. Announcements are absent.
+
+## Toxin cleanup
+
+`scenarios/skirmish-play-usa.json`: build an Ambulance, select Cleanup Area and click
+terrain; it should drive there. Interrupt it with a move order, then use the ability
+again. In `scenarios/skirmish-play-gla.json`, spray toxin near an enemy Ambulance:
+fields within its weapon range should disappear. Cleanup spray and ability audio
+are absent; visual review is pending.

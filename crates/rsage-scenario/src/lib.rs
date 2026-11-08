@@ -965,6 +965,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::CreateObjectDie { .. } => ("CreateObjectDie", true),
                 ModuleData::FireWeaponWhenDead { .. } => ("FireWeaponWhenDeadBehavior", true),
                 ModuleData::FireWeaponUpdate { .. } => ("FireWeaponUpdate", true),
+                ModuleData::CleanupHazard { .. } => ("CleanupHazardUpdate", true),
                 ModuleData::PointDefenseLaser { .. } => ("PointDefenseLaserUpdate", true),
                 ModuleData::Poisoned { .. } => ("PoisonedBehavior", true),
                 ModuleData::PilotFindVehicle { .. } => ("PilotFindVehicleUpdate", true),

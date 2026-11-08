@@ -44,7 +44,6 @@ in its owning feature doc.
 - Chinook transport flight and COMBATDROP are connected through the player command,
   including terrain drops, occupied-building assaults, order deferral and transport
   loss ([TRANSPORT](TRANSPORT.md#combat-drop)). Next connected roster path:
-  Ambulance/Biohazard Tech cleanup (`CleanupHazardUpdate`/`CleanupAreaPower`), then
   the remaining Avenger/Paladin point-defense parts.
 - Spectre deployment, orbit, retargeting, fire and cleanup are connected
   ([AIRCRAFT](AIRCRAFT.md#spectre-gunship)); Leaflet Drop is also done.
@@ -61,9 +60,8 @@ in its owning feature doc.
   Bombardment gun ([UPGRADES](UPGRADES.md#battle-plans)).
   Weapon buttons (Ranger flash-bangs, Comanche rocket pods; Burton's knife untested) work
   ([ATTACK](ATTACK.md#weapon-locks)). Per-rider exit buttons work
-  ([TRANSPORT](TRANSPORT.md#lifecycle)). Remaining unported base-USA modules: the Ambulance
-  and Biohazard Tech cleanup (`CleanupHazardUpdate`/`CleanupAreaPower`) and the
-  Avenger/Paladin point-defense parts still listed in their docs.
+  ([TRANSPORT](TRANSPORT.md#lifecycle)). Ambulance/Biohazard Tech cleanup is connected
+  ([TRANSPORT](TRANSPORT.md#hazard-cleanup)).
 
 ## Acceptance
 

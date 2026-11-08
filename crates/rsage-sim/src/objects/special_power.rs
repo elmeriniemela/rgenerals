@@ -275,6 +275,11 @@ impl World {
         }
         let spec = self.retained.special_power_specs[template].clone();
         match spec.kinds.get(slot) {
+            Some(&Kind::CleanupArea { move_range }) => {
+                if let Target::At(position, _) = target {
+                    self.cleanup_area(id, position, move_range);
+                }
+            }
             Some(Kind::Ocl {
                 ocl,
                 upgrades,

@@ -32,6 +32,7 @@ pub use heal::{AutoFindHealingData, AutoHealData};
 mod attack_position;
 pub mod battle_plan;
 pub mod body;
+pub mod cleanup;
 pub mod countermeasures;
 mod leaflet;
 mod missile;
@@ -372,6 +373,11 @@ pub enum ModuleData {
         tag: String,
         weapon: String,
     },
+    /// CleanupHazardUpdate: acquire hazards and attack through the unit's weapon.
+    CleanupHazard {
+        tag: String,
+        data: cleanup::Data,
+    },
     /// PointDefenseLaserUpdate: shoots down enemy missiles nearby.
     PointDefenseLaser {
         tag: String,
@@ -536,6 +542,7 @@ impl ModuleData {
             | Self::FireWeaponWhenDead { tag, .. }
             | Self::FireWeaponUpdate { tag, .. }
             | Self::PointDefenseLaser { tag, .. }
+            | Self::CleanupHazard { tag, .. }
             | Self::PilotFindVehicle { tag, .. }
             | Self::Topple { tag, .. }
             | Self::Countermeasures { tag, .. }
@@ -1060,6 +1067,7 @@ pub struct Object {
     defector_until: u32,
     /// PointDefenseLaserUpdate state by module slot.
     point_defense: BTreeMap<usize, point_defense::PointDefense>,
+    cleanup: BTreeMap<usize, cleanup::State>,
     /// CountermeasuresBehavior state by module slot.
     countermeasures: BTreeMap<usize, countermeasures::Countermeasures>,
     /// ToppleUpdate's falling state.
@@ -2344,6 +2352,7 @@ impl World {
             airborne_target: false,
             defector_until: 0,
             point_defense: BTreeMap::new(),
+            cleanup: BTreeMap::new(),
             countermeasures: specs
                 .iter()
                 .enumerate()
@@ -2419,6 +2428,7 @@ impl World {
         // Object::onObjectCreated: run the upgrade modules with the owner's upgrades.
         self.update_upgrade_modules(index as usize);
         self.veterancy_gain_create(index as usize);
+        self.cleanup_created(index as usize);
         if !self.objects[index as usize]
             .as_ref()
             .unwrap()
@@ -4906,6 +4916,7 @@ impl World {
                 }
                 ModuleData::FireWeaponUpdate { .. } => self.update_fire_weapon(index, slot),
                 ModuleData::PointDefenseLaser { .. } => self.update_point_defense(index, slot),
+                ModuleData::CleanupHazard { .. } => self.update_cleanup(index, slot),
                 ModuleData::PilotFindVehicle { .. } => self.update_pilot_find_vehicle(index, slot),
                 ModuleData::Topple { .. } => self.update_topple(index, slot),
                 ModuleData::Countermeasures { .. } => self.update_countermeasures(index, slot),
@@ -6766,6 +6777,10 @@ impl World {
                 }
                 word(o.force_reload_at);
             }
+            for (&slot, state) in &o.cleanup {
+                word(slot as u32);
+                state.hash_state(&mut word);
+            }
             if let Some(c) = &o.contain {
                 word(c.riders.len() as u32);
                 c.riders.iter().for_each(|&r| word(r));
@@ -7047,6 +7062,9 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
             min_health,
             ..
         } => update && scan_range.is_finite() && min_health.is_finite(),
+        ModuleData::CleanupHazard { data, .. } => {
+            update && data.weapon_slot < 3 && data.scan_range.is_finite() && data.scan_range >= 0.0
+        }
         ModuleData::PointDefenseLaser { data, .. } => {
             update && data.scan_range.is_finite() && data.scan_frames <= 1_000_000
         }

@@ -63,6 +63,8 @@ pub enum Kind {
     /// `SpyVisionSpecialPower`: BaseDuration, BonusDurationPerCaptured and MaxDuration
     /// in frames.
     SpyVision { base: u32, bonus: u32, max: u32 },
+    /// CleanupAreaPower::MaxMoveDistanceFromLocation.
+    CleanupArea { move_range: f32 },
     /// A module type that is not ported.
     Unported { name: String },
 }

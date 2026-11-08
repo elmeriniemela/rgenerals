@@ -39,6 +39,7 @@ pub const AI_DOCK: u32 = 14;
 pub const AI_ENTER: u32 = 15;
 pub const AI_RAPPEL_INTO: u32 = 35;
 pub const AI_EXIT: u32 = 37;
+pub const AI_BUSY: u32 = 41;
 pub const AI_GUARD: u32 = 16;
 pub const AI_HUNT: u32 = 17;
 pub const AI_ATTACK_MOVE_TO: u32 = 30;
@@ -1532,6 +1533,7 @@ impl Ai {
                 state(AI_ENTER),
                 state(AI_EXIT),
                 state(AI_RAPPEL_INTO),
+                state(AI_BUSY),
             ])
             .unwrap(),
             s: AiState {
@@ -2822,6 +2824,30 @@ impl Ai {
         (self.state() == Some(AI_ENTER))
             .then_some(self.s.goal_object)
             .flatten()
+    }
+    /// AIBusyState: hold until another command, without idle target acquisition.
+    pub fn busy<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+    ) -> bool {
+        if !self.allowed(world.effectively_dead(id), false, CommandSource::Ai) {
+            return false;
+        }
+        self.command(
+            world,
+            id,
+            rng,
+            effects,
+            ctx,
+            CommandSource::Ai,
+            AI_BUSY,
+            |_| {},
+        );
+        true
     }
     /// privateIdle (projectiles ignore it; no contained passengers exist yet).
     #[allow(clippy::too_many_arguments)]

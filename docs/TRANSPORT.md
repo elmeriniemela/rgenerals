@@ -172,8 +172,41 @@ Barracks healing has a stock-data test, `base::barracks_heals_infantry`.
 ### Not ported
 
 `AffectsWholePlayer` (noted when reached), the heal pad's shroud test, door
-animation, rally point and GET_HEALED cursor, the Ambulance's toxin-cleaning weapon and CleanupHazardUpdate, heal icons and particle systems,
+animation, rally point and GET_HEALED cursor, heal icons and particle systems,
 `stopHealing`/`undoUpgrade` callers and RemovesUpgrades.
+
+## Hazard cleanup
+
+`CleanupHazardUpdate` drives the Ambulance and Biohazard Tech through ordinary AI
+attacks with a temporary `WeaponSlot` lock. Their otherwise unselectable cleanup
+weapons use the existing projectile, armor, splash, reload and damage path; this
+removes poison fields through damage rather than deleting them directly.
+
+| Lifecycle | Original source | Rust |
+|---|---|---|
+| Creation | `CleanupHazardUpdate::onObjectCreated` caches the unbonused weapon range | `objects/cleanup.rs::cleanup_created` |
+| Passive acquisition | `scanClosestTarget` uses the partition's single closest-object query, `CLEANUP_HAZARD` and same-map-status filters, with no ownership filter | `cleanup_scan` |
+| Scan and attack | `update` counts down `ScanRate`; `fireWhenReady` preserves the in-range latch and reacquisition delay, then attacks when idle or busy | `update_cleanup`, `cleanup_fire` |
+| Area command | `CleanupAreaPower::doSpecialPowerAtLocation` sets the location and `MaxMoveDistanceFromLocation`, then moves there without consuming recharge | `objects/special_power.rs`, `cleanup_area` |
+| Area lifecycle | `update` holds `AI_BUSY`, searches within `ScanRange` plus the area radius, abandons the area on a new non-idle player/script order, and returns to the click when no hazard remains | `update_cleanup`, `cleanup_move` |
+
+The original `AIAttackApproachTargetState` prevents human units from chasing targets
+acquired by AI commands. Cleanup attacks retain this rule even in area mode: a human
+Ambulance reaches the clicked position and cleans within weapon range, but a distant
+hazard can keep the area search active without drawing it away. Computer-controlled
+cleaners can pursue hazards and return. The original updater does not explicitly
+issue idle when the area becomes clear; its `AI_BUSY` hold can remain.
+
+Evidence is source-derived and local integration with stock definitions. Installed
+`transport::cleanup_*` gameplay tests cover both cleanup weapons and friendly/enemy
+toxin, the human no-chase rule, computer pursuit/return and the area search boundary,
+replacement by a player move and reissuing the ability, and losing/replacing a cleaner.
+These are headless tests, without stock-executable or user visual comparison.
+
+Not ported: cleanup stream/spray presentation, particle systems and ability audio.
+The source's forced `WEAPONSET_VETERAN` selection has no effect on these stock units,
+which only define a `NONE` weapon set; custom cleanup units with distinct veteran
+weapon sets are unsupported.
 
 ## Tunnel networks
 

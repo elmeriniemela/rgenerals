@@ -3,6 +3,131 @@
 use crate::common::play;
 use serde_json::json;
 
+/// CleanupHazardUpdate acquires hazards of any owner and fires the cleanup weapon.
+#[test]
+fn cleanup_passive_ambulance_and_biohazard_tech() {
+    play(json!({
+        "allowed_boundaries": [],
+        "objects": [
+            [1, 1, "AmericaVehicleMedic", [1000.0, 1000.0, 40.0]],
+            [2, 2, "PoisonFieldSmall", [1060.0, 1000.0, 40.0]],
+            [3, 1, "AmericaInfantryBiohazardTech", [1000.0, 1400.0, 40.0]],
+            [4, 1, "PoisonFieldSmall", [1060.0, 1400.0, 40.0]],
+        ],
+        "expect": [
+            {"tick": 150, "object": 2, "see": "The Ambulance destroys enemy toxin before its lifetime expires", "removed": true},
+            {"tick": 150, "object": 1, "see": "The Ambulance used its otherwise unselectable cleanup weapon", "min_shots": 1, "dead": false},
+            {"tick": 150, "object": 4, "see": "The Biohazard Tech also cleans friendly toxin", "removed": true},
+            {"tick": 150, "object": 3, "see": "The Tech repeatedly fires its weaker cleanup weapon", "min_shots": 25, "dead": false},
+        ],
+    }));
+}
+
+/// Human cleaners reach the clicked area but do not chase AI-acquired distant hazards.
+#[test]
+fn cleanup_area_human_no_chase() {
+    play(json!({
+        "allowed_boundaries": [],
+        "objects": [
+            [1, 1, "AmericaVehicleMedic", [600.0, 1000.0, 40.0]],
+            [2, 2, "PoisonFieldMedium", [1000.0, 1000.0, 40.0]],
+            [3, 2, "PoisonFieldMedium", [1065.0, 1000.0, 40.0]],
+            [5, 2, "PoisonFieldMedium", [1220.0, 1000.0, 40.0]],
+            [4, 2, "PoisonFieldMedium", [1450.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "do_special_power_at_location", "power": "SpecialAbilityAmbulanceCleanupArea", "position": [1000.0, 1000.0, 40.0], "angle": 0.0, "source": null}],
+        ],
+        "expect": [
+            {"tick": 280, "object": 2, "see": "The area command reaches and cleans the first toxin field", "removed": true},
+            {"tick": 450, "object": 3, "see": "It cleans another field within weapon range", "removed": true},
+            {"tick": 450, "object": 5, "see": "Human units do not chase automatic targets beyond weapon range even in cleanup-area mode", "health": 100.0},
+            {"tick": 450, "object": 4, "see": "Distant toxin stays untouched", "health": 100.0},
+            {"tick": 450, "object": 1, "see": "The Ambulance stays at the clicked area", "near": [1000.0, 1000.0], "within": 30.0, "min_shots": 2, "dead": false},
+        ],
+    }));
+}
+
+/// A computer player's cleaner can pursue hazards, then returns to the clicked area.
+#[test]
+fn cleanup_area_ai_and_return() {
+    play(json!({
+        "allowed_boundaries": [],
+        "scripts": [],
+        "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
+        "objects": [
+            [900, 2, "AmericaVehicleMedic", [600.0, 1000.0, 40.0]],
+            [901, 1, "PoisonFieldMedium", [1000.0, 1000.0, 40.0]],
+            [902, 1, "PoisonFieldMedium", [1220.0, 1000.0, 40.0]],
+            [903, 1, "PoisonFieldMedium", [1450.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [1, 2, {"type": "create_selected_group", "new_group": true, "objects": [900]}],
+            [2, 2, {"type": "do_special_power_at_location", "power": "SpecialAbilityAmbulanceCleanupArea", "position": [1000.0, 1000.0, 40.0], "angle": 0.0, "source": null}],
+        ],
+        "expect": [
+            {"tick": 280, "object": 901, "see": "The area command reaches and cleans the first field", "removed": true},
+            {"tick": 600, "object": 902, "see": "The computer player's cleaner pursues the second field", "removed": true},
+            {"tick": 600, "object": 903, "see": "The search excludes toxin beyond ScanRange plus MaxMoveDistanceFromLocation", "health": 100.0},
+            {"tick": 600, "object": 900, "see": "With the area clear the Ambulance returns to the clicked location", "near": [1000.0, 1000.0], "within": 30.0, "min_shots": 2, "dead": false},
+        ],
+    }));
+}
+
+/// A new non-idle player command cancels the cleanup-area search.
+#[test]
+fn cleanup_area_player_move_cancels() {
+    play(json!({
+        "allowed_boundaries": [],
+        "objects": [
+            [1, 1, "AmericaVehicleMedic", [600.0, 1000.0, 40.0]],
+            [2, 2, "PoisonFieldMedium", [1150.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "do_special_power_at_location", "power": "SpecialAbilityAmbulanceCleanupArea", "position": [1150.0, 1000.0, 40.0], "angle": 0.0, "source": null}],
+            [30, 1, {"type": "do_move_to", "position": [600.0, 1400.0, 40.0]}],
+            [250, 1, {"type": "do_special_power_at_location", "power": "SpecialAbilityAmbulanceCleanupArea", "position": [1150.0, 1000.0, 40.0], "angle": 0.0, "source": null}],
+        ],
+        "expect": [
+            {"tick": 240, "object": 1, "see": "The player move replaces the cleanup order", "near": [600.0, 1400.0], "within": 30.0, "shots": 0},
+            {"tick": 240, "object": 2, "see": "The cancelled search leaves distant toxin alone", "dead": false},
+            {"tick": 550, "object": 1, "see": "The cleanup button can start another search", "min_shots": 1, "dead": false},
+            {"tick": 550, "object": 2, "see": "The renewed command cleans the toxin", "removed": true},
+        ],
+    }));
+}
+
+/// Losing the cleaner abandons its search; another Ambulance can finish it.
+#[test]
+fn cleanup_area_loss_and_replacement() {
+    play(json!({
+        "allowed_boundaries": [],
+        "initial_health": [[1, 1]],
+        "objects": [
+            [1, 1, "AmericaVehicleMedic", [600.0, 1000.0, 40.0]],
+            [2, 2, "PoisonFieldMedium", [1150.0, 1000.0, 40.0]],
+            [3, 2, "AmericaInfantryRanger", [600.0, 930.0, 40.0]],
+            [4, 1, "AmericaVehicleMedic", [600.0, 1500.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "do_special_power_at_location", "power": "SpecialAbilityAmbulanceCleanupArea", "position": [1150.0, 1000.0, 40.0], "angle": 0.0, "source": null}],
+            [60, 2, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [61, 2, {"type": "do_move_to", "position": [400.0, 700.0, 40.0]}],
+            [150, 1, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
+            [151, 1, {"type": "do_special_power_at_location", "power": "SpecialAbilityAmbulanceCleanupArea", "position": [1150.0, 1000.0, 40.0], "angle": 0.0, "source": null}],
+        ],
+        "expect": [
+            {"tick": 140, "object": 1, "see": "The damaged Ambulance dies during its cleanup approach", "removed": true},
+            {"tick": 140, "object": 2, "see": "Losing the cleaner leaves the toxin active", "health": 100.0},
+            {"tick": 600, "object": 2, "see": "The replacement clears the abandoned field before natural expiry", "removed": true},
+            {"tick": 600, "object": 4, "see": "The replacement survives and uses its own cleanup weapon", "dead": false, "min_shots": 1},
+        ],
+    }));
+}
+
 /// A selected bunker forwards ground attacks and stop to the Rangers inside it.
 #[test]
 fn garrison_force_fire_and_stop() {

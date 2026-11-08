@@ -36,6 +36,7 @@ SHA-256 of every file they read.
 | Projectiles | DumbProjectileBehavior, BezierSegment, BezFwdIterator | sim/projectile, bezier, objects/projectile | [PROJECTILE](PROJECTILE.md) |
 | Missiles, base defense | MissileAIUpdate, AssistedTargetingUpdate, WeaponSet | sim/missile, objects/missile | [PROJECTILE](PROJECTILE.md#guided-missiles-tomahawk) |
 | Contain, healing | OpenContain, TransportContain, GarrisonContain, ChinookAIUpdate, AutoHealBehavior, AutoFindHealingUpdate | objects/contain, ai/chinook, heal | [TRANSPORT](TRANSPORT.md) |
+| Hazard cleanup | CleanupHazardUpdate, CleanupAreaPower, AIBusyState | objects/cleanup, objects/special_power, sim/ai | [TRANSPORT](TRANSPORT.md#hazard-cleanup) |
 | Aircraft | JetAIUpdate, ParkingPlaceBehavior, HelicopterSlowDeathUpdate, JetSlowDeathBehavior | sim/ai/jet | [AIRCRAFT](AIRCRAFT.md) |
 | Spectre Gunship | SpectreGunshipDeploymentUpdate, SpectreGunshipUpdate, HelixContain | sim/objects/spectre, motion | [AIRCRAFT](AIRCRAFT.md#spectre-gunship) |
 | Death, OCLs, debris | SlowDeathBehavior, DieModule, ObjectCreationList, CreateObjectDie | sim/ocl, objects/death, ocl, scenario/ocl | [OBJECTS](OBJECTS.md#death-effects-and-objectcreationlists) |

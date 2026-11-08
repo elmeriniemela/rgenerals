@@ -585,6 +585,7 @@ fn constructor(
         | "MinefieldBehavior"
         | "SmartBombTargetHomingUpdate"
         | "WeaponBonusUpdate"
+        | "CleanupHazardUpdate"
         | "PointDefenseLaserUpdate"
         | "PilotFindVehicleUpdate" => wake(SLEEP_NONE),
         "NeutronBlastBehavior"
@@ -1492,6 +1493,18 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 tag,
                 interval: uint(fields, "PoisonDamageInterval", 0),
                 duration: uint(fields, "PoisonDuration", 0),
+            },
+            "CleanupHazardUpdate" => ModuleData::CleanupHazard {
+                tag,
+                data: rsage_sim::objects::cleanup::Data {
+                    weapon_slot: match field_text(fields, "WeaponSlot").as_deref() {
+                        Some("SECONDARY") => 1,
+                        Some("TERTIARY") => 2,
+                        _ => 0,
+                    },
+                    scan_frames: uint(fields, "ScanRate", 0),
+                    scan_range: real(fields, "ScanRange", 0.0),
+                },
             },
             "PointDefenseLaserUpdate" => {
                 let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
