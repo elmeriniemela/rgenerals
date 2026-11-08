@@ -163,7 +163,7 @@ innate stealth would require the unported groupIdle stealth branch.
 AI_IDLE enters with the original 0..60 offset draw and mood reset; target
 acquisition now follows the subset in [ATTACK](ATTACK.md#idle-acquisition-and-return-fire). AI_MOVE_TO keeps its goal but holds position at the
 locomotor/pathfinder boundary. AI_ATTACK_OBJECT wraps the child aim/fire machine,
-returns idle after a kill, and records an approach/chase boundary on child failure.
+returns idle after a kill or a child-machine failure.
 [ATTACK](ATTACK.md) describes the original state path. Boundary notes are diagnostic
 and excluded from checksums. CLI/viewer headless reports compare AI and selection
 state at every tick as well as checksums, conditions and pose preparation. The HUD

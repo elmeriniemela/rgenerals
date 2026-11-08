@@ -36,9 +36,17 @@ impl World {
         id: u32,
         position: [f32; 3],
     ) -> Option<motion::AttackTarget> {
+        self.attack_target(id, 0)?;
+        self.any_position_attack_target(id, position)
+    }
+    pub(super) fn any_position_attack_target(
+        &self,
+        id: u32,
+        position: [f32; 3],
+    ) -> Option<motion::AttackTarget> {
         let o = self.object(id)?;
         let range = self.current_range(o)?;
-        let mut target = self.attack_target(id, 0)?;
+        let mut target = self.any_attack_target(id, 0)?;
         target.exists = true;
         target.center = position;
         target.query.victim_pos = position;
@@ -57,7 +65,8 @@ impl World {
         let mobile = self.movers.get(o.template).copied().unwrap_or(false)
             && self.physics.contains_key(&id)
             && !o.held;
-        inputs.victim_alive = mobile || self.position_in_range(id, position);
+        let fixed = !self.movers.get(o.template).copied().unwrap_or(false);
+        inputs.victim_alive = mobile || fixed || self.position_in_range(id, position);
         if mobile && self.locomotors.contains_key(&id) {
             let yaw = self.partition.as_ref().unwrap().entry(id).unwrap().angle;
             inputs.relative_angle = relative_angle_2d(

@@ -482,7 +482,7 @@ fn raptor_countermeasures() {
             {"tick": 2333, "object": 8, "see": "A flare burns", "unit": "CountermeasureFlare"},
             {"tick": 2334, "object": 8, "see": "for 3 seconds", "removed": true},
             {"tick": 4000, "object": 5, "see": "The Raptor landed", "state": "AI_IDLE", "near": [429, 523], "within": 1},
-            {"tick": 4270, "object": 23, "see": "The airfield reloaded its flares", "unit": "CountermeasureFlare", "near": [1214, 352], "within": 1},
+            {"tick": 4271, "object": 23, "see": "The airfield reloaded its flares", "unit": "CountermeasureFlare", "near": [1220, 351], "within": 1},
         ],
     }));
 }

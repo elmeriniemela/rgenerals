@@ -1882,6 +1882,21 @@ impl ai::World for View<'_> {
     fn attack_target(&self, id: u32, victim: u32) -> Option<motion::AttackTarget> {
         self.0.attack_target(id, victim)
     }
+    fn fixed_attack_target(
+        &self,
+        id: u32,
+        victim: u32,
+        position: Option<[f32; 3]>,
+    ) -> Option<motion::AttackTarget> {
+        let o = self.0.object(id)?;
+        if self.0.movers.get(o.template).copied().unwrap_or(false) {
+            return None;
+        }
+        match position {
+            Some(p) => self.0.any_position_attack_target(id, p),
+            None => self.0.any_attack_target(id, victim),
+        }
+    }
 }
 
 impl World {
@@ -3900,12 +3915,21 @@ impl World {
         {
             return None;
         }
+        self.any_attack_target(id, victim)
+    }
+    /// The attack inputs of any armed attacker, mobile or not.
+    pub(super) fn any_attack_target(&self, id: u32, victim: u32) -> Option<motion::AttackTarget> {
+        let o = self.object(id)?;
         let range = self.templates[o.template]
             .definitions
             .as_ref()?
             .range
             .as_ref()?;
-        let (shooter_height, _, line_of_sight) = self.attack_geometry[o.template];
+        let (shooter_height, _, line_of_sight) = self
+            .attack_geometry
+            .get(o.template)
+            .copied()
+            .unwrap_or_default();
         let mut query = crate::route::AttackQuery {
             shooter: id,
             attack_range: geometry::effective_range(range.attack_range * self.range_bonus(id)),
@@ -3928,14 +3952,13 @@ impl World {
             });
         };
         let victim_radius = self.bounding_circle_radius(v.template).unwrap_or(0.0);
-        let center_offset = self.attack_geometry[v.template].1;
+        let center_offset = self.attack_geometry.get(v.template).map_or(0.0, |g| g.1);
         // computeAttackPath's localVictimPos: victim XY at its layer (ground) height.
         let ground = self
             .terrain
-            .as_ref()?
-            .sample(v.position[0], v.position[1])
-            .map(|s| s.height)
-            .unwrap_or(0.0);
+            .as_ref()
+            .and_then(|t| t.sample(v.position[0], v.position[1]).ok())
+            .map_or(0.0, |s| s.height);
         query.victim = Some(crate::route::Victim {
             id: victim,
             position: v.position,
@@ -3963,8 +3986,10 @@ impl World {
         let mobile = self.movers.get(o.template).copied().unwrap_or(false)
             && self.physics.contains_key(&id)
             && !o.held;
+        // Attackers without movement leave range to the immobile graph's condition.
+        let fixed = !self.movers.get(o.template).copied().unwrap_or(false);
         let victim_alive = self.object(victim).is_some_and(|t| t.actor.health > 0.0)
-            && (mobile || self.query(id, victim).is_some_and(|q| q.within_range));
+            && (mobile || fixed || self.query(id, victim).is_some_and(|q| q.within_range));
         // A mover in the world aims with its body: getRelativeAngle2D to the victim
         // and the current weapon's AcceptableAimDelta. Others keep the fixture angle.
         let entry = self.partition.as_ref().and_then(|p| p.entry(id));

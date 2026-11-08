@@ -827,3 +827,28 @@ fn flash_bang_clears_a_garrison() {
         ],
     }));
 }
+
+/// A Patriot battery fires at an enemy Crusader in range. When the tank drives off,
+/// the battery's out-of-range check enters the immobile attack machine's failing chase
+/// state, and the battery drops the attack instead of tracking the tank.
+#[test]
+fn patriot_drops_a_tank_that_leaves_range() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [2, 1, "AmericaPatriotBattery", [650.0, 450.0, 40.0]],
+            [3, 2, "AmericaTankCrusader", [820.0, 450.0, 40.0]],
+        ],
+        "messages": [
+            [0, 2, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [60, 2, {"type": "do_move_to", "position": [1400.0, 450.0, 40.0]}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 55, "object": 2, "see": "The battery engages the tank in range", "state": "AI_ATTACK_OBJECT", "min_shots": 1},
+            {"tick": 400, "object": 2, "see": "Out of range, the battery gives up the attack", "state": "AI_IDLE"},
+            {"tick": 400, "object": 3, "see": "The tank escaped", "dead": false},
+        ],
+    }));
+}

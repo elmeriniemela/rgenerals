@@ -36,6 +36,11 @@ pub struct Inputs {
 /// Providers are consulted at each callback; production contexts resolve IDs in a world.
 pub trait Context {
     fn inputs(&self) -> Inputs;
+    /// outOfWeaponRangeObject for the immobile graph (the mobile graph reads its
+    /// movement services instead).
+    fn out_of_range(&self) -> bool {
+        false
+    }
 }
 impl Context for Inputs {
     fn inputs(&self) -> Inputs {
@@ -74,9 +79,14 @@ struct Bound<'a, 'm, 'c, C: Context> {
     approach: &'a mut Approach,
     mobile: Option<&'a mut Mobile<'m, 'c>>,
     turreted: bool,
+    /// The immobile graph: CHASE is a FailureState.
+    immobile: bool,
 }
 impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
     fn enter(&mut self, state: u32) -> i32 {
+        if state == CHASE && self.immobile {
+            return sm::CONTINUE;
+        }
         if state == CHASE {
             // AIAttackPursueTargetState::onEnter: without a turret canPursue is false
             // (and AI-sourced human commands also pass), so it succeeds at once.
@@ -96,6 +106,9 @@ impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
         sm::CONTINUE
     }
     fn update(&mut self, state: u32) -> i32 {
+        if state == CHASE && self.immobile {
+            return sm::FAILURE;
+        }
         if state == CHASE {
             return sm::SUCCESS;
         }
@@ -152,6 +165,7 @@ impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
                 }
             }
             FIRE => *self.firing = false,
+            CHASE if self.immobile => {}
             CHASE | APPROACH => {
                 let m = self
                     .mobile
@@ -168,7 +182,9 @@ impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
         }
     }
     fn condition(&mut self, _: u32, condition: u32) -> bool {
-        // Only the mobile graph has condition edges.
+        if self.immobile {
+            return condition == OUT_OF_RANGE && self.context.out_of_range();
+        }
         let Some(m) = self.mobile.as_deref_mut() else {
             return false;
         };
@@ -280,18 +296,38 @@ impl Attack {
             crc.update(b"aim-locomotor");
         }
     }
+    /// The AttackStateMachine of a KINDOF_IMMOBILE attacker: leaving weapon range
+    /// enters CHASE_TARGET, a FailureState that exits the machine next update.
     fn machine() -> Machine {
+        let conditions = || {
+            vec![
+                Transition {
+                    condition: OUT_OF_RANGE,
+                    destination: CHASE,
+                },
+                Transition {
+                    condition: CANNOT_ATTACK,
+                    destination: sm::EXIT_FAILURE,
+                },
+            ]
+        };
         Machine::new(vec![
             Definition {
                 id: AIM,
                 success: FIRE,
                 failure: sm::EXIT_FAILURE,
-                transitions: vec![],
+                transitions: conditions(),
             },
             Definition {
                 id: FIRE,
                 success: AIM,
                 failure: AIM,
+                transitions: conditions(),
+            },
+            Definition {
+                id: CHASE,
+                success: sm::EXIT_FAILURE,
+                failure: sm::EXIT_FAILURE,
                 transitions: vec![],
             },
         ])
@@ -324,6 +360,7 @@ impl Attack {
                 approach: &mut self.approach,
                 mobile: None,
                 turreted: self.turreted,
+                immobile: !self.mobile,
             },
         );
     }
@@ -344,6 +381,7 @@ impl Attack {
                 approach: &mut self.approach,
                 mobile,
                 turreted: self.turreted,
+                immobile: !self.mobile,
             },
         )
     }
@@ -363,6 +401,7 @@ impl Attack {
             approach: &mut self.approach,
             mobile,
             turreted: self.turreted,
+            immobile: !self.mobile,
         };
         let status = self.machine.update(now, &mut b);
         (status, b.shot)
@@ -385,6 +424,7 @@ impl Attack {
                     approach: &mut self.approach,
                     mobile,
                     turreted: self.turreted,
+                    immobile: !self.mobile,
                 },
             )
             .unwrap();
@@ -407,6 +447,7 @@ impl Attack {
             approach: &mut self.approach,
             mobile: None,
             turreted: self.turreted,
+            immobile: !self.mobile,
         };
         self.machine.update(now, &mut b);
         b.shot

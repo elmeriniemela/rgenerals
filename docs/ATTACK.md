@@ -71,7 +71,7 @@ The implementation covers the child state transitions and selected callbacks:
 | Original path | Implemented behavior | Scope |
 |---|---|---|
 | `StateMachine.cpp` | Initialization, update, entry/exit, ordinary and sleeping transitions, first matching condition, terminal codes and recursion guards | Owned non-reentrant callback bindings; goals/locks and callback-triggered state changes remain open |
-| `AIStates.cpp::AttackStateMachine` | Aim success enters Fire; Fire success/failure enters Aim; Aim failure exits | Chase/approach and dynamic range/legality predicates excluded |
+| `AIStates.cpp::AttackStateMachine` | Aim success enters Fire; Fire success/failure enters Aim; Aim failure exits | Chase/approach and range predicates: see the sections below |
 | `AIAttackAimAtTargetState` | Aiming flag, strict `abs(angle) < max(AimDelta, 0.035f)`, aim-prevention predicate | Non-contact, turn-in-place, no turret/container; turning itself excluded |
 | `AIAttackFireWeaponState` | Firing flag, pre-attack wait, ready check, one-shot success, exit cleanup | Stock Ranger pre-attack delay zero; weapon-slot/target-transfer/continuation paths excluded |
 | `AIAttackState::update` | Dead-victim early exit in fixture wrapper | Weapon choice, max-shot checks and remaining outer behavior excluded |
@@ -126,6 +126,15 @@ exceptions and `findClosestPath` remain unsupported.
 
 `combat::ranger_move_attack` exercises it on stock data; its expectations
 assert the move/stop, approach, first shot, return fire and outcome.
+
+Attackers without movement (KINDOF_IMMOBILE structures such as the Patriot battery
+and Fire Base) use the KINDOF_IMMOBILE graph: AIM/FIRE carry `outOfWeaponRangeObject`
+(or `outOfWeaponRangePosition`) → CHASE and `cannotPossiblyAttackObject`. CHASE is a
+FailureState, so the machine exits with failure on the update after the victim leaves
+range or the terrain firing line is blocked. The view is always checked as a ground
+attacker's. Their aim input is alive-only, as for movers.
+`combat::patriot_drops_a_tank_that_leaves_range` covers it on stock data. The
+portable-structure ContinueState chase and leech-range exemption are not ported.
 
 ## Turning to aim
 

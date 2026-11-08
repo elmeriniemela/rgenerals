@@ -293,6 +293,16 @@ pub trait World {
     }
     /// Weapon/victim inputs of attack movement for a ground mover.
     fn attack_target(&self, id: u32, victim: u32) -> Option<motion::AttackTarget>;
+    /// The same inputs for an attacker without movement (an IMMOBILE structure),
+    /// against `position` when given; outOfWeaponRangeObject/Position read them.
+    fn fixed_attack_target(
+        &self,
+        _id: u32,
+        _victim: u32,
+        _position: Option<[f32; 3]>,
+    ) -> Option<motion::AttackTarget> {
+        None
+    }
     fn turret_inputs(&self, _id: u32, _victim: u32) -> Option<turret::Inputs> {
         None
     }
@@ -680,6 +690,9 @@ struct VictimContext<'a, W: World> {
     id: u32,
     victim: u32,
     position: Option<[f32; 3]>,
+    /// outOfWeaponRangeObject/Position for the immobile machine; neither side moves
+    /// during its step.
+    out_of_range: bool,
 }
 impl<W: World> attack::Context for VictimContext<'_, W> {
     fn inputs(&self) -> attack::Inputs {
@@ -687,6 +700,9 @@ impl<W: World> attack::Context for VictimContext<'_, W> {
             Some(position) => self.world.position_attack_inputs(self.id, position),
             None => self.world.attack_inputs(self.id, self.victim),
         }
+    }
+    fn out_of_range(&self) -> bool {
+        self.out_of_range
     }
 }
 
@@ -940,6 +956,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             id: self.id,
             victim,
             position: self.ai.position_attack.then_some(self.ai.goal_position),
+            out_of_range: self.fixed_out_of_range(victim),
         };
         let mut mobile = mobile(
             self.attack.is_mobile(),
@@ -1024,8 +1041,8 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             id: self.id,
             victim,
             position: self.ai.position_attack.then_some(self.ai.goal_position),
+            out_of_range: self.fixed_out_of_range(victim),
         };
-        let mobile_machine = self.attack.is_mobile();
         let mut mobile = mobile(
             self.attack.is_mobile(),
             self.world,
@@ -1054,13 +1071,6 @@ impl<'c, W: World> Bound<'_, 'c, W> {
                 self.effects.fired = Some(victim);
             }
         }
-        if status == sm::FAILURE && !mobile_machine {
-            // The original AttackStateMachine would approach/chase a living
-            // victim that is out of range or not yet aimed at.
-            self.effects
-                .boundaries
-                .push("attack: approach/chase not ported");
-        }
         // CONVERT_SLEEP_TO_CONTINUE
         if status > 0 { sm::CONTINUE } else { status }
     }
@@ -1085,6 +1095,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             id: self.id,
             victim,
             position: self.ai.position_attack.then_some(self.ai.goal_position),
+            out_of_range: self.fixed_out_of_range(victim),
         };
         let mut mobile = mobile(
             self.attack.is_mobile(),
@@ -1106,6 +1117,22 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         self.ai.position_attack = false;
         self.ai.current_victim = None;
         self.ai.goal_object = None;
+    }
+    /// outOfWeaponRangeObject/Position for an attacker without movement: its view
+    /// is always checked as a ground attacker's (KINDOF_IMMOBILE).
+    fn fixed_out_of_range(&self, victim: u32) -> bool {
+        if self.attack.is_mobile() {
+            return false;
+        }
+        let position = self.ai.position_attack.then_some(self.ai.goal_position);
+        let Some(t) = self.world.fixed_attack_target(self.id, victim, position) else {
+            return false;
+        };
+        !t.within_range
+            || self
+                .ctx
+                .as_deref()
+                .is_some_and(|c| c.finder.attack_view_blocked(&t.query, c.position))
     }
     /// The machine goal object's position when it exists (`ExitConditions` input).
     fn attack_goal_position(&self) -> Option<[f32; 3]> {
