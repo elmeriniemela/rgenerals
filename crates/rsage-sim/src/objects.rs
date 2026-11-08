@@ -4649,9 +4649,9 @@ impl World {
                     if had_ai && self.ai_dead_for_instant_death(index) {
                         continue;
                     }
+                    // The FX choice draw (its playback is client side).
                     if fx > 0 {
                         self.random.logic.int(0, fx as i32 - 1);
-                        self.boundary(id, "death: FX playback not ported (choice draw retained)");
                     }
                     if !ocl.is_empty() {
                         let pick = self.random.logic.int(0, ocl.len() as i32 - 1) as usize;
@@ -4981,10 +4981,6 @@ impl World {
     fn slow_death_phase(&mut self, id: u32, data: &death::SlowDeath, phase: usize) {
         if data.fx[phase] > 0 {
             self.random.logic.int(0, data.fx[phase] as i32 - 1);
-            self.boundary(
-                id,
-                "death: FX playback not ported (phase choice draws retained)",
-            );
         }
         let lists = &data.ocl[phase];
         if !lists.is_empty() {

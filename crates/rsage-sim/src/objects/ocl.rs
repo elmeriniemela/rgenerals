@@ -230,10 +230,22 @@ impl World {
         if g.disposition & data::LIKE_EXISTING != 0 {
             self.set_transform_matrix(id, mtx);
             self.set_position(id, chunk).expect("bounded OCL position");
-            self.boundary(
-                source,
-                "ocl: LIKE_EXISTING airborne/structure handling not ported",
-            );
+            // An airborne source's creation falls even if it sticks to the ground.
+            if let Some(p) = self.object(source).map(|o| o.position)
+                && p[2] - self.ground_height(p[0], p[1]) > 0.0
+                && let Some((_, physics)) = self.physics.get_mut(&id)
+            {
+                physics.set_allow_to_fall(true);
+            }
+            if self
+                .object(id)
+                .is_some_and(|o| self.templates[o.template].is_kind_of("STRUCTURE"))
+            {
+                self.boundary(
+                    source,
+                    "ocl: LIKE_EXISTING structure flattening and pathfind stamp not ported",
+                );
+            }
         }
         if g.disposition & data::ON_GROUND_ALIGNED != 0 {
             let angle = self.random.logic.real(0.0, 2.0 * PI);

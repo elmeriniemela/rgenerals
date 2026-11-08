@@ -62,3 +62,6 @@ ground. A veteran pilot jumps out and nearby enemies ignore him for about two se
 AI pilots: destroy a veteran vehicle of a computer opponent on the ground near its other
 vehicles. Its pilot walks to the closest healthy vehicle and climbs in, and that vehicle
 shows the veteran chevron.
+
+Elite repair: get a Crusader to elite (three kills of equal units) while damaged. Once
+it shows the elite chevron, its health bar refills slowly without a repair unit.

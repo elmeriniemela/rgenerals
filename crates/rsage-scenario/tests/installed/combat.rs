@@ -498,3 +498,30 @@ fn ai_pilot_enters_a_vehicle() {
         ],
     }));
 }
+
+/// A Crusader wins a duel with another Crusader and destroys two power plants: the
+/// second plant makes it ELITE, whose `Upgrade_Veterancy_ELITE` starts the default
+/// self-repair (10 health a second).
+#[test]
+fn elite_units_repair_themselves() {
+    play(json!({
+        "objects": [
+            [1, 1, "AmericaTankCrusader", [700.0, 550.0, 40.0]],
+            [2, 2, "AmericaTankCrusader", [850.0, 550.0, 40.0]],
+            [3, 2, "AmericaPowerPlant", [950.0, 450.0, 40.0]],
+            [4, 2, "AmericaPowerPlant", [950.0, 650.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "do_attack_object", "target": 2}],
+            [900, 1, {"type": "do_attack_object", "target": 3}],
+            [2400, 1, {"type": "do_attack_object", "target": 4}],
+        ],
+        "expect": [
+            {"tick": 900, "object": 1, "see": "The duel left it badly damaged", "level": 0, "experience": 100, "health": 60.0},
+            {"tick": 2950, "object": 1, "see": "A veteran after the first plant, still damaged", "level": 1, "health": 72.0},
+            {"tick": 3250, "object": 1, "see": "The second plant made it elite, and it repairs", "level": 2, "experience": 300, "health": 148.0},
+            {"tick": 3400, "object": 1, "see": "Ten health a second", "health": 198.0},
+        ],
+    }));
+}

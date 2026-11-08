@@ -387,6 +387,15 @@ impl Store {
                     player: !matches!(find("Type").map(|e| &e.value), Some(Value::Index(1))),
                 }
             })
+            // UpgradeCenter::init: friend_makeVeterancyUpgrade's free object upgrades.
+            .chain(
+                ["VETERAN", "ELITE", "HEROIC"].map(|level| rsage_sim::upgrade::Template {
+                    name: format!("Upgrade_Veterancy_{level}"),
+                    seconds: 0.0,
+                    cost: 0,
+                    player: false,
+                }),
+            )
             .collect()
     }
     /// ShroudClearingRange (VisionRange when unset or -1) and ShroudRevealToAllRange.

@@ -181,7 +181,7 @@ fluff stay client-side, and every other entry is created in file order on
 angle. Map sides become players 1000 + side index; a skirmish validates against its own
 teams ([SCRIPTS](SCRIPTS.md#players-and-teams)). The ported property subset is
 `objectInitialHealth` (setInitialHealth: that percentage of the body's InitialHealth),
-negative `objectMaxHPs` (a no-op) and `objectAggressiveness`
+then `objectVeterancy` (setVeterancyLevel of a trainable object), negative `objectMaxHPs` (a no-op) and `objectAggressiveness`
 (setAttitude after creation: Tournament Desert's civilian vehicles sleep,
 `skirmish::skirmish_start`); other values are rejected, and other property effects are recorded per object as boundaries.
 `onBuildComplete` runs as for start objects, and enabling teams runs `setActive` on each
@@ -309,8 +309,11 @@ Quirks kept: `parseDebrisObjectNames` keeps only every other name; an inactive b
 the never-initialized `m_originalAllowBounce` is taken as false; `Object::kill` of a
 live ActiveBody is the UNRESISTABLE health path.
 
-Structures run their `CreateObjectDie` lists the same way (a destroyed power plant spreads debris and, unless it was under construction, two Ranger survivors for a living player). Not ported (recorded as boundaries when reached): FX playback, sounds, particle
-systems, crate creation, fling/weapon
+Structures run their `CreateObjectDie` lists the same way (a destroyed power plant spreads debris and, unless it was under construction, two Ranger survivors for a living player). FX and OCL choices draw as the original does; FX playback, sounds and particle systems
+are client side and not ported. An OCL `LIKE_EXISTING` creation of an airborne source
+may fall (`setAllowToFall`, cleared on its first landing). Not ported (recorded as
+boundaries when reached): `LIKE_EXISTING` structures' terrain flattening and pathfind
+stamp, crate creation, fling/weapon
 slow-death phases, `FireWeapon`/`DeliverPayload`/`Attack`/`ApplyRandomForce` nuggets,
 formation/container/health nugget options, object collision
 response, stun. Landing runs no collide module (all but ParachuteContain ignore the

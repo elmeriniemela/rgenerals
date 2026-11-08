@@ -89,6 +89,9 @@ pub struct Snapshot {
     pub extras: (f32, f32),
     /// `ALLOW_BOUNCE` as last set.
     pub bounce: bool,
+    /// `ALLOW_TO_FALL`: a ground-stuck object falls until it lands once.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub allow_to_fall: bool,
 }
 fn is_still(v: &[f32; 3]) -> bool {
     *v == [0.0; 3]
@@ -110,7 +113,6 @@ pub struct Inputs {
     pub held: bool,
     pub braking: bool,
     pub stick_to_ground: bool,
-    pub allow_to_fall: bool,
     pub friction_when_airborne: bool,
 }
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -168,6 +170,9 @@ impl Physics {
     }
     pub fn set_extra_friction(&mut self, friction: f32) {
         self.state.extras.1 = friction;
+    }
+    pub fn set_allow_to_fall(&mut self, allow: bool) {
+        self.state.allow_to_fall = allow;
     }
     pub fn set_allow_bounce(&mut self, allow: bool) {
         self.state.bounce = allow;
@@ -459,7 +464,9 @@ impl Physics {
                     self.state.velocity[2] = 0.0;
                 }
                 mtx.0[2][3] = ground_z;
-            } else if inputs.stick_to_ground && !inputs.allow_to_fall {
+                // This flag is always cleared once the object hits the ground.
+                self.state.allow_to_fall = false;
+            } else if inputs.stick_to_ground && !self.state.allow_to_fall {
                 mtx.0[2][3] = ground_z;
             }
             if bounce_force.is_some() {

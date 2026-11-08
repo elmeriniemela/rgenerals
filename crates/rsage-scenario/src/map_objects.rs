@@ -40,6 +40,8 @@ pub struct Spawn {
     pub attitudes: Vec<Option<i32>>,
     /// Per setup: its objectInitialHealth percentage (ActiveBody::setInitialHealth).
     pub initial_health: Vec<Option<i32>>,
+    /// Per setup: its objectVeterancy level (ExperienceTracker::setVeterancyLevel).
+    pub veterancy: Vec<Option<i32>>,
     pub report: Report,
 }
 
@@ -135,9 +137,6 @@ fn properties(d: &Dict, notes: &mut Vec<&'static str>) -> Result<()> {
     {
         return Err(Error("map objectMaxHPs is not ported".into()));
     }
-    if d.get("objectVeterancy").is_some() {
-        notes.push("map: objectVeterancy not ported");
-    }
     if d.boolean("objectSelectable") == Some(false) {
         notes.push("map: objectSelectable override not ported");
     }
@@ -204,7 +203,7 @@ pub fn spawn(
         }
     }
     let (mut setups, mut notes, mut names) = (vec![], vec![], vec![]);
-    let (mut attitudes, mut initial_health) = (vec![], vec![]);
+    let (mut attitudes, mut initial_health, mut veterancy) = (vec![], vec![], vec![]);
     for o in &world.objects {
         if flagged(o) {
             report.road_or_bridge_pieces += 1;
@@ -278,6 +277,7 @@ pub fn spawn(
         names.push(o.properties.ascii("objectName").map(str::to_string));
         attitudes.push(o.properties.int("objectAggressiveness"));
         initial_health.push(o.properties.int("objectInitialHealth"));
+        veterancy.push(o.properties.int("objectVeterancy"));
     }
     report.spawned = setups.len();
     Ok(Spawn {
@@ -286,6 +286,7 @@ pub fn spawn(
         names,
         attitudes,
         initial_health,
+        veterancy,
         report,
     })
 }

@@ -65,11 +65,17 @@ its shells hit for 66 and it fires every 50 frames instead of 60.
 Bonus flags come from the level only (VETERAN/ELITE/HERO); `RANGE` is computed but the
 stock level bonuses leave it at 100%.
 
+A level change runs the upgrade modules and gives the object the new level's
+`Upgrade_Veterancy_VETERAN`/`ELITE`/`HEROIC` object upgrade (`UpgradeCenter` makes the
+three; lowering a level removes none). Every object inherits the default
+`AutoHealBehavior` they trigger: ELITE and HEROIC units repair 10 health a second, 5
+seconds after their last damage (`combat::elite_units_repair_themselves`).
+
 ### Not ported
 
 Experience sinks and scalars (`ExperienceScalarUpgrade`), the scoring, bounty and skill
-point parts of `scoreTheKill`, `Upgrade_Veterancy_*` upgrades and the modules they
-trigger, weapon and armor sets conditioned on a level (a boundary note records them),
+point parts of `scoreTheKill`, weapon and armor sets conditioned on a level (a boundary
+note records them),
 sounds and level-up animations. Pilot ejection (`EjectPilotDie`, `InheritsVeterancy`) and
 `VeterancyGainCreate` (the pilot starts at least VETERAN) are in [OBJECTS](OBJECTS.md#pilots).
 Other bonus conditions (horde, garrisoned, battle plans, solo-AI) have no provider yet.

@@ -139,6 +139,25 @@ impl World {
             }
         }
     }
+    /// A map object's `objectVeterancy`: a trainable object takes the level.
+    pub fn set_map_veterancy(&mut self, id: u32, level: i32) -> Result<(), String> {
+        let index = self.index(id).ok_or("veterancy of an unknown object")?;
+        if self.tick != 0 {
+            return Err("map veterancy is set before the first frame".into());
+        }
+        let level = u8::try_from(level)
+            .ok()
+            .filter(|&l| usize::from(l) <= 3)
+            .ok_or("map veterancy outside REGULAR..HEROIC")?;
+        let o = self.objects[index].as_ref().unwrap();
+        if self.templates[o.template]
+            .experience
+            .is_some_and(|e| e.trainable)
+        {
+            self.set_veterancy_level(index, level, false);
+        }
+        Ok(())
+    }
     /// `ExperienceTracker::setVeterancyLevel` (and `setMinVeterancyLevel` with `min`):
     /// the level with that level's minimum experience, trainable or not.
     pub(super) fn set_veterancy_level(&mut self, index: usize, level: u8, min: bool) {
@@ -159,6 +178,12 @@ impl World {
     fn on_veterancy_level_changed(&mut self, index: usize, old: u8, new: u8) {
         let id = self.objects[index].as_ref().unwrap().actor.id;
         let template = self.objects[index].as_ref().unwrap().template;
+        let player = self.objects[index].as_ref().unwrap().actor.player;
+        // findVeterancyUpgrade: the new level's object upgrade (none for REGULAR).
+        self.update_upgrade_modules(index);
+        if let Some(level) = ["VETERAN", "ELITE", "HEROIC"].get(usize::from(new).wrapping_sub(1)) {
+            self.grant_upgrade(player, id, &format!("Upgrade_Veterancy_{level}"));
+        }
         if self.templates[template]
             .veterancy_note
             .as_ref()
@@ -166,7 +191,7 @@ impl World {
         {
             self.boundary(
                 id,
-                "veterancy: level-conditional weapon/armor sets or upgrade modules not ported",
+                "veterancy: level-conditional weapon/armor sets not ported",
             );
         }
         let Some(rules) = self.veterancy.clone() else {

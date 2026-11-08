@@ -143,3 +143,43 @@ fn rejected_forces_preserve_motive_state_and_reset_keeps_source_expiry() {
     assert!(p.motive(29));
     assert!(!p.motive(30));
 }
+
+/// ALLOW_TO_FALL lets a ground-stuck object fall from where it was created, and the
+/// first landing clears it.
+#[test]
+fn allow_to_fall_drops_a_ground_stuck_object_until_it_lands() {
+    let d = Definition {
+        mass: 5.0,
+        gravity: -1.0,
+        forward_friction: 0.15,
+        lateral_friction: 0.15,
+        aerodynamic_friction: 0.0,
+        min_fall_speed: 2.0,
+        fall_damage_factor: 1.0,
+        allow_bounce: false,
+        kill_when_resting: false,
+        pitch_roll_yaw_factor: 2.0,
+        center_of_mass_offset: 0.0,
+        ground_stiffness: 0.5,
+    };
+    let inputs = Inputs {
+        stick_to_ground: true,
+        ..Default::default()
+    };
+    let mut stuck = Physics::new(d.clone()).unwrap();
+    let r = stuck.step(1, [0.0, 0.0, 20.0], [1.0, 0.0], inputs, |_, _| 0.0);
+    assert_eq!(r.position[2], 0.0);
+    let mut falling = Physics::new(d).unwrap();
+    falling.set_allow_to_fall(true);
+    let mut position = [0.0, 0.0, 20.0];
+    let mut frames = 0;
+    while position[2] > 0.0 {
+        frames += 1;
+        position = falling
+            .step(frames, position, [1.0, 0.0], inputs, |_, _| 0.0)
+            .position;
+        assert!(frames < 100);
+    }
+    assert!(frames > 1);
+    assert!(!falling.snapshot().allow_to_fall);
+}

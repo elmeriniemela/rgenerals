@@ -17,7 +17,9 @@ again), `PointDefenseLaserUpdate` with the AIRBORNE_TARGET status,
 damage states (locomotor penalty, structure rubble, map `objectInitialHealth`),
 client-only `TransitionDamageFX`/`FXListDie`/`KeepObjectDie`, `PoisonedBehavior`,
 ground `EjectPilotDie` with `VeterancyGainCreate`, and the AI pilot's
-`PilotFindVehicleUpdate` into a vehicle (next: the parachute ejection).
+`PilotFindVehicleUpdate` into a vehicle, the `Upgrade_Veterancy_*` upgrades (elite
+self-repair) and map `objectVeterancy`, `LIKE_EXISTING` falling, client-side death FX
+(next: the parachute ejection).
 
 ## First reads
 

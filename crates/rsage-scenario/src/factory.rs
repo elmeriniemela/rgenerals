@@ -915,9 +915,9 @@ fn experience(thing: &Thing) -> Result<Option<rsage_sim::veterancy::Experience>>
     }))
 }
 
-/// Level-dependent behavior outside the ported veterancy effects (health and weapon
-/// bonuses): weapon/armor sets conditioned on a level and modules triggered by the
-/// `Upgrade_Veterancy_*` upgrades, with the first level they start at.
+/// Level-dependent behavior outside the ported veterancy effects (health, weapon
+/// bonuses and the `Upgrade_Veterancy_*` upgrades): weapon/armor sets conditioned on a
+/// level, with the first level they start at.
 fn veterancy_note(thing: &Thing) -> Option<(u8, String)> {
     let level = |name: &str| match name {
         "VETERAN" => Some(1),
@@ -925,7 +925,7 @@ fn veterancy_note(thing: &Thing) -> Option<(u8, String)> {
         "HERO" => Some(3),
         _ => None,
     };
-    let sets = thing
+    thing
         .weapon_sets
         .iter()
         .chain(&thing.armor_sets)
@@ -935,38 +935,8 @@ fn veterancy_note(thing: &Thing) -> Option<(u8, String)> {
             Value::Flags(f) => f.iter().filter_map(|c| level(c)).min(),
             _ => None,
         })
-        .min();
-    fn upgrades(entries: &[Entry]) -> Option<u8> {
-        entries
-            .iter()
-            .filter_map(|e| match &e.value {
-                Value::Strings(s) | Value::Tokens(s) => s
-                    .iter()
-                    .filter_map(|t| match t.strip_prefix("Upgrade_Veterancy_") {
-                        Some("VETERAN") => Some(1),
-                        Some("ELITE") => Some(2),
-                        Some("HEROIC") => Some(3),
-                        _ => None,
-                    })
-                    .min(),
-                Value::Module(m) => upgrades(&m.fields),
-                Value::Block { fields, .. } => upgrades(fields),
-                _ => None,
-            })
-            .min()
-    }
-    let modules = thing
-        .behaviors
-        .iter()
-        .filter_map(|m| upgrades(&m.module.fields))
-        .min();
-    match (sets, modules) {
-        (None, None) => None,
-        (a, b) => Some((
-            a.into_iter().chain(b).min().unwrap(),
-            "level-conditioned weapon or armor sets or upgrade modules".into(),
-        )),
-    }
+        .min()
+        .map(|first| (first, "level-conditioned weapon or armor sets".into()))
 }
 
 /// A template variant with its PLAYER_UPGRADE weapon (bit 0) and armor (bit 1) sets in
