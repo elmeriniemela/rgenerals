@@ -150,7 +150,8 @@ per channel. The lights are the map's `GlobalLighting` chunk at its TimeOfDay
 (`ParseLightingDataChunk`, versions 1–3; Tournament Desert is a version-3 MORNING
 map, pinned by `content::map_global_lighting_decodes`). Models use the chunk's object
 lights the same way, per pixel. Maps without the chunk keep the earlier diagnostic
-light. Point lights, water depth fade, clouds and the macro noise pass stay out. Upload hashes use
+light. As in D3D8, texels times light reach a non-sRGB swapchain without gamma
+encoding. Point lights, water depth fade, clouds and the macro noise pass stay out. Upload hashes use
 the rotated corner order. Scenario checksums do not include this mesh.
 
 The tile oracle now runs `getAlphaUVData` with the base UV branch stubbed and
