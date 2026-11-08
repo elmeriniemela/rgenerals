@@ -971,6 +971,9 @@ impl World {
                         });
                         self.score_structure_complete(task.target, rebuild);
                         self.ai_structure_produced(task.target);
+                        // handlePartitionCellMaintenance: the finished building looks
+                        // with its full ShroudClearingRange.
+                        self.handle_shroud(task.target);
                         // The completed structure runs its upgrade modules now.
                         self.update_upgrade_modules(target_index);
                         self.special_power_build_complete(target_index);

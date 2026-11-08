@@ -383,3 +383,27 @@ fn scout_drone_reveals_and_follows() {
         ],
     }));
 }
+
+/// A Patriot sees only itself while under construction; once complete it looks
+/// again with its full ShroudClearingRange (DozerAIUpdate's completion calls
+/// handlePartitionCellMaintenance), revealing an enemy plant 300 away.
+#[test]
+fn completed_structure_clears_its_full_vision() {
+    play(json!({
+        "money": [[1, 5000], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaVehicleDozer", [600.0, 400.0, 40.0]],
+            [2, 1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [3, 2, "AmericaPowerPlant", [950.0, 500.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "dozer_construct", "unit": "AmericaPatriotBattery", "position": [650.0, 500.0, 0.0], "angle": 0}],
+        ],
+        "expect": [
+            {"tick": 100, "object": 3, "see": "The enemy plant is still fogged", "unseen_by": 1},
+            {"tick": 900, "object": 4, "see": "The Patriot is complete", "construction": -1},
+            {"tick": 900, "object": 3, "see": "The finished Patriot reveals the plant", "clear_to": 1},
+        ],
+    }));
+}

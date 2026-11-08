@@ -52,7 +52,8 @@ ShroudRevealToAllRange circle for every other player; the range is ShroudClearin
 (VisionRange when unset), and a structure under construction sees only its bounding
 circle. `unlook` queues the undo for GlobalData UnlookPersistDuration frames;
 `PartitionManager::update` relooks objects whose center cell changed, then runs the
-due undos. Death, destruction and entering or leaving a container also relook; a
+due undos. Death, destruction, entering or leaving a container and a dozer
+finishing a structure (`DozerAIUpdate`'s `handlePartitionCellMaintenance`) also relook; a
 transport's riders do not look, a garrison's do. A lobby with shroud off runs
 `revealMapForPlayer` (cells become fogged, not clear); stock skirmish keeps shroud on.
 `Object::getShroudedStatus` is clear when the object is ALWAYS_VISIBLE, outside the
