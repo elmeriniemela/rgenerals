@@ -50,6 +50,9 @@ pub struct ControlBar {
     pub radar_priorities: BTreeMap<String, i32>,
     /// `WaterTransparency` `RadarWaterColor` (0-255).
     pub radar_water: Option<[i32; 3]>,
+    /// GameData `CameraPitch` and `CameraYaw` (degrees) and `CameraHeight`, which
+    /// `W3DView::init` turns into the camera offset (GlobalData defaults 0).
+    pub camera: [f32; 3],
 }
 /// Fixed interface strings the control bar formats (`TheGameText->fetch`).
 const INTERFACE_TEXT: [&str; 12] = [
@@ -927,6 +930,15 @@ impl Store {
                 Value::Ints(v) if v.len() >= 3 => Some([v[0], v[1], v[2]]),
                 _ => None,
             });
+        bar.camera = ["CameraPitch", "CameraYaw", "CameraHeight"].map(|key| {
+            self.catalog
+                .of_kind("GameData")
+                .flat_map(|b| &b.fields)
+                .filter(|e| e.token == key)
+                .last()
+                .and_then(|e| e.value.real())
+                .unwrap_or(0.0)
+        });
         for path in LAYOUTS {
             let parsed = vfs
                 .read(path)

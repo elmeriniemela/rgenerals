@@ -73,7 +73,11 @@ tests do not exercise the window system.
 cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json
 ```
 
-You are USA (north) against the stock USA AI on Tournament Desert. The command grid
+You are USA (south) against the stock USA AI on Tournament Desert. The camera starts
+as `W3DView::init` sets it from GameData `CameraPitch`, `CameraYaw` and `CameraHeight`:
+at angle 0, looking toward +y (north, as on the radar) at your first object, the Command
+Center at your start. Game +x stays on the screen's right at that angle (view space is
+game x, z, y). The camera's orbit, zoom range and field of view are the viewer's own. The command grid
 (`ControlBar::getCommandAvailability`, `processCommandUI`) shows the selection's stock
 `CommandSet` slots in `ButtonCommand01`-`14` with their `generals.csf` hotkeys
 ([Stock interface](#stock-interface)). Dozer buttons arm a placement:

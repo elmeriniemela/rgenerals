@@ -774,6 +774,8 @@ fn prepare(
         .ok();
     let image = view.radar.as_ref().map(|r| r.rgba.as_slice());
     view.art = ui_art::Art::load(vfs, &player.control_bar, image)?;
+    let camera = player.control_bar.camera;
+    view.stock_camera = (camera[0] > 0.0 && camera[2] > 0.0).then_some(camera);
     for (unit, (name, animation)) in &player.control_bar.scaffolds {
         let path = format!("art/w3d/{}.w3d", name.to_ascii_lowercase());
         let model = rsage_assets::w3d::load(vfs, &path)
@@ -1334,6 +1336,15 @@ mod installed_team_preparation {
         assert_eq!(bar.radar_priorities["AmericaVehicleDozer"], 3);
         assert_eq!(bar.radar_priorities["AmericaCommandCenter"], 2);
         assert_eq!(bar.radar_water, Some([140, 140, 255]));
+        // W3DView::init with GameData's camera: the start looks north from the south
+        // base toward the enemy, centered on the local Command Center.
+        assert!(view.stock_camera.is_some(), "{:?}", bar.camera);
+        let center = first(&player, "COMMANDCENTER");
+        let at = player.world.core().object(center).unwrap().position;
+        let screen = view.camera.project([at[0], at[2], at[1]]).unwrap();
+        assert!((screen[0] - 400.0).abs() < 1.0 && (screen[1] - 300.0).abs() < 1.0);
+        let ahead = view.camera.project([at[0], at[2], at[1] + 200.0]).unwrap();
+        assert!(ahead[1] < screen[1], "the enemy side (+y) is up the screen");
         assert_eq!(bar.sides["FactionAmerica"], "America");
         for image in [
             "InGameUIAmericaBase",

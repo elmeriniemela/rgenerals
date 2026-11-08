@@ -131,7 +131,9 @@ panel shows the map's terrain in its tile colors, darker in low ground and blue-
 water, with black bars keeping the map's shape. Your units and buildings are blue 2x2
 dots, seen enemies red, map objects gray (player colors are not ported); fogged ground is
 half dark, unexplored ground black. A yellow outline (brighter top edge) shows the camera's
-view and follows panning and zoom; clicking the radar looks there.
+view and follows panning and zoom; clicking the radar looks there. The game starts
+looking north from your base toward the enemy, and the 3D view matches the radar: at the
+start angle, panning right moves the view box right and panning up moves it up.
 
 Construction (`scenarios/skirmish-play-usa.json`): place a Power Plant, Barracks and
 Supply Center. Stock scaffolding appears around the site while the building rises

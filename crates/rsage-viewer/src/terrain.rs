@@ -80,20 +80,33 @@ impl Camera {
         let x = i32::from(self.keys[0]) - i32::from(self.keys[1]);
         let y = i32::from(self.keys[2]) - i32::from(self.keys[3]);
         self.pan(x as f32 * dt * 0.5, y as f32 * dt * 0.5);
-        self.yaw += (i32::from(self.keys[5]) - i32::from(self.keys[4])) as f32 * dt;
+        self.yaw += (i32::from(self.keys[4]) - i32::from(self.keys[5])) as f32 * dt;
     }
     pub fn set_look_at(&mut self, [x, y]: [f32; 2]) {
         self.target[0] = x;
         self.target[2] = y;
     }
     pub fn orbit(&mut self, dx: f32, dy: f32) {
-        self.yaw -= dx * 0.006;
+        self.yaw += dx * 0.006;
         self.elevation = (self.elevation + dy * 0.006).clamp(0.15, 1.5);
     }
     pub fn pan(&mut self, x: f32, y: f32) {
         let (sin, cos) = self.yaw.sin_cos();
-        self.target[0] += (-sin * x - cos * y) * self.distance;
-        self.target[2] += (cos * x - sin * y) * self.distance;
+        self.target[0] += (sin * x - cos * y) * self.distance;
+        self.target[2] += (-cos * x - sin * y) * self.distance;
+    }
+    /// `W3DView::init`'s camera offset from GameData `CameraPitch`, `CameraYaw` (degrees)
+    /// and `CameraHeight` at angle 0: behind the target toward -y, looking toward +y.
+    fn stock(&mut self, [pitch, yaw, height]: [f32; 3]) {
+        let z = height;
+        let y = -(z / pitch.to_radians().tan());
+        let x = -(y * yaw.to_radians().tan());
+        if !(z > 0.0 && y.is_finite() && x.is_finite()) {
+            return;
+        }
+        self.yaw = y.atan2(x);
+        self.elevation = z.atan2(x.hypot(y));
+        self.distance = (x * x + y * y + z * z).sqrt();
     }
     pub fn zoom(&mut self, delta: f32) {
         self.distance = (self.distance * (-delta * 0.12).exp()).clamp(0.5, self.span * 6.0);
@@ -127,8 +140,10 @@ impl Camera {
             self.target[2] + self.distance * self.yaw.sin() * self.elevation.cos(),
         ];
         let forward = normalized(sub(self.target, eye));
-        let right = normalized(cross(forward, [0.0, 1.0, 0.0]));
-        let up = cross(right, forward);
+        // View space is game (x, z, y), a left-handed frame: this keeps game +x on the
+        // right when looking toward +y, as in the game and on the radar.
+        let right = normalized(cross([0.0, 1.0, 0.0], forward));
+        let up = cross(forward, right);
         let v = |a: [f32; 3]| [a[0], a[1], a[2], 0.0];
         [
             v(eye),
@@ -343,6 +358,8 @@ pub struct View {
     pub reveal: bool,
     pub static_models: Vec<StaticModel>,
     pub art: crate::ui_art::Art,
+    /// GameData's camera (`ControlBar::camera`); None keeps the viewer's framing.
+    pub stock_camera: Option<[f32; 3]>,
     /// The radar's terrain image and map extent (None until the scenario prepares it).
     pub radar: Option<crate::radar::Radar>,
     /// Templates drawn with the shared (animated) model; None draws every actor.
@@ -382,6 +399,7 @@ impl View {
             static_models: vec![],
             art: Default::default(),
             radar: None,
+            stock_camera: None,
             primary_units: None,
             terrain_identity: None,
             construction_sites: 0,
@@ -727,10 +745,19 @@ impl View {
         self.camera.distance = 150.0;
         self.camera.elevation = 0.65;
         self.camera.yaw = 1.45;
+        if let Some(stock) = self.stock_camera {
+            self.camera.stock(stock);
+        }
     }
-    /// Frame the first and last presented units (scripted input replays depend on it).
+    /// Look at the first presented unit with GameData's camera, else frame the first and
+    /// last presented units (scripted input replays depend on it).
     pub fn focus_positions(&mut self, positions: &[[f32; 3]]) {
         self.reset_camera();
+        // The game starts looking at the player's start, where its first object stands.
+        if let (Some(_), Some(first)) = (self.stock_camera, positions.first()) {
+            self.camera.target = [first[0], first[2], first[1]];
+            return;
+        }
         if let (true, Some(first), Some(last)) =
             (self.model.is_some(), positions.first(), positions.last())
         {
@@ -1406,6 +1433,31 @@ mod tests {
                 assert_eq!(camera.target, stopped);
             }
         }
+    }
+    #[test]
+    fn the_stock_camera_looks_north_with_east_on_the_right() {
+        let mut camera = Camera {
+            target: [500.0, 0.0, 500.0],
+            distance: 1.0,
+            yaw: 0.0,
+            elevation: 0.0,
+            span: 1000.0,
+            keys: [false; 6],
+        };
+        camera.stock([37.5, 0.0, 232.0]);
+        assert!((camera.yaw + std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+        assert!((camera.elevation - 37.5f32.to_radians()).abs() < 1e-6);
+        // View space is game (x, z, y): game +x is screen right and game +y screen up.
+        let center = camera.project([500.0, 0.0, 500.0]).unwrap();
+        let east = camera.project([550.0, 0.0, 500.0]).unwrap();
+        let north = camera.project([500.0, 0.0, 550.0]).unwrap();
+        assert!(east[0] > center[0] + 1.0 && (east[1] - center[1]).abs() < 1.0);
+        assert!(north[1] < center[1] - 1.0 && (north[0] - center[0]).abs() < 1.0);
+        // The pick ray through a projected point heads back to it.
+        let (eye, dir) = camera.ray(east);
+        let t = -eye[1] / dir[1];
+        assert!((eye[0] + dir[0] * t - 550.0).abs() < 0.5);
+        assert!((eye[2] + dir[2] * t - 500.0).abs() < 0.5);
     }
     #[test]
     fn terrain_shader_vertex_and_atlas_bindings_validate_headlessly() {
