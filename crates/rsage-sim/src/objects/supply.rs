@@ -138,6 +138,14 @@ impl World {
     pub fn warehouse_boxes(&self, id: u32) -> Option<i32> {
         self.hub.borrow().docks.get(&id).map(|d| d.boxes)
     }
+    /// Remaining cash in a supply warehouse, using GameData ValuePerSupplyBox.
+    /// Supply centers are delivery points and have no remaining-supply value.
+    pub fn warehouse_cash(&self, id: u32) -> Option<u64> {
+        let hub = self.hub.borrow();
+        let dock = hub.docks.get(&id)?;
+        (dock.spec.kind == crate::supply::DockKind::Warehouse)
+            .then(|| dock.boxes.max(0) as u64 * u64::from(hub.box_value))
+    }
     /// Boxes a supply truck carries.
     pub fn truck_boxes(&self, id: u32) -> Option<i32> {
         self.object(id)?.ai.as_ref()?.truck().map(|t| t.boxes)

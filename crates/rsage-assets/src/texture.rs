@@ -210,10 +210,25 @@ pub fn decode_dds(data: &[u8]) -> Result<Image> {
 /// Original compressed loader tries the .dds replacement before the named TGA.
 /// Present but unsupported/corrupt DDS rejects rather than hiding an unsupported branch.
 pub fn load(vfs: &VirtualFileSystem, name: &str) -> Result<Texture> {
+    load_at(vfs, name, "art/textures")
+}
+/// English UI sheets override the common art, as in the stock language asset path.
+pub fn load_ui(vfs: &VirtualFileSystem, name: &str) -> Result<Texture> {
+    let localized = format!("data/english/art/textures/{name}");
+    let dds = localized
+        .rsplit_once('.')
+        .map(|(stem, _)| format!("{stem}.dds"));
+    if vfs.source(&localized).is_ok() || dds.as_ref().is_some_and(|p| vfs.source(p).is_ok()) {
+        load_at(vfs, name, "data/english/art/textures")
+    } else {
+        load(vfs, name)
+    }
+}
+fn load_at(vfs: &VirtualFileSystem, name: &str, directory: &str) -> Result<Texture> {
     if name.len() > 128 || name.contains(['/', '\\']) {
         return Err(Error("unsupported texture asset name".into()));
     }
-    let path = normalize_path(&format!("art/textures/{name}"))?;
+    let path = normalize_path(&format!("{directory}/{name}"))?;
     if !path.ends_with(".tga") && !path.ends_with(".dds") {
         return Err(Error("unsupported texture extension".into()));
     }

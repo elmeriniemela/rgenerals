@@ -346,6 +346,7 @@ pub struct View {
     /// Spectate: draw everything, whatever the local player sees (F toggles).
     pub reveal: bool,
     pub static_models: Vec<StaticModel>,
+    pub art: crate::ui_art::Art,
     /// Templates drawn with the shared (animated) model; None draws every actor.
     pub(crate) primary_units: Option<Vec<String>>,
     terrain_identity: Option<u32>,
@@ -381,6 +382,7 @@ impl View {
             ghosts: Default::default(),
             reveal: false,
             static_models: vec![],
+            art: Default::default(),
             primary_units: None,
             terrain_identity: None,
             construction_sites: 0,
@@ -848,6 +850,18 @@ impl View {
             if ghost.is_none() && core.stealthed(actor.id) {
                 color = color.map(|c| c * 0.55);
             }
+            if !hidden
+                && s.sink > 0.0
+                && s.health > 0.0
+                && let Some(&scaffold) = index.get(format!("{}:SCAFFOLD", s.key).as_str())
+            {
+                extra[scaffold].push(Instance {
+                    position: [p[0], FOOT + p[2], p[1]],
+                    yaw: -s.angle,
+                    color,
+                    effect_visible: 1.0,
+                });
+            }
             let instance = Instance {
                 position: [p[0], FOOT + p[2] - sink, p[1]],
                 // Swap game XY/Z into view XZ/Y: positive game Z rotation
@@ -890,6 +904,17 @@ impl View {
             for s in self.ghosts.orphans(core) {
                 if let (Some(slot), false) = self.slot(&index, &s.key, s.health, s.max_health) {
                     let p = s.position;
+                    if s.sink > 0.0
+                        && s.health > 0.0
+                        && let Some(&scaffold) = index.get(format!("{}:SCAFFOLD", s.key).as_str())
+                    {
+                        extra[scaffold].push(Instance {
+                            position: [p[0], FOOT + p[2], p[1]],
+                            yaw: -s.angle,
+                            color: s.color.map(|c| c * f32::from(FOG_FOGGED) / 255.0),
+                            effect_visible: 1.0,
+                        });
+                    }
                     extra[slot].push(Instance {
                         position: [p[0], FOOT + p[2] - s.sink, p[1]],
                         yaw: -s.angle,

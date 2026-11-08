@@ -593,6 +593,18 @@ fn original_raw_animation_sampling_pose_bits_and_loop_quirks_match() {
     }
 }
 #[test]
+fn raw_animation_embedded_in_a_model_uses_the_same_channels() {
+    let raw = raw_animation(&[], 4);
+    let mut embedded = chunk(0x100, &[], true);
+    embedded.extend_from_slice(&raw);
+    embedded.extend(chunk(0x700, &[], true));
+    let clip = w3d::animation::decode(&embedded).unwrap();
+    assert_eq!(clip.frame_count, 4);
+    embedded.extend_from_slice(&raw);
+    assert!(w3d::animation::decode(&embedded).is_err());
+}
+
+#[test]
 fn raw_animation_rejects_malformed_channels_and_retains_exporter_excess() {
     use w3d::animation;
     let mut channel = [0u16, 1, 1, 0, 1, 0]

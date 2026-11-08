@@ -9,6 +9,7 @@ pub const HEIGHT: f32 = 800.0;
 pub struct Vertex {
     position: [f32; 2],
     color: [f32; 3],
+    uv: [f32; 2],
 }
 #[derive(Default)]
 pub struct Canvas {
@@ -27,6 +28,23 @@ impl Canvas {
             self.vertices.push(Vertex {
                 position: [px / WIDTH * 2.0 - 1.0, 1.0 - py / HEIGHT * 2.0],
                 color,
+                uv: [0.5 / crate::ui_art::SIZE as f32; 2],
+            });
+        }
+    }
+    pub fn image(&mut self, [x, y, w, h]: [f32; 4], [u0, v0, u1, v1]: [f32; 4], color: [f32; 3]) {
+        for ([px, py], uv) in [
+            ([x, y], [u0, v0]),
+            ([x + w, y], [u1, v0]),
+            ([x, y + h], [u0, v1]),
+            ([x, y + h], [u0, v1]),
+            ([x + w, y], [u1, v0]),
+            ([x + w, y + h], [u1, v1]),
+        ] {
+            self.vertices.push(Vertex {
+                position: [px / WIDTH * 2.0 - 1.0, 1.0 - py / HEIGHT * 2.0],
+                color,
+                uv,
             });
         }
     }
@@ -58,6 +76,7 @@ pub struct Renderer {
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     pipeline: wgpu::RenderPipeline,
+    hud_images: wgpu::BindGroup,
     terrain: Option<crate::terrain::Gpu>,
     pub adapter: String,
 }
@@ -87,9 +106,36 @@ impl Renderer {
             label: Some("diagnostic scene"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
         });
+        let hud_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("HUD images"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let hud_images = upload_art(&device, &queue, &hud_layout, &crate::ui_art::Art::default());
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("HUD"),
+            bind_group_layouts: &[Some(&hud_layout)],
+            immediate_size: 0,
+        });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("diagnostic quads"),
-            layout: None,
+            layout: Some(&layout),
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_main"),
@@ -97,7 +143,7 @@ impl Renderer {
                 buffers: &[wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<Vertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0=>Float32x2,1=>Float32x3],
+                    attributes: &wgpu::vertex_attr_array![0=>Float32x2,1=>Float32x3,2=>Float32x2],
                 }],
             },
             primitive: Default::default(),
@@ -107,7 +153,11 @@ impl Renderer {
                 module: &shader,
                 entry_point: Some("fs_main"),
                 compilation_options: Default::default(),
-                targets: &[Some(config.format.into())],
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: config.format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
             }),
             multiview_mask: None,
             cache: None,
@@ -121,10 +171,17 @@ impl Renderer {
             queue,
             config,
             pipeline,
+            hud_images,
             adapter: adapter_name,
         })
     }
     pub fn set_terrain(&mut self, view: &crate::terrain::View) {
+        self.hud_images = upload_art(
+            &self.device,
+            &self.queue,
+            &self.pipeline.get_bind_group_layout(0),
+            &view.art,
+        );
         self.terrain = Some(crate::terrain::Gpu::new(
             &self.device,
             &self.queue,
@@ -238,6 +295,7 @@ impl Renderer {
             let (scale, x, y) = self.viewport();
             pass.set_viewport(x, y, WIDTH * scale, HEIGHT * scale, 0.0, 1.0);
             pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &self.hud_images, &[]);
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..canvas.vertices.len() as u32, 0..1);
         }
@@ -249,4 +307,58 @@ impl Renderer {
         }
         Ok(true)
     }
+}
+
+fn upload_art(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+    art: &crate::ui_art::Art,
+) -> wgpu::BindGroup {
+    let size = crate::ui_art::SIZE;
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("stock HUD atlas"),
+        size: wgpu::Extent3d {
+            width: size,
+            height: size,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        texture.as_image_copy(),
+        &art.rgba,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(size * 4),
+            rows_per_image: Some(size),
+        },
+        texture.size(),
+    );
+    let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        ..Default::default()
+    });
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("HUD images"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(
+                    &texture.create_view(&Default::default()),
+                ),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(&sampler),
+            },
+        ],
+    })
 }

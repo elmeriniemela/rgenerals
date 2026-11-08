@@ -8,6 +8,7 @@ mod render;
 mod rifle;
 mod scene;
 mod terrain;
+mod ui_art;
 
 use clap::Parser;
 use playback::Playback;
@@ -743,6 +744,32 @@ fn prepare(
             });
         }
     }
+    view.art = ui_art::Art::load(vfs, &player.control_bar)?;
+    for (unit, (name, animation)) in &player.control_bar.scaffolds {
+        let path = format!("art/w3d/{}.w3d", name.to_ascii_lowercase());
+        let model = rsage_assets::w3d::load(vfs, &path)
+            .map_err(|e| format!("{unit}: scaffold {name}: {e}"))?;
+        let mut plan = model::prepare(&model);
+        // Stock PARTIALLY_CONSTRUCTED uses MANUAL / START_FRAME_LAST.
+        if let Some(animation) = animation {
+            let path = rifle::clip_path(animation)?;
+            let clip = rsage_assets::w3d::animation::load(vfs, &path, &model)
+                .map_err(|e| format!("{unit}: scaffold animation {animation}: {e}"))?;
+            let pose = rsage_assets::w3d::animation::sample(
+                &model,
+                &clip.clip,
+                clip.clip.frame_count.saturating_sub(1) as f32,
+            )
+            .map_err(|e| e.to_string())?;
+            model::write_pose(&mut plan.vertices, &pose);
+        }
+        view.static_models.push(terrain::StaticModel {
+            unit: format!("{unit}:SCAFFOLD"),
+            model,
+            plan,
+            anim: None,
+        });
+    }
     view.inspect = inspect;
     view.update_fog(&player);
     attach_static_animations(vfs, &mut player, &mut view);
@@ -1041,7 +1068,7 @@ mod installed_team_preparation {
         });
         std::fs::write(&path, serde_json::to_vec(&fixture).unwrap()).unwrap();
         let expected = rsage_scenario::load_with_vfs(vfs, &path).unwrap();
-        let (player, view) = super::prepare(vfs, &path, false).unwrap();
+        let (player, mut view) = super::prepare(vfs, &path, false).unwrap();
         std::fs::remove_file(path).unwrap();
         assert_eq!(
             expected.initial.core().checksum(),
@@ -1062,7 +1089,49 @@ mod installed_team_preparation {
                 .iter()
                 .any(|s| s.units.iter().any(|u| u.name == "AmericaInfantryRanger"))
         );
-        command_bar_builds_and_trains(player);
+        let image = &player.control_bar.button_images["Command_ConstructAmericaPowerPlant"];
+        assert!(
+            view.art.regions.contains_key(image),
+            "Power Plant uses its localized stock icon"
+        );
+        assert!(view.art.regions.contains_key("InGameUIAmericaBase"));
+        for o in player.world.core().objects() {
+            if let Some(cash) = player.world.core().warehouse_cash(o.actor.id) {
+                assert_eq!(
+                    cash,
+                    player
+                        .world
+                        .core()
+                        .warehouse_boxes(o.actor.id)
+                        .unwrap()
+                        .max(0) as u64
+                        * 75
+                );
+            }
+        }
+        let hidden = player
+            .world
+            .core()
+            .objects()
+            .find(|o| {
+                player.world.core().warehouse_cash(o.actor.id).is_some()
+                    && !crate::presentation::visible(&player, &view, o)
+            })
+            .expect("an unscouted warehouse")
+            .actor
+            .id;
+        assert_eq!(
+            crate::presentation::supply_cash(&player, &view, hidden),
+            None,
+            "fog conceals remaining supplies"
+        );
+        view.reveal = true;
+        assert!(
+            crate::presentation::supply_cash(&player, &view, hidden).is_some(),
+            "spectating reveals supplies"
+        );
+        view.reveal = false;
+        command_bar_builds_and_trains(player, view);
     }
     /// The stock OCL powers that fly in: the paratroopers land near the target and the
     /// planes leave; bombs and missiles do damage where they fall.
@@ -1152,7 +1221,10 @@ mod installed_team_preparation {
     }
     /// The player's whole path: select the Dozer, press its Power Plant button, place it;
     /// select the Command Center, train a Dozer from its button.
-    fn command_bar_builds_and_trains(mut player: crate::playback::Playback) {
+    fn command_bar_builds_and_trains(
+        mut player: crate::playback::Playback,
+        mut view: crate::terrain::View,
+    ) {
         use crate::input;
         use rsage_sim::objects::Message;
         let local = player.local.unwrap();
@@ -1210,6 +1282,82 @@ mod installed_team_preparation {
         player.single_step();
         let report = player.world.core().construction_report().unwrap();
         assert!(report.sites.values().any(|s| s.under_construction));
+        let site = *report
+            .sites
+            .iter()
+            .find(|(_, s)| s.under_construction)
+            .unwrap()
+            .0;
+        let scaffold = view
+            .static_models
+            .iter()
+            .position(|m| m.unit == "AmericaPowerPlant:SCAFFOLD")
+            .expect("stock scaffold loaded");
+        view.update_fog(&player);
+        let (_, instances) = view.instances(&player, None);
+        assert_eq!(
+            instances[scaffold].len(),
+            1,
+            "placing a building draws scaffolding immediately"
+        );
+        assert_eq!(
+            instances[scaffold][0].position[1],
+            crate::terrain::FOOT + spot[2]
+        );
+        let checksum = player.world.core().checksum();
+        let mut hud = crate::scene::Hud::idle(&player);
+        hud.view = Some(&view);
+        crate::scene::draw(&hud, "stock construction HUD");
+        assert_eq!(
+            player.world.core().checksum(),
+            checksum,
+            "render preparation is read-only"
+        );
+        let body_y = |view: &crate::terrain::View, player: &crate::playback::Playback| {
+            let (_, instances) = view.instances(player, None);
+            view.static_models
+                .iter()
+                .zip(&instances)
+                .filter(|(m, _)| {
+                    m.unit == "AmericaPowerPlant" || m.unit == "AmericaPowerPlant:DAMAGED"
+                })
+                .flat_map(|(_, instances)| instances)
+                .find(|i| i.position[0] == spot[0] && i.position[2] == spot[1])
+                .expect("construction body drawn")
+                .position[1]
+        };
+        let initial_height = body_y(&view, &player);
+        for _ in 0..250 {
+            player.world.step(|_| {});
+        }
+        assert!(
+            body_y(&view, &player) > initial_height,
+            "the building rises inside the stationary scaffold"
+        );
+        assert_eq!(
+            view.instances(&player, None).1[scaffold][0].position[1],
+            crate::terrain::FOOT + spot[2]
+        );
+        // Complete through the shared command path, without changing the scenario's limit.
+        for _ in 0..750 {
+            player.world.step(|_| {});
+        }
+        assert!(
+            !player.world.core().construction_report().unwrap().sites[&site].under_construction
+        );
+        view.update_fog(&player);
+        assert!(
+            view.instances(&player, None).1[scaffold].is_empty(),
+            "completion removes scaffolding"
+        );
+        player.restart();
+        view.update_fog(&player);
+        assert!(
+            view.instances(&player, None).1[scaffold].is_empty(),
+            "restart removes the site and scaffold"
+        );
+        // Reapply the original selection for the following command-bar checks.
+
         // Right click on the ground moves a unit; the bar shows what the producer offers.
         let center = first(&player, "COMMANDCENTER");
         select(&mut player, center);

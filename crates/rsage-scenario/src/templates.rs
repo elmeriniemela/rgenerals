@@ -19,6 +19,12 @@ pub struct ControlBar {
     pub purchase_sets: BTreeMap<String, Vec<Vec<(usize, String)>>>,
     /// Button name -> translated label, with the `&` hotkey mark.
     pub labels: BTreeMap<String, String>,
+    /// Button name -> stock MappedImage name.
+    pub button_images: BTreeMap<String, String>,
+    /// Stock mapped image definitions, retained as presentation-only fields.
+    pub images: BTreeMap<String, Vec<Entry>>,
+    /// Template name -> daytime PARTIALLY_CONSTRUCTED scaffold model and clip.
+    pub scaffolds: BTreeMap<String, (String, Option<String>)>,
     /// Template name -> translated `DisplayName`.
     pub names: BTreeMap<String, String>,
 }
@@ -863,6 +869,42 @@ impl Store {
             let Ok(thing) = self.thing(&t.name) else {
                 continue;
             };
+            // Auxiliary draw modules hold the scaffolding, separate from the body.
+            for module in &thing.draws {
+                if module.module.name != "W3DModelDraw" {
+                    continue;
+                }
+                let hidden_default = module.module.fields.iter().any(|e| {
+                    e.token == "DefaultConditionState" && matches!(&e.value,
+                        Value::Block { fields, .. } if fields.iter().any(|f|
+                            f.token == "Model" && text(&f.value).is_some_and(|s| s.eq_ignore_ascii_case("None"))))
+                });
+                if !hidden_default {
+                    continue;
+                }
+                for e in &module.module.fields {
+                    if e.token != "ConditionState" {
+                        continue;
+                    }
+                    let Value::Block { args, fields } = &e.value else {
+                        continue;
+                    };
+                    if args.as_slice() != ["PARTIALLY_CONSTRUCTED"] {
+                        continue;
+                    }
+                    let field = |name| {
+                        fields
+                            .iter()
+                            .find(|e| e.token == name)
+                            .and_then(|e| text(&e.value))
+                    };
+                    if let Some(model) = field("Model").filter(|m| !m.eq_ignore_ascii_case("None"))
+                    {
+                        bar.scaffolds
+                            .insert(t.name.clone(), (model, field("Animation")));
+                    }
+                }
+            }
             if let Some(name) = thing
                 .field("DisplayName")
                 .and_then(text)
@@ -898,7 +940,20 @@ impl Store {
             bar.named_sets
                 .insert(block.name().to_owned(), slots.into_iter().collect());
         }
+        for block in self.catalog.of_kind("MappedImage") {
+            bar.images
+                .insert(block.name().to_owned(), block.fields.clone());
+        }
         for block in self.catalog.of_kind("CommandButton") {
+            if let Some(image) = block
+                .fields
+                .iter()
+                .rev()
+                .find(|e| e.token == "ButtonImage")
+                .and_then(|e| text(&e.value))
+            {
+                bar.button_images.insert(block.name().to_owned(), image);
+            }
             if let Some(label) = block
                 .fields
                 .iter()

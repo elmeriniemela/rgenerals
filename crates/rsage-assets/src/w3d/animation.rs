@@ -41,10 +41,17 @@ pub fn decode(data: &[u8]) -> Result<Clip> {
         return Err(Error("animation size limit".into()));
     }
     let list = chunks(data, 0, &mut 16_384)?;
-    if list.len() != 1 || list[0].id != 0x200 {
-        return Err(Error("unsupported animation: require raw W3D".into()));
+    // Construction scaffolds embed their raw clip beside the hierarchy/meshes.
+    // A standalone clip and an embedded clip share the same channel decoder.
+    let mut animations = list.iter().filter(|c| c.id == 0x200);
+    let root = animations
+        .next()
+        .ok_or_else(|| Error("unsupported animation: require raw W3D".into()))?;
+    if animations.next().is_some() {
+        return Err(Error(
+            "unsupported animation: ambiguous embedded raw clips".into(),
+        ));
     }
-    let root = &list[0];
     only(root, &[0x201, 0x202])?; // Bit channels/compressed data are not needed by this clip.
     let mut r = Reader::new(root.one(0x201)?.data);
     let version = r.u32()?;

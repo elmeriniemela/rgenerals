@@ -54,6 +54,16 @@ pub fn visible(
     };
     status.is_some_and(|s| s <= crate::ghost::Status::Partial)
 }
+/// Remaining supplies are public only while the live warehouse is visible.
+/// A fog ghost retains geometry, not a live view into off-screen harvesting.
+pub fn supply_cash(player: &Playback, view: &crate::terrain::View, id: u32) -> Option<u64> {
+    let core = player.world.core();
+    let object = core.object(id)?;
+    if object.actor.health <= 0.0 || !visible(player, view, object) {
+        return None;
+    }
+    core.warehouse_cash(id)
+}
 pub fn actors(player: &Playback) -> Vec<ActorView> {
     let states = player.world.attack_states();
     let queries = player.world.range_queries();

@@ -114,3 +114,17 @@ and dies. Shoot down a drone: its upgrade can be bought again.
 Turrets (USA skirmish above): drive a Humvee past enemy infantry. Its turret fires
 while the vehicle keeps its move order, then stops tracking a victim that dies or
 leaves range. The Hellfire Drone uses the same independent turret acquisition.
+
+UI artwork (`scenarios/skirmish-play-usa.json`, also China/GLA): select a dozer,
+producer and fighting unit; inspect the stock faction frame and command icons.
+Hover for labels, check dim unavailable buttons, costs/hotkeys and promotion icons.
+The layout and font are still the viewer's; original window-layout parity is pending.
+
+Construction (`scenarios/skirmish-play-usa.json`): place a Power Plant, Barracks and
+Supply Center. Stock scaffolding appears around the site while the building rises
+inside it; stop/resume construction and let it finish. The scaffold disappears at
+completion. Erection/teardown transitions and construction particles are not ported.
+
+Remaining supplies (`scenarios/skirmish-play-usa.json`): look at a visible supply pile
+or dock while Chinooks collect from it. Its cash label decreases as boxes are taken;
+a delivery center has no remaining-supply label. Fog hides live supply amounts.

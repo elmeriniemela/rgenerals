@@ -179,6 +179,24 @@ pub fn draw(hud: &Hud, name: &str) -> Canvas {
         c.text(160.0, 626.0, 1.0, &note, MUTED);
     }
     c.rect(0.0, PANEL_TOP, 1200.0, 160.0, PANEL);
+    // The original faction panel art sits behind the existing input regions.
+    // Keep those regions stable while replacing flat command buttons with stock art.
+    if let Some(view) = hud.view {
+        let faction = player.local_template.as_deref().unwrap_or("");
+        let name = if faction.contains("China") {
+            "InGameUIChinaBase"
+        } else if faction.contains("GLA") {
+            "InGameUIGLABase"
+        } else {
+            "InGameUIAmericaBase"
+        };
+        if let Some(&uv) = view.art.regions.get(name) {
+            c.image([0.0, PANEL_TOP, 1200.0, 160.0], uv, [1.0; 3]);
+            // Dark inset keeps selection and playback text legible over the frame.
+            c.rect(158.0, 646.0, 286.0, 148.0, PANEL);
+            c.rect(1052.0, 646.0, 146.0, 148.0, PANEL);
+        }
+    }
     if let Some(view) = hud.view {
         minimap(&mut c, player, view);
     }
@@ -230,8 +248,29 @@ fn generals_panel(c: &mut Canvas, hud: &Hud) {
             _ => (BUTTON_OFF, MUTED),
         };
         c.rect(x, y, w, h, back);
-        for (line, words) in wrap(&slot.label, 13).iter().take(3).enumerate() {
-            c.text(x + 3.0, y + 4.0 + line as f32 * 9.0, 1.0, words, text);
+        let image = hud.view.and_then(|view| {
+            let name = hud
+                .player
+                .control_bar
+                .button_images
+                .get(&slot.button.name)?;
+            view.art.regions.get(name).copied()
+        });
+        if let Some(uv) = image {
+            let tint = match slot.availability {
+                Availability::Ready if inside(hud.cursor, rect) => [1.2; 3],
+                Availability::Ready => [1.0; 3],
+                Availability::Done => [0.55, 0.8, 0.55],
+                _ => [0.3; 3],
+            };
+            c.image([x + 2.0, y + 2.0, w - 4.0, h - 4.0], uv, tint);
+        } else {
+            for (line, words) in wrap(&slot.label, 13).iter().take(3).enumerate() {
+                c.text(x + 3.0, y + 4.0 + line as f32 * 9.0, 1.0, words, text);
+            }
+        }
+        if inside(hud.cursor, rect) {
+            c.text(GENERALS[0], GENERALS[1] + 202.0, 1.1, &slot.label, WHITE);
         }
     }
 }
@@ -311,6 +350,27 @@ fn world_markers(c: &mut Canvas, hud: &Hud, view: &crate::terrain::View) {
             RED
         };
         c.rect(x - 16.0, y - 6.0, 32.0 * ratio, 4.0, color);
+    }
+    // Warehouses include piles and docks; centers are delivery points, not stockpiles.
+    // Read only visible live objects so fog cannot disclose off-screen harvesting.
+    for o in core.objects() {
+        let Some(cash) = crate::presentation::supply_cash(player, view, o.actor.id) else {
+            continue;
+        };
+        let height = core.object_height(o.actor.id).unwrap_or(0.0).max(16.0);
+        let Some([x, y]) =
+            view.camera
+                .project([o.position[0], o.position[2] + height + 8.0, o.position[1]])
+        else {
+            continue;
+        };
+        if !(TOP_BAR + 14.0..PANEL_TOP).contains(&y) || !(0.0..1200.0).contains(&x) {
+            continue;
+        }
+        let label = format!("${cash}");
+        let w = label.len() as f32 * 7.2;
+        c.rect(x - w / 2.0 - 3.0, y - 3.0, w + 6.0, 14.0, PANEL);
+        c.text(x - w / 2.0, y, 1.2, &label, GOLD);
     }
     shot_lines(c, player, view);
     for at in player.world.core().beams() {
@@ -495,6 +555,8 @@ fn selection_panel(c: &mut Canvas, hud: &Hud) {
             && site.under_construction
         {
             status = format!("CONSTRUCTION {:.1}%", site.percent);
+        } else if let Some(cash) = core.warehouse_cash(id) {
+            status = format!("SUPPLIES ${cash}");
         } else if let Some((label, _)) = crate::presentation::ai_label(player, id) {
             status = label;
             if let Some(boxes) = core.truck_boxes(id) {
@@ -527,8 +589,27 @@ fn command_grid(c: &mut Canvas, hud: &Hud) {
             _ => (BUTTON_OFF, MUTED),
         };
         c.rect(x, y, w, h, back);
-        for (line, words) in wrap(&slot.label, 13).iter().take(3).enumerate() {
-            c.text(x + 3.0, y + 4.0 + line as f32 * 9.0, 1.0, words, text);
+        let image = hud.view.and_then(|view| {
+            let name = hud
+                .player
+                .control_bar
+                .button_images
+                .get(&slot.button.name)?;
+            view.art.regions.get(name).copied()
+        });
+        if let Some(uv) = image {
+            let tint = match slot.availability {
+                Availability::Ready if inside(hud.cursor, rect) => [1.2; 3],
+                Availability::Ready => [1.0; 3],
+                Availability::Done => [0.55, 0.8, 0.55],
+                _ => [0.3; 3],
+            };
+            c.image([x + 2.0, y + 2.0, w - 4.0, h - 4.0], uv, tint);
+            c.rect(x + 2.0, y + h - 13.0, w - 4.0, 11.0, PANEL);
+        } else {
+            for (line, words) in wrap(&slot.label, 13).iter().take(3).enumerate() {
+                c.text(x + 3.0, y + 4.0 + line as f32 * 9.0, 1.0, words, text);
+            }
         }
         if let Some(cost) = slot.cost.filter(|&cost| cost > 0) {
             c.text(x + 3.0, y + h - 10.0, 1.0, &format!("${cost}"), GOLD);

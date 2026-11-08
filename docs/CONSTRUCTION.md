@@ -75,8 +75,18 @@ Death OCL/FX/script callbacks remain explicitly unsupported.
 `base::dozer_structures` checks site creation at tick 31 ($9200, one health,
 no power), pause/resume, completed health 800/five power, full refund and footprint
 reuse, ending with two completed plants, $8400 and ten power before the sale. The HUD
-shows progress, cash and power. Construction-state meshes/crane clips are unported: the first normal
-ABPWRPLANT model appears at completion. Its required single-pass material/shader
+shows progress, cash and power. During construction the body rises from below the
+terrain using `W3DModelDraw::adjustTransformMtx`'s construction-percent offset.
+Auxiliary daytime `PARTIALLY_CONSTRUCTED` draw modules supply the stock scaffold:
+its embedded MANUAL/START_FRAME_LAST clip is sampled at its fully raised pose.
+The scaffold stays at the site transform while the body rises, including interrupted
+construction and selling; completion, removal and restart remove it. Fog ghosts
+retain the scaffold with their frozen construction height. Scaffold erection/teardown
+transitions, construction-state body/crane clips, night/snow variants and particles
+remain unsupported. Installed viewer command-path checks cover immediate scaffold
+placement, completion/removal on restart, and read-only HUD preparation. These are
+source-derived/local integration checks; visual review is pending in [UAT](UAT.md).
+The required single-pass material/shader
 arrays, untextured meshes and alpha test are supported; triangles with mixed vertex
 materials still reject. Alpha testing uses the original `0x60` reference with
 GREATEREQUAL. Full lighting, draw-module selection, plant animation/particles and

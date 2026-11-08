@@ -63,13 +63,17 @@ cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json
 You are USA (north) against the stock USA AI on Tournament Desert. The command grid
 (`ControlBar::getCommandAvailability`, `processCommandUI`) shows the selection's stock
 `CommandSet` slots with their `generals.csf` labels and hotkeys, odd slots on the top row;
-gray buttons are restricted, green ones done or in progress. Dozer buttons arm a placement:
+stock ButtonImage artwork fills the buttons, with labels on hover and costs/hotkeys
+overlaid; dim buttons are restricted, green ones done or in progress. Dozer buttons arm a placement:
 a ghost follows the cursor, green when `isLocationLegalToBuild` passes; press to anchor,
 drag to rotate, release to build, right click to cancel. Attack-move, guard and rally
 buttons arm the next ground click. A group shows OK_FOR_MULTI_SELECT buttons only.
-Boundaries: labels instead of the original button art, no tooltips' description text,
+The bottom panel uses the stock faction frame artwork with the existing minimap,
+selection and playback layout. Visible supply warehouses show their remaining cash
+above the pile/dock; delivery centers and GLA Supply Stashes do not hold finite supplies.
+Boundaries: no tooltips' description text,
 special powers, sciences and other unported commands stay gray, a rising model stands in
-for the construction clip plane, and the fog is multiplied into terrain. Models follow the body's
+for the construction clip plane inside the stock scaffold, and the fog is multiplied into terrain. Models follow the body's
 REALLYDAMAGED and RUBBLE states; dotted lines mark recent shots until weapon FX are ported. Fog draws only the local
 player's view (`getShroudedStatus`): other players' objects draw and pick while a cell they
 touch is clear. Ghost objects (`W3DGhostObject`): an immobile drawn object that fogs keeps
@@ -126,3 +130,20 @@ stock-executable compatibility.
 Each template with `SKL.ANIM` clips animates per actor from its conditions (DYING, then
 USING_WEAPON_A, then MOVING, else the first default idle clip); other models stay static. Random
 idle selection, transitions and vehicle turrets are not ported.
+
+## Stock interface artwork
+
+`CommandButton::ButtonImage` resolves through the catalog's `MappedImage` definitions.
+`Image::parseImageCoords` supplies the stock rectangles; localized English sheets
+precede common art, with DDS replacement precedence inside each directory. The viewer
+packs the referenced rectangles into one bounded atlas and uploads it once. The same
+headless preparation serves both the command grid and promotions. Missing images keep
+the text fallback; rotated mapped images and atlas overflow reject explicitly.
+This adds original artwork, not the original window layout, fonts or complete tooltips.
+
+Supply labels read the warehouse's remaining boxes times `ValuePerSupplyBox`;
+only visible live warehouses display them, so fogged buildings cannot reveal harvesting.
+The selected warehouse's status also shows its remaining cash. Source-derived/local
+integration evidence: installed viewer preparation checks localized artwork and supply
+cash; HUD preparation leaves the authoritative checksum unchanged. GPU appearance
+remains pending in [UAT](UAT.md).

@@ -3,7 +3,10 @@
 The viewer displays the original Ranger mesh with its original skeleton, stock
 diffuse textures and condition-driven idle/rifle-fire/run clips in every map
 scenario ([VIEWER](VIEWER.md)). The CLI and viewer use the same bounded W3D reader
-and base-pose builder, outside authoritative gameplay.
+and base-pose builder, outside authoritative gameplay. Raw animation loading also accepts
+a single clip embedded beside a model's hierarchy and meshes, for the
+[construction scaffolds](CONSTRUCTION.md#presentation-and-evidence); ambiguous
+multiple raw clips still reject.
 
 ```bash
 ./target/release/rsage --json assets model --profile artifacts/stock.json \
