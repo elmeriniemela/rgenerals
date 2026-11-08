@@ -821,6 +821,8 @@ pub enum Message {
     GetRepaired { target: u32 },
     /// MSG_GET_HEALED: the selected infantry enter a heal pad.
     GetHealed { target: u32 },
+    /// MSG_EXIT: `object` leaves the single selected container.
+    Exit { object: u32 },
     /// MSG_SWITCH_WEAPONS: the selected group locks a weapon slot until switched again.
     SwitchWeapons { slot: usize },
     /// MSG_DO_WEAPON_AT_LOCATION / MSG_DO_WEAPON_AT_OBJECT: lock a slot until the attack
@@ -4405,6 +4407,34 @@ impl World {
                 if let Some(members) = group {
                     self.group_get_repaired(&members, target);
                 }
+            }
+            Message::Exit { object } => {
+                // getSingleObjectFromSelection; the rider must be the player's own.
+                let Some(&[container]) = group.as_deref() else {
+                    return;
+                };
+                let Some(index) = self.index(object) else {
+                    return;
+                };
+                if self.objects[index].as_ref().unwrap().actor.player != player {
+                    return;
+                }
+                self.release_weapon_lock(index, false);
+                self.command(
+                    object,
+                    CommandSource::Player,
+                    |ai, view, rng, effects, _, ctx| {
+                        ai.exit_object(
+                            view,
+                            object,
+                            rng,
+                            effects,
+                            ctx,
+                            container,
+                            CommandSource::Player,
+                        )
+                    },
+                );
             }
             Message::SwitchWeapons { slot } => {
                 for id in group.unwrap_or_default() {

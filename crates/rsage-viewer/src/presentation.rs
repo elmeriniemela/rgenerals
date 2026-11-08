@@ -212,6 +212,7 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
         Message::GetRepaired { target } => format!("GET_REPAIRED {target}"),
         Message::GetHealed { target } => format!("GET_HEALED {target}"),
         Message::SwitchWeapons { slot } => format!("SWITCH_WEAPONS {slot}"),
+        Message::Exit { object } => format!("EXIT {object}"),
         Message::DoWeaponAtLocation { slot, position, .. } => {
             format!("DO_WEAPON {slot} AT {:.0},{:.0}", position[0], position[1])
         }

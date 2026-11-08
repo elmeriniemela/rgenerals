@@ -233,3 +233,27 @@ fn script_loads_team_transports() {
         ],
     }));
 }
+
+/// A rider's exit button (MSG_EXIT with the Humvee selected) lets only that Ranger out.
+#[test]
+fn exit_one_rider() {
+    play(json!({
+        "money": [[1, 0]],
+        "objects": [
+            [1, "AmericaVehicleHumvee", [520.0, 560.0, 40.0]],
+            [1, "AmericaInfantryRanger", [560.0, 540.0, 40.0]],
+            [1, "AmericaInfantryRanger", [565.0, 580.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2, 3]}],
+            [2, 1, {"type": "enter", "target": 1}],
+            [150, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [151, 1, {"type": "exit", "object": 3}],
+        ],
+        "expect": [
+            {"tick": 140, "object": 3, "see": "Both Rangers ride", "inside": 1},
+            {"tick": 300, "object": 3, "see": "The chosen Ranger got out", "inside": 0},
+            {"tick": 300, "object": 2, "see": "The other still rides", "inside": 1},
+        ],
+    }));
+}

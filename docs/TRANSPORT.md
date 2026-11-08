@@ -20,6 +20,7 @@ and die with it.
 | Passengers fire | `isAbleToAttack`/`TransportContain::isPassengerAllowedToFire` (infantry, `PassengersAllowedToFire`, uncontained container); a held rider is not mobile, so it fights only in range | `passenger_may_fire`, `attack_inputs`, `mobile()` |
 | Container dies | `OpenContain::onDie` (DieMux): `processDamageToContained` (UNRESISTABLE share of max health, BURNED or NORMAL death, kill at 100%), `removeAllContained` with `scatterToNearbyPosition` (two draws) | `contain_on_die`, `scatter_to_nearby_position` |
 | Evacuate | MSG_EVACUATE `groupEvacuate` -> `orderAllPassengersToExit` -> `aiExit` | `Message::Evacuate`, `Ai::exit_object` |
+| Exit one | EXIT_CONTAINER buttons hold the riders in contain order up to `getContainMax` (the rest disabled, `populateCommand`); MSG_EXIT: the single selected container, the player's own rider, temporary lock released, `aiExit` | `Message::Exit`, viewer `command_slots` |
 | Exit | `AIExitState`: `isExitBusy` (ExitDelay), `reserveDoorForExit` (`validMovementTerrain`), `exitObjectViaDoor` (ExitStartNN/ExitEndNN bones cycling, `adjustToPossibleDestination`, `aiFollowPath`) | AI_EXIT, `exit_via_door` |
 
 Capacity counts `TransportSlotCount` against `Slots` (with extra slots for multi-slot
@@ -37,7 +38,8 @@ redeploys, `PassengersInTurret`, transport object-attack orders passed to passen
 `GoAggressiveOnExit` attitude
 (the mood matrix is not ported), exit bones without numbers on
 multi-path models, enter/exit wanters, stealth garrisons, enemy-held
-containers, airborne transports (`DelayExitInAir`, Chinook), door animation and sounds.
+containers, airborne transports (`DelayExitInAir`, Chinook), door animation and sounds,
+the rider cameos on exit buttons (the viewer labels them with the rider's template).
 
 ## Assault transports
 

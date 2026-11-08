@@ -59,6 +59,8 @@ pub struct Slot {
     pub hotkey: Option<char>,
     pub availability: Availability,
     pub cost: Option<i32>,
+    /// The rider an EXIT_CONTAINER slot lets out.
+    pub rider: Option<u32>,
 }
 /// One production queue row; pressing it cancels the entry.
 #[derive(Debug, Clone)]
@@ -478,6 +480,7 @@ fn slot_of(player: &Playback, id: u32, slot: usize, name: &str) -> Option<Slot> 
         label,
         hotkey,
         availability,
+        rider: None,
     })
 }
 /// The command bar for the selection (`ControlBar::switchToContext`): a structure under
@@ -506,6 +509,7 @@ pub fn command_slots(player: &Playback) -> Vec<Slot> {
             hotkey: None,
             availability: Availability::Ready,
             cost: None,
+            rider: None,
         }];
     }
     let set = |id: u32| {
@@ -520,7 +524,39 @@ pub fn command_slots(player: &Playback) -> Vec<Slot> {
             .map_or(&[][..], Vec::as_slice)
     };
     let mut slots: Vec<Slot> = vec![];
+    // populateCommand: EXIT_CONTAINER slots up to getContainMax, filled with the riders
+    // in contain order; the rest show disabled.
+    let riders = core.riders(first);
+    let capacity = core.contain_max(first).unwrap_or(0).max(0) as usize;
+    let mut inventory = 0;
     for (slot, name) in set(first) {
+        if let Some(button) = core
+            .command_button(name)
+            .filter(|b| b.command == "EXIT_CONTAINER" && group.len() == 1)
+        {
+            inventory += 1;
+            if inventory > capacity {
+                continue;
+            }
+            let rider = riders.get(inventory - 1).copied();
+            let label = rider
+                .and_then(|r| core.object(r))
+                .map_or(String::new(), |o| player.templates[o.template].name.clone());
+            slots.push(Slot {
+                slot: *slot,
+                button: button.clone(),
+                label,
+                hotkey: None,
+                availability: if rider.is_some() {
+                    Availability::Ready
+                } else {
+                    Availability::Restricted
+                },
+                cost: None,
+                rider,
+            });
+            continue;
+        }
         let Some(mut entry) = slot_of(player, first, *slot, name) else {
             continue;
         };
@@ -579,6 +615,7 @@ pub fn purchase_slots(player: &Playback) -> Vec<(String, Slot)> {
                     hotkey,
                     availability,
                     cost: None,
+                    rider: None,
                 },
             ));
         }
@@ -694,6 +731,7 @@ pub fn press_slot(player: &mut Playback, slot: &Slot) -> (Option<Message>, Optio
                 at_position: button.has_option("NEED_TARGET_POS"),
             }),
         ),
+        "EXIT_CONTAINER" => (slot.rider.map(|object| Message::Exit { object }), None),
         "SELL" => (Some(Message::Sell), None),
         "STOP" => (Some(Message::DoStop), None),
         "EVACUATE" => (Some(Message::Evacuate), None),

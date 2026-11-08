@@ -142,6 +142,10 @@ impl World {
             _ => None,
         })
     }
+    /// `getContainMax`: the transport's slot capacity.
+    pub fn contain_max(&self, id: u32) -> Option<i32> {
+        Some(self.transport_data(self.index(id)?)?.slots)
+    }
     /// The riders of a container, in contain-list order.
     pub fn riders(&self, id: u32) -> Vec<u32> {
         self.object(self.tunnel_primary(id))

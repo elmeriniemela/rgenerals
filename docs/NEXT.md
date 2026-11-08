@@ -51,8 +51,8 @@ in its owning feature doc.
   with the AI's heal-pad search ([TRANSPORT](TRANSPORT.md#healing-ambulance-autohealbehavior-and-heal-pads)),
   are connected, as is CIA Intelligence ([PARTITION](PARTITION.md#shroud-and-fog)).
   Weapon buttons (Ranger flash-bangs, Comanche rocket pods; Burton's knife untested) work
-  ([ATTACK](ATTACK.md#weapon-locks)). Still unusable: the Chinook's COMBATDROP and the
-  per-rider EXIT_CONTAINER buttons. Remaining unported base-USA modules: the Ambulance
+  ([ATTACK](ATTACK.md#weapon-locks)). Per-rider exit buttons work
+  ([TRANSPORT](TRANSPORT.md#lifecycle)). Still unusable: the Chinook's COMBATDROP. Remaining unported base-USA modules: the Ambulance
   and Biohazard Tech cleanup (`CleanupHazardUpdate`/`CleanupAreaPower`) and the
   Avenger/Paladin point-defense parts still listed in their docs.
 

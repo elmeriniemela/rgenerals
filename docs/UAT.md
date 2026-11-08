@@ -251,3 +251,9 @@ the grenade button, then the machine gun button; the active one shows checked an
 Rangers fire what is chosen. Research Rocket Pods, select a Comanche, press Fire Rocket
 Pods and click the ground near enemies: it should fire a rocket volley there, then return
 to its gun. Colonel Burton's knife button attacks the clicked unit. Mode voices are absent.
+
+## Rider exit buttons
+
+`scenarios/skirmish-play-usa.json`: load two Rangers into a Humvee and select it. The
+first exit buttons should name the riders (the rest stay disabled); pressing one lets just
+that Ranger out. Rider portraits are not drawn on the buttons.
