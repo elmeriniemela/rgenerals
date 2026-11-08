@@ -418,6 +418,10 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                         names
                     }
                     rsage_sim::objects::ModuleData::CreateObjectDie { ocl, .. } => vec![ocl],
+                    rsage_sim::objects::ModuleData::Topple { data, .. } => {
+                        wanted.extend(data.stump.iter().filter(|t| store.contains(t)).cloned());
+                        vec![]
+                    }
                     rsage_sim::objects::ModuleData::EjectPilot { air, ground, .. } => {
                         air.iter().chain(ground).collect()
                     }
@@ -904,6 +908,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::PointDefenseLaser { .. } => ("PointDefenseLaserUpdate", true),
                 ModuleData::Poisoned { .. } => ("PoisonedBehavior", true),
                 ModuleData::PilotFindVehicle { .. } => ("PilotFindVehicleUpdate", true),
+                ModuleData::Topple { .. } => ("ToppleUpdate", true),
                 ModuleData::OclUpdate { .. } => ("OCLUpdate", true),
                 ModuleData::Slaved { .. } => ("SlavedUpdate", true),
                 ModuleData::Flammable { .. } => ("FlammableUpdate", true),

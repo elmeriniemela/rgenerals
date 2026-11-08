@@ -691,6 +691,8 @@ impl World {
         for &[first, second] in contacts {
             self.squish_collide(first, second, emit);
             self.squish_collide(second, first, emit);
+            self.topple_collide(first, second);
+            self.topple_collide(second, first);
             let (Some(a), Some(b)) = (self.index(first), self.index(second)) else {
                 continue;
             };

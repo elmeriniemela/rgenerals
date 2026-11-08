@@ -526,3 +526,24 @@ fn elite_units_repair_themselves() {
         ],
     }));
 }
+
+/// A Crusader drives through a palm tree: on contact the tree starts to topple (its stump
+/// appears), falls and bounces for a second, dies TOPPLED and sinks away 20 seconds later.
+#[test]
+fn a_tank_topples_a_tree() {
+    play(json!({
+        "objects": [[1, 2, "TreePalm1", [700.0, 550.0, 40.0]], [2, 1, "AmericaTankCrusader", [600.0, 550.0, 40.0]]],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [2, 1, {"type": "do_move_to", "position": [800.0, 550.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 62, "object": 3, "see": "The tree stands", "removed": true},
+            {"tick": 63, "object": 3, "see": "The touching tank topples it, leaving a stump", "unit": "TreeSpruceStump", "near": [700, 550], "within": 1},
+            {"tick": 92, "object": 1, "see": "The tree is still falling", "health": 50.0, "dead": false},
+            {"tick": 93, "object": 1, "see": "It lies down and dies", "dead": true},
+            {"tick": 690, "object": 1, "see": "The fallen tree still lies there", "dead": true},
+            {"tick": 700, "object": 1, "see": "It is gone after 20 seconds", "removed": true},
+        ],
+    }));
+}

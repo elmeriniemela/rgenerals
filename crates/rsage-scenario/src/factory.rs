@@ -1350,6 +1350,19 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     },
                 }
             }
+            "ToppleUpdate" => ModuleData::Topple {
+                tag,
+                data: rsage_sim::objects::topple::ToppleData {
+                    stump: field_text(fields, "StumpName"),
+                    kill_when_start: boolean(fields, "KillWhenStartToppling", false),
+                    kill_when_toppled: boolean(fields, "KillWhenFinishedToppling", true),
+                    kill_stump: boolean(fields, "KillStumpWhenToppled", false),
+                    left_or_right_only: boolean(fields, "ToppleLeftOrRightOnly", false),
+                    initial_velocity: real(fields, "InitialVelocityPercent", 0.2),
+                    initial_accel: real(fields, "InitialAccelPercent", 0.01),
+                    bounce_velocity: real(fields, "BounceVelocityPercent", 0.3),
+                },
+            },
             "PilotFindVehicleUpdate" => ModuleData::PilotFindVehicle {
                 tag,
                 scan_frames: uint(fields, "ScanRate", 0),

@@ -372,6 +372,20 @@ plus the money earned. Evidence: the `score` checks of
 Not ported: the score screen, `ReplaceObjectUpgrade`'s structure completion, and the
 academy statistics (client-side advice that changes no game rule).
 
+## Toppling
+
+`ToppleUpdate` (trees): a touching object whose `CrusherLevel` is above 1 topples it away
+from itself at the crusher's speed (`onCollide`, `applyTopplingForce`). The tree creates
+its `StumpName` object (neutral) at once, tips over at `InitialVelocityPercent` of that
+speed accelerating by `InitialAccelPercent` while turning its yaw across the fall
+direction, bounces back at `BounceVelocityPercent` at the angular limit (just short of 90
+degrees) until the rebound is below 0.01, then dies TOPPLED (unresistable, sourceless:
+its SlowDeathBehavior sinks and removes it). The tilt is simulated but drawn yaw-only.
+Evidence: `combat::a_tank_topples_a_tree`. Not ported: `ToppleLeftOrRightOnly`'s
+pathfind removal (a boundary; no stock tree sets it), `ReorientToppledRubble`, the FX,
+sway and shadow changes, and toppling by blasts (`WaveGuideUpdate`,
+`NeutronMissileSlowDeathUpdate`, `TensileFormationUpdate`).
+
 ## Damage states
 
 An ActiveBody's BodyDamageType follows its health ratio (`calcDamageState`): above

@@ -53,6 +53,7 @@ mod supply;
 mod targeting;
 mod team_scripts;
 mod teams;
+pub mod topple;
 mod triggers;
 mod upgrade;
 mod veterancy;
@@ -332,6 +333,11 @@ pub enum ModuleData {
         tag: String,
         data: point_defense::PointDefenseData,
     },
+    /// ToppleUpdate: a crusher topples the object.
+    Topple {
+        tag: String,
+        data: topple::ToppleData,
+    },
     /// PilotFindVehicleUpdate: an idle AI pilot enters a nearby vehicle.
     PilotFindVehicle {
         tag: String,
@@ -469,6 +475,7 @@ impl ModuleData {
             | Self::FireWeaponUpdate { tag, .. }
             | Self::PointDefenseLaser { tag, .. }
             | Self::PilotFindVehicle { tag, .. }
+            | Self::Topple { tag, .. }
             | Self::Poisoned { tag, .. }
             | Self::Stealth { tag, .. }
             | Self::OclUpdate { tag, .. }
@@ -920,6 +927,8 @@ pub struct Object {
     defector_until: u32,
     /// PointDefenseLaserUpdate state by module slot.
     point_defense: BTreeMap<usize, point_defense::PointDefense>,
+    /// ToppleUpdate's falling state.
+    topple: Option<topple::Topple>,
     /// PilotFindVehicleUpdate's `m_didMoveToBase`.
     moved_to_base: bool,
     /// PoisonedBehavior state by module slot.
@@ -1180,6 +1189,9 @@ struct RetainedSpecs {
 #[derive(Debug, Clone, Serialize)]
 pub struct MoveSpec {
     pub locomotor: crate::locomotor::Definition,
+    /// CrusherLevel.
+    #[serde(default)]
+    pub crusher_level: i32,
     /// Locomotor CloseEnoughDist.
     pub close_enough: f32,
     pub crusher: bool,
@@ -1992,6 +2004,7 @@ impl World {
             defector_until: 0,
             point_defense: BTreeMap::new(),
             moved_to_base: false,
+            topple: None,
             poison: BTreeMap::new(),
             subdual_damage: 0.0,
             subdued: false,
@@ -4137,6 +4150,7 @@ impl World {
                 ModuleData::FireWeaponUpdate { .. } => self.update_fire_weapon(index, slot),
                 ModuleData::PointDefenseLaser { .. } => self.update_point_defense(index, slot),
                 ModuleData::PilotFindVehicle { .. } => self.update_pilot_find_vehicle(index, slot),
+                ModuleData::Topple { .. } => self.update_topple(index, slot),
                 ModuleData::Poisoned { .. } => self.update_poisoned(index, slot),
                 ModuleData::OclUpdate { .. } => self.update_ocl(index, slot),
                 ModuleData::Slaved { .. } => self.update_slaved(index, slot),
@@ -5895,6 +5909,16 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::Stealth { .. }
         | ModuleData::StealthDetector { .. } => update,
         ModuleData::Poisoned { .. } => update,
+        ModuleData::Topple { data, .. } => {
+            update
+                && [
+                    data.initial_velocity,
+                    data.initial_accel,
+                    data.bounce_velocity,
+                ]
+                .iter()
+                .all(|v| v.is_finite())
+        }
         ModuleData::PilotFindVehicle {
             scan_range,
             min_health,

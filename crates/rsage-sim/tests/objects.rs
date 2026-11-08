@@ -901,6 +901,7 @@ fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> Wo
             thrust: None,
         },
         crusher: false,
+        crusher_level: 0,
         close_enough: 1.0,
         group_priority: 1,
         surfaces: rsage_sim::pathfinding::LOCOMOTORSURFACE_GROUND,

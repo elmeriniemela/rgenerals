@@ -1186,6 +1186,10 @@ impl Store {
         Ok(Some(rsage_sim::objects::MoveSpec {
             locomotor,
             crusher: matches!(thing.field("CrusherLevel"), Some(Value::Int(v)) if *v > 0),
+            crusher_level: match thing.field("CrusherLevel") {
+                Some(Value::Int(v)) => *v,
+                _ => 0,
+            },
             close_enough,
             group_priority: match field("GroupMovementPriority") {
                 None => 1,

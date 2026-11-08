@@ -68,3 +68,7 @@ it shows the elite chevron, its health bar refills slowly without a repair unit.
 
 Parachute pilot: get a Comanche to veteran and let a Patriot battery shoot it down. When
 its blades fly off, a pilot drops out under a parachute and lands near the crash.
+
+Toppling: drive a tank through a palm tree. The tree falls over away from the tank (the
+viewer shows only its turn, not its tilt), a stump appears, and the fallen tree sinks away
+after about 20 seconds.

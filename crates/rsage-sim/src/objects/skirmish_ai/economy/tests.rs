@@ -156,6 +156,7 @@ fn world() -> World {
         },
         close_enough: 1.0,
         crusher: false,
+        crusher_level: 0,
         group_priority: 0,
         surfaces: 1,
         bounding_radius: 1.0,

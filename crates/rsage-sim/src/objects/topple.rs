@@ -1,0 +1,232 @@
+//! `ToppleUpdate`: a crusher above CrusherLevel 1 that touches a tree topples it away
+//! from itself; the tree tips over, bounces and dies TOPPLED, leaving its stump. See
+//! docs/OBJECTS.md#toppling.
+use super::*;
+use crate::matrix::Matrix;
+use rsage_compat::numeric::atan2;
+use std::f32::consts::PI;
+
+/// `ANGULAR_LIMIT`: slightly less than 90 degrees.
+const ANGULAR_LIMIT: f32 = PI / 2.0 - PI / 64.0;
+const VELOCITY_BOUNCE_LIMIT: f32 = 0.01;
+/// `TOPPLE_OPTIONS_NO_BOUNCE`.
+pub const NO_BOUNCE: u32 = 1;
+
+/// `ToppleUpdateModuleData`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ToppleData {
+    pub stump: Option<String>,
+    pub kill_when_start: bool,
+    pub kill_when_toppled: bool,
+    pub kill_stump: bool,
+    pub left_or_right_only: bool,
+    pub initial_velocity: f32,
+    pub initial_accel: f32,
+    pub bounce_velocity: f32,
+}
+/// A falling or fallen object (`TOPPLE_FALLING` / `TOPPLE_DOWN`).
+#[derive(Debug, Clone)]
+pub(super) struct Topple {
+    direction: [f32; 2],
+    velocity: f32,
+    acceleration: f32,
+    accumulation: f32,
+    angle_steps: i32,
+    angle_delta: f32,
+    options: u32,
+    stump: Option<u32>,
+    down: bool,
+    /// The object's transform, tilting as it falls (presented yaw-only).
+    transform: Matrix,
+}
+
+impl World {
+    fn topple_data(&self, index: usize) -> Option<(usize, ToppleData)> {
+        let o = self.objects[index].as_ref()?;
+        o.modules.iter().enumerate().find_map(|(slot, m)| match m {
+            ModuleData::Topple { data, .. } => Some((slot, data.clone())),
+            _ => None,
+        })
+    }
+    /// `ToppleUpdate::onCollide`: a crusher above level 1 topples the object away from
+    /// itself at its speed.
+    pub(super) fn topple_collide(&mut self, id: u32, other: u32) {
+        let (Some(j), Some(k)) = (self.index(id), self.index(other)) else {
+            return;
+        };
+        let level = self
+            .retained
+            .move_specs
+            .get(self.objects[k].as_ref().unwrap().template)
+            .and_then(|s| s.as_ref())
+            .map_or(0, |s| s.crusher_level);
+        if level <= 1 || self.topple_data(j).is_none() {
+            return;
+        }
+        let (p, q) = (
+            self.objects[j].as_ref().unwrap().position,
+            self.objects[k].as_ref().unwrap().position,
+        );
+        let speed = self.physics.get(&other).map_or(0.0, |(_, ph)| {
+            let v = ph.snapshot().velocity;
+            (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
+        });
+        self.topple(j, [p[0] - q[0], p[1] - q[1]], speed, 0);
+    }
+    /// `Object::topple` (an upright object only) and `applyTopplingForce`.
+    pub(super) fn topple(&mut self, index: usize, direction: [f32; 2], speed: f32, options: u32) {
+        let Some((slot, data)) = self.topple_data(index) else {
+            return;
+        };
+        let o = self.objects[index].as_ref().unwrap();
+        if o.topple.is_some() || Self::effectively_dead(o) {
+            return;
+        }
+        let (id, position) = (o.actor.id, o.position);
+        let now = self.tick;
+        if let Some(h) = self.module_handle(index, slot) {
+            self.scheduler.set_wake_delay(h, now, SLEEP_NONE);
+        }
+        if data.kill_when_start {
+            if let Some(h) = self.module_handle(index, slot) {
+                self.scheduler.set_wake_delay(h, now, SLEEP_FOREVER);
+            }
+            self.kill_object(id);
+            return;
+        }
+        let length = direction[0].hypot(direction[1]);
+        let mut direction = if length > 0.0 {
+            [direction[0] / length, direction[1] / length]
+        } else {
+            [0.0, 0.0]
+        };
+        let velocity = speed * data.initial_velocity;
+        let current = normalize_angle(self.partition_angle(id));
+        let mut topple_angle = normalize_angle(atan2(direction[1], direction[0]));
+        if data.left_or_right_only {
+            topple_angle = angle_closest_to(current + PI / 2.0, current - PI / 2.0, topple_angle);
+            direction = [topple_angle.cos(), topple_angle.sin()];
+            self.boundary(id, "topple: left-or-right pathfind removal not ported");
+        }
+        let desired = angle_closest_to(topple_angle + PI / 2.0, topple_angle - PI / 2.0, current);
+        let steps =
+            rsage_compat::numeric::real_to_int_floor(ANGULAR_LIMIT / (velocity * 2.0)).max(1);
+        // The stump belongs to no team (the neutral player).
+        let stump = data.stump.as_ref().and_then(|name| {
+            let angle = self.partition_angle(id);
+            self.new_payload_object(name, MAP_PLAYER_BASE, position, angle)
+        });
+        let transform = Matrix::from_yaw(position, current);
+        self.objects[index].as_mut().unwrap().topple = Some(Topple {
+            direction,
+            velocity,
+            acceleration: speed * data.initial_accel,
+            accumulation: 0.0,
+            angle_steps: steps,
+            angle_delta: (desired - current) / steps as f32,
+            options,
+            stump,
+            down: false,
+            transform,
+        });
+    }
+    fn partition_angle(&self, id: u32) -> f32 {
+        self.partition
+            .as_ref()
+            .and_then(|p| p.entry(id))
+            .map_or(0.0, |e| e.angle)
+    }
+    /// `ToppleUpdate::update`.
+    pub(super) fn update_topple(&mut self, index: usize, slot: usize) -> u32 {
+        let ModuleData::Topple { data, .. } =
+            self.objects[index].as_ref().unwrap().modules[slot].clone()
+        else {
+            return SLEEP_FOREVER;
+        };
+        let id = self.objects[index].as_ref().unwrap().actor.id;
+        let position = self.objects[index].as_ref().unwrap().position;
+        let Some(t) = self.objects[index].as_mut().unwrap().topple.as_mut() else {
+            return SLEEP_FOREVER;
+        };
+        if t.down {
+            return SLEEP_FOREVER;
+        }
+        if t.angle_steps > 0 {
+            t.transform.in_place_pre_rotate_z(t.angle_delta);
+            t.angle_steps -= 1;
+        }
+        let step = t.velocity.min(ANGULAR_LIMIT - t.accumulation);
+        let step = if t.accumulation + t.velocity > ANGULAR_LIMIT {
+            step
+        } else {
+            t.velocity
+        };
+        t.transform.in_place_pre_rotate_x(-step * t.direction[1]);
+        t.transform.in_place_pre_rotate_y(step * t.direction[0]);
+        t.accumulation += step;
+        let mut killed = false;
+        let mut stump = None;
+        if t.accumulation >= ANGULAR_LIMIT && t.velocity > 0.0 {
+            t.velocity *= -data.bounce_velocity;
+            if t.options & NO_BOUNCE != 0 || t.velocity.abs() < VELOCITY_BOUNCE_LIMIT {
+                t.velocity = 0.0;
+                t.down = true;
+                killed = data.kill_when_toppled;
+                stump = t.stump.filter(|_| data.kill_stump);
+            }
+        } else {
+            t.velocity += t.acceleration;
+        }
+        let angle = t.transform.z_rotation();
+        if let Some(p) = self.partition.as_mut() {
+            let _ = p.set_transform(id, position, angle);
+        }
+        // deathByToppling: unresistable, TOPPLED, without a source.
+        if killed {
+            self.damage_from(
+                id,
+                0,
+                HUGE_DAMAGE,
+                crate::damage_types::DamageType::Unresistable,
+                "TOPPLED",
+            );
+        }
+        if let Some(stump) = stump {
+            self.damage_from(
+                stump,
+                0,
+                HUGE_DAMAGE,
+                crate::damage_types::DamageType::Unresistable,
+                "TOPPLED",
+            );
+        }
+        SLEEP_NONE
+    }
+}
+
+/// `HUGE_DAMAGE_AMOUNT`.
+const HUGE_DAMAGE: f32 = 999_999.0;
+
+fn normalize_angle(mut a: f32) -> f32 {
+    while a > PI {
+        a -= 2.0 * PI;
+    }
+    while a <= -PI {
+        a += 2.0 * PI;
+    }
+    a
+}
+/// `stdAngleDiff`.
+fn angle_diff(a: f32, b: f32) -> f32 {
+    normalize_angle(a - b)
+}
+/// `angleClosestTo`.
+fn angle_closest_to(a1: f32, a2: f32, desired: f32) -> f32 {
+    let (a1, a2) = (normalize_angle(a1), normalize_angle(a2));
+    if angle_diff(desired, a1).abs() < angle_diff(desired, a2).abs() {
+        a1
+    } else {
+        a2
+    }
+}
