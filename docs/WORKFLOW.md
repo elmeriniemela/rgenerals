@@ -120,6 +120,7 @@ placement, local links and the STATUS/NEXT budgets.
 | PLAN | Milestones and long-term requirements | When the roadmap changes |
 | README | Setup, build, play and test commands | When setup changes |
 | CLI | Every command-line tool: usage and purpose | When a command or flag changes |
+| CI | The self-hosted runner and its workflow | When the CI setup changes |
 
 Default `rg` excludes the reference trees and generated vectors through `.rgignore`;
 explicitly use `rg --no-ignore <pattern> assets/<tree>/<path>` for targeted
