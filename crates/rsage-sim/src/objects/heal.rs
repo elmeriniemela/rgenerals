@@ -21,7 +21,72 @@ pub struct AutoHealData {
     pub trigger: crate::upgrade::Trigger,
 }
 
+/// `AutoFindHealingUpdateModuleData`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AutoFindHealingData {
+    /// ScanRate in frames.
+    pub scan_frames: u32,
+    pub scan_range: f32,
+    pub never_heal: f32,
+    pub always_heal: f32,
+}
+
 impl World {
+    /// `AutoFindHealingUpdate::update`: every ScanRate frames a computer player's idle
+    /// unit at or below NeverHeal of its health gets healed at the closest HEAL_PAD in
+    /// ScanRange, whoever owns it (`canGetHealedAt` then refuses others' pads). The
+    /// AlwaysHeal test sits after an early return in the original, so it never acts.
+    pub(super) fn update_auto_find_healing(
+        &mut self,
+        index: usize,
+        data: &AutoFindHealingData,
+    ) -> u32 {
+        let o = self.objects[index].as_ref().unwrap();
+        let computer = self
+            .players
+            .as_ref()
+            .and_then(|p| p.player(o.actor.player))
+            .is_some_and(|p| p.kind == crate::players::Kind::Computer);
+        if !computer {
+            return SLEEP_NONE;
+        }
+        let o = self.objects[index].as_mut().unwrap();
+        if o.heal_scan > 0 {
+            o.heal_scan -= 1;
+            return SLEEP_NONE;
+        }
+        o.heal_scan = data.scan_frames;
+        let (id, position) = (o.actor.id, o.position);
+        if !o.has_body
+            || o.actor.health > o.max_health * data.never_heal
+            || !o.ai.as_ref().is_some_and(|a| a.is_idle())
+        {
+            return SLEEP_NONE;
+        }
+        let Some(partition) = self.partition.as_ref() else {
+            return SLEEP_NONE;
+        };
+        let mut pads = partition.in_range(position, data.scan_range, |other| {
+            let o = self.object(other)?;
+            self.templates[o.template].is_kind_of("HEAL_PAD").then(|| {
+                let (dx, dy) = (o.position[0] - position[0], o.position[1] - position[1]);
+                dx * dx + dy * dy
+            })
+        });
+        // The iterator lists the last encountered first; the first closest wins.
+        pads.reverse();
+        let mut best: Option<(u32, f32)> = None;
+        for (pad, d) in pads {
+            if best.is_none_or(|(_, b)| d < b) {
+                best = Some((pad, d));
+            }
+        }
+        if let Some((pad, _)) = best {
+            self.get_healed(id, pad, CommandSource::Ai);
+        }
+        SLEEP_NONE
+    }
     /// `isUpgradeActive`: given at creation (`giveSelfUpgrade`) or by an upgrade.
     fn auto_heal_active(&self, index: usize, slot: usize, data: &AutoHealData) -> bool {
         data.starts_active

@@ -169,6 +169,38 @@ fn war_factory_repairs_vehicles() {
     }));
 }
 
+/// A hurt Ranger right-clicked onto its Barracks (HealContain) enters, heals fully over
+/// TimeForFullHeal and walks out; a full-health one may not enter. A computer player's
+/// idle hurt Ranger finds its own Barracks (AutoFindHealingUpdate).
+#[test]
+fn barracks_heals_infantry() {
+    play(json!({
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
+        "objects": [
+            [900, 1, "AmericaBarracks", [1000.0, 1000.0, 40.0]],
+            [901, 1, "AmericaInfantryRanger", [1200.0, 1000.0, 40.0]],
+            [902, 1, "AmericaInfantryRanger", [1200.0, 1050.0, 40.0]],
+            [910, 2, "AmericaBarracks", [1600.0, 1600.0, 40.0]],
+            [911, 2, "AmericaInfantryRanger", [1800.0, 1600.0, 40.0]],
+        ],
+        "initial_health": [[901, 30], [911, 30]],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [901]}],
+            [2, 1, {"type": "get_healed", "target": 900}],
+            [3, 1, {"type": "create_selected_group", "new_group": true, "objects": [902]}],
+            [4, 1, {"type": "enter", "target": 900}],
+        ],
+        "expect": [
+            {"tick": 460, "object": 901, "see": "The Ranger is inside, healing", "inside": 900},
+            {"tick": 900, "object": 901, "see": "Healed, he walked out", "health": 180},
+            {"tick": 900, "object": 902, "see": "A healthy Ranger stays out", "near": [1200, 1050]},
+            {"tick": 1500, "object": 911, "see": "The AI's Ranger healed at its own Barracks", "health": 180},
+        ],
+    }));
+}
+
 /// A Humvee researches a Battle Drone: it spawns on its master, hovers at its height and
 /// follows when the Humvee drives east.
 #[test]

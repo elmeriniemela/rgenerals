@@ -1141,7 +1141,15 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 ModuleData::HelixPortable { tag }
             }
             "ParkingPlaceBehavior" => ModuleData::ParkingPlace { tag },
-            "AutoFindHealingUpdate" => ModuleData::AutoFindHealing { tag },
+            "AutoFindHealingUpdate" => ModuleData::AutoFindHealing {
+                tag,
+                data: rsage_sim::objects::AutoFindHealingData {
+                    scan_frames: uint(fields, "ScanRate", 0),
+                    scan_range: real(fields, "ScanRange", 0.0),
+                    never_heal: real(fields, "NeverHeal", 0.95),
+                    always_heal: real(fields, "AlwaysHeal", 0.25),
+                },
+            },
             "InactiveBody" => ModuleData::InactiveBody { tag },
             "AssistedTargetingUpdate" => ModuleData::AssistedTargeting {
                 tag,
@@ -1559,8 +1567,10 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             | "GarrisonContain"
             | "TunnelContain"
             | "InternetHackContain"
-            | "RiderChangeContain" => {
+            | "RiderChangeContain"
+            | "HealContain" => {
                 let garrison = m.module.name == "GarrisonContain";
+                let heal = m.module.name == "HealContain";
                 let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
                 const PORTED: [&str; 36] = [
                     "ContainMax",
@@ -1605,9 +1615,11 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     data: rsage_sim::objects::TransportData {
                         tunnel: (m.module.name == "TunnelContain")
                             .then(|| real(fields, "TimeForFullHeal", 1.0)),
+                        // parseDurationUnsignedInt; zero heals at once.
+                        heal: heal.then(|| uint(fields, "TimeForFullHeal", 0)),
                         slots: if m.module.name == "TunnelContain" {
                             globals.max_tunnel_capacity
-                        } else if garrison {
+                        } else if garrison || heal {
                             int(fields, "ContainMax", 0)
                         } else {
                             int(fields, "Slots", 0)

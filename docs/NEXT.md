@@ -47,8 +47,9 @@ in its owning feature doc.
   regression ([OBJECTS](OBJECTS.md#death-effects-and-objectcreationlists)).
 - Patriot assistance, finite shot limits and shared reloads are connected
   ([PROJECTILE](PROJECTILE.md#base-defenses-patriot-battery)).
-- War Factory repair is connected ([PRODUCTION](PRODUCTION.md#repair-docks)). Remaining
-  unported base-USA modules: Barracks `HealContain` (infantry healing), the Strategy
+- War Factory repair ([PRODUCTION](PRODUCTION.md#repair-docks)) and Barracks healing,
+  with the AI's heal-pad search ([TRANSPORT](TRANSPORT.md#healing-ambulance-autohealbehavior-and-heal-pads)),
+  are connected. Remaining unported base-USA modules: the Strategy
   Center's CIA Intelligence (`SpyVisionSpecialPower`/`SpyVisionUpdate`), the Ambulance
   and Biohazard Tech cleanup (`CleanupHazardUpdate`/`CleanupAreaPower`) and the
   Avenger/Paladin point-defense parts still listed in their docs.

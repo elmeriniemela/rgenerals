@@ -94,12 +94,13 @@ mobile/non-enclosing garrisons (firebases, stations), `InitialRoster`, immunity 
 clear-building attacks, model-condition flags and indicator colors in the viewer, and
 academy statistics.
 
-## Healing: Ambulance and AutoHealBehavior
+## Healing: Ambulance, AutoHealBehavior and heal pads
 
 `AutoHealBehavior` modules heal their owner or nearby friends in pulses; the stock USA
 Ambulance (`AmericaVehicleMedic`) carries two that start active (infantry, and vehicles
 other than aircraft). Evidence is source-derived; no gameplay test pins the healing (its stock-data
 check needed a wounding fight) and no stock executable has been used as an oracle.
+Barracks healing has a stock-data test, `base::barracks_heals_infantry`.
 
 ### Implemented
 
@@ -109,12 +110,13 @@ check needed a wounding fight) and no stock executable has been used as an oracl
 | Radius pulse | `update`: allies (same player), alive, 2D center range, damaged, KindOf any / ForbiddenKindOf none, SkipSelfForHealing; iterator order; `SingleBurst` | `update_auto_heal` |
 | Healing | `pulseHealObject`: `attemptHealingFromSoleBenefactor` for radius modules, `attemptHealing` for self-healing | `heal_from_sole_benefactor`, `heal` |
 | Self-heal wake | `onDamage`: radius-0 modules wake after StartHealingDelay or at once past the soonest heal frame | `auto_heal_on_damage` |
-| Seeking healers | `AutoFindHealingUpdate::update` returns at once for human players and stays awake | stub dispatch |
+| Seeking healers | `AutoFindHealingUpdate::update`: human players' units return at once; a computer player's (or the neutral player's) idle unit at or below NeverHeal searches every ScanRate for the first closest HEAL_PAD in ScanRange, of any owner, and `aiGetHealed`s there (AlwaysHeal is dead code in the original) | `update_auto_find_healing` |
+| Heal pads | `HealContain` (an OpenContain without a capacity test): `canGetHealedAt` (allied infantry, hurt, a finished unsold HEAL_PAD), MSG_GET_HEALED and `privateGetHealed` enter it; full-health units may not enter; `doHeal` gives max/TimeForFullHeal a frame, then the rest, and the healed rider leaves by DOOR_1's exit path | `can_get_healed_at`, `get_healed`, `update_transport` |
 
 ### Not ported
 
-`AffectsWholePlayer` (noted when reached), computer players' heal-pad search
-(`aiGetHealed`), its toxin-cleaning weapon and CleanupHazardUpdate, heal icons and particle systems,
+`AffectsWholePlayer` (noted when reached), the heal pad's shroud test, door
+animation, rally point and GET_HEALED cursor, the Ambulance's toxin-cleaning weapon and CleanupHazardUpdate, heal icons and particle systems,
 `stopHealing`/`undoUpgrade` callers and RemovesUpgrades.
 
 ## Tunnel networks

@@ -10,6 +10,10 @@ pub struct TransportData {
     /// TunnelContain's `TimeForFullHeal`: riders live in the player's TunnelTracker.
     #[serde(default)]
     pub tunnel: Option<f32>,
+    /// HealContain's `TimeForFullHeal` in frames: an OpenContain whose riders heal and
+    /// leave once healed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heal: Option<u32>,
     pub slots: i32,
     /// `HealthRegen%PerSec`.
     pub health_regen: f32,
@@ -278,6 +282,10 @@ impl World {
         if !allowed {
             return false;
         }
+        // OpenContain::isValidContainerFor has no capacity test.
+        if data.heal.is_some() {
+            return true;
+        }
         if let Some(g) = &data.garrison {
             // GarrisonContain::isValidContainerFor.
             if c.actor.health <= 0.0 {
@@ -308,6 +316,31 @@ impl World {
         let state = c.contain.clone().unwrap_or_default();
         state.extra_slots + state.riders.len() as i32 + slots <= data.slots
     }
+    /// `ActionManager::canGetHealedAt` (the shroud test is not ported).
+    pub fn can_get_healed_at(&self, id: u32, depot: u32) -> bool {
+        let (Some(o), Some(d)) = (self.object(id), self.object(depot)) else {
+            return false;
+        };
+        o.actor.player == d.actor.player
+            && !Self::effectively_dead(d)
+            && !self.under_construction(id)
+            && !self.under_construction(depot)
+            && !d.sold
+            && self.templates[o.template].is_kind_of("INFANTRY")
+            && self.templates[d.template].is_kind_of("HEAL_PAD")
+            && !(o.has_body && o.actor.health == o.max_health)
+    }
+    /// `privateGetHealed`: enter the heal pad when it can heal us.
+    pub(super) fn get_healed(&mut self, id: u32, depot: u32, source: CommandSource) {
+        if !self.can_get_healed_at(id, depot) {
+            return;
+        }
+        let o = self.object(id).unwrap();
+        let mobile = !self.templates[o.template].is_kind_of("IMMOBILE");
+        self.command(id, source, |ai, view, rng, effects, _, ctx| {
+            ai.enter_object(view, id, rng, effects, ctx, depot, mobile, source)
+        });
+    }
     /// `ActionManager::canEnterObject` for a transport.
     /// AIUpdateInterface canEnter as the right click evaluates it.
     pub fn can_enter(&self, id: u32, target: u32) -> bool {
@@ -337,7 +370,11 @@ impl World {
         if self.would_like_to_collide(id, t) {
             return true;
         }
-        if self.transport_data(self.index(target).unwrap()).is_none() {
+        let Some(data) = self.transport_data(self.index(target).unwrap()) else {
+            return false;
+        };
+        // isHealContain: no point in healing at full health.
+        if data.heal.is_some() && o.actor.health == o.max_health {
             return false;
         }
         let riders = t.contain.as_ref().map_or(0, |c| c.riders.len());
@@ -498,6 +535,27 @@ impl World {
                     o.max_health / frames
                 };
                 self.heal_object(ri, amount, id);
+            }
+            return SLEEP_NONE;
+        }
+        // HealContain::update: doHeal each rider; a fully healed one leaves by DOOR_1.
+        if let Some(frames) = data.heal {
+            let now = self.tick;
+            for rider in self.riders(id) {
+                let Some(ri) = self.index(rider) else {
+                    continue;
+                };
+                let o = self.objects[ri].as_ref().unwrap();
+                let done = now - o.contained_frame >= frames;
+                let amount = if done {
+                    o.max_health
+                } else {
+                    o.max_health / frames as f32
+                };
+                self.heal_object(ri, amount, id);
+                if done {
+                    self.exit_via_door(id, rider);
+                }
             }
             return SLEEP_NONE;
         }

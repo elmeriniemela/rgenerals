@@ -229,3 +229,10 @@ is no music or EVA speech.
 Factory. It should drive onto the pad, refill over about five seconds and then head to
 the factory's rally point if one is set. Several vehicles queue at the waiting spots. The
 repair cursor and voice are absent.
+
+## Barracks healing
+
+`scenarios/skirmish-play-usa.json`: hurt a Ranger, select it and right click your Barracks.
+It should walk in, vanish, and walk back out at full health about two seconds later. A
+healthy Ranger is not let in. Hurt AI infantry standing idle near their Barracks should
+walk in by themselves. The heal cursor and door animation are absent.

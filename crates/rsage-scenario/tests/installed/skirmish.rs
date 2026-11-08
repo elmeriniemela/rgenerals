@@ -49,8 +49,9 @@ fn usa_ai_destroys_an_idle_player() {
             {"tick": 19100, "object": 147, "see": "The AI's Command Center stands undamaged", "health": 5000.0, "defeated": false, "winner": 2},
             {"tick": 1, "object": 143, "see": "Score: player 1 starts with its Command Center and dozer built", "score": 200},
             {"tick": 1, "object": 147, "see": "The AI's rebuilt start Command Center replaces its undone one", "score": 200},
-            // The live Spectre deployment updates participate in the source's tied scheduler.
-            {"tick": 19100, "object": 147, "see": "The AI's score: what it built, earned and destroyed", "score": 46200},
+            // The live Spectre deployment updates participate in the source's tied scheduler;
+            // hurt idle AI infantry leave to heal at its Barracks (AutoFindHealingUpdate).
+            {"tick": 19100, "object": 147, "see": "The AI's score: what it built, earned and destroyed", "score": 46000},
             {"tick": 54000, "object": 147, "see": "The USA AI completes the long run with no unsupported path and remains the winner", "winner": 2},
         ],
     }));

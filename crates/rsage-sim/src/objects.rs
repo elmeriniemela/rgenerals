@@ -28,7 +28,7 @@ mod group;
 pub mod hack;
 mod heal;
 pub use contain::{GarrisonData, TransportData};
-pub use heal::AutoHealData;
+pub use heal::{AutoFindHealingData, AutoHealData};
 mod attack_position;
 pub mod battle_plan;
 pub mod body;
@@ -492,9 +492,10 @@ pub enum ModuleData {
     ParkingPlace {
         tag: String,
     },
-    /// AutoFindHealingUpdate: returns at once for human players, staying awake.
+    /// AutoFindHealingUpdate: a computer player's hurt idle unit seeks a heal pad.
     AutoFindHealing {
         tag: String,
+        data: AutoFindHealingData,
     },
     /// InactiveBody: no damage, and a kill runs the die modules directly.
     InactiveBody {
@@ -572,7 +573,7 @@ impl ModuleData {
             | Self::FiringTracker { tag }
             | Self::StatusDamageHelper { tag }
             | Self::ParkingPlace { tag }
-            | Self::AutoFindHealing { tag }
+            | Self::AutoFindHealing { tag, .. }
             | Self::InactiveBody { tag }
             | Self::AssistedTargeting { tag, .. }
             | Self::Stub { tag, .. } => tag,
@@ -810,6 +811,8 @@ pub enum Message {
     Dock { target: u32 },
     /// MSG_GET_REPAIRED: the selected vehicles dock at a repair pad.
     GetRepaired { target: u32 },
+    /// MSG_GET_HEALED: the selected infantry enter a heal pad.
+    GetHealed { target: u32 },
     /// MSG_QUEUE_UNIT_CREATE: template ID resolved to its catalog name by the host.
     QueueUnitCreate { unit: String, production_id: u32 },
     /// MSG_CANCEL_UNIT_CREATE.
@@ -1033,6 +1036,8 @@ pub struct Object {
     subdued: bool,
     /// AutoHealBehavior `m_soonestHealFrame` by module slot.
     heal_soonest: BTreeMap<usize, u32>,
+    /// AutoFindHealingUpdate::m_nextScanFrames.
+    heal_scan: u32,
     spawn_states: BTreeMap<usize, spawn::State>,
     /// DISABLED_HELD and `m_containedBy` (a transport rider), `m_containedByFrame`,
     /// and WEAPONBONUSCONDITION_GARRISONED.
@@ -2226,6 +2231,7 @@ impl World {
             subdual_damage: 0.0,
             subdued: false,
             heal_soonest: BTreeMap::new(),
+            heal_scan: 0,
             spawn_states: BTreeMap::new(),
             held: false,
             contained_by: None,
@@ -4341,6 +4347,12 @@ impl World {
                     self.group_get_repaired(&members, target);
                 }
             }
+            Message::GetHealed { target } => {
+                // groupGetHealed: every member's aiGetHealed.
+                for id in group.unwrap_or_default() {
+                    self.get_healed(id, target, CommandSource::Player);
+                }
+            }
             Message::DoMoveTo { position } => {
                 let Some(members) = group else { return };
                 self.group_move_to_position(&members, position, CommandSource::Player);
@@ -4706,9 +4718,12 @@ impl World {
                     SLEEP_FOREVER
                 }
                 // ParkingPlaceBehavior::update runs every frame; its healing list stays
-                // empty because no ported aircraft lands. AutoFindHealingUpdate::update
-                // returns at once for human players (every scenario player).
-                ModuleData::ParkingPlace { .. } | ModuleData::AutoFindHealing { .. } => SLEEP_NONE,
+                // empty because no ported aircraft lands.
+                ModuleData::ParkingPlace { .. } => SLEEP_NONE,
+                ModuleData::AutoFindHealing { ref data, .. } => {
+                    let data = data.clone();
+                    self.update_auto_find_healing(index, &data)
+                }
                 ModuleData::FiringTracker { .. } => self.update_firing_tracker(index),
                 ModuleData::StatusDamageHelper { .. } => {
                     // StatusDamageHelper::update: sleep driven, so the timer is done.
@@ -6455,6 +6470,7 @@ impl World {
                 o.pre_attack_until,
                 u32::from(o.underpowered),
                 o.heal_soonest.len() as u32,
+                o.heal_scan,
                 u32::from(o.held),
                 u32::from(o.garrisoned),
                 opt(o.contained_by),
