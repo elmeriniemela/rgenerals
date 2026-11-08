@@ -20,6 +20,8 @@ pub struct Playback {
     /// The local player's PlayerTemplate.
     pub local_template: Option<String>,
     pub control_bar: rsage_scenario::templates::ControlBar,
+    /// Sound cues of the ticks since the host last took them (presentation only).
+    pub cues: Vec<crate::audio::Cue>,
     initial: World,
     credit: u128,
     speed: usize,
@@ -45,6 +47,7 @@ impl Playback {
             scenario: prepared.scenario,
             paused: false,
             recent: vec![],
+            cues: vec![],
             rifle: None,
             static_anim: vec![],
             templates: prepared.templates,
@@ -83,6 +86,7 @@ impl Playback {
         self.world = self.initial.clone();
         self.credit = 0;
         self.recent.clear();
+        self.cues.clear();
         if let Some(rifle) = &mut self.rifle {
             rifle.reset();
         }
@@ -116,7 +120,15 @@ impl Playback {
         if self.finished() {
             return;
         }
+        let (start, before) = (self.world.tick(), crate::audio::seen(&self.world));
         self.world.step(|event| self.recent.push(event));
+        let after = crate::audio::seen(&self.world);
+        // The first tick's setup objects (startNewGame) are not new units.
+        self.cues.extend(
+            crate::audio::cues(&before, &after)
+                .into_iter()
+                .filter(|c| start > 0 || !matches!(c, crate::audio::Cue::Create(_))),
+        );
         // No stock window shows the scenario's limit; the terminal reports it.
         if self.finished() {
             let verdict = if self.passed() { "pass" } else { "fail" };
@@ -169,6 +181,9 @@ impl Playback {
         // Presentation history only; no event feeds back into the world.
         if self.recent.len() > 12 {
             self.recent.drain(..self.recent.len() - 12);
+        }
+        if self.cues.len() > 64 {
+            self.cues.drain(..self.cues.len() - 64);
         }
         if let Some(checksums) = &mut self.checksums {
             checksums.push(self.world.checksum());
@@ -309,6 +324,23 @@ pub(crate) mod tests {
     }
     pub(crate) fn playback() -> Playback {
         object_playback(vec![])
+    }
+    /// Synthetic: the attacking Ranger's shots become Fire cues for the sound host,
+    /// and restart drops pending cues.
+    #[test]
+    fn ticks_collect_shot_cues() {
+        let mut player = playback();
+        for _ in 0..60 {
+            player.single_step();
+        }
+        let fired = |p: &Playback| {
+            p.cues
+                .iter()
+                .any(|c| matches!(c, crate::audio::Cue::Fire(s) if s.id == 91))
+        };
+        assert!(fired(&player), "{:?}", player.cues);
+        player.restart();
+        assert!(player.cues.is_empty());
     }
     #[test]
     fn object_hud_handles_paused_start_stop_and_restart_without_range_queries() {

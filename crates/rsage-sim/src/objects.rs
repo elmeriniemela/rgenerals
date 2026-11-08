@@ -1139,6 +1139,10 @@ pub struct ModuleRef {
     pub slot: usize,
 }
 impl Object {
+    /// WeaponSet::m_curWeapon, the slot fired last or chosen next.
+    pub fn current_slot(&self) -> usize {
+        self.current_slot.get()
+    }
     /// `Object::isDisabled`: underpowered, subdued, paralyzed, EMP'd, hacked or unmanned.
     pub fn disabled(&self, now: u32) -> bool {
         self.underpowered

@@ -49,7 +49,7 @@ an executable oracle is not a goal (D32). Feature docs own scope, limits and evi
 | Generals' promotions and sciences | Subset | D, L | [UPGRADES](UPGRADES.md#generals-promotions) |
 | Special powers: OCL powers and payload delivery | Subset | D, L | [AIRCRAFT](AIRCRAFT.md#payload-delivery) |
 | Spectre Gunship: deployment, orbit, cannons and retargeting | Subset | D, L | [AIRCRAFT](AIRCRAFT.md#spectre-gunship) |
-| Live viewer: playable skirmish input, minimap, fog | Preview | S, L | [VIEWER](VIEWER.md) |
+| Live viewer: playable skirmish input, minimap, fog, basic audio | Preview | S, L | [VIEWER](VIEWER.md) |
 | Stock map heights, base tiles, primary blends | Preview | D, L | [TERRAIN](TERRAIN.md) |
 | W3D models, Ranger materials and animation | Preview | D, L | [MODELS](MODELS.md) |
 | Full rendering, combat/death animation selection | Not started | – | [MODELS](MODELS.md) |

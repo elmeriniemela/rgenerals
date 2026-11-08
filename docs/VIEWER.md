@@ -222,3 +222,33 @@ the installed viewer preparation, which checks WND hit regions, the radar image,
 look and stock radar priorities, scheme and portrait art, border types,
 descriptions and supply cash, and that HUD preparation leaves the authoritative checksum
 unchanged. GPU appearance remains pending in [UAT](UAT.md).
+
+## Audio
+
+The viewer plays a basic subset of the stock sounds through the default output device
+(`rodio`; without a device it prints `audio disabled` and stays silent). Sound is
+presentation only: it observes finished ticks and accepted commands and never feeds
+back into the world.
+
+| Step | Original source | Rust |
+|---|---|---|
+| Definitions | `INI::parseAudioEventDefinition`: each AudioEvent starts as a copy of DefaultSoundEffect; Sounds, Volume, VolumeShift, PitchShift, Limit, MinRange, MaxRange, Control, Type | `audio::Bank` |
+| File | `AudioEventRTS::generateFilename`, `adjustForLocalization`: AudioRoot, SoundsFolder, the English folder first, SoundsExtension | `Bank::paths` |
+| Choice | RANDOM picks any sound of a fresh event copy, otherwise the first; `generatePlayInfo` volume and pitch shifts | `Audio::decide` |
+| Who hears | `AudioManager::shouldPlayLocally` PLAYER/ENEMIES/EVERYONE; `GameSounds` culls SHROUDED sounds outside clear cells; MinSampleVolume; Limit, with INTERRUPT stopping the oldest | `Event::plays_for`, `Audio::decide` |
+| Triggers | Weapon FireSound per shot; VoiceSelect, VoiceMove, VoiceGuard and VoiceAttack of the first selected unit; UnitSpecificSounds VoiceCreate of new units; Sound nuggets of the first SlowDeathBehavior's INITIAL FX, else an FXListDie without DeathTypes | `audio::cues`, `App::voice` |
+
+Approximations: WORLD sounds fall off linearly from MinRange to MaxRange around the
+camera target, with Default3DSoundVolume; UI sounds use DefaultSoundVolume and
+Relative2DVolume. Every other player counts as an enemy, since relationships are not
+exposed to the viewer. Random choices use a viewer-local generator, not the audio
+random stream. The death sound ignores the death type.
+
+Not ported: stereo/3D panning, priorities and channel limits, Attack/Decay portions,
+loops, delays, ambient and movement sounds, weapon and detonation FX sounds other than
+FireSound, UI clicks, EVA speech, music and the options' volume sliders.
+
+Evidence: synthetic `audio::tests` and `playback::tests::ticks_collect_shot_cues`;
+local integration `stock_crusader_sounds_resolve_and_decode`, which resolves the
+Crusader's voices, gun and death sounds and decodes the stock WAV files without a
+device. What it sounds like is pending in [UAT](UAT.md).

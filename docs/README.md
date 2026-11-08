@@ -11,12 +11,13 @@ not included. See [STATUS](STATUS.md) for current capabilities.
 ## Build and try it
 
 Run all commands from the root of your fresh clone. You need Rust via `rustup`,
-a C/C++ build toolchain, and a Linux desktop with a Vulkan driver for your GPU.
+a C/C++ build toolchain, a Linux desktop with a Vulkan driver for your GPU, and ALSA
+for the viewer's sound output.
 On Arch Linux, install the dependencies below (`vulkan-intel` is for Intel GPUs;
 substitute your GPU's driver):
 
 ```bash
-sudo pacman -Syu --needed base-devel rustup vulkan-intel vulkan-icd-loader wayland libxkbcommon libx11 libxcursor libxi libxrandr
+sudo pacman -Syu --needed base-devel rustup vulkan-intel vulkan-icd-loader wayland libxkbcommon libx11 libxcursor libxi libxrandr alsa-lib
 ```
 
 Build with the project's pinned Rust toolchain:

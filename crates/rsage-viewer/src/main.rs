@@ -1,3 +1,4 @@
+mod audio;
 mod font;
 mod ghost;
 mod input;
@@ -49,8 +50,9 @@ struct Args {
     )]
     export: PathBuf,
 }
-struct App {
+struct App<'a> {
     player: Playback,
+    audio: audio::Audio<'a>,
     terrain: terrain::View,
     /// Buttons held over the world (left, right, middle).
     dragging: [bool; 3],
@@ -78,7 +80,7 @@ struct App {
     log: log::Log,
     error: Option<String>,
 }
-impl App {
+impl App<'_> {
     fn window_focus(&mut self, focused: bool) {
         self.focused = focused;
         if !focused {
@@ -156,11 +158,51 @@ impl App {
     /// Queue a GameMessage on the shared world's current frame.
     fn send(&mut self, message: rsage_sim::objects::Message) {
         let line = match input::send(&mut self.player, message) {
-            Ok(record) => presentation::message_text(&record),
+            Ok(record) => {
+                self.voice(&record.message);
+                presentation::message_text(&record)
+            }
             Err(error) => format!("input rejected: {error}"),
         };
         eprintln!("{line}");
         self.log.line(&self.player, &line);
+    }
+    /// Play the tick cues (presentation only).
+    fn hear(&mut self) {
+        let cues = std::mem::take(&mut self.player.cues);
+        let listener = audio::Listener {
+            position: self.terrain.camera.target(),
+            local: self.player.local,
+            world: &self.player.world,
+        };
+        self.audio.hear(cues, &listener);
+    }
+    /// The first selected unit's voice for an accepted command.
+    fn voice(&mut self, message: &rsage_sim::objects::Message) {
+        use rsage_sim::objects::Message;
+        let pick: fn(&audio::Unit) -> &Option<String> = match message {
+            Message::CreateSelectedGroup { .. } => |u| &u.select,
+            Message::DoMoveTo { .. } | Message::DoAttackMoveTo { .. } => |u| &u.move_to,
+            Message::DoGuardPosition { .. } => |u| &u.guard,
+            Message::DoAttackObject { .. } | Message::DoForceAttackGround { .. } => |u| &u.attack,
+            _ => return,
+        };
+        // A new group takes effect next tick; other commands go to the selection.
+        let first = match message {
+            Message::CreateSelectedGroup { objects, .. } => objects.first().copied(),
+            _ => input::selection(&self.player).first().copied(),
+        };
+        let core = self.player.world.core();
+        let Some(o) = first.and_then(|id| core.object(id)) else {
+            return;
+        };
+        let (template, owner) = (o.template, o.actor.player);
+        let listener = audio::Listener {
+            position: self.terrain.camera.target(),
+            local: self.player.local,
+            world: &self.player.world,
+        };
+        self.audio.voice(template, pick, owner, &listener);
     }
     fn press_slot(&mut self, slot: &input::Slot) {
         let (message, mode) = input::press_slot(&mut self.player, slot);
@@ -308,7 +350,7 @@ impl App {
         self.terrain.focus_positions(&positions);
     }
 }
-impl ApplicationHandler for App {
+impl ApplicationHandler for App<'_> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_some() {
             return;
@@ -512,6 +554,7 @@ impl ApplicationHandler for App {
                 let now = Instant::now();
                 let elapsed = now.duration_since(self.last);
                 self.player.advance(elapsed);
+                self.hear();
                 self.log.observe(&self.player);
                 let t = &mut self.terrain;
                 t.camera.advance(elapsed.as_secs_f32());
@@ -978,11 +1021,15 @@ fn animated_templates(
 
 fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<dyn Error>> {
     let path = args.scenario.clone().ok_or("a scenario path is required")?;
-    let (mut player, terrain) = prepare(session.mount(&args.profile)?, &path, false)?;
+    let vfs = session.mount(&args.profile)?;
+    let (mut player, terrain) = prepare(vfs, &path, false)?;
     player.paused = args.paused;
+    let catalog = rsage_assets::data::Catalog::load(vfs)?;
+    let audio = audio::Audio::new(vfs, audio::Bank::load(&catalog, &player.templates)?, true);
     let name = path.display().to_string();
     let mut app = App {
         player,
+        audio,
         terrain,
         name,
         dragging: [false; 3],

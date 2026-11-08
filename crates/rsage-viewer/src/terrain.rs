@@ -43,6 +43,10 @@ pub struct Camera {
     keys: [bool; 6],
 }
 impl Camera {
+    /// The ground point the camera looks at (the audio listener).
+    pub fn target(&self) -> [f32; 3] {
+        self.target
+    }
     pub fn new(map: &HeightMap) -> Self {
         let span = map.width.max(map.height) as f32 * XY_SCALE;
         let min = *map.samples.iter().min().unwrap() as f32 * HEIGHT_SCALE;

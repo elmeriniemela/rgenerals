@@ -215,3 +215,10 @@ Targeting circles, banking, the separate gun model and weapon effects remain abs
 `scenarios/skirmish-play-usa.json`: build two powered Patriots about 180 apart and let
 enemy vehicles approach the front one. The rear battery should fire extra clips at
 targets beyond its own range. The feedback data-stream lasers are not drawn.
+
+## Basic audio
+
+`scenarios/skirmish-play-usa.json`: select and order units, build a Crusader and fight.
+Check the select/move/attack voices, the new-unit voice, gunfire near the camera (fading
+with distance, silent under fog) and death explosions. Sounds are not panned and there
+is no music or EVA speech.
