@@ -257,3 +257,11 @@ to its gun. Colonel Burton's knife button attacks the clicked unit. Mode voices 
 `scenarios/skirmish-play-usa.json`: load two Rangers into a Humvee and select it. The
 first exit buttons should name the riders (the rest stay disabled); pressing one lets just
 that Ranger out. Rider portraits are not drawn on the buttons.
+
+## Bombardment gun
+
+`scenarios/skirmish-play-usa.json`: build a Strategy Center and leave it without a plan;
+enemies in range are not shelled. Choose Bombardment: after the unpacking animation the
+roof gun turns toward enemies within 400 and shells them every 7 seconds. Choose another
+plan while enemies stay in range: the gun keeps firing; once they leave it turns back to
+face the rear and the center packs. Announcements are absent.

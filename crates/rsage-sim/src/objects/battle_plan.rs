@@ -39,6 +39,8 @@ pub struct State {
     pub affecting: u8,
     pub status: Status,
     pub next_ready: u32,
+    /// `m_centeringTurret`.
+    pub centering: bool,
 }
 /// `Player::m_battlePlanBonuses` as `changeBattlePlan` keeps them.
 #[derive(Debug, Clone)]
@@ -180,6 +182,32 @@ impl World {
             Status::Unpacking => {
                 s.status = Status::Active;
                 self.set_battle_plan(index, &data, s.current);
+                if s.current == 1 {
+                    self.objects[index].as_mut().unwrap().turret_disabled = false;
+                }
+            }
+            // Bombardment centers the turret before packing up.
+            Status::Active if s.current != s.desired && s.current == 1 => {
+                let o = self.objects[index].as_ref().unwrap();
+                let natural = self.under_construction_site(o.actor.id)
+                    || o.ai.as_ref().is_some_and(|ai| ai.turret_natural());
+                if natural {
+                    s.status = Status::Packing;
+                    s.next_ready = now + animation(s.current);
+                    self.set_battle_plan(index, &data, 0);
+                    s.centering = false;
+                    self.objects[index].as_mut().unwrap().turret_disabled = true;
+                } else if !s.centering {
+                    let id = o.actor.id;
+                    let now = self.tick;
+                    self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
+                        let idle =
+                            ai.idle(view, id, rng, effects, ctx, false, false, CommandSource::Ai);
+                        ai.recenter_turret(now, rng);
+                        idle
+                    });
+                    s.centering = true;
+                }
             }
             Status::Active => {
                 if s.current != s.desired {
@@ -203,8 +231,6 @@ impl World {
     fn set_battle_plan(&mut self, index: usize, data: &Data, plan: u8) {
         let o = self.objects[index].as_mut().unwrap();
         let player = o.actor.player;
-        // BattlePlanUpdate::enableTurret: only Bombardment (plan 1) mans the gun.
-        o.turret_disabled = plan != 1;
         let old = std::mem::replace(&mut o.battle_plan.affecting, plan);
         if old == plan {
             return;

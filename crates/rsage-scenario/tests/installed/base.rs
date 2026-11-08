@@ -315,6 +315,38 @@ fn strategy_center_plan() {
     }));
 }
 
+/// The Strategy Center's gun mans its turret only under Bombardment: an enemy tank in
+/// range is safe until the plan unpacks, then shelled every 7 s. Leaving the plan waits
+/// for the turret to recenter, which a target in range keeps interrupting (the idle
+/// center reacquires it); once the tank retreats the center packs, and the tank can
+/// come back unharmed.
+#[test]
+fn bombardment_gun() {
+    play(json!({
+        "money": [[1, 5000], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaStrategyCenter", [600.0, 600.0, 40.0]],
+            [2, 1, "AmericaPowerPlant", [250.0, 600.0, 40.0]],
+            [3, 2, "AmericaTankCrusader", [950.0, 600.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [0, 2, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [300, 1, {"type": "do_special_power", "power": "SpecialAbilityChangeBattlePlans", "source": null, "option": 1}],
+            [700, 1, {"type": "do_special_power", "power": "SpecialAbilityChangeBattlePlans", "source": null, "option": 2}],
+            [700, 2, {"type": "do_move_to", "position": [1500.0, 600.0, 40.0]}],
+            [1300, 2, {"type": "do_move_to", "position": [950.0, 600.0, 40.0]}],
+        ],
+        "expect": [
+            {"tick": 300, "object": 3, "see": "No plan: the gun stays silent", "health": 480},
+            {"tick": 700, "object": 3, "see": "Bombardment shelled the tank", "health": 280},
+            {"tick": 1300, "object": 3, "see": "It got away", "health": 280},
+            {"tick": 2000, "object": 3, "see": "Hold the Line: the gun stays silent", "health": 280},
+            {"tick": 2000, "object": 1, "see": "The center packed and adopted Hold the Line", "health": 3000},
+        ],
+    }));
+}
+
 /// Search and Destroy doubles the Strategy Center's sight (400 to 800) and scales its
 /// Ranger's by 1.2 (400 to 480) once the 7 s transition ends; switching to Bombardment
 /// takes both back, and the fog returns after UnlookPersistDuration.

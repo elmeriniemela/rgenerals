@@ -49,7 +49,8 @@ in its owning feature doc.
   ([PROJECTILE](PROJECTILE.md#base-defenses-patriot-battery)).
 - War Factory repair ([PRODUCTION](PRODUCTION.md#repair-docks)) and Barracks healing,
   with the AI's heal-pad search ([TRANSPORT](TRANSPORT.md#healing-ambulance-autohealbehavior-and-heal-pads)),
-  are connected, as is CIA Intelligence ([PARTITION](PARTITION.md#shroud-and-fog)).
+  are connected, as are CIA Intelligence ([PARTITION](PARTITION.md#shroud-and-fog)) and the
+  Bombardment gun ([UPGRADES](UPGRADES.md#battle-plans)).
   Weapon buttons (Ranger flash-bangs, Comanche rocket pods; Burton's knife untested) work
   ([ATTACK](ATTACK.md#weapon-locks)). Per-rider exit buttons work
   ([TRANSPORT](TRANSPORT.md#lifecycle)). Still unusable: the Chinook's COMBATDROP. Remaining unported base-USA modules: the Ambulance

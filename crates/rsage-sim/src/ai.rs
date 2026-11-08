@@ -285,6 +285,10 @@ pub trait World {
     fn turret_inputs(&self, _id: u32, _victim: u32) -> Option<turret::Inputs> {
         None
     }
+    /// `TurretAI::m_enabled`.
+    fn turret_enabled(&self, _id: u32) -> bool {
+        true
+    }
     /// The supply hub (dock modules and manager lists), when supply is enabled.
     fn hub(&self) -> Option<std::cell::RefMut<'_, Hub>> {
         None
@@ -1808,6 +1812,17 @@ impl Ai {
             m.do_pathfind(ctx, target);
         }
     }
+    /// `AIUpdateInterface::recenterTurret`.
+    pub fn recenter_turret(&mut self, now: u32, rng: &mut Random) {
+        let next_mood_check = self.s.next_mood_check;
+        if let Some(turret) = self.turret.as_mut() {
+            turret.recenter(now, next_mood_check, rng);
+        }
+    }
+    /// `AIUpdateInterface::isTurretInNaturalPosition`: false without a turret.
+    pub fn turret_natural(&self) -> bool {
+        self.turret.as_ref().is_some_and(Turret::natural)
+    }
     pub fn snapshot(&self) -> Snapshot {
         let m = self.machine.snapshot();
         Snapshot {
@@ -1970,10 +1985,18 @@ impl Ai {
             effects.weapon_calls.push(fire);
         }
         // TurretAIIdleState checks its own mood even while the body is moving.
-        let turret_idle = self.turret.as_ref().is_some_and(|t| {
-            let s = t.snapshot();
-            s.machine.current == Some(crate::turret::IDLE) && s.machine.sleep_till <= world.now()
-        });
+        // A disabled turret's machine runs only while recentering.
+        let turret_runs = world.turret_enabled(id)
+            || self
+                .turret
+                .as_ref()
+                .is_some_and(|t| t.snapshot().machine.current == Some(crate::turret::RECENTER));
+        let turret_idle = turret_runs
+            && self.turret.as_ref().is_some_and(|t| {
+                let s = t.snapshot();
+                s.machine.current == Some(crate::turret::IDLE)
+                    && s.machine.sleep_till <= world.now()
+            });
         if !self.dead && turret_idle {
             let victim = self.with(world, id, rng, effects, ctx.as_deref_mut(), |_, b| {
                 b.next_mood_target(true, true)
@@ -1990,7 +2013,7 @@ impl Ai {
                 effects.weapon_calls.push(fire);
             }
         }
-        let turret_sleep = if !self.dead {
+        let turret_sleep = if !self.dead && turret_runs {
             self.turret.as_mut().map(|turret| {
                 let input = turret.snapshot().target.and_then(|target| {
                     if self.s.position_attack && target == 0 {

@@ -1597,6 +1597,9 @@ impl ai::World for View<'_> {
     fn turret_inputs(&self, id: u32, victim: u32) -> Option<crate::turret::Inputs> {
         self.0.turret_inputs(id, victim)
     }
+    fn turret_enabled(&self, id: u32) -> bool {
+        self.0.turret_enabled(id)
+    }
     fn can_attack(&self, id: u32) -> bool {
         // isAbleToAttack: riders fire only where isPassengerAllowedToFire.
         self.0.object(id).is_some_and(|o| {
@@ -2210,7 +2213,12 @@ impl World {
             hacking: None,
             special_objects: BTreeMap::new(),
             sticky_target: None,
-            weapon_lock: None,
+            // BattlePlanUpdate's constructor: "lock it just till the weapon is empty or
+            // the attack is done" (LOCKED_TEMPORARILY, PRIMARY).
+            weapon_lock: specs
+                .iter()
+                .any(|m| matches!(m.data, ModuleData::BattlePlan { .. }))
+                .then_some((0, false)),
             max_shots: [None; 3],
             deploy: (deploy::State::ReadyToMove, 0),
             assault: Default::default(),
@@ -3701,10 +3709,8 @@ impl World {
         let owner = self.object(source)?;
         let victim = self.object(target)?;
         let definition = self.templates[owner.template].definitions.as_ref()?;
-        // A packed DeployStyleAIUpdate still chooses its weapon; it just cannot fire yet.
-        if (owner.turret_disabled && !Self::deploys(owner))
-            || !self.within_target_pitch(owner, victim)
-        {
+        // A disabled turret still chooses its weapon; it just cannot aim or fire.
+        if !self.within_target_pitch(owner, victim) {
             return None;
         }
         let Some(slots) = &definition.weapon_slots else {
@@ -3757,21 +3763,13 @@ impl World {
             _ => o.slots[slot - 1].ready_at,
         }
     }
-    /// A DeployStyleAIUpdate unit.
-    fn deploys(o: &Object) -> bool {
-        o.modules.iter().any(|m| {
-            matches!(
-                m,
-                ModuleData::AiUpdate {
-                    deploy: Some(_),
-                    ..
-                }
-            )
-        })
-    }
-    /// A DeployStyleAIUpdate unit whose turret only works deployed and is not.
+    /// `TurretAI::m_enabled` is off: a packed DeployStyleAIUpdate unit or a Strategy
+    /// Center outside Bombardment.
     fn packed(o: &Object) -> bool {
-        o.turret_disabled && Self::deploys(o)
+        o.turret_disabled
+    }
+    fn turret_enabled(&self, id: u32) -> bool {
+        self.object(id).is_some_and(|o| !Self::packed(o))
     }
     /// The current weapon's next-shot frame.
     pub(super) fn ready_at(o: &Object) -> u32 {

@@ -495,6 +495,19 @@ impl Turret {
         )
     }
 
+    /// `TurretAI::recenterTurret`.
+    pub fn recenter(&mut self, now: u32, next_mood_check: u32, rng: &mut Random) {
+        self.bind(now, rng, None, next_mood_check, |machine, bound| {
+            machine.set(RECENTER, now, bound).unwrap();
+        });
+    }
+    /// `TurretAI::isTurretInNaturalPosition` (an object under construction counts as
+    /// centered; the caller checks that).
+    pub fn natural(&self) -> bool {
+        self.angle == self.data.natural_angle
+            && self.pitch == self.data.pitch.map_or(0.0, |p| p.natural_pitch)
+    }
+
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             machine: self.machine.snapshot(),

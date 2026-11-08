@@ -137,7 +137,12 @@ BattlePlanChangeParalyzeTime. Search and Destroy multiplies its members' vision 
 clearing ranges by SearchAndDestroyPlanSightRangeScalar while any center runs it (new members
 get the player's product of scalars), and the center's own by
 StrategyCenterSearchAndDestroySightRangeScalar with its `StealthDetectorUpdate` enabled;
-evidence `base::search_and_destroy_sight`. Not ported: Bombardment's turret, the announcements. The center's `SpecialAbility` module has no recharge here.
+evidence `base::search_and_destroy_sight`. The center's StrategyCenterGun (AutoChooseSources NONE)
+is locked as its weapon from creation and its turret (InitiallyDisabled) works only once Bombardment
+unpacks; leaving Bombardment idles the center and recenters the turret, packing only once it is
+centered, so a target in range (reacquired by the idle center) keeps the plan up. A disabled
+turret's machine stops, as does a packed `DeployStyleAIUpdate` unit's; evidence
+`base::bombardment_gun`. Not ported: the announcements. The center's `SpecialAbility` module has no recharge here.
 
 ## Other upgrade modules
 
