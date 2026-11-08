@@ -1088,6 +1088,12 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             },
             "LifetimeUpdate" => ModuleData::Lifetime { tag },
             "DeletionUpdate" => ModuleData::Deletion { tag },
+            "LeafletDropBehavior" => ModuleData::LeafletDrop {
+                tag,
+                delay: uint(fields, "Delay", 1),
+                disabled: uint(fields, "DisabledDuration", 0),
+                radius: real(fields, "AffectRadius", 60.0),
+            },
             "CommandButtonHuntUpdate" => ModuleData::CommandButtonHunt {
                 tag,
                 scan_frames: uint(fields, "ScanRate", 30),

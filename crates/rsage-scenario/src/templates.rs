@@ -1357,6 +1357,8 @@ impl Store {
             .iter()
             .find(|s| s.first().is_some_and(|v| v == set))
             .and_then(|s| s.get(1))
+            // parseLocomotorSet skips "None": an empty set.
+            .filter(|l| !l.eq_ignore_ascii_case("None"))
         else {
             return Ok(None);
         };

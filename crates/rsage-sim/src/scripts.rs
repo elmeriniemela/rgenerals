@@ -341,6 +341,11 @@ pub enum Action {
         player: Side,
         upgrade: String,
     },
+    /// PLAYER_SET_RANKLEVEL (`Player::setRankLevel`).
+    SetRankLevel {
+        player: Side,
+        level: i32,
+    },
     /// PLAYER_GIVE_MONEY: a deposit, or a withdrawal of at most the player's money.
     GiveMoney {
         player: Side,

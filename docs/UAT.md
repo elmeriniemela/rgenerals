@@ -178,3 +178,14 @@ Build an Aurora and order it to attack a building guarded by enemy Patriots. It 
 much faster than a Raptor, drops its bomb and the Patriot missiles fired during the run
 fall behind it; it flies home noticeably slower and reloads. Buy the Stealth Fighter
 promotion, build one and attack: it drops two bombs per sortie and returns to reload.
+
+## Leaflet Drop
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json
+```
+
+Reach rank 8 (or 5), buy Leaflet Drop and drop it on enemy infantry and vehicles. A B-52
+crosses, a canister falls and, where it lands, the enemy units stop moving and firing
+for about 20 seconds, then carry on. Your own units nearby are unaffected. No leaflet
+particles are drawn.

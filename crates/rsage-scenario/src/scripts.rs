@@ -301,6 +301,10 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
             player: s(0),
             power: s(1),
         },
+        "PLAYER_SET_RANKLEVEL" => Action::SetRankLevel {
+            player: s(0),
+            level: int(1),
+        },
         "PLAYER_GIVE_MONEY" => Action::GiveMoney {
             player: s(0),
             amount: int(1),

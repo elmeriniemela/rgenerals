@@ -82,7 +82,7 @@ PLAYER_HAS_CREDITS (reversed operands), START_POSITION_IS, SKIRMISH_PLAYER_FACTI
 the three power checks, TEAM_INSIDE_AREA_PARTIALLY and PLAYER_BUILT_UPGRADE (consumes the
 production's completed-upgrade notification). Ported actions: NO_OP, flags, counters, the two timers,
 STOP/RESTART_TIMER, ENABLE/DISABLE_SCRIPT, CALL_SUBROUTINE, OBJECTLIST_ADDOBJECTTYPE,
-PLAYER_GIVE_MONEY, base/unit construction switches, SKIRMISH_BUILD_BUILDING,
+PLAYER_GIVE_MONEY, PLAYER_SET_RANKLEVEL (raising only; lowering, `resetRank`, is a boundary), base/unit construction switches, SKIRMISH_BUILD_BUILDING,
 AI_PLAYER_BUILD_SUPPLY_CENTER, the base defense/structure builds and AI_PLAYER_BUILD_UPGRADE. BUILD_TEAM dispatches by qualified prototype name to the original priority queue.
 TEAM_GUARD_AREA guards a qualified map trigger area ([GUARD](ATTACK.md#trigger-area-guards));
 team hooks and sequences are below. Reaching another condition skips that script for the

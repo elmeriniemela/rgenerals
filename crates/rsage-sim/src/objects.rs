@@ -32,6 +32,7 @@ pub use heal::AutoHealData;
 pub mod battle_plan;
 pub mod body;
 pub mod countermeasures;
+mod leaflet;
 mod missile;
 mod ocl;
 pub mod payload;
@@ -253,6 +254,15 @@ pub enum ModuleData {
         mux: death::DieMux,
         hole: String,
         max_health: f32,
+    },
+    /// LeafletDropBehavior: DISABLED_EMP for nearby enemy infantry and vehicles. See
+    /// docs/AIRCRAFT.md#leaflet-drop.
+    LeafletDrop {
+        tag: String,
+        /// Delay and DisabledDuration in frames.
+        delay: u32,
+        disabled: u32,
+        radius: f32,
     },
     /// DeletionUpdate: destroyed (not killed) at its random wake.
     Deletion {
@@ -513,6 +523,7 @@ impl ModuleData {
             | Self::GrantUpgrade { tag, .. }
             | Self::LockWeapon { tag, .. }
             | Self::Deletion { tag }
+            | Self::LeafletDrop { tag, .. }
             | Self::CommandButtonHunt { tag, .. }
             | Self::RebuildHole { tag, .. }
             | Self::RebuildHoleExpose { tag, .. }
@@ -906,6 +917,10 @@ pub struct Object {
     /// BattlePlanUpdate's status, and DISABLED_PARALYZED's end frame.
     battle_plan: battle_plan::State,
     paralyzed_until: u32,
+    /// DISABLED_EMP's end frame.
+    emp_until: u32,
+    /// LeafletDropBehavior's `m_startFrame`.
+    leaflet_start: u32,
     /// RebuildHoleBehavior's state, and OBJECT_STATUS_UNSELECTABLE.
     hole: Option<rebuild::Hole>,
     unselectable: bool,
@@ -1090,11 +1105,12 @@ pub struct ModuleRef {
     pub slot: usize,
 }
 impl Object {
-    /// `Object::isDisabled`: underpowered, subdued, paralyzed, hacked or unmanned.
+    /// `Object::isDisabled`: underpowered, subdued, paralyzed, EMP'd, hacked or unmanned.
     pub fn disabled(&self, now: u32) -> bool {
         self.underpowered
             || self.subdued
             || self.paralyzed_until > now
+            || self.emp_until > now
             || self.hacked
             || self.unmanned
     }
@@ -2072,6 +2088,8 @@ impl World {
             underpowered: false,
             battle_plan: Default::default(),
             paralyzed_until: 0,
+            emp_until: 0,
+            leaflet_start: 0,
             hacked: false,
             hacked_until: 0,
             hacking: None,
@@ -4497,6 +4515,7 @@ impl World {
                 ModuleData::CommandButtonHunt { .. } => {
                     self.update_command_button_hunt(index, slot)
                 }
+                ModuleData::LeafletDrop { .. } => self.update_leaflet_drop(index, slot),
                 ModuleData::Deletion { .. } => {
                     destroy_list.push(self.objects[index].as_ref().unwrap().actor.id);
                     SLEEP_FOREVER
@@ -4908,6 +4927,7 @@ impl World {
             match module {
                 ModuleData::OneShotSpawn { .. } => self.orphan_one_shot_spawns(index),
                 ModuleData::ParkingPlace { .. } => self.kill_all_parked_units(id),
+                ModuleData::LeafletDrop { .. } => self.leaflet_disable_attack(index),
                 ModuleData::Spawner { .. } => self.spawner_died(index),
                 ModuleData::DestroyDie { mux, .. } if mux.applicable(death, level, &status) => {
                     self.queue_destroy(id);
@@ -6502,6 +6522,12 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::AssistedTargeting { .. } => update,
         ModuleData::OneShotSpawn { unit, .. } => update && !unit.is_empty(),
         ModuleData::Spawner { .. } | ModuleData::RebuildHole { .. } => update,
+        ModuleData::LeafletDrop {
+            delay,
+            disabled,
+            radius,
+            ..
+        } => update && *delay < 1 << 30 && *disabled < 1 << 30 && radius.is_finite(),
         ModuleData::Stub { name, .. } => !name.is_empty(),
     };
     let wakes = |steps: &[ConstructStep]| {

@@ -463,3 +463,42 @@ fn stealth_fighter_sortie() {
         ],
     }));
 }
+
+/// A rank 8 player (PLAYER_SET_RANKLEVEL) buys Leaflet Drop and drops it on an enemy
+/// Ranger and Crusader. The B-52's canister falls until HeightDieUpdate kills it; its
+/// LeafletDropBehavior then disables both (DISABLED_EMP) for 20 seconds, so an order to
+/// move waits until the disable ends.
+#[test]
+fn leaflet_drop_disables_enemies() {
+    let script = json!({
+        "name": "Promote", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "set_rank_level", "player": "<This Player>", "level": 8}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "AmericaCommandCenter", [1250.0, 700.0, 0.0]],
+            [902, 2, "AmericaInfantryRanger", [1600.0, 1000.0, 0.0]],
+            [903, 2, "AmericaTankCrusader", [1650.0, 1000.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "messages": [
+            [5, 1, {"type": "purchase_science", "science": "SCIENCE_LeafletDrop"}],
+            [11, 1, {"type": "do_special_power_at_location", "power": "SuperweaponLeafletDrop", "position": [1620.0, 1000.0, 0.0], "angle": 0.0, "source": 900}],
+            [700, 2, {"type": "create_selected_group", "new_group": true, "objects": [902, 903]}],
+            [701, 2, {"type": "do_move_to", "position": [1650.0, 1400.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 800, "object": 903, "see": "Disabled, the Crusader holds its move order", "state": "AI_MOVE_TO", "near": [1655, 1005], "within": 1},
+            {"tick": 800, "object": 902, "see": "and so does the Ranger", "near": [1600, 1000], "within": 1},
+            {"tick": 1300, "object": 903, "see": "The disable ended: it drives off", "near": [1663, 1332], "within": 2},
+            {"tick": 1300, "object": 902, "see": "the Ranger walks", "near": [1663, 1209], "within": 2},
+        ],
+    }));
+}

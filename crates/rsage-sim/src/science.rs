@@ -70,6 +70,18 @@ impl PlayerRank {
             self.set_level(rules, self.level + 1);
         }
     }
+    /// `setRankLevel` clamped to the ranks (no RankLevelLimit is set). False: a lower
+    /// rank, whose `resetRank` is not ported.
+    pub fn set_rank_level(&mut self, rules: &Rules, level: i32) -> bool {
+        let level = level.clamp(1, rules.ranks.len() as i32);
+        if level < self.level {
+            return false;
+        }
+        if level > self.level {
+            self.set_level(rules, level);
+        }
+        true
+    }
     /// `setRankLevel` upward.
     fn set_level(&mut self, rules: &Rules, level: i32) {
         let level = level.min(rules.ranks.len() as i32);

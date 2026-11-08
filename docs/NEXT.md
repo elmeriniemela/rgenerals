@@ -41,8 +41,12 @@ in its owning feature doc.
   `play` tests under `crates/rsage-scenario/tests/installed/`, the USA command sets in
   the stock `CommandSet.ini` and the boundaries listed in each feature doc's "Not
   ported" section.
-- First unresolved question: which base-USA button (unit, upgrade, special power or
-  general's promotion) is unavailable, ineffective or reaches a boundary in the skirmish.
+- Audit so far: every USA promotion's Command Center power fires; Leaflet Drop is done
+  ([AIRCRAFT](AIRCRAFT.md#leaflet-drop)). The Spectre Gunship reaches "special power:
+  ability kind not ported" (`SpectreGunshipDeploymentUpdate`, `SpectreGunshipUpdate`): port
+  it next. A rank 8 test player comes from PLAYER_SET_RANKLEVEL in `scripts`.
+- Then: which other base-USA button (unit, upgrade or ability) is unavailable,
+  ineffective or reaches a boundary in the skirmish.
 
 ## Acceptance
 

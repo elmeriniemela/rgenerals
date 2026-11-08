@@ -179,6 +179,17 @@ temp weapons deal blast damage at once. Not ported: `FireWeapon` payloads (Carpe
 Fuel Air), strafing weapons, the delivery decal and `SpecialPowerCompletionDie`.
 Evidence: source-derived with the stock data's installed test in the viewer crate.
 
+## Leaflet Drop
+
+The B-52 drops a `LeafletContainer` (its `Locomotor = SET_NORMAL None` is an empty set, as
+in `parseLocomotorSet`). `LeafletDropBehavior` takes its start frame (creation + Delay)
+and, before it, its update sleeps forever, so the stock canister acts only in `onDie`
+when `HeightDieUpdate` kills it: `doDisableAttack` gives every enemy INFANTRY or VEHICLE
+within AffectRadius (bounding sphere, from the canister's position) DISABLED_EMP for
+DisabledDuration. A disabled unit keeps its orders but does not run them. Evidence:
+`aircraft::leaflet_drop_disables_enemies`. Not ported: the leaflet particle system and
+the visual EMP state.
+
 ## Supply Drop Zone and crates
 
 `OCLUpdate` runs its list on a timer (the first expiry only starts it), so the Drop Zone's

@@ -833,6 +833,15 @@ impl World {
                         self.fire_special_power_at_most_cost(p, power);
                     }
                 }
+                Action::SetRankLevel { player, level } => {
+                    let rules = self.retained.science.clone();
+                    if let Some(p) = self.script_player(current, player)
+                        && let Some(rank) = self.ranks.get_mut(&p)
+                        && !rank.set_rank_level(&rules, *level)
+                    {
+                        self.script_boundary(engine, "action", "PLAYER_SET_RANKLEVEL lowering");
+                    }
+                }
                 Action::GiveMoney { player, amount } => {
                     if let Some(p) = self.script_player(current, player)
                         && let Some(c) = self.construction.as_mut()
