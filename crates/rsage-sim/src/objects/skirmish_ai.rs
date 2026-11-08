@@ -262,6 +262,8 @@ impl World {
             return;
         };
         let start = cc.1;
+        // onStructureUndone: removeObjectBuilt (the spent money stays).
+        self.score_built(cc.0, false);
         self.destroy(cc.0).expect("start command center");
         let is_cc = |w: &World, name: &str| {
             w.template_index(name)

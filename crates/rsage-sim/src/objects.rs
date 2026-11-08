@@ -40,6 +40,7 @@ mod production;
 mod projectile;
 mod rebuild;
 mod science;
+pub mod score;
 mod scripts;
 mod sell;
 mod shroud;
@@ -1094,6 +1095,8 @@ pub struct World {
     sell_list: Vec<sell::SellInfo>,
     /// `Player::m_upgradesCompleted` / `m_upgradesInProgress` by player index.
     player_upgrades: BTreeMap<u32, crate::upgrade::PlayerState>,
+    /// Each player's `ScoreKeeper`.
+    scores: BTreeMap<u32, score::ScoreKeeper>,
     /// `Player::m_specialPowerReadyTimerList`: (player, power) -> ready frame, in
     /// insertion order per player.
     shared_power_timers: Vec<(u32, String, u32)>,
@@ -1674,6 +1677,7 @@ impl World {
             burning: vec![],
             sell_list: vec![],
             player_upgrades: BTreeMap::new(),
+            scores: BTreeMap::new(),
             shared_power_timers: vec![],
             battle_plans: BTreeMap::new(),
             ai_skills: BTreeMap::new(),

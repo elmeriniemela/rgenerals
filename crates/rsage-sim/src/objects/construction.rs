@@ -580,10 +580,6 @@ impl World {
             .sites
             .insert(site, record);
         self.new_build_task(id, site);
-        self.boundary(
-            site,
-            "construction: ScoreKeeper and academy stats not ported",
-        );
         Some(site)
     }
     /// ProductionPrerequisite::isSatisfied for every object prerequisite: a living,
@@ -957,7 +953,6 @@ impl World {
                         site.complete_frame = Some(self.tick);
                         let p = c.report.players.get_mut(&player).unwrap();
                         p.built += 1;
-                        p.spent += spec.cost as u32;
                         if spec.energy > 0 {
                             p.production += spec.energy;
                         } else {
@@ -968,6 +963,13 @@ impl World {
                             self.power_brown_out(player, brown_out);
                         }
                         self.supply_build_complete(task.target);
+                        // A rebuild hole's reconstruction is a rebuild.
+                        let rebuild = self.objects().any(|o| {
+                            o.hole
+                                .as_ref()
+                                .is_some_and(|h| h.reconstructing == task.target)
+                        });
+                        self.score_structure_complete(task.target, rebuild);
                         self.ai_structure_produced(task.target);
                         // The completed structure runs its upgrade modules now.
                         self.update_upgrade_modules(target_index);

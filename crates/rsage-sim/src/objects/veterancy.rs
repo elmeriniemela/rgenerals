@@ -66,8 +66,8 @@ impl World {
             None => Bonus::default(),
         }
     }
-    /// `Object::scoreTheKill`: experience credit (the scoring, bounty and skill-point
-    /// parts concern player data that is not ported).
+    /// `Object::scoreTheKill`: the victim's loss and the killer's kill on their score
+    /// keepers, then skill points and experience (no bounty is ported).
     pub(super) fn score_the_kill(&mut self, killer: u32, victim: usize) {
         let Some(k) = self.index(killer) else { return };
         let v = self.objects[victim].as_ref().unwrap();
@@ -77,10 +77,16 @@ impl World {
         {
             return;
         }
+        let victim_player = v.actor.player;
         let killer_player = self.objects[k].as_ref().unwrap().actor.player;
-        if !relationship_enemies(killer_player, v.actor.player) {
+        let enemies = relationship_enemies(killer_player, victim_player);
+        // Kills of one's own objects are not counted.
+        let credited = (enemies && killer_player != victim_player).then_some(killer_player);
+        self.score_lost_and_destroyed(victim, credited);
+        if !enemies || killer_player == victim_player {
             return;
         }
+        let v = self.objects[victim].as_ref().unwrap();
         // None for victims under construction; the value is the victim's, at its level.
         if v.conditions.constructing {
             return;

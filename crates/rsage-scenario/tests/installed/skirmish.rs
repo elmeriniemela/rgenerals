@@ -30,7 +30,8 @@ fn skirmish_start() {
 /// The stock USA AI against an idle player 1: by 5 minutes it has built its base (the
 /// barracks and war factory finished) and its first Ranger wave fights in player 1's
 /// base; by 10.6 minutes it has destroyed player 1's Command Center and dozer, and its
-/// own Command Center stands undamaged.
+/// own Command Center stands undamaged. The score keepers count what each side built,
+/// earned and destroyed.
 #[test]
 fn usa_ai_destroys_an_idle_player() {
     play(json!({
@@ -43,6 +44,9 @@ fn usa_ai_destroys_an_idle_player() {
             {"tick": 19100, "object": 143, "see": "Player 1's Command Center is destroyed", "removed": true},
             {"tick": 19100, "object": 144, "see": "Player 1's dozer is destroyed", "removed": true},
             {"tick": 19100, "object": 147, "see": "The AI's Command Center stands undamaged", "health": 5000.0, "defeated": false},
+            {"tick": 1, "object": 143, "see": "Score: player 1 starts with its Command Center and dozer built", "score": 200},
+            {"tick": 1, "object": 147, "see": "The AI's rebuilt start Command Center replaces its undone one", "score": 200},
+            {"tick": 19100, "object": 147, "see": "The AI's score: what it built, earned and destroyed", "score": 43600},
         ],
     }));
 }

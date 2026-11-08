@@ -98,6 +98,12 @@ impl World {
         }
         // onStructureConstructionComplete: the building's power counts at once.
         let template = self.objects[index].as_ref().unwrap().template;
+        if self.templates[template].is_kind_of("STRUCTURE") {
+            self.score_structure_complete(id, false);
+        } else {
+            // onUnitCreated.
+            self.score_built(id, true);
+        }
         if let Some(c) = self.construction.as_mut()
             && let Some(p) = c.report.players.get_mut(&player)
             && c.specs[template].energy != 0

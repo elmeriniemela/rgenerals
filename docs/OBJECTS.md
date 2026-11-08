@@ -348,6 +348,23 @@ ported: the parachute ejection's `PutInContainer` (a boundary), `EffectRange` ab
 (no stock crate), the defector check of player attack orders (the port's orders do not
 test relationships), and the ejection sounds.
 
+## Score
+
+Each player has a `ScoreKeeper` (`objects/score.rs`); the construction report's
+`earned` and `spent` are its money totals. `onUnitCreated` (produced and start units)
+and `onStructureConstructionComplete` (built, start and AI build-now structures, not
+rebuild-hole reconstructions, which also add the cost as spent) count INFANTRY/VEHICLE
+or STRUCTURE objects with SCORE or SCORE_CREATE as built; the skirmish AI's undone start
+Command Center is removed again (`onStructureUndone`) but its cost stays spent; unit
+production spends nothing on the score. `scoreTheKill` counts a playable victim's loss,
+and for an enemy killer of another player its kill by victim player (SCORE or
+SCORE_DESTROY, never under construction). A captured structure counts for its new owner.
+`calculateScore` is 100 for each unit and building built or destroyed (of other players)
+plus the money earned. Evidence: the `score` checks of
+`skirmish::usa_ai_destroys_an_idle_player` and `combat::elite_units_repair_themselves`.
+Not ported: the score screen, `ReplaceObjectUpgrade`'s structure completion, and the
+academy statistics (client-side advice that changes no game rule).
+
 ## Damage states
 
 An ActiveBody's BodyDamageType follows its health ratio (`calcDamageState`): above

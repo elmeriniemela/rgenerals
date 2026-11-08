@@ -70,6 +70,9 @@ pub struct Expectation {
     pub construction: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub money: Option<u32>,
+    /// The object's player's `ScoreKeeper::calculateScore`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub power: Option<i32>,
     /// DISABLED_HACKED (a Hacker's or Black Lotus's hack).
@@ -167,6 +170,8 @@ impl Checker {
                 e.construction
                     .is_none_or(|p| site.is_some_and(|s| s.percent == p))
                     && e.money.is_none_or(|m| player.is_some_and(|p| p.money == m))
+                    && e.score
+                        .is_none_or(|s| world.core().calculate_score(actor.player) == s)
                     && e.radar
                         .is_none_or(|radar| world.core().has_radar(actor.player) == radar)
                     && e.team_active
@@ -241,6 +246,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.dead.is_some()
                 || e.construction.is_some()
                 || e.money.is_some()
+                || e.score.is_some()
                 || e.radar.is_some()
                 || e.power.is_some()
                 || e.hacked.is_some()
@@ -361,7 +367,12 @@ pub fn describe(world: &World, id: u32) -> String {
         observed.push_str(" hacked");
     }
     if let Some(p) = player {
-        observed.push_str(&format!(" money {} power {}", p.money, p.production));
+        observed.push_str(&format!(
+            " money {} power {} score {}",
+            p.money,
+            p.production,
+            world.core().calculate_score(actor.player)
+        ));
     }
     if let Some(q) = queue {
         observed.push_str(&format!(

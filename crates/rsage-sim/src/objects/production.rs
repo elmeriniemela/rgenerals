@@ -548,7 +548,7 @@ impl World {
         if !before_exit {
             self.ai_unit_produced(producer, id);
         }
-        self.boundary(id, "production: ScoreKeeper and academy stats not ported");
+        self.score_built(id, true);
         Some(id)
     }
     /// The parking spec of an airfield producer.
@@ -874,7 +874,7 @@ impl World {
             ai.jet_taxi_from_hangar(view, id, rng, effects, ctx, producer, goal)
         });
         self.ai_unit_produced(producer, id);
-        self.boundary(id, "production: ScoreKeeper and academy stats not ported");
+        self.score_built(id, true);
     }
     /// `ParkingPlaceBehavior::exitObjectViaDoor` for a PRODUCED_AT_HELIPAD unit
     /// (DOOR_NONE_NEEDED): created at the HeliPark01 bone, then told to move to the
@@ -928,7 +928,7 @@ impl World {
             )
         });
         self.ai_unit_produced(producer, id);
-        self.boundary(id, "production: ScoreKeeper and academy stats not ported");
+        self.score_built(id, true);
     }
     /// ThingFactory/GameLogic registration of an object created during play, in the
     /// order the setup path registers each subsystem.

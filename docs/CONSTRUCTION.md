@@ -18,8 +18,9 @@ Science prerequisites and sphere footprints reject; cylinder footprints (Patriot
 the footprint radius plus twice `SupplyBuildBorder` is tested, against its footprint expanded by the
 border. A finished structure runs `SupplyCenterCreate::onBuildComplete` (the center joins the supply
 managers; its dock exists from site creation), its other create modules, its upgrade modules and
-`onStructureConstructionComplete` (script notification, power, AI callback); ScoreKeeper and
-academy stats are a boundary and a producer's queue exists from creation. Barracks,
+`onStructureConstructionComplete` (script notification, power, AI callback and
+[score](OBJECTS.md#score)); academy stats are not ported and a producer's queue exists
+from creation. Barracks,
 supply center and war factory are covered by [PRODUCTION](PRODUCTION.md) and `base::base_expansion`.
 
 The command validates the builder's command set, idles the dozer, checks money and

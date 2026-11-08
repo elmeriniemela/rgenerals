@@ -1043,6 +1043,8 @@ impl World {
             move_power(old, -1);
             move_power(player, 1);
         }
+        // onCapture: the new owner's score keeper.
+        self.score_captured(target, player);
         self.handle_shroud(target);
     }
     /// `Object::setDisabledUntil(DISABLED_HACKED)`; the first disabling edge takes a

@@ -522,6 +522,7 @@ fn elite_units_repair_themselves() {
             {"tick": 2950, "object": 1, "see": "A veteran after the first plant, still damaged", "level": 1, "health": 72.0},
             {"tick": 3250, "object": 1, "see": "The second plant made it elite, and it repairs", "level": 2, "experience": 300, "health": 148.0},
             {"tick": 3400, "object": 1, "see": "Ten health a second", "health": 198.0},
+            {"tick": 3400, "object": 1, "see": "Score: a unit and two buildings destroyed", "score": 300},
         ],
     }));
 }
