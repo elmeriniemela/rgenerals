@@ -11,7 +11,7 @@ are still stubs or notes. Then step 8's fog part 2 and the user play-test.
 `TransitionDamageFX` damage states, `PoisonedBehavior`, `ToppleUpdate`, `EjectPilotDie`,
 `TempWeaponBonusHelper`/weapon status and collision response on every object that has
 them, each with its own module kind so the factory report counts ports honestly. The
-death lifecycle notes the 54k run still reaches (fling phases, a shell's physics push,
+death lifecycle notes the 54k run still reaches (a shell's physics push,
 OCL `LIKE_EXISTING` placement) go with them. Done: `UpgradeDie` (lost drones can be bought
 again), `PointDefenseLaserUpdate` with the AIRBORNE_TARGET status,
 damage states (locomotor penalty, structure rubble, map `objectInitialHealth`),
@@ -20,7 +20,7 @@ ground `EjectPilotDie` with `VeterancyGainCreate`, and the AI pilot's
 `PilotFindVehicleUpdate` into a vehicle, the `Upgrade_Veterancy_*` upgrades (elite
 self-repair) and map `objectVeterancy` and `objectSelectable`, the `ScoreKeeper`, `LIKE_EXISTING` falling, client-side death FX,
 the parachute pilot ejection (helicopters and `PutInContainer`), `ToppleUpdate`,
-`StatusDamageHelper` (the Avenger's FAERIE_FIRE). `TempWeaponBonusHelper` is China's
+`StatusDamageHelper` (the Avenger's FAERIE_FIRE), fling deaths. `TempWeaponBonusHelper` is China's
 Frenzy only and goes with the China roster.
 
 ## First reads

@@ -208,8 +208,15 @@ current weapon path supplies NORMAL, REGULAR and no status bits. The original
 DeathTypes/VeterancyLevels parsers start each line at ALL and continue after NONE.
 Weighted selection, integer overkill, sink/destruction variance and midpoint draws,
 and phase FX choice draws follow the source, including one-entry choices.
-At normal LOD speed the chosen non-flung module wakes, sinks with HELD physics,
-runs midpoint/final choices and queues removal after partition update. AI death
+At normal LOD speed the chosen module wakes, sinks with HELD physics,
+runs midpoint/final choices and queues removal after partition update. A module with a
+`FlingForce` (infantry killed EXPLODED) lifts the corpse to at least 1 above the ground and
+throws it with a random force (`calcRandomForce` of FlingForce/FlingPitch plus their
+variances), falling and bouncing with 0.1 less friction and turned to the throw; its sink,
+midpoint and destruction timers wait one frame per frame until it first touches the ground.
+Evidence: `combat::rocket_killed_ranger_is_flung`. Not ported: a flung corpse snagged by a
+tree on the way down (it needs the physics collision response), freeing a held slave
+first (a boundary), and the flailing/bouncing model conditions. AI death
 wakes the state machine, deselects the unit, clears weapon conditions and scrubs
 infantry velocity. Destruction unregisters modules, partition, occupancy and goals.
 
@@ -217,9 +224,8 @@ Source-derived Rust timing/draw/filter vectors and synthetic lifecycle tests cov
 this subset; `combat::ranger_move_attack` covers corpse removal.
 Headless viewer checks retain survivor tracks by ID and verify the first DYING
 ONCE clip, its held final pose, sinking positions and removal against the shared
-core. This is a preview: client random clip selection, FX/audio playback, fling,
-OCL/weapon phases, LOD acceleration, experience/score and other die/destroy modules
-remain explicit boundaries. No stock executable comparison has been made.
+core. This is a preview: client random clip selection, FX/audio playback and LOD
+acceleration are not ported. No stock executable comparison has been made.
 
 ## AI state-machine construction draws
 
@@ -315,8 +321,7 @@ Structures run their `CreateObjectDie` lists the same way (a destroyed power pla
 are client side and not ported. An OCL `LIKE_EXISTING` creation of an airborne source
 may fall (`setAllowToFall`, cleared on its first landing). Not ported (recorded as
 boundaries when reached): `LIKE_EXISTING` structures' terrain flattening and pathfind
-stamp, crate creation, fling/weapon
-slow-death phases, `FireWeapon`/`DeliverPayload`/`Attack`/`ApplyRandomForce` nuggets,
+stamp, crate creation, `FireWeapon`/`DeliverPayload`/`Attack`/`ApplyRandomForce` nuggets,
 formation/container/health nugget options, object collision
 response, stun. Landing runs no collide module (all but ParachuteContain ignore the
 ground, and parachutes land through their own update); a steep landing faster than

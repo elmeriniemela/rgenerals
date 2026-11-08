@@ -576,3 +576,27 @@ fn avenger_paints_a_target() {
         ],
     }));
 }
+
+/// A Rocket Buggy (id 2) kills a Ranger (id 1) with EXPLODED rockets: the Ranger's
+/// fling death lifts it 1 above the ground and throws it, its timers paused until it
+/// lands, so it is removed 240 frames after death plus its flight.
+#[test]
+fn rocket_killed_ranger_is_flung() {
+    play(json!({
+        "objects": [[1, 1, "AmericaInfantryRanger", [600.0, 550.0, 40.0]], [2, 2, "GLAVehicleRocketBuggy", [760.0, 550.0, 40.0]]],
+        "messages": [
+            [1, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [2, 2, {"type": "do_attack_object", "target": 1}],
+        ],
+        "expect": [
+            {"tick": 1160, "object": 1, "see": "The Ranger is still alive", "dead": false, "altitude": 0.0},
+            {"tick": 1161, "object": 1, "see": "It dies and is lifted off the ground", "dead": true, "altitude": 1.0, "within": 0.1},
+            {"tick": 1185, "object": 1, "see": "It flies through the air", "near": [590, 536], "within": 1},
+            {"tick": 1185, "object": 1, "see": "about 25 high", "altitude": 25.5, "within": 0.2},
+            {"tick": 1214, "object": 1, "see": "It is about to land", "altitude": 0.4, "within": 0.1},
+            {"tick": 1215, "object": 1, "see": "It lands", "near": [586, 531], "within": 1, "altitude": 0.0},
+            {"tick": 1454, "object": 1, "see": "Its corpse is still there", "dead": true},
+            {"tick": 1455, "object": 1, "see": "It is removed after its paused timers run out", "removed": true},
+        ],
+    }));
+}

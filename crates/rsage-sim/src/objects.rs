@@ -4809,11 +4809,11 @@ impl World {
             if roll > 0 {
                 continue;
             }
-            if data.unsupported {
-                self.boundary(id, "death: fling phases not ported");
-                return;
+            let mut state = data.begin(self.tick, &mut self.random.logic);
+            if let Some(fling) = data.fling {
+                state.wake_delay = SLEEP_NONE;
+                state.flung = self.fling_corpse(index, fling);
             }
-            let state = data.begin(self.tick, &mut self.random.logic);
             let handle = self.objects[index]
                 .as_ref()
                 .unwrap()
@@ -4831,6 +4831,42 @@ impl World {
             }
             return;
         }
+    }
+    /// `SlowDeathBehavior::beginSlowDeath`'s fling: a corpse with physics is lifted to
+    /// at least 1 above the ground and thrown by a random force, falling, bouncing and
+    /// with less ground friction, turned to the throw. Returns FLUNG_INTO_AIR.
+    fn fling_corpse(&mut self, index: usize, fling: [f32; 4]) -> bool {
+        const MIN_ALTITUDE: f32 = 1.0;
+        let o = self.objects[index].as_ref().unwrap();
+        let (id, held, mut position) = (o.actor.id, o.held, o.position);
+        if held {
+            // A held slave (the Stinger soldier) is freed through SlavedUpdate first.
+            self.boundary(id, "death: fling of a held object not ported");
+        }
+        if !self.physics.contains_key(&id) {
+            return false;
+        }
+        if position[2] - self.ground_height(position[0], position[1]) < MIN_ALTITUDE {
+            position[2] += MIN_ALTITUDE;
+            self.set_position(id, position)
+                .expect("bounded flung corpse");
+        }
+        let [force, variance, pitch, pitch_variance] = fling;
+        let force = self.random_force(force, force + variance, pitch, pitch + pitch_variance);
+        let physics = &mut self.physics.get_mut(&id).unwrap().1;
+        physics.set_allow_to_fall(true);
+        self.physics_force(id, force);
+        let physics = &mut self.physics.get_mut(&id).unwrap().1;
+        // setExtraBounciness(-1) is never read; -3 * SECONDS_PER_LOGICFRAME_REAL.
+        physics.set_extra_friction(-3.0 / 30.0);
+        physics.set_allow_bounce(true);
+        self.set_angles(
+            id,
+            rsage_compat::numeric::atan2(force[1], force[0]),
+            0.0,
+            0.0,
+        );
+        true
     }
     /// `HelicopterSlowDeathBehavior::beginSlowDeath` after the base class: the blade
     /// fly-off draw, the spiral start and the locomotor's lowered lift and braking.
@@ -5034,6 +5070,8 @@ impl World {
         }
     }
     fn update_death(&mut self, index: usize, slot: usize) -> bool {
+        let p = self.objects[index].as_ref().unwrap().position;
+        let ground = self.ground_height(p[0], p[1]);
         let o = self.objects[index].as_mut().unwrap();
         let Some((active, state)) = &mut o.death else {
             return false;
@@ -5052,6 +5090,15 @@ impl World {
         );
         let mut position = o.position;
         let id = o.actor.id;
+        // A flung corpse's timers wait until it first touches the ground.
+        let (mut sink_frame, mut midpoint, mut destruction) = (sink_frame, midpoint, destruction);
+        if state.flung && !state.bounced {
+            state.sink += 1;
+            state.midpoint += 1;
+            state.destruction += 1;
+            (sink_frame, midpoint, destruction) = (state.sink, state.midpoint, state.destruction);
+            state.bounced = position[2] - ground <= 0.0;
+        }
         let sink = self.tick >= sink_frame && data.sink_rate > 0.0;
         if sink {
             if let Some((_, state)) = &mut self.objects[index].as_mut().unwrap().death {

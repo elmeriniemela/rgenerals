@@ -435,7 +435,14 @@ fn slow_death(fields: &[Entry]) -> Result<rsage_sim::objects::death::SlowDeath> 
         probability: int(fields, "ProbabilityModifier", 10),
         overkill_bonus: real(fields, "ModifierBonusPerOverkillPercent", 0.0),
         fx,
-        unsupported: real(fields, "FlingForce", 0.0) > 0.0,
+        fling: (real(fields, "FlingForce", 0.0) > 0.0).then(|| {
+            [
+                real(fields, "FlingForce", 0.0),
+                real(fields, "FlingForceVariance", 0.0),
+                real(fields, "FlingPitch", 0.0),
+                real(fields, "FlingPitchVariance", 0.0),
+            ]
+        }),
         heli: None,
     })
 }

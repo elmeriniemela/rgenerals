@@ -1059,6 +1059,8 @@ mod installed_team_preparation {
         ];
         let at = player.world.core().object(center).unwrap().position;
         let target = [at[0] + 400.0, at[1] + 300.0, at[2]];
+        // The bombs fall well away from the paratroopers, who would die (flung) there.
+        let bombs = [at[0] + 400.0, at[1] - 100.0, at[2]];
         let start = player.world.core().objects().count();
         let rangers = |player: &crate::playback::Playback| {
             let core = player.world.core();
@@ -1076,7 +1078,11 @@ mod installed_team_preparation {
                 &mut player,
                 Message::DoSpecialPowerAtLocation {
                     power: power.into(),
-                    position: target,
+                    position: if power.contains("Paradrop") {
+                        target
+                    } else {
+                        bombs
+                    },
                     angle: 0.0,
                     source: Some(center),
                 },

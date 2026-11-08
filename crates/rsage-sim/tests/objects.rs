@@ -1323,7 +1323,7 @@ fn death_data(delay: u32) -> death::SlowDeath {
         fx: [1, 0, 0],
         ocl: Default::default(),
         weapons: Default::default(),
-        unsupported: false,
+        fling: None,
         heli: None,
     }
 }

@@ -1,4 +1,4 @@
-//! SlowDeathBehavior's non-flung lifecycle at normal LOD speed. Original source
+//! SlowDeathBehavior's lifecycle at normal LOD speed. Original source
 //! copyright Electronic Arts; see docs/LICENSE.md and docs/NOTICE.md.
 use rsage_compat::random::Random;
 use serde::{Deserialize, Serialize};
@@ -55,8 +55,10 @@ pub struct SlowDeath {
     /// Weapon names by INITIAL, MIDPOINT, FINAL (`createAndFireTempWeapon`).
     #[serde(default)]
     pub weapons: [Vec<String>; 3],
-    /// FlingForce needs subsystems outside the current fire path.
-    pub unsupported: bool,
+    /// `FlingForce`, `FlingForceVariance`, `FlingPitch` and `FlingPitchVariance`
+    /// (radians) when the force is above zero.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fling: Option<[f32; 4]>,
     /// HelicopterSlowDeathBehaviorModuleData extras.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heli: Option<HeliDeath>,
@@ -123,6 +125,8 @@ impl SlowDeath {
             destruction: now + destruction,
             midpoint_done: false,
             held: false,
+            flung: false,
+            bounced: false,
             wake_delay: sink.min(destruction).min(midpoint),
             heli: None,
         }
@@ -135,6 +139,9 @@ pub struct State {
     pub destruction: u32,
     pub midpoint_done: bool,
     pub held: bool,
+    /// FLUNG_INTO_AIR and BOUNCED: the timers wait while a flung corpse flies.
+    pub flung: bool,
+    pub bounced: bool,
     pub wake_delay: u32,
     pub heli: Option<HeliState>,
 }

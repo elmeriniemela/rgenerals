@@ -76,3 +76,7 @@ after about 20 seconds.
 Avenger target painting: order an Avenger and a Crusader to attack the same enemy building.
 The Crusader fires about one and a half times as often as a Crusader shelling another
 building alone (the designator laser itself is not drawn).
+
+Fling deaths: kill infantry with rockets or an explosion (a Rocket Buggy against a
+Ranger). The body is thrown through the air in a random direction (no flailing animation),
+lands and lies there about 8 seconds before it is removed.
