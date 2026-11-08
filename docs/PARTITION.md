@@ -55,7 +55,9 @@ circle. `unlook` queues the undo for GlobalData UnlookPersistDuration frames;
 due undos. Death, destruction, entering or leaving a container and a dozer
 finishing a structure (`DozerAIUpdate`'s `handlePartitionCellMaintenance`) also relook; a
 transport's riders do not look, a garrison's do. A lobby with shroud off runs
-`revealMapForPlayer` (cells become fogged, not clear); stock skirmish keeps shroud on.
+`revealMapForPlayer` (cells become fogged, not clear). `GameLogic::startNewGame` does
+this for every skirmish slot unless Multiplayer.ini sets UseShroud; stock sets
+`UseShroud = No`, so a stock skirmish starts fogged, not black (`skirmish::skirmish_start`).
 `Object::getShroudedStatus` is clear when the object is ALWAYS_VISIBLE, outside the
 partition or every cell it touches is clear; the UNFOGGED qualifier limits a human
 player's automatic targeting (`getNextMoodTarget` called by the AI) to such objects.

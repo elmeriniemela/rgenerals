@@ -1,7 +1,8 @@
 //! Bounded readers for the map chunks that place the game world: ObjectsList
 //! (WorldHeightMap::ParseObjectData), SidesList (SidesList::ParseSidesDataChunk),
-//! WaypointsList (TerrainLogic::parseWaypointData) and WorldInfo, with
-//! DataChunkInput::readDict. Player scripts are counted, not parsed.
+//! WaypointsList (TerrainLogic::parseWaypointData), WorldInfo and GlobalLighting
+//! (WorldHeightMap::ParseLightingDataChunk), with DataChunkInput::readDict. Player
+//! scripts are counted, not parsed.
 use super::Reader;
 use crate::{Error, Result};
 use serde::Serialize;
@@ -94,6 +95,7 @@ pub struct Sides {
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct World {
     pub info: Option<Dict>,
+    pub lighting: Option<Lighting>,
     pub objects: Vec<MapObject>,
     pub sides: Option<Sides>,
     pub waypoint_links: Vec<[i32; 2]>,
@@ -527,4 +529,78 @@ mod tests {
         assert!(waypoint_links(&links[..links.len() - 1], 1).is_err());
         assert!(waypoint_links(&links, 2).is_err());
     }
+}
+
+/// One `GlobalData::TerrainLighting`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct Light {
+    pub ambient: [f32; 3],
+    pub diffuse: [f32; 3],
+    pub light_pos: [f32; 3],
+}
+/// GlobalLighting: the map's TimeOfDay and, per time of day (MORNING, AFTERNOON,
+/// EVENING, NIGHT), three terrain and three object lights.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Lighting {
+    pub time_of_day: i32,
+    pub terrain: [[Light; 3]; 4],
+    pub objects: [[Light; 3]; 4],
+    pub shadow_color: Option<u32>,
+}
+impl Lighting {
+    /// The lights of the map's time of day (TIME_OF_DAY_FIRST is 1).
+    pub fn current(&self) -> Option<(&[Light; 3], &[Light; 3])> {
+        let i = usize::try_from(self.time_of_day - 1)
+            .ok()
+            .filter(|&i| i < 4)?;
+        Some((&self.terrain[i], &self.objects[i]))
+    }
+}
+/// `WorldHeightMap::ParseLightingDataChunk`: missing extra lights keep the initial
+/// zero colors and a (0, 0, -1) direction.
+pub fn lighting(payload: &[u8], version: u16) -> Result<Lighting> {
+    let mut r = Reader::new(payload);
+    let real = |r: &mut Reader| -> Result<f32> { Ok(f32::from_bits(r.u32()?)) };
+    let light = |r: &mut Reader| -> Result<Light> {
+        let mut v = [0.0; 9];
+        for x in &mut v {
+            *x = real(r)?;
+        }
+        Ok(Light {
+            ambient: [v[0], v[1], v[2]],
+            diffuse: [v[3], v[4], v[5]],
+            light_pos: [v[6], v[7], v[8]],
+        })
+    };
+    let initial = Light {
+        light_pos: [0.0, 0.0, -1.0],
+        ..Light::default()
+    };
+    let time_of_day = r.i32()?;
+    let mut terrain = [[initial; 3]; 4];
+    let mut objects = [[initial; 3]; 4];
+    for i in 0..4 {
+        terrain[i][0] = light(&mut r)?;
+        objects[i][0] = light(&mut r)?;
+        if version >= 2 {
+            for extra in &mut objects[i][1..] {
+                *extra = light(&mut r)?;
+            }
+        }
+        if version >= 3 {
+            for extra in &mut terrain[i][1..] {
+                *extra = light(&mut r)?;
+            }
+        }
+    }
+    let shadow_color = if r.done() { None } else { Some(r.u32()?) };
+    if !r.done() {
+        return Err(Error("unexpected data after GlobalLighting".into()));
+    }
+    Ok(Lighting {
+        time_of_day,
+        terrain,
+        objects,
+        shadow_color,
+    })
 }

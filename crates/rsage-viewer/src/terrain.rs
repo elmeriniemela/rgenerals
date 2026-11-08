@@ -117,7 +117,7 @@ impl Camera {
     }
     /// terrain.wgsl's projection of a view-space point to logical canvas pixels.
     pub fn project(&self, point: [f32; 3]) -> Option<[f32; 2]> {
-        let [eye, right, up, forward, projection] = self.uniform();
+        let [eye, right, up, forward, projection] = self.vectors();
         let delta = sub(point, [eye[0], eye[1], eye[2]]);
         let dot = |a: [f32; 4]| delta[0] * a[0] + delta[1] * a[1] + delta[2] * a[2];
         let z = dot(forward);
@@ -129,7 +129,7 @@ impl Camera {
     }
     /// The view-space ray (eye, direction) through a logical canvas pixel.
     pub fn ray(&self, cursor: [f32; 2]) -> ([f32; 3], [f32; 3]) {
-        let [eye, right, up, forward, projection] = self.uniform();
+        let [eye, right, up, forward, projection] = self.vectors();
         let x = cursor[0] / WIDTH * 2.0 - 1.0;
         let y = 1.0 - cursor[1] / HEIGHT * 2.0;
         let direction = std::array::from_fn(|i| {
@@ -137,7 +137,14 @@ impl Camera {
         });
         ([eye[0], eye[1], eye[2]], direction)
     }
-    pub fn uniform(&self) -> [[f32; 4]; 5] {
+    /// The camera vectors followed by the scene lights (`lights`).
+    pub fn uniform(&self, lights: &Lights) -> [[f32; 4]; 19] {
+        let mut out = [[0.0; 4]; 19];
+        out[..5].copy_from_slice(&self.vectors());
+        out[5..].copy_from_slice(lights);
+        out
+    }
+    fn vectors(&self) -> [[f32; 4]; 5] {
         let eye = [
             self.target[0] + self.distance * self.yaw.cos() * self.elevation.cos(),
             self.target[1] + self.distance * self.elevation.sin(),
@@ -259,6 +266,60 @@ fn prepare(map: &LoadedMap) -> Plan {
         vertices,
         indices,
     }
+}
+
+/// The atlas and two box-filtered mips: the classes' four-pixel wrapped borders keep a
+/// one-pixel border at the last level, so neighbouring classes do not bleed in.
+fn atlas_mips(width: u32, height: u32, rgba: &[u8]) -> Vec<(u32, u32, Vec<u8>)> {
+    let mut mips = vec![(width, height, rgba.to_vec())];
+    while mips.len() < 3 {
+        let (w, h, src) = mips.last().unwrap();
+        if *w < 2 || *h < 2 {
+            break;
+        }
+        let (nw, nh) = (w / 2, h / 2);
+        let mut out = vec![0u8; (nw * nh * 4) as usize];
+        for y in 0..nh as usize {
+            for x in 0..nw as usize {
+                for c in 0..4 {
+                    let at = |dx: usize, dy: usize| {
+                        u32::from(src[((2 * y + dy) * *w as usize + 2 * x + dx) * 4 + c])
+                    };
+                    out[(y * nw as usize + x) * 4 + c] =
+                        ((at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1) + 2) / 4) as u8;
+                }
+            }
+        }
+        mips.push((nw, nh, out));
+    }
+    mips
+}
+/// Terrain then object lights for the shaders: ambient, three diffuse colors and three
+/// light rays (`-lightPos`) in viewer axes (game x, z, y).
+pub type Lights = [[f32; 4]; 14];
+/// The map's GlobalLighting at its TimeOfDay (`setTimeOfDay`), for `doTheLight`: only
+/// the first light's ambient counts. Maps without the chunk keep the diagnostic light.
+pub fn lights(map: &HeightMap) -> Lights {
+    let mut out = [[0.0; 4]; 14];
+    let Some((terrain, objects)) = map.world.lighting.as_ref().and_then(|l| l.current()) else {
+        let ray = normalized([-0.4, 0.9, -0.5]);
+        for base in [0, 7] {
+            out[base] = [0.3, 0.3, 0.3, 0.0];
+            out[base + 1] = [0.7, 0.7, 0.7, 0.0];
+            out[base + 4] = [ray[0], ray[1], ray[2], 0.0];
+        }
+        return out;
+    };
+    for (base, set) in [(0, terrain), (7, objects)] {
+        let a = set[0].ambient;
+        out[base] = [a[0], a[1], a[2], 0.0];
+        for (i, light) in set.iter().enumerate() {
+            let (d, p) = (light.diffuse, light.light_pos);
+            out[base + 1 + i] = [d[0], d[1], d[2], 0.0];
+            out[base + 4 + i] = [-p[0], -p[2], -p[1], 0.0];
+        }
+    }
+    out
 }
 
 /// The static model an object draws as: its template, or `GenericDebris:MODEL` for
@@ -998,6 +1059,7 @@ pub struct Gpu {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     uniform: wgpu::Buffer,
+    lights: Lights,
     bind_group: wgpu::BindGroup,
     count: u32,
     depth: wgpu::TextureView,
@@ -1043,7 +1105,7 @@ impl Gpu {
         });
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("presentation camera"),
-            size: 80,
+            size: 19 * 16,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1051,7 +1113,7 @@ impl Gpu {
             label: Some("terrain camera layout"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
@@ -1143,6 +1205,7 @@ impl Gpu {
             .map_or((1, 1, &[255u8; 4][..]), |a| {
                 (a.width as u32, a.height as u32, a.rgba.as_slice())
             });
+        let mips = atlas_mips(tw, th, rgba);
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("stock terrain base atlas"),
             size: wgpu::Extent3d {
@@ -1150,27 +1213,39 @@ impl Gpu {
                 height: th,
                 depth_or_array_layers: 1,
             },
-            mip_level_count: 1,
+            mip_level_count: mips.len() as u32,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        queue.write_texture(
-            texture.as_image_copy(),
-            rgba,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(tw * 4),
-                rows_per_image: Some(th),
-            },
-            texture.size(),
-        );
+        for (level, (w, h, pixels)) in mips.iter().enumerate() {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &texture,
+                    mip_level: level as u32,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                pixels,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(w * 4),
+                    rows_per_image: Some(*h),
+                },
+                wgpu::Extent3d {
+                    width: *w,
+                    height: *h,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("terrain atlas linear top mip"),
+            label: Some("terrain atlas trilinear"),
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
         let texture_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1280,6 +1355,7 @@ impl Gpu {
             vertices: vertex_buffer,
             indices: index_buffer,
             uniform,
+            lights: lights(&view.map.terrain),
             bind_group,
             count: indices.len() as u32,
             depth: Self::depth(device, width, height),
@@ -1350,7 +1426,11 @@ impl Gpu {
                 m.update_pose(device, queue, vertices);
             }
         }
-        queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&camera.uniform()));
+        queue.write_buffer(
+            &self.uniform,
+            0,
+            bytemuck::cast_slice(&camera.uniform(&self.lights)),
+        );
         if let Some(model) = &mut self.model {
             assert!(instances.len() <= 4096, "scenario instance limit");
             queue.write_buffer(&model.instances, 0, bytemuck::cast_slice(instances));
@@ -1411,6 +1491,20 @@ impl Gpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Synthetic: two box-filtered levels below the atlas, rounding to nearest.
+    #[test]
+    fn atlas_mips_halve_twice() {
+        let mut rgba = vec![0u8; 4 * 4 * 4];
+        for (i, p) in rgba.chunks_mut(4).enumerate() {
+            p.copy_from_slice(&[(i * 10) as u8, 255, 0, 255]);
+        }
+        let mips = atlas_mips(4, 4, &rgba);
+        let sizes: Vec<_> = mips.iter().map(|m| (m.0, m.1)).collect();
+        assert_eq!(sizes, [(4, 4), (2, 2), (1, 1)]);
+        // Texels 0, 1, 4, 5 average (0 + 10 + 40 + 50) / 4.
+        assert_eq!(&mips[1].2[..4], &[25, 255, 0, 255]);
+        assert_eq!(mips[2].2[0], 75);
+    }
     #[test]
     fn camera_a_d_pan_left_right_at_any_yaw() {
         for yaw in [0.0, 0.8, 1.45, 3.0, -1.5] {

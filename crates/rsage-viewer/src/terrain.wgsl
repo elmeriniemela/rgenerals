@@ -1,7 +1,19 @@
+// The map's GlobalLighting at its time of day: ambient, diffuse and ray per light.
+struct Lights { ambient: vec4<f32>, diffuse: array<vec4<f32>, 3>, ray: array<vec4<f32>, 3>, };
 struct Camera {
     eye: vec4<f32>, right: vec4<f32>, up: vec4<f32>, forward: vec4<f32>, projection: vec4<f32>,
+    terrain: Lights, objects: Lights,
 };
 @group(0) @binding(0) var<uniform> camera: Camera;
+// BaseHeightMapRenderObjClass::doTheLight: the first light's ambient plus each light's
+// diffuse by the clamped N.L, clamped per channel.
+fn shade(n: vec3<f32>, l: Lights) -> vec3<f32> {
+    var s = l.ambient.rgb;
+    for (var i = 0; i < 3; i++) {
+        s += clamp(dot(l.ray[i].xyz, n), 0.0, 1.0) * l.diffuse[i].rgb;
+    }
+    return clamp(s, vec3<f32>(0.0), vec3<f32>(1.0));
+}
 struct Out {
     @builtin(position) position: vec4<f32>,
     @location(0) normal: vec3<f32>,
@@ -43,6 +55,8 @@ fn project(position: vec3<f32>, normal: vec3<f32>) -> Out {
     out.blend_alpha=blend_alpha;
     out.classification=classification;
     out.fog_uv=(position.xz-fog_transform.xy)*fog_transform.zw;
+    // Per-vertex lighting, modulated with the texture (TerrainShader2Stage stage 0).
+    out.color=shade(normalize(normal), camera.terrain);
     return out;
 }
 fn classification_color(code: f32) -> vec3<f32> {
@@ -79,9 +93,9 @@ struct Material { diffuse: vec4<f32>, emissive: vec4<f32>, effect: vec4<f32>, };
     if material.effect.x > 0.5 && in.effect_visible < 0.5 { discard; }
     let texel = textureSample(diffuse_texture, diffuse_sampler, in.uv);
     if texel.a*material.diffuse.a < material.effect.y { discard; }
-    // Diagnostic lighting; the original material diffuse/emissive/opacity and
-    // Supported original opaque/additive/alpha blends are retained; scene lighting is pending.
-    let light = 0.35 + 0.65 * max(0.0, dot(normalize(in.normal), normalize(vec3<f32>(0.4, 0.9, 0.5))));
+    // The map's object lights; material diffuse/emissive/opacity and the supported
+    // opaque/additive/alpha blends are retained.
+    let light = shade(normalize(in.normal), camera.objects);
     return vec4<f32>(texel.rgb*(material.diffuse.rgb*light+material.emissive.rgb)*in.color,
         texel.a*material.diffuse.a);
 }
@@ -96,5 +110,5 @@ struct Material { diffuse: vec4<f32>, emissive: vec4<f32>, effect: vec4<f32>, };
     let blend=textureSample(terrain_texture,terrain_sampler,in.blend_uv);
     // One draw of the original two-pass SRCALPHA/INVSRCALPHA mix. Alpha 0 is base only.
     let fog=textureSample(fog_texture,terrain_sampler,in.fog_uv).r;
-    return vec4<f32>(mix(base.rgb,blend.rgb,in.blend_alpha)*light*fog,1.0);
+    return vec4<f32>(mix(base.rgb,blend.rgb,in.blend_alpha)*in.color*fog,1.0);
 }

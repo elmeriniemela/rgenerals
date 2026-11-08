@@ -536,11 +536,19 @@ mod tests {
             };
             bindings.push((binding.group, binding.binding));
             if let naga::TypeInner::Struct { ref members, span } = module.types[var.ty].inner {
-                let expected = if binding.group == 0 { 80 } else { 48 };
+                // The camera's five vectors, then terrain and object Lights (7 each).
+                let (expected, offsets) = if binding.group == 0 {
+                    (
+                        size_of::<[[f32; 4]; 19]>() as u32,
+                        vec![0, 16, 32, 48, 64, 80, 192],
+                    )
+                } else {
+                    (48, (0..48).step_by(16).collect())
+                };
                 assert_eq!(span, expected);
                 assert_eq!(
                     members.iter().map(|m| m.offset).collect::<Vec<_>>(),
-                    (0..expected).step_by(16).collect::<Vec<_>>()
+                    offsets
                 );
             }
         }

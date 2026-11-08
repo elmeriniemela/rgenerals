@@ -463,6 +463,15 @@ impl Store {
         Ok((range, real("ShroudRevealToAllRange").unwrap_or(-1.0)))
     }
     /// GameData UnlookPersistDuration in frames (engine default 30).
+    /// MultiplayerSettings UseShroud (`m_isShroudInMultiplayer`, default TRUE).
+    pub fn use_shroud(&self) -> bool {
+        self.catalog
+            .of_kind("MultiplayerSettings")
+            .flat_map(|b| &b.fields)
+            .filter(|e| e.token == "UseShroud")
+            .last()
+            .is_none_or(|e| matches!(e.value, Value::Bool(true)))
+    }
     pub fn unlook_persist(&self) -> u32 {
         self.catalog
             .of_kind("GameData")

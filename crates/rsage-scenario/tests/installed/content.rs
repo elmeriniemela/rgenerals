@@ -799,3 +799,20 @@ fn ranger_idle_and_fire_clips_match_original_routines() {
         }
     }
 }
+
+/// Tournament Desert's GlobalLighting (version 3): a MORNING map whose first terrain
+/// light is warm and low; the two extra terrain lights are zero.
+#[test]
+fn map_global_lighting_decodes() {
+    let Some(vfs) = vfs() else { return };
+    let map = rsage_assets::map::load(vfs, MAP).unwrap();
+    let lighting = map.terrain.world.lighting.as_ref().unwrap();
+    assert_eq!(lighting.time_of_day, 1);
+    let (terrain, objects) = lighting.current().unwrap();
+    assert_eq!(terrain[0].ambient, [0.5, 0.39, 0.3]);
+    assert_eq!(terrain[0].diffuse, [0.9, 0.71, 0.6]);
+    assert_eq!(terrain[0].light_pos, [-0.96, 0.05, -0.29]);
+    assert_eq!(terrain[1].diffuse, [0.0; 3]);
+    assert_eq!(objects[0].diffuse, [0.9, 0.7, 0.6]);
+    assert!(lighting.shadow_color.is_some());
+}

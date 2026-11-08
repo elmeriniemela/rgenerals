@@ -48,6 +48,9 @@ pub struct Expectation {
     /// The object is fogged or shrouded to this player.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unseen_by: Option<u32>,
+    /// The cell under the object is fogged (seen before, not black) for this player.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fogged_to: Option<u32>,
     /// Controlling player (a garrisoned building takes its occupants' player).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player: Option<u32>,
@@ -215,6 +218,10 @@ impl Checker {
                         .is_none_or(|p| world.core().object_clear_to(e.object, p))
                     && e.unseen_by
                         .is_none_or(|p| !world.core().object_clear_to(e.object, p))
+                    && e.fogged_to.is_none_or(|p| {
+                        let at = [x, y];
+                        world.core().shroud_status(p, at) == Some(rsage_sim::shroud::Status::Fogged)
+                    })
                     && e.player.is_none_or(|p| actor.player == p)
                     && e.team
                         .as_deref()
@@ -275,6 +282,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.inside.is_some()
                 || e.clear_to.is_some()
                 || e.unseen_by.is_some()
+                || e.fogged_to.is_some()
                 || e.player.is_some()
                 || e.team.is_some()
                 || e.team_active.is_some()

@@ -86,7 +86,9 @@ height. The atlas combines `readTiles` scan order, class tile-row reversal and
 per-tile scanline reversal, then wraps four-pixel class borders. It retains the
 original A1R5G5B5 quantization and exposes a packed-pixel hash. Presentation expands
 five-bit channels by bit replication into RGBA8 for upload; the original 16-bit
-hardware sampling, mip selection and full lighting remain unverified.
+hardware sampling remains unverified. The viewer adds two box-filtered mips with
+trilinear sampling; the four-pixel class borders keep one pixel at the last level, so
+classes do not bleed. The original's exact mip generation is not ported.
 
 `getUVForNdx` selects quarter tiles with the original low two index bits and
 flipped V quadrant; the base `getUVForTileIndex` corner order is preserved.
@@ -94,8 +96,8 @@ flipped V quadrant; the base `getUVForTileIndex` corner order is preserved.
 coverage without pixel arrays. Both hosts load the same atlas. The viewer's CPU
 draw plan uses four vertices per cell to retain UV discontinuities; its UV hash
 is computed from actual upload coordinates. Unflipped cells keep the accepted
-diagonal, and flipped cells use the rotation in the next section. Diagnostic
-normals/lighting remain. Geometry and textures upload once; neither enters
+diagonal, and flipped cells use the rotation in the next section. Normals are the
+original central differences; lighting is described in the next section. Geometry and textures upload once; neither enters
 simulation or its checksums. Maps without BlendTileData retain untextured preview.
 
 `tools/terrain_tiles.py` extracts whole original `ParseBlendTileData`,
@@ -141,8 +143,14 @@ diagonal blend does not yet sit on the original world edge.
 
 One draw samples the base atlas twice and mixes
 `base * (1 - alpha) + blend * alpha`, the effective result of
-`TerrainShader2Stage` passes 0 and 1. Alpha 0 shows the base tile. Diagnostic
-lighting and the top mip remain; clouds and noise stay out. Upload hashes use
+`TerrainShader2Stage` passes 0 and 1. Alpha 0 shows the base tile. Stage 0
+modulates the texture by the vertex light of `doTheLight`: the first terrain light's
+ambient plus each of the three terrain lights' diffuse times the clamped N·L, clamped
+per channel. The lights are the map's `GlobalLighting` chunk at its TimeOfDay
+(`ParseLightingDataChunk`, versions 1–3; Tournament Desert is a version-3 MORNING
+map, pinned by `content::map_global_lighting_decodes`). Models use the chunk's object
+lights the same way, per pixel. Maps without the chunk keep the earlier diagnostic
+light. Point lights, water depth fade, clouds and the macro noise pass stay out. Upload hashes use
 the rotated corner order. Scenario checksums do not include this mesh.
 
 The tile oracle now runs `getAlphaUVData` with the base UV branch stubbed and
@@ -159,7 +167,7 @@ verification. User visual-review state: [UAT](UAT.md).
 ## Remaining scope
 
 Custom blend edges, extra-blend drawing, cliff UV adjustment/triangulation, the
-original unflipped triangle order, original lighting/mipmaps, water,
+original unflipped triangle order, point lights, the macro noise texture, water,
 objects/props and complete map semantics remain open.
 No terrain interpolation, collision, movement or LOS queries enter gameplay.
 The existing textured/animated Ranger and shared-core combat demos remain available;

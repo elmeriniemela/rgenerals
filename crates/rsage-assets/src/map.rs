@@ -328,6 +328,7 @@ pub fn decode(stored: &[u8]) -> Result<(HeightMap, MapSummary)> {
             "SidesList" => world.sides = Some(objects::sides(payload, version, &symbols)?),
             "WaypointsList" => world.waypoint_links = objects::waypoint_links(payload, version)?,
             "WorldInfo" => world.info = Some(objects::world_info(payload, &symbols)?),
+            "GlobalLighting" => world.lighting = Some(objects::lighting(payload, version)?),
             _ => {}
         }
         chunks.push(ChunkSummary {

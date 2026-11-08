@@ -205,8 +205,9 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                             .map_or(0, |&(_, m)| m),
                     })
                     .collect(),
-                // Stock skirmish keeps shroud on.
-                shroud_disabled: false,
+                // GameLogic::startNewGame: without UseShroud (stock: No) every skirmish
+                // slot gets revealMapForPlayer, so the map starts fogged, not shrouded.
+                shroud_disabled: skirmish.is_some() && !store.use_shroud(),
             });
         }
         let (mut map_notes, mut map_names, mut map_attitudes) = (vec![], vec![], vec![]);
