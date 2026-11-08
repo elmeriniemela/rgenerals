@@ -328,8 +328,11 @@ above 0 REALLYDAMAGED, else RUBBLE; an InactiveBody is always PRISTINE. From
 speed, turn rate, acceleration and lift, so a dying helicopter's spiral and a really
 damaged vehicle both slow (`really_damaged_units_move_at_their_damaged_speed`). A structure
 that reaches 0 health is re-added to the pathfinder as rubble cells; its rubble height
-and NO_COLLISIONS status are not ported. Damage-state transitions (TransitionDamageFX,
-model conditions) are not ported.
+and NO_COLLISIONS status are not ported. TransitionDamageFX and FXListDie only play FX
+lists and particle systems (no stock TransitionDamageFX creates an OCL; one that does
+stays a stub), and KeepObjectDie does nothing, so the factory counts them as ported
+client-only modules; the viewer presents neither the effects nor the damaged model
+conditions.
 
 ## Subdual and status damage
 

@@ -1389,16 +1389,24 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 mux: die_mux(fields)?,
                 upgrade: field_text(fields, "UpgradeToRemove").unwrap_or_default(),
             },
-            "EjectPilotDie"
-            | "FXListDie"
-            | "KeepObjectDie"
-            | "SpecialPowerCompletionDie"
-            | "DamDie"
-            | "CrushDie" => ModuleData::UnportedDie {
+            // FX and particles only (no stock TransitionDamageFX creates an OCL).
+            "FXListDie" | "KeepObjectDie" => ModuleData::ClientOnly {
                 tag,
                 name: m.module.name.clone(),
-                mux: die_mux(fields)?,
             },
+            "TransitionDamageFX" if !fields.iter().any(|e| e.token.contains("OCL")) => {
+                ModuleData::ClientOnly {
+                    tag,
+                    name: m.module.name.clone(),
+                }
+            }
+            "EjectPilotDie" | "SpecialPowerCompletionDie" | "DamDie" | "CrushDie" => {
+                ModuleData::UnportedDie {
+                    tag,
+                    name: m.module.name.clone(),
+                    mux: die_mux(fields)?,
+                }
+            }
             "TransportContain"
             | "GarrisonContain"
             | "TunnelContain"

@@ -932,6 +932,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                     rsage_sim::upgrade::Effect::Unported { name } => (name.as_str(), false),
                 },
                 ModuleData::UnportedDie { name, .. } => (name.as_str(), false),
+                ModuleData::ClientOnly { name, .. } => (name.as_str(), true),
                 ModuleData::DiagnosticSleep { .. } => ("DiagnosticSleep", true),
                 ModuleData::Projectile { .. } => ("DumbProjectileBehavior", true),
                 ModuleData::Missile { .. } => ("MissileAIUpdate", true),

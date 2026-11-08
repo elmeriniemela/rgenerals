@@ -329,6 +329,12 @@ pub enum ModuleData {
         mux: death::DieMux,
         upgrade: String,
     },
+    /// A module with no simulation effect: its only effects are client FX and
+    /// particles (FXListDie, TransitionDamageFX without OCLs) or none (KeepObjectDie).
+    ClientOnly {
+        tag: String,
+        name: String,
+    },
     /// A die module whose effects are not ported (recorded when it applies).
     UnportedDie {
         tag: String,
@@ -452,6 +458,7 @@ impl ModuleData {
             | Self::StealthDetector { tag, .. }
             | Self::UpgradeDie { tag, .. }
             | Self::UnportedDie { tag, .. }
+            | Self::ClientOnly { tag, .. }
             | Self::DiagnosticSleep { tag, .. }
             | Self::Projectile { tag, .. }
             | Self::Missile { tag, .. }
@@ -4139,6 +4146,7 @@ impl World {
                 | ModuleData::InactiveBody { .. }
                 | ModuleData::RebuildHoleExpose { .. }
                 | ModuleData::UpgradeDie { .. }
+                | ModuleData::ClientOnly { .. }
                 | ModuleData::UnportedDie { .. } => {
                     unreachable!("non-update module")
                 }
@@ -4546,18 +4554,8 @@ impl World {
                         self.remove_object_upgrades(p, &[upgrade]);
                     }
                 }
-                ModuleData::UnportedDie { mux, name, .. }
-                    if mux.applicable(death, level, &status) =>
-                {
-                    // FXListDie only plays its FXList.
-                    self.boundary(
-                        id,
-                        if name == "FXListDie" {
-                            "death: FXListDie playback not ported"
-                        } else {
-                            "death: die module effects not ported"
-                        },
-                    );
+                ModuleData::UnportedDie { mux, .. } if mux.applicable(death, level, &status) => {
+                    self.boundary(id, "death: die module effects not ported");
                 }
                 ModuleData::Transport { data, .. }
                     if data.mux.applicable(death, level, &status) =>
@@ -5791,6 +5789,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::RebuildHoleExpose { .. }
         | ModuleData::UpgradeDie { .. }
         | ModuleData::UnportedDie { .. } => !update,
+        ModuleData::ClientOnly { name, .. } => !update && !name.is_empty(),
         ModuleData::OclUpdate { .. }
         | ModuleData::ParticleCannon { .. }
         | ModuleData::BaseRegenerate { .. }
