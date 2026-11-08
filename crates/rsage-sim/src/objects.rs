@@ -425,6 +425,13 @@ pub enum ModuleData {
         level: u8,
         science: Option<String>,
     },
+    /// SpecialPowerCompletionDie: tells the script engine the power completed when a
+    /// delivery set this object's creator.
+    PowerCompletionDie {
+        tag: String,
+        mux: death::DieMux,
+        power: String,
+    },
     /// A die module whose effects are not ported (recorded when it applies).
     UnportedDie {
         tag: String,
@@ -572,6 +579,7 @@ impl ModuleData {
             | Self::StealthDetector { tag, .. }
             | Self::UpgradeDie { tag, .. }
             | Self::UnportedDie { tag, .. }
+            | Self::PowerCompletionDie { tag, .. }
             | Self::ClientOnly { tag, .. }
             | Self::EjectPilot { tag, .. }
             | Self::VeterancyGain { tag, .. }
@@ -960,6 +968,8 @@ pub struct Object {
     last_damage_source: Option<u32>,
     last_damage_frame: u32,
     last_damage_cleared: std::cell::Cell<bool>,
+    /// SpecialPowerCompletionDie::setCreator: set once (None: not yet set).
+    power_creator: Option<Option<u32>>,
     /// OBJECT_STATUS_SOLD.
     sold: bool,
     /// Upgrade module slots that already fired, and the ExperienceTracker scalar.
@@ -2317,6 +2327,7 @@ impl World {
             last_damage_source: None,
             last_damage_frame: u32::MAX,
             last_damage_cleared: std::cell::Cell::new(false),
+            power_creator: None,
             sold: false,
             healer: None,
             healer_until: 0,
@@ -5058,7 +5069,8 @@ impl World {
                 | ModuleData::ClientOnly { .. }
                 | ModuleData::EjectPilot { .. }
                 | ModuleData::VeterancyGain { .. }
-                | ModuleData::UnportedDie { .. } => {
+                | ModuleData::UnportedDie { .. }
+                | ModuleData::PowerCompletionDie { .. } => {
                     unreachable!("non-update module")
                 }
             };
@@ -5511,6 +5523,15 @@ impl World {
                 }
                 ModuleData::UnportedDie { mux, .. } if mux.applicable(death, level, &status) => {
                     self.boundary(id, "death: die module effects not ported");
+                }
+                ModuleData::PowerCompletionDie { mux, power, .. }
+                    if mux.applicable(death, level, &status) =>
+                {
+                    // ScriptEngine::notifyOfCompletedSpecialPower (by the owner).
+                    let o = self.objects[index].as_ref().unwrap();
+                    if o.power_creator.flatten().is_some() {
+                        self.powers_completed.push((o.actor.player, power));
+                    }
                 }
                 ModuleData::Transport { data, .. }
                     if data.mux.applicable(death, level, &status) =>
@@ -7068,7 +7089,8 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::InstantDeath { .. }
         | ModuleData::RebuildHoleExpose { .. }
         | ModuleData::UpgradeDie { .. }
-        | ModuleData::UnportedDie { .. } => !update,
+        | ModuleData::UnportedDie { .. }
+        | ModuleData::PowerCompletionDie { .. } => !update,
         ModuleData::ClientOnly { name, .. } => !update && !name.is_empty(),
         ModuleData::EjectPilot { .. } => !update,
         ModuleData::VeterancyGain { level, .. } => !update && usize::from(*level) < 4,

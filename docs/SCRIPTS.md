@@ -416,5 +416,8 @@ used; the original walks the team member list).
 `TEAM_STOP`, `TEAM_STOP_AND_DISBAND`, `TEAM_MERGE_INTO_TEAM`, `TEAM_GARRISON_NEAREST_BUILDING`,
 `TEAM_MOVE_TOWARDS_NEAREST_OBJECT_TYPE`, `SET_RANDOM_MSEC_TIMER`, `PLAYER_SELL_EVERYTHING`,
 `TEAM_DESTROYED`, `PLAYER_ACQUIRED_SCIENCE` and the triggered/completed special power conditions run
-as the original does; a power note is taken once read. `TEAM_HUNT_WITH_COMMAND_BUTTON` hunts without
+as the original does; a power note is taken once read. A power triggers when its module
+recharges and completes only through `SpecialPowerCompletionDie`: the dying object's owner
+completes it when `DeliverPayloadNugget` made the object the first formation's transport,
+or the first item of a payload type in it. `TEAM_HUNT_WITH_COMMAND_BUTTON` hunts without
 the button. `MUSIC_SET_TRACK` is a no-op, so `MUSIC_TRACK_HAS_COMPLETED` stays false.

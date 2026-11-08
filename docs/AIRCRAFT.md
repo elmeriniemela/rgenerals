@@ -176,7 +176,8 @@ Paradrop, Daisy Cutter/MOAB and A-10 missile runs deliver through them. Subset: 
 kinematic (the transport's locomotor speed, turn rate and preferred height, no physics,
 banking or dives), parachutes descend at the locomotor's speeds without sway or sway bones,
 temp weapons deal blast damage at once. Not ported: `FireWeapon` payloads (Carpet Bomb,
-Fuel Air), strafing weapons, the delivery decal and `SpecialPowerCompletionDie`.
+Fuel Air), strafing weapons and the delivery decal. Delivered objects set the
+`SpecialPowerCompletionDie` creator (see [SCRIPTS](SCRIPTS.md#faction-script-calls)).
 Evidence: source-derived with the stock data's installed test in the viewer crate.
 
 ## Spectre Gunship

@@ -1608,7 +1608,12 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 },
                 science: field_text(fields, "ScienceRequired"),
             },
-            "SpecialPowerCompletionDie" | "DamDie" | "CrushDie" => ModuleData::UnportedDie {
+            "SpecialPowerCompletionDie" => ModuleData::PowerCompletionDie {
+                tag,
+                mux: die_mux(fields)?,
+                power: field_text(fields, "SpecialPowerTemplate").unwrap_or_default(),
+            },
+            "DamDie" | "CrushDie" => ModuleData::UnportedDie {
                 tag,
                 name: m.module.name.clone(),
                 mux: die_mux(fields)?,

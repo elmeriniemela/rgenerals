@@ -429,11 +429,11 @@ impl World {
     }
     /// `SpecialPowerModule::startPowerRecharge`.
     pub(super) fn start_power_recharge(&mut self, id: u32, slot: usize, power: &str) {
-        // ScriptEngine::notifyOfTriggeredSpecialPower and ...Completed.
+        // ScriptEngine::notifyOfTriggeredSpecialPower; completion is
+        // SpecialPowerCompletionDie's.
         if let Some(o) = self.object(id) {
-            let note = (o.actor.player, power.to_owned());
-            self.powers_triggered.push(note.clone());
-            self.powers_completed.push(note);
+            self.powers_triggered
+                .push((o.actor.player, power.to_owned()));
         }
         let Some(template) = self.retained.special_powers.get(power).cloned() else {
             return;

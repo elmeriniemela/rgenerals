@@ -980,6 +980,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::GrantUpgrade { .. } => ("GrantUpgradeCreate", true),
                 ModuleData::LockWeapon { .. } => ("LockWeaponCreate", true),
                 ModuleData::UpgradeDie { .. } => ("UpgradeDie", true),
+                ModuleData::PowerCompletionDie { .. } => ("SpecialPowerCompletionDie", true),
                 ModuleData::Deletion { .. } => ("DeletionUpdate", true),
                 ModuleData::LeafletDrop { .. } => ("LeafletDropBehavior", true),
                 ModuleData::SpectreGunship { .. } => ("SpectreGunshipUpdate", true),

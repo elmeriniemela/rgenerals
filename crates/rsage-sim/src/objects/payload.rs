@@ -903,6 +903,8 @@ impl World {
                 return;
             };
             self.physics.remove(&transport);
+            // Notify special power tracking: only the first formation's.
+            self.set_power_creator(transport, (formation == 0).then_some(source));
             let index = self.index(transport).unwrap();
             self.objects[index].as_mut().unwrap().held = true;
             self.flights.insert(
@@ -919,10 +921,11 @@ impl World {
                 },
             );
             for (name, count) in &d.payload {
-                for _ in 0..*count {
+                for i in 0..*count {
                     let Some(item) = self.new_payload_object(name, player, start, orient) else {
                         continue;
                     };
+                    self.set_power_creator(item, (formation == 0 && i == 0).then_some(source));
                     let rider = match &d.put_in_container {
                         Some(container) => {
                             let Some(chute) =
@@ -942,6 +945,18 @@ impl World {
                     self.add_to_contain(transport, rider);
                 }
             }
+        }
+    }
+    /// SpecialPowerCompletionDie::setCreator, for objects that have the module.
+    fn set_power_creator(&mut self, id: u32, creator: Option<u32>) {
+        let Some(index) = self.index(id) else { return };
+        let o = self.objects[index].as_mut().unwrap();
+        let has = o
+            .modules
+            .iter()
+            .any(|m| matches!(m, ModuleData::PowerCompletionDie { .. }));
+        if has && o.power_creator.is_none() {
+            o.power_creator = Some(creator);
         }
     }
     pub(super) fn ground_height_clamped(&self, p: [f32; 3]) -> f32 {
