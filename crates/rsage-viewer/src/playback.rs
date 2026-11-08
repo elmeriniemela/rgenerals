@@ -177,7 +177,7 @@ impl Playback {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use rsage_sim::Definitions;
 
@@ -306,7 +306,7 @@ mod tests {
             true,
         )
     }
-    fn playback() -> Playback {
+    pub(crate) fn playback() -> Playback {
         object_playback(vec![])
     }
     #[test]

@@ -1,6 +1,7 @@
 mod font;
 mod ghost;
 mod input;
+mod log;
 mod model;
 mod playback;
 mod presentation;
@@ -74,6 +75,7 @@ struct App {
     alt: bool,
     scenario: PathBuf,
     export: PathBuf,
+    log: log::Log,
     error: Option<String>,
 }
 impl App {
@@ -104,17 +106,26 @@ impl App {
     fn action(&mut self, action: Action) {
         let player = &mut self.player;
         match action {
-            Action::Pause => player.toggle_pause(),
-            Action::Step => player.single_step(),
+            Action::Pause => {
+                player.toggle_pause();
+                let state = if player.paused { "Paused" } else { "Resumed" };
+                self.log.line(player, state);
+            }
+            Action::Step => {
+                player.single_step();
+                self.log.line(player, "Stepped one tick");
+            }
             Action::Restart => player.restart(),
-            // Developer keys without stock windows report on the terminal.
+            // Developer keys without stock windows report on the terminal and the log.
             Action::Slower | Action::Faster => {
                 if action == Action::Slower {
                     player.slower();
                 } else {
                     player.faster();
                 }
-                eprintln!("Playback speed {}", player.speed_label());
+                let line = format!("Playback speed {}", player.speed_label());
+                eprintln!("{line}");
+                self.log.line(player, &line);
             }
             Action::Slot(slot) => {
                 let slots = input::command_slots(&self.player);
@@ -144,10 +155,12 @@ impl App {
     }
     /// Queue a GameMessage on the shared world's current frame.
     fn send(&mut self, message: rsage_sim::objects::Message) {
-        match input::send(&mut self.player, message) {
-            Ok(record) => eprintln!("{}", presentation::message_text(&record)),
-            Err(error) => eprintln!("input rejected: {error}"),
-        }
+        let line = match input::send(&mut self.player, message) {
+            Ok(record) => presentation::message_text(&record),
+            Err(error) => format!("input rejected: {error}"),
+        };
+        eprintln!("{line}");
+        self.log.line(&self.player, &line);
     }
     fn press_slot(&mut self, slot: &input::Slot) {
         let (message, mode) = input::press_slot(&mut self.player, slot);
@@ -467,10 +480,12 @@ impl ApplicationHandler for App {
                         None
                     }
                     PhysicalKey::Code(KeyCode::KeyP) => {
-                        match input::export(&self.scenario, &self.player, &self.export) {
-                            Ok(path) => eprintln!("Session saved: {}", path.display()),
-                            Err(error) => eprintln!("Session export failed: {error}"),
-                        }
+                        let line = match input::export(&self.scenario, &self.player, &self.export) {
+                            Ok(path) => format!("Session saved: {}", path.display()),
+                            Err(error) => format!("Session export failed: {error}"),
+                        };
+                        eprintln!("{line}");
+                        self.log.line(&self.player, &line);
                         None
                     }
                     PhysicalKey::Code(KeyCode::Space) => Some(Action::Pause),
@@ -490,6 +505,7 @@ impl ApplicationHandler for App {
                 let now = Instant::now();
                 let elapsed = now.duration_since(self.last);
                 self.player.advance(elapsed);
+                self.log.observe(&self.player);
                 let t = &mut self.terrain;
                 t.camera.advance(elapsed.as_secs_f32());
                 // Pan when the cursor rests at the window edge.
@@ -977,6 +993,7 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         ctrl: false,
         alt: false,
         scenario: path,
+        log: log::Log::create(&args.export.with_file_name("viewer.log")),
         export: args.export,
         error: None,
     };

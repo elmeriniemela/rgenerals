@@ -23,6 +23,19 @@ Developer controls without a stock window (pause, step, restart, speed, spectate
 pathfinder overlay, session save) are keys only; the terminal reports speed changes,
 issued commands and the tick limit's assertion result.
 
+The debug log `viewer.log`, written beside the session export (default
+`artifacts/sessions/viewer.log`, truncated at start), records each line with its tick:
+
+- issued and rejected commands
+- pause, step, restart and speed changes, and session saves
+- each unported boundary the world reports (`World::boundaries`), once per note, with
+  its object
+- AI state changes of the local player's selection
+- victory or defeat
+- the tick limit's assertion result
+
+It is presentation only and never enters the world. Synthetic evidence: `log::tests`.
+
 | Control | Action |
 |---|---|
 | Left click | Select your unit or structure (Shift adds; double click takes every on-screen unit of that type); empty ground deselects |
