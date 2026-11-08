@@ -128,6 +128,9 @@ subsystem task:
 6. Command set shared by the AI and the player, then special powers (done).
 7. The remaining USA tech tree (including runway jet sorties). Other factions' rosters
    belong to milestone 7.
-8. Exit: no reached stock-AI boundaries on Tournament Desert, then a whole-skirmish
-   outcome test, fog part 2 and a user play-test of USA vs. the USA AI against the stock
-   game.
+8. Implementation exit: no reached stock-AI boundaries on Tournament Desert under
+   active opposition, whole-skirmish player-victory and defeat tests, and headless
+   fog acceptance. User play-testing of USA vs. the USA AI against the stock game
+   is deferred follow-up work and does not block this implementation exit. Keep
+   visual reviews pending in [UAT](UAT.md); headless completion does not establish
+   user-verified gameplay parity.
