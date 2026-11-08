@@ -13,7 +13,7 @@ impl World {
     pub fn missile(&self, id: u32) -> Option<&Missile> {
         self.projectiles.as_ref()?.missiles.get(&id)
     }
-    fn missile_mut(&mut self, id: u32) -> &mut Missile {
+    pub(super) fn missile_mut(&mut self, id: u32) -> &mut Missile {
         self.projectiles
             .as_mut()
             .unwrap()
@@ -222,6 +222,26 @@ impl World {
             m.no_turn_left -= (dx * dx + dy * dy + dz * dz).sqrt();
             m.prev_position = position;
         }
+        // Marked to divert to countermeasures: when the timer expires, chase the
+        // victim's newest flare; the missile deals no damage either way.
+        let m = self.missile_mut(id);
+        if m.decoy_frame != 0 && m.decoy_frame <= now {
+            m.decoy_frame = 0;
+            m.no_damage = true;
+            let flare = m
+                .victim
+                .filter(|&v| self.object(v).is_some())
+                .and_then(|v| self.countermeasure_to_divert_to(v));
+            if let Some(flare) = flare {
+                let at = self.object(flare).unwrap().position;
+                self.missile_mut(id).ai.goal_position = at;
+                self.missile_move_to(id, Some(flare), at);
+                let m = self.missile_mut(id);
+                m.original_target = at;
+                m.tracking = true;
+                m.victim = Some(flare);
+            }
+        }
         if position[2] < 0.0 {
             self.queue_destroy(id);
             return SLEEP_FOREVER;
@@ -425,6 +445,14 @@ impl World {
         let now = self.tick;
         let m = self.missile(id).unwrap();
         match &m.weapon {
+            // handleProjectileDetonation without inflicting damage: only the OCL.
+            Some(weapon) if m.no_damage => {
+                if let Some(ocl) = weapon.detonation_ocl.clone() {
+                    let (launcher, position) = (m.launcher, self.object(id).unwrap().position);
+                    self.create_ocl_at(&ocl, launcher, position, position, 0.0);
+                }
+            }
+            None if m.no_damage => {}
             Some(weapon) => {
                 let blast = Blast {
                     source: id,

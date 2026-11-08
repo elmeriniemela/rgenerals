@@ -107,6 +107,24 @@ DelayFinalBlowUpFromHitGround later the final OCL and destruction. Evidence:
 `aircraft::raptor_shot_down` (the ground death has no test). The roll and pitch are
 simulated but drawn yaw-only.
 
+## Countermeasures
+
+`CountermeasuresBehavior` (USA jets after Upgrade_AmericaCountermeasures) is an
+upgrade-muxed update module:
+
+| Step | Source | Rust |
+|---|---|---|
+| Report | `fireWeaponTemplate`: a SMALL_MISSILE projectile fired at a victim with an upgraded module and an AI reports itself; with flares available or active, an EvasionRate draw marks it to divert after MissileDecoyDelay and, with none active, sets the reaction frame (now + ReactionLaunchLatency) | `report_missile` |
+| Volleys | `update`: purge removed flares; airborne, with flares left, the exact reaction frame launches a volley, then every DelayBetweenVolleys; ReloadTime refills after it is spent | `update_countermeasures` |
+| Flares | `launchVolley`: VolleySize flares over ±VolleyArcAngle around the heading at the jet, given its velocity and a motive force of speed x VolleyVelocityFactor (-10 when nearly still) | `launch_volley` |
+| Diversion | `MissileAIUpdate::update`: on the frame, `m_noDamage` and a move to the newest live flare (`calculateCountermeasureToDivertTo` never steps past a live flare); a no-damage detonation only runs the weapon's OCL | `update_missile`, `countermeasure_to_divert_to` |
+| Reload | `JetOrHeliTaxiState(TO_PARKING)::onEnter` refills the flares | `Effects::reload_countermeasures` |
+
+The flare's `CountermeasureFlareLocomotor` (HOVER, negative PreferredHeight, Extra2DFriction)
+loads with the other airborne locomotors. Evidence: `aircraft::raptor_countermeasures`.
+Subset: no locomotor set is SUPERSONIC, so the supersonic exemption never applies; with
+an empty flare list the original's out-of-range iterator is not reproduced.
+
 ## Not ported
 
 The dead-airfield states, out-of-ammo damage, better-parking-space reassignment, aircraft carriers,

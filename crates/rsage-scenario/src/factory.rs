@@ -1405,6 +1405,22 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     },
                 }
             }
+            "CountermeasuresBehavior" => ModuleData::Countermeasures {
+                tag,
+                data: rsage_sim::objects::countermeasures::CountermeasuresData {
+                    flare: field_text(fields, "FlareTemplateName").unwrap_or_default(),
+                    volley_size: uint(fields, "VolleySize", 0),
+                    arc_angle: real(fields, "VolleyArcAngle", 0.0),
+                    velocity_factor: real(fields, "VolleyVelocityFactor", 0.0),
+                    frames_between_volleys: uint(fields, "DelayBetweenVolleys", 0),
+                    volleys: uint(fields, "NumberOfVolleys", 0),
+                    reload_frames: uint(fields, "ReloadTime", 0),
+                    evasion_rate: real(fields, "EvasionRate", 0.0),
+                    decoy_frames: uint(fields, "MissileDecoyDelay", 0),
+                    reaction_frames: uint(fields, "ReactionLaunchLatency", 0),
+                    trigger: upgrade_trigger(fields),
+                },
+            },
             "ToppleUpdate" => ModuleData::Topple {
                 tag,
                 data: rsage_sim::objects::topple::ToppleData {

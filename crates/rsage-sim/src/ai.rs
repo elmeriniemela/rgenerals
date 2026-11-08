@@ -447,6 +447,8 @@ pub struct Effects {
     pub exit_via_door: Option<u32>,
     /// JetAIUpdate `friend_setAllowAirLoco` (and the forced taxiing set).
     pub jet_air_loco: Option<bool>,
+    /// JetOrHeliTaxiState(TO_PARKING): `reloadCountermeasures` at once.
+    pub reload_countermeasures: bool,
     /// The current locomotor's ultra-accurate/precise-Z/invalid-position flags.
     pub ultra_accurate: Option<bool>,
     /// JetOrHeliParkOrientState: scrubVelocity2D(0) and setPosition.

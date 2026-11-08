@@ -29,6 +29,9 @@ pub struct Definition {
     pub allow_airborne_motive: bool,
     pub stick_to_ground: bool,
     pub airborne_friction: bool,
+    /// `Extra2DFriction` per frame.
+    #[serde(default)]
+    pub extra_2d_friction: f32,
     /// HOVER appearance with SURFACE_RELATIVE_HEIGHT lift (Chinook).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub air: Option<Air>,
@@ -123,13 +126,17 @@ impl Definition {
                 && [
                     a.lift,
                     a.damaged_lift,
-                    a.preferred_height,
                     a.preferred_height_damping,
                     a.speed_limit_z,
                 ]
                 .iter()
                 .all(|v| v.is_finite() && (0.0..=999_999.0).contains(v))
-        }) && !(self.treads && self.wheels.is_some())
+                // A negative PreferredHeight (the countermeasure flare) goes as low as it can.
+                && a.preferred_height.is_finite()
+                && a.preferred_height.abs() <= 999_999.0
+        }) && self.extra_2d_friction.is_finite()
+            && self.extra_2d_friction >= 0.0
+            && !(self.treads && self.wheels.is_some())
             && self.tread_pivot.is_none_or(|(p, r)| {
                 self.treads
                     && p.is_finite()
@@ -392,7 +399,7 @@ impl Locomotor {
     }
     /// `setPhysicsOptions`' extra 2D friction (ULTRA_ACCURATE adds 0.5).
     pub fn extra_friction(&self) -> f32 {
-        if self.ultra_accurate { 0.5 } else { 0.0 }
+        self.definition.extra_2d_friction + if self.ultra_accurate { 0.5 } else { 0.0 }
     }
     fn rotate(&mut self, position: [f32; 3], angle: f32, goal: [f32; 3], rate: f32) -> f32 {
         let desired = atan2(goal[1] - position[1], goal[0] - position[0]);

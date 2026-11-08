@@ -1216,7 +1216,6 @@ impl Store {
         let nonzero = |t: &str| field(t).is_some_and(|v| !matches!(v, Value::Real(v) if *v == 0.0));
         if !(ground_mover || hover || thrust)
             || thing.is_kind_of("IMMOBILE")
-            || nonzero("Extra2DFriction")
             || (nonzero("MinSpeed") && !thrust && !wings)
         {
             return Err(Error(format!("unsupported ground locomotor {loco}")));
@@ -1278,6 +1277,13 @@ impl Store {
             allow_airborne_motive: boolean("AllowAirborneMotiveForce"),
             stick_to_ground: boolean("StickToGround"),
             airborne_friction: boolean("Apply2DFrictionWhenAirborne"),
+            // parseFrictionPerSec: the value per second becomes per frame.
+            extra_2d_friction: match field("Extra2DFriction") {
+                Some(Value::Tokens(t)) if t.len() == 1 => {
+                    rsage_assets::ini::scan_real(&t[0])? * (1.0_f32 / 30.0)
+                }
+                _ => 0.0,
+            },
             works_when_dead: boolean("LocomotorWorksWhenDead"),
             slide_into_place: scalar("SlideIntoPlaceTime", 0.0)?,
             airborne_targeting_height: match field("AirborneTargetingHeight") {

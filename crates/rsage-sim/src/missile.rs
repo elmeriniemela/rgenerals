@@ -90,6 +90,10 @@ pub struct Missile {
     /// OBJECT_STATUS_NO_COLLISIONS / MISSILE_KILLING_SELF, the hidden drawable.
     pub no_collisions: bool,
     pub hidden: bool,
+    /// `m_framesTillDecoyed`: the frame the missile turns to a countermeasure (0: never).
+    pub decoy_frame: u32,
+    /// `m_noDamage`: a decoyed missile's detonation deals no damage.
+    pub no_damage: bool,
     pub ai: Ai,
 }
 
@@ -145,6 +149,8 @@ impl Missile {
             bonus_set: None,
             no_collisions: false,
             hidden: false,
+            decoy_frame: 0,
+            no_damage: false,
             ai: Ai {
                 state: AiState::Idle,
                 goal_object: None,

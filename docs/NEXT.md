@@ -16,9 +16,9 @@ Work through these four gameplay gates in order, as connected subsystem tasks:
    base-USA unit. Fix unavailable buttons, ineffective abilities and broken
    production paths. Include required buildings, research and special powers;
    template construction alone does not prove usability.
-2. **Working aircraft combat.** Complete countermeasures, reliable sorties,
-   return/reload and recovery after airfield destruction. Start implementation
-   with countermeasures, the known connected roster blocker.
+2. **Working aircraft combat.** Countermeasures are done
+   ([AIRCRAFT](AIRCRAFT.md#countermeasures)); complete reliable sorties,
+   return/reload and recovery after airfield destruction.
 3. **AI that handles resistance.** Keep the stock AI fighting after wave losses,
    rebuilding production and economy, capturing resources and reinforcing teams.
    Port script and team behavior needed by these interactions
@@ -38,18 +38,17 @@ in its owning feature doc.
 
 ## First reads
 
-- For the immediate countermeasures task: [AIRCRAFT](AIRCRAFT.md),
-  [PROJECTILE](PROJECTILE.md#guided-missiles-tomahawk),
-  `objects/missile.rs`, `objects/upgrade.rs`, `missile.rs` and `scenario/templates.rs`.
-- Original `CountermeasuresBehavior.cpp`, `MissileAIUpdate`, projectile-update
-  interface and CountermeasureFlare's stock INI/locomotor.
-- First unresolved question: where missile launch reports its victim's active
-  countermeasures, and how diversion timing interacts with the module update order.
+- For the immediate airfield-loss task: [AIRCRAFT](AIRCRAFT.md#not-ported),
+  `ai/jet.rs` and the parking code in `objects.rs`.
+- Original `JetAIUpdate.cpp` (the airfield-gone checks, `findSuitableAirfield`,
+  out-of-ammo damage and `ReturnToBaseIdleTime`) and `ParkingPlaceBehavior`.
+- First unresolved question: what a jet does in each state when its airfield dies
+  (aloft, parked, taxiing, landing) and when it may claim another airfield's space.
 
 ## Acceptance
 
-- Immediate task: stock-data `play` tests cover inactive/active countermeasures,
-  reaction/volley timing, diversion, flare expiry, depletion and airfield reload.
+- Immediate task: stock-data `play` tests cover a jet losing its airfield aloft and
+  parked, rehoming to another airfield and the no-airfield outcome.
 - Each gameplay gate gets focused stock-data command-path tests, covering relevant
   interruption, loss/replacement and accounting without exhaustive permutations.
 - Retain the whole-skirmish AI-victory regression; expectation changes require a

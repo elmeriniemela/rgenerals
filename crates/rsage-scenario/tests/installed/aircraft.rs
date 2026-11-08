@@ -262,3 +262,48 @@ fn particle_beam_lights_trees() {
         ],
     }));
 }
+
+/// A Raptor with Countermeasures (researched before it was built) flies past a Patriot.
+/// The second missile is diverted: with no reaction latency the first volley of three
+/// flares leaves at once, at the jet with its velocity, and two more follow 30 frames
+/// apart until the nine flares are spent. 200 ms after launch the diverted missile turns
+/// to the newest flare and bursts on it harmlessly; a flare lives 3 seconds. Landing at
+/// the airfield reloads the flares for the next sortie.
+#[test]
+fn raptor_countermeasures() {
+    play(json!({
+        "money": [[1, 5000], [2, 0]],
+        "objects": [
+            [1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+            [1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [2, "AmericaPowerPlant", [1150.0, 750.0, 41.25]],
+            [2, "AmericaPatriotBattery", [1250.0, 450.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaCountermeasures"}],
+            [6, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 1}],
+            [1985, 1, {"type": "create_selected_group", "new_group": true, "objects": [5]}],
+            [1990, 1, {"type": "do_move_to", "position": [1900.0, 150.0, 0.0]}],
+            [2320, 1, {"type": "do_move_to", "position": [1700.0, 1500.0, 0.0]}],
+            [4000, 1, {"type": "do_move_to", "position": [1900.0, 150.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 2243, "object": 8, "see": "No flares before the diverted missile", "removed": true},
+            {"tick": 2244, "object": 8, "see": "The first volley leaves the jet", "unit": "CountermeasureFlare", "near": [1121, 369], "within": 1, "altitude": 100.0},
+            {"tick": 2244, "object": 10, "see": "three flares", "unit": "CountermeasureFlare", "near": [1121, 369], "within": 1},
+            {"tick": 2273, "object": 13, "see": "The second volley waits", "removed": true},
+            {"tick": 2274, "object": 13, "see": "for DelayBetweenVolleys", "unit": "CountermeasureFlare", "near": [1295, 338], "within": 1},
+            {"tick": 2304, "object": 18, "see": "The third volley is the last", "unit": "CountermeasureFlare", "near": [1459, 309], "within": 1},
+            {"tick": 2320, "object": 19, "see": "The next object is a missile: the flares are spent", "unit": "PatriotMissile"},
+            {"tick": 2264, "object": 5, "see": "An undiverted missile hits", "health": 137.5},
+            {"tick": 2274, "object": 7, "see": "The diverted missile reaches the newest flare", "near": [1199, 356], "within": 1},
+            {"tick": 2275, "object": 7, "see": "and bursts", "removed": true},
+            {"tick": 2280, "object": 5, "see": "without damaging the jet", "health": 137.5},
+            {"tick": 2333, "object": 8, "see": "A flare burns", "unit": "CountermeasureFlare"},
+            {"tick": 2334, "object": 8, "see": "for 3 seconds", "removed": true},
+            {"tick": 4000, "object": 5, "see": "The Raptor landed", "state": "AI_IDLE", "near": [429, 523], "within": 1},
+            {"tick": 4270, "object": 23, "see": "The airfield reloaded its flares", "unit": "CountermeasureFlare", "near": [1214, 352], "within": 1},
+        ],
+    }));
+}

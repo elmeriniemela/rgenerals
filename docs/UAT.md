@@ -144,3 +144,15 @@ Remaining supplies (`scenarios/skirmish-play-usa.json`): hover a visible supply 
 dock while Chinooks collect from it. The mouse-over tooltip shows its name and "$N remain",
 decreasing as boxes are taken; a delivery center shows only its name. Fogged
 warehouses show no tooltip.
+
+## Raptor countermeasures
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json
+```
+
+Research Countermeasures at an Airfield, build a Raptor and fly it over enemy Patriots or
+other anti-air missiles. About a third of the missiles fired at it veer off after a moment
+and burst behind or beside the jet, harmlessly; the rest still hit. After the jet lands and
+parks, the next sortie diverts missiles again. The flares themselves are particle-only
+(not drawn), and missile pitch is not drawn.

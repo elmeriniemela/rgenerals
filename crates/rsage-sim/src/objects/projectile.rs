@@ -306,6 +306,9 @@ impl World {
             };
             let aim_victim = (scatter_radius <= 0.0).then_some(target);
             self.missile_fire(pid, id, aim_victim, destination, heading, blast);
+            if let Some(frames) = self.report_missile(pid, target) {
+                self.missile_mut(pid).decoy_frame = now + frames;
+            }
             return;
         }
         // DumbProjectileBehavior::projectileFireAtObjectOrPosition.
@@ -350,6 +353,8 @@ impl World {
             }
             None => self.queue_destroy(pid),
         }
+        // A dumb projectile ignores the diversion it is given.
+        self.report_missile(pid, target);
     }
     /// `DumbProjectileBehavior::update` for the shell at `index`.
     pub(super) fn update_projectile(&mut self, index: usize, emit: &mut impl FnMut(Event)) -> u32 {

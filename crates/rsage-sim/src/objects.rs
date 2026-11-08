@@ -31,6 +31,7 @@ pub use contain::{GarrisonData, TransportData};
 pub use heal::AutoHealData;
 pub mod battle_plan;
 pub mod body;
+pub mod countermeasures;
 mod missile;
 mod ocl;
 pub mod payload;
@@ -347,6 +348,11 @@ pub enum ModuleData {
         tag: String,
         data: point_defense::PointDefenseData,
     },
+    /// CountermeasuresBehavior: flare volleys that divert missiles.
+    Countermeasures {
+        tag: String,
+        data: countermeasures::CountermeasuresData,
+    },
     /// ToppleUpdate: a crusher topples the object.
     Topple {
         tag: String,
@@ -494,6 +500,7 @@ impl ModuleData {
             | Self::PointDefenseLaser { tag, .. }
             | Self::PilotFindVehicle { tag, .. }
             | Self::Topple { tag, .. }
+            | Self::Countermeasures { tag, .. }
             | Self::Poisoned { tag, .. }
             | Self::Stealth { tag, .. }
             | Self::OclUpdate { tag, .. }
@@ -963,6 +970,8 @@ pub struct Object {
     defector_until: u32,
     /// PointDefenseLaserUpdate state by module slot.
     point_defense: BTreeMap<usize, point_defense::PointDefense>,
+    /// CountermeasuresBehavior state by module slot.
+    countermeasures: BTreeMap<usize, countermeasures::Countermeasures>,
     /// ToppleUpdate's falling state.
     topple: Option<topple::Topple>,
     /// PilotFindVehicleUpdate's `m_didMoveToBase`.
@@ -2072,6 +2081,16 @@ impl World {
             airborne_target: false,
             defector_until: 0,
             point_defense: BTreeMap::new(),
+            countermeasures: specs
+                .iter()
+                .enumerate()
+                .filter_map(|(slot, m)| match &m.data {
+                    ModuleData::Countermeasures { data, .. } => {
+                        Some((slot, countermeasures::Countermeasures::new(data)))
+                    }
+                    _ => None,
+                })
+                .collect(),
             moved_to_base: false,
             topple: None,
             poison: BTreeMap::new(),
@@ -4237,6 +4256,7 @@ impl World {
                 ModuleData::PointDefenseLaser { .. } => self.update_point_defense(index, slot),
                 ModuleData::PilotFindVehicle { .. } => self.update_pilot_find_vehicle(index, slot),
                 ModuleData::Topple { .. } => self.update_topple(index, slot),
+                ModuleData::Countermeasures { .. } => self.update_countermeasures(index, slot),
                 ModuleData::Poisoned { .. } => self.update_poisoned(index, slot),
                 ModuleData::OclUpdate { .. } => self.update_ocl(index, slot),
                 ModuleData::Slaved { .. } => self.update_slaved(index, slot),
@@ -5335,6 +5355,9 @@ impl World {
     /// The jet states' world changes, in the order the states make them.
     fn apply_jet_effects(&mut self, id: u32, effects: &ai::Effects) {
         let Some(index) = self.index(id) else { return };
+        if effects.reload_countermeasures {
+            self.reload_countermeasures(index);
+        }
         if let Some(allow) = effects.jet_air_loco {
             if let Some(j) = &mut self.objects[index].as_mut().unwrap().jet {
                 j.allow_air_loco = allow;
@@ -6170,6 +6193,13 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::Stealth { .. }
         | ModuleData::StealthDetector { .. } => update,
         ModuleData::Poisoned { .. } => update,
+        ModuleData::Countermeasures { data, .. } => {
+            update
+                && data.arc_angle.is_finite()
+                && data.velocity_factor.is_finite()
+                && data.evasion_rate.is_finite()
+                && data.volleys.checked_mul(data.volley_size).is_some()
+        }
         ModuleData::Topple { data, .. } => {
             update
                 && [

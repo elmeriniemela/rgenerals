@@ -148,6 +148,7 @@ fn world() -> World {
             allow_airborne_motive: false,
             stick_to_ground: true,
             airborne_friction: false,
+            extra_2d_friction: 0.0,
             air: None,
             thrust: None,
             works_when_dead: false,

@@ -251,6 +251,7 @@ impl World {
         o.modules.iter().any(|m| match m {
             ModuleData::Upgrade { trigger, .. } => trigger.would_upgrade(&keys, known),
             ModuleData::AutoHeal { data, .. } => data.trigger.would_upgrade(&keys, known),
+            ModuleData::Countermeasures { data, .. } => data.trigger.would_upgrade(&keys, known),
             _ => false,
         })
     }
@@ -281,6 +282,7 @@ impl World {
                     ModuleData::Upgrade { .. } | ModuleData::GrantUpgrade { .. } => true,
                     // StartsActive modules gave themselves their upgrade at creation.
                     ModuleData::AutoHeal { data, .. } => !data.starts_active,
+                    ModuleData::Countermeasures { .. } => true,
                     _ => false,
                 };
                 (upgrade && !o.upgraded.contains(&slot)).then_some(slot)
@@ -315,6 +317,16 @@ impl World {
                 if data.trigger.would_upgrade(&keys, known) {
                     self.objects[index].as_mut().unwrap().upgraded.push(slot);
                     self.activate_auto_heal(index, slot);
+                }
+                continue;
+            }
+            if let ModuleData::Countermeasures { data, .. } =
+                &self.objects[index].as_ref().unwrap().modules[slot]
+            {
+                let known = |n: &str| self.retained.upgrades.contains_key(n);
+                if data.trigger.would_upgrade(&keys, known) {
+                    self.objects[index].as_mut().unwrap().upgraded.push(slot);
+                    self.activate_countermeasures(index, slot);
                 }
                 continue;
             }

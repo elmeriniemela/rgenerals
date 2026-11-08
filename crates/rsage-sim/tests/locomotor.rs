@@ -67,6 +67,7 @@ fn definition(width: f32) -> Definition {
         allow_airborne_motive: false,
         stick_to_ground: false,
         airborne_friction: false,
+        extra_2d_friction: 0.0,
         works_when_dead: false,
         slide_into_place: 0.0,
         airborne_targeting_height: rsage_sim::locomotor::never_airborne(),

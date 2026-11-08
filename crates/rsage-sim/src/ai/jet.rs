@@ -174,6 +174,8 @@ impl<W: World> Bound<'_, '_, W> {
         j.takeoff = false;
         j.landing = true;
         j.taxi = true;
+        // Instantly reload flares.
+        self.effects.reload_countermeasures = true;
         self.effects.jet_air_loco = Some(false);
         let Some(info) = self.world.parking_info(id) else {
             return sm::SUCCESS;

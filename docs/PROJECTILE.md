@@ -104,9 +104,11 @@ THRUST, so the generator state matches). Damage uses the weapon's `DeathType`, w
 die modules now receive (`InstantDeathBehavior` is ported: FX/OCL/weapon choice draws,
 OCL creation, destroy). The Tomahawk's own blast skips the missile (NOT_SIMILAR).
 
+Countermeasure diversion is in [AIRCRAFT](AIRCRAFT.md#countermeasures).
+
 ### Not ported
 
-Countermeasure diversion, jamming scatter, garrison hit kills (noted when reached),
+Jamming scatter, garrison hit kills (noted when reached),
 bridge layers, water surface
 heights, `MissileCallsOnDie`, PER_ATTACK
 pre-attack, ignition/exhaust/detonation FX, missile pitch and turret drawing. The
