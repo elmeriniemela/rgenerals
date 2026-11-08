@@ -74,6 +74,9 @@ pub struct Definitions {
     /// `WeaponLockSharedAcrossSets`: switching to this set keeps the weapon lock.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub weapon_lock_shared: bool,
+    /// ShareWeaponReloadTime: firing and clip reload delays apply to every slot.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reload_time_shared: bool,
 }
 fn no_extra_weapons(v: &[Option<SlotWeapon>; 2]) -> bool {
     v.iter().all(Option::is_none)

@@ -272,6 +272,14 @@ pub trait World {
     fn choose_weapon(&self, id: u32, _victim: u32, _from: CommandSource) -> Option<usize> {
         self.can_attack(id).then_some(0)
     }
+    /// The slot held by `WeaponSet::m_curWeaponLockedStatus`, if any.
+    fn weapon_lock(&self, _id: u32) -> Option<usize> {
+        None
+    }
+    /// `Weapon::getMaxShotCount` of the slot.
+    fn max_shots(&self, _id: u32, _slot: usize) -> i32 {
+        NO_MAX_SHOTS_LIMIT
+    }
     /// Weapon/victim inputs of attack movement for a ground mover.
     fn attack_target(&self, id: u32, victim: u32) -> Option<motion::AttackTarget>;
     fn turret_inputs(&self, _id: u32, _victim: u32) -> Option<turret::Inputs> {
@@ -493,6 +501,8 @@ pub struct Effects {
     pub release_space: bool,
     /// Locomotor::setMaxLift.
     pub loco_max_lift: Option<f32>,
+    /// AIAttackState::onEnter's `setMaxShotCount(NO_MAX_SHOTS_LIMIT)` per slot.
+    pub reset_max_shots: Vec<usize>,
 }
 
 struct Bound<'a, 'c, W: World> {
@@ -542,6 +552,8 @@ struct AiState {
     position_attack: bool,
     /// AIAttackState::m_victimTeam.
     victim_player: Option<u32>,
+    /// AIAttackState::m_lockedWeaponOnEnter.
+    locked_on_enter: Option<usize>,
     /// AIData ForceIdleMSEC (frames).
     force_idle_frames: u32,
     /// The AI_MOVE_TO state's AIInternalMoveToState instance.
@@ -842,15 +854,15 @@ impl<'c, W: World> Bound<'_, 'c, W> {
                 .push("attack: weapon not in ported subset");
             return sm::FAILURE; // chooseWeapon would succeed in the original
         }
-        if self
-            .choose_attack_weapon(victim)
-            .is_none_or(|slot| !self.world.slot_fires(self.id, slot))
-        {
+        let slot = self.choose_attack_weapon(victim);
+        let Some(slot) = slot.filter(|&slot| self.world.slot_fires(self.id, slot)) else {
             self.effects
                 .boundaries
                 .push("attack: selected weapon slot unsupported");
             return sm::FAILURE;
-        }
+        };
+        self.effects.reset_max_shots.push(slot);
+        self.ai.locked_on_enter = self.world.weapon_lock(self.id).filter(|&s| s == slot);
         let context = VictimContext {
             world: self.world,
             id: self.id,
@@ -922,13 +934,17 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             }
             return sm::FAILURE;
         }
-        if self
-            .choose_attack_weapon(victim)
-            .is_none_or(|slot| !self.world.slot_fires(self.id, slot))
-        {
+        let slot = self.choose_attack_weapon(victim);
+        let Some(slot) = slot.filter(|&slot| self.world.slot_fires(self.id, slot)) else {
             self.effects
                 .boundaries
                 .push("attack: selected weapon slot unsupported");
+            return sm::FAILURE;
+        };
+        // A locked entry weapon must stay current; a finite shot count must remain.
+        if self.ai.locked_on_enter.is_some_and(|locked| locked != slot)
+            || self.world.max_shots(self.id, slot) <= 0
+        {
             return sm::FAILURE;
         }
         let context = VictimContext {
@@ -1430,6 +1446,7 @@ impl Ai {
                 attacking: false,
                 position_attack: false,
                 victim_player: None,
+                locked_on_enter: None,
                 force_idle_frames,
                 move_to: motion::MoveState::default(),
                 goal_path: vec![],

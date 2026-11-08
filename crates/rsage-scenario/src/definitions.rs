@@ -263,6 +263,11 @@ pub fn load_named(
             .rev()
             .find(|e| e.token == "WeaponLockSharedAcrossSets")
             .is_some_and(|e| matches!(e.value, Value::Bool(true))),
+        reload_time_shared: weapon_set
+            .iter()
+            .rev()
+            .find(|e| e.token == "ShareWeaponReloadTime")
+            .is_some_and(|e| matches!(e.value, Value::Bool(true))),
         excluded_modules: declared_behaviors(catalog, unit),
     };
     apply_weapon(template, &one("Weapon", &weapon)?, positioned, &mut d)?;

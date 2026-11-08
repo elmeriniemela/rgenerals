@@ -45,18 +45,15 @@ in its owning feature doc.
   ([AIRCRAFT](AIRCRAFT.md#spectre-gunship)); Leaflet Drop is also done.
 - Technical wreck impulses now run through `ApplyRandomForce`, with a Crusader attack
   regression ([OBJECTS](OBJECTS.md#death-effects-and-objectcreationlists)).
-- Next port Patriot assistance ([PROJECTILE](PROJECTILE.md#base-defenses-patriot-battery)):
-  its reached `assistAttack` boundary needs finite-shot attack accounting and temporary
-  weapon locks. First source question: which exits and clip-empty paths release the
-  assisting weapon lock while preserving the shared reload?
-- Then audit which other base-USA button (unit, upgrade or ability) is unavailable,
+- Patriot assistance, finite shot limits and shared reloads are connected
+  ([PROJECTILE](PROJECTILE.md#base-defenses-patriot-battery)).
+- Next audit which other base-USA button (unit, upgrade or ability) is unavailable,
   ineffective or reaches a boundary in the skirmish.
 
 ## Acceptance
 
-- Immediate task: nearby Patriots relay a target, fire the requested assisting clip,
-  share reloads and release the temporary lock after completion, interruption or target
-  loss; cover the path with stock-data `play` tests. Then fix each unusable USA button.
+- Immediate task: fix each unusable base-USA button found by the audit, with stock-data
+  `play` tests through its command path.
 - Each gameplay gate gets focused stock-data command-path tests, covering relevant
   interruption, loss/replacement and accounting without exhaustive permutations.
 - Retain the whole-skirmish AI-victory regression; expectation changes require a

@@ -122,6 +122,8 @@ through the ported turret, idle acquisition and missile paths ([MISSILE](#guided
 Evidence is source-derived plus `combat::patriot_base_defense`; no stock executable has
 been used as an oracle. In it a powered Patriot destroys an attack-moving Crusader with clips of four missiles; once
 its power plant is sold it goes dark and a second Crusader destroys it.
+In `combat::patriot_assists_a_neighbor` a rear Patriot outside its own range fires
+three assisting four-missile clips at a Crusader its neighbor engages.
 
 ### Implemented
 
@@ -131,12 +133,14 @@ its power plant is sold it goes dark and a second Crusader destroys it.
 | Turret pitch | `TurretAIAimTurretState::update`: target pitch `ASin`, `MinPhysicalPitch`, `GroundUnitPitch` scaled by distance over range; idle scan intervals/angles | `turret::desired_pitch` |
 | Power | `Energy::addProduction/addConsumption` -> `Player::onPowerBrownOutChange` -> DISABLED_UNDERPOWERED on POWERED objects | `power_brown_out` |
 | Disabled updates | `GameLogic::update`: a disabled object's module runs only if `getDisabledTypesToProcess` intersects (Physics, SlowDeath: all; AI: HELD) | the scheduler loop |
-| Assistance | `Weapon::processRequestAssistance`, `AssistedTargetingUpdate::isFreeToAssist` | `request_assistance` (an assist is a boundary note) |
+| Assistance | `Weapon::processRequestAssistance` before each shot at an object; `AssistedTargetingUpdate::isFreeToAssist` and `assistAttack`: a free neighbor temporarily locks AssistingWeaponSlot and attacks with AssistingClipSize as its shot limit | `request_assistance` |
+| Shot limit | `privateAttackObject` sets `Weapon::m_maxShotCount` after AIAttackState::onEnter resets it; each shot decrements it and the attack fails at zero, or when the locked entry weapon stops being current | `max_shots`, `attack_enter`/`attack_update` |
+| Locks and reloads | `Object::fireCurrentWeapon` releases a temporary lock only on a clip reload (player commands release it as before); ShareWeaponReloadTime copies the fired slot's delay to every slot | `World::fire` |
 | Body | `StructureBody` and `HiveStructureBody` (Fire Base) as `ActiveBody`; a hive hit by a `PropagateDamageTypesToSlavesWhenExisting` type is a boundary note (no pass-through to slaves or riders) | definitions, `World::hit` |
 
 ### Not ported
 
-`assistAttack` (locking the SECONDARY assist weapon for a clip) and its feedback lasers,
-firing non-PRIMARY slots (air targets choose TERTIARY and record a boundary), shared
-reload times, radar loss on brown-out, power sabotage, other disabled types,
+The assistance feedback lasers (PatriotBinaryDataStream),
+firing non-PRIMARY slots (air targets choose TERTIARY and record a boundary),
+radar loss on brown-out, power sabotage, other disabled types,
 `StealthDetectorUpdate`, `BaseRegenerateUpdate`, flame and damage effects.

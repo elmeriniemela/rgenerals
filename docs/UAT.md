@@ -209,3 +209,9 @@ Rifle shots at ground have no direct victim; forced object tracking is not porte
 Check entry, orbit and repeated cannon fire; the ship selects itself, and right click
 redirects fire within the original area. Check departure and losing it to anti-air.
 Targeting circles, banking, the separate gun model and weapon effects remain absent.
+
+## Patriot assistance
+
+`scenarios/skirmish-play-usa.json`: build two powered Patriots about 180 apart and let
+enemy vehicles approach the front one. The rear battery should fire extra clips at
+targets beyond its own range. The feedback data-stream lasers are not drawn.

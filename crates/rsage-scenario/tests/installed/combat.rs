@@ -692,3 +692,31 @@ fn rocket_killed_ranger_is_flung() {
         ],
     }));
 }
+
+/// A Patriot firing at a Crusader beyond a second Patriot's own range asks it for
+/// help: each time the helper is ready it locks its SECONDARY assist weapon and fires
+/// one four-missile clip, then returns to idle.
+#[test]
+fn patriot_assists_a_neighbor() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [1, "AmericaPowerPlant", [650.0, 750.0, 41.25]],
+            [1, "AmericaPatriotBattery", [650.0, 450.0, 40.0]],
+            [1, "AmericaPatriotBattery", [470.0, 450.0, 40.0]],
+            [2, "AmericaTankCrusader", [1000.0, 450.0, 40.0]],
+        ],
+        "messages": [
+            [0, 2, {"type": "create_selected_group", "new_group": true, "objects": [5]}],
+            [1, 2, {"type": "do_move_to", "position": [800.0, 450.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 300, "object": 3, "see": "The front Patriot is still engaging", "state": "AI_ATTACK_OBJECT", "shots": 8},
+            {"tick": 300, "object": 4, "see": "The rear Patriot fired two assisting clips and went idle", "state": "AI_IDLE", "shots": 8},
+            {"tick": 900, "object": 5, "see": "The assisted battery destroyed the Crusader", "removed": true},
+            {"tick": 900, "object": 3, "see": "Twelve own missiles", "state": "AI_IDLE", "shots": 12},
+            {"tick": 900, "object": 4, "see": "Three assisting clips", "state": "AI_IDLE", "shots": 12},
+        ],
+    }));
+}

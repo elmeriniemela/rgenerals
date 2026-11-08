@@ -1139,7 +1139,16 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             "ParkingPlaceBehavior" => ModuleData::ParkingPlace { tag },
             "AutoFindHealingUpdate" => ModuleData::AutoFindHealing { tag },
             "InactiveBody" => ModuleData::InactiveBody { tag },
-            "AssistedTargetingUpdate" => ModuleData::AssistedTargeting { tag },
+            "AssistedTargetingUpdate" => ModuleData::AssistedTargeting {
+                tag,
+                clip_size: int(fields, "AssistingClipSize", 1),
+                // INI::parseLookupList over TheWeaponSlotTypeNamesLookupList.
+                weapon_slot: match last(fields, "AssistingWeaponSlot") {
+                    Some(Value::Tokens(t)) if t.first().is_some_and(|t| t == "SECONDARY") => 1,
+                    Some(Value::Tokens(t)) if t.first().is_some_and(|t| t == "TERTIARY") => 2,
+                    _ => 0,
+                },
+            },
             "CreateCrateDie" => ModuleData::CrateDie {
                 tag,
                 mux: die_mux(fields)?,

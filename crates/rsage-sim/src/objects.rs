@@ -503,6 +503,8 @@ pub enum ModuleData {
     /// AssistedTargetingUpdate: marks the object as free to assist (Patriot).
     AssistedTargeting {
         tag: String,
+        clip_size: i32,
+        weapon_slot: usize,
     },
     /// An original module that is not ported: constructed and registered, inert.
     Stub {
@@ -572,7 +574,7 @@ impl ModuleData {
             | Self::ParkingPlace { tag }
             | Self::AutoFindHealing { tag }
             | Self::InactiveBody { tag }
-            | Self::AssistedTargeting { tag }
+            | Self::AssistedTargeting { tag, .. }
             | Self::Stub { tag, .. } => tag,
         }
     }
@@ -993,6 +995,8 @@ pub struct Object {
     /// The locked slot (`m_curWeapon` while `m_curWeaponLockedStatus` is set) and
     /// whether the lock is LOCKED_PERMANENTLY.
     weapon_lock: Option<(usize, bool)>,
+    /// Weapon::m_maxShotCount (None is NO_MAX_SHOTS_LIMIT), separately per slot.
+    max_shots: [Option<i32>; 3],
     /// StickyBombUpdate `m_targetID`, and OBJECT_STATUS_BOOBY_TRAPPED.
     sticky_target: Option<u32>,
     booby_trapped: bool,
@@ -1564,6 +1568,15 @@ impl ai::World for View<'_> {
     }
     fn choose_weapon(&self, id: u32, victim: u32, from: ai::CommandSource) -> Option<usize> {
         self.0.choose_weapon(id, victim, from)
+    }
+    fn weapon_lock(&self, id: u32) -> Option<usize> {
+        self.0.object(id)?.weapon_lock.map(|(slot, _)| slot)
+    }
+    fn max_shots(&self, id: u32, slot: usize) -> i32 {
+        self.0
+            .object(id)
+            .and_then(|o| o.max_shots[slot])
+            .unwrap_or(ai::NO_MAX_SHOTS_LIMIT)
     }
     fn slot_fires(&self, id: u32, slot: usize) -> bool {
         self.0.object(id).is_some_and(|o| {
@@ -2140,6 +2153,7 @@ impl World {
             special_objects: BTreeMap::new(),
             sticky_target: None,
             weapon_lock: None,
+            max_shots: [None; 3],
             deploy: (deploy::State::ReadyToMove, 0),
             assault: Default::default(),
             payload_created: false,
@@ -4032,6 +4046,9 @@ impl World {
         }
         self.apply_supply_effects(&mut effects);
         self.apply_contain_effects(id, &effects);
+        for &slot in &effects.reset_max_shots {
+            self.objects[index].as_mut().unwrap().max_shots[slot] = None;
+        }
         if effects.count_changed {
             self.object_count_changed = self.tick;
         }
@@ -4951,6 +4968,9 @@ impl World {
         o.ai = Some(module);
         self.apply_supply_effects(&mut effects);
         self.apply_contain_effects(id, &effects);
+        for &slot in &effects.reset_max_shots {
+            self.objects[index].as_mut().unwrap().max_shots[slot] = None;
+        }
         if effects.count_changed {
             self.object_count_changed = self.tick;
         }
@@ -5810,7 +5830,7 @@ impl World {
     }
     /// `Weapon::processRequestAssistance`: equal objects of the player within the
     /// 2D range that have an AssistedTargetingUpdate and are free to assist.
-    fn request_assistance(&mut self, id: u32, range: f32) {
+    fn request_assistance(&mut self, id: u32, victim: u32, range: f32) {
         let me = self.object(id).unwrap();
         let (player, template, position) = (me.actor.player, me.template, me.position);
         let tick = self.tick;
@@ -5831,13 +5851,51 @@ impl World {
                 o.actor.health > 0.0
                     && !o.sold
                     && !o.conditions.constructing
+                    && !o.disabled(tick)
+                    && self.passenger_may_fire(o.actor.id)
                     && tick >= Self::ready_at(o)
                     && tick >= o.pre_attack_until
             })
             .map(|o| o.actor.id)
             .collect();
         for helper in helpers {
-            self.boundary(helper, "assisted targeting: assistAttack not ported");
+            let index = self.index(helper).unwrap();
+            let (slot, clip) = self.objects[index]
+                .as_ref()
+                .unwrap()
+                .modules
+                .iter()
+                .find_map(|m| match m {
+                    ModuleData::AssistedTargeting {
+                        weapon_slot,
+                        clip_size,
+                        ..
+                    } => Some((*weapon_slot, *clip_size)),
+                    _ => None,
+                })
+                .unwrap();
+            if self.objects[index].as_ref().unwrap().ai.is_none() {
+                continue;
+            }
+            self.set_weapon_lock(index, slot, false);
+            self.command(
+                helper,
+                CommandSource::Ai,
+                |ai, world, rng, effects, _, ctx| {
+                    ai.attack_object(
+                        world,
+                        helper,
+                        rng,
+                        effects,
+                        ctx,
+                        victim,
+                        false,
+                        CommandSource::Ai,
+                    )
+                },
+            );
+            let o = self.objects[index].as_mut().unwrap();
+            o.max_shots[o.current_slot.get()] = (clip != ai::NO_MAX_SHOTS_LIMIT).then_some(clip);
         }
     }
     /// `Weapon::preFireWeapon` and the FIRE state's pre-attack reset.
@@ -5915,6 +5973,11 @@ impl World {
         let delay_max = d.delay_max;
         let death_type = d.death_type.clone();
         let request_assist_range = d.request_assist_range;
+        let reload_time_shared = self.templates[template]
+            .definitions
+            .as_ref()
+            .unwrap()
+            .reload_time_shared;
         let auto_reload_when_idle = d.auto_reload_when_idle;
         let return_to_base = d.return_to_base;
         let damage_status = d.damage_status.clone();
@@ -5934,6 +5997,9 @@ impl World {
         // Weapon::privateFireWeapon: a DEPLOY shot begins an assault transport's assault.
         if damage_type == crate::damage_types::DamageType::Deploy && position.is_none() {
             self.begin_assault(index, target);
+        }
+        if request_assist_range > 0.0 && position.is_none() {
+            self.request_assistance(id, target, request_assist_range);
         }
         let j = self.index(target);
         // A sneaky targeting offset turns the shot into one at a position behind the jet.
@@ -5965,6 +6031,9 @@ impl World {
         }
         let source = self.objects[index].as_mut().unwrap();
         source.actor.shots += 1;
+        if let Some(left) = &mut source.max_shots[slot] {
+            *left -= 1;
+        }
         let (ammo, ready_at, reloading, last_shot) = if slot == 0 {
             (
                 &mut source.actor.ammo,
@@ -5982,6 +6051,7 @@ impl World {
             )
         };
         *ammo -= 1;
+        let reloaded = *ammo == 0 && !return_to_base;
         *last_shot = Some(tick);
         if *ammo == 0 && return_to_base {
             // Weapon::privateFireWeapon without AutoReloadsClip: OUT_OF_AMMO.
@@ -5994,6 +6064,19 @@ impl World {
         } else {
             *ready_at = tick + delay;
             *reloading = false;
+        }
+        if reload_time_shared {
+            let (ready, loading) = (*ready_at, *reloading);
+            source.actor.ready_at = ready;
+            source.reloading = loading;
+            for weapon in &mut source.slots {
+                weapon.ready_at = ready;
+                weapon.reloading = loading;
+            }
+        }
+        if reloaded && source.weapon_lock.is_some_and(|(_, permanent)| !permanent) {
+            // Object::fireCurrentWeapon releases temporary locks on clip reload.
+            source.weapon_lock = None;
         }
         // FiringTracker::shotFired: each shot pushes back the idle forced reload.
         if auto_reload_when_idle > 0 {
@@ -6016,9 +6099,6 @@ impl World {
             ),
             (None, None) if projectile => self.launch_projectile(index, target, slot, aim),
             (None, None) => {}
-        }
-        if request_assist_range > 0.0 {
-            self.request_assistance(id, request_assist_range);
         }
     }
     /// FiringTracker::shotFired's `setWakeFrame(calcTimeToSleep())` for the forced
@@ -6440,6 +6520,12 @@ impl World {
             }
         }
         for o in self.objects.iter().flatten() {
+            if o.max_shots.iter().any(Option::is_some) {
+                crc.update(b"max-shots");
+                for count in o.max_shots {
+                    crc.update(&count.unwrap_or(ai::NO_MAX_SHOTS_LIMIT).to_le_bytes());
+                }
+            }
             if o.spectre.is_some() || o.portable_rider.is_some() {
                 crc.update(b"spectre-v1");
                 crc.update(
