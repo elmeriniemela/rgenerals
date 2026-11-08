@@ -299,6 +299,14 @@ pub trait World {
     fn parking_info(&self, _id: u32) -> Option<crate::production::PpInfo> {
         None
     }
+    /// JetAIUpdate's `m_producerLocation`.
+    fn producer_location(&self, _id: u32) -> [f32; 3] {
+        [0.0; 3]
+    }
+    /// Whether `findSuitableAirfield` would find an airfield now.
+    fn suitable_airfield(&self, _id: u32) -> bool {
+        false
+    }
     /// `getOrientation`.
     fn orientation(&self, _id: u32) -> f32 {
         0.0
@@ -449,6 +457,10 @@ pub struct Effects {
     pub jet_air_loco: Option<bool>,
     /// JetOrHeliTaxiState(TO_PARKING): `reloadCountermeasures` at once.
     pub reload_countermeasures: bool,
+    /// JetOrHeliCirclingDeadAirfieldState: a frame of OutOfAmmoDamagePerSecond, then
+    /// (`rehome`) `setProducer(findSuitableAirfield())`.
+    pub out_of_ammo_damage: bool,
+    pub rehome: bool,
     /// The current locomotor's ultra-accurate/precise-Z/invalid-position flags.
     pub ultra_accurate: Option<bool>,
     /// JetOrHeliParkOrientState: scrubVelocity2D(0) and setPosition.
@@ -1136,6 +1148,8 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             jet::TAXI_FROM_LANDING => self.jet_taxi_to_parking_enter(),
             jet::ORIENT_FOR_PARKING_PLACE => self.jet_orient_enter(),
             jet::RELOAD_AMMO => self.jet_reload_enter(),
+            jet::RETURN_TO_DEAD_AIRFIELD => self.jet_dead_airfield_return_enter(),
+            jet::CIRCLING_DEAD_AIRFIELD => self.jet_circling_enter(),
             AI_EXIT => {
                 // AIExitState::onEnter (the enter/exit wanters list is not ported).
                 if self.ai.goal_object.is_some() {
@@ -1238,7 +1252,8 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             jet::TAXI_FROM_HANGAR | jet::TAXI_TO_TAKEOFF | jet::TAXI_FROM_LANDING => {
                 self.jet_taxi_update()
             }
-            jet::RETURNING_FOR_LANDING => self.jet_return_update(),
+            jet::RETURNING_FOR_LANDING | jet::RETURN_TO_DEAD_AIRFIELD => self.jet_return_update(),
+            jet::CIRCLING_DEAD_AIRFIELD => self.jet_circling_update(),
             jet::LANDING_AWAIT_CLEARANCE => self.jet_await_landing_update(),
             jet::LANDING => self.jet_landing_update(),
             jet::TAKING_OFF_AWAIT_CLEARANCE => self.jet_await_runway_update(),

@@ -212,6 +212,7 @@ fn raptor_shot_down() {
             [2, "AmericaPowerPlant", [1150.0, 750.0, 41.25]],
             [2, "AmericaPatriotBattery", [1250.0, 450.0, 40.0]],
         ],
+        "initial_health": [[1, 2]],
         "messages": [
             [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
             [5, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 1}],
@@ -304,6 +305,98 @@ fn raptor_countermeasures() {
             {"tick": 2334, "object": 8, "see": "for 3 seconds", "removed": true},
             {"tick": 4000, "object": 5, "see": "The Raptor landed", "state": "AI_IDLE", "near": [429, 523], "within": 1},
             {"tick": 4270, "object": 23, "see": "The airfield reloaded its flares", "unit": "CountermeasureFlare", "near": [1214, 352], "within": 1},
+        ],
+    }));
+}
+
+/// A Crusader destroys a Raptor's airfield while the Raptor is attacking a distant
+/// target. Out of missiles, it finds the other allied airfield (findSuitableAirfield),
+/// lands there, parks and reloads.
+#[test]
+fn raptor_rehomes_after_losing_its_airfield() {
+    play(json!({
+        "money": [[1, 5000], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+            [2, 1, "AmericaAirfield", [450.0, 1000.0, 43.75]],
+            [3, 1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [4, 2, "AmericaPowerPlant", [1900.0, 600.0, 40.0]],
+            [5, 2, "AmericaTankCrusader", [700.0, 200.0, 40.0]],
+        ],
+        "initial_health": [[1, 2]],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 1}],
+            [780, 1, {"type": "create_selected_group", "new_group": true, "objects": [6]}],
+            [781, 1, {"type": "do_attack_object", "target": 4}],
+            [900, 2, {"type": "create_selected_group", "new_group": true, "objects": [5]}],
+            [901, 2, {"type": "do_attack_object", "target": 1}],
+        ],
+        "expect": [
+            {"tick": 1118, "object": 1, "see": "The first airfield is destroyed", "removed": true},
+            {"tick": 1150, "object": 6, "see": "while the Raptor attacks", "state": "AI_ATTACK_OBJECT"},
+            {"tick": 1350, "object": 6, "see": "Empty, it heads for the other airfield", "near": [818, 850], "within": 1},
+            {"tick": 1650, "object": 6, "see": "and reloads in a space there", "state": "RELOAD_AMMO", "near": [429, 1023], "within": 1},
+            {"tick": 1900, "object": 6, "see": "ready again", "state": "AI_IDLE", "near": [429, 1023], "within": 1},
+        ],
+    }));
+}
+
+/// The same sortie with no other airfield: the empty Raptor flies back to where its
+/// airfield stood, circles there and loses 10% of its health a second
+/// (OutOfAmmoDamagePerSecond) until it is destroyed.
+#[test]
+fn raptor_without_an_airfield_circles_until_destroyed() {
+    play(json!({
+        "money": [[1, 5000], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+            [3, 1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [4, 2, "AmericaPowerPlant", [1900.0, 600.0, 40.0]],
+            [5, 2, "AmericaTankCrusader", [700.0, 200.0, 40.0]],
+        ],
+        "initial_health": [[1, 2]],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 1}],
+            [780, 1, {"type": "create_selected_group", "new_group": true, "objects": [6]}],
+            [781, 1, {"type": "do_attack_object", "target": 4}],
+            [900, 2, {"type": "create_selected_group", "new_group": true, "objects": [5]}],
+            [901, 2, {"type": "do_attack_object", "target": 1}],
+        ],
+        "expect": [
+            {"tick": 1118, "object": 1, "see": "The only airfield is destroyed", "removed": true},
+            {"tick": 1436, "object": 6, "see": "The Raptor is back over the airfield's site", "near": [448, 506], "within": 1, "health": 160.0},
+            {"tick": 1437, "object": 6, "see": "circling, it starts losing health", "health": 159.46666},
+            {"tick": 1600, "object": 6, "see": "still circling there", "near": [523, 437], "within": 1, "altitude": 100.0},
+            {"tick": 1735, "object": 6, "see": "nearly gone", "dead": false},
+            {"tick": 1736, "object": 6, "see": "destroyed after ten seconds", "dead": true},
+        ],
+    }));
+}
+
+/// A Raptor parked in its space dies with its airfield (killAllParkedUnits).
+#[test]
+fn parked_raptor_dies_with_its_airfield() {
+    play(json!({
+        "money": [[1, 5000], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+            [3, 1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [5, 2, "AmericaTankCrusader", [700.0, 200.0, 40.0]],
+        ],
+        "initial_health": [[1, 2]],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 1}],
+            [900, 2, {"type": "create_selected_group", "new_group": true, "objects": [5]}],
+            [901, 2, {"type": "do_attack_object", "target": 1}],
+        ],
+        "expect": [
+            {"tick": 1100, "object": 6, "see": "The Raptor is parked", "state": "AI_IDLE", "near": [429, 523], "within": 1},
+            {"tick": 1117, "object": 1, "see": "The airfield stands", "dead": false},
+            {"tick": 1118, "object": 1, "see": "The airfield is destroyed", "removed": true},
+            {"tick": 1118, "object": 6, "see": "and the parked Raptor with it", "removed": true},
         ],
     }));
 }

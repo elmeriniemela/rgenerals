@@ -16,9 +16,9 @@ Work through these four gameplay gates in order, as connected subsystem tasks:
    base-USA unit. Fix unavailable buttons, ineffective abilities and broken
    production paths. Include required buildings, research and special powers;
    template construction alone does not prove usability.
-2. **Working aircraft combat.** Countermeasures are done
-   ([AIRCRAFT](AIRCRAFT.md#countermeasures)); complete reliable sorties,
-   return/reload and recovery after airfield destruction.
+2. **Working aircraft combat.** Countermeasures and airfield loss are done
+   ([AIRCRAFT](AIRCRAFT.md#losing-the-airfield)); complete the remaining base-USA
+   jet sorties (Aurora, Stealth Fighter).
 3. **AI that handles resistance.** Keep the stock AI fighting after wave losses,
    rebuilding production and economy, capturing resources and reinforcing teams.
    Port script and team behavior needed by these interactions
@@ -38,17 +38,19 @@ in its owning feature doc.
 
 ## First reads
 
-- For the immediate airfield-loss task: [AIRCRAFT](AIRCRAFT.md#not-ported),
-  `ai/jet.rs` and the parking code in `objects.rs`.
-- Original `JetAIUpdate.cpp` (the airfield-gone checks, `findSuitableAirfield`,
-  out-of-ammo damage and `ReturnToBaseIdleTime`) and `ParkingPlaceBehavior`.
-- First unresolved question: what a jet does in each state when its airfield dies
-  (aloft, parked, taxiing, landing) and when it may claim another airfield's space.
+- For the immediate Aurora/Stealth Fighter task: [AIRCRAFT](AIRCRAFT.md),
+  `ai/jet.rs`, `choose_locomotor_set` in `objects.rs` and the dumb-projectile bombs
+  in `objects/projectile.rs`.
+- Original `JetAIUpdate.cpp` (AttackLocomotorType, `USE_SPECIAL_RETURN_LOCO`,
+  ReturnLocomotorType), `AIUpdate::chooseLocomotorSet` and the Aurora/Stealth
+  Fighter stock INI.
+- First unresolved question: which locomotor set a jet uses in each attack and
+  return state, and whether either jet hits a projectile or weapon boundary.
 
 ## Acceptance
 
-- Immediate task: stock-data `play` tests cover a jet losing its airfield aloft and
-  parked, rehoming to another airfield and the no-airfield outcome.
+- Immediate task: stock-data `play` tests cover an Aurora and a Stealth Fighter
+  sortie from order to reload, including the supersonic attack run.
 - Each gameplay gate gets focused stock-data command-path tests, covering relevant
   interruption, loss/replacement and accounting without exhaustive permutations.
 - Retain the whole-skirmish AI-victory regression; expectation changes require a

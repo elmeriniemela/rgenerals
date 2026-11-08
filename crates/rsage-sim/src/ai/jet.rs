@@ -2,8 +2,7 @@
 //! parking space, orienting in it and reloading. Original source copyright
 //! Electronic Arts; see docs/LICENSE.md and docs/NOTICE.md.
 //!
-//! Explicit boundaries: the dead-airfield states and aircraft carriers (flight-deck
-//! taxi locations).
+//! Explicit boundary: aircraft carriers (flight-deck taxi locations).
 use super::{Bound, World};
 use crate::motion::MoveState;
 use crate::route::Path;
@@ -21,6 +20,10 @@ pub const LANDING: u32 = 1008;
 pub const ORIENT_FOR_PARKING_PLACE: u32 = 1009;
 pub const RELOAD_AMMO: u32 = 1010;
 pub const TAXI_FROM_LANDING: u32 = 1011;
+pub const RETURN_TO_DEAD_AIRFIELD: u32 = 1012;
+pub const CIRCLING_DEAD_AIRFIELD: u32 = 1013;
+/// JetOrHeliCirclingDeadAirfieldState's HOW_OFTEN_TO_CHECK.
+const HOW_OFTEN_TO_CHECK: i32 = 30;
 
 /// JetAIUpdate's per-object state used by the ported jet states.
 #[derive(Debug, Clone, Default)]
@@ -47,6 +50,8 @@ pub struct Jet {
     pub takeoff_follow: crate::motion::Follow,
     pub takeoff_path: Vec<[f32; 3]>,
     pub max_lift: f32,
+    /// JetOrHeliCirclingDeadAirfieldState::m_checkAirfield.
+    pub check_airfield: i32,
 }
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Pause {
@@ -76,6 +81,7 @@ impl Jet {
         ]);
         self.takeoff_follow.hash_state(crc);
         crc.update(&self.max_lift.to_bits().to_le_bytes());
+        crc.update(&self.check_airfield.to_le_bytes());
     }
 }
 
@@ -97,7 +103,7 @@ pub fn definitions(needs_runway: bool) -> Vec<sm::Definition> {
             d(
                 RETURNING_FOR_LANDING,
                 LANDING_AWAIT_CLEARANCE,
-                super::AI_IDLE,
+                RETURN_TO_DEAD_AIRFIELD,
             ),
             d(LANDING_AWAIT_CLEARANCE, LANDING, super::AI_IDLE),
             d(LANDING, TAXI_FROM_LANDING, super::AI_IDLE),
@@ -105,6 +111,12 @@ pub fn definitions(needs_runway: bool) -> Vec<sm::Definition> {
             d(TAXI_FROM_HANGAR, ORIENT_FOR_PARKING_PLACE, super::AI_IDLE),
             d(ORIENT_FOR_PARKING_PLACE, RELOAD_AMMO, super::AI_IDLE),
             d(RELOAD_AMMO, super::AI_IDLE, super::AI_IDLE),
+            d(
+                RETURN_TO_DEAD_AIRFIELD,
+                CIRCLING_DEAD_AIRFIELD,
+                RETURN_TO_DEAD_AIRFIELD,
+            ),
+            d(CIRCLING_DEAD_AIRFIELD, super::AI_IDLE, super::AI_IDLE),
         ]
     } else {
         vec![d(TAXI_FROM_HANGAR, super::AI_IDLE, super::AI_IDLE)]
@@ -247,6 +259,48 @@ impl<W: World> Bound<'_, '_, W> {
         self.jet().taxi_move = st;
         code
     }
+    /// JetOrHeliReturningToDeadAirfieldState::onEnter: fly (adjusting the destination)
+    /// to where the airfield was when the jet first updated.
+    pub(super) fn jet_dead_airfield_return_enter(&mut self) -> i32 {
+        let goal = self.world.producer_location(self.id);
+        let (Some(m), Some(c)) = (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) else {
+            return sm::FAILURE;
+        };
+        let mut st = std::mem::take(&mut self.ai.jet.as_mut().unwrap().taxi_move);
+        let code = m.enter_move_with(&mut st, c, goal, true);
+        self.jet().taxi_move = st;
+        code
+    }
+    /// JetOrHeliCirclingDeadAirfieldState::onEnter: a placed jet without an airfield
+    /// that only came back from idling goes idle; otherwise it circles where it is.
+    pub(super) fn jet_circling_enter(&mut self) -> i32 {
+        if !self.world.out_of_ammo(self.id) && self.world.producer(self.id) == 0 {
+            return sm::FAILURE;
+        }
+        if let Some(m) = self.motion.as_deref_mut() {
+            m.set_goal_none();
+        }
+        self.jet().check_airfield = HOW_OFTEN_TO_CHECK;
+        sm::CONTINUE
+    }
+    /// JetOrHeliCirclingDeadAirfieldState::update: out-of-ammo damage every frame and a
+    /// search for a new airfield every second.
+    pub(super) fn jet_circling_update(&mut self) -> i32 {
+        if let Some(m) = self.motion.as_deref_mut() {
+            m.set_goal_none();
+        }
+        self.effects.out_of_ammo_damage = true;
+        let j = self.jet();
+        j.check_airfield -= 1;
+        if j.check_airfield <= 0 {
+            j.check_airfield = HOW_OFTEN_TO_CHECK;
+            if self.world.suitable_airfield(self.id) {
+                self.effects.rehome = true;
+                return sm::SUCCESS;
+            }
+        }
+        sm::CONTINUE
+    }
     /// JetAwaitingRunwayState(landing): circle until the runway is free.
     pub(super) fn jet_await_landing_enter(&mut self) -> i32 {
         let j = self.jet();
@@ -260,7 +314,7 @@ impl<W: World> Bound<'_, '_, W> {
             return sm::FAILURE;
         }
         if self.world.parking_info(self.id).is_none() {
-            return sm::FAILURE; // the airfield died: the dead-airfield states are unported.
+            return sm::SUCCESS; // no producer? just skip this step.
         }
         let granted = self.world.runway_available(self.id, true);
         self.effects.reserve_runway = Some(true);

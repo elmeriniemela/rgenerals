@@ -1031,6 +1031,8 @@ struct JetFlags {
     pending: Option<(JetCommand, CommandSource)>,
     /// m_returnToBaseFrame (0 = unset).
     return_to_base: u32,
+    /// m_producerLocation.
+    producer_location: [f32; 3],
 }
 /// The ported commands a jet can hold as pending.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1533,6 +1535,15 @@ impl ai::World for View<'_> {
     fn parking_info(&self, id: u32) -> Option<crate::production::PpInfo> {
         let producer = self.0.parking_airfield(self.producer(id))?;
         self.0.pp_info(producer, id)
+    }
+    fn producer_location(&self, id: u32) -> [f32; 3] {
+        self.0
+            .object(id)
+            .and_then(|o| o.jet)
+            .map_or([0.0; 3], |j| j.producer_location)
+    }
+    fn suitable_airfield(&self, id: u32) -> bool {
+        self.0.suitable_airfield(id).0.is_some()
     }
     fn orientation(&self, id: u32) -> f32 {
         self.0
@@ -2664,6 +2675,7 @@ impl World {
             return;
         }
         let (id, producer) = (o.actor.id, o.producer);
+        let producer_location = self.object(producer).unwrap_or(o).position;
         let parked =
             self.parking_airfield(producer).is_some() && self.has_reserved_space(producer, id);
         self.objects[index].as_mut().unwrap().jet = Some(JetFlags {
@@ -2671,6 +2683,7 @@ impl World {
             has_producer_location: true,
             pending: jet.pending,
             return_to_base: jet.return_to_base,
+            producer_location,
         });
         self.choose_locomotor_set(index, parked)
             .expect("validated locomotor set");
@@ -2747,6 +2760,96 @@ impl World {
         }
         specials > 0 && out == specials
     }
+    /// `findSuitableAirfield`'s closest allied, living, finished and unsold FS_AIRFIELD
+    /// (center 2D) where the jet can reserve a space, and every airfield whose
+    /// PartitionFilterHasParkingPlace test passed on the way: that filter reserves.
+    fn suitable_airfield(&self, id: u32) -> (Option<u32>, Vec<u32>) {
+        let (Some(jet), Some(partition)) = (self.object(id), self.partition.as_ref()) else {
+            return (None, vec![]);
+        };
+        let mut reserved = vec![];
+        let found = partition.closest(
+            id,
+            jet.position,
+            crate::partition::HUGE_DIST,
+            |other| {
+                let o = self.object(other)?;
+                let (dx, dy) = (
+                    o.position[0] - jet.position[0],
+                    o.position[1] - jet.position[1],
+                );
+                Some(dx * dx + dy * dy)
+            },
+            |other| {
+                let Some(o) = self.object(other) else {
+                    return false;
+                };
+                // Map status is the same for every object on the map.
+                let pass = self.templates[o.template].is_kind_of("FS_AIRFIELD")
+                    && !o.conditions.constructing
+                    && !o.sold
+                    && o.actor.player == jet.actor.player
+                    && !Self::effectively_dead(o)
+                    && self.parking_airfield(other).is_some()
+                    && self.can_reserve_space(other, id);
+                if pass {
+                    reserved.push(other);
+                }
+                pass
+            },
+        );
+        (found, reserved)
+    }
+    /// `findSuitableAirfield` with its reservations.
+    fn find_suitable_airfield(&mut self, id: u32) -> Option<u32> {
+        let (found, reserved) = self.suitable_airfield(id);
+        for airfield in reserved {
+            self.reserve_space(airfield, id, 0.0);
+        }
+        found
+    }
+    /// JetOrHeliCirclingDeadAirfieldState's `setProducer(findSuitableAirfield())`.
+    fn jet_rehome(&mut self, id: u32) {
+        if let Some(airfield) = self.find_suitable_airfield(id)
+            && let Some(index) = self.index(id)
+        {
+            self.objects[index].as_mut().unwrap().producer = airfield;
+        }
+    }
+    /// JetOrHeliReturnForLandingState::onEnter's dead-airfield step, before the state
+    /// is entered: nuke the dead producer and take the suitable airfield, if any.
+    fn jet_rehome_for_landing(&mut self, index: usize) {
+        let o = self.objects[index].as_ref().unwrap();
+        let (id, producer) = (o.actor.id, o.producer);
+        if self.parking_airfield(producer).is_some() {
+            return;
+        }
+        let airfield = self.find_suitable_airfield(id).unwrap_or(0);
+        self.objects[index].as_mut().unwrap().producer = airfield;
+    }
+    /// `ParkingPlaceBehavior::killAllParkedUnits` (onDie): every living occupant that
+    /// is on the ground, or taking off or landing, is killed.
+    fn kill_all_parked_units(&mut self, airfield: u32) {
+        let Some(p) = self.parking_state(airfield) else {
+            return;
+        };
+        let occupants: Vec<u32> = p.spaces.iter().map(|s| s.0).filter(|&o| o != 0).collect();
+        for occupant in occupants {
+            let Some(o) = self.object(occupant) else {
+                continue;
+            };
+            if Self::effectively_dead(o) {
+                continue;
+            }
+            let landing = o.ai.as_ref().is_some_and(|a| a.jet_takeoff_or_landing());
+            let above = o.position[2] - self.ground_height(o.position[0], o.position[1]) > 0.0;
+            if above && !landing {
+                continue;
+            }
+            self.kill_object(occupant);
+        }
+        self.parking_state(airfield);
+    }
     /// JetAIUpdate::update's idle branch: an idle jet re-issues its pending command.
     fn jet_idle_update(&mut self, index: usize) {
         let o = self.objects[index].as_ref().unwrap();
@@ -2775,6 +2878,7 @@ impl World {
                 .as_mut()
                 .unwrap()
                 .return_to_base = 0;
+            self.jet_rehome_for_landing(index);
             self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
                 ai.jet_return_for_landing(view, id, rng, effects, ctx)
             });
@@ -2790,6 +2894,7 @@ impl World {
             let j = self.objects[index].as_mut().unwrap().jet.as_mut().unwrap();
             if j.return_to_base != 0 && now >= j.return_to_base && j.allow_air_loco {
                 j.return_to_base = 0;
+                self.jet_rehome_for_landing(index);
                 self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
                     ai.jet_return_for_landing(view, id, rng, effects, ctx)
                 });
@@ -4699,6 +4804,7 @@ impl World {
             let status = self.death_status(id);
             match module {
                 ModuleData::OneShotSpawn { .. } => self.orphan_one_shot_spawns(index),
+                ModuleData::ParkingPlace { .. } => self.kill_all_parked_units(id),
                 ModuleData::Spawner { .. } => self.spawner_died(index),
                 ModuleData::DestroyDie { mux, .. } if mux.applicable(death, level, &status) => {
                     self.queue_destroy(id);
@@ -5358,6 +5464,26 @@ impl World {
         if effects.reload_countermeasures {
             self.reload_countermeasures(index);
         }
+        if effects.out_of_ammo_damage {
+            let rate = self
+                .jet_data(index)
+                .map_or(0.0, |d| d.out_of_ammo_damage_per_second);
+            if rate > 0.0 {
+                let max = self.objects[index].as_ref().unwrap().max_health;
+                let amount = rate * (1.0 / 30.0) * max;
+                self.damage_from(
+                    id,
+                    0,
+                    amount,
+                    crate::damage_types::DamageType::Unresistable,
+                    "NORMAL",
+                );
+            }
+        }
+        if effects.rehome {
+            self.jet_rehome(id);
+        }
+        let Some(index) = self.index(id) else { return };
         if let Some(allow) = effects.jet_air_loco {
             if let Some(j) = &mut self.objects[index].as_mut().unwrap().jet {
                 j.allow_air_loco = allow;

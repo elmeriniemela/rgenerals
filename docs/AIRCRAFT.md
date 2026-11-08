@@ -81,6 +81,19 @@ TAXI_FROM_LANDING, the park orient and RELOAD_AMMO; so does `ReturnToBaseIdleTim
 `aircraft::raptor_sortie` covers it. Subset: landing speed is the larger of MinSpeed and
 half speed, and the first landing runway reservation has no circling pattern.
 
+## Losing the airfield
+
+| Step | Source | Rust |
+|---|---|---|
+| Parked jets | `ParkingPlaceBehavior::onDie` (`killAllParkedUnits`): occupants on the ground, or taking off or landing even aloft, are killed | `kill_all_parked_units` |
+| Rehome | `JetOrHeliReturnForLandingState::onEnter` with a dead or sold producer: clear it, then `findSuitableAirfield` (closest allied, finished, unsold FS_AIRFIELD where a space can be reserved; its filter reserves a space at each airfield it accepts on the way) | `jet_rehome_for_landing` (run where the state is entered), `suitable_airfield` |
+| Return | No airfield: RETURN_TO_DEAD_AIRFIELD flies (adjusting the destination) to `m_producerLocation`, the airfield's position at the jet's first update | `jet_dead_airfield_return_enter` |
+| Circle | CIRCLING_DEAD_AIRFIELD: no locomotor goal (WINGS circling), OutOfAmmoDamagePerSecond x max health per second (unresistable), a new airfield search every 30 frames that sets the producer and goes idle | `jet_circling_*`, `Effects::{out_of_ammo_damage, rehome}` |
+| Mid-landing | Awaiting clearance, landing and taxiing skip their step without an airfield; the park orient fails, leaving the jet idle on its taxiing locomotor | `ai/jet.rs` |
+
+Evidence: `aircraft::raptor_rehomes_after_losing_its_airfield`,
+`raptor_without_an_airfield_circles_until_destroyed`, `parked_raptor_dies_with_its_airfield`.
+
 ## Shot down
 
 The Patriot's anti-air slot fires at hovering helicopters through the same per-slot
@@ -127,7 +140,7 @@ an empty flare list the original's out-of-range iterator is not reproduced.
 
 ## Not ported
 
-The dead-airfield states, out-of-ammo damage, better-parking-space reassignment, aircraft carriers,
+Better-parking-space reassignment, aircraft carriers, SUPERSONIC locomotor sets (the Aurora),
 landing on an airfield (`doLandingCommand`) and parked healing, the minimum-height draw
 offset, JETEXHAUST conditions, lockon; in the death spiral the blade bone position
 (blade debris start at the copter), tree collisions (helicopters and jets), bridge layers, the smoke trail, FX lists and sounds. The Comanche is a static model (no rotor animation); its canopy's

@@ -560,7 +560,7 @@ impl World {
         }
     }
     /// `ParkingPlaceBehavior::buildInfo` (lazily, once built) and `purgeDead`.
-    fn parking_state(&mut self, producer: u32) -> Option<&mut prod::Parking> {
+    pub(super) fn parking_state(&mut self, producer: u32) -> Option<&mut prod::Parking> {
         let spec = self.parking_spec(producer)?.clone();
         let o = self.object(producer)?;
         let building = o.conditions.constructing || o.sold;
@@ -641,6 +641,27 @@ impl World {
         {
             *space = (0, false);
         }
+    }
+    /// Whether `reserveSpace` would succeed (after `purgeDead`): the object's own space
+    /// or a free one not reserved for an exit.
+    pub(super) fn can_reserve_space(&self, producer: u32, id: u32) -> bool {
+        let Some(spec) = self.parking_spec(producer) else {
+            return false;
+        };
+        let Some(p) = self
+            .production
+            .as_ref()
+            .and_then(|s| s.parking.get(&producer))
+        else {
+            let o = self.object(producer);
+            return o.is_some_and(|o| !o.conditions.constructing && !o.sold)
+                && !spec.spaces.is_empty();
+        };
+        let free = |occupant: u32| {
+            occupant == 0 || self.object(occupant).is_none_or(Self::effectively_dead)
+        };
+        p.spaces.iter().any(|s| s.0 == id)
+            || p.spaces.iter().any(|s| free(s.0) && (s.0 != 0 || !s.1))
     }
     /// `ParkingPlaceBehavior::hasReservedSpace`.
     pub(super) fn has_reserved_space(&self, producer: u32, id: u32) -> bool {

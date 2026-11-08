@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// `HUGE_DIST` (PartitionManager.h).
-const HUGE_DIST: f32 = 1_000_000.0;
+pub const HUGE_DIST: f32 = 1_000_000.0;
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub enum Shape {
     Sphere,

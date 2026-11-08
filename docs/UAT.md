@@ -156,3 +156,14 @@ other anti-air missiles. About a third of the missiles fired at it veer off afte
 and burst behind or beside the jet, harmlessly; the rest still hit. After the jet lands and
 parks, the next sortie diverts missiles again. The flares themselves are particle-only
 (not drawn), and missile pitch is not drawn.
+
+## Jets losing their airfield
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json
+```
+
+Build two Airfields with Raptors, send a Raptor on an attack and let the enemy destroy
+its Airfield meanwhile. Raptors parked there are destroyed with it. The
+empty Raptor lands at the other Airfield and reloads there; with no Airfield left it
+circles over the ruins and is destroyed after about ten seconds.
