@@ -179,6 +179,43 @@ temp weapons deal blast damage at once. Not ported: `FireWeapon` payloads (Carpe
 Fuel Air), strafing weapons, the delivery decal and `SpecialPowerCompletionDie`.
 Evidence: source-derived with the stock data's installed test in the viewer crate.
 
+## Spectre Gunship
+
+The Command Center's Spectre power now deploys its aircraft, selects it, inserts it
+into an orbit, fires its cannons and departs when OrbitTime expires. Right click
+with the ship selected to redirect its fire. The destination is constrained to
+AttackAreaRadius minus TargetingReticleRadius around the original power location;
+it does not move the orbit's center. Science, construction, disable and shared
+recharge checks use the existing special-power command path. The deployment update
+stays awake each frame until sold, under construction or dead, as in the source.
+
+| Step | Original source | Rust |
+|---|---|---|
+| Deploy | `SpectreGunshipDeploymentUpdate::initiateIntentToDoSpecialPower`: chosen map edge, preferred height, heading toward the target, producer, power triggers and selection | `objects/spectre::initiate_spectre` |
+| Insert | `SpectreGunshipUpdate::initiateIntentToDoSpecialPower`: PANIC set, AllowInvalidPosition and UltraAccurate, create and paralyze the cannon | `start_spectre`, shared locomotor/physics and precise airborne paths |
+| Orbit | `SpectreGunshipUpdate::update`: blend radial and counterclockwise tangent directions with the clamped insertion slope; enter NORMAL and start the orbit timer inside GunshipOrbitRadius | `update_spectre` |
+| Acquire | Live enemies on the same map status, detected, visible, attackable and far enough from the ship; closest bounding sphere in the reticle first; only non-human controllers search the wider attack area | `spectre_target` |
+| Cannons | Each HowitzerFiringRate frame: order the cannon to attack the victim or current strafe point, fire a fresh howitzer after the follow counter passes HowitzerFollowLag; while firing, advance the strafe point by StrafingIncrement | shared object/position attack, turret and projectile launch paths |
+| Attach | `HelixContain` keeps a portable structure separately from its passenger list, non-enclosed and in the partition, positions and orients it every update, mirrors body damage states and kills/deletes it with the carrier | `HelixPortable`, `update_helix_portable`, damage/death/delete callbacks |
+| Redirect | `MSG_DO_SPECIAL_POWER_OVERRIDE_DESTINATION`, `setSpecialPowerOverridableDestination`: update the cursor destination while active and enabled | shared message dispatch and viewer right click |
+| Depart | Clean up the cannon, fly forward on PANIC until outside the border-inclusive extent, destroy the ship | `update_spectre`, ordinary destruction removes selection |
+
+Quirks retained: the howitzer's random XY offsets are integer draws; target acquisition
+uses the global frame modulo, not time since insertion; the strafe/follow logic depends
+on a configured particle template even though particles are not drawn. Script-forced
+initialization sets only the initial center and retains the other targeting coordinates.
+The deployment module's extra off-map offset (`m_gunshipOrbitRadius`) is neither
+initialized nor parsed in the source; that undefined offset is taken as zero.
+
+Evidence is source-derived behavior and local integration in installed `play` tests:
+`aircraft::spectre_gunship_deploy_retarget_and_depart` (including science/recharge
+rejection, constrained retargeting and cleanup), `spectre_gunship_shot_down_cleans_up_its_cannon`
+and `spectre_gunship_ai_acquires_across_the_attack_area`. The AI targeting check disables
+its base/unit construction through scripts to isolate the power.
+Not ported: targeting decals, banking/door animation, the attached gun's rendering,
+feedback particles and sounds. General Helix troop/payload behavior remains unported;
+only the portable-only configuration without PayloadTemplateName is enabled here.
+
 ## Leaflet Drop
 
 The B-52 drops a `LeafletContainer` (its `Locomotor = SET_NORMAL None` is an empty set, as

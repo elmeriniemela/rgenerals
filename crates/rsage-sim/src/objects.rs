@@ -52,6 +52,7 @@ pub mod skirmish_ai;
 pub mod slaved;
 pub mod spawn;
 mod special_power;
+pub mod spectre;
 mod start;
 pub mod stealth;
 mod supply;
@@ -264,6 +265,19 @@ pub enum ModuleData {
         delay: u32,
         disabled: u32,
         radius: f32,
+    },
+    /// SpectreGunshipDeploymentUpdate: the Command Center deployment module.
+    SpectreDeployment {
+        tag: String,
+        data: spectre::Deployment,
+    },
+    SpectreGunship {
+        tag: String,
+        data: spectre::Data,
+    },
+    /// HelixContain's separate, non-enclosing portable-structure attachment.
+    HelixPortable {
+        tag: String,
     },
     /// DeletionUpdate: destroyed (not killed) at its random wake.
     Deletion {
@@ -525,6 +539,9 @@ impl ModuleData {
             | Self::LockWeapon { tag, .. }
             | Self::Deletion { tag }
             | Self::LeafletDrop { tag, .. }
+            | Self::SpectreDeployment { tag, .. }
+            | Self::SpectreGunship { tag, .. }
+            | Self::HelixPortable { tag }
             | Self::CommandButtonHunt { tag, .. }
             | Self::RebuildHole { tag, .. }
             | Self::RebuildHoleExpose { tag, .. }
@@ -760,6 +777,12 @@ pub enum Message {
     },
     /// MSG_DO_ATTACK_OBJECT.
     DoAttackObject { target: u32 },
+    /// MSG_DO_SPECIAL_POWER_OVERRIDE_DESTINATION.
+    DoSpecialPowerOverrideDestination {
+        power: String,
+        position: [f32; 3],
+        source: Option<u32>,
+    },
     /// MSG_DO_FORCE_ATTACK_GROUND.
     DoForceAttackGround { position: [f32; 3] },
     /// MSG_DO_MOVETO.
@@ -924,6 +947,8 @@ pub struct Object {
     emp_until: u32,
     /// LeafletDropBehavior's `m_startFrame`.
     leaflet_start: u32,
+    spectre: Option<spectre::Run>,
+    portable_rider: Option<u32>,
     /// RebuildHoleBehavior's state, and OBJECT_STATUS_UNSELECTABLE.
     hole: Option<rebuild::Hole>,
     unselectable: bool,
@@ -1050,6 +1075,7 @@ pub struct JetData {
 }
 /// LocomotorSetType (TheLocomotorSetNames order).
 pub const LOCOMOTORSET_NORMAL: u8 = 0;
+pub const LOCOMOTORSET_PANIC: u8 = 2;
 pub const LOCOMOTORSET_TAXIING: u8 = 5;
 pub const LOCOMOTORSET_SUPERSONIC: u8 = 6;
 pub const LOCOMOTORSET_SLUGGISH: u8 = 7;
@@ -2106,6 +2132,8 @@ impl World {
             paralyzed_until: 0,
             emp_until: 0,
             leaflet_start: 0,
+            spectre: None,
+            portable_rider: None,
             hacked: false,
             hacked_until: 0,
             hacking: None,
@@ -2707,6 +2735,7 @@ impl World {
             LOCOMOTORSET_TAXIING => normal.taxi.as_deref().cloned(),
             LOCOMOTORSET_SUPERSONIC => normal.supersonic.as_deref().cloned(),
             LOCOMOTORSET_SLUGGISH => normal.sluggish.as_deref().cloned(),
+            LOCOMOTORSET_PANIC => normal.panic.as_deref().cloned(),
             _ => Some(match (&normal.upgraded, o.locomotor_upgrade) {
                 (Some(u), true) => (**u).clone(),
                 _ => normal.clone(),
@@ -3292,7 +3321,8 @@ impl World {
     /// Execute doLocomotor's command with the object's ground locomotor and physics.
     /// Returns the locomotor's `blocked` result for a Move.
     fn run_locomotor(&mut self, id: u32, command: LocoCommand) -> bool {
-        let mover = self.index(id).and_then(|index| self.mover(index));
+        let index = self.index(id).expect("locomotor object");
+        let mover = self.mover(index);
         let damaged = self.movement_damaged(id);
         let Some(loco) = self.locomotors.get_mut(&id) else {
             return false;
@@ -3303,6 +3333,11 @@ impl World {
         };
         let (position, angle) = (p.position, p.angle);
         let (handle, physics) = self.physics.get_mut(&id).unwrap();
+        let allow_invalid = self.objects[index]
+            .as_ref()
+            .and_then(|o| o.ai.as_ref())
+            .and_then(Ai::motion)
+            .is_some_and(|m| m.allows_invalid_position());
         // Locomotor::setPhysicsOptions.
         physics.set_extra_friction(loco.extra_friction());
         match command {
@@ -3337,7 +3372,8 @@ impl World {
                     },
                     |p| {
                         mover.is_none_or(|m| {
-                            finder.valid_movement_position(m.crusher, m.surfaces, p)
+                            allow_invalid
+                                || finder.valid_movement_position(m.crusher, m.surfaces, p)
                         })
                     },
                 );
@@ -3820,6 +3856,18 @@ impl World {
             return Err("defer destruction until update completes".into());
         }
         let index = self.index(id).ok_or("missing object")?;
+        if let Some(rider) = self.objects[index].as_mut().unwrap().portable_rider.take() {
+            let _ = self.destroy(rider);
+        }
+        if let Some(parent) = self.objects[index]
+            .as_ref()
+            .unwrap()
+            .contained_by
+            .and_then(|id| self.index(id))
+            && self.objects[parent].as_ref().unwrap().portable_rider == Some(id)
+        {
+            self.objects[parent].as_mut().unwrap().portable_rider = None;
+        }
         // JetAIUpdate::onDelete: release the parking space at the producer.
         if self.objects[index].as_ref().unwrap().jet.is_some() {
             let producer = self.objects[index].as_ref().unwrap().producer;
@@ -4156,6 +4204,18 @@ impl World {
                     }
                     if !selection.contains(&id) {
                         selection.push(id);
+                    }
+                }
+            }
+            Message::DoSpecialPowerOverrideDestination {
+                power,
+                position,
+                source,
+            } => {
+                let members = source.map_or_else(|| group.unwrap_or_default(), |id| vec![id]);
+                for id in members {
+                    if self.object(id).is_some_and(|o| o.actor.player == player) {
+                        self.override_spectre(id, &power, position);
                     }
                 }
             }
@@ -4582,6 +4642,19 @@ impl World {
                     self.update_command_button_hunt(index, slot)
                 }
                 ModuleData::LeafletDrop { .. } => self.update_leaflet_drop(index, slot),
+                ModuleData::SpectreGunship { .. } => self.update_spectre(index, slot),
+                ModuleData::HelixPortable { .. } => self.update_helix_portable(index),
+                ModuleData::SpectreDeployment { .. } => {
+                    let o = self.objects[index].as_ref().unwrap();
+                    if o.sold
+                        || Self::effectively_dead(o)
+                        || self.under_construction_site(o.actor.id)
+                    {
+                        SLEEP_FOREVER
+                    } else {
+                        SLEEP_NONE
+                    }
+                }
                 ModuleData::Deletion { .. } => {
                     destroy_list.push(self.objects[index].as_ref().unwrap().actor.id);
                     SLEEP_FOREVER
@@ -4997,6 +5070,12 @@ impl World {
                 ModuleData::OneShotSpawn { .. } => self.orphan_one_shot_spawns(index),
                 ModuleData::ParkingPlace { .. } => self.kill_all_parked_units(id),
                 ModuleData::LeafletDrop { .. } => self.leaflet_disable_attack(index),
+                ModuleData::HelixPortable { .. } => {
+                    if let Some(rider) = self.objects[index].as_mut().unwrap().portable_rider.take()
+                    {
+                        self.kill_object(rider);
+                    }
+                }
                 ModuleData::Spawner { .. } => self.spawner_died(index),
                 ModuleData::DestroyDie { mux, .. } if mux.applicable(death, level, &status) => {
                     self.queue_destroy(id);
@@ -6160,6 +6239,7 @@ impl World {
         if damage > 0.0 {
             self.record_damage(j, source);
         }
+        self.helix_damage_state_changed(j, before, maximum);
         // BodyModule onDamage reaches the damage modules (AutoHealBehavior).
         self.auto_heal_on_damage(j);
         if health < before && damage_type == crate::damage_types::DamageType::Poison {
@@ -6360,6 +6440,13 @@ impl World {
             }
         }
         for o in self.objects.iter().flatten() {
+            if o.spectre.is_some() || o.portable_rider.is_some() {
+                crc.update(b"spectre-v1");
+                crc.update(
+                    &serde_json::to_vec(&(&o.spectre, o.portable_rider))
+                        .expect("finite Spectre state"),
+                );
+            }
             o.slave.hash_state(&mut crc);
             if let Some(ai) = &o.ai {
                 ai.hash_mood(&mut crc);
@@ -6526,6 +6613,9 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         ModuleData::EjectPilot { .. } => !update,
         ModuleData::VeterancyGain { level, .. } => !update && usize::from(*level) < 4,
         ModuleData::OclUpdate { .. }
+        | ModuleData::SpectreGunship { .. }
+        | ModuleData::SpectreDeployment { .. }
+        | ModuleData::HelixPortable { .. }
         | ModuleData::ParticleCannon { .. }
         | ModuleData::BaseRegenerate { .. }
         | ModuleData::Flammable { .. }

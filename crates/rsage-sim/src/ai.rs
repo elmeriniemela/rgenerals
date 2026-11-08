@@ -1801,6 +1801,14 @@ impl Ai {
             turret: self.turret.as_ref().map(Turret::snapshot),
         }
     }
+    /// OBJECT_STATUS_IS_FIRING_WEAPON includes the turret FIRE state.
+    pub fn firing(&self) -> bool {
+        self.attack.snapshot().firing
+            || self
+                .turret
+                .as_ref()
+                .is_some_and(|t| t.snapshot().machine.current == Some(turret::FIRE))
+    }
     pub fn attack_snapshot(&self) -> attack::Snapshot {
         self.attack.snapshot()
     }

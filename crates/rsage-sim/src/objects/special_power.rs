@@ -334,6 +334,7 @@ impl World {
             // A SpecialAbilityUpdate starts the attack (UpdateModuleStartsAttack) and
             // marks the power triggered when its preparation starts.
             Some(Kind::Unported { name }) if name == "SpecialAbility" => {
+                if self.initiate_spectre(id, power, target, forced) { return; }
                 let Some(ability) = self.ability_slot(id, power) else {
                     self.boundary(id, "special power: ability kind not ported");
                     return;
@@ -459,7 +460,7 @@ impl World {
         [x, y, self.ground_height(x, y)]
     }
     /// `TerrainLogic::findFarthestEdgePoint` over the map extent.
-    fn farthest_edge_point(&self, p: [f32; 3]) -> [f32; 3] {
+    pub(super) fn farthest_edge_point(&self, p: [f32; 3]) -> [f32; 3] {
         let e = self
             .terrain
             .as_ref()

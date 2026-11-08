@@ -394,6 +394,10 @@ impl Locomotor {
         self.ultra_accurate = on;
         self.precise_z = on;
     }
+    /// setUltraAccurate without USE_PRECISE_Z_POS (Spectre).
+    pub fn set_ultra_accurate_only(&mut self, on: bool) {
+        self.ultra_accurate = on;
+    }
     pub fn set_precise_z(&mut self, on: bool) {
         self.precise_z = on;
     }

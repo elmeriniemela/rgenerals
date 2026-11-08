@@ -114,9 +114,17 @@ pub struct Motion {
     is_attack_path: bool,
     requested_victim: u32,
     is_approach_path: bool,
+    precise_air_movement: bool,
 }
 
 impl Motion {
+    /// AllowInvalidPosition + UltraAccurate: no airborne destination adjustment.
+    pub fn set_precise_air_movement(&mut self, on: bool) {
+        self.precise_air_movement = on;
+    }
+    pub fn allows_invalid_position(&self) -> bool {
+        self.precise_air_movement
+    }
     pub fn new(mover: Mover, close_enough: f32, max_speed: f32) -> Self {
         Self {
             mover,
@@ -147,6 +155,7 @@ impl Motion {
             is_attack_path: false,
             requested_victim: 0,
             is_approach_path: false,
+            precise_air_movement: false,
         }
     }
     pub fn snapshot(&self) -> Snapshot {
@@ -216,6 +225,9 @@ impl Motion {
         }
     }
     pub fn hash_state(&self, crc: &mut Crc) {
+        if self.precise_air_movement {
+            crc.update(b"precise-air-movement");
+        }
         crc.update(&[u8::from(self.close_enough_3d)]);
         let mut word = |v: u32| crc.update(&v.to_le_bytes());
         if self.is_approach_path {
@@ -479,6 +491,9 @@ impl Motion {
             self.destroy_path();
         }
         self.retry_path = false;
+        if self.mover.airborne && self.precise_air_movement {
+            return self.compute_quick_path(ctx, destination);
+        }
         if !ctx.finder.in_maximum_extent(destination) && !ctx.finder.in_maximum_extent(ctx.position)
         {
             // Starting off the map: no pathfinding, just a straight path.
@@ -792,7 +807,7 @@ impl Motion {
         self.desired_speed = speed;
         self.path_extra_distance = extra;
         st.adjusts_destination = last && !self.mover.airborne;
-        if st.adjusts_destination {
+        if st.adjusts_destination && !self.precise_air_movement {
             let mut goal = st.goal;
             if !ctx
                 .finder
@@ -1048,7 +1063,7 @@ impl MoveState {
         self.try_one_more_repath = true;
         m.starting_move();
         // A motive physics object would set MOVING/CLIMBING (presentation only).
-        if self.adjusts_destination {
+        if self.adjusts_destination && !m.precise_air_movement {
             let mut goal = self.goal;
             if !ctx
                 .finder

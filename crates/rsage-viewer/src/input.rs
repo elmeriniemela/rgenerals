@@ -300,6 +300,17 @@ pub fn context_message(player: &Playback, pick: Option<Pick>) -> Option<Message>
     let group = selection(player);
     let members: Vec<&Object> = group.iter().filter_map(|&id| core.object(id)).collect();
     let first = *members.first()?;
+    if let Some(power) = core.special_power_override(first.actor.id) {
+        let position = match pick? {
+            Pick::Ground(p) => p,
+            Pick::Actor(id) => core.object(id)?.position,
+        };
+        return Some(Message::DoSpecialPowerOverrideDestination {
+            power,
+            position,
+            source: Some(first.actor.id),
+        });
+    }
     let any = |test: &dyn Fn(&Object) -> bool| members.iter().any(|o| test(o));
     let structures = members.iter().all(|o| kind(player, o, "STRUCTURE"));
     match pick? {

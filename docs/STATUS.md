@@ -1,8 +1,7 @@
 # Status: capabilities and coverage
 
-Target: Zero Hour 1.04 gameplay that plays the same to a human player (D32),
-Rust/Linux first. Milestone 6 (first complete skirmish) is active; steps 5, 7 and 8 of its
-[PLAN](PLAN.md#milestone-6-sequence-d32) sequence are open. Next: [NEXT](NEXT.md).
+Target: Zero Hour 1.04 gameplay that plays the same to a human player (D32), Rust/Linux first.
+Milestone 6 (first complete skirmish) is active; steps 5, 7 and 8 of its [PLAN](PLAN.md#milestone-6-sequence-d32) sequence are open. Next: [NEXT](NEXT.md).
 User review queue: [UAT](UAT.md). Build and checks: [WORKFLOW](WORKFLOW.md).
 
 Evidence: **S** synthetic fixtures, **D** source-derived (extracted original routines),
@@ -49,6 +48,7 @@ an executable oracle is not a goal (D32). Feature docs own scope, limits and evi
 | Command bar | Subset | D, L | [VIEWER](VIEWER.md#playing) |
 | Generals' promotions and sciences | Subset | D, L | [UPGRADES](UPGRADES.md#generals-promotions) |
 | Special powers: OCL powers and payload delivery | Subset | D, L | [AIRCRAFT](AIRCRAFT.md#payload-delivery) |
+| Spectre Gunship: deployment, orbit, cannons and retargeting | Subset | D, L | [AIRCRAFT](AIRCRAFT.md#spectre-gunship) |
 | Live viewer: playable skirmish input, minimap, fog | Preview | S, L | [VIEWER](VIEWER.md) |
 | Stock map heights, base tiles, primary blends | Preview | D, L | [TERRAIN](TERRAIN.md) |
 | W3D models, Ranger materials and animation | Preview | D, L | [MODELS](MODELS.md) |

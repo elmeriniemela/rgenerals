@@ -174,6 +174,9 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
         Message::DoSpecialPowerAtObject { power, target, .. } => {
             format!("POWER {power} AT #{target}")
         }
+        Message::DoSpecialPowerOverrideDestination {
+            power, position, ..
+        } => format!("RETARGET {power} AT {:.0} {:.0}", position[0], position[1]),
         Message::DoAttackObject { target } => format!("ATTACK OBJECT {target}"),
         Message::DoForceAttackGround { position } => {
             format!("FORCE FIRE AT {:.0} {:.0}", position[0], position[1])

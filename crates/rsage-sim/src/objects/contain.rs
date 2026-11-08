@@ -708,6 +708,16 @@ impl World {
         let Some(ci) = self.index(container) else {
             return false;
         };
+        if self.objects[ci]
+            .as_ref()
+            .unwrap()
+            .modules
+            .iter()
+            .any(|m| matches!(m, ModuleData::HelixPortable { .. }))
+        {
+            let c = self.objects[ci].as_ref().unwrap();
+            return c.portable_rider == Some(rider) && c.contained_by.is_none();
+        }
         let Some(data) = self.transport_data(ci) else {
             return false;
         };

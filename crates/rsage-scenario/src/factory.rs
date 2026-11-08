@@ -1099,6 +1099,43 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 scan_frames: uint(fields, "ScanRate", 30),
                 scan_range: real(fields, "ScanRange", 9999.0),
             },
+            "SpectreGunshipDeploymentUpdate" => ModuleData::SpectreDeployment {
+                tag,
+                data: rsage_sim::objects::spectre::Deployment {
+                    power: field_text(fields, "SpecialPowerTemplate").unwrap_or_default(),
+                    gunship: field_text(fields, "GunshipTemplateName").unwrap_or_default(),
+                    science: field_text(fields, "RequiredScience"),
+                    location: match last(fields, "CreateLocation") {
+                        Some(Value::Index(i)) => *i as u32,
+                        _ => 3,
+                    },
+                },
+            },
+            "SpectreGunshipUpdate" => ModuleData::SpectreGunship {
+                tag,
+                data: rsage_sim::objects::spectre::Data {
+                    power: field_text(fields, "SpecialPowerTemplate").unwrap_or_default(),
+                    gunner: field_text(fields, "GattlingTemplateName").unwrap_or_default(),
+                    howitzer: field_text(fields, "HowitzerWeaponTemplate").unwrap_or_default(),
+                    firing_rate: uint(fields, "HowitzerFiringRate", 10),
+                    orbit_frames: uint(fields, "OrbitTime", 0),
+                    follow_lag: uint(fields, "HowitzerFollowLag", 0),
+                    attack_radius: real(fields, "AttackAreaRadius", 200.0),
+                    strafe_increment: real(fields, "StrafingIncrement", 20.0),
+                    insertion_slope: real(fields, "OrbitInsertionSlope", 0.7),
+                    scatter: real(fields, "RandomOffsetForHowitzer", 20.0),
+                    reticle_radius: real(fields, "TargetingReticleRadius", 25.0),
+                    orbit_radius: real(fields, "GunshipOrbitRadius", 250.0),
+                    strafe_effect: field_text(fields, "GattlingStrafeFXParticleSystem")
+                        .is_some_and(|s| !s.eq_ignore_ascii_case("None")),
+                },
+            },
+            "HelixContain"
+                if matches!(last(fields, "AllowInsideKindOf"), Some(Value::Flags(k)) if k == &["PORTABLE_STRUCTURE"])
+                    && last(fields, "PayloadTemplateName").is_none() =>
+            {
+                ModuleData::HelixPortable { tag }
+            }
             "ParkingPlaceBehavior" => ModuleData::ParkingPlace { tag },
             "AutoFindHealingUpdate" => ModuleData::AutoFindHealing { tag },
             "InactiveBody" => ModuleData::InactiveBody { tag },

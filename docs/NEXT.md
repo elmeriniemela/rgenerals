@@ -41,23 +41,22 @@ in its owning feature doc.
   `play` tests under `crates/rsage-scenario/tests/installed/`, the USA command sets in
   the stock `CommandSet.ini` and the boundaries listed in each feature doc's "Not
   ported" section.
-- Audit so far: every USA promotion's Command Center power fires; Leaflet Drop is done
-  ([AIRCRAFT](AIRCRAFT.md#leaflet-drop)). The Spectre Gunship reaches "special power:
-  ability kind not ported" (`SpectreGunshipDeploymentUpdate`, `SpectreGunshipUpdate`): port
-  it next. A rank 8 test player comes from PLAYER_SET_RANKLEVEL in `scripts`.
+- Spectre deployment, orbit, retargeting, fire and cleanup are connected
+  ([AIRCRAFT](AIRCRAFT.md#spectre-gunship)); Leaflet Drop is also done.
 - Technical wreck impulses now run through `ApplyRandomForce`, with a Crusader attack
   regression ([OBJECTS](OBJECTS.md#death-effects-and-objectcreationlists)).
-- Spectre's positional-attack prerequisite is connected to player force fire
-  ([ATTACK](ATTACK.md#ground-position-attacks)). Next trace the weaponless ship's
-  target-eligibility checks through its contained gunner, then port deployment,
-  orbit, retargeting, firing and departure together.
-- Then: which other base-USA button (unit, upgrade or ability) is unavailable,
+- Next port Patriot assistance ([PROJECTILE](PROJECTILE.md#base-defenses-patriot-battery)):
+  its reached `assistAttack` boundary needs finite-shot attack accounting and temporary
+  weapon locks. First source question: which exits and clip-empty paths release the
+  assisting weapon lock while preserving the shared reload?
+- Then audit which other base-USA button (unit, upgrade or ability) is unavailable,
   ineffective or reaches a boundary in the skirmish.
 
 ## Acceptance
 
-- Immediate task: each base-USA button found unusable gets a fix and a stock-data
-  `play` test through its command path.
+- Immediate task: nearby Patriots relay a target, fire the requested assisting clip,
+  share reloads and release the temporary lock after completion, interruption or target
+  loss; cover the path with stock-data `play` tests. Then fix each unusable USA button.
 - Each gameplay gate gets focused stock-data command-path tests, covering relevant
   interruption, loss/replacement and accounting without exhaustive permutations.
 - Retain the whole-skirmish AI-victory regression; expectation changes require a

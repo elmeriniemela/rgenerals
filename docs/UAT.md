@@ -202,3 +202,10 @@ motion against stock; pitch/roll remain simulated but drawn yaw-only.
 empty ground. Check approach/retreat into range, repeated explosions at the point,
 and Stop or a replacement order. Try a garrisoned bunker and a parked Raptor too.
 Rifle shots at ground have no direct victim; forced object tracking is not ported.
+
+## Spectre Gunship
+
+`scenarios/skirmish-play-usa.json`: reach rank 5, buy Spectre and call it onto a base.
+Check entry, orbit and repeated cannon fire; the ship selects itself, and right click
+redirects fire within the original area. Check departure and losing it to anti-air.
+Targeting circles, banking, the separate gun model and weapon effects remain absent.

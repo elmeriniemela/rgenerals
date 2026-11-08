@@ -1915,7 +1915,12 @@ impl Store {
             .find(|m| {
                 matches!(
                     m.module.name.as_str(),
-                    "W3DModelDraw" | "W3DTruckDraw" | "W3DTankDraw" | "W3DOverlordTankDraw"
+                    "W3DModelDraw"
+                        | "W3DTruckDraw"
+                        | "W3DTankDraw"
+                        | "W3DOverlordTankDraw"
+                        | "W3DOverlordAircraftDraw"
+                        | "W3DDependencyModelDraw"
                 )
             })
             .ok_or_else(|| Error(format!("{} has no model draw", template.name)))?;

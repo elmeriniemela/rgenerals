@@ -344,6 +344,15 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 if let rsage_sim::objects::ModuleData::ParticleCannon { data, .. } = &module.data {
                     wanted.extend(data.remnant.iter().filter(|t| store.contains(t)).cloned());
                 }
+                match &module.data {
+                    rsage_sim::objects::ModuleData::SpectreDeployment { data, .. } => {
+                        wanted.push(data.gunship.clone())
+                    }
+                    rsage_sim::objects::ModuleData::SpectreGunship { data, .. } => {
+                        wanted.push(data.gunner.clone())
+                    }
+                    _ => {}
+                }
                 // A transport's InitialPayload rides out of the factory with it.
                 if let rsage_sim::objects::ModuleData::Transport { data, .. } = &module.data
                     && let Some((unit, _)) = &data.initial_payload
@@ -961,6 +970,9 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::UpgradeDie { .. } => ("UpgradeDie", true),
                 ModuleData::Deletion { .. } => ("DeletionUpdate", true),
                 ModuleData::LeafletDrop { .. } => ("LeafletDropBehavior", true),
+                ModuleData::SpectreGunship { .. } => ("SpectreGunshipUpdate", true),
+                ModuleData::SpectreDeployment { .. } => ("SpectreGunshipDeploymentUpdate", true),
+                ModuleData::HelixPortable { .. } => ("HelixContain", true),
                 ModuleData::CommandButtonHunt { .. } => ("CommandButtonHuntUpdate", true),
                 ModuleData::RebuildHole { .. } => ("RebuildHoleBehavior", true),
                 ModuleData::RebuildHoleExpose { .. } => ("RebuildHoleExposeDie", true),

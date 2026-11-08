@@ -43,6 +43,7 @@ It is presentation only and never enters the world. Synthetic evidence: `log::te
 | Ctrl plus left click on empty ground | Force fire at that ground position ([ATTACK](ATTACK.md#ground-position-attacks)) |
 | Right click | Context command: attack an enemy; move; rally point for a selected producer; Dozer on your structure resumes or repairs; truck on supplies docks; unit on a transport or building enters |
 | Ctrl / Alt plus right click | Attack-move / guard the ground point |
+| Right click with Spectre selected | Redirect its fire within the original attack area ([AIRCRAFT](AIRCRAFT.md#spectre-gunship)) |
 | Command buttons or their letter | The selected object's stock command set (below) |
 | Production queue button | Cancel that entry |
 | General button (top right of the bar) | Open/close the generals' promotions |

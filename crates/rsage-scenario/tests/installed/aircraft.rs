@@ -3,6 +3,126 @@
 use crate::common::play;
 use serde_json::json;
 
+fn spectre_promotion() -> serde_json::Value {
+    json!({
+        "name": "Promote", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "set_rank_level", "player": "<This Player>", "level": 8}],
+        "false_actions": [],
+    })
+}
+
+#[test]
+fn spectre_gunship_deploy_retarget_and_depart() {
+    let promote = spectre_promotion();
+    let expect = vec![
+        json!({"tick": 13, "object": 908, "see": "The power creates its gunship", "unit": "AmericaJetSpectreGunship"}),
+        json!({"tick": 13, "object": 910, "see": "A separate cannon is attached to the ship", "unit": "SpectreGunshipGattlingCannon", "inside": 908}),
+        json!({"tick": 1800, "object": 908, "see": "The gunship left the map after its orbit expired", "removed": true}),
+        json!({"tick": 1800, "object": 910, "see": "Departure cleaned up the cannon", "removed": true}),
+        json!({"tick": 350, "object": 910, "see": "The attached cannon fired through the shared attack path", "min_shots": 1}),
+        json!({"tick": 13, "object": 913, "see": "A second deployment during recharge was rejected", "removed": true}),
+        json!({"tick": 350, "object": 902, "see": "The gunship destroyed the first power plant", "removed": true}),
+        json!({"tick": 350, "object": 903, "see": "A human gunship does not acquire across the whole attack area", "health": 800}),
+        json!({"tick": 800, "object": 903, "see": "Retargeting directs the cannons onto the second power plant", "removed": true}),
+    ];
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "AmericaCommandCenter", [1250.0, 700.0, 40.0]],
+            [902, 2, "AmericaPowerPlant", [1600.0, 1000.0, 40.0]],
+            [903, 2, "AmericaPowerPlant", [1740.0, 1000.0, 40.0]],
+        ],
+        "initial_health": [[902, 50]],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [promote], "groups": []}],
+        "messages": [
+            [1, 1, {"type": "do_special_power_at_location", "power": "SuperweaponSpectreGunship", "position": [1600.0, 1000.0, 40.0], "angle": 0.0, "source": 900}],
+            [5, 1, {"type": "purchase_science", "science": "SCIENCE_SpectreGunshipSolo"}],
+            [11, 1, {"type": "do_special_power_at_location", "power": "SuperweaponSpectreGunship", "position": [1600.0, 1000.0, 40.0], "angle": 0.0, "source": 900}],
+            [12, 1, {"type": "do_special_power_at_location", "power": "SuperweaponSpectreGunship", "position": [1740.0, 1000.0, 40.0], "angle": 0.0, "source": 900}],
+            [360, 1, {"type": "do_special_power_override_destination", "power": "SuperweaponSpectreGunship", "position": [2100.0, 1000.0, 40.0], "source": null}],
+        ],
+        "allowed_boundaries": [],
+        "expect": expect,
+    }));
+}
+
+/// Gattling tanks intercept the incoming ship; HelixContain kills its separate cannon
+/// before the aircraft's existing JetSlowDeathBehavior completes the crash.
+#[test]
+fn spectre_gunship_shot_down_cleans_up_its_cannon() {
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [881, 2, "ChinaTankGattling", [1500.0, 1150.0, 40.0]],
+            [882, 2, "ChinaTankGattling", [1700.0, 1150.0, 40.0]],
+            [883, 2, "ChinaTankGattling", [1600.0, 1150.0, 40.0]],
+            [884, 2, "ChinaTankGattling", [1550.0, 1000.0, 40.0]],
+            [885, 2, "ChinaTankGattling", [1650.0, 1000.0, 40.0]],
+            [886, 2, "ChinaTankGattling", [1600.0, 900.0, 40.0]],
+            [900, 1, "AmericaCommandCenter", [1250.0, 700.0, 40.0]],
+            [901, 2, "ChinaTankGattling", [1520.0, 1100.0, 40.0]],
+            [902, 2, "AmericaPowerPlant", [1700.0, 1600.0, 40.0]],
+            [903, 2, "ChinaTankGattling", [1680.0, 1100.0, 40.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [spectre_promotion()], "groups": []}],
+        "messages": [
+            [5, 1, {"type": "purchase_science", "science": "SCIENCE_SpectreGunshipSolo"}],
+            [11, 1, {"type": "do_special_power_at_location", "power": "SuperweaponSpectreGunship", "position": [1600.0, 1000.0, 40.0], "angle": 0.0, "source": 900}],
+            [200, 2, {"type": "create_selected_group", "new_group": true, "objects": [881, 882, 883, 884, 885, 886, 901, 903]}],
+            [201, 2, {"type": "do_attack_object", "target": 908}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 13, "object": 908, "see": "The ship is alive before reaching the defenses", "unit": "AmericaJetSpectreGunship", "health": 600},
+            {"tick": 13, "object": 910, "see": "Its cannon was created", "unit": "SpectreGunshipGattlingCannon", "inside": 908},
+            {"tick": 900, "object": 901, "see": "The first Gattling tank fired at the aircraft", "min_shots": 1},
+            {"tick": 900, "object": 903, "see": "The second Gattling tank fired too", "min_shots": 1},
+            {"tick": 900, "object": 908, "see": "The intercepted aircraft finished its crash", "removed": true},
+            {"tick": 600, "object": 910, "see": "Its attached cannon was destroyed with it", "removed": true},
+        ],
+    }));
+}
+
+/// The AI's gunship can search the whole attack area when its small reticle is
+/// empty. The human case above leaves this same off-center target alone.
+#[test]
+fn spectre_gunship_ai_acquires_across_the_attack_area() {
+    let mut promote = spectre_promotion();
+    promote["actions"].as_array_mut().unwrap().extend([
+        json!({"type": "base_construction", "player": "<This Player>", "enabled": false}),
+        json!({"type": "unit_construction", "player": "<This Player>", "enabled": false}),
+    ]);
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1, "ai": true},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "AmericaCommandCenter", [1250.0, 700.0, 40.0]],
+            [902, 1, "AmericaPowerPlant", [1250.0, 850.0, 40.0]],
+            [903, 2, "AmericaPowerPlant", [1740.0, 1000.0, 40.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [promote], "groups": []}],
+        "messages": [
+            [1, 1, {"type": "purchase_science", "science": "SCIENCE_SpectreGunshipSolo"}],
+            [11, 1, {"type": "do_special_power_at_location", "power": "SuperweaponSpectreGunship", "position": [1600.0, 1000.0, 40.0], "angle": 0.0, "source": 908}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 13, "object": 903, "see": "The off-center enemy is intact when the power is called", "health": 800},
+            {"tick": 800, "object": 903, "see": "The AI found and destroyed the off-center enemy without a retarget order", "removed": true},
+        ],
+    }));
+}
+
 /// A USA Comanche lifts off and at tick 120 is ordered to attack an enemy Crusader.
 #[test]
 fn comanche_attack() {

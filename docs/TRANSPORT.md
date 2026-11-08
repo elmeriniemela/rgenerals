@@ -29,6 +29,8 @@ at the end of the frame.
 
 ## Not ported
 
+Spectre's portable-only HelixContain is covered in [AIRCRAFT](AIRCRAFT.md#spectre-gunship).
+
 A held rider's pursue/approach states (it simply cannot fire out of range),
 `killRidersWhoAreNotFreeToExit` for airborne containers, model-condition fire-point
 redeploys, `PassengersInTurret`, transport object-attack orders passed to passengers,
