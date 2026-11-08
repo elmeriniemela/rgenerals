@@ -734,3 +734,35 @@ fn timeout_keeps_the_required_minimum_when_optional_units_cannot_be_afforded() {
     assert_eq!(w.object(id).unwrap().team, Some(1));
     assert_eq!(w.money(1), 0);
 }
+#[test]
+fn auto_reinforce_trains_one_unit_that_joins_the_active_team() {
+    let mut w = authored_world(1, 2, 100);
+    w.teams.as_mut().unwrap().specs[1].reinforce = true;
+    w.build_authored_team(1, false, None);
+    let instance = w.ai_ref(0).build_queue[0].instance.unwrap();
+    w.pump_team_orders(0);
+    let first = finish_builder(&mut w, 10);
+    let lost = finish_builder(&mut w, 20);
+    w.check_authored_teams(0);
+    w.check_authored_teams(0);
+    assert_eq!(w.team_active(first), Some(true));
+    w.destroy(lost).unwrap();
+    assert!(
+        w.select_authored_team(0),
+        "a short team outranks no candidates"
+    );
+    let order = &w.ai_ref(0).build_queue[0];
+    assert!(order.reinforcement && order.factory.is_some() && order.needed == 1);
+    assert!(
+        !w.select_authored_team(0),
+        "a queued reinforcement keeps the prototype busy"
+    );
+    let factory = w.ai_ref(0).build_queue[0].factory.unwrap();
+    let new = finish_builder(&mut w, factory);
+    assert_eq!(w.object(new).unwrap().team_instance, Some(instance));
+    w.check_authored_teams(0);
+    assert!(w.ai_ref(0).ready_queue[0].reinforcement_id == Some(new));
+    w.check_authored_teams(0);
+    assert!(w.ai_ref(0).ready_queue.is_empty());
+    assert_eq!(w.team_active(new), Some(true));
+}

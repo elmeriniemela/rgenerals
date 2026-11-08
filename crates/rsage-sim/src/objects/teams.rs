@@ -200,6 +200,8 @@ impl World {
                         done: 0,
                         required,
                         priority,
+                        reinforcement: false,
+                        reinforcement_id: None,
                     },
                 );
             }
@@ -313,6 +315,9 @@ impl World {
                 candidates.push(spec.prototype);
             }
         }
+        if self.select_team_to_reinforce(ai, best) {
+            return true;
+        }
         if candidates.is_empty() {
             return false;
         }
@@ -331,12 +336,68 @@ impl World {
         self.ai(ai).team_timer = timer;
         true
     }
-    /// tryToRecruit: nearest eligible lower-priority team member; the first
+    /// Team::tryToRecruit: nearest eligible lower-priority team member; the first
     /// default-team candidate overrides the distance limit (the source quirk).
+    fn try_to_recruit(
+        &self,
+        owner: u32,
+        priority: i32,
+        template: usize,
+        origin: [f32; 3],
+    ) -> Option<u32> {
+        let default = self
+            .players
+            .as_ref()
+            .unwrap()
+            .player(owner)
+            .unwrap()
+            .default_team;
+        let mut limit = self
+            .teams
+            .as_ref()
+            .unwrap()
+            .rules
+            .max_recruit_distance
+            .powi(2);
+        let mut candidate = None;
+        // GameLogic prepends objects; scan newest first.
+        for o in self.objects.iter().rev().flatten() {
+            let Some(old) = o.team_instance else { continue };
+            let old = &self.teams.as_ref().unwrap().instances[old as usize];
+            let old_spec = &self.teams.as_ref().unwrap().specs[old.prototype];
+            if o.template != template
+                || o.actor.player != owner
+                || !old.active
+                || old.removed
+                || old_spec.priority >= priority
+                // The default team is always recruitable; an explicit setting wins.
+                || !old
+                    .recruitable
+                    .unwrap_or(old.prototype == default || old_spec.recruitable)
+                || o.held
+                || o.actor.health <= 0.0
+            {
+                continue;
+            }
+            let d = (origin[0] - o.position[0]).powi(2) + (origin[1] - o.position[1]).powi(2);
+            if old.prototype == default && candidate.is_none() {
+                candidate = Some(o.actor.id);
+                limit = d;
+            }
+            if d <= limit {
+                candidate = Some(o.actor.id);
+                limit = d;
+            }
+        }
+        candidate
+    }
     pub(super) fn recruit_for_order(&mut self, ai: usize, k: usize) {
         let Some(instance) = self.ai_ref(ai).build_queue[k].instance else {
             return;
         };
+        if self.ai_ref(ai).build_queue[k].reinforcement {
+            return; // selectTeamToReinforce recruits once, queueUnits only trains.
+        }
         let owner = self.ai_ref(ai).player;
         let proto = self.teams.as_ref().unwrap().instances[instance as usize].prototype;
         let spec = self.teams.as_ref().unwrap().specs[proto].clone();
@@ -347,51 +408,9 @@ impl World {
         ]);
         while !self.ai_ref(ai).build_queue[k].completed {
             let template = self.ai_ref(ai).build_queue[k].template;
-            let default = self
-                .players
-                .as_ref()
-                .unwrap()
-                .player(owner)
-                .unwrap()
-                .default_team;
-            let mut limit = self
-                .teams
-                .as_ref()
-                .unwrap()
-                .rules
-                .max_recruit_distance
-                .powi(2);
-            let mut candidate = None;
-            // GameLogic prepends objects; scan newest first.
-            for o in self.objects.iter().rev().flatten() {
-                let Some(old) = o.team_instance else { continue };
-                let old = &self.teams.as_ref().unwrap().instances[old as usize];
-                let old_spec = &self.teams.as_ref().unwrap().specs[old.prototype];
-                if o.template != template
-                    || o.actor.player != owner
-                    || !old.active
-                    || old.removed
-                    || old_spec.priority >= spec.priority
-                    // The default team is always recruitable; an explicit setting wins.
-                    || !old
-                        .recruitable
-                        .unwrap_or(old.prototype == default || old_spec.recruitable)
-                    || o.held
-                    || o.actor.health <= 0.0
-                {
-                    continue;
-                }
-                let d = (home[0] - o.position[0]).powi(2) + (home[1] - o.position[1]).powi(2);
-                if old.prototype == default && candidate.is_none() {
-                    candidate = Some(o.actor.id);
-                    limit = d;
-                }
-                if d <= limit {
-                    candidate = Some(o.actor.id);
-                    limit = d;
-                }
-            }
-            let Some(id) = candidate else { break };
+            let Some(id) = self.try_to_recruit(owner, spec.priority, template, home) else {
+                break;
+            };
             self.assign_team_instance(id, instance);
             self.ai(ai).build_queue[k].done += 1;
             self.ai(ai).build_queue[k].completed =
@@ -400,6 +419,112 @@ impl World {
                 a.move_to_position(v, id, r, e, ctx, home, true, false, CommandSource::Ai)
             });
         }
+    }
+    /// selectTeamToReinforce: the last short unit slot with an available factory, in
+    /// the first auto-reinforcing prototype above `min` priority with nothing queued,
+    /// gets one required unit, recruited near the newest member or else trained.
+    fn select_team_to_reinforce(&mut self, ai: usize, min: i32) -> bool {
+        let owner = self.ai_ref(ai).player;
+        let system = self.teams.as_ref().unwrap();
+        let mut best = min;
+        let mut chosen = None;
+        for spec in &system.specs {
+            if self.players.as_ref().unwrap().teams[spec.prototype].owner != owner
+                || !spec.reinforce
+                || spec.priority <= best
+                || self.ai_ref(ai).build_queue.iter().any(|o| {
+                    o.instance
+                        .is_some_and(|id| system.instances[id as usize].prototype == spec.prototype)
+                })
+            {
+                continue;
+            }
+            // Team instances are prepended; the oldest match is found last.
+            for (id, t) in system.instances.iter().enumerate().rev() {
+                if t.prototype != spec.prototype || t.removed {
+                    continue;
+                }
+                let members = self.team_members(id as u32);
+                if members.is_empty() {
+                    continue;
+                }
+                for u in spec.units.iter().filter(|u| u.max >= 1) {
+                    let Some(template) = self.template_index(&u.name) else {
+                        continue;
+                    };
+                    let count = members
+                        .iter()
+                        .filter(|&&m| self.object(m).unwrap().template == template)
+                        .count() as i32;
+                    if count < u.max && self.ai_find_factory(ai, template, false).is_some() {
+                        chosen = Some((id as u32, template, *members.last().unwrap()));
+                        best = spec.priority;
+                    }
+                }
+            }
+        }
+        let Some((instance, template, newest)) = chosen else {
+            return false;
+        };
+        let started = self.tick;
+        self.ai(ai).build_queue.insert(
+            0,
+            Order {
+                template,
+                factory: None,
+                gatherer: false,
+                completed: false,
+                started,
+                instance: Some(instance),
+                needed: 1,
+                done: 0,
+                required: true,
+                priority: false,
+                reinforcement: true,
+                reinforcement_id: None,
+            },
+        );
+        let origin = self.object(newest).unwrap().position;
+        if let Some(unit) = self.try_to_recruit(owner, best, template, origin) {
+            self.assign_team_instance(unit, instance);
+            let o = &mut self.ai(ai).build_queue[0];
+            o.done = 1;
+            o.completed = true;
+            o.reinforcement_id = Some(unit);
+            self.command(unit, CommandSource::Ai, |a, v, r, e, _, ctx| {
+                a.idle(v, unit, r, e, ctx, false, false, CommandSource::Ai)
+            });
+        } else {
+            self.ai_start_training(ai, 0);
+        }
+        self.ai(ai).team_delay = 0;
+        true
+    }
+    /// AIUpdateInterface::joinTeam: move to the first other member when it idles;
+    /// otherwise copy its goal and re-enter the current state, which the preceding
+    /// clear() has already reset, so the newcomer idles (the source quirk).
+    fn reinforcement_join_team(&mut self, unit: u32) {
+        let Some(o) = self.object(unit) else { return };
+        let Some(instance) = o.team_instance else {
+            return;
+        };
+        if Self::effectively_dead(o) || o.ai.is_none() {
+            return;
+        }
+        let other = self
+            .team_members(instance)
+            .into_iter()
+            .rev()
+            .filter(|&m| m != unit)
+            .find(|&m| self.object(m).is_some_and(|o| o.ai.is_some() && !o.held));
+        let target = other
+            .map(|m| self.object(m).unwrap())
+            .filter(|o| o.ai.as_ref().unwrap().is_idle())
+            .map(|o| o.position);
+        self.command(unit, CommandSource::Ai, |a, v, r, e, _, ctx| match target {
+            Some(p) => a.move_to_position(v, unit, r, e, ctx, p, true, false, CommandSource::Ai),
+            None => a.idle(v, unit, r, e, ctx, false, false, CommandSource::Ai),
+        });
     }
     pub(super) fn check_authored_teams(&mut self, ai: usize) {
         if self.teams.is_none() {
@@ -414,7 +539,20 @@ impl World {
             .collect();
         ready.dedup();
         for id in ready {
-            let members = self.team_members(id);
+            let reinforcement = self
+                .ai_ref(ai)
+                .ready_queue
+                .iter()
+                .find(|o| o.instance == Some(id))
+                .filter(|o| o.reinforcement)
+                .map(|o| o.reinforcement_id);
+            let members = match reinforcement {
+                Some(unit) => unit
+                    .into_iter()
+                    .filter(|&u| self.object(u).is_some())
+                    .collect(),
+                None => self.team_members(id),
+            };
             let system = self.teams.as_ref().unwrap();
             let spec = &system.specs[system.instances[id as usize].prototype];
             let all_idle = members.iter().all(|&u| {
@@ -443,7 +581,11 @@ impl World {
                 || now > start.saturating_add(1800)
             {
                 self.ai(ai).ready_queue.retain(|o| o.instance != Some(id));
-                self.activate_instance(id);
+                match reinforcement {
+                    Some(Some(unit)) => self.reinforcement_join_team(unit),
+                    Some(None) => {}
+                    None => self.activate_instance(id),
+                }
             }
         }
         let mut queued: Vec<u32> = self
@@ -606,11 +748,8 @@ impl World {
                     hooks.units = units;
                     hooks.destroy_threshold = threshold.min(units - 1).max(0);
                 }
-                if !spec.other_hooks.is_empty() || spec.reinforce {
-                    self.boundary(
-                        0,
-                        "team: sighted/unit destroyed hooks and reinforcement behavior not ported",
-                    );
+                if !spec.other_hooks.is_empty() {
+                    self.boundary(0, "team: sighted/unit destroyed hooks not ported");
                 }
             }
             self.update_team_hooks(engine, owner, id as u32, &spec);

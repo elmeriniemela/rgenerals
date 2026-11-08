@@ -14,6 +14,9 @@ pub struct Order {
     pub done: i32,
     pub required: bool,
     pub priority: bool,
+    /// TeamInQueue::m_reinforcement and m_reinforcementID: one unit for an active team.
+    pub reinforcement: bool,
+    pub reinforcement_id: Option<u32>,
 }
 
 impl World {
@@ -96,6 +99,8 @@ impl World {
                 done: 0,
                 required: true,
                 priority: true,
+                reinforcement: false,
+                reinforcement_id: None,
             },
         );
         self.ai(i).team_delay = 0;
@@ -149,6 +154,9 @@ impl World {
                 .default_team;
             let index = self.index(unit).unwrap();
             self.join_team(index, team);
+            if self.ai_ref(i).build_queue[k].reinforcement {
+                self.ai(i).build_queue[k].reinforcement_id = Some(unit);
+            }
             if let Some(instance) = self.ai_ref(i).build_queue[k].instance {
                 self.assign_team_instance(unit, instance);
                 self.team_produced_home(unit, instance);

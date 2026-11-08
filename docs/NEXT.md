@@ -9,8 +9,14 @@ Every base-USA unit, building, upgrade and special power can be built, commanded
 replaced through its stock command button, and does what the original does. Fix each
 unavailable button, ineffective ability or broken production path the audit finds;
 template construction alone does not prove usability. Then: the stock AI keeps
-fighting after wave losses (rebuilding production and economy, capturing resources,
-reinforcing teams), and a contested match ends in player victory or defeat.
+fighting after wave losses (rebuilding production and economy, capturing resources),
+and a contested match ends in player victory or defeat.
+
+The next task is the boundaries a USA AI-against-USA AI run on Tournament Desert still
+reaches: the immobile attacker's approach/chase failure (Patriot, Fire Base: the
+AttackStateMachine branch in `crates/rsage-sim/src/ai.rs`), the guard aggressor's
+follow approach (`ai/guard.rs`), and the die modules of the A10 missile,
+DaisyCutterBomb, CarScrap, civilian buildings and the oil derrick.
 
 Defer cosmetic FX, sounds, animation polish and exhaustive edge cases unless they
 block these outcomes; prioritization never permits approximating original behavior.

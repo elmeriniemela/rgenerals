@@ -173,9 +173,7 @@ truncated and kept within 0..count-1. It fires once, when the living count chang
 falls to the threshold. onIdle fires on every frame after the first on which a team
 with a living AI member has all its living AI members idle. The enemy sighted, all
 clear and unit destroyed hooks record a boundary note; the stock USA teams use none of
-them. A synthetic test covers both hooks. Reinforcement selection and team combat behavior require
-their own original state machines; preserve explicit boundaries where scripts reach
-them rather than substitute a controller.
+them. A synthetic test covers both hooks.
 
 
 Production is enabled for the host's qualified team catalog (`rsage_sim::teams` and
@@ -202,8 +200,20 @@ Synthetic tests cover priorities/limits, money/factory rejection, recruitment,
 required/optional completion, timeout/disband, callback timing and clone identity;
 installed checks cover qualified composition and CPU-only viewer preparation of a
 synthetic stock skirmish. This is source-derived/stock-data evidence, not executable
-verification. Reinforcement selection remains open; trained
-teams guard their perimeter polygons and launch their attack sequences.
+verification. Trained teams guard their perimeter polygons and launch their attack
+sequences.
+
+teamAutoReinforce (AIPlayer `selectTeamToReinforce`) runs inside team selection, after
+the highest buildable priority is known and before an empty candidate list returns.
+The first auto-reinforcing prototype above that priority with nothing in the build
+queue chooses its oldest non-empty instance's last unit slot that is short of
+teamUnitMaxCount and has an idle factory. One required unit order is prepended; the
+unit is recruited near the newest member and idled, otherwise trained. Selection does
+not reset the team timer. The order expires and disbands like a new team, which moves
+the whole existing team to the default team (the source behavior). Readiness waits on
+the reinforcement alone, then AIUpdateInterface `joinTeam` moves it to the first other
+non-held member if that member idles; otherwise the newcomer idles, because `joinTeam`
+re-enters the state it has just cleared. A synthetic economy test covers the cycle.
 
 ## Team hooks and sequential scripts
 
@@ -266,12 +276,8 @@ projectiles, inert things and mines. Evidence: `skirmish::script_team_attacks_an
 ### Reached boundaries of the stock USA AI
 
 Tournament Desert, USA against an idle player 1 for 54,000 frames (`rsage sim run
---notes`), plus the SkirmishAmerica types that have no mapping yet. Port in this order;
-each entry leaves this list when it is ported.
-
-| Boundary | Reached | Original |
-|---|---|---|
-| teamAutoReinforce | not reached against an idle player | AIPlayer `selectTeamToReinforce` |
+--notes`) reaches no script or team boundary, and every SkirmishAmerica condition,
+action and team field has a mapping.
 
 `skirmish::usa_ai_destroys_an_idle_player` runs with victory enabled for the full
 54,000 frames and rejects reached unsupported boundaries, allowing only the documented
