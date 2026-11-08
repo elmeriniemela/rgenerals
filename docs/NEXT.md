@@ -16,9 +16,8 @@ Work through these four gameplay gates in order, as connected subsystem tasks:
    base-USA unit. Fix unavailable buttons, ineffective abilities and broken
    production paths. Include required buildings, research and special powers;
    template construction alone does not prove usability.
-2. **Working aircraft combat.** Countermeasures and airfield loss are done
-   ([AIRCRAFT](AIRCRAFT.md#losing-the-airfield)); complete the remaining base-USA
-   jet sorties (Aurora, Stealth Fighter).
+2. **Working aircraft combat.** Done for the base-USA jets: countermeasures, airfield
+   loss and the Aurora/Stealth Fighter sorties ([AIRCRAFT](AIRCRAFT.md)).
 3. **AI that handles resistance.** Keep the stock AI fighting after wave losses,
    rebuilding production and economy, capturing resources and reinforcing teams.
    Port script and team behavior needed by these interactions
@@ -38,19 +37,17 @@ in its owning feature doc.
 
 ## First reads
 
-- For the immediate Aurora/Stealth Fighter task: [AIRCRAFT](AIRCRAFT.md),
-  `ai/jet.rs`, `choose_locomotor_set` in `objects.rs` and the dumb-projectile bombs
-  in `objects/projectile.rs`.
-- Original `JetAIUpdate.cpp` (AttackLocomotorType, `USE_SPECIAL_RETURN_LOCO`,
-  ReturnLocomotorType), `AIUpdate::chooseLocomotorSet` and the Aurora/Stealth
-  Fighter stock INI.
-- First unresolved question: which locomotor set a jet uses in each attack and
-  return state, and whether either jet hits a projectile or weapon boundary.
+- For the immediate gate 1 task, an audit of the USA roster's command paths: the
+  `play` tests under `crates/rsage-scenario/tests/installed/`, the USA command sets in
+  the stock `CommandSet.ini` and the boundaries listed in each feature doc's "Not
+  ported" section.
+- First unresolved question: which base-USA button (unit, upgrade, special power or
+  general's promotion) is unavailable, ineffective or reaches a boundary in the skirmish.
 
 ## Acceptance
 
-- Immediate task: stock-data `play` tests cover an Aurora and a Stealth Fighter
-  sortie from order to reload, including the supersonic attack run.
+- Immediate task: each base-USA button found unusable gets a fix and a stock-data
+  `play` test through its command path.
 - Each gameplay gate gets focused stock-data command-path tests, covering relevant
   interruption, loss/replacement and accounting without exhaustive permutations.
 - Retain the whole-skirmish AI-victory regression; expectation changes require a

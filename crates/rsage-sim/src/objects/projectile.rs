@@ -192,7 +192,14 @@ impl World {
     }
     /// `WeaponTemplate::fireWeaponTemplate`, projectile branch: pick the scatter
     /// point, create the shell, position it at the launch bone and start its flight.
-    pub(super) fn launch_projectile(&mut self, index: usize, target: u32, slot: usize) {
+    /// `aim`: the sneaky targeting position that replaces the victim.
+    pub(super) fn launch_projectile(
+        &mut self,
+        index: usize,
+        target: u32,
+        slot: usize,
+        aim: Option<[f32; 3]>,
+    ) {
         if self.projectiles.is_none() {
             let id = self.objects[index].as_ref().unwrap().actor.id;
             self.boundary(id, "projectile: weapons are not enabled on this world");
@@ -217,10 +224,10 @@ impl World {
         let bonus_flags = self.weapon_bonus_flags(index);
         let victim = self.object(target).expect("fired at an existing victim");
         let victim_template = &self.templates[victim.template];
-        let infantry = victim_template.is_kind_of("INFANTRY");
-        let structure = victim_template.is_kind_of("STRUCTURE");
-        let mut destination = victim.position;
-        let victim_center = self.center_position(victim);
+        let infantry = aim.is_none() && victim_template.is_kind_of("INFANTRY");
+        let structure = aim.is_none() && victim_template.is_kind_of("STRUCTURE");
+        let mut destination = aim.unwrap_or(victim.position);
+        let victim_center = aim.unwrap_or_else(|| self.center_position(victim));
         let mut scatter_radius = 0.0;
         if weapon.scatter > 0.0 || (weapon.scatter_infantry > 0.0 && infantry) {
             // This weapon scatters: the victim object is no longer shot directly.
@@ -304,15 +311,18 @@ impl World {
                 bonus_set,
                 primary: None,
             };
-            let aim_victim = (scatter_radius <= 0.0).then_some(target);
+            let aim_victim = (scatter_radius <= 0.0 && aim.is_none()).then_some(target);
             self.missile_fire(pid, id, aim_victim, destination, heading, blast);
+            if aim.is_some() {
+                return;
+            }
             if let Some(frames) = self.report_missile(pid, target) {
                 self.missile_mut(pid).decoy_frame = now + frames;
             }
             return;
         }
         // DumbProjectileBehavior::projectileFireAtObjectOrPosition.
-        let (aim_victim, end) = if scatter_radius > 0.0 {
+        let (aim_victim, end) = if scatter_radius > 0.0 || aim.is_some() {
             (None, destination)
         } else {
             (Some(target), victim_center)
@@ -354,7 +364,9 @@ impl World {
             None => self.queue_destroy(pid),
         }
         // A dumb projectile ignores the diversion it is given.
-        self.report_missile(pid, target);
+        if aim.is_none() {
+            self.report_missile(pid, target);
+        }
     }
     /// `DumbProjectileBehavior::update` for the shell at `index`.
     pub(super) fn update_projectile(&mut self, index: usize, emit: &mut impl FnMut(Event)) -> u32 {
@@ -636,6 +648,7 @@ impl World {
         damage: f32,
         damage_type: crate::damage_types::DamageType,
         death_type: String,
+        aim: Option<[f32; 3]>,
         emit: &mut impl FnMut(Event),
     ) {
         let o = self.objects[index].as_ref().unwrap();
@@ -649,7 +662,7 @@ impl World {
         let Some(position) = (if at_self {
             Some(own)
         } else {
-            self.object(target).map(|o| o.position)
+            aim.or_else(|| self.object(target).map(|o| o.position))
         }) else {
             return;
         };
@@ -672,7 +685,7 @@ impl World {
             death_type,
             bonus_flags,
             bonus_set,
-            primary: (!at_self).then_some(target),
+            primary: (!at_self && aim.is_none()).then_some(target),
         };
         self.blast_damage(&blast, position, emit);
     }
@@ -722,7 +735,7 @@ impl World {
     /// `WeaponTemplate::shouldProjectileCollideWith`.
     pub(super) fn should_collide_with(
         &mut self,
-        shell: u32,
+        _shell: u32,
         victim: Option<u32>,
         launcher: u32,
         launcher_player: u32,
@@ -735,6 +748,7 @@ impl World {
         if launcher == other {
             return false;
         }
+        let other_id = other;
         let Some(o) = self.object(other) else {
             return false;
         };
@@ -752,11 +766,13 @@ impl World {
             small_missile: t.is_kind_of("SMALL_MISSILE"),
             ballistic_missile: t.is_kind_of("BALLISTIC_MISSILE"),
         };
-        if airfield {
-            self.boundary(
-                shell,
-                "projectile: airfield parking reservations not ported",
-            );
+        // An airfield holding the intended victim's space does not stop shots at it.
+        if airfield && victim.is_some_and(|v| self.has_reserved_space(other_id, v)) {
+            return false;
+        }
+        // A jet with a sneaky targeting offset is momentarily immune to being hit.
+        if self.sneaky_offset(other_id).is_some() {
+            return false;
         }
         proj::should_collide(mask, &other)
     }

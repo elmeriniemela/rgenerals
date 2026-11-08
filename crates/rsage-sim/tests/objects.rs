@@ -915,6 +915,8 @@ fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> Wo
         taxi: None,
         upgraded: None,
         panic: None,
+        supersonic: None,
+        sluggish: None,
     });
     if group {
         w.set_group_config(GroupConfig {

@@ -167,3 +167,14 @@ Build two Airfields with Raptors, send a Raptor on an attack and let the enemy d
 its Airfield meanwhile. Raptors parked there are destroyed with it. The
 empty Raptor lands at the other Airfield and reloads there; with no Airfield left it
 circles over the ruins and is destroyed after about ten seconds.
+
+## Aurora and Stealth Fighter sorties
+
+```bash
+cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json
+```
+
+Build an Aurora and order it to attack a building guarded by enemy Patriots. It dives in
+much faster than a Raptor, drops its bomb and the Patriot missiles fired during the run
+fall behind it; it flies home noticeably slower and reloads. Buy the Stealth Fighter
+promotion, build one and attack: it drops two bombs per sortie and returns to reload.

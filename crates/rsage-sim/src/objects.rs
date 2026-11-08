@@ -1004,7 +1004,8 @@ pub struct Object {
     /// WEAPONBONUSCONDITION_TARGET_FAERIE_FIRE, set by FiringTracker::shotFired.
     target_faerie_fire: bool,
     /// The current locomotor set is SET_TAXIING.
-    taxiing: bool,
+    /// The current locomotor set (`m_curLocomotorSet`).
+    loco_set: u8,
     /// `Object::getProducerID` (0 = none).
     producer: u32,
     /// JetAIUpdate flags.
@@ -1021,7 +1022,19 @@ pub struct JetData {
     pub min_height: f32,
     pub out_of_ammo_damage_per_second: f32,
     pub return_to_base_idle: u32,
+    /// AttackLocomotorType and ReturnForAmmoLocomotorType (`LOCOMOTORSET_*`).
+    pub attacking_set: u8,
+    pub returning_set: u8,
+    /// AttackLocomotorPersistTime and AttackersMissPersistTime in frames.
+    pub attack_loco_persist: u32,
+    pub attackers_miss_persist: u32,
+    pub sneaky_offset: f32,
 }
+/// LocomotorSetType (TheLocomotorSetNames order).
+pub const LOCOMOTORSET_NORMAL: u8 = 0;
+pub const LOCOMOTORSET_TAXIING: u8 = 5;
+pub const LOCOMOTORSET_SUPERSONIC: u8 = 6;
+pub const LOCOMOTORSET_SLUGGISH: u8 = 7;
 /// JetAIUpdate's ALLOW_AIR_LOCO, HAS_PRODUCER_LOCATION and HAS_PENDING_COMMAND
 /// (m_mostRecentCommand) flags.
 #[derive(Debug, Clone, Copy, Default)]
@@ -1033,6 +1046,11 @@ struct JetFlags {
     return_to_base: u32,
     /// m_producerLocation.
     producer_location: [f32; 3],
+    /// m_attackLocoExpireFrame and m_attackersMissExpireFrame (0 = unset).
+    attack_loco_expire: u32,
+    attackers_miss_expire: u32,
+    /// USE_SPECIAL_RETURN_LOCO.
+    special_return: bool,
 }
 /// The ported commands a jet can hold as pending.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1272,6 +1290,11 @@ pub struct MoveSpec {
     /// Battle drones use SET_PANIC while changing repair spots.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub panic: Option<Box<MoveSpec>>,
+    /// The SET_SUPERSONIC and SET_SLUGGISH sets (jet attack and return runs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supersonic: Option<Box<MoveSpec>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sluggish: Option<Box<MoveSpec>>,
 }
 
 /// Map sides become players MAP_PLAYER_BASE + side index (scenario players stay below).
@@ -1590,15 +1613,14 @@ impl ai::World for View<'_> {
         })
     }
     fn locomotor_set(&self, id: u32, taxi: bool) -> Option<ai::jet::LocoSet> {
-        let o = self.0.object(id)?;
-        let normal = self.0.retained.move_specs[o.template].as_ref()?;
-        let spec = if o.slave.panic {
-            normal.panic.as_deref().unwrap_or(normal)
-        } else if taxi {
-            normal.taxi.as_deref()?
+        let index = self.0.index(id)?;
+        // The takeoff and landing states allow air locomotion as they choose the set.
+        let set = if taxi {
+            LOCOMOTORSET_TAXIING
         } else {
-            normal
+            self.0.flying_set(index, LOCOMOTORSET_NORMAL)
         };
+        let spec = self.0.set_spec(index, set)?;
         let d = &spec.locomotor;
         Some(ai::jet::LocoSet {
             surfaces: spec.surfaces,
@@ -2128,7 +2150,7 @@ impl World {
             force_reload_at: 0,
             status_damage: None,
             target_faerie_fire: false,
-            taxiing: false,
+            loco_set: LOCOMOTORSET_NORMAL,
             producer: 0,
             jet: None,
         }));
@@ -2607,38 +2629,75 @@ impl World {
     /// taxiing set without air locomotion): a new current locomotor, constructed with
     /// its random draws.
     fn choose_locomotor_set(&mut self, index: usize, taxi: bool) -> Result<(), String> {
+        let set = if taxi {
+            LOCOMOTORSET_TAXIING
+        } else {
+            LOCOMOTORSET_NORMAL
+        };
+        self.choose_set(index, set)
+    }
+    /// JetAIUpdate::chooseLocomotorSet's override: the taxiing set without air
+    /// locomotion, else the attack set while it persists, else the return set.
+    fn effective_set(&self, index: usize, set: u8) -> u8 {
         let o = self.objects[index].as_ref().unwrap();
-        let taxi = taxi || o.jet.is_some_and(|j| !j.allow_air_loco);
-        if o.taxiing == taxi {
+        let (Some(j), Some(d)) = (o.jet, self.jet_data(index)) else {
+            return set;
+        };
+        if !j.allow_air_loco {
+            LOCOMOTORSET_TAXIING
+        } else if j.attack_loco_expire != 0 {
+            d.attacking_set
+        } else if j.special_return {
+            d.returning_set
+        } else {
+            set
+        }
+    }
+    /// `effective_set` with air locomotion allowed.
+    fn flying_set(&self, index: usize, set: u8) -> u8 {
+        let o = self.objects[index].as_ref().unwrap();
+        match (o.jet, self.jet_data(index)) {
+            (Some(j), Some(d)) if j.attack_loco_expire != 0 => d.attacking_set,
+            (Some(j), Some(d)) if j.special_return => d.returning_set,
+            _ => set,
+        }
+    }
+    /// The template's locomotor set `set` (None: the template has no such set).
+    fn set_spec(&self, index: usize, set: u8) -> Option<MoveSpec> {
+        let o = self.objects[index].as_ref().unwrap();
+        let normal = self.retained.move_specs[o.template].as_ref()?;
+        if o.slave.panic {
+            return Some(normal.panic.as_deref().unwrap_or(normal).clone());
+        }
+        match set {
+            LOCOMOTORSET_TAXIING => normal.taxi.as_deref().cloned(),
+            LOCOMOTORSET_SUPERSONIC => normal.supersonic.as_deref().cloned(),
+            LOCOMOTORSET_SLUGGISH => normal.sluggish.as_deref().cloned(),
+            _ => Some(match (&normal.upgraded, o.locomotor_upgrade) {
+                (Some(u), true) => (**u).clone(),
+                _ => normal.clone(),
+            }),
+        }
+    }
+    /// `chooseLocomotorSet(set)`: a template without the set keeps its locomotor.
+    fn choose_set(&mut self, index: usize, set: u8) -> Result<(), String> {
+        let set = self.effective_set(index, set);
+        if self.objects[index].as_ref().unwrap().loco_set == set {
             return Ok(());
         }
-        self.install_locomotor(index, taxi)
+        self.install_locomotor(index, set)
     }
-    fn install_locomotor(&mut self, index: usize, taxi: bool) -> Result<(), String> {
-        let o = self.objects[index].as_ref().unwrap();
-        let id = o.actor.id;
-        let Some(normal) = self.retained.move_specs[o.template].clone() else {
+    fn install_locomotor(&mut self, index: usize, set: u8) -> Result<(), String> {
+        let id = self.objects[index].as_ref().unwrap().actor.id;
+        let Some(spec) = self.set_spec(index, set) else {
             return Ok(());
-        };
-        let spec = if o.slave.panic {
-            normal.panic.as_deref().unwrap_or(&normal).clone()
-        } else if taxi {
-            match &normal.taxi {
-                Some(t) => (**t).clone(),
-                None => return Ok(()),
-            }
-        } else {
-            match (&normal.upgraded, o.locomotor_upgrade) {
-                (Some(u), true) => (**u).clone(),
-                _ => normal,
-            }
         };
         let locomotor =
             crate::locomotor::Locomotor::new(spec.locomotor.clone(), &mut self.random.logic)?;
         let max_speed = locomotor.max_speed(false);
         let works_when_dead = locomotor.works_when_dead();
         let o = self.objects[index].as_mut().unwrap();
-        o.taxiing = taxi;
+        o.loco_set = set;
         if let Some(motion) = o.ai.as_mut().and_then(Ai::motion_mut) {
             motion.mover.adjusts_aircraft_destination = spec.locomotor.air.is_some();
             motion.set_close_enough_3d(spec.close_enough_3d);
@@ -2658,9 +2717,8 @@ impl World {
     pub(super) fn upgrade_locomotor(&mut self, index: usize) {
         let o = self.objects[index].as_mut().unwrap();
         o.locomotor_upgrade = true;
-        let taxi = o.taxiing;
-        if !taxi && o.ai.is_some() {
-            let _ = self.install_locomotor(index, false);
+        if o.loco_set == LOCOMOTORSET_NORMAL && o.ai.is_some() {
+            let _ = self.install_locomotor(index, LOCOMOTORSET_NORMAL);
         }
     }
     /// `JetAIUpdate::getProducerLocation`: a jet holding a parking space at its
@@ -2681,9 +2739,8 @@ impl World {
         self.objects[index].as_mut().unwrap().jet = Some(JetFlags {
             allow_air_loco: !parked,
             has_producer_location: true,
-            pending: jet.pending,
-            return_to_base: jet.return_to_base,
             producer_location,
+            ..jet
         });
         self.choose_locomotor_set(index, parked)
             .expect("validated locomotor set");
@@ -2850,6 +2907,54 @@ impl World {
         }
         self.parking_state(airfield);
     }
+    /// `JetAIUpdate::getSneakyTargetingOffset`: within the attackers' miss window, the
+    /// 2D heading times SneakyOffsetWhenAttacking.
+    pub(super) fn sneaky_offset(&self, id: u32) -> Option<[f32; 2]> {
+        let index = self.index(id)?;
+        let j = self.objects[index].as_ref()?.jet?;
+        if j.attackers_miss_expire == 0 || self.tick >= j.attackers_miss_expire {
+            return None;
+        }
+        let offset = self.jet_data(index)?.sneaky_offset;
+        let angle = self
+            .partition
+            .as_ref()
+            .and_then(|p| p.entry(id))
+            .map_or(self.objects[index].as_ref()?.angle, |e| e.angle);
+        Some([angle.cos() * offset, angle.sin() * offset])
+    }
+    /// JetAIUpdate::update after its idle branch: attacking keeps the attack set and the
+    /// attackers' miss window alive for their persist times, then the attack set (or,
+    /// returning for ammo, the return set) is chosen.
+    fn jet_attack_locomotor(&mut self, index: usize) {
+        let now = self.tick;
+        let o = self.objects[index].as_ref().unwrap();
+        let (Some(_), Some(d)) = (o.jet, self.jet_data(index)) else {
+            return;
+        };
+        let attacking = o.ai.as_ref().is_some_and(Ai::attacking);
+        let j = self.objects[index].as_mut().unwrap().jet.as_mut().unwrap();
+        if attacking {
+            j.attack_loco_expire = now + d.attack_loco_persist;
+            j.attackers_miss_expire = now + d.attackers_miss_persist;
+        } else {
+            if j.attack_loco_expire != 0 && now >= j.attack_loco_expire {
+                j.attack_loco_expire = 0;
+            }
+            if j.attackers_miss_expire != 0 && now >= j.attackers_miss_expire {
+                j.attackers_miss_expire = 0;
+            }
+        }
+        let set = if j.attack_loco_expire != 0 {
+            d.attacking_set
+        } else if j.special_return {
+            d.returning_set
+        } else {
+            return;
+        };
+        self.choose_set(index, set)
+            .expect("validated locomotor set");
+    }
     /// JetAIUpdate::update's idle branch: an idle jet re-issues its pending command.
     fn jet_idle_update(&mut self, index: usize) {
         let o = self.objects[index].as_ref().unwrap();
@@ -2871,13 +2976,9 @@ impl World {
         // isOutOfSpecialReloadAmmo: every RETURN_TO_BASE weapon is empty.
         if jet.allow_air_loco && self.out_of_special_reload_ammo(index) {
             let id = o.actor.id;
-            self.objects[index]
-                .as_mut()
-                .unwrap()
-                .jet
-                .as_mut()
-                .unwrap()
-                .return_to_base = 0;
+            let j = self.objects[index].as_mut().unwrap().jet.as_mut().unwrap();
+            j.return_to_base = 0;
+            j.special_return = true;
             self.jet_rehome_for_landing(index);
             self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
                 ai.jet_return_for_landing(view, id, rng, effects, ctx)
@@ -2894,6 +2995,7 @@ impl World {
             let j = self.objects[index].as_mut().unwrap().jet.as_mut().unwrap();
             if j.return_to_base != 0 && now >= j.return_to_base && j.allow_air_loco {
                 j.return_to_base = 0;
+                j.special_return = false;
                 self.jet_rehome_for_landing(index);
                 self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
                     ai.jet_return_for_landing(view, id, rng, effects, ctx)
@@ -4649,6 +4751,7 @@ impl World {
         // JetAIUpdate::update starts with getProducerLocation, then its idle branch.
         self.jet_producer_location(index);
         self.jet_idle_update(index);
+        self.jet_attack_locomotor(index);
         let id = self.objects[index].as_ref().unwrap().actor.id;
         if self.objects[index]
             .as_ref()
@@ -5652,8 +5755,14 @@ impl World {
             self.begin_assault(index, target);
         }
         let j = self.index(target).unwrap();
-        // A projectile weapon deals no damage until its shell detonates.
-        let hit = if projectile || blast.is_some() {
+        // A sneaky targeting offset turns the shot into one at a position behind the jet.
+        let aim = self.sneaky_offset(target).map(|offset| {
+            let p = self.objects[j].as_ref().unwrap().position;
+            [p[0] + offset[0], p[1] + offset[1], p[2]]
+        });
+        // A projectile weapon deals no damage until its shell detonates; an instant
+        // shot at a position without a radius hits nothing.
+        let hit = if projectile || blast.is_some() || aim.is_some() {
             None
         } else {
             match self.hit(j, raw_damage, damage_type) {
@@ -5715,9 +5824,11 @@ impl World {
                 damage,
                 damage_type,
                 death_type,
+                aim,
                 emit,
             ),
-            (None, None) => self.launch_projectile(index, target, slot),
+            (None, None) if projectile => self.launch_projectile(index, target, slot, aim),
+            (None, None) => {}
         }
         if request_assist_range > 0.0 {
             self.request_assistance(id, request_assist_range);

@@ -40,6 +40,13 @@ pub(crate) fn int(fields: &[Entry], token: &str, default: i32) -> i32 {
         _ => default,
     }
 }
+/// A TheLocomotorSetNames index (LOCOMOTORSET_NORMAL by default).
+fn set_index(fields: &[Entry], token: &str) -> u8 {
+    match last(fields, token) {
+        Some(Value::Index(i)) => *i as u8,
+        _ => 0,
+    }
+}
 pub(crate) fn real(fields: &[Entry], token: &str, default: f32) -> f32 {
     last(fields, token).and_then(Value::real).unwrap_or(default)
 }
@@ -832,6 +839,11 @@ fn ai_update(
             min_height: real(fields, "MinHeight", 0.0),
             out_of_ammo_damage_per_second: real(fields, "OutOfAmmoDamagePerSecond", 0.0),
             return_to_base_idle: uint(fields, "ReturnToBaseIdleTime", 0),
+            attacking_set: set_index(fields, "AttackLocomotorType"),
+            returning_set: set_index(fields, "ReturnForAmmoLocomotorType"),
+            attack_loco_persist: uint(fields, "AttackLocomotorPersistTime", 0),
+            attackers_miss_persist: uint(fields, "AttackersMissPersistTime", 0),
+            sneaky_offset: real(fields, "SneakyOffsetWhenAttacking", 0.0),
         }),
         deploy: (m.module.name == "DeployStyleAIUpdate").then(|| {
             rsage_sim::objects::deploy::DeployData {

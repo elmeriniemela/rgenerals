@@ -99,7 +99,7 @@ impl World {
     fn slave_set_panic(&mut self, index: usize, panic: bool) {
         if self.objects[index].as_ref().unwrap().slave.panic != panic {
             self.objects[index].as_mut().unwrap().slave.panic = panic;
-            self.install_locomotor(index, false)
+            self.install_locomotor(index, LOCOMOTORSET_NORMAL)
                 .expect("prepared drone locomotor set");
         }
     }

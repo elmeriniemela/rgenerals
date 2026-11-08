@@ -135,12 +135,32 @@ upgrade-muxed update module:
 
 The flare's `CountermeasureFlareLocomotor` (HOVER, negative PreferredHeight, Extra2DFriction)
 loads with the other airborne locomotors. Evidence: `aircraft::raptor_countermeasures`.
-Subset: no locomotor set is SUPERSONIC, so the supersonic exemption never applies; with
-an empty flare list the original's out-of-range iterator is not reproduced.
+A jet on its SUPERSONIC set reports no missiles. Subset: with an empty flare list the
+original's out-of-range iterator is not reproduced.
+
+## Attack and return locomotor sets
+
+`JetAIUpdate::chooseLocomotorSet` overrides every set choice (`effective_set`): without
+air locomotion the taxiing set, else AttackLocomotorType while `m_attackLocoExpireFrame`
+is set, else ReturnForAmmoLocomotorType while `USE_SPECIAL_RETURN_LOCO` is set, else the
+requested set. Each update (`jet_attack_locomotor`) an attacking jet pushes the attack
+expiry to now + AttackLocomotorPersistTime and the attackers' miss expiry to now +
+AttackersMissPersistTime, clears them once passed, and re-chooses the set. The
+out-of-ammo return sets `USE_SPECIAL_RETURN_LOCO`; only the idle-timer return clears it,
+so a reloaded Aurora also takes off on its SLUGGISH set. The takeoff and landing states
+read the set with air locomotion already allowed (`flying_set`).
+
+While the miss window lasts, `getSneakyTargetingOffset` is the 2D heading times
+SneakyOffsetWhenAttacking (`sneaky_offset`): shots at the jet aim at that point beside
+it instead (no victim, no scatter or homing), and `shouldProjectileCollideWith` lets
+nothing collide with it. An airfield holding the intended victim's parking space does not
+stop projectiles either. Evidence: `aircraft::aurora_sortie_outruns_patriot` (SUPERSONIC
+attack, Patriot misses, SLUGGISH return and reload) and `aircraft::stealth_fighter_sortie`
+(normal sets; a built Stealth Fighter needs SCIENCE_StealthFighter).
 
 ## Not ported
 
-Better-parking-space reassignment, aircraft carriers, SUPERSONIC locomotor sets (the Aurora),
+Better-parking-space reassignment, aircraft carriers,
 landing on an airfield (`doLandingCommand`) and parked healing, the minimum-height draw
 offset, JETEXHAUST conditions, lockon; in the death spiral the blade bone position
 (blade debris start at the copter), tree collisions (helicopters and jets), bridge layers, the smoke trail, FX lists and sounds. The Comanche is a static model (no rotor animation); its canopy's

@@ -1333,6 +1333,8 @@ impl Store {
         // SET_TAXIING (jets and helicopters on the ground).
         spec.taxi = self.move_spec_for(name, "SET_TAXIING")?.map(Box::new);
         spec.panic = self.move_spec_for(name, "SET_PANIC")?.map(Box::new);
+        spec.supersonic = self.move_spec_for(name, "SET_SUPERSONIC")?.map(Box::new);
+        spec.sluggish = self.move_spec_for(name, "SET_SLUGGISH")?.map(Box::new);
         spec.upgraded = self
             .move_spec_for(name, "SET_NORMAL_UPGRADED")
             .ok()
@@ -1433,6 +1435,8 @@ impl Store {
             taxi: None,
             upgraded: None,
             panic: None,
+            supersonic: None,
+            sluggish: None,
         }))
     }
     /// GeometryInfo getMaxHeightAbovePosition and getZDeltaToCenterPosition

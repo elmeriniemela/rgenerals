@@ -400,3 +400,66 @@ fn parked_raptor_dies_with_its_airfield() {
         ],
     }));
 }
+
+/// An Aurora bombs a power plant beside a Patriot. Attacking, it switches to its
+/// SUPERSONIC locomotor set; the Patriot's missiles, fired while the attackers' miss
+/// window lasts, aim behind it at a position and miss. Empty, it flies home on the
+/// SLUGGISH set and reloads.
+#[test]
+fn aurora_sortie_outruns_patriot() {
+    play(json!({
+        "money": [[1, 9000], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+            [2, 1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [3, 2, "AmericaPowerPlant", [1300.0, 600.0, 40.0]],
+            [4, 1, "AmericaStrategyCenter", [700.0, 900.0, 40.0]],
+            [5, 2, "AmericaPowerPlant", [1450.0, 750.0, 41.25]],
+            [6, 2, "AmericaPatriotBattery", [1250.0, 450.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "queue_unit_create", "unit": "AmericaJetAurora", "production_id": 1}],
+            [1200, 1, {"type": "create_selected_group", "new_group": true, "objects": [7]}],
+            [1201, 1, {"type": "do_attack_object", "target": 3}],
+        ],
+        "expect": [
+            {"tick": 1400, "object": 7, "see": "The Aurora closes supersonic", "state": "AI_ATTACK_OBJECT", "near": [812, 491], "within": 1},
+            {"tick": 1470, "object": 7, "see": "and drops its bomb", "shots": 1},
+            {"tick": 1520, "object": 6, "see": "The Patriot fires at it", "shots": 4},
+            {"tick": 1520, "object": 7, "see": "and misses", "health": 80.0},
+            {"tick": 1550, "object": 7, "see": "Home on the sluggish set (5 a frame)", "near": [894, 385], "within": 1},
+            {"tick": 1600, "object": 7, "see": "unhurt", "near": [636, 450], "within": 1, "health": 80.0},
+            {"tick": 1850, "object": 7, "see": "It reloads in its space", "state": "RELOAD_AMMO", "near": [429, 523], "within": 1},
+            {"tick": 2000, "object": 3, "see": "The bomb destroyed the plant", "removed": true},
+        ],
+    }));
+}
+
+/// A Stealth Fighter placed without an airfield attacks a plant: it drops its two
+/// bombs on one pass and, empty, takes a space at the only airfield to reload. (Built
+/// jets need SCIENCE_StealthFighter, which a skirmish player buys.)
+#[test]
+fn stealth_fighter_sortie() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+            [2, 1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [3, 2, "AmericaPowerPlant", [1300.0, 600.0, 40.0]],
+            [4, 1, "AmericaJetStealthFighter", [600.0, 500.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
+            [2, 1, {"type": "do_attack_object", "target": 3}],
+        ],
+        "expect": [
+            {"tick": 100, "object": 4, "see": "It climbs toward the plant", "state": "AI_ATTACK_OBJECT", "near": [999, 555], "within": 1, "altitude": 100.0},
+            {"tick": 150, "object": 4, "see": "Both bombs are away", "shots": 2},
+            {"tick": 250, "object": 4, "see": "It heads for the airfield", "near": [804, 464], "within": 1},
+            {"tick": 500, "object": 4, "see": "and reloads in its space", "state": "RELOAD_AMMO", "near": [429, 523], "within": 1},
+            {"tick": 2100, "object": 3, "see": "The plant is damaged", "health": 646.63403},
+            {"tick": 2100, "object": 4, "see": "Reloaded, the jet idles", "state": "AI_IDLE", "health": 120.0},
+        ],
+    }));
+}

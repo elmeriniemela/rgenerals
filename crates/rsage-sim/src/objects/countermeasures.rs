@@ -89,10 +89,12 @@ impl World {
         let small_missile = self
             .object(projectile)
             .is_some_and(|o| self.templates[o.template].is_kind_of("SMALL_MISSILE"));
-        // A victim with an AI; no locomotor set is SUPERSONIC (that set is not loaded).
+        // A victim with an AI, not on its SUPERSONIC set.
         if !small_missile
             || !self.has_countermeasures(victim)
-            || self.object(victim).is_none_or(|o| o.ai.is_none())
+            || self
+                .object(victim)
+                .is_none_or(|o| o.ai.is_none() || o.loco_set == LOCOMOTORSET_SUPERSONIC)
         {
             return None;
         }

@@ -167,6 +167,8 @@ fn world() -> World {
         taxi: None,
         upgraded: None,
         panic: None,
+        supersonic: None,
+        sluggish: None,
     };
     w.retained.move_specs = vec![None, Some(movement)].into();
     w.production = Some(p::System {
