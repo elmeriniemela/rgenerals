@@ -40,6 +40,7 @@ It is presentation only and never enters the world. Synthetic evidence: `log::te
 |---|---|
 | Left click | Select your unit or structure (Shift adds; double click takes every on-screen unit of that type); empty ground deselects |
 | Left drag | Box-select your units |
+| Ctrl plus left click on empty ground | Force fire at that ground position ([ATTACK](ATTACK.md#ground-position-attacks)) |
 | Right click | Context command: attack an enemy; move; rally point for a selected producer; Dozer on your structure resumes or repairs; truck on supplies docks; unit on a transport or building enters |
 | Ctrl / Alt plus right click | Attack-move / guard the ground point |
 | Command buttons or their letter | The selected object's stock command set (below) |

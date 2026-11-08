@@ -222,12 +222,17 @@ impl World {
         let (damage, damage_type, death_type, bonus_set) =
             (w.damage, w.damage_type, w.death_type, w.bonus);
         let bonus_flags = self.weapon_bonus_flags(index);
-        let victim = self.object(target).expect("fired at an existing victim");
-        let victim_template = &self.templates[victim.template];
-        let infantry = aim.is_none() && victim_template.is_kind_of("INFANTRY");
-        let structure = aim.is_none() && victim_template.is_kind_of("STRUCTURE");
-        let mut destination = aim.unwrap_or(victim.position);
-        let victim_center = aim.unwrap_or_else(|| self.center_position(victim));
+        let victim = self.object(target);
+        let infantry = aim.is_none()
+            && victim.is_some_and(|v| self.templates[v.template].is_kind_of("INFANTRY"));
+        let structure = aim.is_none()
+            && victim.is_some_and(|v| self.templates[v.template].is_kind_of("STRUCTURE"));
+        let mut destination = aim
+            .or_else(|| victim.map(|v| v.position))
+            .expect("shot has an object or position");
+        let victim_center = aim
+            .or_else(|| victim.map(|v| self.center_position(v)))
+            .unwrap();
         let mut scatter_radius = 0.0;
         if weapon.scatter > 0.0 || (weapon.scatter_infantry > 0.0 && infantry) {
             // This weapon scatters: the victim object is no longer shot directly.

@@ -46,7 +46,7 @@ impl World {
         }
     }
     /// `m_totalAntiMask` of the object's weapon set.
-    fn total_anti_mask(&self, template: usize) -> u32 {
+    pub(super) fn total_anti_mask(&self, template: usize) -> u32 {
         let Some(d) = self.templates[template].definitions.as_ref() else {
             return 0;
         };

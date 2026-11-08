@@ -47,6 +47,10 @@ in its owning feature doc.
   it next. A rank 8 test player comes from PLAYER_SET_RANKLEVEL in `scripts`.
 - Technical wreck impulses now run through `ApplyRandomForce`, with a Crusader attack
   regression ([OBJECTS](OBJECTS.md#death-effects-and-objectcreationlists)).
+- Spectre's positional-attack prerequisite is connected to player force fire
+  ([ATTACK](ATTACK.md#ground-position-attacks)). Next trace the weaponless ship's
+  target-eligibility checks through its contained gunner, then port deployment,
+  orbit, retargeting, firing and departure together.
 - Then: which other base-USA button (unit, upgrade or ability) is unavailable,
   ineffective or reaches a boundary in the skirmish.
 

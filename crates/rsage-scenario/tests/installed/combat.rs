@@ -3,6 +3,76 @@
 use crate::common::play;
 use serde_json::json;
 
+/// Ground attacks keep firing at a point after the victim is gone; a stopped gun
+/// leaves AI_ATTACK_POSITION. A neutral victim does not provoke idle acquisition.
+#[test]
+fn crusader_force_fires_out_of_range_then_stops() {
+    play(json!({
+        "objects": [
+            [1, 1, "AmericaTankCrusader", [1000.0, 650.0, 40.0]],
+            [2, 1000, "AmericaInfantryRanger", [1500.0, 650.0, 40.0]],
+        ],
+        "initial_health": [[2, 5]],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_move_to", "position": [1000.0, 800.0, 40.0]}],
+            [2, 1, {"type": "do_force_attack_ground", "position": [1500.0, 650.0, 40.0]}],
+            [800, 1, {"type": "do_stop"}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 700, "object": 1, "see": "The tank approached and keeps shelling the fixed point", "state": "AI_ATTACK_POSITION", "min_shots": 3},
+            {"tick": 700, "object": 2, "see": "Ground shell splash killed the neutral Ranger", "removed": true},
+            {"tick": 850, "object": 1, "see": "Stop interrupted the ground attack", "state": "AI_IDLE"},
+        ],
+    }));
+}
+
+/// An instant rifle with no damage radius shoots the location without assigning
+/// its bullet to the object standing there. Stop cancels subsequent shots.
+#[test]
+fn ranger_force_fire_at_a_point_has_no_direct_victim() {
+    play(json!({
+        "objects": [
+            [1, 1, "AmericaInfantryRanger", [1000.0, 650.0, 40.0]],
+            [2, 1000, "AmericaInfantryRanger", [1060.0, 650.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_force_attack_ground", "position": [1060.0, 650.0, 40.0]}],
+            [150, 1, {"type": "do_stop"}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 120, "object": 1, "see": "The rifle fires at the selected ground location", "state": "AI_ATTACK_POSITION", "min_shots": 3},
+            {"tick": 300, "object": 1, "see": "Stop leaves the Ranger idle", "state": "AI_IDLE"},
+            {"tick": 300, "object": 2, "see": "A rifle shot at a position has no direct-hit victim", "health": 180},
+        ],
+    }));
+}
+
+/// A Tomahawk begins inside its minimum range, retreats to a firing spot and
+/// launches a missile at a ground position rather than homing on an object.
+#[test]
+fn tomahawk_force_fire_from_inside_minimum_range() {
+    play(json!({
+        "objects": [
+            [1, 1, "AmericaVehicleTomahawk", [1000.0, 650.0, 40.0]],
+            [2, 1000, "AmericaVehicleHumvee", [1020.0, 650.0, 40.0]],
+        ],
+        "initial_health": [[2, 5]],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_force_attack_ground", "position": [1020.0, 650.0, 40.0]}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 1000, "object": 1, "see": "The Tomahawk found room to fire at the point", "state": "AI_ATTACK_POSITION", "min_shots": 1},
+            {"tick": 1000, "object": 2, "see": "The missile's ground explosion destroyed the neutral Humvee", "removed": true},
+        ],
+    }));
+}
+
 /// A Crusader destroys a Technical through an attack order. Its death list kicks
 /// the original wreck with ApplyRandomForce before the slow death removes it.
 #[test]

@@ -31,6 +31,7 @@ pub const AI_FOLLOW_EXITPRODUCTION_PATH: u32 = 7;
 pub const AI_MOVE_OUT_OF_THE_WAY: u32 = 23;
 pub const AI_MOVE_AND_TIGHTEN: u32 = 24;
 pub const AI_ATTACK_OBJECT: u32 = 10;
+pub const AI_ATTACK_POSITION: u32 = 9;
 pub const AI_DEAD: u32 = 13;
 pub const AI_DOCK: u32 = 14;
 pub const AI_ENTER: u32 = 15;
@@ -246,6 +247,22 @@ pub trait World {
     fn exists(&self, id: u32) -> bool;
     /// Child attack-machine inputs for `id` attacking `victim`.
     fn attack_inputs(&self, id: u32, victim: u32) -> attack::Inputs;
+    fn position_attack_inputs(&self, id: u32, _position: [f32; 3]) -> attack::Inputs {
+        self.attack_inputs(id, 0)
+    }
+    fn position_attack_target(
+        &self,
+        _id: u32,
+        _position: [f32; 3],
+    ) -> Option<motion::AttackTarget> {
+        None
+    }
+    fn choose_position_weapon(&self, id: u32) -> Option<usize> {
+        self.can_attack(id).then_some(0)
+    }
+    fn position_turret_inputs(&self, _id: u32, _position: [f32; 3]) -> Option<turret::Inputs> {
+        None
+    }
     /// Whether the ported weapon/attack subset can drive this object's attacks.
     fn can_attack(&self, id: u32) -> bool;
     /// Whether weapon slot `slot` is in the ported firing subset.
@@ -428,6 +445,7 @@ pub struct Ai {
 #[derive(Debug, Default)]
 pub struct Effects {
     pub fired: Option<u32>,
+    pub fired_position: Option<[f32; 3]>,
     /// AIDeadState::onEnter's notifyOfObjectCreationOrDestruction.
     pub count_changed: bool,
     /// The turret FIRE state's `preFireCurrentWeapon` / pre-attack reset, in order.
@@ -521,6 +539,7 @@ struct AiState {
     allowed_to_chase: bool,
     // AIAttackState status/condition
     attacking: bool,
+    position_attack: bool,
     /// AIAttackState::m_victimTeam.
     victim_player: Option<u32>,
     /// AIData ForceIdleMSEC (frames).
@@ -577,19 +596,25 @@ struct VictimContext<'a, W: World> {
     world: &'a W,
     id: u32,
     victim: u32,
+    position: Option<[f32; 3]>,
 }
 impl<W: World> attack::Context for VictimContext<'_, W> {
     fn inputs(&self) -> attack::Inputs {
-        self.world.attack_inputs(self.id, self.victim)
+        match self.position {
+            Some(position) => self.world.position_attack_inputs(self.id, position),
+            None => self.world.attack_inputs(self.id, self.victim),
+        }
     }
 }
 
 /// Movement services for the mobile attack machine (disjoint Bound borrows).
+#[allow(clippy::too_many_arguments)]
 fn mobile<'x, 'c, W: World>(
     machine_is_mobile: bool,
     world: &W,
     id: u32,
     victim: u32,
+    position: Option<[f32; 3]>,
     last_source: Option<CommandSource>,
     motion: Option<&'x mut Motion>,
     ctx: Option<&'x mut motion::Ctx<'c>>,
@@ -598,7 +623,10 @@ fn mobile<'x, 'c, W: World>(
     if !machine_is_mobile || world.held(id) {
         return None;
     }
-    let target = world.attack_target(id, victim)?;
+    let target = match position {
+        Some(p) => world.position_attack_target(id, p)?,
+        None => world.attack_target(id, victim)?,
+    };
     Some(attack::Mobile {
         motion: motion?,
         ctx: ctx?,
@@ -798,26 +826,24 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         }
         // AIAttackState::onEnter (mood matrix, construction and ammo checks
         // pass for the ported subset).
-        let Some(victim) = self.ai.goal_object else {
-            return sm::FAILURE;
-        };
-        if !self.world.exists(victim) || self.world.effectively_dead(victim) {
+        let victim = self.ai.goal_object.unwrap_or(0);
+        if !self.ai.position_attack
+            && (!self.world.exists(victim) || self.world.effectively_dead(victim))
+        {
             return sm::FAILURE; // notifyVictimIsDead
         }
         self.ai.victim_player = self.world.player(victim);
         if !self.world.can_attack(self.id) {
+            if self.ai.position_attack {
+                return sm::FAILURE;
+            }
             self.effects
                 .boundaries
                 .push("attack: weapon not in ported subset");
             return sm::FAILURE; // chooseWeapon would succeed in the original
         }
         if self
-            .world
-            .choose_weapon(
-                self.id,
-                victim,
-                self.last_source.unwrap_or(CommandSource::Ai),
-            )
+            .choose_attack_weapon(victim)
             .is_none_or(|slot| !self.world.slot_fires(self.id, slot))
         {
             self.effects
@@ -829,12 +855,14 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             world: self.world,
             id: self.id,
             victim,
+            position: self.ai.position_attack.then_some(self.ai.goal_position),
         };
         let mut mobile = mobile(
             self.attack.is_mobile(),
             self.world,
             self.id,
             victim,
+            self.ai.position_attack.then_some(self.ai.goal_position),
             // An allowed chase behaves as a player's attack.
             self.last_source.filter(|_| !self.ai.allowed_to_chase),
             self.motion.as_deref_mut(),
@@ -848,7 +876,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             if let Some(turret) = self.turret.as_deref_mut() {
                 let fire = turret.set_target(Some(victim), now, self.ai.next_mood_check, self.rng);
                 self.effects.weapon_calls.push(fire);
-                if fire.pre_fire {
+                if fire.pre_fire && !self.ai.position_attack {
                     claim_team_target(self.world, self.effects, self.id, victim);
                 }
             }
@@ -857,7 +885,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
     }
     /// The attack machine entered its FIRE state (AIAttackFireWeaponState::onEnter).
     fn fire_entered(&mut self, was_firing: bool, victim: u32) {
-        if !was_firing && self.attack.snapshot().firing {
+        if !self.ai.position_attack && !was_firing && self.attack.snapshot().firing {
             claim_team_target(self.world, self.effects, self.id, victim);
         }
     }
@@ -871,20 +899,21 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         if self.world.out_of_ammo(self.id) {
             return sm::FAILURE;
         }
-        let Some(victim) = self.ai.goal_object else {
-            return sm::SUCCESS;
-        };
-        if !self.world.exists(victim) || self.world.effectively_dead(victim) {
+        let victim = self.ai.goal_object.unwrap_or(0);
+        if !self.ai.position_attack
+            && (!self.world.exists(victim) || self.world.effectively_dead(victim))
+        {
             return sm::SUCCESS; // "my, that was easy"
         }
         // "If obj is stealthed, can no longer approach."
-        if self.world.stealthed_undetected(victim) {
+        if !self.ai.position_attack && self.world.stealthed_undetected(victim) {
             return sm::FAILURE;
         }
-        self.ai.current_victim = Some(victim);
+        self.ai.current_victim = self.ai.goal_object;
         // The victim's team changed (a degarrisoned building): keep attacking only
         // an enemy (the de-garrison failsafe's NEUTRAL case is subsumed by this).
-        if self.world.player(victim) != self.ai.victim_player
+        if !self.ai.position_attack
+            && self.world.player(victim) != self.ai.victim_player
             && !self.world.enemies(self.id, victim)
         {
             self.ai.goal_object = None;
@@ -894,12 +923,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             return sm::FAILURE;
         }
         if self
-            .world
-            .choose_weapon(
-                self.id,
-                victim,
-                self.last_source.unwrap_or(CommandSource::Ai),
-            )
+            .choose_attack_weapon(victim)
             .is_none_or(|slot| !self.world.slot_fires(self.id, slot))
         {
             self.effects
@@ -911,6 +935,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             world: self.world,
             id: self.id,
             victim,
+            position: self.ai.position_attack.then_some(self.ai.goal_position),
         };
         let mobile_machine = self.attack.is_mobile();
         let mut mobile = mobile(
@@ -918,6 +943,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             self.world,
             self.id,
             victim,
+            self.ai.position_attack.then_some(self.ai.goal_position),
             // An allowed chase behaves as a player's attack.
             self.last_source.filter(|_| !self.ai.allowed_to_chase),
             self.motion.as_deref_mut(),
@@ -929,12 +955,16 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         if let Some(turret) = self.turret.as_deref_mut() {
             let fire = turret.set_target(Some(victim), now, self.ai.next_mood_check, self.rng);
             self.effects.weapon_calls.push(fire);
-            if fire.pre_fire {
+            if fire.pre_fire && !self.ai.position_attack {
                 claim_team_target(self.world, self.effects, self.id, victim);
             }
         }
         if fired {
-            self.effects.fired = Some(victim);
+            if self.ai.position_attack {
+                self.effects.fired_position = Some(self.ai.goal_position);
+            } else {
+                self.effects.fired = Some(victim);
+            }
         }
         if status == sm::FAILURE && !mobile_machine {
             // The original AttackStateMachine would approach/chase a living
@@ -946,6 +976,17 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         // CONVERT_SLEEP_TO_CONTINUE
         if status > 0 { sm::CONTINUE } else { status }
     }
+    fn choose_attack_weapon(&self, victim: u32) -> Option<usize> {
+        if self.ai.position_attack {
+            self.world.choose_position_weapon(self.id)
+        } else {
+            self.world.choose_weapon(
+                self.id,
+                victim,
+                self.last_source.unwrap_or(CommandSource::Ai),
+            )
+        }
+    }
     /// `AIAttackState::onExit`.
     fn attack_exit(&mut self) {
         // AIAttackState::onExit deletes the child machine and clears attack state.
@@ -955,12 +996,14 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             world: self.world,
             id: self.id,
             victim,
+            position: self.ai.position_attack.then_some(self.ai.goal_position),
         };
         let mut mobile = mobile(
             self.attack.is_mobile(),
             self.world,
             self.id,
             victim,
+            self.ai.position_attack.then_some(self.ai.goal_position),
             // An allowed chase behaves as a player's attack.
             self.last_source.filter(|_| !self.ai.allowed_to_chase),
             self.motion.as_deref_mut(),
@@ -972,6 +1015,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             self.effects.weapon_calls.push(fire);
         }
         self.ai.attacking = false;
+        self.ai.position_attack = false;
         self.ai.current_victim = None;
         self.ai.goal_object = None;
     }
@@ -1158,7 +1202,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                     sm::FAILURE
                 }
             }
-            AI_ATTACK_OBJECT => self.attack_enter(None),
+            AI_ATTACK_OBJECT | AI_ATTACK_POSITION => self.attack_enter(None),
             AI_FOLLOW_WAYPOINT_PATH_AS_TEAM => self.waypoint_enter(false),
             AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => self.attack_follow_enter(),
             AI_HUNT => self.hunt_enter(),
@@ -1261,7 +1305,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             jet::TAKING_OFF => self.jet_takeoff_update(),
             jet::ORIENT_FOR_PARKING_PLACE => self.jet_orient_update(),
             jet::RELOAD_AMMO => self.jet_reload_update(),
-            AI_ATTACK_OBJECT => self.attack_update(None),
+            AI_ATTACK_OBJECT | AI_ATTACK_POSITION => self.attack_update(None),
             AI_FOLLOW_WAYPOINT_PATH_AS_TEAM => self.waypoint_update(false),
             AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => self.attack_follow_update(),
             AI_HUNT => self.hunt_update(),
@@ -1322,7 +1366,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 self.ai.tighten.exit(m);
             }
         }
-        if state == AI_ATTACK_OBJECT {
+        if matches!(state, AI_ATTACK_OBJECT | AI_ATTACK_POSITION) {
             self.attack_exit();
         }
         if state == AI_GUARD {
@@ -1365,6 +1409,7 @@ impl Ai {
                 state(AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM),
                 state(AI_HUNT),
                 state(AI_ATTACK_OBJECT),
+                state(AI_ATTACK_POSITION),
                 state(AI_DEAD),
                 state(AI_DOCK),
                 state(AI_ENTER),
@@ -1383,6 +1428,7 @@ impl Ai {
                 mood: None,
                 allowed_to_chase: false,
                 attacking: false,
+                position_attack: false,
                 victim_player: None,
                 force_idle_frames,
                 move_to: motion::MoveState::default(),
@@ -1558,7 +1604,7 @@ impl Ai {
                 .is_some_and(|m| m.snapshot().current.is_none_or(|s| s == AI_ATTACK_OBJECT))
         };
         match self.state() {
-            None | Some(AI_ATTACK_OBJECT) => true,
+            None | Some(AI_ATTACK_OBJECT | AI_ATTACK_POSITION) => true,
             Some(AI_ATTACK_MOVE_TO | AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM) => {
                 nested(&self.s.attack_move.machine)
             }
@@ -1769,6 +1815,9 @@ impl Ai {
     pub fn goal_position(&self) -> [f32; 3] {
         self.s.goal_position
     }
+    pub fn position_target(&self) -> Option<[f32; 3]> {
+        self.s.position_attack.then_some(self.s.goal_position)
+    }
     pub fn attacking(&self) -> bool {
         self.s.attacking
     }
@@ -1906,20 +1955,28 @@ impl Ai {
         }
         let turret_sleep = if !self.dead {
             self.turret.as_mut().map(|turret| {
-                let input = turret
-                    .snapshot()
-                    .target
-                    .and_then(|target| world.turret_inputs(id, target));
+                let input = turret.snapshot().target.and_then(|target| {
+                    if self.s.position_attack && target == 0 {
+                        world.position_turret_inputs(id, self.s.goal_position)
+                    } else {
+                        world.turret_inputs(id, target)
+                    }
+                });
                 let (sleep, shot, fire) =
                     turret.update(world.now(), rng, input, self.s.next_mood_check);
                 effects.weapon_calls.push(fire);
                 if fire.pre_fire
+                    && !self.s.position_attack
                     && let Some(victim) = turret.snapshot().target
                 {
                     claim_team_target(world, effects, id, victim);
                 }
                 if let Some(target) = shot {
-                    effects.fired = Some(target);
+                    if self.s.position_attack {
+                        effects.fired_position = Some(self.s.goal_position);
+                    } else {
+                        effects.fired = Some(target);
+                    }
                 }
                 sleep
             })
@@ -2123,8 +2180,14 @@ impl Ai {
         }
         self.with(world, id, rng, effects, ctx, |m, b| {
             m.clear(b);
+            if state == AI_ATTACK_POSITION
+                && let Some(motion) = b.motion.as_deref_mut()
+            {
+                motion.destroy_path();
+            }
             // internalClear: goals reset before the command sets its own.
             b.ai.goal_object = None;
+            b.ai.position_attack = false;
             b.ai.goal_position = [0.0; 3];
             b.ai.goal_path.clear();
             b.ai.goal_ignore = 0;
@@ -2160,6 +2223,37 @@ impl Ai {
             source,
             AI_ATTACK_OBJECT,
             |s| s.goal_object = Some(victim),
+        );
+        true
+    }
+    /// privateAttackPosition: a fixed goal and no victim object.
+    #[allow(clippy::too_many_arguments)]
+    pub fn attack_position<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        position: [f32; 3],
+        forbid_player: bool,
+        source: CommandSource,
+    ) -> bool {
+        if !self.allowed(world.effectively_dead(id), forbid_player, source) {
+            return false;
+        }
+        self.command(
+            world,
+            id,
+            rng,
+            effects,
+            ctx,
+            source,
+            AI_ATTACK_POSITION,
+            |s| {
+                s.goal_position = position;
+                s.position_attack = true;
+            },
         );
         true
     }

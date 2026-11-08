@@ -3,6 +3,34 @@
 use crate::common::play;
 use serde_json::json;
 
+/// A selected bunker forwards ground attacks and stop to the Rangers inside it.
+#[test]
+fn garrison_force_fire_and_stop() {
+    play(json!({
+        "objects": [
+            [1, 1000, "CivilianBunker01", [700.0, 560.0, 40.0]],
+            [2, 1, "AmericaInfantryRanger", [560.0, 540.0, 40.0]],
+            [3, 1, "AmericaInfantryRanger", [565.0, 580.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2, 3]}],
+            [2, 1, {"type": "enter", "target": 1}],
+            [250, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [251, 1, {"type": "do_force_attack_ground", "position": [780.0, 560.0, 40.0]}],
+            [410, 1, {"type": "do_force_attack_ground", "position": [1500.0, 560.0, 40.0]}],
+            [450, 1, {"type": "do_stop"}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 400, "object": 2, "see": "The first Ranger shoots the position from the bunker", "inside": 1, "state": "AI_ATTACK_POSITION", "min_shots": 3},
+            {"tick": 400, "object": 3, "see": "The second Ranger received the bunker order too", "inside": 1, "state": "AI_ATTACK_POSITION", "min_shots": 3},
+            {"tick": 440, "object": 2, "see": "An out-of-range bunker order leaves its occupant's existing attack alone", "state": "AI_ATTACK_POSITION", "inside": 1},
+            {"tick": 500, "object": 2, "see": "Stopping the bunker stops its first occupant", "state": "AI_IDLE", "inside": 1},
+            {"tick": 500, "object": 3, "see": "and its second occupant", "state": "AI_IDLE", "inside": 1},
+        ],
+    }));
+}
+
 /// Three Missile Defenders enter an Ambulance and leave it on evacuation.
 #[test]
 fn ambulance_transport() {

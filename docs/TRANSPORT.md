@@ -31,7 +31,7 @@ at the end of the frame.
 
 A held rider's pursue/approach states (it simply cannot fire out of range),
 `killRidersWhoAreNotFreeToExit` for airborne containers, model-condition fire-point
-redeploys, `PassengersInTurret`, transport attack orders passed to passengers,
+redeploys, `PassengersInTurret`, transport object-attack orders passed to passengers,
 `GoAggressiveOnExit` attitude
 (the mood matrix is not ported), exit bones without numbers on
 multi-path models, enter/exit wanters, stealth garrisons, enemy-held
@@ -81,6 +81,7 @@ Entry, evacuation orders and container death reuse the transport path
 | Exit | `exitObjectViaDoor` (EVAC_BURST_FROM_CENTER), `onRemoving` (point, bonus, held; empty -> original owner) | `garrison_exit`, `garrison_on_removing` |
 | Attackers | `AIAttackState::update`: a victim whose team changed and is no longer an enemy is abandoned | `attack_update` |
 
+Ground-position commands are covered in [ATTACK](ATTACK.md#ground-position-attacks).
 The attacker's container obstacle never blocks its line of fire
 (`attackBlockedByObstacleCallback`).
 

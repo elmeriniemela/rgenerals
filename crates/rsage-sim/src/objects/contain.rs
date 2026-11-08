@@ -92,6 +92,43 @@ pub struct ContainState {
 }
 
 impl World {
+    /// WeaponSet::getAbleToUseWeaponAgainstTarget(NULL, pos) for the firing
+    /// passengers that groupAttackPosition checks before forwarding an order.
+    pub(super) fn passenger_can_attack_position(&self, rider: u32, position: [f32; 3]) -> bool {
+        if !self.passenger_may_fire(rider) {
+            return false;
+        }
+        let Some(o) = self.object(rider) else {
+            return false;
+        };
+        if self.total_anti_mask(o.template) & crate::weapon_set::ANTI_GROUND == 0 {
+            return false;
+        }
+        let Some(range) = self.current_range(o) else {
+            return false;
+        };
+        let mut origin = o.position;
+        if let Some(ci) = o.contained_by.and_then(|id| self.index(id))
+            && self
+                .transport_data(ci)
+                .is_some_and(|d| d.garrison.is_some())
+        {
+            let Some(point) = self
+                .closest_free_point(ci, position)
+                .and_then(|i| self.garrison_point(ci, i))
+            else {
+                return false;
+            };
+            origin = point;
+        }
+        let (squared, _) =
+            geometry::boundary_distance(origin, position, range.bounding_circle_radius, 0.0);
+        geometry::within_range(
+            squared,
+            range.attack_range * self.range_bonus(rider),
+            range.minimum_range,
+        )
+    }
     pub(super) fn transport_data(&self, index: usize) -> Option<TransportData> {
         Self::transport_data_of(self.objects[index].as_ref()?).cloned()
     }
@@ -1008,9 +1045,7 @@ impl World {
             }
         }
         for rider in self.riders(container) {
-            let Some(victim) = self.object(rider).and_then(|o| o.actor.target) else {
-                continue;
-            };
+            let victim = self.object(rider).and_then(|o| o.actor.target);
             let placed = self.objects[ci]
                 .as_ref()
                 .unwrap()
@@ -1020,11 +1055,14 @@ impl World {
             if placed {
                 continue;
             }
-            let Some(at) = self.object(victim).map(|v| v.position) else {
+            let Some(at) = victim
+                .and_then(|id| self.object(id).map(|v| v.position))
+                .or_else(|| self.object(rider)?.ai.as_ref()?.position_target())
+            else {
                 continue;
             };
             if let Some(i) = self.closest_free_point(ci, at) {
-                self.put_at_garrison_point(ci, rider, Some(victim), i);
+                self.put_at_garrison_point(ci, rider, victim, i);
             }
         }
         // trackTargets.
@@ -1037,10 +1075,11 @@ impl World {
             else {
                 continue;
             };
-            let Some(victim) = self.object(rider).and_then(|o| o.actor.target) else {
-                continue;
-            };
-            let Some(target) = self.object(victim).map(|v| v.position) else {
+            let victim = self.object(rider).and_then(|o| o.actor.target);
+            let Some(target) = victim
+                .and_then(|id| self.object(id).map(|v| v.position))
+                .or_else(|| self.object(rider)?.ai.as_ref()?.position_target())
+            else {
                 continue;
             };
             let Some(new) = self.closest_free_point(ci, target) else {
@@ -1055,7 +1094,7 @@ impl World {
             if d2(new_point) < d2(current) {
                 self.remove_from_garrison_point(ci, rider);
                 let _ = ours;
-                self.put_at_garrison_point(ci, rider, Some(victim), new);
+                self.put_at_garrison_point(ci, rider, victim, new);
             }
         }
     }

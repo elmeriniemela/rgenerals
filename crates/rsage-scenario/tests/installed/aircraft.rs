@@ -106,6 +106,30 @@ fn raptor_sortie() {
     }));
 }
 
+/// A ground attack queued while parked survives takeoff; the Raptor empties its
+/// clip into the location, then returns and reloads as after an object attack.
+#[test]
+fn raptor_force_fire_sortie() {
+    play(json!({
+        "money": [[1, 3000]],
+        "objects": [
+            [1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+            [1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 1}],
+            [780, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [781, 1, {"type": "do_force_attack_ground", "position": [1100.0, 600.0, 40.0]}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 1200, "object": 3, "see": "The jet fired all four missiles at the ground location", "shots": 4},
+            {"tick": 2000, "object": 3, "see": "It returned and reloaded after the ground attack", "state": "AI_IDLE", "near": [429, 523], "within": 10},
+        ],
+    }));
+}
+
 /// The Supply Drop Zone calls a cargo plane every two minutes; six crates parachute onto
 /// it and pay out.
 #[test]

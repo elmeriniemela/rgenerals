@@ -235,6 +235,13 @@ impl App {
         }
         let pick = input::pick(&self.terrain, &self.player, self.cursor);
         let now = Instant::now();
+        if self.ctrl
+            && let Some(message) = input::force_fire_message(&self.player, pick)
+        {
+            self.send(message);
+            self.last_click = None;
+            return;
+        }
         if let (Some(input::Pick::Actor(id)), Some((at, last))) = (pick, self.last_click)
             && id == last
             && now.duration_since(at) < Duration::from_millis(400)

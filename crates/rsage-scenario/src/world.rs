@@ -87,6 +87,7 @@ impl World {
                         }
                         rsage_sim::ai::AI_MOVE_AND_TIGHTEN => "AI_MOVE_AND_TIGHTEN",
                         rsage_sim::ai::AI_ATTACK_OBJECT => "AI_ATTACK_OBJECT",
+                        rsage_sim::ai::AI_ATTACK_POSITION => "AI_ATTACK_POSITION",
                         rsage_sim::ai::AI_ATTACK_MOVE_TO => "AI_ATTACK_MOVE_TO",
                         rsage_sim::ai::AI_GUARD => "AI_GUARD",
                         rsage_sim::ai::AI_HUNT => "AI_HUNT",

@@ -5,6 +5,39 @@ The original non-turret aim/fire state sequence (`AIAttackAimAtTargetState`,
 ([OBJECTS](OBJECTS.md#message-and-frame-loop)); turreted vehicles add the turret AI
 below.
 
+## Ground-position attacks
+
+`MSG_DO_FORCE_ATTACK_GROUND` now reaches `AIGroup::groupAttackPosition`,
+`privateAttackPosition` and AI_ATTACK_POSITION. Ctrl+left click on empty ground
+in the viewer sends this message. The gun keeps attacking the fixed location until
+stopped, replaced by another order or out of ammunition; it never adopts an object
+standing there as a direct-hit victim. A rifle without a damage radius hits nothing,
+while shells and missiles explode through the shared projectile and splash code.
+
+| Step | Source | Rust |
+|---|---|---|
+| Dispatch | `GameLogicDispatch::MSG_DO_FORCE_ATTACK_GROUND`: busy groups temporarily lock primary; permanent locks win | `World::dispatch` |
+| Group | `AIGroup::groupAttackPosition`, `TransportAIUpdate::privateAttackPosition`: occupants with a ground weapon in range receive the point; enclosing garrisons test their best free fire point | `objects/attack_position`, `group_attack_position`, `passenger_can_attack_position` |
+| Goal | `AIUpdateInterface::privateAttackPosition`: clear the old path, clip a player goal, no goal object | `Ai::attack_position`, `attack_position_order` |
+| Weapon | `WeaponSet::chooseBestWeaponForTarget(NULL)`: locked slot, otherwise primary | `choose_position_weapon` |
+| Attack | `AIAttackState`, `outOfWeaponRangePosition`, `AIAttackApproachTargetState`: aim/fire, LOS, maximum/minimum range and a fixed-position attack path | shared attack machine and `motion::Approach` |
+| Turret | `TurretAI` aims at the position and uses its normal pre-attack/reload timings | positional inputs to the shared turret machine (internal target ID 0 denotes a point) |
+| Shot | `Weapon::privateFireWeapon`, `fireWeaponTemplate`: position target without a primary victim | `World::fire_at`, shared projectile launch and blast damage |
+| Contain | `GarrisonContain` chooses a fire point toward the target position; `AIGroup::groupIdle` forwards stop when the building has no AI of its own | `objects/contain`, stop dispatch |
+| Runway jet | `JetAIUpdate::aiDoCommand`: hold the position order through takeoff, return when empty | `JetCommand::AttackPosition` |
+
+Evidence is source-derived behavior plus local integration: installed `play` tests
+`combat::crusader_force_fires_out_of_range_then_stops`,
+`ranger_force_fire_at_a_point_has_no_direct_victim`,
+`tomahawk_force_fire_from_inside_minimum_range`,
+`transport::garrison_force_fire_and_stop` and `aircraft::raptor_force_fire_sortie`.
+The Crusader case replaces an in-progress move and continues after its splash victim
+is gone. No graphical review or stock-executable comparison has been performed.
+
+Not ported: forced object tracking (`AI_FORCE_ATTACK_OBJECT`), finite shot limits,
+contact/mine-clearing position attacks and SpawnBehavior's slave forwarding.
+Ground-position DEPLOY weapons report an explicit unsupported boundary.
+
 ## Original path and implemented boundary
 
 Projectile guns (the Crusader) share this lifecycle and fire through [PROJECTILE](PROJECTILE.md).

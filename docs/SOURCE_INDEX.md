@@ -20,6 +20,7 @@ SHA-256 of every file they read.
 | Weapons, armor, damage | Weapon, Armor, ActiveBody, Damage, Damage.h | sim/armor, damage_types, weapon_set | [ATTACK](ATTACK.md#weapons-armor-and-damage) |
 | Range geometry | PartitionManager (distance), Weapon (range), Geometry | sim/geometry | [ATTACK](ATTACK.md#weapon-range-geometry) |
 | Targeting, idle acquisition | AI (`findClosestEnemy`), AIUpdate, AIStates, PartitionManager | objects/targeting, ai | [ATTACK](ATTACK.md#targeting) |
+| Ground-position attacks | GameLogicDispatch, AIGroup, AIUpdate, AIStates, WeaponSet, GarrisonContain | sim/ai, objects/attack_position, motion | [ATTACK](ATTACK.md#ground-position-attacks) |
 | Attack-move, guard | AIStates, AIGuard, AIGroup, PolygonTrigger | sim/ai/guard, ai | [ATTACK](ATTACK.md#attack-move) |
 | Turrets | TurretAI | sim/turret | [PROJECTILE](PROJECTILE.md) |
 | Partition, positions | PartitionManager, Geometry, Object | sim/partition | [PARTITION](PARTITION.md) |

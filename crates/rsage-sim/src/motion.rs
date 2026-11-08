@@ -274,7 +274,7 @@ impl Motion {
     }
 
     // ---- AIUpdateInterface helpers ----------------------------------------
-    fn destroy_path(&mut self) {
+    pub(crate) fn destroy_path(&mut self) {
         self.path = None;
         self.waiting_for_path = false;
         self.goal_type = GoalType::None;
@@ -421,9 +421,11 @@ impl Motion {
                 return;
             }
             self.is_attack_path = false;
-            if let Some(t) = victim {
+            if let Some(t) = victim
+                && let Some(object) = t.query.victim
+            {
                 // Find a pathable destination near the victim.
-                let mut dest = t.query.victim.unwrap().position;
+                let mut dest = object.position;
                 ctx.finder.adjust_to_possible_destination(
                     &self.mover,
                     ctx.units,
@@ -1206,6 +1208,18 @@ impl Repath for ApproachRepath<'_> {
             return true;
         }
         self.f.approach_timestamp = ctx.now;
+        if self.target.query.victim.is_none() {
+            // AIAttackApproachTargetState::computePath: a fixed position only
+            // repaths when forced, and still uses computeAttackPath for min range.
+            st.adjusts_destination = true;
+            self.f.stop_if_in_range = false;
+            st.goal = self.target.center;
+            if force {
+                st.waiting = true;
+                m.request_attack_path(ctx, 0, st.goal);
+            }
+            return true;
+        }
         let victim = self.target.query.victim.unwrap().position;
         if !force && is_same_position(ctx.position, self.f.prev_victim, victim) {
             return true;

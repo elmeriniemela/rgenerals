@@ -195,3 +195,10 @@ particles are drawn.
 `scenarios/skirmish-play-gla.json`: let enemy USA tanks destroy one of your Technicals.
 Its dying body now receives the stock random impulse before wreck cleanup. Check its
 motion against stock; pitch/roll remain simulated but drawn yaw-only.
+
+## Force fire on ground
+
+`scenarios/skirmish-play-usa.json`: select a Crusader or Tomahawk and Ctrl+left click
+empty ground. Check approach/retreat into range, repeated explosions at the point,
+and Stop or a replacement order. Try a garrisoned bunker and a parked Raptor too.
+Rifle shots at ground have no direct victim; forced object tracking is not ported.

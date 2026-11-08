@@ -29,6 +29,7 @@ pub mod hack;
 mod heal;
 pub use contain::{GarrisonData, TransportData};
 pub use heal::AutoHealData;
+mod attack_position;
 pub mod battle_plan;
 pub mod body;
 pub mod countermeasures;
@@ -759,6 +760,8 @@ pub enum Message {
     },
     /// MSG_DO_ATTACK_OBJECT.
     DoAttackObject { target: u32 },
+    /// MSG_DO_FORCE_ATTACK_GROUND.
+    DoForceAttackGround { position: [f32; 3] },
     /// MSG_DO_MOVETO.
     DoMoveTo { position: [f32; 3] },
     /// MSG_DO_ATTACKMOVETO.
@@ -1072,6 +1075,7 @@ struct JetFlags {
 pub(super) enum JetCommand {
     MoveTo([f32; 3]),
     Attack(u32),
+    AttackPosition([f32; 3]),
 }
 /// One extra weapon slot's `Weapon` state: ammo in clip, `m_whenWeCanFireAgain`,
 /// whether the delay is a clip reload, and the last shot frame.
@@ -1506,6 +1510,18 @@ impl ai::World for View<'_> {
     }
     fn attack_inputs(&self, id: u32, victim: u32) -> attack::Inputs {
         self.0.attack_inputs(id, victim)
+    }
+    fn position_attack_inputs(&self, id: u32, position: [f32; 3]) -> attack::Inputs {
+        self.0.position_attack_inputs(id, position)
+    }
+    fn position_attack_target(&self, id: u32, position: [f32; 3]) -> Option<motion::AttackTarget> {
+        self.0.position_attack_target(id, position)
+    }
+    fn choose_position_weapon(&self, id: u32) -> Option<usize> {
+        self.0.choose_position_weapon(id)
+    }
+    fn position_turret_inputs(&self, id: u32, position: [f32; 3]) -> Option<crate::turret::Inputs> {
+        self.0.position_turret_inputs(id, position)
     }
     fn turret_inputs(&self, id: u32, victim: u32) -> Option<crate::turret::Inputs> {
         self.0.turret_inputs(id, victim)
@@ -3029,6 +3045,9 @@ impl World {
         j.return_to_base = 0;
         let mobile = true;
         match cmd {
+            JetCommand::AttackPosition(position) => {
+                self.attack_position_order(id, position, source)
+            }
             JetCommand::MoveTo(position) => {
                 self.command(id, source, |ai, view, rng, effects, data, ctx| {
                     let ModuleData::AiUpdate {
@@ -3251,9 +3270,14 @@ impl World {
                 && let Some(mut module) = self.objects[index].as_mut().unwrap().ai.take()
             {
                 let target = module
-                    .motion()
-                    .and_then(|m| m.requested_victim())
-                    .and_then(|v| self.attack_target(id, v));
+                    .position_target()
+                    .and_then(|p| self.position_attack_target(id, p))
+                    .or_else(|| {
+                        module
+                            .motion()
+                            .and_then(|m| m.requested_victim())
+                            .and_then(|v| self.attack_target(id, v))
+                    });
                 let ((), outcome) = self.with_motion(index, false, |_, ctx| {
                     if let Some(ctx) = ctx {
                         module.do_pathfind(ctx, target.as_ref());
@@ -3966,6 +3990,9 @@ impl World {
         for note in effects.boundaries {
             self.boundary(id, note);
         }
+        for call in effects.weapon_calls {
+            self.weapon_call(index, call);
+        }
         self.apply_motion(index, outcome);
         if notified {
             // friend_notifyStateMachineChanged -> wakeUpNow on the AI update module.
@@ -4180,6 +4207,33 @@ impl World {
                     );
                 }
             }
+            Message::DoForceAttackGround { position } => {
+                let Some(members) = group else { return };
+                // MSG_DO_FORCE_ATTACK_GROUND temporarily locks primary for a busy
+                // group; permanent locks (e.g. Ranger flashbangs) take precedence.
+                let busy = members.iter().any(|&id| {
+                    self.object(id)
+                        .and_then(|o| o.ai.as_ref())
+                        .is_some_and(|a| !a.is_idle())
+                });
+                for &id in &members {
+                    if let Some(i) = self.index(id) {
+                        if busy {
+                            self.set_weapon_lock(i, 0, false);
+                        } else {
+                            self.release_weapon_lock(i, false);
+                        }
+                    }
+                }
+                self.group_attack_position(&members, position, CommandSource::Player);
+                if busy {
+                    for id in members {
+                        if let Some(i) = self.index(id) {
+                            self.release_weapon_lock(i, false);
+                        }
+                    }
+                }
+            }
             Message::Dock { target } => {
                 if let Some(members) = group {
                     self.group_dock(&members, target);
@@ -4343,6 +4397,18 @@ impl World {
             }
             Message::DoStop => {
                 let Some(members) = group else { return };
+                // AIGroup::groupIdle: a container without its own AI (a
+                // garrisoned building) forwards stop to all occupants.
+                let members: Vec<_> = members
+                    .into_iter()
+                    .flat_map(|id| {
+                        let mut stop = vec![id];
+                        if self.object(id).is_some_and(|o| o.ai.is_none()) {
+                            stop.extend(self.riders(id));
+                        }
+                        stop
+                    })
+                    .collect();
                 for id in members {
                     let o = self.object(id).unwrap();
                     let projectile = self.templates[o.template].is_kind_of("PROJECTILE");
@@ -4820,6 +4886,9 @@ impl World {
         }
         if let Some(target) = effects.fired {
             self.fire(index, target, emit);
+        }
+        if let Some(position) = effects.fired_position {
+            self.fire_at(index, 0, Some(position), emit);
         }
         for call in effects.weapon_calls {
             self.weapon_call(index, call);
@@ -5732,6 +5801,15 @@ impl World {
     }
     /// The ported weapon/body arithmetic for one shot.
     fn fire(&mut self, index: usize, target: u32, emit: &mut impl FnMut(Event)) {
+        self.fire_at(index, target, None, emit);
+    }
+    fn fire_at(
+        &mut self,
+        index: usize,
+        target: u32,
+        position: Option<[f32; 3]>,
+        emit: &mut impl FnMut(Event),
+    ) {
         // OBJECT_STATUS_IS_FIRING_WEAPON blows an undetected defector's cover.
         self.objects[index].as_mut().unwrap().defector_until = 0;
         let tick = self.tick;
@@ -5745,6 +5823,10 @@ impl World {
             .slot(slot)
             .expect("the current weapon slot fires");
         let damage_type = d.damage_type;
+        if position.is_some() && damage_type == crate::damage_types::DamageType::Deploy {
+            self.boundary(id, "assault: ground-position deployment not ported");
+            return;
+        }
         let template = o.template;
         let (damage, reload_base, delay_base, clip) =
             (d.damage, d.reload_frames, d.delay_frames, d.clip_size);
@@ -5771,21 +5853,27 @@ impl World {
         };
         let delay = real_to_int_floor(delay_base as f32 / rate) as u32;
         // Weapon::privateFireWeapon: a DEPLOY shot begins an assault transport's assault.
-        if damage_type == crate::damage_types::DamageType::Deploy {
+        if damage_type == crate::damage_types::DamageType::Deploy && position.is_none() {
             self.begin_assault(index, target);
         }
-        let j = self.index(target).unwrap();
+        let j = self.index(target);
         // A sneaky targeting offset turns the shot into one at a position behind the jet.
-        let aim = self.sneaky_offset(target).map(|offset| {
-            let p = self.objects[j].as_ref().unwrap().position;
-            [p[0] + offset[0], p[1] + offset[1], p[2]]
+        let aim = position.or_else(|| {
+            self.sneaky_offset(target).map(|offset| {
+                let p = self.objects[j.unwrap()].as_ref().unwrap().position;
+                [p[0] + offset[0], p[1] + offset[1], p[2]]
+            })
         });
         // A projectile weapon deals no damage until its shell detonates; an instant
         // shot at a position without a radius hits nothing.
         let hit = if projectile || blast.is_some() || aim.is_some() {
             None
         } else {
-            match self.hit(j, raw_damage, damage_type) {
+            match self.hit(
+                j.expect("object shot has a victim"),
+                raw_damage,
+                damage_type,
+            ) {
                 Some(hit) => Some(hit),
                 None => return,
             }
@@ -5794,7 +5882,7 @@ impl World {
             && damage_type == crate::damage_types::DamageType::Status
             && !hit.died
         {
-            self.do_status_damage(j, status, hit.damage);
+            self.do_status_damage(j.unwrap(), status, hit.damage);
         }
         let source = self.objects[index].as_mut().unwrap();
         source.actor.shots += 1;
@@ -5833,9 +5921,9 @@ impl World {
             source.force_reload_at = tick + auto_reload_when_idle;
             self.wake_firing_tracker(index, tick + auto_reload_when_idle);
         }
-        self.faerie_fire_shot(index, Some(target));
+        self.faerie_fire_shot(index, j.map(|_| target));
         match (hit, blast) {
-            (Some(hit), _) => self.finish_hit(id, j, hit, &death_type, emit),
+            (Some(hit), _) => self.finish_hit(id, j.unwrap(), hit, &death_type, emit),
             (None, Some(weapon)) => self.fire_blast(
                 index,
                 target,

@@ -281,6 +281,18 @@ fn on_screen_units(
         .collect()
 }
 
+/// Ctrl+left click on ground: MSG_DO_FORCE_ATTACK_GROUND.
+pub fn force_fire_message(player: &Playback, pick: Option<Pick>) -> Option<Message> {
+    if selection(player).is_empty() {
+        return None;
+    }
+    let position = match pick? {
+        Pick::Ground(p) => p,
+        Pick::Actor(_) => return None,
+    };
+    Some(Message::DoForceAttackGround { position })
+}
+
 /// Right click: `CommandXlat::evaluateContextCommand` for the ported commands.
 pub fn context_message(player: &Playback, pick: Option<Pick>) -> Option<Message> {
     let local = player.local?;

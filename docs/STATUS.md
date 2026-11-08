@@ -23,6 +23,7 @@ an executable oracle is not a goal (D32). Feature docs own scope, limits and evi
 | Attack states, turning to aim, idle acquisition, [stealth](ATTACK.md#stealth) | Subset | D, S | [ATTACK](ATTACK.md) |
 | Target acquisition (`findClosestEnemy`, attack priorities) | Subset | D | [ATTACK](ATTACK.md#targeting) |
 | Attack-move and guard orders, trigger-area guards | Subset | D | [ATTACK](ATTACK.md#attack-move) |
+| Ground-position attacks and player force fire | Subset | D, L | [ATTACK](ATTACK.md#ground-position-attacks) |
 | Logical ground terrain, LOS | Subset | D, L | [TERRAIN](TERRAIN.md#logical-ground-terrain-provider) |
 | Ground classification and original route search | Subset | D, L | [PATHFINDING](PATHFINDING.md) |
 | PhysicsBehavior translation, tumbling, bounce | Subset | D | [LOCOMOTOR](LOCOMOTOR.md#ground-force-and-translation-physics) |
@@ -56,5 +57,4 @@ an executable oracle is not a goal (D32). Feature docs own scope, limits and evi
 | Campaigns, Generals Challenge | Not started | – | [PLAN](PLAN.md) |
 | rsage saves/replays, LAN/direct IP | Not started | – | [PLAN](PLAN.md) |
 
-Remaining gameplay dependencies: sequential script waits, grid water,
-full targeting/outer AI, module lifecycle/sleep calculation, death/experience callbacks.
+Remaining gameplay dependencies: sequential script waits, grid water, full targeting/outer AI, module lifecycle/sleep calculation, death/experience callbacks.
