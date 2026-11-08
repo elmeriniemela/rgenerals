@@ -486,7 +486,7 @@ impl World {
     }
     /// `Object::removeUpgrade`: forget them; modules they activated may fire again
     /// (`UpgradeMux::resetUpgrade`).
-    fn remove_object_upgrades(&mut self, index: usize, names: &[String]) {
+    pub(super) fn remove_object_upgrades(&mut self, index: usize, names: &[String]) {
         for name in names {
             let o = self.objects[index].as_mut().unwrap();
             o.object_upgrades.remove(name);

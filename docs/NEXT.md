@@ -12,7 +12,8 @@ are still stubs or notes. Then step 8's fog part 2 and the user play-test.
 `TempWeaponBonusHelper`/weapon status and collision response on every object that has
 them, each with its own module kind so the factory report counts ports honestly. The
 death lifecycle notes the 54k run still reaches (fling phases, a shell's physics push,
-OCL `LIKE_EXISTING` placement) go with them.
+OCL `LIKE_EXISTING` placement) go with them. Done: `UpgradeDie` (lost drones can be bought
+again).
 
 ## First reads
 

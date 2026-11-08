@@ -97,7 +97,10 @@ upgrade module types stay a boundary note.
 `ObjectCreationUpgrade` runs its OCL at the object; a created `SlavedUpdate` object serves its
 source once a second: repair a master below `RepairWhenBelowHealth%`, close on its victim, or
 return within `GuardMaxRange`, and dies with the master (the original disables it to crash).
-`base::humvee_drone` covers it. Not ported: scouting, drone spotting's range bonus,
+`base::humvee_drone` covers it. OCL objects take their source as producer, and a drone's
+`UpgradeDie` takes its upgrade off that producer (`Object::removeUpgrade` resets the upgrade
+modules it fired), so a lost drone can be bought again (`base::lost_drone_can_be_bought_again`).
+Not ported: scouting, drone spotting's range bonus,
 repair timing and sparks, drone-only weapon conditions.
 
 ## Battle plans

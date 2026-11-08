@@ -230,3 +230,31 @@ fn strategy_center_plan() {
         ],
     }));
 }
+
+/// Missile Defenders shoot down a Humvee's Battle Drone: its UpgradeDie takes the drone
+/// upgrade off the Humvee, so the Humvee buys a second drone ($300 again).
+#[test]
+fn lost_drone_can_be_bought_again() {
+    play(json!({
+        "money": [[1, 5000], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaVehicleHumvee", [450.0, 500.0, 43.75]],
+            [2, 2, "AmericaInfantryMissileDefender", [1100.0, 480.0, 43.75]],
+            [3, 2, "AmericaInfantryMissileDefender", [1100.0, 500.0, 43.75]],
+            [4, 2, "AmericaInfantryMissileDefender", [1100.0, 520.0, 43.75]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaBattleDrone"}],
+            [200, 2, {"type": "create_selected_group", "new_group": true, "objects": [2, 3, 4]}],
+            [201, 2, {"type": "do_attack_object", "target": 5}],
+            [940, 2, {"type": "do_move_to", "position": [1500.0, 500.0, 0.0]}],
+            [1000, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaBattleDrone"}],
+        ],
+        "expect": [
+            {"tick": 900, "object": 5, "see": "The first drone hovers over the Humvee", "unit": "AmericaVehicleBattleDrone", "money": 4700},
+            {"tick": 940, "object": 5, "see": "The Missile Defenders shot it down", "removed": true},
+            {"tick": 1300, "object": 12, "see": "The second drone bought for $300 hovers there", "unit": "AmericaVehicleBattleDrone", "money": 4400, "altitude": 50},
+        ],
+    }));
+}

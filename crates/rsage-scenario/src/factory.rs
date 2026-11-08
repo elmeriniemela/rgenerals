@@ -1360,11 +1360,15 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 delay: real(fields, "WorkerRespawnDelay", 0.0) as u32,
                 regen: real(fields, "HoleHealthRegen%PerSecond", 0.0),
             },
+            "UpgradeDie" => ModuleData::UpgradeDie {
+                tag,
+                mux: die_mux(fields)?,
+                upgrade: field_text(fields, "UpgradeToRemove").unwrap_or_default(),
+            },
             "EjectPilotDie"
             | "FXListDie"
             | "KeepObjectDie"
             | "SpecialPowerCompletionDie"
-            | "UpgradeDie"
             | "DamDie"
             | "CrushDie" => ModuleData::UnportedDie {
                 tag,

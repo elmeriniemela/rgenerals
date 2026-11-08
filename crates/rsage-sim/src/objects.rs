@@ -316,6 +316,12 @@ pub enum ModuleData {
         tag: String,
         weapon: String,
     },
+    /// UpgradeDie: the producer loses `UpgradeToRemove` (the drone it bought).
+    UpgradeDie {
+        tag: String,
+        mux: death::DieMux,
+        upgrade: String,
+    },
     /// A die module whose effects are not ported (recorded when it applies).
     UnportedDie {
         tag: String,
@@ -436,6 +442,7 @@ impl ModuleData {
             | Self::BattlePlan { tag, .. }
             | Self::Crate { tag, .. }
             | Self::StealthDetector { tag, .. }
+            | Self::UpgradeDie { tag, .. }
             | Self::UnportedDie { tag, .. }
             | Self::DiagnosticSleep { tag, .. }
             | Self::Projectile { tag, .. }
@@ -4113,6 +4120,7 @@ impl World {
                 | ModuleData::InstantDeath { .. }
                 | ModuleData::InactiveBody { .. }
                 | ModuleData::RebuildHoleExpose { .. }
+                | ModuleData::UpgradeDie { .. }
                 | ModuleData::UnportedDie { .. } => {
                     unreachable!("non-update module")
                 }
@@ -4468,6 +4476,20 @@ impl World {
                     ..
                 } if mux.applicable(death, level, &status) => {
                     self.expose_rebuild_hole(index, &hole, max_health);
+                }
+                ModuleData::UpgradeDie { mux, upgrade, .. }
+                    if mux.applicable(death, level, &status) =>
+                {
+                    let producer = self.objects[index].as_ref().unwrap().producer;
+                    if let Some(p) = self.index(producer)
+                        && self.objects[p]
+                            .as_ref()
+                            .unwrap()
+                            .object_upgrades
+                            .contains(&upgrade)
+                    {
+                        self.remove_object_upgrades(p, &[upgrade]);
+                    }
                 }
                 ModuleData::UnportedDie { mux, name, .. }
                     if mux.applicable(death, level, &status) =>
@@ -5706,6 +5728,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::LockWeapon { .. }
         | ModuleData::InstantDeath { .. }
         | ModuleData::RebuildHoleExpose { .. }
+        | ModuleData::UpgradeDie { .. }
         | ModuleData::UnportedDie { .. } => !update,
         ModuleData::OclUpdate { .. }
         | ModuleData::ParticleCannon { .. }

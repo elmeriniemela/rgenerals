@@ -179,6 +179,9 @@ impl World {
         source: u32,
     ) {
         let now = self.tick;
+        if let Some(index) = self.index(id) {
+            self.objects[index].as_mut().unwrap().producer = source;
+        }
         if g.max_frames > 0
             && let Some(handle) = self.lifetime_handle(id)
         {

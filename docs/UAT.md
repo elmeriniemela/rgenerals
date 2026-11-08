@@ -42,3 +42,6 @@ neighbour along if needed) and the dozer passes.
 
 USA AI Rangers keep firing rifles after the AI buys flash-bang grenades; they never
 throw a grenade on their own.
+
+Upgrades: let enemy Missile Defenders shoot down a Humvee's drone. The Humvee's drone
+button becomes available again and buys a new drone.
