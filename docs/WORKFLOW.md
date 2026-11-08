@@ -118,7 +118,8 @@ placement, local links and the STATUS/NEXT budgets.
 | SOURCE_INDEX | One row per subsystem: original files, Rust modules, doc | When a subsystem is added |
 | DECISIONS | Durable choices and their tradeoffs | When a new choice is settled |
 | PLAN | Milestones and long-term requirements | When the roadmap changes |
-| README | Setup and entry points | When setup changes |
+| README | Setup, build, play and test commands | When setup changes |
+| CLI | Every command-line tool: usage and purpose | When a command or flag changes |
 
 Default `rg` excludes the reference trees and generated vectors through `.rgignore`;
 explicitly use `rg --no-ignore <pattern> assets/<tree>/<path>` for targeted

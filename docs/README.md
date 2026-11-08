@@ -56,4 +56,4 @@ cargo test --profile checked --locked -p rsage-compat -p rsage-assets -p rsage-s
 
 Without `artifacts/stock.json`, the game-data tests warn and skip.
 
-Source and licensing: [NOTICE](NOTICE.md), [LICENSE](LICENSE.md).
+Every command-line tool: [CLI](CLI.md). Source and licensing: [NOTICE](NOTICE.md), [LICENSE](LICENSE.md).

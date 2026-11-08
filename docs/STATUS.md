@@ -10,7 +10,7 @@ Evidence: **S** synthetic, **D** source-derived (extracted original routines), *
 
 | Capability | Status | Evidence | Doc |
 |---|---|---|---|
-| CLI inspection and JSON reports | Done | S, L | [README](README.md) |
+| CLI inspection and JSON reports | Done | S, L | [CLI](CLI.md) |
 | Profiles, SHA-256 change detection, BIG indexing, VFS precedence | Done | S, L | [DEFINITIONS](DEFINITIONS.md#compatibility-foundation-evidence) |
 | INI lines/tokens, RNG streams, CRC/XferCRC, selected x87 conversions | Subset | D | [DEFINITIONS](DEFINITIONS.md#compatibility-foundation-evidence) |
 | All stock INI definitions via generated original tables | Subset | D, L | [DEFINITIONS](DEFINITIONS.md) |
