@@ -1,90 +1,120 @@
-# Project steering review (2026-11-07)
+# Project steering review (2026-11-08)
 
-A fresh review measured at `5753958`, the first since the 2026-11-05 review was retired.
-Estimates are labelled.
+Measured at `2345afd`. Replaces the outdated review at `5753958`.
+This review changes no implementation or roadmap. Evidence is source-derived or
+local integration; no graphical checks or gameplay suite were run for the review.
 
 ## Position
 
-The port is in milestone 6 (first complete skirmish), at step 6 of its PLAN sequence:
-NEXT is filling in the player's USA roster through the shared command set. The last two
-days covered 49 commits since `95ee8f0` (+13.5k/−0.7k lines in `crates`). They delivered
-fog part 1, the playable command bar, special powers with payload delivery, runway jet
-sorties, stealth and detection, crushing, burning, subdual and status damage, and most of
-the USA roster's abilities. They also started on China and GLA (gatherers, hacks,
-tunnels, Combat Bikes). Step 5 (damage lifecycle) is only partly done and fog part 2 is
-still open. A human can launch all three skirmishes. Nothing has been play-tested
-against the stock game yet: every STATUS row is S, D or L.
+Milestone 6 is the closest exit: the stock USA AI now has a whole-skirmish
+regression, damage/collision work has landed, and implemented fog changes await
+user review. The remaining USA tech tree and active-opponent acceptance need
+closure. Since the previous review, 36 commits changed 84 files in `crates`
+(+6,421/−658 lines), mostly completing shared AI, damage, collision and visibility
+paths. Every stock template constructs, but construction is not a complete
+playable tech tree. STATUS still labels every capability with synthetic (S),
+source-derived (D) or local integration (L) evidence.
 
-| Measure | Value |
+| Measure | Current evidence |
 |---|---|
-| Factory world (`rsage --json sim factory`, 2.4 s) | 2,068 of 2,115 templates built. 172 module types: 55 report as ported, 117 as stubs. Instances: 13,259 ported, 12,413 stubs. 2,058 stub updates are due in the first 30 frames |
-| Metric reliability | Understated. At least 20 stub names drive real behavior through `ModuleData::Stub { name }` / `Kind::Unported { name }` matches. Examples: `SquishCollide` (`objects/payload.rs:320`), `OCLSpecialPower` (`scenario/templates.rs:481`), `SpecialAbility`, `DeliverPayloadAIUpdate`, `DeployStyleAIUpdate`, `TunnelContain` |
-| Real stub weight (estimate) | The top instance counts are tiny per-object helpers (`ObjectSMCHelper` 2115, `ObjectDefectionHelper` 1979, `Status`/`SubdualDamageHelper` 1668 each; 104–137 original lines each). Subdual and status damage already run inline (`armor.rs`, `damage_types.rs`). The player-visible stubs are `FXListDie` 1152, `TransitionDamageFX` 716, `TempWeaponBonusHelper`/`ObjectWeaponStatusHelper` 532, `PoisonedBehavior` 168, `CommandButtonHuntUpdate` 85, `ToppleUpdate` 76, `GenerateMinefieldBehavior` 63, `EjectPilotDie` 48, `CountermeasuresBehavior` 40 |
-| Templates that fail to build | 47. Unsupported locomotors: `None` 16 (bombs, Battleship), Hellfire Drone 4, flares, fire wall, wave. Turret weapon selection 8, `PreAttackType` 3, numeric domain 11, Demo Trap `AttackRange` 6 |
-| Original GameLogic | 186.6k `.cpp` lines (Object 116.6k, AI 33.3k, ScriptEngine 24.0k). Share ported, estimated: 40–50%, up from 25–35% on the module count and the new subsystems |
-| Rust | `rsage-sim` 49.1k lines (37.0k two days ago), scenario 10.9k, assets 13.3k, viewer 5.7k |
-| Gameplay tests (D35) | 56 installed tests. The one skirmish test, `skirmish::skirmish_start`, now pins only ticks 1–100. Nothing pins the stock AI's build, attack or victory any more |
-| Scripts | Sequential-script wait/timer actions are not ported (SCRIPTS "Team hooks"). China and GLA AI script calls landed in `5061a4c` but no test covers them |
-| UAT | One pending entry (the three playable skirmishes), down from 34 |
+| Factory construction | 2,115 templates, 2,115 objects at frame 0, no construction failures. At frame 30, 2,068 objects remain; expiry means this is not a construction success count. |
+| Module coverage | 173 reported names: 73 have ported instances, 101 have stub instances (SpawnBehavior occurs in both). 17,428 ported and 8,244 stub instances; 2,030 stub updates over 30 frames. Classification counts are not gameplay coverage percentages. |
+| Weighted stubs | ObjectSMCHelper 2,115; ObjectDefectionHelper 1,979; SubdualDamageHelper 1,668; ObjectWeaponStatusHelper and TempWeaponBonusHelper 532 each: together 6,826 of 8,244 stub instances. Smaller entries include OCLSpecialPower 196, SquishCollide 170, SpecialAbility 115, GenerateMinefieldBehavior 63 and CountermeasuresBehavior 40. Some already drive behavior outside stub dispatch. |
+| Original source | GameLogic Object: 233 `.cpp` files / 116,615 lines; AI: 12 / 33,262; ScriptEngine: 5 / 24,001; Map: 3 / 4,761; System: 6 / 7,918. Total 186,557 lines. SOURCE_INDEX maps subsystems, not completed functions: ported source share cannot be measured from it. Withdraw the previous unsupported 40–50% estimate. |
+| Rust source | `src/**/*.rs`: sim 48,941 lines, scenario 8,644, assets 11,361, viewer 6,069. Includes in-source tests and generated code; not a ported C++ percentage. |
+| Installed evidence | 76 `#[test]` functions across installed modules, including content checks. `skirmish::usa_ai_destroys_an_idle_player` checks construction, a first wave and destruction by tick 19,100. Inspected, not rerun this review. |
+| User acceptance | UAT retains the playable skirmishes and pending AI, damage, movement and fog observations. Pending entries do not establish comparison with stock. |
+
+Fresh measurements used `cargo run --profile checked -p rsage-cli -- --json sim
+factory --profile artifacts/stock.json`, repeated with `--frames 0`. Reports remain
+local at `artifacts/steering-factory.json` and
+`artifacts/steering-factory-initial.json`. History is `5753958..2345afd`; source
+counts are read-only inventories of the [SOURCE_INDEX](SOURCE_INDEX.md) directories.
+No comparable verification timings were gathered, so no verification-cost trend is
+claimed. Commit count demonstrates activity, not an estimated release date.
+
+## Previous recommendations reassessed
+
+- **Reached USA AI paths: followed.** `9d7ec77` through `6f0a482` added common
+  targets, command-button hunts/abilities, hooks, transport loading, displacement
+  and the whole-skirmish test. [SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai)
+  owns the residual list. Its documented 54,000-frame idle-opponent run is existing
+  evidence, not a run repeated here. Deferring waits was correct for this slice:
+  SkirmishAmerica uses none of the unported wait actions.
+- **Damage/collision: substantially followed.** `814d646`, `7743e99`, `20021c2`,
+  `ae44df3`, `37139ee` and `ffdf99c` added damage states, poison, pilots, toppling,
+  collisions and fire spread. The old review wrongly treated FXListDie and
+  TransitionDamageFX as missing gameplay death logic; `3b16719` identifies them as
+  client-only. Do not reopen step 5 to implement FX as simulation behavior.
+- **Fog and milestone scope: followed in part.** PLAN now has an explicit exit,
+  separates completed commands from remaining USA roster, and places other factions
+  in milestone 7. `5b7b90b`, `f5e808d` and `a47463e` delivered view objects, sight
+  bonuses and ghosts. Deferring GLA shrouders and China spying fits milestone 7.
+- **Coverage classification: partial.** More typed modules and client-only
+  classifications landed; name-dispatched behavior remains. Converting every stub
+  mechanically is not itself the next gameplay outcome.
+- **“47 failed templates”: reject the premise.** Frame-0 construction has no
+  failures; frame-30 survivors were misread. `factory_report` separately records
+  frozen probe projection errors and movement errors. The 1,248 “probe needs a
+  primary weapon” and 453 “probe requires one ActiveBody” entries are not failed
+  construction. Movement errors matter where the active loader consumes them.
 
 ## Risks and blockers
 
 | Impact | Kind | Area | Evidence | Consequence if ignored | Mitigation |
 |---|---|---|---|---|---|
-| High | Plan | The stock AI has no definition of done | The AI's gaps are spread across docs: SCRIPTS ("Wait/timer actions are not ported", other boundary notes), STATUS ("full targeting/outer AI", collision). There is no single list. `skirmish::skirmish_start` stops at tick 100 because later moves are still changing, which is correct for unfinished behavior | Nobody can say when the AI is complete enough to test as a whole or to play-test against stock. The open pieces (waits, collision, fog part 2 inputs) keep getting deferred behind roster work | List the script actions, conditions and AI paths the stock USA AI reaches that are still unported, in SCRIPTS. Finish them as one task. Each piece gets focused tests as it is ported (as `team_scripts` already does). A whole-skirmish outcome test belongs at the end, once the list is empty |
-| High | Plan | Milestone 6 has no closing gate | NEXT is step 6 of milestone 6, but its work now includes China/GLA hacks, tunnels and bikes (milestone 7 content). Step 5 and fog part 2 are "still open". STATUS line 4 still says "step 3" | Milestone 6 stays open while work drifts into milestone 7 breadth. The USA-vs-USA game never gets declared complete and play-tested against stock, which is the only evidence D32 accepts | Write a milestone 6 exit list (USA buttons, fog part 2, the AI's reached-but-unported list empty, one user play-test session against stock) and close it before more non-USA rosters |
-| High | Fidelity | Damage-state and death presentation stubs | `TransitionDamageFX` 716 and `FXListDie` 1152 stubs. `ToppleUpdate` 76, `EjectPilotDie` 48, `PoisonedBehavior` 168 and `TempWeaponBonusHelper` 532 also stubs | Poison (Toxin Tractor, Anthrax) does no damage over time, pilots don't eject, so veterancy doesn't carry over, trees don't topple and temporary weapon bonuses never expire. The player sees these differences in every fight | Finish PLAN step 5 as one task covering these modules, before the remaining roster parts |
-| Medium | Plan | The coverage metric is misleading | At least 20 stub names are matched by name to drive ported behavior. The factory still counts them as stubs | Steering and agents misjudge what is missing. It also breaks the "explicit inert stub" rule, because a stub that does something is neither a port nor inert | Give each name-matched module a `ModuleData` kind of its own, so the factory report is honest again. This is mechanical, from the generated tables |
-| Medium | Blocker | Fog part 2 and shroud | PARTITION "Not ported: shrouders (GPS scrambler, `doShroudCover`) … ghost objects". Its stealth note is stale, since `e11fa21` ported stealth | Enemy buildings disappear when they leave sight instead of staying as last-seen ghosts. The GPS Scrambler and the Spy Satellite's reveal don't work, so scouting and base memory differ from stock | Make fog part 2 (shrouders, ghost objects, `setShroudClearingRange`) the next task after step 5. Fix the PARTITION note |
-| Medium | Fidelity | Collision response and sequential script waits | STATUS "Remaining gameplay dependencies: collision response". SCRIPTS: "Wait/timer actions are not ported" | Units still overlap. AI sequential scripts skip their timing, so attack waves and garrison moves go out early | Port collision response as part of step 5. Port the wait/timer script actions in the AI-completion task |
-| Medium | Scope | 47 templates refuse to build | Factory definition failures: `None` locomotor for bombs (Carpet Bomb, MOAB, Daisy Cutter, Anthrax), the Hellfire Drone and turret weapon selection | Some general powers and upgrades (the MOAB, Carpet Bomb and Anthrax bomb powers, Hellfire Drone) fail when used, and milestone 7 powers depend on the same templates | Fix the remaining template failures in the roster task: falling bombs (`None` locomotor), then the turret selection kinds |
-| Low | Plan | Stale docs | STATUS headline "step 3" against NEXT "step 6". PARTITION lists stealth as not ported | New agents start from the wrong milestone state | Update both when the next task ends |
+| High | Blocker | Complete USA tree versus constructible templates | Fresh factory: unsupported HellfireDroneLocomotor for four variants, including base USA, and CountermeasureFlareLocomotor for two; CountermeasuresBehavior has 40 stub instances. `scenario/src/lib.rs` filters tech-tree products through `move_spec(...).is_ok()`. | A skirmish starts while a purchasable product remains unavailable; milestone 6's complete-tree exit is unmet. | Close USA production, upgrade and spawned-product lifecycles through active commands. Trace errors to consumers before claiming a power is blocked: payload bombs use a separate delivery path. |
+| High | Fidelity | Passive-opponent evidence is narrower than a playable AI | `installed/skirmish.rs` has start and idle-player tests. SCRIPTS retains unreached USA actions/conditions, recruitment/capture and teamAutoReinforce; difficulty is unported. | Player counterplay can reach an unported branch despite a boundary-free idle run. | Exercise defended bases, losses/rebuilding and neutral capture; port reached original team/AI paths. State the supported map/difficulty rather than inferring all difficulties from Normal evidence. |
+| High | Plan | Milestone exit needs human evidence | NEXT says fog changes are implemented; its remaining gate is UAT. UAT retains recent fog, collision and combat observations; PLAN step 7 is open. | Headless ports accumulate without identifying the differences D32 ultimately judges. | Keep UAT pending, give the existing viewer command, and finish USA work while the user reviews; close milestone 6 after the supported game is compared with stock. |
+| Medium | Rework | Module ownership and coverage disagree | `objects/payload.rs` recognizes SquishCollide and ParachuteContain through `ModuleData::Stub`; `objects/special_power.rs` executes SpecialAbility through `Kind::Unported`. OBJECTS claims ported behavior never dispatches by name. | Counts misdirect priorities; implementing a nominally missing module can duplicate existing behavior. | Consolidate ownership when extending its lifecycle and make report/document boundaries truthful; do not substitute detached registry cleanup for gameplay completion. |
+| Medium | Blocker | Shared faction and mission systems | PARTITION leaves shrouders/spying open; SCRIPTS names other generals' command-button waits and map-script/reinforcement gaps; GenerateMinefieldBehavior has 63 stub instances. | Unit slices cannot finish whole factions; campaigns cannot rely on the skirmish script subset. | After USA exit, port connected faction systems including script waits and command paths; defer general mission scripting to milestone 8 unless a roster needs it. |
+| Medium | Fidelity | Presentation cannot express much simulated behavior | VIEWER animates only Ranger-derived draw data; AIRCRAFT draws crash roll/pitch yaw-only; MODELS leaves original draw-condition selection open. | Human tests can mistake absent animation/FX for broken logic, and complete release remains beyond simulation breadth. | Record limits during USA review; implement shared draw-condition/turret/animation selection for milestone 7 instead of hand-authored unit visuals. |
 
 ## Recommended direction
 
-1. **Finish the stock USA AI's reached paths.** Outcome: a list in SCRIPTS of every
-   script action, condition and AI path the stock USA AI reaches on Tournament Desert that
-   is still a boundary (starting with the sequential-script wait/timer actions). Then port
-   each one, with focused tests as it lands. When the list is empty, add one installed
-   skirmish test pinning the AI's stable outcomes (base built, first attack reaching the
-   enemy, a result on a long run). That test then guards finished behavior.
-   Advances milestone 6's "against the stock USA AI" exit. Retires the open-ended AI
-   risk.
-2. **Damage lifecycle (finish PLAN step 5).** Outcome: `TransitionDamageFX` damage states,
-   `PoisonedBehavior`, `ToppleUpdate`, `EjectPilotDie`, `TempWeaponBonusHelper`/weapon
-   status and collision response on every object that has them. Give every name-matched
-   stub its own module kind, so the factory report counts ports honestly. Advances
-   milestone 6's "plays the same" tech-tree exit. Retires the damage-state fidelity risk
-   and the misleading metric.
-3. **Fog part 2 and the USA roster close.** Outcome: shrouders, ghost objects and the
-   shroud-clearing range changes, the bomb templates that still fail, and the remaining
-   NEXT step 6 parts (vehicle turrets, model condition states). Then a milestone 6 exit
-   checklist and one user play-test against stock. Advances and closes milestone 6.
-   Retires the risk that the milestone never closes.
+1. **Complete the USA production and upgrade product lifecycle (step 7).**
+   Outcome: base USA command sets can build, upgrade, spawn, lose and replace their
+   products in the shared world, including Hellfire drones and countermeasures.
+   Audit active consumers, not the legacy probe failure list. Stock-data acceptance
+   covers producer loss, interruption and upgrade cleanup. This retires the clearest
+   concrete complete-tech-tree blocker. Keep completed fog changes pending in UAT
+   during this work; do not invent more fog work to avoid waiting for the user.
+2. **Complete USA AI responses to an active opponent and the skirmish exit (step 8).**
+   Outcome: connected original team, recruitment/capture and rebuilding paths work
+   when the player contests the map or destroys the economy. Add focused installed
+   tests and a whole-skirmish defeat/victory result; the current long test checks
+   destruction and that the AI is not defeated, not the losing player's defeat.
+   Retain the idle-player regression and finish the user's USA comparison with stock.
+   This retires the assumption that one passive run defines the whole opponent.
+3. **Port connected faction concealment and area-denial systems (milestone 7).**
+   After milestone 6 exit, begin GLA mine creation/collision, shrouding and their
+   stock command/script availability waits. Outcome: complete creation-to-removal
+   and visibility behavior in active orders, not an isolated registry or diagnostic.
+   This is a bounded faction-wide subsystem with gaps visible in factory and feature
+   docs; follow with China's vision consumers. Keep broader campaign waits scoped
+   to their eventual missions unless this task reaches them.
 
-China and GLA roster work should wait until milestone 6 closes. It is milestone 7, and
-its shared systems (fog, damage lifecycle, command set) will be tested by then.
+The first two tasks close milestone 6; the third starts milestone 7. Fog review can
+proceed now with the user-only command:
 
-## Plan changes
+```bash
+cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json
+```
 
-- `docs/PLAN.md` milestone 6 sequence: add a final step "Exit: no reached stock-AI
-  boundaries on Tournament Desert, then a whole-skirmish outcome test, fog part 2 and a
-  user play-test of USA vs. the USA AI against the stock game".
-- `docs/PLAN.md` milestone 6 sequence: split step 6 into "command set and special powers
-  (done)" and "remaining USA roster". Move non-USA roster parts to milestone 7.
-- `docs/NEXT.md`: make finishing the AI's reached paths (sequential-script waits first) the active task
-  ahead of vehicle turrets. Put step 5's remaining modules next.
-- `docs/STATUS.md`: change the headline from "step 3" to milestone 6 step 6 with step 5
-  and fog part 2 open. Add "collision response" and "sequential script waits" to the
-  remaining dependencies.
+## Plan changes proposed
+
+- NEXT: after pending fog acceptance, make the complete USA product lifecycle the next implementation task with connected command/upgrade acceptance.
+- PLAN step 8: qualify reached-boundary coverage by supported map, difficulty and opponent interactions, and assert defeat/victory alongside the idle-player regression.
+- PLAN milestone 7: identify concealment/area-denial, required script waits and draw-condition selection as connected roster prerequisites, without moving full presentation ahead of milestone 6.
+- D22 and D32: retain both; observed progress supports whole-subsystem gameplay work and user comparison, not executable exactness.
+
+These are proposals only; no roadmap, decision or task brief was edited.
 
 ## Biggest strategic risk
 
-Throughput is high (49 commits in two days), but the work is spreading wider before
-milestone 6 is finished. The stock AI, the milestone's opponent, has open gaps that
-nobody tracks in one place. The coverage metric counts working modules as stubs, and
-nothing has been play-tested against the stock game. Roster breadth is easy to add, so
-it keeps beating the AI's remaining pieces and the damage lifecycle to the front of the
-queue. The fix is to give the AI a finite done list and finish it. Only then pin the
-skirmish as a whole, close milestone 6 with a user play-test, and after that widen to
-other factions.
+The risk has shifted from unchecked roster breadth to mistaking construction and a
+boundary-free passive match for complete gameplay. Recent commits reduced shared
+system gaps, but products can still be excluded by movement support, counterplay
+branches remain unexercised, and presentation limits complicate human comparison.
+Finish connected USA paths, obtain pending user evidence, then expand factions.
+Module percentages and an invented ported-source estimate cannot replace that exit.
