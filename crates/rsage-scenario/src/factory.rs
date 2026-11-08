@@ -1614,7 +1614,15 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 mux: die_mux(fields)?,
                 power: field_text(fields, "SpecialPowerTemplate").unwrap_or_default(),
             },
-            "DamDie" | "CrushDie" => ModuleData::UnportedDie {
+            // Whether each crush type (TOTAL, BACK, FRONT) has a sound; the percent only
+            // decides whether the client plays it.
+            "CrushDie" => ModuleData::CrushDie {
+                tag,
+                mux: die_mux(fields)?,
+                sounds: ["TotalCrushSound", "BackEndCrushSound", "FrontEndCrushSound"]
+                    .map(|sound| field_text(fields, sound).is_some_and(|s| !s.is_empty())),
+            },
+            "DamDie" => ModuleData::UnportedDie {
                 tag,
                 name: m.module.name.clone(),
                 mux: die_mux(fields)?,

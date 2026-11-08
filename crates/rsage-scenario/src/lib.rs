@@ -982,6 +982,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::UpgradeDie { .. } => ("UpgradeDie", true),
                 ModuleData::PowerCompletionDie { .. } => ("SpecialPowerCompletionDie", true),
                 ModuleData::TechBuilding { .. } => ("TechBuildingBehavior", true),
+                ModuleData::CrushDie { .. } => ("CrushDie", true),
                 ModuleData::Deletion { .. } => ("DeletionUpdate", true),
                 ModuleData::LeafletDrop { .. } => ("LeafletDropBehavior", true),
                 ModuleData::SpectreGunship { .. } => ("SpectreGunshipUpdate", true),

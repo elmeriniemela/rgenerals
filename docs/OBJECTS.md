@@ -447,6 +447,13 @@ beam is not presented.
 reaches the victim's center while moving toward it kills it with DAMAGE_CRUSH. The TNT and
 hijacker exceptions and `CrushableLevel` comparison are not ported.
 
+`CrushDie` (civilian cars) runs only for a DAMAGE_CRUSH death: `crushLocationCheck`
+picks the uncrushed crush point (center, or front or back at half the major radius
+along the victim's heading) nearest the crusher, and a crushed end turns the other
+into a total crush. A crush type with a sound draws the alarm's percent roll; the alarm
+plays outside the core. The result sets the FRONTCRUSHED/BACKCRUSHED conditions, which
+the viewer does not yet present (`movement::crusader_crushes_a_car`).
+
 ## Burning
 
 `FlammableUpdate`: flame and particle beam damage past FlameDamageLimit (reset after

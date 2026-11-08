@@ -203,7 +203,7 @@ impl World {
         self.fire_temp_weapon_at(&weapon, id, other);
     }
     /// The unit direction of an object's heading.
-    fn heading(&self, id: u32) -> [f32; 2] {
+    pub(super) fn heading(&self, id: u32) -> [f32; 2] {
         let angle = self
             .partition
             .as_ref()

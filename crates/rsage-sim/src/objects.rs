@@ -432,6 +432,13 @@ pub enum ModuleData {
         mux: death::DieMux,
         power: String,
     },
+    /// CrushDie: a crush death crushes the end nearest the crusher (or all of it) and
+    /// may sound a car alarm; `sounds` tells which crush types have one.
+    CrushDie {
+        tag: String,
+        mux: death::DieMux,
+        sounds: [bool; 3],
+    },
     /// A die module whose effects are not ported (recorded when it applies).
     UnportedDie {
         tag: String,
@@ -585,6 +592,7 @@ impl ModuleData {
             | Self::UpgradeDie { tag, .. }
             | Self::UnportedDie { tag, .. }
             | Self::PowerCompletionDie { tag, .. }
+            | Self::CrushDie { tag, .. }
             | Self::ClientOnly { tag, .. }
             | Self::EjectPilot { tag, .. }
             | Self::VeterancyGain { tag, .. }
@@ -927,6 +935,11 @@ pub struct Conditions {
     #[serde(default)]
     pub dying: bool,
     pub constructing: bool,
+    /// MODELCONDITION_FRONTCRUSHED and BACKCRUSHED, set by CrushDie.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub front_crushed: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub back_crushed: bool,
 }
 /// A place where the original would continue into a subsystem not ported yet.
 /// Diagnostic only: not part of authoritative state or checksums.
@@ -1319,6 +1332,8 @@ pub struct World {
     /// ScriptEngine's triggered and completed special power notes, taken once read.
     powers_triggered: Vec<(u32, String)>,
     powers_completed: Vec<(u32, String)>,
+    /// The damage type of the hit whose onDie is running is DAMAGE_CRUSH.
+    dying_from_crush: bool,
     /// The victory conditions once enabled, and `Player::m_isPlayerDead` flags.
     victory: Option<victory::Victory>,
     dead_players: std::collections::BTreeSet<u32>,
@@ -2065,6 +2080,7 @@ impl World {
             ranks: BTreeMap::new(),
             powers_triggered: vec![],
             powers_completed: vec![],
+            dying_from_crush: false,
             victory: None,
             dead_players: Default::default(),
             stub_updates: 0,
@@ -5077,7 +5093,8 @@ impl World {
                 | ModuleData::EjectPilot { .. }
                 | ModuleData::VeterancyGain { .. }
                 | ModuleData::UnportedDie { .. }
-                | ModuleData::PowerCompletionDie { .. } => {
+                | ModuleData::PowerCompletionDie { .. }
+                | ModuleData::CrushDie { .. } => {
                     unreachable!("non-update module")
                 }
             };
@@ -5532,6 +5549,11 @@ impl World {
                 ModuleData::UnportedDie { mux, .. } if mux.applicable(death, level, &status) => {
                     self.boundary(id, "death: die module effects not ported");
                 }
+                ModuleData::CrushDie { mux, sounds, .. }
+                    if mux.applicable(death, level, &status) && self.dying_from_crush =>
+                {
+                    self.crush_die(index, killer, sounds);
+                }
                 ModuleData::PowerCompletionDie { mux, power, .. }
                     if mux.applicable(death, level, &status) =>
                 {
@@ -5604,6 +5626,52 @@ impl World {
         if !handled && stubbed {
             self.boundary(id, "death: an unported die module may handle this death");
         }
+    }
+    /// CrushDie::onDie with crushLocationCheck: the crush point (center, front or back
+    /// at half the major radius along the victim's heading) nearest the crusher, among
+    /// the uncrushed ones; a crushed end makes the other a total crush.
+    fn crush_die(&mut self, index: usize, killer: Option<u32>, sounds: [bool; 3]) {
+        const TOTAL: usize = 0;
+        const BACK: usize = 1;
+        const FRONT: usize = 2;
+        let o = self.objects[index].as_ref().unwrap();
+        let (id, template, (front, back)) = (
+            o.actor.id,
+            o.template,
+            (o.conditions.front_crushed, o.conditions.back_crushed),
+        );
+        let crush = match killer.and_then(|k| self.object(k)).map(|k| k.position) {
+            None => Some(TOTAL),
+            Some(pos) => {
+                let at = o.position;
+                let dir = self.heading(id);
+                let offset = self.retained.geometries[template].major * 0.5;
+                let dist = |sign: f32| {
+                    let dx = at[0] + sign * dir[0] * offset - pos[0];
+                    let dy = at[1] + sign * dir[1] * offset - pos[1];
+                    dx * dx + dy * dy
+                };
+                let (mut best, mut crush) = (99999.0, None);
+                if !front && !back {
+                    (best, crush) = (dist(0.0), Some(TOTAL));
+                }
+                if !front && dist(1.0) < best {
+                    (best, crush) = (dist(1.0), Some(if back { TOTAL } else { FRONT }));
+                }
+                if !back && dist(-1.0) < best {
+                    crush = Some(if front { TOTAL } else { BACK });
+                }
+                crush
+            }
+        };
+        let Some(crush) = crush else { return };
+        if sounds[crush] {
+            // The percent roll; the alarm itself plays outside the core.
+            self.random.logic.int(0, 99);
+        }
+        let c = &mut self.objects[index].as_mut().unwrap().conditions;
+        c.front_crushed = crush == TOTAL || crush == FRONT;
+        c.back_crushed = crush == TOTAL || crush == BACK;
     }
     /// TechBuildingBehavior::onDie: setTeam(the neutral player's default team), so no
     /// player keeps a bonus from the dead building.
@@ -6751,7 +6819,9 @@ impl World {
         if died {
             // ActiveBody::attemptDamage: the killer is credited before onDie.
             self.score_the_kill(source, j);
+            self.dying_from_crush = damage_type == crate::damage_types::DamageType::Crush;
             self.on_die(j, Some(source), death, damage, before - health, maximum);
+            self.dying_from_crush = false;
         }
     }
     /// Diagnostic fixture schema v4: word CRC of authoritative state, NOT retail
@@ -7121,7 +7191,8 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::RebuildHoleExpose { .. }
         | ModuleData::UpgradeDie { .. }
         | ModuleData::UnportedDie { .. }
-        | ModuleData::PowerCompletionDie { .. } => !update,
+        | ModuleData::PowerCompletionDie { .. }
+        | ModuleData::CrushDie { .. } => !update,
         ModuleData::ClientOnly { name, .. } => !update && !name.is_empty(),
         ModuleData::EjectPilot { .. } => !update,
         ModuleData::VeterancyGain { level, .. } => !update && usize::from(*level) < 4,

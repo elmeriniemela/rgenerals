@@ -134,6 +134,26 @@ fn crusader_crush() {
     }));
 }
 
+/// A Crusader drives over a parked civilian Camaro. Its CrushDie crushes the end nearest
+/// the tank and rolls for the car alarm; the car dies under the tracks.
+#[test]
+fn crusader_crushes_a_car() {
+    play(json!({
+        "allowed_boundaries": [],
+        "objects": [
+            [1, 1, "AmericaTankCrusader", [1000.0, 1000.0, 40.0]],
+            [2, 1000, "CarCamaro", [1120.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_move_to", "position": [1300.0, 1000.0, 40.0]}],
+        ],
+        "expect": [
+            {"tick": 200, "object": 2, "see": "The car was crushed under the tracks", "dead": true},
+        ],
+    }));
+}
+
 /// moveAllies: a wall of idle Humvees is cheaper to cross than to drive around, so the
 /// dozer's path runs through the one at (1150, 700), which moves out of the way
 /// (aiMoveAwayFromUnit's temporary AI_MOVE_OUT_OF_THE_WAY; its machine stays idle) and in
