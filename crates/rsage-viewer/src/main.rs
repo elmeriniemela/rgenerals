@@ -25,7 +25,7 @@ use std::{
 };
 use winit::{
     application::ApplicationHandler,
-    dpi::LogicalSize,
+    dpi::{LogicalSize, PhysicalSize},
     event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::{KeyCode, PhysicalKey},
@@ -360,7 +360,7 @@ impl ApplicationHandler for App<'_> {
                 event_loop.create_window(
                     Window::default_attributes()
                         .with_title(format!("rsage / {}", self.name))
-                        .with_inner_size(LogicalSize::new(1024.0, 768.0))
+                        .with_inner_size(PhysicalSize::new(1920, 1200))
                         .with_min_inner_size(LogicalSize::new(640.0, 480.0)),
                 )?,
             );
@@ -371,6 +371,7 @@ impl ApplicationHandler for App<'_> {
         match result {
             Ok((window, renderer)) => {
                 eprintln!("Viewer adapter: {}", renderer.adapter);
+                self.terrain.camera.screen = renderer.size();
                 self.window = Some(window);
                 self.renderer = Some(renderer);
                 self.window_focus(self.window.as_ref().unwrap().has_focus());
@@ -385,6 +386,7 @@ impl ApplicationHandler for App<'_> {
             WindowEvent::Resized(size) => {
                 if let Some(renderer) = &mut self.renderer {
                     renderer.resize(size.width, size.height);
+                    self.terrain.camera.screen = renderer.size();
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {

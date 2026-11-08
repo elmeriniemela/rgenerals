@@ -10,6 +10,8 @@ use crate::{playback::Playback, terrain::View};
 use rsage_assets::data::{Entry, Value};
 use rsage_assets::wnd::Window;
 use rsage_sim::command::Availability;
+use rsage_sim::objects::body::BodyDamage;
+use rsage_sim::partition::Shape;
 
 /// Static text `ENABLEDTEXT 254 254 254` with its black drop border.
 const TEXT: [f32; 3] = [254.0 / 255.0; 3];
@@ -1094,27 +1096,17 @@ fn outcome(c: &mut Canvas, player: &Playback) {
     c.text_dropped(x, 180.0, size, text, TEXT);
 }
 
-/// Health bars over the selection and the drag box.
+/// Health bars over the selection and the moused-over object, and the drag box.
 fn world_markers(c: &mut Canvas, hud: &Hud, view: &View) {
     let player = hud.player;
-    let core = player.world.core();
-    for id in crate::input::selection(player) {
-        let Some(o) = core.object(id) else { continue };
-        let height = core.object_height(id).unwrap_or(0.0).max(16.0);
-        let top = [o.position[0], o.position[2] + height, o.position[1]];
-        let Some([x, y]) = view.camera.project(top) else {
-            continue;
-        };
-        let ratio = (o.actor.health / player.world.max_health(id)).clamp(0.0, 1.0);
-        c.rect(x - 16.0, y - 6.0, 32.0, 4.0, [0.05, 0.05, 0.05]);
-        let color = if ratio > 0.5 {
-            [0.0, 1.0, 0.0]
-        } else if ratio > 0.25 {
-            [1.0, 1.0, 0.0]
-        } else {
-            [1.0, 0.0, 0.0]
-        };
-        c.rect(x - 16.0, y - 6.0, 32.0 * ratio, 4.0, color);
+    let mut ids = crate::input::selection(player);
+    if let Some(crate::input::Pick::Actor(id)) = crate::input::pick(view, player, hud.cursor)
+        && !ids.contains(&id)
+    {
+        ids.push(id);
+    }
+    for id in ids {
+        health_bar(c, player, view, id);
     }
     shot_lines(c, player, view);
     for at in player.world.core().beams() {
@@ -1142,6 +1134,88 @@ fn world_markers(c: &mut Canvas, hud: &Hud, view: &View) {
         let at = [x0.min(x1), y0.min(y1), (x1 - x0).abs(), (y1 - y0).abs()];
         c.open_rect(at, [0.0, 1.0, 0.0, 1.0]);
     }
+}
+/// `Drawable::drawHealthBar` in `computeHealthRegion`'s display-pixel box, drawn on the
+/// stretched canvas.
+fn health_bar(c: &mut Canvas, player: &Playback, view: &View, id: u32) {
+    let core = player.world.core();
+    let (Some(o), Some(entry)) = (core.object(id), core.partition().and_then(|p| p.entry(id)))
+    else {
+        return;
+    };
+    let template = &player.templates[o.template];
+    let max = player.world.max_health(id);
+    if template.is_kind_of("FORCEATTACKABLE")
+        || template.is_kind_of("IGNORED_IN_GUI")
+        || max == 0.0
+        || o.actor.health == 0.0
+    {
+        return;
+    }
+    // getHealthBoxPosition: 10 above the geometry's top.
+    let height = core.object_height(id).unwrap_or(0.0) + 10.0;
+    let Some(center) = view
+        .camera
+        .project([o.position[0], o.position[2] + height, o.position[1]])
+    else {
+        return;
+    };
+    // getHealthBoxDimensions adds the major and minor radii; widths scale by 1 / zoom.
+    let g = entry.geometry;
+    let minor = if g.shape == Shape::Box {
+        g.minor
+    } else {
+        g.major
+    };
+    let width = (g.major + minor).clamp(20.0, 150.0) * 2.0 / view.camera.zoom_ratio();
+    let scale = [
+        WIDTH / view.camera.screen[0],
+        HEIGHT / view.camera.screen[1],
+    ];
+    let origin = [
+        center[0] / scale[0] - width * 0.45,
+        center[1] / scale[1] - 1.5,
+    ];
+    let rect = |x: f32, y: f32, w: f32, h: f32| {
+        [
+            (origin[0] + x) * scale[0],
+            (origin[1] + y) * scale[1],
+            w * scale[0],
+            h * scale[1],
+        ]
+    };
+    let ratio = o.actor.health / max;
+    let site = core
+        .construction_report()
+        .and_then(|r| r.sites.get(&id))
+        .is_some_and(|s| s.under_construction);
+    let (color, outline) = if site || o.disabled(player.world.tick()) {
+        // Blue to cyan.
+        ([0.0, ratio, 1.0], [0.0, ratio * 0.5, 0.5])
+    } else {
+        let mut inner = if ratio >= 0.5 {
+            [1.0 - (ratio - 0.5) / 0.5, 1.0]
+        } else {
+            [1.0, 1.0 - (0.5 - ratio) / 0.5]
+        };
+        let outer = [inner[0] * 0.5, inner[1] * 0.5, 0.0];
+        match core.body_damage(id) {
+            // Averaged with red, or with green while pristine.
+            Some(BodyDamage::ReallyDamaged) => inner = [(1.0 + inner[0]) * 0.5, inner[1] * 0.5],
+            Some(BodyDamage::Damaged) => {}
+            _ => inner = [inner[0] * 0.5, (1.0 + inner[1]) * 0.5],
+        }
+        ([inner[0], inner[1], 0.0], outer)
+    };
+    let outline = [outline[0], outline[1], outline[2], 1.0];
+    c.fill(rect(0.0, 0.0, width, 1.0), outline);
+    c.fill(rect(0.0, 2.0, width, 1.0), outline);
+    c.fill(rect(0.0, 1.0, 1.0, 1.0), outline);
+    c.fill(rect(width - 1.0, 1.0, 1.0, 1.0), outline);
+    c.fill(
+        rect(1.0, 1.0, (width - 2.0) * ratio, 1.0),
+        [color[0], color[1], color[2], 1.0],
+    );
 }
 /// A dotted line along each recent shot, in the shooter's side color. No original
 /// weapon FX is ported; this only makes fights readable.

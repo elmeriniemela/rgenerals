@@ -116,7 +116,7 @@ while the vehicle keeps its move order, then stops tracking a victim that dies o
 leaves range. The Hellfire Drone uses the same independent turret acquisition.
 
 Stock interface (`scenarios/skirmish-play-usa.json`, also China/GLA): the screen shows only
-the original control bar, laid out as Zero Hour at 800x600 (letterboxed) in each faction's
+the original control bar, laid out as Zero Hour at 800x600 (stretched to the window) in each faction's
 frame: radar at the left, money and power bar at the top, command buttons in the middle,
 the logo/portrait/production queue at the right, the general button and rank bar at the
 far right. No debug text or playback buttons remain. Select a dozer, a producer (queue an

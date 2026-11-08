@@ -79,7 +79,8 @@ You are USA (south) against the stock USA AI on Tournament Desert. The camera st
 as `W3DView::init` sets it from GameData `CameraPitch`, `CameraYaw` and `CameraHeight`:
 at angle 0, looking toward +y (north, as on the radar) at your first object, the Command
 Center at your start. Game +x stays on the screen's right at that angle (view space is
-game x, z, y). The camera's orbit, zoom range and field of view are the viewer's own. The command grid
+game x, z, y). The field of view is `W3DView::setWidth`'s 50 degrees horizontally, with the vertical
+following the window aspect; the orbit and zoom range are the viewer's own. The command grid
 (`ControlBar::getCommandAvailability`, `processCommandUI`) shows the selection's stock
 `CommandSet` slots in `ButtonCommand01`-`14` with their `generals.csf` hotkeys
 ([Stock interface](#stock-interface)). Dozer buttons arm a placement:
@@ -154,7 +155,8 @@ idle selection, transitions and vehicle turrets are not ported.
 ## Stock interface
 
 The HUD draws only stock windows on the 800x600 creation-resolution canvas
-(`CREATIONRESOLUTION`), letterboxed into the window; picking and the camera share it.
+(`CREATIONRESOLUTION`), stretched to the window (1920x1200 at start) as the original
+scales layouts to the display; picking shares it.
 Rectangles come from the installed `ControlBar.wnd`, `GeneralsExpPoints.wnd` and
 `ControlBarPopupDescription.wnd` (`rsage_assets::wnd`); the local side's
 `ControlBarScheme` (largest `ScreenCreationRes`) supplies the frame `ImagePart`s by
@@ -178,7 +180,10 @@ minimize and under-attack windows to its corners (`ControlBarScheme::init`).
 `MappedImage` rectangles (`Image::parseImageCoords`; localized sheets precede common art,
 DDS replacement precedence per directory; ROTATED_90_CLOCKWISE pages turned upright) are
 shelf-packed tallest first into one bounded atlas uploaded once; overflow rejects
-explicitly. Selected units keep health bars; recent shots draw dotted lines and
+explicitly. Selected and moused-over objects draw `Drawable::drawHealthBar`: a 3-pixel
+box 10 above the geometry, twice the summed radii wide (20–150 each, divided by zoom),
+outlined at half colour, green to red with the DAMAGED/REALLY_DAMAGED tint, blue to cyan
+while under construction or disabled. Recent shots draw dotted lines and
 Particle Cannon beams a column until weapon FX are ported. `GUI:Victory`/`GUI:Defeat`
 shows once the local player's match is decided.
 

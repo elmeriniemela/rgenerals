@@ -41,6 +41,10 @@ pub struct Camera {
     elevation: f32,
     span: f32,
     keys: [bool; 6],
+    /// The window size in pixels.
+    pub screen: [f32; 2],
+    /// The distance at zoom 1 (`m_cameraOffset`'s length).
+    home: f32,
 }
 impl Camera {
     /// The ground point the camera looks at (the audio listener).
@@ -62,6 +66,8 @@ impl Camera {
             elevation: 0.85,
             span,
             keys: [false; 6],
+            screen: [WIDTH, HEIGHT],
+            home: span * 1.25,
         }
     }
     pub fn key(&mut self, code: KeyCode, down: bool) {
@@ -111,6 +117,11 @@ impl Camera {
         self.yaw = y.atan2(x);
         self.elevation = z.atan2(x.hypot(y));
         self.distance = (x * x + y * y + z * z).sqrt();
+        self.home = self.distance;
+    }
+    /// `View::getZoom`: the camera distance relative to GameData `CameraHeight`'s.
+    pub fn zoom_ratio(&self) -> f32 {
+        self.distance / self.home
     }
     pub fn zoom(&mut self, delta: f32) {
         self.distance = (self.distance * (-delta * 0.12).exp()).clamp(0.5, self.span * 6.0);
@@ -156,14 +167,16 @@ impl Camera {
         let right = normalized(cross([0.0, 1.0, 0.0], forward));
         let up = cross(forward, right);
         let v = |a: [f32; 3]| [a[0], a[1], a[2], 0.0];
+        // W3DView's 50-degree horizontal field of view; the vertical follows the aspect.
+        let focal = 1.0 / 25f32.to_radians().tan();
         [
             v(eye),
             v(right),
             v(up),
             v(forward),
             [
-                1.7320508 / (WIDTH / HEIGHT),
-                1.7320508,
+                focal,
+                focal * self.screen[0] / self.screen[1],
                 (self.distance * 0.001).min(self.span * 0.001),
                 self.span * 20.0,
             ],
@@ -806,10 +819,13 @@ impl View {
         Ok(())
     }
     pub fn reset_camera(&mut self) {
+        let screen = self.camera.screen;
         self.camera = Camera::new(&self.map.terrain);
+        self.camera.screen = screen;
         self.camera.distance = 150.0;
         self.camera.elevation = 0.65;
         self.camera.yaw = 1.45;
+        self.camera.home = self.camera.distance;
         if let Some(stock) = self.stock_camera {
             self.camera.stock(stock);
         }
@@ -1388,7 +1404,6 @@ impl Gpu {
         context: (&wgpu::Device, &wgpu::Queue),
         view: &wgpu::TextureView,
         camera: &Camera,
-        viewport: (f32, f32, f32),
         model_frame: ModelFrame<'_>,
     ) {
         let (device, queue) = context;
@@ -1459,8 +1474,6 @@ impl Gpu {
             }),
             ..Default::default()
         });
-        let (scale, x, y) = viewport;
-        pass.set_viewport(x, y, WIDTH * scale, HEIGHT * scale, 0.0, 1.0);
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(1, &self.empty_bind, &[]);
         pass.set_bind_group(2, &self.texture_bind, &[]);
@@ -1516,6 +1529,8 @@ mod tests {
                     elevation: 0.65,
                     span: 1000.0,
                     keys: [false; 6],
+                    screen: [WIDTH, HEIGHT],
+                    home: 1.0,
                 };
                 let point = camera.target;
                 let before = camera.project(point).unwrap();
@@ -1541,6 +1556,8 @@ mod tests {
             elevation: 0.0,
             span: 1000.0,
             keys: [false; 6],
+            screen: [WIDTH, HEIGHT],
+            home: 1.0,
         };
         camera.stock([37.5, 0.0, 232.0]);
         assert!((camera.yaw + std::f32::consts::FRAC_PI_2).abs() < 1e-6);

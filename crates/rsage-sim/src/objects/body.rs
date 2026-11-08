@@ -57,6 +57,10 @@ impl World {
         o.actor.health = (percent as f32 / 100.0 * initial).clamp(0.0, o.max_health);
         Ok(())
     }
+    /// The object's body damage state (the drawable's DAMAGED/REALLY_DAMAGED condition).
+    pub fn body_damage(&self, id: u32) -> Option<BodyDamage> {
+        self.object(id).map(|o| self.damage_state(o))
+    }
     /// `getDamageState`: an InactiveBody is always pristine.
     pub(super) fn damage_state(&self, o: &Object) -> BodyDamage {
         if !o.has_body {

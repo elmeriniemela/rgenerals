@@ -3,7 +3,8 @@ use wgpu::util::DeviceExt;
 use winit::window::Window;
 
 /// The stock interface's creation resolution (`CREATIONRESOLUTION: 800 600`): the HUD,
-/// picking and camera share this logical canvas, letterboxed into the window.
+/// picking and camera share this logical canvas, stretched to the window as
+/// `GameWindowManager` scales layouts to the display resolution.
 pub const WIDTH: f32 = 800.0;
 pub const HEIGHT: f32 = 600.0;
 #[repr(C)]
@@ -276,16 +277,14 @@ impl Renderer {
         }
     }
     pub fn logical_position(&self, x: f64, y: f64) -> [f32; 2] {
-        let (scale, ox, oy) = self.viewport();
-        [(x as f32 - ox) / scale, (y as f32 - oy) / scale]
+        [
+            x as f32 * WIDTH / self.config.width as f32,
+            y as f32 * HEIGHT / self.config.height as f32,
+        ]
     }
-    fn viewport(&self) -> (f32, f32, f32) {
-        let scale = (self.config.width as f32 / WIDTH).min(self.config.height as f32 / HEIGHT);
-        (
-            scale,
-            (self.config.width as f32 - WIDTH * scale) / 2.0,
-            (self.config.height as f32 - HEIGHT * scale) / 2.0,
-        )
+    /// The window size in pixels; its ratio is the 3D camera's aspect (`W3DView::setWidth`).
+    pub fn size(&self) -> [f32; 2] {
+        [self.config.width as f32, self.config.height as f32]
     }
     pub fn draw(
         &mut self,
@@ -341,14 +340,12 @@ impl Renderer {
                 ..Default::default()
             });
         }
-        let viewport = self.viewport();
         if let (Some(terrain), Some(camera)) = (&mut self.terrain, camera) {
             terrain.draw(
                 &mut encoder,
                 (&self.device, &self.queue),
                 &view,
                 camera,
-                viewport,
                 models,
             );
         }
@@ -366,8 +363,6 @@ impl Renderer {
                 })],
                 ..Default::default()
             });
-            let (scale, x, y) = self.viewport();
-            pass.set_viewport(x, y, WIDTH * scale, HEIGHT * scale, 0.0, 1.0);
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.hud_images, &[]);
             pass.set_vertex_buffer(0, buffer.slice(..));
