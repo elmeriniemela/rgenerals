@@ -471,7 +471,7 @@ pub enum ModuleData {
         tag: String,
         data: spawn::SpawnData,
     },
-    /// SupplyCenterDockUpdate / SupplyWarehouseDockUpdate.
+    /// SupplyCenterDockUpdate / SupplyWarehouseDockUpdate / RepairDockUpdate.
     Dock {
         tag: String,
         dock: crate::supply::DockKind,
@@ -808,6 +808,8 @@ pub enum Message {
     InternetHack,
     /// MSG_DOCK: the selected group docks with a supply warehouse or center.
     Dock { target: u32 },
+    /// MSG_GET_REPAIRED: the selected vehicles dock at a repair pad.
+    GetRepaired { target: u32 },
     /// MSG_QUEUE_UNIT_CREATE: template ID resolved to its catalog name by the host.
     QueueUnitCreate { unit: String, production_id: u32 },
     /// MSG_CANCEL_UNIT_CREATE.
@@ -1595,6 +1597,20 @@ impl ai::World for View<'_> {
     }
     fn facts(&self, id: u32) -> Option<ai::Facts> {
         self.0.object_facts(id)
+    }
+    fn my_drone(&self, id: u32) -> Option<u32> {
+        let player = self.0.object(id)?.actor.player;
+        self.0
+            .objects()
+            .find(|o| {
+                o.actor.player == player
+                    && o.producer == id
+                    && self.0.templates[o.template].is_kind_of("DRONE")
+            })
+            .map(|o| o.actor.id)
+    }
+    fn rally_point(&self, id: u32) -> Option<[f32; 3]> {
+        self.0.production.as_ref()?.queues.get(&id)?.rally
     }
     fn ai_path(&self, id: u32) -> Option<&crate::route::Path> {
         self.0.object(id)?.ai.as_ref()?.motion()?.path()
@@ -4318,6 +4334,11 @@ impl World {
             Message::Dock { target } => {
                 if let Some(members) = group {
                     self.group_dock(&members, target);
+                }
+            }
+            Message::GetRepaired { target } => {
+                if let Some(members) = group {
+                    self.group_get_repaired(&members, target);
                 }
             }
             Message::DoMoveTo { position } => {

@@ -47,7 +47,7 @@ impl World {
                     crate::supply::DockKind::Center if !o.conditions.constructing => {
                         hub.centers.push(id)
                     }
-                    crate::supply::DockKind::Center => {}
+                    crate::supply::DockKind::Center | crate::supply::DockKind::Repair => {}
                 }
             }
         }
@@ -202,6 +202,11 @@ impl World {
         for id in effects.destroy.drain(..) {
             self.queue_destroy(id);
         }
+        for (id, amount, source) in effects.heals.drain(..) {
+            if let Some(index) = self.index(id) {
+                self.heal(index, amount, source);
+            }
+        }
     }
     /// MSG_DOCK: the selected group docks with `target` (AIGroup::groupDock).
     pub(super) fn group_dock(&mut self, members: &[u32], target: u32) {
@@ -238,6 +243,43 @@ impl World {
             );
         }
     }
+    /// `ActionManager::canGetRepairedAt` for a ground vehicle and a REPAIR_PAD. Aircraft
+    /// healing at an airfield (JetAIUpdate/ChinookAIUpdate::privateGetRepaired) and the
+    /// shroud test are not ported.
+    pub fn can_get_repaired_at(&self, id: u32, depot: u32) -> bool {
+        let (Some(o), Some(d)) = (self.object(id), self.object(depot)) else {
+            return false;
+        };
+        let (ot, dt) = (&self.templates[o.template], &self.templates[d.template]);
+        o.actor.player == d.actor.player
+            && !Self::effectively_dead(o)
+            && o.ai.is_some()
+            && !ot.is_kind_of("IMMOBILE")
+            && !o.held
+            && !self.under_construction(id)
+            && !self.under_construction(depot)
+            && !d.sold
+            && ot.is_kind_of("VEHICLE")
+            && !ot.is_kind_of("AIRCRAFT")
+            && dt.is_kind_of("REPAIR_PAD")
+            && o.actor.health != o.max_health
+    }
+    /// MSG_GET_REPAIRED: `AIGroup::groupGetRepaired`; `privateGetRepaired` docks each
+    /// member that can be repaired there.
+    pub(super) fn group_get_repaired(&mut self, members: &[u32], depot: u32) {
+        for &id in members {
+            if !self.can_get_repaired_at(id, depot) {
+                continue;
+            }
+            self.command(
+                id,
+                CommandSource::Player,
+                |ai, view, rng, effects, _, ctx| {
+                    ai.dock_command(view, id, rng, effects, ctx, depot, CommandSource::Player)
+                },
+            );
+        }
+    }
     pub(super) fn object_facts(&self, id: u32) -> Option<ai::Facts> {
         let o = self.object(id)?;
         let radius = self.partition.as_ref()?.entry(id).map_or(0.0, |e| {
@@ -254,6 +296,8 @@ impl World {
             dead: World::effectively_dead(o),
             constructing: o.conditions.constructing,
             bounding_radius: radius,
+            health: o.actor.health,
+            max_health: o.max_health,
         })
     }
     /// Player::findClosestByKindOf over the querying object's player.

@@ -222,3 +222,10 @@ targets beyond its own range. The feedback data-stream lasers are not drawn.
 Check the select/move/attack voices, the new-unit voice, gunfire near the camera (fading
 with distance, silent under fog) and death explosions. Sounds are not panned and there
 is no music or EVA speech.
+
+## War Factory repair
+
+`scenarios/skirmish-play-usa.json`: damage a Crusader, select it and right click your War
+Factory. It should drive onto the pad, refill over about five seconds and then head to
+the factory's rally point if one is set. Several vehicles queue at the waiting spots. The
+repair cursor and voice are absent.

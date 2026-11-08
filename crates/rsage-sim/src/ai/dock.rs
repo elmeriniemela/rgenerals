@@ -2,8 +2,10 @@
 //! wait for clearance, enter, dock, process the supply action, exit. Original source
 //! copyright Electronic Arts; see docs/LICENSE.md and docs/NOTICE.md.
 //!
-//! Explicit boundaries: the machine lock (it only blocks external commands), model
-//! conditions, drone helpers and rally points (supply docks have none).
+//! RepairDockUpdate also docks through it, then sends the docker to its rally point.
+//!
+//! Explicit boundaries: the machine lock (it only blocks external commands) and model
+//! conditions.
 use super::{Bound, Effects, World};
 use crate::geometry::boundary_distance;
 use crate::motion::{self, Motion, MoveState};
@@ -33,6 +35,7 @@ pub(super) struct Data {
     entry: MoveState,
     dock: MoveState,
     exit: MoveState,
+    rally: MoveState,
     enter_frame: u32,
     next_action_frame: u32,
 }
@@ -73,6 +76,7 @@ impl Run {
                 entry: MoveState::default(),
                 dock: MoveState::default(),
                 exit: MoveState::default(),
+                rally: MoveState::default(),
                 enter_frame: 0,
                 next_action_frame: 0,
             },
@@ -95,6 +99,7 @@ impl Run {
             &self.data.entry,
             &self.data.dock,
             &self.data.exit,
+            &self.data.rally,
         ] {
             m.hash_state(crc);
         }
@@ -103,7 +108,8 @@ impl Run {
 
 struct DockBound<'a, 'c, W: World> {
     data: &'a mut Data,
-    truck: &'a mut Truck,
+    /// None for a docker without SupplyTruckAIUpdate (a vehicle at a repair dock).
+    truck: Option<&'a mut Truck>,
     world: &'a W,
     id: u32,
     goal: u32,
@@ -153,28 +159,40 @@ impl<W: World> DockBound<'_, '_, W> {
     fn passthrough(&self) -> bool {
         self.with_dock(|d| d.spec.passthrough).unwrap_or(false)
     }
+    /// setNextDockActionFrame: a supply truck's delay, else action right away.
     fn action_delay(&self) -> u32 {
+        let Some(truck) = self.truck.as_deref() else {
+            return 0;
+        };
         self.with_dock(|d| match d.spec.kind {
-            DockKind::Warehouse => self.truck.spec.warehouse_delay,
-            DockKind::Center => self.truck.spec.center_delay,
+            DockKind::Warehouse => truck.spec.warehouse_delay,
+            DockKind::Center => truck.spec.center_delay,
+            DockKind::Repair => 0,
         })
         .unwrap_or(0)
     }
-    /// SupplyWarehouseDockUpdate::action / SupplyCenterDockUpdate::action.
-    /// Returns whether the dock wants another action.
+    /// SupplyWarehouseDockUpdate::action / SupplyCenterDockUpdate::action /
+    /// RepairDockUpdate::action. Returns whether the dock wants another action.
     fn action(&mut self) -> bool {
         let Some(kind) = self.with_dock(|d| d.spec.kind) else {
             return false;
         };
+        if kind == DockKind::Repair {
+            return self.repair();
+        }
+        let Some(truck) = self.truck.as_deref_mut() else {
+            return false;
+        };
         match kind {
+            DockKind::Repair => unreachable!(),
             DockKind::Center => {
                 let box_value = self.world.hub().map_or(0, |h| h.box_value);
                 let mut value = 0;
-                while self.truck.lose_one_box() {
+                while truck.lose_one_box() {
                     value += box_value;
                 }
                 // Money boost from upgrades (getUpgradedSupplyBoost).
-                let spec = self.truck.spec;
+                let spec = truck.spec;
                 if spec
                     .boost_upgrade
                     .is_some_and(|u| self.world.upgrade_complete(self.id, u.name()))
@@ -211,7 +229,7 @@ impl<W: World> DockBound<'_, '_, W> {
                     return false;
                 }
                 self.with_dock(|d| d.boxes -= 1);
-                if self.truck.gain_one_box() {
+                if self.truck.as_deref_mut().unwrap().gain_one_box() {
                     let destroy = self
                         .with_dock(|d| d.boxes == 0 && d.spec.delete_when_empty)
                         .unwrap();
@@ -228,12 +246,46 @@ impl<W: World> DockBound<'_, '_, W> {
             }
         }
     }
+    /// RepairDockUpdate::action: the rate is fixed by the first docker after the last
+    /// completed repair (`m_lastRepair`), so a docker that left early leaves its rate
+    /// to the next one. A docked drone is healed fully each action.
+    fn repair(&mut self) -> bool {
+        let Some(docker) = self.world.facts(self.id) else {
+            return false;
+        };
+        let id = self.id;
+        let rate = self
+            .with_dock(|d| {
+                if d.last_repair == crate::supply::NONE {
+                    d.last_repair = id;
+                    d.heal_per_frame =
+                        (docker.max_health - docker.health) / d.spec.full_heal_frames;
+                }
+                if docker.health >= docker.max_health {
+                    d.last_repair = crate::supply::NONE;
+                    return None;
+                }
+                Some(d.heal_per_frame)
+            })
+            .flatten();
+        let Some(rate) = rate else {
+            return false;
+        };
+        self.effects.heals.push((id, rate, self.goal));
+        if let Some(drone) = self.world.my_drone(id)
+            && let Some(f) = self.world.facts(drone)
+        {
+            self.effects.heals.push((drone, f.max_health, self.goal));
+        }
+        true
+    }
     fn move_state(&mut self, state: u32) -> &mut MoveState {
         match state {
             APPROACH => &mut self.data.approach,
             ADVANCE_POSITION => &mut self.data.advance,
             MOVE_TO_ENTRY => &mut self.data.entry,
             MOVE_TO_DOCK => &mut self.data.dock,
+            MOVE_TO_RALLY => &mut self.data.rally,
             _ => &mut self.data.exit,
         }
     }
@@ -326,12 +378,17 @@ impl<W: World> Bindings for DockBound<'_, '_, W> {
                 }
                 self.enter_move(MOVE_TO_EXIT, position, adjusts)
             }
-            // Supply docks are not rally-point docks: nothing to do.
+            // Only a repair dock (isRallyPointAfterDockType) with a rally point set
+            // sends the docker on.
             MOVE_TO_RALLY => {
-                if self.with_dock(|_| ()).is_none() {
-                    sm::FAILURE
-                } else {
-                    sm::SUCCESS
+                let Some(kind) = self.with_dock(|d| d.spec.kind) else {
+                    return sm::FAILURE;
+                };
+                match self.world.rally_point(self.goal) {
+                    Some(rally) if kind == DockKind::Repair => {
+                        self.enter_move(MOVE_TO_RALLY, rally, true)
+                    }
+                    _ => sm::SUCCESS,
                 }
             }
             _ => sm::CONTINUE,
@@ -366,8 +423,9 @@ impl<W: World> Bindings for DockBound<'_, '_, W> {
                     sm::CONTINUE
                 }
             }
-            APPROACH | ADVANCE_POSITION | MOVE_TO_ENTRY | MOVE_TO_EXIT => {
-                if self.with_dock(|_| ()).is_none() {
+            APPROACH | ADVANCE_POSITION | MOVE_TO_ENTRY | MOVE_TO_EXIT | MOVE_TO_RALLY => {
+                // The rally move is fine with the loss of the goal object.
+                if state != MOVE_TO_RALLY && self.with_dock(|_| ()).is_none() {
                     return sm::FAILURE;
                 }
                 let mut st = std::mem::take(self.move_state(state));
@@ -459,7 +517,7 @@ fn run<W: World, R>(
     let (motion, ctx, truck) = (
         b.motion.as_deref_mut()?,
         b.ctx.as_deref_mut()?,
-        b.ai.truck.as_mut()?,
+        b.ai.truck.as_mut(),
     );
     let mut bound = DockBound {
         data: &mut run.data,

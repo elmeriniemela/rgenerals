@@ -209,6 +209,7 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
         Message::CancelUpgrade { upgrade } => format!("CANCEL UPGRADE {upgrade}"),
         Message::DoRepair { target } => format!("REPAIR #{target}"),
         Message::Dock { target } => format!("DOCK {target}"),
+        Message::GetRepaired { target } => format!("GET_REPAIRED {target}"),
         Message::Enter { target } => format!("ENTER #{target}"),
         Message::Evacuate => "EVACUATE".into(),
         Message::InternetHack => "INTERNET HACK".into(),

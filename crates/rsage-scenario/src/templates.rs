@@ -144,7 +144,7 @@ impl Store {
             movement_penalty: self.globals.movement_penalty,
         }
     }
-    /// SupplyCenterDockUpdate / SupplyWarehouseDockUpdate module data with the
+    /// SupplyCenterDockUpdate / SupplyWarehouseDockUpdate / RepairDockUpdate module data with the
     /// drawable's pristine dock bones (DockStart/DockAction/DockEnd/DockWaiting01..).
     pub fn dock_spec(
         &self,
@@ -160,6 +160,7 @@ impl Store {
                 .find_map(|m| match m.module.name.as_str() {
                     "SupplyCenterDockUpdate" => Some((m, DockKind::Center)),
                     "SupplyWarehouseDockUpdate" => Some((m, DockKind::Warehouse)),
+                    "RepairDockUpdate" => Some((m, DockKind::Repair)),
                     _ => None,
                 })
         else {
@@ -229,6 +230,8 @@ impl Store {
             } else {
                 g.major
             },
+            // parseDurationReal; the default heals in one frame.
+            full_heal_frames: crate::factory::real(fields, "TimeForFullHeal", 1.0),
         })))
     }
     /// SupplyTruckAIUpdateModuleData of a SupplyTruckAIUpdate or ChinookAIUpdate.

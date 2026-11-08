@@ -241,7 +241,7 @@ impl World {
     pub(super) fn under_construction_site(&self, id: u32) -> bool {
         self.under_construction(id)
     }
-    fn under_construction(&self, id: u32) -> bool {
+    pub(super) fn under_construction(&self, id: u32) -> bool {
         self.construction
             .as_ref()
             .and_then(|c| c.report.sites.get(&id))

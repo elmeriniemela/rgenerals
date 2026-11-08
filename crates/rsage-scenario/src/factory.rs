@@ -1086,6 +1086,10 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 tag,
                 dock: rsage_sim::supply::DockKind::Warehouse,
             },
+            "RepairDockUpdate" => ModuleData::Dock {
+                tag,
+                dock: rsage_sim::supply::DockKind::Repair,
+            },
             "LifetimeUpdate" => ModuleData::Lifetime { tag },
             "DeletionUpdate" => ModuleData::Deletion { tag },
             "LeafletDropBehavior" => ModuleData::LeafletDrop {

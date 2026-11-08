@@ -141,6 +141,34 @@ fn upgrade_composite_armor() {
     }));
 }
 
+/// A damaged Crusader and a Humvee with its Battle Drone get repaired at their War
+/// Factory (RepairDockUpdate): both dock in turn, heal over TimeForFullHeal and leave
+/// for the factory's rally point.
+#[test]
+fn war_factory_repairs_vehicles() {
+    play(json!({
+        "money": [[1, 5000]],
+        "objects": [
+            [1, 1, "AmericaWarFactory", [450.0, 500.0, 43.75]],
+            [2, 1, "AmericaTankCrusader", [800.0, 700.0, 43.75]],
+            [3, 1, "AmericaVehicleHumvee", [850.0, 750.0, 43.75]],
+        ],
+        "initial_health": [[2, 50], [3, 25]],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [1, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaBattleDrone"}],
+            [200, 1, {"type": "set_rally_point", "object": 1, "position": [650.0, 300.0, 0.0]}],
+            [201, 1, {"type": "create_selected_group", "new_group": true, "objects": [2, 3]}],
+            [202, 1, {"type": "get_repaired", "target": 1}],
+        ],
+        "expect": [
+            {"tick": 199, "object": 2, "see": "The Crusader starts at half health", "health": 240},
+            {"tick": 1500, "object": 2, "see": "The Crusader is fully repaired", "health": 480, "near": [650, 300], "within": 100},
+            {"tick": 1500, "object": 3, "see": "The Humvee is fully repaired", "health": 240, "near": [650, 300], "within": 100},
+        ],
+    }));
+}
+
 /// A Humvee researches a Battle Drone: it spawns on its master, hovers at its height and
 /// follows when the Humvee drives east.
 #[test]

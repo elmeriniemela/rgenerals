@@ -47,8 +47,11 @@ in its owning feature doc.
   regression ([OBJECTS](OBJECTS.md#death-effects-and-objectcreationlists)).
 - Patriot assistance, finite shot limits and shared reloads are connected
   ([PROJECTILE](PROJECTILE.md#base-defenses-patriot-battery)).
-- Next audit which other base-USA button (unit, upgrade or ability) is unavailable,
-  ineffective or reaches a boundary in the skirmish.
+- War Factory repair is connected ([PRODUCTION](PRODUCTION.md#repair-docks)). Remaining
+  unported base-USA modules: Barracks `HealContain` (infantry healing), the Strategy
+  Center's CIA Intelligence (`SpyVisionSpecialPower`/`SpyVisionUpdate`), the Ambulance
+  and Biohazard Tech cleanup (`CleanupHazardUpdate`/`CleanupAreaPower`) and the
+  Avenger/Paladin point-defense parts still listed in their docs.
 
 ## Acceptance
 

@@ -292,6 +292,14 @@ pub trait World {
     fn facts(&self, _id: u32) -> Option<Facts> {
         None
     }
+    /// AIDockProcessDockState::findMyDrone: the player's KINDOF_DRONE produced by `id`.
+    fn my_drone(&self, _id: u32) -> Option<u32> {
+        None
+    }
+    /// The object's exit interface rally point, when set.
+    fn rally_point(&self, _id: u32) -> Option<[f32; 3]> {
+        None
+    }
     /// The object's AI path (getAI()->getPath()).
     fn ai_path(&self, _id: u32) -> Option<&crate::route::Path> {
         None
@@ -408,6 +416,8 @@ pub struct Facts {
     /// OBJECT_STATUS_UNDER_CONSTRUCTION.
     pub constructing: bool,
     pub bounding_radius: f32,
+    pub health: f32,
+    pub max_health: f32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -475,6 +485,8 @@ pub struct Effects {
     pub deposits: Vec<(u32, u32)>,
     /// Objects the update destroys (an emptied supply pile).
     pub destroy: Vec<u32>,
+    /// RepairDockUpdate::action's attemptHealing: (object, amount, source).
+    pub heals: Vec<(u32, f32, u32)>,
     /// AIEnterState: force this rider into the container (`addToContain`).
     pub force_contain: Option<u32>,
     /// AIExitState: `exitObjectViaDoor` from this container.

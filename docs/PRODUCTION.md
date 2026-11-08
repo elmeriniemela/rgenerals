@@ -112,6 +112,21 @@ manager cleanup in the original is undefined), `findClosestByKindOf` order ties 
 goal cells do not exist, so several flyers can share a spot. `ImmortalBody` loads
 as the ported body; its damage floor is unported. Sources: [SOURCE_INDEX](SOURCE_INDEX.md).
 
+## Repair docks
+
+Right click a War Factory (KINDOF_REPAIR_PAD) with damaged ground vehicles selected
+(`MSG_GET_REPAIRED`, after a dozer's repair and before entering in the click order):
+`canGetRepairedAt` checks an allied, mobile, damaged VEHICLE and a finished, unsold
+pad, then `privateGetRepaired` docks it. `RepairDockUpdate` runs the shared dock
+machine with no action delay; each action adds `m_healthToAddPerFrame`, fixed by the
+first docker after the last completed repair as (max - health) / TimeForFullHeal, so a
+vehicle that leaves early hands its rate to the next one (original quirk). A drone the
+docker produced is healed fully on each action. Being a rally-point dock type, the
+pad sends the docker on to its rally point when one is set. Evidence:
+`base::war_factory_repairs_vehicles`. Not ported: aircraft healing at an airfield
+(`JetAIUpdate`/`ChinookAIUpdate::privateGetRepaired`), the shroud test, the
+GET_REPAIRED cursor and voice, and the cached drone ID (the drone is looked up per action).
+
 ## China and GLA gatherers
 
 China's `SupplyTruckAIUpdate` uses the same machine as the Chinook. `WorkerAIUpdate` is a dozer

@@ -1,4 +1,5 @@
-//! Supply economy state: DockUpdate / SupplyCenterDockUpdate / SupplyWarehouseDockUpdate,
+//! Supply economy state: DockUpdate / SupplyCenterDockUpdate / SupplyWarehouseDockUpdate
+//! (and RepairDockUpdate, which shares the dock machinery),
 //! the player's ResourceGatheringManager lists and SupplyTruckAIUpdate's box fields.
 //! Original source copyright Electronic Arts; see docs/LICENSE.md and docs/NOTICE.md.
 //!
@@ -20,6 +21,8 @@ pub const NONE: u32 = 0;
 pub enum DockKind {
     Center,
     Warehouse,
+    /// RepairDockUpdate.
+    Repair,
 }
 
 /// Host-prepared inputs of one dock template: module data and the pristine bone
@@ -43,6 +46,9 @@ pub struct DockSpec {
     /// Dock geometry major radius (boneless approach bias) and bounding circle radius.
     pub major_radius: f32,
     pub bounding_radius: f32,
+    /// RepairDockUpdate TimeForFullHeal, in frames.
+    #[serde(default)]
+    pub full_heal_frames: f32,
 }
 
 /// SupplyTruckAIUpdateModuleData, in frames.
@@ -163,6 +169,9 @@ pub struct Dock {
     crippled: bool,
     /// SupplyWarehouseDockUpdate::m_boxesStored.
     pub boxes: i32,
+    /// RepairDockUpdate::m_lastRepair and m_healthToAddPerFrame.
+    pub last_repair: u32,
+    pub heal_per_frame: f32,
 }
 
 impl Dock {
@@ -210,6 +219,8 @@ impl Dock {
             inside: false,
             open: true,
             crippled: false,
+            last_repair: NONE,
+            heal_per_frame: 0.0,
         }
     }
     pub fn is_open(&self) -> bool {
@@ -363,6 +374,8 @@ impl Dock {
             u32::from(self.open),
             u32::from(self.crippled),
             self.owners.len() as u32,
+            self.last_repair,
+            self.heal_per_frame.to_bits(),
         ] {
             crc.update(&v.to_le_bytes());
         }
@@ -432,6 +445,7 @@ mod tests {
             waiting: (0..waiting).map(|i| [10.0 + i as f32, 0.0, 0.0]).collect(),
             major_radius: 20.0,
             bounding_radius: 30.0,
+            full_heal_frames: 0.0,
         })
     }
 

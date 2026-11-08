@@ -115,6 +115,8 @@ fn relative_cost<W: World>(
                 return None;
             }
         }
+        // Not a supply dock.
+        DockKind::Repair => return None,
     }
     if !dock.is_clear_to_approach(query) {
         return None;
@@ -156,11 +158,12 @@ fn find_best<W: World>(
                 };
             distance * distance
         }
-        DockKind::Center => 100_000.0,
+        DockKind::Center | DockKind::Repair => 100_000.0,
     };
     let list = match kind {
         DockKind::Warehouse => hub.warehouses.clone(),
         DockKind::Center => hub.centers.clone(),
+        DockKind::Repair => vec![],
     };
     let mut best = None;
     let mut best_cost = f32::MAX;

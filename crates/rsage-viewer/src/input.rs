@@ -348,6 +348,9 @@ pub fn context_message(player: &Playback, pick: Option<Pick>) -> Option<Message>
                     return Some(Message::DoRepair { target });
                 }
             }
+            if any(&|m| core.can_get_repaired_at(m.actor.id, target)) {
+                return Some(Message::GetRepaired { target });
+            }
             if any(&|m| core.can_enter(m.actor.id, target)) {
                 return Some(Message::Enter { target });
             }
