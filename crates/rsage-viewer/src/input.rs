@@ -97,7 +97,7 @@ pub fn pick(view: &View, player: &Playback, cursor: [f32; 2]) -> Option<Pick> {
             || core.contained_by(o.actor.id).is_some()
             || core.unselectable(o.actor.id)
             || !(core.selectable(o.actor.id) || kind(player, o, "STRUCTURE"))
-            || !crate::presentation::visible(player, view.reveal, o)
+            || !crate::presentation::visible(player, view, o)
         {
             continue;
         }

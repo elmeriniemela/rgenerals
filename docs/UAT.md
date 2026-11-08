@@ -98,3 +98,9 @@ the target stays revealed for about 30 seconds, then fogs over again a few secon
 Search and Destroy: switch the Strategy Center to Search and Destroy. After the transition
 the revealed area around the center doubles and your infantry and vehicles see a little
 farther; switching to another plan shrinks it back.
+
+Ghost buildings: scout an enemy base, then pull back so it fogs. Its buildings stay drawn,
+dimmed, as you last saw them: damage done after you left does not show, a building destroyed
+in the fog stays until you look again, and buildings raised in the fog never appear. Enemy
+units in the fog are hidden; a unit at the edge of your sight shows as soon as part of it
+is in the clear.

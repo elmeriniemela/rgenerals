@@ -341,6 +341,8 @@ pub struct Ghost<'a> {
 }
 pub struct View {
     pub fog: Fog,
+    /// The local player's ghost objects.
+    pub ghosts: crate::ghost::Memory,
     /// Spectate: draw everything, whatever the local player sees (F toggles).
     pub reveal: bool,
     pub static_models: Vec<StaticModel>,
@@ -376,6 +378,7 @@ impl View {
         let plan = prepare(&map);
         let mut view = Self {
             fog: Fog::default(),
+            ghosts: Default::default(),
             reveal: false,
             static_models: vec![],
             primary_units: None,
@@ -484,6 +487,96 @@ impl View {
             tick,
         };
     }
+    /// Refresh the ghost objects' statuses and snapshots for the local player.
+    fn update_ghosts(&mut self, player: &crate::playback::Playback) {
+        let core = player.world.core();
+        let actors: std::collections::HashMap<u32, (usize, crate::presentation::ActorView)> =
+            crate::presentation::actors(player)
+                .into_iter()
+                .enumerate()
+                .map(|(i, a)| (a.id, (i, a)))
+                .collect();
+        let mut ghosts = std::mem::take(&mut self.ghosts);
+        ghosts.update(core, player.local, |o| {
+            actors
+                .get(&o.actor.id)
+                .and_then(|(i, a)| self.inputs(player, a, *i, o))
+                .unwrap_or_else(|| crate::ghost::Snapshot {
+                    key: model_key(player, o),
+                    position: o.position,
+                    angle: 0.0,
+                    health: o.actor.health,
+                    max_health: 1.0,
+                    sink: 0.0,
+                    color: [1.0; 3],
+                })
+        });
+        self.ghosts = ghosts;
+    }
+    /// An actor's presentation inputs, which a ghost freezes.
+    fn inputs(
+        &self,
+        player: &crate::playback::Playback,
+        actor: &crate::presentation::ActorView,
+        i: usize,
+        o: &rsage_sim::objects::Object,
+    ) -> Option<crate::ghost::Snapshot> {
+        let core = player.world.core();
+        let p = actor.position?;
+        let site = core
+            .construction_report()
+            .and_then(|r| r.sites.get(&actor.id));
+        // A rising structure stands in for the original's construction clip plane.
+        let sink = site.filter(|s| s.under_construction).map_or(0.0, |s| {
+            let height = core.object_height(actor.id).unwrap_or(0.0).max(1.0);
+            (1.0 - s.percent / 100.0) * height
+        });
+        let color = if actor.health == 0.0 || actor.hit_flash {
+            crate::presentation::color(actor, i)
+        } else {
+            crate::presentation::tint(player, actor)
+        };
+        Some(crate::ghost::Snapshot {
+            key: model_key(player, o),
+            position: p,
+            angle: core
+                .partition()
+                .and_then(|p| p.entry(actor.id))
+                .map_or(0.0, |e| e.angle),
+            health: actor.health,
+            max_health: player.world.max_health(actor.id),
+            sink,
+            color,
+        })
+    }
+    /// The body damage state's model slot of a template key, when the template has one;
+    /// an animated template's actors keep their pose slots whatever their state.
+    fn slot(
+        &self,
+        index: &std::collections::HashMap<&str, usize>,
+        key: &str,
+        health: f32,
+        max_health: f32,
+    ) -> (Option<usize>, bool) {
+        let ratio = health / max_health.max(1.0);
+        let state = if health <= 0.0 {
+            Some(RUBBLE)
+        } else if ratio <= REALLY_DAMAGED {
+            Some(DAMAGED)
+        } else {
+            None
+        };
+        let base = index.get(key).copied();
+        let posed = base.is_some_and(|b| self.static_models[b].anim.is_some());
+        let slot = if posed {
+            base
+        } else {
+            state
+                .and_then(|s| index.get(format!("{key}:{s}").as_str()).copied())
+                .or(base)
+        };
+        (slot, posed)
+    }
     /// The next tick refreshes the fog even if the world is paused (F key, restart).
     pub fn invalidate_fog(&mut self) {
         self.fog.tick = u32::MAX;
@@ -493,6 +586,7 @@ impl View {
         player: &crate::playback::Playback,
     ) -> rsage_assets::Result<()> {
         self.update_fog(player);
+        self.update_ghosts(player);
         let core = player.world.core();
         if core.construction_report().is_some() {
             let terrain = core.terrain().unwrap();
@@ -712,57 +806,33 @@ impl View {
             let Some(o) = core.object(actor.id) else {
                 continue;
             };
-            let key = model_key(player, o);
+            // A fogged structure draws its ghost's frozen inputs instead.
+            let ghost = self
+                .ghosts
+                .snapshot(actor.id)
+                .filter(|_| !self.reveal && player.local.is_some());
+            let Some(live) = self.inputs(player, actor, i, o) else {
+                continue;
+            };
+            let s = ghost.unwrap_or(&live);
             let animated = self.model.is_some()
                 && self
                     .primary_units
                     .as_ref()
-                    .is_none_or(|units| units.contains(&key));
-            // The body damage state's model, when the template has one.
-            let ratio = actor.health / player.world.max_health(actor.id).max(1.0);
-            let state = if actor.health <= 0.0 {
-                Some(RUBBLE)
-            } else if ratio <= REALLY_DAMAGED {
-                Some(DAMAGED)
-            } else {
-                None
-            };
-            let base = index.get(key.as_str()).copied();
-            // An animated template's actors keep their pose slots whatever their state.
-            let posed = base.is_some_and(|b| self.static_models[b].anim.is_some());
-            let slot = if posed {
-                base
-            } else {
-                state
-                    .and_then(|s| index.get(format!("{key}:{s}").as_str()).copied())
-                    .or(base)
-            };
+                    .is_none_or(|units| units.contains(&s.key));
+            let (slot, posed) = self.slot(&index, &s.key, s.health, s.max_health);
             if !animated && slot.is_none() {
                 continue;
             }
-            let site = core
-                .construction_report()
-                .and_then(|r| r.sites.get(&actor.id));
             // MissileAIUpdate::detonate hides the drawable until kill-self, and
             // addOrRemoveObjFromWorld hides an enclosed rider's drawable.
-            let hidden = core.missile(actor.id).is_some_and(|m| m.hidden)
-                || (core.contained_by(actor.id).is_some() && !core.parachuting(actor.id))
-                || core.parachute_closed(actor.id)
-                || !crate::presentation::visible(player, self.reveal, o);
-            let Some(p) = actor.position else {
-                continue;
-            };
-            let entry = core.partition().and_then(|p| p.entry(actor.id));
-            // A rising structure stands in for the original's construction clip plane.
-            let sink = site.filter(|s| s.under_construction).map_or(0.0, |s| {
-                let height = core.object_height(actor.id).unwrap_or(0.0).max(1.0);
-                (1.0 - s.percent / 100.0) * height
-            });
-            let mut color = if actor.health == 0.0 || actor.hit_flash {
-                crate::presentation::color(actor, i)
-            } else {
-                crate::presentation::tint(player, actor)
-            };
+            let hidden = ghost.is_none()
+                && (core.missile(actor.id).is_some_and(|m| m.hidden)
+                    || (core.contained_by(actor.id).is_some() && !core.parachuting(actor.id))
+                    || core.parachute_closed(actor.id)
+                    || !crate::presentation::visible(player, self, o));
+            let (p, sink) = (s.position, s.sink);
+            let mut color = s.color;
             if let Some(local) = player.local.filter(|_| !self.reveal)
                 && actor.player != local
                 && core.shroud_status(local, [p[0], p[1]])
@@ -771,18 +841,18 @@ impl View {
                 color = color.map(|c| c * f32::from(FOG_FOGGED) / 255.0);
             }
             // Burning objects glow until fire effects are ported.
-            if core.aflame(actor.id) {
+            if ghost.is_none() && core.aflame(actor.id) {
                 color = [1.6, 0.7, 0.25];
             }
             // A stealthed unit its owner still sees reads as a darker pulse-free shade.
-            if core.stealthed(actor.id) {
+            if ghost.is_none() && core.stealthed(actor.id) {
                 color = color.map(|c| c * 0.55);
             }
             let instance = Instance {
                 position: [p[0], FOOT + p[2] - sink, p[1]],
                 // Swap game XY/Z into view XZ/Y: positive game Z rotation
                 // becomes negative view Y rotation.
-                yaw: entry.map_or(0.0, |e| -e.angle),
+                yaw: -s.angle,
                 color,
                 effect_visible: if actor.shot_flash || !animated {
                     1.0
@@ -812,6 +882,20 @@ impl View {
                     });
                 } else if !hidden {
                     extra[slot].push(instance);
+                }
+            }
+        }
+        // The ghosts of gone objects (posed models own per-actor vertex regions).
+        if !self.reveal && player.local.is_some() {
+            for s in self.ghosts.orphans(core) {
+                if let (Some(slot), false) = self.slot(&index, &s.key, s.health, s.max_health) {
+                    let p = s.position;
+                    extra[slot].push(Instance {
+                        position: [p[0], FOOT + p[2] - s.sink, p[1]],
+                        yaw: -s.angle,
+                        color: s.color.map(|c| c * f32::from(FOG_FOGGED) / 255.0),
+                        effect_visible: 1.0,
+                    });
                 }
             }
         }

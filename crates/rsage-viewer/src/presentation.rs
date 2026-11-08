@@ -22,15 +22,19 @@ pub fn presented(core: &rsage_sim::objects::World, actor: &rsage_sim::Actor) -> 
             .object(actor.id)
             .is_none_or(|o| core.templates()[o.template].draw.is_some())
 }
-/// What the local player sees of an object: their own always; other mobile objects when
-/// clear; structures once their cell is no longer shrouded (ghost objects are not ported,
-/// so a fogged structure shows its current state). `reveal` drops the fog (spectating).
-pub fn visible(player: &Playback, reveal: bool, o: &rsage_sim::objects::Object) -> bool {
+/// What the local player sees of an object (`getShroudedStatus` at most PARTIAL_CLEAR):
+/// their own always, others when a cell they touch is clear; a fogged structure draws its
+/// ghost instead. `reveal` drops the fog (spectating).
+pub fn visible(
+    player: &Playback,
+    view: &crate::terrain::View,
+    o: &rsage_sim::objects::Object,
+) -> bool {
     let core = player.world.core();
     let Some(local) = player.local else {
         return true;
     };
-    if reveal || o.actor.player == local {
+    if view.reveal || o.actor.player == local {
         return true;
     }
     // A disguised stealther shows as its disguise.
@@ -40,11 +44,15 @@ pub fn visible(player: &Playback, reveal: bool, o: &rsage_sim::objects::Object) 
     if core.shroud().is_none() {
         return true;
     }
-    if core.templates()[o.template].is_kind_of("IMMOBILE") {
-        return core.shroud_status(local, [o.position[0], o.position[1]])
-            != Some(rsage_sim::shroud::Status::Shrouded);
+    if core.templates()[o.template].is_kind_of("ALWAYS_VISIBLE") {
+        return true;
     }
-    core.object_clear_to(o.actor.id, local)
+    let status = if crate::ghost::ghosted(core, o) {
+        view.ghosts.status(o.actor.id)
+    } else {
+        Some(crate::ghost::mobile_status(core, local, o.actor.id))
+    };
+    status.is_some_and(|s| s <= crate::ghost::Status::Partial)
 }
 pub fn actors(player: &Playback) -> Vec<ActorView> {
     let states = player.world.attack_states();

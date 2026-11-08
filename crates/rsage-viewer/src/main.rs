@@ -1,4 +1,5 @@
 mod font;
+mod ghost;
 mod input;
 mod model;
 mod playback;

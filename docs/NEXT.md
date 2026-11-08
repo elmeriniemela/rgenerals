@@ -7,10 +7,10 @@ is done. Step 8 continues with fog part 2, then the user play-test.
 
 ## Outcome
 
-What the USA player sees under fog matches the original. Fogged enemy
-structures stay drawn as last seen (ghost objects) in the viewer. Done: `setShroudClearingRange`,
-the superweapon view object (`createViewObject`) and the Search and Destroy sight ranges and
-stealth detection. Shrouders (GPS scrambler) and vision
+What the USA player sees under fog matches the original. Done: `setShroudClearingRange`,
+the superweapon view object (`createViewObject`), the Search and Destroy sight ranges and
+stealth detection, and the viewer's ghost objects and partial-clear visibility. Fog part 2
+closes with the user's UAT of these entries. Shrouders (GPS scrambler) and vision
 spying are GLA/China and go with milestone 7.
 
 ## First reads

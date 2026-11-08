@@ -370,8 +370,8 @@ fn shot_lines(c: &mut Canvas, player: &Playback, view: &crate::terrain::View) {
         let (Some(a), Some(b)) = (core.object(e.source), core.object(e.target)) else {
             continue;
         };
-        if !crate::presentation::visible(player, view.reveal, a)
-            && !crate::presentation::visible(player, view.reveal, b)
+        if !crate::presentation::visible(player, view, a)
+            && !crate::presentation::visible(player, view, b)
         {
             continue;
         }
@@ -439,7 +439,7 @@ fn minimap(c: &mut Canvas, player: &Playback, view: &crate::terrain::View) {
         if neutral && !player.templates[o.template].is_kind_of("STRUCTURE")
             || core.contained_by(o.actor.id).is_some()
             || o.actor.health <= 0.0
-            || !crate::presentation::visible(player, view.reveal, o)
+            || !crate::presentation::visible(player, view, o)
         {
             continue;
         }

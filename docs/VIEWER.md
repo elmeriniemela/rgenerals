@@ -62,10 +62,14 @@ drag to rotate, release to build, right click to cancel. Attack-move, guard and 
 buttons arm the next ground click. A group shows OK_FOR_MULTI_SELECT buttons only.
 Boundaries: labels instead of the original button art, no tooltips' description text,
 special powers, sciences and other unported commands stay gray, a rising model stands in
-for the construction clip plane, the fog is multiplied into terrain, and a fogged enemy
-structure shows its current state (ghost objects are not ported). Models follow the body's
+for the construction clip plane, and the fog is multiplied into terrain. Models follow the body's
 REALLYDAMAGED and RUBBLE states; dotted lines mark recent shots until weapon FX are ported. Fog draws only the local
-player's view: hidden objects are not drawn or pickable.
+player's view (`getShroudedStatus`): other players' objects draw and pick while a cell they
+touch is clear. Ghost objects (`W3DGhostObject`): an immobile drawn object that fogs keeps
+drawing, dimmed and unpickable, as it was when it fogged (position, damage state,
+construction height, color), and after it is destroyed until its cells clear or shroud; an
+enemy structure the player never saw stays hidden in fog, a neutral one shows, a mine never
+does. Synthetic evidence: `ghost::tests`.
 
 Units are the scenario templates' W3D model at authoritative positions and facing.
 Each unit's clip follows its object conditions: rifle fire while using its primary

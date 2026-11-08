@@ -64,8 +64,8 @@ plans](UPGRADES.md#battle-plans) scale it. `triggerSpecialPower` with a
 location creates GameData's SpecialPowerViewObject (SuperweaponPing) for the controller with
 ViewObjectRange, deleted after ViewObjectDuration (`createViewObject`); evidence
 `aircraft::particle_beam_lights_trees`. Not ported: shrouders (GPS scrambler,
-`doShroudCover`), vision spying, ghost objects
-and the client drawing ([stealth](ATTACK.md#stealth) is ported). Synthetic tests cover the cell levels and
+`doShroudCover`) and vision spying ([stealth](ATTACK.md#stealth) is ported). Ghost
+objects and the fogged drawing are the [viewer's](VIEWER.md#playing). Synthetic tests cover the cell levels and
 the circle; `skirmish::skirmish_start` checks what player 1 sees.
 
 ## Identity and shared reports
