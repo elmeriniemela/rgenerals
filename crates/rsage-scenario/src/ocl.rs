@@ -1,5 +1,5 @@
-//! ObjectCreationList definitions from the stock catalog: the `CreateObject` and
-//! `CreateDebris` nuggets (`GenericObjectCreationNugget::parseObject/parseDebris`).
+//! ObjectCreationList definitions from the stock catalog: creation, delivery,
+//! weapon and random-force nuggets.
 //! Original source copyright Electronic Arts; see docs/LICENSE.md and docs/NOTICE.md.
 use crate::factory::{boolean, flags, int, last, real, uint};
 use rsage_assets::data::{Catalog, Entry, Value, table};
@@ -174,6 +174,13 @@ pub fn load(catalog: &Catalog, name: &str) -> Result<Option<Ocl>> {
             }
             ("FireWeapon", Value::Block { fields, .. }) => Nugget::FireWeapon {
                 weapon: text(fields, "Weapon").unwrap_or_default(),
+            },
+            ("ApplyRandomForce", Value::Block { fields, .. }) => Nugget::ApplyRandomForce {
+                spin_rate: real(fields, "SpinRate", 0.0),
+                min_magnitude: real(fields, "MinForceMagnitude", 0.0),
+                max_magnitude: real(fields, "MaxForceMagnitude", 0.0),
+                min_pitch: real(fields, "MinForcePitch", 0.0),
+                max_pitch: real(fields, "MaxForcePitch", 0.0),
             },
             (other, _) => Nugget::Unsupported { name: other.into() },
         });

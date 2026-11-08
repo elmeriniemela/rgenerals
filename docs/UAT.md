@@ -189,3 +189,9 @@ Reach rank 8 (or 5), buy Leaflet Drop and drop it on enemy infantry and vehicles
 crosses, a canister falls and, where it lands, the enemy units stop moving and firing
 for about 20 seconds, then carry on. Your own units nearby are unaffected. No leaflet
 particles are drawn.
+
+## Technical wreck impulse
+
+`scenarios/skirmish-play-gla.json`: let enemy USA tanks destroy one of your Technicals.
+Its dying body now receives the stock random impulse before wreck cleanup. Check its
+motion against stock; pitch/roll remain simulated but drawn yaw-only.

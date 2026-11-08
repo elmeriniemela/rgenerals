@@ -45,8 +45,8 @@ in its owning feature doc.
   ([AIRCRAFT](AIRCRAFT.md#leaflet-drop)). The Spectre Gunship reaches "special power:
   ability kind not ported" (`SpectreGunshipDeploymentUpdate`, `SpectreGunshipUpdate`): port
   it next. A rank 8 test player comes from PLAYER_SET_RANKLEVEL in `scripts`.
-- A fight of every base-USA unit against China/GLA units reached only "ocl: nugget kind
-  not ported" (`ApplyRandomForce`, from a destroyed GLA Technical's debris list).
+- Technical wreck impulses now run through `ApplyRandomForce`, with a Crusader attack
+  regression ([OBJECTS](OBJECTS.md#death-effects-and-objectcreationlists)).
 - Then: which other base-USA button (unit, upgrade or ability) is unavailable,
   ineffective or reaches a boundary in the skirmish.
 

@@ -1,5 +1,5 @@
-//! ObjectCreationList data: the `CreateObject` / `CreateDebris` nuggets
-//! (`GenericObjectCreationNugget`). World execution lives in `objects/ocl.rs`.
+//! ObjectCreationList data: object/debris creation, payloads and force effects.
+//! World execution lives in `objects/ocl.rs`.
 use serde::{Deserialize, Serialize};
 
 /// `DebrisDisposition` flags the nugget tests.
@@ -103,7 +103,15 @@ pub enum Nugget {
     FireWeapon {
         weapon: String,
     },
-    /// A nugget kind that is not ported (`FireWeapon`, `DeliverPayload`, ...).
+    /// `ApplyRandomForce`: impulse and angular rates on the primary object.
+    ApplyRandomForce {
+        spin_rate: f32,
+        min_magnitude: f32,
+        max_magnitude: f32,
+        min_pitch: f32,
+        max_pitch: f32,
+    },
+    /// A nugget kind that is not ported (`Attack`, ...).
     Unsupported {
         name: String,
     },

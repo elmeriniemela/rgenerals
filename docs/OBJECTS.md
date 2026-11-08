@@ -306,6 +306,7 @@ over the next few seconds.
 |---|---|---|
 | Death flow | `Object::onDie` die modules, `SlowDeathBehavior::onDie/beginSlowDeath/update/doPhaseStuff` | `World::on_die`, `begin_slow_death`, `update_death`, `slow_death_phase` |
 | Lists | `GenericObjectCreationNugget::parseObject/parseDebris/reallyCreate/doStuffToObj`, `calcRandomForce` | `ocl.rs`, `objects/ocl.rs`, scenario `ocl.rs` |
+| Wreck impulse | `ApplyRandomForceNugget::parse/create` | scenario `ocl::load`, `objects/ocl::create_nuggets` |
 | Tumbling physics | `PhysicsBehavior::update/handleBounce/setAngles/applyYPRDamping`, `KillWhenRestingOnGround` | `physics.rs` |
 | Structure death | `CreateObjectDie::onDie` (`CreationList`, die-mux exemptions); `BuildAssistant::clearRemovableForConstruction` | die-module arm of `on_die`; `construct` clears dead things |
 | Kill | `Object::kill`, `LifetimeUpdate::update`, `InactiveBody::attemptDamage` | `World::kill_object`, `LifetimeUpdate` stub arm |
@@ -320,13 +321,22 @@ Structures run their `CreateObjectDie` lists the same way (a destroyed power pla
 are client side and not ported. An OCL `LIKE_EXISTING` creation of an airborne source
 may fall (`setAllowToFall`, cleared on its first landing). Not ported (recorded as
 boundaries when reached): `LIKE_EXISTING` structures' terrain flattening and pathfind
-stamp, crate creation, `FireWeapon`/`DeliverPayload`/`Attack`/`ApplyRandomForce` nuggets,
+stamp, crate creation, `Attack` nuggets,
 formation/container/health nugget options, object collision
 response, stun. Landing runs no collide module (all but ParachuteContain ignore the
 ground, and parachutes land through their own update); a steep landing faster than
 MinFallHeightForDamage's speed deals DAMAGE_FALLING (DEATH_SPLATTED) of the excess speed
 times mass and FallHeightDamageFactor (`falling_bodies_take_falling_damage_on_landing`). Debris and hulks are drawn
 as static yaw-only models: the pitch/roll tumble is simulated but not presented.
+
+`ApplyRandomForce` kicks the primary object's PhysicsBehavior with `calcRandomForce`,
+then replaces its yaw, roll and pitch rates with draws within ±SpinRate. The force
+uses the body's existing mass and wakes physics; it changes neither bounce permission
+nor orientation. Calls with a location, a missing primary or a primary without physics
+do nothing, matching the source's DEBUG_CRASH-only paths. Evidence: source-derived
+behavior with the synthetic `random_force_affects_primary_only_for_the_object_overload`
+test and local integration `combat::crusader_destroys_technical` through an attack order.
+`FireWeapon` and `DeliverPayload` are covered in [AIRCRAFT](AIRCRAFT.md#payload-delivery).
 
 ### Pilots
 

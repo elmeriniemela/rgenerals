@@ -80,6 +80,30 @@ impl World {
                     let origin = self.object(source).map_or([0.0; 3], |o| o.position);
                     self.fire_temp_weapon(weapon, source, at.map_or(origin, |a| a.1));
                 }
+                Nugget::ApplyRandomForce {
+                    spin_rate,
+                    min_magnitude,
+                    max_magnitude,
+                    min_pitch,
+                    max_pitch,
+                } => {
+                    // The location overload and a primary without PhysicsBehavior
+                    // only DEBUG_CRASH in the source; neither applies a force.
+                    if at.is_some() || !self.physics.contains_key(&source) {
+                        continue;
+                    }
+                    let force =
+                        self.random_force(*min_magnitude, *max_magnitude, *min_pitch, *max_pitch);
+                    self.physics_force(source, force);
+                    let yaw = self.random.logic.real(-spin_rate, *spin_rate);
+                    let roll = self.random.logic.real(-spin_rate, *spin_rate);
+                    let pitch = self.random.logic.real(-spin_rate, *spin_rate);
+                    self.physics
+                        .get_mut(&source)
+                        .unwrap()
+                        .1
+                        .set_rates(yaw, roll, pitch);
+                }
                 Nugget::Unsupported { .. } => {
                     self.boundary(source, "ocl: nugget kind not ported");
                 }
@@ -436,5 +460,142 @@ impl World {
             .unwrap()
             .set_transform(id, position, angle)
             .expect("bounded OCL angle");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Synthetic body: exercise the OCL dispatch, mass-scaled impulse and spin
+    /// without a death animation or locomotor changing the result.
+    #[test]
+    fn random_force_affects_primary_only_for_the_object_overload() {
+        let scenario = Scenario {
+            schema_version: 2,
+            rules: crate::RULES.into(),
+            content_fingerprint: "synthetic".into(),
+            tick_limit: 2,
+            terrain: Some(TerrainSetup {
+                map: "synthetic.map".into(),
+                active_boundary: 0,
+            }),
+            objects: vec![Setup {
+                id: Some(1),
+                player: 1,
+                unit: "body".into(),
+                position: [100.0, 100.0, 0.0],
+                angle: 0.0,
+                aim_inputs: AimInputs {
+                    relative_angle: 0.0,
+                    aim_delta: 0.0,
+                    preventing_aim: false,
+                },
+                module_tags: None,
+                team: None,
+            }],
+            ..Default::default()
+        };
+        let template = ThingTemplate {
+            name: "body".into(),
+            modules: vec![ModuleSpec {
+                data: ModuleData::Physics {
+                    tag: "physics".into(),
+                },
+                interfaces: MODULEINTERFACE_UPDATE,
+                phase: Phase::Physics,
+                construct: vec![],
+                created: vec![],
+                helper: false,
+            }],
+            ..Default::default()
+        };
+        let terrain = crate::terrain::Terrain::new(
+            32,
+            32,
+            1,
+            vec![0; 32 * 32],
+            vec![0; 4 * 32],
+            vec![[30, 30]],
+            0,
+        )
+        .unwrap();
+        let mut world = World::with_terrain(
+            &scenario,
+            vec![template].into(),
+            "synthetic",
+            Some(Arc::new(terrain)),
+        )
+        .unwrap();
+        world
+            .enable_partition(
+                40.0,
+                &[crate::partition::Geometry {
+                    shape: crate::partition::Shape::Cylinder,
+                    small: true,
+                    major: 1.0,
+                    minor: 1.0,
+                }],
+            )
+            .unwrap();
+        world
+            .enable_physics(&[Some(crate::physics::Definition {
+                mass: 2.0,
+                gravity: -0.1,
+                forward_friction: 0.0,
+                lateral_friction: 0.0,
+                aerodynamic_friction: 0.0,
+                min_fall_speed: 999.0,
+                fall_damage_factor: 0.0,
+                allow_bounce: false,
+                kill_when_resting: false,
+                pitch_roll_yaw_factor: 1.0,
+                center_of_mass_offset: 0.0,
+                ground_stiffness: 0.5,
+                no_collide_force: false,
+            })])
+            .unwrap();
+        world
+            .enable_effects(BTreeMap::from([(
+                "kick".into(),
+                data::Ocl {
+                    nuggets: vec![Nugget::ApplyRandomForce {
+                        spin_rate: 0.2,
+                        min_magnitude: 8.0,
+                        max_magnitude: 8.0,
+                        min_pitch: PI / 2.0,
+                        max_pitch: PI / 2.0,
+                    }],
+                },
+            )]))
+            .unwrap();
+
+        // The location overload does nothing, even with a valid primary object.
+        world.create_ocl_at("kick", 1, [100.0, 100.0, 0.0], [0.0; 3], 0.0);
+        assert_eq!(world.physics[&1].1.snapshot().acceleration, [0.0; 3]);
+        assert_eq!(world.physics[&1].1.snapshot().rates, [0.0; 3]);
+        world.create_ocl("kick", 1);
+        let state = world.physics[&1].1.snapshot();
+        assert!((state.acceleration[2] - 4.0).abs() < 0.0001);
+        assert!(state.acceleration[..2].iter().all(|v| v.abs() < 0.0001));
+        assert!(state.rates.iter().all(|r| r.abs() <= 0.2));
+        assert!(state.rates.iter().any(|r| *r != 0.0));
+        assert!(!state.bounce, "this nugget does not enable bouncing");
+        let rates = state.rates;
+        // Another application adds force but replaces the angular rates.
+        world.create_ocl("kick", 1);
+        assert!((world.physics[&1].1.snapshot().acceleration[2] - 8.0).abs() < 0.0001);
+        assert_ne!(world.physics[&1].1.snapshot().rates, rates);
+        world.step(|_| {});
+        world.step(|_| {});
+        assert!(
+            world.object(1).unwrap().position[2] > 0.0,
+            "impulse wakes physics"
+        );
+        // Missing primary and primary without physics are source DEBUG_CRASH no-ops.
+        world.physics.remove(&1);
+        world.create_ocl("kick", 1);
+        world.create_ocl("kick", 999);
+        assert!(world.boundaries().is_empty());
     }
 }

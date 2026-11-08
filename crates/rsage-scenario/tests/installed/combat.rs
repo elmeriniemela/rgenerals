@@ -3,6 +3,28 @@
 use crate::common::play;
 use serde_json::json;
 
+/// A Crusader destroys a Technical through an attack order. Its death list kicks
+/// the original wreck with ApplyRandomForce before the slow death removes it.
+#[test]
+fn crusader_destroys_technical() {
+    play(json!({
+        "objects": [
+            [1, "AmericaTankCrusader", [1000.0, 650.0, 40.0]],
+            [2, "GLAVehicleTechnical", [1100.0, 650.0, 40.0]],
+        ],
+        "initial_health": [[2, 5]],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_attack_object", "target": 2}],
+        ],
+        "allowed_boundaries": [],
+        "expect": [
+            {"tick": 120, "object": 1, "see": "The Crusader fired at the Technical", "min_shots": 1},
+            {"tick": 600, "object": 2, "see": "The Technical's slow death and wreck cleanup completed", "removed": true},
+        ],
+    }));
+}
+
 /// Ranger 1 walks for 10 s, is stopped, then ordered to attack Ranger 2 out of range: it
 /// approaches, turns to face Ranger 2, fires from about 18 s, and Ranger 2 plays its
 /// death clip, sinks after 3 s and disappears after 8 s.
