@@ -13,6 +13,8 @@ pub enum Status {
     Fogged,
     Shrouded,
 }
+/// No house color: HOUSECOLOR meshes keep their material (color 0 in the original).
+pub const NO_HOUSE: [f32; 3] = [-1.0; 3];
 /// What a ghost draws: the presentation inputs frozen when its object fogged.
 #[derive(Debug, Clone)]
 pub struct Snapshot {
@@ -24,6 +26,8 @@ pub struct Snapshot {
     /// How far a rising construction site is sunk.
     pub sink: f32,
     pub color: [f32; 3],
+    /// The owner's house color; negative keeps the material.
+    pub house: [f32; 3],
 }
 #[derive(Debug, Default)]
 struct Entry {
@@ -181,6 +185,7 @@ mod tests {
             max_health: 800.0,
             sink: 0.0,
             color: [1.0; 3],
+            house: NO_HOUSE,
         }
     }
 

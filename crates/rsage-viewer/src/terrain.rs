@@ -190,6 +190,7 @@ pub struct Instance {
     pub yaw: f32,
     color: [f32; 3],
     effect_visible: f32,
+    house: [f32; 3],
 }
 #[derive(serde::Serialize)]
 pub struct Plan {
@@ -596,6 +597,7 @@ impl View {
                     max_health: 1.0,
                     sink: 0.0,
                     color: [1.0; 3],
+                    house: crate::presentation::house(player, o.actor.player),
                 })
         });
         self.ghosts = ghosts;
@@ -634,6 +636,7 @@ impl View {
             max_health: player.world.max_health(actor.id),
             sink,
             color,
+            house: crate::presentation::house(player, actor.player),
         })
     }
     /// The body damage state's model slot of a template key, when the template has one;
@@ -959,6 +962,7 @@ impl View {
                     yaw: -s.angle,
                     color,
                     effect_visible: 1.0,
+                    house: s.house,
                 });
             }
             let instance = Instance {
@@ -972,6 +976,7 @@ impl View {
                 } else {
                     0.0
                 },
+                house: s.house,
             };
             if animated {
                 primary.push(Instance {
@@ -1012,6 +1017,7 @@ impl View {
                             yaw: -s.angle,
                             color: s.color.map(|c| c * f32::from(FOG_FOGGED) / 255.0),
                             effect_visible: 1.0,
+                            house: s.house,
                         });
                     }
                     extra[slot].push(Instance {
@@ -1019,6 +1025,7 @@ impl View {
                         yaw: -s.angle,
                         color: s.color.map(|c| c * f32::from(FOG_FOGGED) / 255.0),
                         effect_visible: 1.0,
+                        house: s.house,
                     });
                 }
             }
@@ -1036,6 +1043,9 @@ impl View {
                     [1.4, 0.4, 0.4]
                 },
                 effect_visible: 1.0,
+                house: player.local.map_or(crate::ghost::NO_HOUSE, |p| {
+                    crate::presentation::house(player, p)
+                }),
             });
         }
         (primary, extra)

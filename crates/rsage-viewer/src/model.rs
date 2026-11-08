@@ -3,8 +3,8 @@ use rsage_assets::w3d::LoadedModel;
 use wgpu::util::DeviceExt;
 pub const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 3] =
     wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,6=>Float32x2];
-pub const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 4] =
-    wgpu::vertex_attr_array![2=>Float32x3,3=>Float32,4=>Float32x3,5=>Float32];
+pub const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 5] =
+    wgpu::vertex_attr_array![2=>Float32x3,3=>Float32,4=>Float32x3,5=>Float32,7=>Float32x3];
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Vertex {
@@ -24,6 +24,9 @@ pub struct Batch {
     pub depth_write: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub alpha_test: bool,
+    /// A `HOUSECOLOR` mesh, whose material takes the owner's color.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub house: bool,
 }
 #[derive(serde::Serialize)]
 pub struct Plan {
@@ -53,6 +56,11 @@ pub fn prepare(model: &LoadedModel) -> Plan {
     };
     for mesh in &model.meshes {
         let base = out.vertices.len() as u32;
+        // Recolor_Asset: the name after the hierarchy's "." starts with HOUSECOLOR.
+        let short = mesh.name.split_once('.').map_or(&*mesh.name, |(_, m)| m);
+        let house = short
+            .get(..10)
+            .is_some_and(|p| p.eq_ignore_ascii_case("HOUSECOLOR"));
         for (i, (p, n)) in mesh.positions.iter().zip(&mesh.normals).enumerate() {
             out.vertices.push(Vertex {
                 position: [p[0], p[2], p[1]],
@@ -111,6 +119,7 @@ pub fn prepare(model: &LoadedModel) -> Plan {
                 alpha_blended: shader.is_some_and(|s| s[7] == 2 && s[3] == 5),
                 depth_write: shader.is_none_or(|s| s[1] != 0),
                 alpha_test: shader.is_some_and(|s| s[12] != 0),
+                house,
             });
             first = end;
         }
@@ -213,7 +222,7 @@ impl Gpu {
                                     attributes: &VERTEX_ATTRIBUTES,
                                 },
                                 wgpu::VertexBufferLayout {
-                                    array_stride: 32,
+                                    array_stride: 44,
                                     step_mode: wgpu::VertexStepMode::Instance,
                                     attributes: &INSTANCE_ATTRIBUTES,
                                 },
@@ -325,7 +334,7 @@ impl Gpu {
                     [
                         if batch.additive { 1.0 } else { 0.0 },
                         if batch.alpha_test { 96.0 / 255.0 } else { 0.0 },
-                        0.0,
+                        if batch.house { 1.0 } else { 0.0 },
                         0.0,
                     ],
                 ];
@@ -520,7 +529,7 @@ mod tests {
         attributes.sort_by_key(|v| v.0);
         assert_eq!(inputs, attributes);
         assert_eq!(size_of::<Vertex>(), 32);
-        assert_eq!(size_of::<crate::terrain::Instance>(), 32);
+        assert_eq!(size_of::<crate::terrain::Instance>(), 44);
         assert_eq!(
             VERTEX_ATTRIBUTES.map(|a| a.offset),
             [

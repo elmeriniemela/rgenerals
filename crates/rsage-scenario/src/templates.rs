@@ -53,6 +53,8 @@ pub struct ControlBar {
     /// GameData `CameraPitch` and `CameraYaw` (degrees) and `CameraHeight`, which
     /// `W3DView::init` turns into the camera offset (GlobalData defaults 0).
     pub camera: [f32; 3],
+    /// `MultiplayerColor` name -> `RGBColor` (0-255), the skirmish house colors.
+    pub multiplayer_colors: BTreeMap<String, [i32; 3]>,
 }
 /// Fixed interface strings the control bar formats (`TheGameText->fetch`).
 const INTERFACE_TEXT: [&str; 12] = [
@@ -927,6 +929,15 @@ impl Store {
         for label in INTERFACE_TEXT {
             if let Some(value) = translate(label) {
                 bar.text.insert(label.to_ascii_lowercase(), value);
+            }
+        }
+        for b in self.catalog.of_kind("MultiplayerColor") {
+            let rgb = b.fields.iter().rev().find_map(|e| match &e.value {
+                Value::Ints(v) if e.token == "RGBColor" && v.len() == 3 => Some([v[0], v[1], v[2]]),
+                _ => None,
+            });
+            if let Some(rgb) = rgb {
+                bar.multiplayer_colors.insert(b.name().to_owned(), rgb);
             }
         }
         bar.radar_water = self

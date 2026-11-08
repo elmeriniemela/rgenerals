@@ -183,7 +183,13 @@ shelf-packed tallest first into one bounded atlas uploaded once; overflow reject
 explicitly. Selected and moused-over objects draw `Drawable::drawHealthBar`: a 3-pixel
 box 10 above the geometry, twice the summed radii wide (20–150 each, divided by zoom),
 outlined at half colour, green to red with the DAMAGED/REALLY_DAMAGED tint, blue to cyan
-while under construction or disabled. Recent shots draw dotted lines and
+while under construction or disabled. Selected units in a control group draw its
+`Drawable::drawUIText` numeral above the bar's left end (DrawGroupInfo: -20% of the bar
+width, -10 pixels, white with a black drop shadow); assigning a group moves members out
+of their old one (`processCreateTeamGameMessage`). Models recolor their `HOUSECOLOR`
+meshes (`Recolor_Asset`, `Recolor_Vertex_Material`) with the stock `ColorBlue` for you and
+`ColorRed` for other skirmish players; map players keep their materials, `ZHC` palette
+textures are not remapped, and selection still brightens the whole model. Recent shots draw dotted lines and
 Particle Cannon beams a column until weapon FX are ported. `GUI:Victory`/`GUI:Defeat`
 shows once the local player's match is decided.
 

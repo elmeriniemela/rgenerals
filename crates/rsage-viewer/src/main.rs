@@ -332,7 +332,12 @@ impl App<'_> {
     }
     fn group_key(&mut self, digit: usize) {
         if self.ctrl {
-            self.groups[digit] = input::selection(&self.player);
+            // Player::processCreateTeamGameMessage moves the members out of other squads.
+            let members = input::selection(&self.player);
+            for group in &mut self.groups {
+                group.retain(|id| !members.contains(id));
+            }
+            self.groups[digit] = members;
         } else {
             let core = self.player.world.core();
             let alive: Vec<u32> = self.groups[digit]
@@ -589,6 +594,7 @@ impl ApplicationHandler for App<'_> {
                     cursor: self.cursor,
                     drag,
                     generals: self.generals,
+                    groups: &self.groups,
                 });
                 let placement = self.placement();
                 let ghost = placement
@@ -1396,6 +1402,19 @@ mod installed_team_preparation {
         assert_eq!(bar.radar_priorities["AmericaVehicleDozer"], 3);
         assert_eq!(bar.radar_priorities["AmericaCommandCenter"], 2);
         assert_eq!(bar.radar_water, Some([140, 140, 255]));
+        // Recolor_Asset: HOUSECOLOR meshes take ColorBlue locally and ColorRed opposed.
+        assert!(
+            view.static_models
+                .iter()
+                .any(|m| m.plan.batches.iter().any(|b| b.house))
+        );
+        let local = player.local.unwrap();
+        let blue = [67.0, 104.0, 254.0].map(|v: f32| v / 255.0);
+        assert_eq!(crate::presentation::house(&player, local), blue);
+        assert_eq!(
+            crate::presentation::house(&player, 1 - local),
+            [1.0, 0.0, 0.0]
+        );
         // W3DView::init with GameData's camera: the start looks north from the south
         // base toward the enemy, centered on the local Command Center.
         assert!(view.stock_camera.is_some(), "{:?}", bar.camera);

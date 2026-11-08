@@ -284,6 +284,8 @@ pub struct Hud<'a> {
     pub drag: Option<[f32; 2]>,
     /// The promotions window is open.
     pub generals: bool,
+    /// The local player's hotkey squads (`Player::m_squads`).
+    pub groups: &'a [Vec<u32>; 10],
 }
 impl<'a> Hud<'a> {
     #[cfg(test)]
@@ -294,6 +296,7 @@ impl<'a> Hud<'a> {
             cursor: [0.0; 2],
             drag: None,
             generals: false,
+            groups: &NO_GROUPS,
         }
     }
     fn art(&self, name: &str) -> Option<Region> {
@@ -1105,8 +1108,14 @@ fn world_markers(c: &mut Canvas, hud: &Hud, view: &View) {
     {
         ids.push(id);
     }
-    for id in ids {
+    for &id in &ids {
         health_bar(c, player, view, id);
+    }
+    // GameClient::flushTextBearingDrawables draws group numerals last, over the bars.
+    for id in crate::input::selection(player) {
+        if let Some(digit) = hud.groups.iter().position(|g| g.contains(&id)) {
+            group_number(c, player, view, id, digit);
+        }
     }
     shot_lines(c, player, view);
     for at in player.world.core().beams() {
@@ -1135,33 +1144,23 @@ fn world_markers(c: &mut Canvas, hud: &Hud, view: &View) {
         c.open_rect(at, [0.0, 1.0, 0.0, 1.0]);
     }
 }
-/// `Drawable::drawHealthBar` in `computeHealthRegion`'s display-pixel box, drawn on the
-/// stretched canvas.
-fn health_bar(c: &mut Canvas, player: &Playback, view: &View, id: u32) {
+#[cfg(test)]
+static NO_GROUPS: [Vec<u32>; 10] = [const { Vec::new() }; 10];
+/// `computeHealthRegion`: the health box's top-left corner and width in display pixels,
+/// and the canvas units per display pixel.
+fn health_region(player: &Playback, view: &View, id: u32) -> Option<([f32; 2], f32, [f32; 2])> {
     let core = player.world.core();
-    let (Some(o), Some(entry)) = (core.object(id), core.partition().and_then(|p| p.entry(id)))
-    else {
-        return;
-    };
-    let template = &player.templates[o.template];
-    let max = player.world.max_health(id);
-    if template.is_kind_of("FORCEATTACKABLE")
-        || template.is_kind_of("IGNORED_IN_GUI")
-        || max == 0.0
-        || o.actor.health == 0.0
-    {
-        return;
+    let o = core.object(id)?;
+    let g = core.partition()?.entry(id)?.geometry;
+    if player.templates[o.template].is_kind_of("IGNORED_IN_GUI") {
+        return None;
     }
     // getHealthBoxPosition: 10 above the geometry's top.
     let height = core.object_height(id).unwrap_or(0.0) + 10.0;
-    let Some(center) = view
+    let center = view
         .camera
-        .project([o.position[0], o.position[2] + height, o.position[1]])
-    else {
-        return;
-    };
+        .project([o.position[0], o.position[2] + height, o.position[1]])?;
     // getHealthBoxDimensions adds the major and minor radii; widths scale by 1 / zoom.
-    let g = entry.geometry;
     let minor = if g.shape == Shape::Box {
         g.minor
     } else {
@@ -1176,6 +1175,35 @@ fn health_bar(c: &mut Canvas, player: &Playback, view: &View, id: u32) {
         center[0] / scale[0] - width * 0.45,
         center[1] / scale[1] - 1.5,
     ];
+    Some((origin, width, scale))
+}
+/// `Drawable::drawUIText`: the `NUMBER:n` numeral at DrawGroupInfo's offset from the
+/// health box (`DrawPositionXPercent = -20%`, `DrawPositionYPixel = -10`), white with a
+/// black one-pixel drop shadow.
+fn group_number(c: &mut Canvas, player: &Playback, view: &View, id: u32, digit: usize) {
+    let Some((origin, width, scale)) = health_region(player, view, id) else {
+        return;
+    };
+    let x = (origin[0] - width * 0.2) * scale[0];
+    let y = (origin[1] - 10.0) * scale[1];
+    c.text_dropped(x, y, scale[1], &digit.to_string(), TEXT);
+}
+/// `Drawable::drawHealthBar` in `computeHealthRegion`'s display-pixel box, drawn on the
+/// stretched canvas.
+fn health_bar(c: &mut Canvas, player: &Playback, view: &View, id: u32) {
+    let core = player.world.core();
+    let (Some(o), Some((origin, width, scale))) =
+        (core.object(id), health_region(player, view, id))
+    else {
+        return;
+    };
+    let max = player.world.max_health(id);
+    if player.templates[o.template].is_kind_of("FORCEATTACKABLE")
+        || max == 0.0
+        || o.actor.health == 0.0
+    {
+        return;
+    }
     let rect = |x: f32, y: f32, w: f32, h: f32| {
         [
             (origin[0] + x) * scale[0],

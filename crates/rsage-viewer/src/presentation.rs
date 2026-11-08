@@ -127,16 +127,26 @@ pub fn positions(player: &Playback) -> Option<Vec<[f32; 3]>> {
 /// and brighten the local selection; probes keep the plain texture.
 pub fn tint(player: &Playback, actor: &ActorView) -> [f32; 3] {
     let core = player.world.core();
-    let local = player.local;
-    let selected = local.is_some_and(|p| core.selection(p).contains(&actor.id));
-    let base = if Some(actor.player) == local {
-        [0.75, 0.9, 1.2]
-    } else if actor.player >= rsage_sim::objects::MAP_PLAYER_BASE {
-        [1.0, 1.0, 1.0]
+    let selected = player
+        .local
+        .is_some_and(|p| core.selection(p).contains(&actor.id));
+    [if selected { 1.35 } else { 1.0 }; 3]
+}
+/// The owner's house color: the stock `ColorBlue` for the local player and `ColorRed`
+/// for every other skirmish player; map players keep their materials.
+pub fn house(player: &Playback, owner: u32) -> [f32; 3] {
+    let name = if Some(owner) == player.local {
+        "ColorBlue"
+    } else if owner < rsage_sim::objects::MAP_PLAYER_BASE {
+        "ColorRed"
     } else {
-        [1.2, 0.8, 0.75]
+        return crate::ghost::NO_HOUSE;
     };
-    base.map(|c| if selected { c * 1.35 } else { c })
+    player
+        .control_bar
+        .multiplayer_colors
+        .get(name)
+        .map_or(crate::ghost::NO_HOUSE, |c| c.map(|v| v as f32 / 255.0))
 }
 pub fn color(actor: &ActorView, index: usize) -> [f32; 3] {
     if actor.health == 0.0 {

@@ -25,6 +25,7 @@ struct Out {
     @location(6) blend_alpha: f32,
     @location(7) @interpolate(flat) classification: f32,
     @location(8) fog_uv: vec2<f32>,
+    @location(9) house: vec3<f32>,
 };
 fn project(position: vec3<f32>, normal: vec3<f32>) -> Out {
     let delta = position - camera.eye.xyz;
@@ -77,12 +78,13 @@ fn classification_color(code: f32) -> vec3<f32> {
 @vertex fn vs_model(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>,
     @location(2) offset: vec3<f32>, @location(3) yaw: f32,
     @location(4) color: vec3<f32>, @location(5) effect_visible: f32,
-    @location(6) uv: vec2<f32>) -> Out {
+    @location(6) uv: vec2<f32>, @location(7) house: vec3<f32>) -> Out {
     let rot = mat3x3<f32>(vec3<f32>(cos(yaw),0,-sin(yaw)), vec3<f32>(0,1,0), vec3<f32>(sin(yaw),0,cos(yaw)));
     var out = project(rot*p+offset, rot*n);
     out.color = color;
     out.uv = uv;
     out.effect_visible = effect_visible;
+    out.house = house;
     return out;
 }
 struct Material { diffuse: vec4<f32>, emissive: vec4<f32>, effect: vec4<f32>, };
@@ -96,7 +98,10 @@ struct Material { diffuse: vec4<f32>, emissive: vec4<f32>, effect: vec4<f32>, };
     // The map's object lights; material diffuse/emissive/opacity and the supported
     // opaque/additive/alpha blends are retained.
     let light = shade(normalize(in.normal), camera.objects);
-    return vec4<f32>(texel.rgb*(material.diffuse.rgb*light+material.emissive.rgb)*in.color,
+    // Recolor_Vertex_Material replaces a HOUSECOLOR mesh's ambient and diffuse.
+    var diffuse = material.diffuse.rgb;
+    if material.effect.z > 0.5 && in.house.x >= 0.0 { diffuse = in.house; }
+    return vec4<f32>(texel.rgb*(diffuse*light+material.emissive.rgb)*in.color,
         texel.a*material.diffuse.a);
 }
 
