@@ -40,6 +40,12 @@ pub struct Generic {
     pub max_health: f32,
     pub orient_in_force_direction: bool,
     pub requires_live_player: bool,
+    /// `InheritsVeterancy`: a trainable object takes the source's level.
+    #[serde(default)]
+    pub inherits_veterancy: bool,
+    /// `InvulnerableTime` (frames): `goInvulnerable`, an undetected defector.
+    #[serde(default)]
+    pub invulnerable_frames: u32,
     pub skip_if_airborne: bool,
     /// `AnimationSet` lines (each is a logic draw for debris).
     pub anim_sets: u32,

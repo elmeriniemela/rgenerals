@@ -226,6 +226,14 @@ impl World {
     pub fn name_object(&mut self, id: u32, name: &str) {
         self.named.push((name.into(), id));
     }
+    /// ScriptEngine::transferObjectName: the source's map name now names `to`.
+    pub(super) fn transfer_object_name(&mut self, from: u32, to: u32) {
+        for (_, id) in &mut self.named {
+            if *id == from {
+                *id = to;
+            }
+        }
+    }
     /// getUnitNamed: <This Object> is the calling or condition object, which only
     /// build-list and object sequential scripts set (neither is ported); a destroyed
     /// object's name stays cached without its object.
@@ -237,7 +245,7 @@ impl World {
         self.object(*id)
     }
     /// ActiveBody::getInitialHealth: the body's InitialHealth.
-    fn initial_health(&self, o: &Object) -> f32 {
+    pub(super) fn initial_health(&self, o: &Object) -> f32 {
         let t = &self.templates[o.template];
         t.definitions.as_ref().map_or_else(
             || {

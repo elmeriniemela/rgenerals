@@ -70,7 +70,8 @@ stock level bonuses leave it at 100%.
 Experience sinks and scalars (`ExperienceScalarUpgrade`), the scoring, bounty and skill
 point parts of `scoreTheKill`, `Upgrade_Veterancy_*` upgrades and the modules they
 trigger, weapon and armor sets conditioned on a level (a boundary note records them),
-pilot ejection and veterancy-inheriting creations, sounds and level-up animations.
+sounds and level-up animations. Pilot ejection (`EjectPilotDie`, `InheritsVeterancy`) and
+`VeterancyGainCreate` (the pilot starts at least VETERAN) are in [OBJECTS](OBJECTS.md#pilots).
 Other bonus conditions (horde, garrisoned, battle plans, solo-AI) have no provider yet.
 
 ## Generals' promotions

@@ -298,6 +298,43 @@ fn paladin_lasers_shoot_down_tomahawk_missiles() {
     }));
 }
 
+/// A Tomahawk launcher made veteran by two power plant kills is destroyed by a Crusader
+/// beside it: its pilot ejects as a veteran and, for its InvulnerableTime of two seconds,
+/// is an undetected defector the idle Crusader does not acquire.
+#[test]
+fn veteran_tomahawk_ejects_a_pilot() {
+    play(json!({
+        "money": [[1, 5000]],
+        "objects": [
+            [1, "AmericaWarFactory", [450.0, 500.0, 43.75]],
+            [1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [1, "AmericaStrategyCenter", [650.0, 220.0, 40.0]],
+            [2, "AmericaPowerPlant", [950.0, 450.0, 40.0]],
+            [2, "AmericaPowerPlant", [950.0, 650.0, 40.0]],
+            [2, "AmericaTankCrusader", [1400.0, 900.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "queue_unit_create", "unit": "AmericaVehicleTomahawk", "production_id": 1}],
+            [8, 1, {"type": "set_rally_point", "object": 1, "position": [650.0, 400.0, 0.0]}],
+            [800, 1, {"type": "create_selected_group", "new_group": true, "objects": [7]}],
+            [801, 1, {"type": "do_attack_object", "target": 4}],
+            [2300, 1, {"type": "do_attack_object", "target": 5}],
+            [3000, 2, {"type": "create_selected_group", "new_group": true, "objects": [6]}],
+            [3001, 2, {"type": "do_move_to", "position": [680.0, 490.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 3600, "object": 7, "see": "Two plants made the launcher a veteran", "level": 1},
+            {"tick": 3990, "object": 7, "see": "The Crusader destroyed the launcher", "removed": true},
+            {"tick": 3890, "object": 106, "see": "A veteran pilot ejected", "unit": "AmericaInfantryPilot", "level": 1, "health": 120.00001, "near": [593, 474], "within": 3},
+            {"tick": 3940, "object": 6, "see": "The idle Crusader ignores the invulnerable pilot", "state": "AI_IDLE", "shots": 4},
+            {"tick": 3940, "object": 106, "see": "The pilot is unharmed", "health": 120.00001},
+            {"tick": 3990, "object": 6, "see": "Two seconds later it shoots him", "state": "AI_ATTACK_OBJECT", "shots": 5},
+            {"tick": 3990, "object": 106, "see": "The shell hit the pilot", "health": 114.00001}
+        ],
+    }));
+}
+
 /// A Chinese Overlord and a GLA Scorpion (player 1, to the left) attack-move into two
 /// Crusaders (player 2) that attack-move toward them.
 #[test]

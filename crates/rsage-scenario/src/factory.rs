@@ -1405,13 +1405,25 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     name: m.module.name.clone(),
                 }
             }
-            "EjectPilotDie" | "SpecialPowerCompletionDie" | "DamDie" | "CrushDie" => {
-                ModuleData::UnportedDie {
-                    tag,
-                    name: m.module.name.clone(),
-                    mux: die_mux(fields)?,
-                }
-            }
+            "EjectPilotDie" => ModuleData::EjectPilot {
+                tag,
+                mux: die_mux(fields)?,
+                air: field_text(fields, "AirCreationList"),
+                ground: field_text(fields, "GroundCreationList"),
+            },
+            "VeterancyGainCreate" => ModuleData::VeterancyGain {
+                tag,
+                level: match last(fields, "StartingLevel") {
+                    Some(Value::Index(i)) => (*i).min(3) as u8,
+                    _ => 0,
+                },
+                science: field_text(fields, "ScienceRequired"),
+            },
+            "SpecialPowerCompletionDie" | "DamDie" | "CrushDie" => ModuleData::UnportedDie {
+                tag,
+                name: m.module.name.clone(),
+                mux: die_mux(fields)?,
+            },
             "TransportContain"
             | "GarrisonContain"
             | "TunnelContain"

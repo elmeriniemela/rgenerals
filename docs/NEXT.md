@@ -15,7 +15,9 @@ death lifecycle notes the 54k run still reaches (fling phases, a shell's physics
 OCL `LIKE_EXISTING` placement) go with them. Done: `UpgradeDie` (lost drones can be bought
 again), `PointDefenseLaserUpdate` with the AIRBORNE_TARGET status,
 damage states (locomotor penalty, structure rubble, map `objectInitialHealth`),
-client-only `TransitionDamageFX`/`FXListDie`/`KeepObjectDie`, `PoisonedBehavior`.
+client-only `TransitionDamageFX`/`FXListDie`/`KeepObjectDie`, `PoisonedBehavior`,
+ground `EjectPilotDie` with `VeterancyGainCreate` (next: the pilot's vehicle search and
+collide, the parachute ejection).
 
 ## First reads
 

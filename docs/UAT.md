@@ -55,3 +55,6 @@ moves at its damaged speed (a Humvee at half speed) until repaired.
 Poison: let an enemy Toxin Tractor spray your Rangers, then pull them out. They keep
 losing health for a few seconds and usually die; a hit Ranger healed by an
 ambulance is cured.
+
+Pilots: get a vehicle to veteran (two or three kills) and let it be destroyed on the
+ground. A veteran pilot jumps out and nearby enemies ignore him for about two seconds.

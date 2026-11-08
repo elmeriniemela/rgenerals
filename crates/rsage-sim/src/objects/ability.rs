@@ -133,7 +133,7 @@ impl World {
             return false;
         }
         let kind = |k: &str| self.templates[t.template].is_kind_of(k);
-        let enemies = relationship_enemies(o.actor.player, t.actor.player);
+        let enemies = self.hostile(o, t);
         let allies = o.actor.player == t.actor.player;
         let hidden = self.stealthed_undetected(target);
         let constructing = self.under_construction_site(target);
@@ -158,10 +158,10 @@ impl World {
                     && enemies
                     && kind("VEHICLE")
                     && !hidden
-                    && self.riders(target).iter().all(|&r| {
-                        self.object(r)
-                            .is_none_or(|r| relationship_enemies(o.actor.player, r.actor.player))
-                    })
+                    && self
+                        .riders(target)
+                        .iter()
+                        .all(|&r| self.object(r).is_none_or(|r| self.hostile(o, r)))
             }
             // canStealCashViaHacking.
             Some(Kind::StealCash) => {

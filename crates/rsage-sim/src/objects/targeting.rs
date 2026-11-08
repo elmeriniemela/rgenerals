@@ -91,7 +91,7 @@ impl World {
         {
             return CanAttack::NotPossible;
         }
-        let enemies = relationship_enemies(source.actor.player, victim.actor.player);
+        let enemies = self.hostile(source, victim);
         let allies = source.actor.player == victim.actor.player;
         let mine = victim_template.is_kind_of("MINE");
         if !enemies && !forced && !(mine && !allies) && from_player {
@@ -207,7 +207,7 @@ impl World {
                     && area.is_none_or(|a| {
                         a.contains([target.position[0] as i32, target.position[1] as i32])
                     })
-                    && relationship_enemies(me.actor.player, target.actor.player)
+                    && self.hostile(me, target)
                     && self.able_to_attack(me, target, false, false).possible()
             },
         )
@@ -222,7 +222,7 @@ impl World {
         let source = me.last_damage_source?;
         me.last_damage_cleared.set(true);
         let target = self.object(source)?;
-        if !relationship_enemies(me.actor.player, target.actor.player)
+        if !self.hostile(me, target)
             || Self::effectively_dead(target)
             || !self.is_able_to_attack(me)
         {
@@ -263,9 +263,7 @@ impl World {
             };
             let t = &self.templates[target.template];
             // PartitionFilterLiveMapEnemies
-            if Self::effectively_dead(target)
-                || !relationship_enemies(me.actor.player, target.actor.player)
-            {
+            if Self::effectively_dead(target) || !self.hostile(me, target) {
                 return false;
             }
             // PartitionFilterRejectBuildings: a computer player's units acquire

@@ -342,6 +342,19 @@ pub enum ModuleData {
         tag: String,
         name: String,
     },
+    /// EjectPilotDie: the air or ground ObjectCreationList (the pilot).
+    EjectPilot {
+        tag: String,
+        mux: death::DieMux,
+        air: Option<String>,
+        ground: Option<String>,
+    },
+    /// VeterancyGainCreate: at least `level` on creation (with the science, if any).
+    VeterancyGain {
+        tag: String,
+        level: u8,
+        science: Option<String>,
+    },
     /// A die module whose effects are not ported (recorded when it applies).
     UnportedDie {
         tag: String,
@@ -467,6 +480,8 @@ impl ModuleData {
             | Self::UpgradeDie { tag, .. }
             | Self::UnportedDie { tag, .. }
             | Self::ClientOnly { tag, .. }
+            | Self::EjectPilot { tag, .. }
+            | Self::VeterancyGain { tag, .. }
             | Self::DiagnosticSleep { tag, .. }
             | Self::Projectile { tag, .. }
             | Self::Missile { tag, .. }
@@ -889,6 +904,8 @@ pub struct Object {
     detected_until: u32,
     /// OBJECT_STATUS_AIRBORNE_TARGET, refreshed by each AIUpdate's doLocomotor.
     airborne_target: bool,
+    /// ObjectDefectionHelper's `m_defectionDetectionEnd` while UNDETECTED_DEFECTOR.
+    defector_until: u32,
     /// PointDefenseLaserUpdate state by module slot.
     point_defense: BTreeMap<usize, point_defense::PointDefense>,
     /// PoisonedBehavior state by module slot.
@@ -1173,6 +1190,20 @@ pub const MAP_PLAYER_BASE: u32 = 1000;
 pub fn relationship_enemies(a: u32, b: u32) -> bool {
     a != b && a < MAP_PLAYER_BASE && b < MAP_PLAYER_BASE
 }
+impl World {
+    /// `getIsUndetectedDefector`: ObjectDefectionHelper keeps the status until its
+    /// timer ends or the object dies or fires.
+    pub(super) fn undetected_defector(&self, o: &Object) -> bool {
+        self.tick < o.defector_until && !Self::effectively_dead(o)
+    }
+    /// `a->getRelationship(b) == ENEMIES`: an undetected defector is NEUTRAL to
+    /// everyone and everyone's ally.
+    pub(super) fn hostile(&self, a: &Object, b: &Object) -> bool {
+        !self.undetected_defector(a)
+            && !self.undetected_defector(b)
+            && relationship_enemies(a.actor.player, b.actor.player)
+    }
+}
 /// The pathfinder's object queries.
 struct UnitsView<'a>(&'a World);
 impl Units for UnitsView<'_> {
@@ -1184,9 +1215,8 @@ impl Units for UnitsView<'_> {
         player(a) == player(b)
     }
     fn enemies(&self, a: u32, b: u32) -> bool {
-        let player = |id| self.0.object(id).map(|o| o.actor.player);
-        match (player(a), player(b)) {
-            (Some(a), Some(b)) => relationship_enemies(a, b),
+        match (self.0.object(a), self.0.object(b)) {
+            (Some(a), Some(b)) => self.0.hostile(a, b),
             _ => false,
         }
     }
@@ -1384,7 +1414,7 @@ impl ai::World for View<'_> {
     }
     fn enemies(&self, a: u32, b: u32) -> bool {
         match (self.0.object(a), self.0.object(b)) {
-            (Some(a), Some(b)) => relationship_enemies(a.actor.player, b.actor.player),
+            (Some(a), Some(b)) => self.0.hostile(a, b),
             _ => false,
         }
     }
@@ -1941,6 +1971,7 @@ impl World {
             stealth_allowed: 0,
             detected_until: 0,
             airborne_target: false,
+            defector_until: 0,
             point_defense: BTreeMap::new(),
             poison: BTreeMap::new(),
             subdual_damage: 0.0,
@@ -1997,6 +2028,7 @@ impl World {
         self.create_special_powers(index as usize);
         // Object::onObjectCreated: run the upgrade modules with the owner's upgrades.
         self.update_upgrade_modules(index as usize);
+        self.veterancy_gain_create(index as usize);
         if !self.objects[index as usize]
             .as_ref()
             .unwrap()
@@ -4160,6 +4192,8 @@ impl World {
                 | ModuleData::RebuildHoleExpose { .. }
                 | ModuleData::UpgradeDie { .. }
                 | ModuleData::ClientOnly { .. }
+                | ModuleData::EjectPilot { .. }
+                | ModuleData::VeterancyGain { .. }
                 | ModuleData::UnportedDie { .. } => {
                     unreachable!("non-update module")
                 }
@@ -4565,6 +4599,20 @@ impl World {
                             .contains(&upgrade)
                     {
                         self.remove_object_upgrades(p, &[upgrade]);
+                    }
+                }
+                ModuleData::EjectPilot {
+                    mux, air, ground, ..
+                } if mux.applicable(death, level, &status) => {
+                    // isSignificantlyAboveTerrain.
+                    let o = self.objects[index].as_ref().unwrap();
+                    let p = o.position;
+                    let gravity = self.retained.physics_defs[o.template]
+                        .as_ref()
+                        .map_or(-1.0, |d| d.gravity);
+                    let airborne = p[2] - self.ground_height(p[0], p[1]) > -9.0 * gravity;
+                    if let Some(list) = if airborne { air } else { ground } {
+                        self.create_ocl(&list, id);
                     }
                 }
                 ModuleData::UnportedDie { mux, .. } if mux.applicable(death, level, &status) => {
@@ -5130,6 +5178,8 @@ impl World {
     }
     /// The ported weapon/body arithmetic for one shot.
     fn fire(&mut self, index: usize, target: u32, emit: &mut impl FnMut(Event)) {
+        // OBJECT_STATUS_IS_FIRING_WEAPON blows an undetected defector's cover.
+        self.objects[index].as_mut().unwrap().defector_until = 0;
         let tick = self.tick;
         let o = self.objects[index].as_ref().unwrap();
         let id = o.actor.id;
@@ -5809,6 +5859,8 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::UpgradeDie { .. }
         | ModuleData::UnportedDie { .. } => !update,
         ModuleData::ClientOnly { name, .. } => !update && !name.is_empty(),
+        ModuleData::EjectPilot { .. } => !update,
+        ModuleData::VeterancyGain { level, .. } => !update && usize::from(*level) < 4,
         ModuleData::OclUpdate { .. }
         | ModuleData::ParticleCannon { .. }
         | ModuleData::BaseRegenerate { .. }

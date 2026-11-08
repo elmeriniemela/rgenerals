@@ -52,20 +52,7 @@ impl World {
         if !o.has_body {
             return Ok(());
         }
-        let t = &self.templates[o.template];
-        let initial = t
-            .definitions
-            .as_ref()
-            .map(|d| d.initial_health)
-            .or_else(|| {
-                t.modules.iter().find_map(|m| match &m.data {
-                    ModuleData::ActiveBody { initial_health, .. } => Some(*initial_health),
-                    _ => None,
-                })
-            });
-        let Some(initial) = initial else {
-            return Ok(());
-        };
+        let initial = self.initial_health(o);
         let o = self.objects[index].as_mut().unwrap();
         o.actor.health = (percent as f32 / 100.0 * initial).clamp(0.0, o.max_health);
         Ok(())

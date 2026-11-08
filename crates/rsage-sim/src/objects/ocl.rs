@@ -203,6 +203,21 @@ impl World {
         let mut chunk = [pos[0] + offset[0], pos[1] + offset[1], pos[2] + offset[2]];
         // GameLogicRandomValueReal( minHealth, maxHealth ): drawn for every object.
         self.random.logic.real(g.min_health, g.max_health);
+        if g.inherits_veterancy
+            && let (Some(index), Some(level)) =
+                (self.index(id), self.object(source).map(|o| o.level))
+            && self.templates[self.objects[index].as_ref().unwrap().template]
+                .experience
+                .is_some_and(|e| e.trainable)
+        {
+            self.set_veterancy_level(index, level, false);
+            self.transfer_object_name(source, id);
+        }
+        if g.invulnerable_frames > 0
+            && let Some(index) = self.index(id)
+        {
+            self.objects[index].as_mut().unwrap().defector_until = now + g.invulnerable_frames;
+        }
         if g.disposition & data::INHERIT_VELOCITY != 0
             && let Some(velocity) = self
                 .physics

@@ -233,7 +233,7 @@ impl World {
         }
         let allowed = if r.actor.player == c.actor.player {
             data.allow_allies
-        } else if relationship_enemies(r.actor.player, c.actor.player) {
+        } else if self.hostile(r, c) {
             data.allow_enemies
         } else {
             data.allow_neutral

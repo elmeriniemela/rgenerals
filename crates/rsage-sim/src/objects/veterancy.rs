@@ -113,6 +113,44 @@ impl World {
             self.on_veterancy_level_changed(index, old, new);
         }
     }
+    /// VeterancyGainCreate::onCreate: a trainable object of a player with the science
+    /// (or any player without one) starts at least at the level.
+    pub(super) fn veterancy_gain_create(&mut self, index: usize) {
+        let o = self.objects[index].as_ref().unwrap();
+        let player = o.actor.player;
+        let trainable = self.templates[o.template]
+            .experience
+            .is_some_and(|e| e.trainable);
+        let gains: Vec<(u8, Option<String>)> = o
+            .modules
+            .iter()
+            .filter_map(|m| match m {
+                ModuleData::VeterancyGain { level, science, .. } => Some((*level, science.clone())),
+                _ => None,
+            })
+            .collect();
+        for (level, science) in gains {
+            if trainable && science.is_none_or(|s| self.has_science(player, &s)) {
+                self.set_veterancy_level(index, level, true);
+            }
+        }
+    }
+    /// `ExperienceTracker::setVeterancyLevel` (and `setMinVeterancyLevel` with `min`):
+    /// the level with that level's minimum experience, trainable or not.
+    pub(super) fn set_veterancy_level(&mut self, index: usize, level: u8, min: bool) {
+        let o = self.objects[index].as_ref().unwrap();
+        let old = o.level;
+        if old == level || (min && old > level) {
+            return;
+        }
+        let required = self.templates[o.template]
+            .experience
+            .map_or(0, |e| e.required[usize::from(level)]);
+        let o = self.objects[index].as_mut().unwrap();
+        o.level = level;
+        o.experience = required;
+        self.on_veterancy_level_changed(index, old, level);
+    }
     /// `Object::onVeterancyLevelChanged`.
     fn on_veterancy_level_changed(&mut self, index: usize, old: u8, new: u8) {
         let id = self.objects[index].as_ref().unwrap().actor.id;

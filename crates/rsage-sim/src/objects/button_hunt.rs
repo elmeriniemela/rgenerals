@@ -195,7 +195,7 @@ impl World {
             let o = self.object(other).unwrap();
             if Self::effectively_dead(o)
                 || self.stealthed_undetected(other)
-                || (!capture && !relationship_enemies(me.actor.player, o.actor.player))
+                || (!capture && !self.hostile(me, o))
                 || (vehicle_hack && o.disabled(self.tick))
                 || (capture && o.actor.player == me.actor.player)
                 || !self.can_do_ability_at(id, power, other)

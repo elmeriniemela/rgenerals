@@ -139,7 +139,7 @@ impl World {
             };
             // Without a weapon set: an anti-air-only laser skips grounded targets.
             if (!o.airborne_target && weapon.anti & crate::weapon_set::ANTI_GROUND == 0)
-                || !relationship_enemies(me.actor.player, o.actor.player)
+                || !self.hostile(me, o)
                 || (self.stealthed_undetected(other) && o.disguise.is_none())
             {
                 continue;

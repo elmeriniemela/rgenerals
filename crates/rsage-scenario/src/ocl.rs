@@ -31,11 +31,6 @@ fn generic(fields: &[Entry], objects: bool) -> Result<Generic> {
             boolean(fields, "ContainInsideSourceObject", false),
         ),
         ("DiesOnBadLand", boolean(fields, "DiesOnBadLand", false)),
-        (
-            "InheritsVeterancy",
-            boolean(fields, "InheritsVeterancy", false),
-        ),
-        ("InvulnerableTime", uint(fields, "InvulnerableTime", 0) > 0),
         ("PutInContainer", last(fields, "PutInContainer").is_some()),
         (
             "MinHealth/MaxHealth",
@@ -101,6 +96,8 @@ fn generic(fields: &[Entry], objects: bool) -> Result<Generic> {
         max_health: real(fields, "MaxHealth", 1.0),
         orient_in_force_direction: boolean(fields, "OrientInForceDirection", false),
         requires_live_player: boolean(fields, "RequiresLivePlayer", false),
+        inherits_veterancy: boolean(fields, "InheritsVeterancy", false),
+        invulnerable_frames: uint(fields, "InvulnerableTime", 0),
         skip_if_airborne: boolean(fields, "SkipIfSignificantlyAirborne", false),
         anim_sets: fields.iter().filter(|e| e.token == "AnimationSet").count() as u32,
         unsupported,

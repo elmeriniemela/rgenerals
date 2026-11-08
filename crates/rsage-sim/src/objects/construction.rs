@@ -1058,7 +1058,7 @@ impl World {
                 .and_then(|c| c.report.sites.get(&o.actor.id))
                 .is_some_and(|s| s.under_construction)
         };
-        !relationship_enemies(dozer.actor.player, target.actor.player)
+        !self.hostile(dozer, target)
             && !Self::effectively_dead(target)
             && !t.is_kind_of("BRIDGE")
             && !t.is_kind_of("BRIDGE_TOWER")

@@ -411,6 +411,9 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                         names
                     }
                     rsage_sim::objects::ModuleData::CreateObjectDie { ocl, .. } => vec![ocl],
+                    rsage_sim::objects::ModuleData::EjectPilot { air, ground, .. } => {
+                        air.iter().chain(ground).collect()
+                    }
                     rsage_sim::objects::ModuleData::OclUpdate { ocl, .. } => vec![ocl],
                     rsage_sim::objects::ModuleData::Upgrade {
                         effect: rsage_sim::upgrade::Effect::ObjectCreation { ocl },
@@ -934,6 +937,8 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 },
                 ModuleData::UnportedDie { name, .. } => (name.as_str(), false),
                 ModuleData::ClientOnly { name, .. } => (name.as_str(), true),
+                ModuleData::EjectPilot { .. } => ("EjectPilotDie", true),
+                ModuleData::VeterancyGain { .. } => ("VeterancyGainCreate", true),
                 ModuleData::DiagnosticSleep { .. } => ("DiagnosticSleep", true),
                 ModuleData::Projectile { .. } => ("DumbProjectileBehavior", true),
                 ModuleData::Missile { .. } => ("MissileAIUpdate", true),
