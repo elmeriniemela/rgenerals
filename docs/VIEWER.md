@@ -16,7 +16,7 @@ cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json --paused
 
 `cargo run --release` rebuilds after code changes. A Linux desktop and Vulkan
 driver are needed for viewing; automated verification needs neither. Packages:
-[README](README.md#build-and-try-it).
+[README](README.md#build).
 
 The screen shows only the stock in-game interface ([Stock interface](#stock-interface)).
 Developer controls without a stock window (pause, step, restart, speed, spectate, the

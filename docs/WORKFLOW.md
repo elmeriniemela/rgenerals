@@ -25,7 +25,7 @@ cargo test -p rsage-compat --test docs   # documentation-only edits
 ```
 
 The game-data tests compare installed maps, models and clips against original
-routines built into `target/reference/` ([README](README.md#run-the-tests) has the
+routines built into `target/reference/` ([README](README.md#test) has the
 build loop). `tools/*.py` also generate the committed source-derived vectors
 that ordinary tests compare against; rerun one (with `--check`) only when changing
 its harness or the original routine it extracts.

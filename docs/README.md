@@ -1,92 +1,59 @@
 # rsage
 
-rsage is a Rust reimplementation of Command & Conquer: Generals – Zero Hour,
-targeting the original 1.04 gameplay on Linux. It currently plays a Tournament
-Desert skirmish against the stock AI with combat, movement, construction, supply
-gathering and unit production. Full matches are still in development.
+A Rust reimplementation of Command & Conquer: Generals – Zero Hour 1.04 for Linux.
+It plays USA, China or GLA against the stock USA AI; see [STATUS](STATUS.md) for what
+works. You need your own **Generals** and **Zero Hour** installations; no game data is
+included.
 
-You need your own installations of **Generals** and **Zero Hour**. Game data is
-not included. See [STATUS](STATUS.md) for current capabilities.
+## Build
 
-## Build and try it
-
-Run all commands from the root of your fresh clone. You need Rust via `rustup`,
-a C/C++ build toolchain, a Linux desktop with a Vulkan driver for your GPU, and ALSA
-for the viewer's sound output.
-On Arch Linux, install the dependencies below (`vulkan-intel` is for Intel GPUs;
-substitute your GPU's driver):
+Install Rust (`rustup`), a C/C++ toolchain, Vulkan and ALSA. On Arch Linux
+(replace `vulkan-intel` with your GPU's driver):
 
 ```bash
 sudo pacman -Syu --needed base-devel rustup vulkan-intel vulkan-icd-loader wayland libxkbcommon libx11 libxcursor libxi libxrandr alsa-lib
-```
-
-Build with the project's pinned Rust toolchain:
-
-```bash
 rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
 cargo build --release --locked
 ```
 
-Create a local content profile that tells rsage where to find your game data.
-Replace both paths with your actual installation directories:
+Point rsage at your game data once. This writes `artifacts/stock.json`, a list of your
+game files and their hashes; your installations are never changed:
 
 ```bash
 mkdir -p artifacts
-./target/release/rsage assets audit \
-  --generals assets/Generals \
-  --zero-hour assets/ZeroHour \
-  --output artifacts/stock.json
+./target/release/rsage assets audit --generals /path/to/Generals --zero-hour /path/to/ZeroHour --output artifacts/stock.json
 ```
 
-The profile records local paths and file hashes; your game files stay unchanged.
-The output must be a new file. If you later change the game files, capture a new
-profile and use its path with `--profile`.
+rsage finds `artifacts/stock.json` from the current directory upwards; `--profile <file>`
+uses another one.
 
-Play USA against the stock AI (`skirmish-play-china.json` and `skirmish-play-gla.json`
-play China and GLA; `skirmish-play-green-pastures.json` plays USA on Green Pastures
-instead of Tournament Desert):
+## Play
 
 ```bash
-cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json --paused
+cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json
 ```
 
-Press **Space** to play or pause, **Right arrow** to advance one tick, and **R**
-to restart. Use **WASD** to pan and the mouse wheel to zoom. See [VIEWER](VIEWER.md)
-for all controls.
+`skirmish-play-china.json`, `skirmish-play-gla.json` and `skirmish-play-green-pastures.json`
+play the other factions and map. Space pauses, WASD pans and the mouse wheel zooms;
+[VIEWER](VIEWER.md) lists all controls.
 
-rsage finds `artifacts/stock.json` in the current directory or a parent; startup
-reports a missing profile otherwise. To use a profile stored elsewhere:
+## Test
 
-```bash
-cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json --paused \
-  --profile /path/to/stock.json
-```
-
-## Run the tests
-
-The game-data tests compare against original C++ routines built from the reference
-source (`assets/CnC_Generals_Zero_Hour`) into `target/reference/`; build them once,
-and again after deleting `target/`:
+Once (and again after deleting `target/`), build the original routines the game-data
+tests compare against:
 
 ```bash
 git submodule update --init --depth 1 -- assets/CnC_Generals_Zero_Hour
-for t in animation gameplay_terrain materials pathfinding terrain terrain_tiles w3d; do
-  python3 tools/$t.py --check
-done
+for t in animation gameplay_terrain materials pathfinding terrain terrain_tiles w3d; do python3 tools/$t.py --check; done
 ```
 
-Format, lint and test with cargo. Tests that need game data find
-`artifacts/stock.json` from the current directory upwards, and skip with a warning
-without it:
+Then test one crate, or all of them:
 
 ```bash
-cargo fmt --all --check
-cargo clippy --locked -p rsage-sim --all-targets -- -D warnings
-cargo test --profile checked --locked -p rsage-sim      # one crate
+cargo test --profile checked --locked -p rsage-sim
 cargo test --profile checked --locked -p rsage-compat -p rsage-assets -p rsage-sim -p rsage-scenario -p rsage-cli -p rsage-viewer
 ```
 
-With the profile set, the installed `rsage-scenario` tests also play stock units on
-Tournament Desert and check each gameplay outcome.
+Without `artifacts/stock.json`, the game-data tests warn and skip.
 
 Source and licensing: [NOTICE](NOTICE.md), [LICENSE](LICENSE.md).
