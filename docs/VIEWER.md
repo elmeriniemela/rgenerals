@@ -47,6 +47,13 @@ shots and AI state, plus the latest "not ported" boundary.
 The top bar shows the time, money and power; the bottom panel the minimap, selection and
 production queue (click a row to cancel it), the command grid and playback controls.
 
+While focused, the window confines the visible cursor so holding it against an edge
+keeps panning the camera. Alt-Tab releases it; returning to the viewer confines it
+again. Losing focus also clears held camera keys, drags and modifiers and stops edge
+panning. If the desktop cannot confine the cursor, the viewer logs the error and
+continues. Desktop confinement passed user review (local integration); headless
+tests do not exercise the window system.
+
 ## Playing
 
 ```bash

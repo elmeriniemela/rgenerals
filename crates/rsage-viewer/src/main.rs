@@ -25,7 +25,7 @@ use winit::{
     event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::{KeyCode, PhysicalKey},
-    window::{Window, WindowId},
+    window::{CursorGrabMode, Window, WindowId},
 };
 /// Explicit raw idle clip (D16): the template's idle draw state is not parsed yet.
 const IDLE_CLIP: &str = "art/w3d/airngr_sta.w3d";
@@ -58,6 +58,7 @@ struct App {
     /// The last left click, for double-click detection.
     last_click: Option<(Instant, u32)>,
     cursor_inside: bool,
+    focused: bool,
     name: String,
     window: Option<Arc<Window>>,
     renderer: Option<Renderer>,
@@ -74,6 +75,26 @@ struct App {
     error: Option<String>,
 }
 impl App {
+    fn window_focus(&mut self, focused: bool) {
+        self.focused = focused;
+        if !focused {
+            self.dragging = [false; 3];
+            self.terrain.camera.clear_keys();
+            self.shift = false;
+            self.ctrl = false;
+            self.alt = false;
+        }
+        if let Some(window) = &self.window {
+            let mode = if focused {
+                CursorGrabMode::Confined
+            } else {
+                CursorGrabMode::None
+            };
+            if let Err(error) = window.set_cursor_grab(mode) {
+                eprintln!("Viewer cursor grab {mode:?}: {error}");
+            }
+        }
+    }
     fn fail(&mut self, event_loop: &ActiveEventLoop, error: impl ToString) {
         self.error = Some(error.to_string());
         event_loop.exit();
@@ -281,6 +302,7 @@ impl ApplicationHandler for App {
                 eprintln!("Viewer adapter: {}", renderer.adapter);
                 self.window = Some(window);
                 self.renderer = Some(renderer);
+                self.window_focus(self.window.as_ref().unwrap().has_focus());
                 self.last = Instant::now();
             }
             Err(error) => self.fail(event_loop, error),
@@ -323,10 +345,7 @@ impl ApplicationHandler for App {
             }
             WindowEvent::CursorEntered { .. } => self.cursor_inside = true,
             WindowEvent::CursorLeft { .. } => self.cursor_inside = false,
-            WindowEvent::Focused(false) => {
-                self.dragging = [false; 3];
-                self.terrain.camera.clear_keys();
-            }
+            WindowEvent::Focused(focused) => self.window_focus(focused),
             WindowEvent::MouseWheel { delta, .. } => {
                 let amount = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
@@ -463,7 +482,7 @@ impl ApplicationHandler for App {
                 let t = &mut self.terrain;
                 t.camera.advance(elapsed.as_secs_f32());
                 // Pan when the cursor rests at the window edge.
-                if self.cursor_inside && !self.dragging[1] && !self.dragging[2] {
+                if self.focused && self.cursor_inside && !self.dragging[1] && !self.dragging[2] {
                     let dt = elapsed.as_secs_f32().min(0.1);
                     let [x, y] = self.cursor;
                     let edge = |low: bool, high: bool| {
@@ -907,6 +926,7 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         groups: Default::default(),
         last_click: None,
         cursor_inside: false,
+        focused: false,
         window: None,
         renderer: None,
         last: Instant::now(),
