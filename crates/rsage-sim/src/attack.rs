@@ -68,6 +68,8 @@ pub struct Attack {
     firing: bool,
     mobile: bool,
     turreted: bool,
+    /// AIAttackState's m_follow (AIGuardAttackAggressorState's attack).
+    follow: bool,
     approach: Approach,
 }
 struct Bound<'a, 'm, 'c, C: Context> {
@@ -81,6 +83,7 @@ struct Bound<'a, 'm, 'c, C: Context> {
     turreted: bool,
     /// The immobile graph: CHASE is a FailureState.
     immobile: bool,
+    follow: bool,
 }
 impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
     fn enter(&mut self, state: u32) -> i32 {
@@ -115,7 +118,12 @@ impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
         if state == APPROACH {
             let m = self.mobile.as_deref_mut().expect("approach needs movement");
             let target = m.target;
-            return self.approach.update(m.motion, m.ctx, &target);
+            let code = self.approach.update(m.motion, m.ctx, &target);
+            // A following attack keeps approaching a living victim that could move.
+            if self.follow && target.exists && !target.victim_immobile {
+                return sm::CONTINUE;
+            }
+            return code;
         }
         if !self.context.inputs().victim_alive {
             return sm::FAILURE;
@@ -219,6 +227,7 @@ impl Default for Attack {
             firing: false,
             mobile: false,
             turreted: false,
+            follow: false,
             approach: Approach::default(),
         }
     }
@@ -281,6 +290,7 @@ impl Attack {
             firing: false,
             mobile: true,
             turreted: false,
+            follow: false,
             approach: Approach::default(),
         }
     }
@@ -289,6 +299,10 @@ impl Attack {
     }
     pub fn set_turreted(&mut self) {
         self.turreted = true;
+    }
+    /// The entered AIAttackState's follow flag.
+    pub fn set_follow(&mut self, follow: bool) {
+        self.follow = follow;
     }
     pub fn hash_state(&self, crc: &mut rsage_compat::checksum::Crc) {
         self.approach.hash_state(crc);
@@ -361,6 +375,7 @@ impl Attack {
                 mobile: None,
                 turreted: self.turreted,
                 immobile: !self.mobile,
+                follow: self.follow,
             },
         );
     }
@@ -382,6 +397,7 @@ impl Attack {
                 mobile,
                 turreted: self.turreted,
                 immobile: !self.mobile,
+                follow: self.follow,
             },
         )
     }
@@ -402,6 +418,7 @@ impl Attack {
             mobile,
             turreted: self.turreted,
             immobile: !self.mobile,
+            follow: self.follow,
         };
         let status = self.machine.update(now, &mut b);
         (status, b.shot)
@@ -425,6 +442,7 @@ impl Attack {
                     mobile,
                     turreted: self.turreted,
                     immobile: !self.mobile,
+                    follow: self.follow,
                 },
             )
             .unwrap();
@@ -448,6 +466,7 @@ impl Attack {
             mobile: None,
             turreted: self.turreted,
             immobile: !self.mobile,
+            follow: self.follow,
         };
         self.machine.update(now, &mut b);
         b.shot

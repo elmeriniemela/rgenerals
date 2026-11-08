@@ -390,6 +390,7 @@ guards it.
 | Scan | `lookForInnerTarget`: closest enemy by 2D center distance from the guard point | `World::guard_target` |
 | Retaliation | `hasAttackedMeAndICanReturnFire`, `ActiveBody` last-damage bookkeeping | `World::attacker_to_return_fire`, `record_damage` |
 | Attack | `AIAttackState` with `ExitConditions` (outside radius, give-up timer, no unit) | `Bound::attack_enter/update` with `guard::Exit` |
+| Aggressor follow | AIGuardAttackAggressorState's `follow` AIAttackState: `AIAttackApproachTargetState::update` keeps CONTINUE while a non-IMMOBILE victim exists, so a guard that chased its aggressor out of range only stops at an exit condition | `attack::Bound` `follow` |
 | Settings | AIData `GuardInnerModifierHuman` (1.8), `GuardOuterModifierHuman` (2.2), scan, return-scan and chase times | `ai::GuardData` |
 
 ### Trigger-area guards
@@ -408,8 +409,7 @@ kept, covered by synthetic tests:
 | AI-owned ranges use `GuardInner/OuterModifierAI` and the team's attitude (alert 1.1, aggressive 1.5, sleep 0); only human units refuse AI-sourced chases | `getAdjustedVisionRangeForObject`, `AIAttackApproachTargetState::onEnter` |
 
 Not ported: guarding an object, enter/hijack guards, team targets (`teamAttackCommonTarget`),
-crates (the crate state ends at once), the machine lock, the `follow` variant of the
-aggressor attack, map-edge clipping of the guard point, flying-only prefilters beyond the
+crates (the crate state ends at once), the machine lock, map-edge clipping of the guard point, flying-only prefilters beyond the
 AIRCRAFT kind, contained units' weapon-range vision, sleeping AI command refusal, the
 passive AI mood scan and CMD_FROM_SCRIPT as its own source (scripts command as AI).
 

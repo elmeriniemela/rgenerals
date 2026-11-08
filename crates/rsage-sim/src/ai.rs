@@ -916,7 +916,8 @@ impl<'c, W: World> Bound<'_, 'c, W> {
     }
     /// `AIAttackState::onEnter` (mood matrix, construction and ammo checks pass for
     /// the ported subset); `exit` are the guard machine's attack parameters.
-    fn attack_enter(&mut self, exit: Option<&guard::Exit>) -> i32 {
+    fn attack_enter(&mut self, exit: Option<&guard::Exit>, follow: bool) -> i32 {
+        self.attack.set_follow(follow);
         let now = self.world.now();
         if exit.is_some_and(|e| e.should_exit(self.world.now(), self.attack_goal_position())) {
             return sm::SUCCESS;
@@ -1335,7 +1336,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                     sm::FAILURE
                 }
             }
-            AI_ATTACK_OBJECT | AI_ATTACK_POSITION => self.attack_enter(None),
+            AI_ATTACK_OBJECT | AI_ATTACK_POSITION => self.attack_enter(None, false),
             AI_FOLLOW_WAYPOINT_PATH_AS_TEAM => self.waypoint_enter(false),
             AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => self.attack_follow_enter(),
             AI_HUNT | AI_ATTACK_AREA => self.hunt_enter(),

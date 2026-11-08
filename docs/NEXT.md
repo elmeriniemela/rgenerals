@@ -13,8 +13,8 @@ fighting after wave losses (rebuilding production and economy, capturing resourc
 and a contested match ends in player victory or defeat.
 
 The next task is the boundaries a USA AI-against-USA AI run on Tournament Desert still
-reaches: the guard aggressor's follow approach (`ai/guard.rs`), and the die modules
-of the A10 missile, DaisyCutterBomb, CarScrap, civilian buildings and the oil derrick.
+reaches: the die modules of the A10 missile, DaisyCutterBomb, CarScrap, civilian
+buildings and the oil derrick, then the `checkBridges` broken-bridge repair.
 
 Defer cosmetic FX, sounds, animation polish and exhaustive edge cases unless they
 block these outcomes; prioritization never permits approximating original behavior.

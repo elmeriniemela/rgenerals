@@ -3949,6 +3949,7 @@ impl World {
                 within_range: false,
                 center: [0.0; 3],
                 orientation: 0.0,
+                victim_immobile: false,
             });
         };
         let victim_radius = self.bounding_circle_radius(v.template).unwrap_or(0.0);
@@ -3977,6 +3978,7 @@ impl World {
                 .as_ref()
                 .and_then(|p| p.entry(id))
                 .map_or(0.0, |e| e.angle),
+            victim_immobile: self.templates[v.template].is_kind_of("IMMOBILE"),
         })
     }
     fn attack_inputs(&self, id: u32, victim: u32) -> attack::Inputs {

@@ -257,11 +257,11 @@ impl<W: World> Bound<'_, '_, W> {
         self.ai.guard.nemesis.filter(|&n| self.world.exists(n))
     }
     /// Run an AIAttackState constructed with `exit` against the nemesis.
-    fn guard_attack_enter(&mut self, nemesis: u32, exit: Exit) -> i32 {
+    fn guard_attack_enter(&mut self, nemesis: u32, exit: Exit, follow: bool) -> i32 {
         self.ai.guard.exit = exit.clone();
         self.ai.goal_object = Some(nemesis);
         self.ai.guard.attack_live = true;
-        if self.attack_enter(Some(&exit)) == sm::CONTINUE {
+        if self.attack_enter(Some(&exit), follow) == sm::CONTINUE {
             sm::CONTINUE
         } else {
             // if we had no one to attack, we were successful
@@ -283,7 +283,7 @@ impl<W: World> Bound<'_, '_, W> {
                     radius_sqr: inner * inner,
                     give_up_frame: 0,
                 };
-                self.guard_attack_enter(nemesis, exit)
+                self.guard_attack_enter(nemesis, exit, false)
             }
             OUTER => {
                 if self.ai.guard.mode == WITHOUT_PURSUIT {
@@ -303,7 +303,7 @@ impl<W: World> Bound<'_, '_, W> {
                     radius_sqr: range * range,
                     give_up_frame: now.wrapping_add(data.chase_frames),
                 };
-                self.guard_attack_enter(nemesis, exit)
+                self.guard_attack_enter(nemesis, exit, false)
             }
             AGGRESSOR => {
                 if let Some(source) = self.world.last_damage_source(self.id) {
@@ -312,16 +312,13 @@ impl<W: World> Bound<'_, '_, W> {
                 let Some(nemesis) = self.nemesis() else {
                     return sm::SUCCESS;
                 };
-                self.effects
-                    .boundaries
-                    .push("guard: aggressor attack uses the non-follow approach");
                 let exit = Exit {
                     conditions: EXPIRED_DURATION | NO_UNIT_FOUND | OUTSIDE_RADIUS,
                     center: position,
                     radius_sqr: inner * inner,
                     give_up_frame: now.wrapping_add(data.chase_frames),
                 };
-                self.guard_attack_enter(nemesis, exit)
+                self.guard_attack_enter(nemesis, exit, true)
             }
             RETURN => {
                 self.ai.guard.next_return_scan =

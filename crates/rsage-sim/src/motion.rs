@@ -1037,6 +1037,8 @@ pub struct AttackTarget {
     pub center: [f32; 3],
     /// The attacker's orientation (`computeApproachTarget`'s retreat).
     pub orientation: f32,
+    /// The victim is KINDOF_IMMOBILE (a following approach stops at it).
+    pub victim_immobile: bool,
 }
 
 /// AIInternalMoveToState fields; each move-type state owns one instance.
@@ -1210,8 +1212,7 @@ impl Repath for OutOfTheWayRepath {
     }
 }
 
-/// AIAttackApproachTargetState (follow off, attacking an object, non-turret,
-/// non-contact weapon) with its own AIInternalMoveToState instance.
+/// AIAttackApproachTargetState (attacking an object, non-turret, non-contact weapon) with its own AIInternalMoveToState instance.
 #[derive(Debug, Clone, Default)]
 pub struct Approach {
     st: MoveState,
