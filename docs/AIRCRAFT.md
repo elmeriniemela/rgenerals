@@ -95,12 +95,24 @@ weapons. `HelicopterSlowDeathBehavior` extends the slow death:
 
 `aircraft::patriot_comanche` covers the fall and crash.
 
+`JetSlowDeathBehavior` (Raptor, Aurora, Stealth Fighter, the power planes): a jet that
+dies not significantly above the ground (parked, taxiing) runs `OCLOnGroundDeath` and is
+destroyed at once, whatever its death type. In the air the slow death begins: the initial
+OCL, `setMaxLift(-gravity * (1 - FallHowFast))` and `setMaxTurnRate(0)` on the current
+locomotor, so it keeps flying its heading while it falls (the original's lift order: a
+negative maximum beats the zero floor). Each frame it rolls at RollRate (scaled by
+RollRateDelta), runs the secondary OCL once DelaySecondaryFromInitialDeath has passed while
+still airborne, and on touching the ground runs the hit-ground OCL and starts PitchRate;
+DelayFinalBlowUpFromHitGround later the final OCL and destruction. Evidence:
+`aircraft::raptor_shot_down` (the ground death has no test). The roll and pitch are
+simulated but drawn yaw-only.
+
 ## Not ported
 
 The dead-airfield states, out-of-ammo damage, better-parking-space reassignment, aircraft carriers,
 landing on an airfield (`doLandingCommand`) and parked healing, the minimum-height draw
 offset, JETEXHAUST conditions, lockon; in the death spiral the blade bone position
-(blade debris start at the copter), tree collisions, bridge layers, the smoke trail, FX lists and sounds. The Comanche is a static model (no rotor animation); its canopy's
+(blade debris start at the copter), tree collisions (helicopters and jets), bridge layers, the smoke trail, FX lists and sounds. The Comanche is a static model (no rotor animation); its canopy's
 environment mapping is drawn with stored UVs and later material passes are skipped.
 
 ## Payload delivery

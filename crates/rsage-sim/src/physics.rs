@@ -177,6 +177,14 @@ impl Physics {
     pub fn set_allow_bounce(&mut self, allow: bool) {
         self.state.bounce = allow;
     }
+    /// `setRollRate`.
+    pub fn set_roll_rate(&mut self, roll: f32) {
+        self.state.rates[2] = roll;
+    }
+    /// `setPitchRate`.
+    pub fn set_pitch_rate(&mut self, pitch: f32) {
+        self.state.rates[1] = pitch;
+    }
     /// `setYawRate`, `setRollRate`, `setPitchRate`.
     pub fn set_rates(&mut self, yaw: f32, roll: f32, pitch: f32) {
         self.state.rates = [yaw, pitch, roll];

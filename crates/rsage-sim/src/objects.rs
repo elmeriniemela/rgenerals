@@ -4701,6 +4701,19 @@ impl World {
                     self.queue_destroy(id);
                     handled = true;
                 }
+                // JetSlowDeathBehavior::onDie: a jet not significantly above the
+                // ground blows up at once, applicable or not (no carrier deck).
+                ModuleData::SlowDeath { data, .. }
+                    if data.jet.is_some()
+                        && !self
+                            .significantly_above_terrain(self.objects[index].as_ref().unwrap()) =>
+                {
+                    if let Some(ocl) = &data.jet.as_ref().unwrap().ocl_on_ground {
+                        self.create_ocl(ocl, id);
+                    }
+                    self.queue_destroy(id);
+                    handled = true;
+                }
                 ModuleData::SlowDeath { data, .. }
                     if !slow_started && data.mux.applicable(death, level, &status) =>
                 {
@@ -4828,6 +4841,9 @@ impl World {
             self.slow_death_phase(id, &data, 0);
             if let Some(heli) = &data.heli {
                 self.begin_heli_death(index, heli);
+            }
+            if let Some(jet) = &data.jet {
+                self.begin_jet_death(index, jet);
             }
             return;
         }
@@ -5006,6 +5022,76 @@ impl World {
         }
         destroyed
     }
+    /// `JetSlowDeathBehavior::beginSlowDeath` after the base class: the initial OCL,
+    /// the roll, and the locomotor's lift lowered below gravity with no turning.
+    fn begin_jet_death(&mut self, index: usize, jet: &death::JetDeath) {
+        let id = self.objects[index].as_ref().unwrap().actor.id;
+        if let Some((_, state)) = &mut self.objects[index].as_mut().unwrap().death {
+            state.jet = Some(death::JetState {
+                death_frame: self.tick,
+                on_ground_frame: 0,
+                roll_rate: jet.roll_rate,
+            });
+        }
+        if let Some(ocl) = &jet.ocl_initial {
+            self.create_ocl(ocl, id);
+        }
+        if self.objects[index].as_ref().unwrap().ai.is_none() {
+            return;
+        }
+        let gravity = self
+            .physics
+            .get(&id)
+            .map_or(0.0, |(_, p)| p.definition().gravity);
+        if let Some(locomotor) = self.locomotors.get_mut(&id) {
+            locomotor.set_max_lift(-gravity * (1.0 - jet.fall_how_fast));
+            locomotor.set_max_turn_rate(0.0);
+        }
+    }
+    /// `JetSlowDeathBehavior::update` after the base class: roll (the rate scaled by
+    /// RollRateDelta each frame) until the ground is hit, with the secondary OCL after
+    /// its delay; on the ground pitch, then the final blow-up and destruction.
+    /// Returns whether the jet is destroyed.
+    fn update_jet_death(&mut self, index: usize, jet: &death::JetDeath) -> bool {
+        let now = self.tick;
+        let o = self.objects[index].as_ref().unwrap();
+        let (id, position) = (o.actor.id, o.position);
+        let Some(mut j) = o.death.as_ref().and_then(|(_, s)| s.jet) else {
+            return false;
+        };
+        if let Some((_, physics)) = self.physics.get_mut(&id) {
+            physics.set_roll_rate(j.roll_rate);
+        }
+        j.roll_rate *= jet.roll_rate_delta;
+        let mut destroyed = false;
+        if j.on_ground_frame == 0 {
+            // Bridge layers are not ported: the height is above the terrain.
+            if position[2] - self.ground_height(position[0], position[1]) <= 0.0 {
+                if let Some(ocl) = &jet.ocl_hit_ground {
+                    self.create_ocl(ocl, id);
+                }
+                j.on_ground_frame = now;
+                if let Some((_, physics)) = self.physics.get_mut(&id) {
+                    physics.set_pitch_rate(jet.pitch_rate);
+                }
+            }
+            if j.death_frame != 0 && now - j.death_frame >= jet.delay_secondary {
+                if let Some(ocl) = &jet.ocl_secondary {
+                    self.create_ocl(ocl, id);
+                }
+                j.death_frame = 0;
+            }
+        } else if now - j.on_ground_frame >= jet.delay_final {
+            if let Some(ocl) = &jet.ocl_final {
+                self.create_ocl(ocl, id);
+            }
+            destroyed = true;
+        }
+        if let Some((_, state)) = &mut self.objects[index].as_mut().unwrap().death {
+            state.jet = Some(j);
+        }
+        destroyed
+    }
     /// The final rubble object with the copter's transform and team.
     fn create_rubble(&mut self, id: u32, name: &str) {
         let o = self.object(id).unwrap();
@@ -5122,6 +5208,11 @@ impl World {
             && !destroy
         {
             return self.update_heli_death(index, heli);
+        }
+        if let Some(jet) = &data.jet
+            && !destroy
+        {
+            return self.update_jet_death(index, jet);
         }
         destroy
     }

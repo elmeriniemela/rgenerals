@@ -80,3 +80,7 @@ building alone (the designator laser itself is not drawn).
 Fling deaths: kill infantry with rockets or an explosion (a Rocket Buggy against a
 Ranger). The body is thrown through the air in a random direction (no flailing animation),
 lands and lies there about 8 seconds before it is removed.
+
+Jet crash: fly a Raptor over an enemy Patriot battery until it is shot down. It falls
+straight ahead along its heading without turning, hits the ground, slides a little and
+explodes into debris a moment later.

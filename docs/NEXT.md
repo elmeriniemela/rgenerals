@@ -20,7 +20,7 @@ ground `EjectPilotDie` with `VeterancyGainCreate`, and the AI pilot's
 `PilotFindVehicleUpdate` into a vehicle, the `Upgrade_Veterancy_*` upgrades (elite
 self-repair) and map `objectVeterancy` and `objectSelectable`, the `ScoreKeeper`, `LIKE_EXISTING` falling, client-side death FX,
 the parachute pilot ejection (helicopters and `PutInContainer`), `ToppleUpdate`,
-`StatusDamageHelper` (the Avenger's FAERIE_FIRE), fling deaths. `TempWeaponBonusHelper` is China's
+`StatusDamageHelper` (the Avenger's FAERIE_FIRE), fling deaths, `JetSlowDeathBehavior`. `TempWeaponBonusHelper` is China's
 Frenzy only and goes with the China roster.
 
 ## First reads

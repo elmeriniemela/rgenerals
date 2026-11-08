@@ -435,6 +435,7 @@ fn slow_death(fields: &[Entry]) -> Result<rsage_sim::objects::death::SlowDeath> 
         probability: int(fields, "ProbabilityModifier", 10),
         overkill_bonus: real(fields, "ModifierBonusPerOverkillPercent", 0.0),
         fx,
+        jet: None,
         fling: (real(fields, "FlingForce", 0.0) > 0.0).then(|| {
             [
                 real(fields, "FlingForce", 0.0),
@@ -1650,6 +1651,38 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         ocl_final: name("OCLFinalBlowUp"),
                         final_rubble: name("FinalRubbleObject"),
                     });
+                    data
+                },
+            },
+            "JetSlowDeathBehavior" => ModuleData::SlowDeath {
+                tag,
+                data: {
+                    let name = |token: &str| {
+                        fields
+                            .iter()
+                            .rev()
+                            .find(|e| e.token == token)
+                            .and_then(|e| match &e.value {
+                                Value::Str(s) => Some(s.clone()),
+                                Value::Tokens(t) if t.len() == 1 => Some(t[0].clone()),
+                                _ => None,
+                            })
+                            .filter(|s| !s.eq_ignore_ascii_case("None"))
+                    };
+                    let mut data = slow_death(fields)?;
+                    data.jet = Some(Box::new(rsage_sim::objects::death::JetDeath {
+                        ocl_on_ground: name("OCLOnGroundDeath"),
+                        ocl_initial: name("OCLInitialDeath"),
+                        delay_secondary: uint(fields, "DelaySecondaryFromInitialDeath", 0),
+                        ocl_secondary: name("OCLSecondary"),
+                        ocl_hit_ground: name("OCLHitGround"),
+                        delay_final: uint(fields, "DelayFinalBlowUpFromHitGround", 0),
+                        ocl_final: name("OCLFinalBlowUp"),
+                        roll_rate: real(fields, "RollRate", 0.0),
+                        roll_rate_delta: real(fields, "RollRateDelta", 1.0),
+                        pitch_rate: real(fields, "PitchRate", 0.0),
+                        fall_how_fast: real(fields, "FallHowFast", 0.0),
+                    }));
                     data
                 },
             },

@@ -415,6 +415,19 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                             );
                             wanted.extend(h.final_rubble.iter().cloned());
                         }
+                        if let Some(j) = &data.jet {
+                            names.extend(
+                                [
+                                    &j.ocl_on_ground,
+                                    &j.ocl_initial,
+                                    &j.ocl_secondary,
+                                    &j.ocl_hit_ground,
+                                    &j.ocl_final,
+                                ]
+                                .into_iter()
+                                .flatten(),
+                            );
+                        }
                         names
                     }
                     rsage_sim::objects::ModuleData::CreateObjectDie { ocl, .. } => vec![ocl],
@@ -899,6 +912,12 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                     ..
                 } => ("DozerAIUpdate", true),
                 ModuleData::AiUpdate { .. } => ("AIUpdateInterface", true),
+                ModuleData::SlowDeath { data, .. } if data.heli.is_some() => {
+                    ("HelicopterSlowDeathBehavior", true)
+                }
+                ModuleData::SlowDeath { data, .. } if data.jet.is_some() => {
+                    ("JetSlowDeathBehavior", true)
+                }
                 ModuleData::SlowDeath { .. } => ("SlowDeathBehavior", true),
                 ModuleData::DestroyDie { .. } => ("DestroyDie", true),
                 ModuleData::CrateDie { .. } => ("CreateCrateDie", true),

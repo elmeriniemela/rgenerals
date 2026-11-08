@@ -189,9 +189,11 @@ pub struct WheelState {
 pub struct Locomotor {
     definition: Definition,
     state: Snapshot,
-    /// `m_maxLift`/`m_maxBraking` (BIGNUM until a death behavior lowers them).
+    /// `m_maxLift`/`m_maxBraking`/`m_maxTurnRate` (BIGNUM until a death behavior
+    /// lowers them).
     max_lift: f32,
     max_braking: f32,
+    max_turn_rate: f32,
     /// ULTRA_ACCURATE (with PRECISE_Z_POS and ALLOW_INVALID_POSITION).
     ultra_accurate: bool,
     /// `m_maxSpeed` runtime cap (BIGNUM until set).
@@ -311,6 +313,7 @@ impl Locomotor {
         Ok(Self {
             max_lift: BIGNUM,
             max_braking: BIGNUM,
+            max_turn_rate: BIGNUM,
             ultra_accurate: false,
             max_speed_cap: BIGNUM,
             maintain_pos: None,
@@ -361,13 +364,15 @@ impl Locomotor {
         let lift = air.map_or(0.0, |a| if damaged { a.damaged_lift } else { a.lift });
         Self::capped(lift, self.max_lift)
     }
-    /// `getMaxTurnRate`: ULTRA_ACCURATE doubles it ("monster turning ability").
+    /// `getMaxTurnRate`: capped by `m_maxTurnRate`, then ULTRA_ACCURATE doubles it
+    /// ("monster turning ability").
     fn turn_rate(&self, damaged: bool) -> f32 {
         let turn = if damaged {
             self.definition.damaged_turn_rate
         } else {
             self.definition.turn_rate
         };
+        let turn = Self::capped(turn, self.max_turn_rate);
         if self.ultra_accurate {
             turn * 2.0
         } else {
@@ -1030,8 +1035,11 @@ impl Locomotor {
             } else {
                 lift
             }
+        } else if lift > gross {
+            // A death behavior's negative maximum lift wins over the zero floor.
+            gross
         } else {
-            lift.clamp(0.0, gross)
+            lift.max(0.0)
         }
     }
     pub fn thrust_state(&self) -> Option<&ThrustState> {
@@ -1057,6 +1065,13 @@ impl Locomotor {
     /// `setMaxBraking`.
     pub fn set_max_braking(&mut self, braking: f32) {
         self.max_braking = braking;
+    }
+    /// `setMaxTurnRate` (JetSlowDeathBehavior stops a falling jet's turning).
+    pub fn set_max_turn_rate(&mut self, turn_rate: f32) {
+        self.max_turn_rate = turn_rate;
+        if let Some(t) = &mut self.thrust {
+            t.max_turn_rate = turn_rate;
+        }
     }
     /// `getLocomotorWorksWhenDead`.
     pub fn works_when_dead(&self) -> bool {

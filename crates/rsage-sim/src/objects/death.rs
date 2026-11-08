@@ -62,6 +62,32 @@ pub struct SlowDeath {
     /// HelicopterSlowDeathBehaviorModuleData extras.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heli: Option<HeliDeath>,
+    /// JetSlowDeathBehaviorModuleData extras.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jet: Option<Box<JetDeath>>,
+}
+/// `JetSlowDeathBehaviorModuleData` (delays in frames, `RollRateDelta` and
+/// `FallHowFast` as fractions). FX lists and the death loop sound are client side.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct JetDeath {
+    pub ocl_on_ground: Option<String>,
+    pub ocl_initial: Option<String>,
+    pub delay_secondary: u32,
+    pub ocl_secondary: Option<String>,
+    pub ocl_hit_ground: Option<String>,
+    pub delay_final: u32,
+    pub ocl_final: Option<String>,
+    pub roll_rate: f32,
+    pub roll_rate_delta: f32,
+    pub pitch_rate: f32,
+    pub fall_how_fast: f32,
+}
+/// JetSlowDeathBehavior's runtime fields (frames 0 = not yet / done).
+#[derive(Debug, Clone, Copy)]
+pub struct JetState {
+    pub death_frame: u32,
+    pub on_ground_frame: u32,
+    pub roll_rate: f32,
 }
 /// `HelicopterSlowDeathBehaviorModuleData` (angles in radians, rates per frame,
 /// delays in frames). FX lists are client-side; particle attachment and the death
@@ -129,6 +155,7 @@ impl SlowDeath {
             bounced: false,
             wake_delay: sink.min(destruction).min(midpoint),
             heli: None,
+            jet: None,
         }
     }
 }
@@ -144,4 +171,5 @@ pub struct State {
     pub bounced: bool,
     pub wake_delay: u32,
     pub heli: Option<HeliState>,
+    pub jet: Option<JetState>,
 }

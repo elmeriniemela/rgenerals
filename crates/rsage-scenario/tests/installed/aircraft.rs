@@ -198,3 +198,34 @@ fn veteran_comanche_pilot_parachutes_down() {
         ],
     }));
 }
+
+/// A Raptor (id 5) flies over an enemy Patriot battery and is shot down: it falls on
+/// its heading without turning (lift below gravity), slides on after hitting the ground
+/// and blows up 6 frames (DelayFinalBlowUpFromHitGround) later.
+#[test]
+fn raptor_shot_down() {
+    play(json!({
+        "money": [[1, 5000], [2, 0]],
+        "objects": [
+            [1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+            [1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [2, "AmericaPowerPlant", [1150.0, 750.0, 41.25]],
+            [2, "AmericaPatriotBattery", [1250.0, 450.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 1}],
+            [780, 1, {"type": "create_selected_group", "new_group": true, "objects": [5]}],
+            [781, 1, {"type": "do_move_to", "position": [1200.0, 450.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 1186, "object": 5, "see": "The Raptor circles over the battery", "dead": false, "altitude": 100.0},
+            {"tick": 1187, "object": 5, "see": "The Patriot shoots it down", "dead": true, "near": [1115, 413], "within": 1},
+            {"tick": 1210, "object": 5, "see": "It falls along its heading", "near": [1097, 464], "within": 1, "state": "AI_DEAD"},
+            {"tick": 1210, "object": 5, "see": "losing height fast", "altitude": 79.2, "within": 0.1},
+            {"tick": 1238, "object": 5, "see": "It hits the ground", "near": [1078, 523], "within": 1, "altitude": 0.0},
+            {"tick": 1243, "object": 5, "see": "It slides on", "near": [1075, 533], "within": 1},
+            {"tick": 1244, "object": 5, "see": "and blows up", "removed": true},
+        ],
+    }));
+}
