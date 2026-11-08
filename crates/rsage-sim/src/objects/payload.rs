@@ -40,6 +40,17 @@ pub(super) struct Parachute {
     fall_speed: f32,
     landing: Option<[f32; 3]>,
 }
+impl Parachute {
+    pub(super) fn new(rider: u32) -> Self {
+        Self {
+            rider,
+            start_z: None,
+            opened: false,
+            fall_speed: 0.0,
+            landing: None,
+        }
+    }
+}
 /// A weapon fired by name; the host prepares every stock definition.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -720,6 +731,14 @@ impl World {
                 || (self.object(crate_id).map(|o| o.actor.player) == Some(other.actor.player)
                     && !airborne_locomotor))
     }
+    /// An object with a `ParachuteContain`.
+    pub(super) fn is_parachute(&self, id: u32) -> bool {
+        self.object(id).is_some_and(|o| {
+            o.modules
+                .iter()
+                .any(|m| matches!(m, ModuleData::Stub { name, .. } if name == "ParachuteContain"))
+        })
+    }
     /// A rider under a parachute draws with it, unlike any other contained object.
     pub fn parachuting(&self, id: u32) -> bool {
         self.parachutes.values().any(|p| p.rider == id)
@@ -888,16 +907,7 @@ impl World {
                             self.add_to_contain(chute, item);
                             let index = self.index(chute).unwrap();
                             self.objects[index].as_mut().unwrap().held = true;
-                            self.parachutes.insert(
-                                chute,
-                                Parachute {
-                                    rider: item,
-                                    start_z: None,
-                                    opened: false,
-                                    fall_speed: 0.0,
-                                    landing: None,
-                                },
-                            );
+                            self.parachutes.insert(chute, Parachute::new(item));
                             chute
                         }
                         None => item,

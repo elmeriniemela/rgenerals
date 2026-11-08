@@ -116,6 +116,23 @@ impl World {
             self.boundary(source, "ocl: nugget options not ported");
             return;
         }
+        // The container exists before its contents; only a ParachuteContain is ported.
+        let container = g.put_in_container.as_ref().and_then(|name| {
+            let id = self.new_payload_object(name, player, position, 0.0)?;
+            if !self.is_parachute(id) {
+                self.boundary(
+                    source,
+                    "ocl: PutInContainer other than a parachute not ported",
+                );
+                self.destroy(id).ok();
+                return None;
+            }
+            // The parachute positions itself (its physics is not run).
+            self.physics.remove(&id);
+            let index = self.index(id).unwrap();
+            self.objects[index].as_mut().unwrap().producer = source;
+            Some(id)
+        });
         for _ in 0..g.count {
             let pick = self.random.logic.int(0, g.names.len() as i32 - 1) as usize;
             let unit = if g.names_are_objects {
@@ -154,8 +171,18 @@ impl World {
             if slave {
                 self.objects[index].as_mut().unwrap().slaver = Some(source);
             }
+            // ParachuteContain::isValidContainerFor: one rider.
+            if let Some(chute) = container
+                && !self.parachutes.contains_key(&chute)
+            {
+                self.add_to_contain(chute, id);
+                self.parachutes.insert(chute, payload::Parachute::new(id));
+            }
             let model = (!g.names_are_objects).then(|| g.names[pick].clone());
             self.do_stuff_to_object(id, model, g, position, &mtx, orientation, source);
+        }
+        if let Some(chute) = container {
+            self.do_stuff_to_object(chute, None, g, position, &mtx, orientation, source);
         }
     }
     fn lifetime_handle(&self, id: u32) -> Option<Handle> {
@@ -226,6 +253,10 @@ impl World {
             && self.physics.contains_key(&id)
         {
             self.physics_force(id, velocity);
+        }
+        // A contained creation is out of the world: its container places it.
+        if self.object(id).is_some_and(|o| o.contained_by.is_some()) {
+            return;
         }
         if g.disposition & data::LIKE_EXISTING != 0 {
             self.set_transform_matrix(id, mtx);

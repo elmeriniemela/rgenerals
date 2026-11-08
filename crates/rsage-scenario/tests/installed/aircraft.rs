@@ -167,3 +167,34 @@ fn helix_napalm_bomb() {
         ],
     }));
 }
+
+/// The veteran Comanche of `comanche_attack` flies over an enemy Patriot battery and is
+/// shot down: when its blades fly off, its veteran pilot parachutes down and lands.
+#[test]
+fn veteran_comanche_pilot_parachutes_down() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, "AmericaVehicleComanche", [350.0, 500.0, 40.0]],
+            [2, "AmericaTankCrusader", [750.0, 500.0, 40.0]],
+            [2, "AmericaInfantryRanger", [760.0, 650.0, 40.0]],
+            [2, "AmericaInfantryRanger", [770.0, 660.0, 40.0]],
+            [2, "AmericaPowerPlant", [1150.0, 750.0, 41.25]],
+            [2, "AmericaPatriotBattery", [1250.0, 450.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "do_move_to", "position": [400.0, 500.0, 0.0]}],
+            [120, 1, {"type": "do_attack_object", "target": 2}],
+            [800, 1, {"type": "do_attack_object", "target": 3}],
+            [1600, 1, {"type": "do_move_to", "position": [1150.0, 450.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 1600, "object": 1, "see": "The Comanche is a veteran", "level": 1},
+            {"tick": 1990, "object": 53, "see": "Its veteran pilot hangs under a parachute", "unit": "AmericaInfantryPilot", "level": 1, "inside": 52, "altitude": 91.9, "near": [1154, 477], "within": 2},
+            {"tick": 2155, "object": 52, "see": "The parachute is nearly down", "unit": "AmericaParachute", "altitude": 2.4},
+            {"tick": 2170, "object": 52, "see": "On landing the parachute is gone", "removed": true},
+            {"tick": 2170, "object": 53, "see": "The pilot stands on the ground", "state": "AI_IDLE", "near": [1154, 477], "within": 2, "health": 120.00001},
+        ],
+    }));
+}

@@ -65,3 +65,6 @@ shows the veteran chevron.
 
 Elite repair: get a Crusader to elite (three kills of equal units) while damaged. Once
 it shows the elite chevron, its health bar refills slowly without a repair unit.
+
+Parachute pilot: get a Comanche to veteran and let a Patriot battery shoot it down. When
+its blades fly off, a pilot drops out under a parachute and lands near the crash.

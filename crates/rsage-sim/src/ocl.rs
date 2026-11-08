@@ -46,6 +46,9 @@ pub struct Generic {
     /// `InvulnerableTime` (frames): `goInvulnerable`, an undetected defector.
     #[serde(default)]
     pub invulnerable_frames: u32,
+    /// `PutInContainer`: a container template the first creation rides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub put_in_container: Option<String>,
     pub skip_if_airborne: bool,
     /// `AnimationSet` lines (each is a logic draw for debris).
     pub anim_sets: u32,

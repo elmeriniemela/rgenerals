@@ -4903,8 +4903,9 @@ impl World {
                     if let Some(ocl) = &heli.ocl_blade {
                         self.create_ocl(ocl, id);
                     }
-                    if heli.ocl_eject_pilot.is_some() && level > 0 {
-                        self.boundary(id, "death: helicopter pilot ejection not ported");
+                    // EjectPilotDie::ejectPilot (its sounds are client side).
+                    if let Some(ocl) = heli.ocl_eject_pilot.as_ref().filter(|_| level > 0) {
+                        self.create_ocl(ocl, id);
                     }
                 }
             }

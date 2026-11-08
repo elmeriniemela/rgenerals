@@ -31,7 +31,6 @@ fn generic(fields: &[Entry], objects: bool) -> Result<Generic> {
             boolean(fields, "ContainInsideSourceObject", false),
         ),
         ("DiesOnBadLand", boolean(fields, "DiesOnBadLand", false)),
-        ("PutInContainer", last(fields, "PutInContainer").is_some()),
         (
             "MinHealth/MaxHealth",
             real(fields, "MinHealth", 1.0) != 1.0 || real(fields, "MaxHealth", 1.0) != 1.0,
@@ -98,6 +97,7 @@ fn generic(fields: &[Entry], objects: bool) -> Result<Generic> {
         requires_live_player: boolean(fields, "RequiresLivePlayer", false),
         inherits_veterancy: boolean(fields, "InheritsVeterancy", false),
         invulnerable_frames: uint(fields, "InvulnerableTime", 0),
+        put_in_container: text(fields, "PutInContainer"),
         skip_if_airborne: boolean(fields, "SkipIfSignificantlyAirborne", false),
         anim_sets: fields.iter().filter(|e| e.token == "AnimationSet").count() as u32,
         unsupported,
@@ -192,6 +192,7 @@ pub fn templates(ocl: &Ocl) -> Vec<String> {
                 } else if !g.names.is_empty() {
                     out.push(DEBRIS_TEMPLATE.to_owned());
                 }
+                out.extend(g.put_in_container.clone());
             }
             Nugget::DeliverPayload(d) => {
                 out.push(d.transport.clone());

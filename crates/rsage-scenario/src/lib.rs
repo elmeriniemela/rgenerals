@@ -404,9 +404,14 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                         let mut names: Vec<&String> = data.ocl.iter().flatten().collect();
                         if let Some(h) = &data.heli {
                             names.extend(
-                                [&h.ocl_blade, &h.ocl_hit_ground, &h.ocl_final]
-                                    .into_iter()
-                                    .flatten(),
+                                [
+                                    &h.ocl_blade,
+                                    &h.ocl_eject_pilot,
+                                    &h.ocl_hit_ground,
+                                    &h.ocl_final,
+                                ]
+                                .into_iter()
+                                .flatten(),
                             );
                             wanted.extend(h.final_rubble.iter().cloned());
                         }

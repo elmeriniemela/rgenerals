@@ -100,8 +100,7 @@ weapons. `HelicopterSlowDeathBehavior` extends the slow death:
 The dead-airfield states, out-of-ammo damage, better-parking-space reassignment, aircraft carriers,
 landing on an airfield (`doLandingCommand`) and parked healing, the minimum-height draw
 offset, JETEXHAUST conditions, lockon; in the death spiral the blade bone position
-(blade debris start at the copter), tree collisions, bridge layers, the parachute pilot ejection,
-the smoke trail, FX lists and sounds. The Comanche is a static model (no rotor animation); its canopy's
+(blade debris start at the copter), tree collisions, bridge layers, the smoke trail, FX lists and sounds. The Comanche is a static model (no rotor animation); its canopy's
 environment mapping is drawn with stored UVs and later material passes are skipped.
 
 ## Payload delivery

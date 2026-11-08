@@ -333,7 +333,13 @@ creation the source's level (setVeterancyLevel) and the source's script name, an
 `InvulnerableTime` makes it an undetected defector (`goInvulnerable`): until the time
 ends or it dies or fires it is NEUTRAL to everyone and everyone's ally, so idle units do
 not acquire it. `VeterancyGainCreate` raises a trainable creation to at least its
-`StartingLevel` when its player has the `ScienceRequired` (or none is named).
+`StartingLevel` when its player has the `ScienceRequired` (or none is named). A
+helicopter's death spiral ejects a veteran pilot (`OCLEjectPilot`) when its blades fly
+off. An OCL `PutInContainer` creates the container first, puts the first creation in it
+(a ParachuteContain holds one rider) and handles the container last; a contained
+creation skips the placement dispositions (its container places it). The parachute
+falls and drifts as paradrops do ([AIRCRAFT](AIRCRAFT.md)) without the nugget's force, and
+lets the pilot go on landing.
 
 A computer player's idle pilot (`PilotFindVehicleUpdate`, every `ScanRate`) enters the
 closest own vehicle within `ScanRange` with at least `MinHealth` of its maximum health
@@ -343,8 +349,9 @@ base center once. `aiEnter` accepts such a vehicle without any capacity, and on 
 the vehicle gains the pilot's levels (`AddsOwnerVeterancy`, unscaled), takes his script
 name and the pilot is destroyed. A veterancy crate executes only while its own AI is
 entering the collider, so only pilots use it. Human players' pilots stay put. Evidence:
-`combat::veteran_tomahawk_ejects_a_pilot`, `combat::ai_pilot_enters_a_vehicle`. Not
-ported: the parachute ejection's `PutInContainer` (a boundary), `EffectRange` above 0
+`combat::veteran_tomahawk_ejects_a_pilot`, `combat::ai_pilot_enters_a_vehicle`,
+`aircraft::veteran_comanche_pilot_parachutes_down`. Not ported: containers other than a
+parachute for `PutInContainer` (a boundary), the parachute's launch force, `EffectRange` above 0
 (no stock crate), the defector check of player attack orders (the port's orders do not
 test relationships), and the ejection sounds.
 
