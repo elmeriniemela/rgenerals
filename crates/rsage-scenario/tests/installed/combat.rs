@@ -852,3 +852,26 @@ fn patriot_drops_a_tank_that_leaves_range() {
         ],
     }));
 }
+
+/// A Crusader destroys an enemy-held oil derrick. KeepObjectDie leaves the wreck in
+/// place, and TechBuildingBehavior hands it back to the neutral player.
+#[test]
+fn destroyed_oil_derrick_reverts_to_neutral() {
+    play(json!({
+        "allowed_boundaries": [],
+        "objects": [
+            [1, 1, "AmericaTankCrusader", [500.0, 560.0, 40.0]],
+            [2, 2, "TechOilDerrick", [700.0, 560.0, 40.0]],
+        ],
+        "initial_health": [[2, 10]],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "do_attack_object", "target": 2}],
+        ],
+        "expect": [
+            {"tick": 1, "object": 2, "see": "The enemy holds the derrick", "player": 2},
+            {"tick": 300, "object": 2, "see": "Destroyed, the wreck stays and is neutral again", "dead": true, "player": 1000},
+            {"tick": 300, "object": 1, "see": "The tank stood down", "state": "AI_IDLE"},
+        ],
+    }));
+}

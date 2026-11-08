@@ -410,7 +410,11 @@ and NO_COLLISIONS status are not ported. TransitionDamageFX and FXListDie only p
 lists and particle systems (no stock TransitionDamageFX creates an OCL; one that does
 stays a stub), and KeepObjectDie does nothing, so the factory counts them as ported
 client-only modules; the viewer presents neither the effects nor the damaged model
-conditions.
+conditions. An object no die module destroys stays dead in place, as in the original;
+a death records a boundary only when the object carries an unported die module.
+TechBuildingBehavior's death hands the wreck to the neutral player (`setTeam`, then the
+new owner's capture score); its CAPTURED condition and pulse FX are client side
+(`combat::destroyed_oil_derrick_reverts_to_neutral`).
 
 ## Poison
 

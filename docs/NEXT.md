@@ -12,9 +12,9 @@ template construction alone does not prove usability. Then: the stock AI keeps
 fighting after wave losses (rebuilding production and economy, capturing resources),
 and a contested match ends in player victory or defeat.
 
-The next task is the boundaries a USA AI-against-USA AI run on Tournament Desert still
-reaches: the die modules of the A10 missile, DaisyCutterBomb, CarScrap, civilian
-buildings and the oil derrick, then the `checkBridges` broken-bridge repair.
+The next task is the last boundary a USA AI-against-USA AI run on Tournament Desert
+still reaches: the AI's `checkBridges` broken-bridge repair (AIPlayer `checkBridges`,
+`repairStructure`), then CrushDie for crushed car hulks.
 
 Defer cosmetic FX, sounds, animation polish and exhaustive edge cases unless they
 block these outcomes; prioritization never permits approximating original behavior.

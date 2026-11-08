@@ -371,9 +371,7 @@ pub fn describe(world: &World, id: u32) -> String {
     if let Some(c) = world.core().contained_by(id) {
         observed.push_str(&format!(" inside {c}"));
     }
-    if world.core().garrisonable(id) {
-        observed.push_str(&format!(" player {}", actor.player));
-    }
+    observed.push_str(&format!(" player {}", actor.player));
     if let Some(t) = world.core().team_name(id) {
         observed.push_str(&format!(" team {t}"));
         if let Some(active) = world.core().team_active(id) {

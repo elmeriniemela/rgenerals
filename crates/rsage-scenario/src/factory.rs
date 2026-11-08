@@ -1584,6 +1584,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 upgrade: field_text(fields, "UpgradeToRemove").unwrap_or_default(),
             },
             // FX and particles only (no stock TransitionDamageFX creates an OCL).
+            "TechBuildingBehavior" => ModuleData::TechBuilding { tag },
             "FXListDie" | "KeepObjectDie" => ModuleData::ClientOnly {
                 tag,
                 name: m.module.name.clone(),

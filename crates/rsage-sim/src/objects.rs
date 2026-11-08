@@ -530,6 +530,11 @@ pub enum ModuleData {
         clip_size: i32,
         weapon_slot: usize,
     },
+    /// TechBuildingBehavior: its update only sets the CAPTURED model condition and
+    /// pulse FX (client side); dying returns the building to the neutral player.
+    TechBuilding {
+        tag: String,
+    },
     /// An original module that is not ported: constructed and registered, inert.
     Stub {
         tag: String,
@@ -602,6 +607,7 @@ impl ModuleData {
             | Self::SpyVision { tag, .. }
             | Self::InactiveBody { tag }
             | Self::AssistedTargeting { tag, .. }
+            | Self::TechBuilding { tag }
             | Self::Stub { tag, .. } => tag,
         }
     }
@@ -5052,6 +5058,7 @@ impl World {
                     self.stub_updates += 1;
                     SLEEP_FOREVER
                 }
+                ModuleData::TechBuilding { .. } => SLEEP_FOREVER,
                 ModuleData::ActiveBody { .. }
                 | ModuleData::DestroyDie { .. }
                 | ModuleData::CrateDie { .. }
@@ -5444,6 +5451,7 @@ impl World {
                     }
                 }
                 ModuleData::Spawner { .. } => self.spawner_died(index),
+                ModuleData::TechBuilding { .. } => self.tech_building_died(index),
                 ModuleData::DestroyDie { mux, .. } if mux.applicable(death, level, &status) => {
                     self.queue_destroy(id);
                     handled = true;
@@ -5589,8 +5597,31 @@ impl World {
                 _ => {}
             }
         }
-        if !handled {
-            self.boundary(id, "death: no applicable ported die module");
+        // Without a destroying die module the original keeps the dead object.
+        let stubbed = self.objects[index].as_ref().unwrap().modules.iter().any(
+            |m| matches!(m, ModuleData::Stub { name, .. } if name.contains("Die") || name.contains("Death")),
+        );
+        if !handled && stubbed {
+            self.boundary(id, "death: an unported die module may handle this death");
+        }
+    }
+    /// TechBuildingBehavior::onDie: setTeam(the neutral player's default team), so no
+    /// player keeps a bonus from the dead building.
+    fn tech_building_died(&mut self, index: usize) {
+        let team = self
+            .players
+            .as_ref()
+            .and_then(|r| r.player(MAP_PLAYER_BASE).map(|p| p.default_team));
+        let teams = self.teams.is_some();
+        let o = self.objects[index].as_mut().unwrap();
+        let old = o.actor.player;
+        o.actor.player = MAP_PLAYER_BASE;
+        o.team = team;
+        o.team_instance = team.filter(|_| teams).map(|t| t as u32);
+        if old != MAP_PLAYER_BASE {
+            let id = o.actor.id;
+            // Object::onCapture: the new owner's score keeper.
+            self.score_captured(id, MAP_PLAYER_BASE);
         }
     }
     /// InstantDeathBehavior::onDie's `isAiInDeadState` test, then `markAsDead`.
@@ -7180,6 +7211,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::CommandButtonHunt { .. }
         | ModuleData::FiringTracker { .. }
         | ModuleData::StatusDamageHelper { .. }
+        | ModuleData::TechBuilding { .. }
         | ModuleData::ParkingPlace { .. }
         | ModuleData::AutoFindHealing { .. }
         | ModuleData::SpyVision { .. }
