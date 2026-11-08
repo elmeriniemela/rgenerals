@@ -1,10 +1,44 @@
 //! ChinookAIUpdate's transport flight and command deferral, from
-//! ChinookAIUpdate.cpp. Combat drops and airfield healing remain unported.
+//! ChinookAIUpdate.cpp. Airfield healing remains unported.
 //! Original source copyright Electronic Arts; see docs/LICENSE.md and docs/NOTICE.md.
 use super::*;
 
 pub const TAKING_OFF: u32 = 1001;
 pub const LANDING: u32 = 1002;
+pub const MOVE_TO_COMBAT_DROP: u32 = 1012;
+pub const DO_COMBAT_DROP: u32 = 1013;
+
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Data {
+    pub num_ropes: u32,
+    pub delay_min: u32,
+    pub delay_max: u32,
+    pub min_drop_height: f32,
+    pub wait_for_ropes: bool,
+    pub rope_drop_speed: f32,
+    pub rope_final_height: f32,
+    pub rappel_speed: f32,
+    /// Pristine RopeStart positions and RopeEnd transforms, in bone order.
+    pub bones: Vec<([f32; 3], crate::matrix::Matrix)>,
+}
+#[derive(Debug, Clone, Copy)]
+pub struct DropRider {
+    pub rider: u32,
+    pub transform: crate::matrix::Matrix,
+    pub speed: f32,
+    pub target: Option<u32>,
+    pub position: [f32; 3],
+}
+#[derive(Debug, Clone)]
+struct Rope {
+    start: crate::matrix::Matrix,
+    speed: f32,
+    length: f32,
+    max_length: f32,
+    next_drop: u32,
+    rappellers: Vec<u32>,
+}
 /// Command only; privateEvacuate leaves the running state intact.
 pub(super) const EVACUATE: u32 = u32::MAX;
 
@@ -15,10 +49,15 @@ pub(super) enum Flight {
     TakingOff,
     Landing,
     Landed,
+    Dropping,
 }
 #[derive(Debug, Clone, Default)]
 pub(super) struct Chinook {
     pub flight: Flight,
+    pub data: Data,
+    old_height: f32,
+    move_to: motion::MoveState,
+    ropes: Vec<Rope>,
     dest: [f32; 3],
     pub pending: Option<Order>,
 }
@@ -65,8 +104,31 @@ impl Goals {
     }
 }
 impl Chinook {
+    pub(super) fn new(data: Data) -> Self {
+        Self {
+            data,
+            ..Self::default()
+        }
+    }
     pub fn hash_state(&self, crc: &mut rsage_compat::checksum::Crc) {
-        crc.update(b"chinook-v1");
+        crc.update(b"chinook-v2");
+        crc.update(&self.old_height.to_bits().to_le_bytes());
+        self.move_to.hash_state(crc);
+        for rope in &self.ropes {
+            for v in
+                rope.start
+                    .0
+                    .into_iter()
+                    .flatten()
+                    .chain([rope.speed, rope.length, rope.max_length])
+            {
+                crc.update(&v.to_bits().to_le_bytes());
+            }
+            crc.update(&rope.next_drop.to_le_bytes());
+            for id in &rope.rappellers {
+                crc.update(&id.to_le_bytes());
+            }
+        }
         crc.update(&[self.flight as u8, self.pending.is_some() as u8]);
         for v in self.dest {
             crc.update(&v.to_bits().to_le_bytes());
@@ -97,12 +159,19 @@ impl Chinook {
 pub(super) fn is_flight_state(state: u32) -> bool {
     matches!(state, TAKING_OFF | LANDING)
 }
+pub(super) fn is_drop_state(state: u32) -> bool {
+    matches!(state, MOVE_TO_COMBAT_DROP | DO_COMBAT_DROP)
+}
 pub(super) fn definitions() -> Vec<Definition> {
-    [TAKING_OFF, LANDING]
+    [TAKING_OFF, LANDING, MOVE_TO_COMBAT_DROP, DO_COMBAT_DROP]
         .into_iter()
         .map(|id| Definition {
             id,
-            success: AI_IDLE,
+            success: if id == MOVE_TO_COMBAT_DROP {
+                DO_COMBAT_DROP
+            } else {
+                AI_IDLE
+            },
             failure: AI_IDLE,
             transitions: vec![],
         })
@@ -120,8 +189,20 @@ impl Ai {
         order: Order,
     ) {
         let flight = self.s.chinook.as_ref().unwrap().flight;
-        if matches!(flight, Flight::TakingOff | Flight::Landing) {
+        if matches!(
+            flight,
+            Flight::TakingOff | Flight::Landing | Flight::Dropping
+        ) {
             self.s.chinook.as_mut().unwrap().pending = Some(order);
+            return;
+        }
+        if order.source == CommandSource::Player
+            && order.state == MOVE_TO_COMBAT_DROP
+            && order
+                .goals
+                .object
+                .is_some_and(|target| !world.can_combat_drop(id, target))
+        {
             return;
         }
         let transition = match order.state {
@@ -197,6 +278,36 @@ impl Ai {
                 );
             }
         }
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn combat_drop<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        target: Option<u32>,
+        position: [f32; 3],
+        source: CommandSource,
+    ) -> bool {
+        if !self.is_chinook() || !self.allowed(world.effectively_dead(id), false, source) {
+            return false;
+        }
+        self.command(
+            world,
+            id,
+            rng,
+            effects,
+            ctx,
+            source,
+            MOVE_TO_COMBAT_DROP,
+            |s| {
+                s.goal_object = target;
+                s.goal_position = position;
+            },
+        );
+        true
     }
     /// privateEvacuate, delayed until landed by ChinookAIUpdate::aiDoCommand.
     #[allow(clippy::too_many_arguments)]
@@ -314,6 +425,164 @@ impl<W: World> Bound<'_, '_, W> {
         }
         if landing {
             self.effects.jet_air_loco = Some(false);
+        }
+    }
+}
+
+impl<W: World> Bound<'_, '_, W> {
+    pub(super) fn chinook_drop_enter(&mut self, state: u32) -> i32 {
+        let (Some(m), Some(c)) = (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) else {
+            return sm::FAILURE;
+        };
+        let st = self.ai.chinook.as_mut().unwrap();
+        if state == MOVE_TO_COMBAT_DROP {
+            self.effects.ultra_accurate = Some(true);
+            st.old_height = self.world.preferred_height(self.id);
+            let height = self
+                .ai
+                .goal_object
+                .and_then(|id| self.world.structure_height(id));
+            let new_height = height.map_or(st.old_height, |h| {
+                st.old_height.max(h + st.data.min_drop_height)
+            });
+            let mut dest = if height.is_some() {
+                self.ai
+                    .goal_object
+                    .and_then(|id| self.world.facts(id))
+                    .map_or(self.ai.goal_position, |f| f.position)
+            } else {
+                self.ai.goal_position
+            };
+            if self.ai.goal_object.is_none() {
+                let options = FindOptions {
+                    max_radius: m.mover.bounding_radius * 100.0,
+                    min_radius: 0.0,
+                    ignore: 0,
+                    source_to_path: 0,
+                    max_z_delta: 1e10,
+                };
+                if let Some(found) = self.world.find_position_around(dest, &options, self.rng, c) {
+                    dest = found;
+                }
+            }
+            self.effects.preferred_height = Some(new_height);
+            st.dest = dest;
+            st.dest[2] = c.finder.ground_height(dest[0], dest[1]) + new_height;
+            m.set_precise_air_movement(true);
+            return m.enter_move_with(&mut st.move_to, c, st.dest, false);
+        }
+        self.effects.held = Some(true);
+        st.flight = Flight::Dropping;
+        if let Some(truck) = &mut self.ai.truck {
+            truck.boxes = 0;
+        }
+        st.ropes.clear();
+        let transform = self.world.transform(self.id);
+        for (start, end) in st.data.bones.iter().take(st.data.num_ropes as usize) {
+            let at = crate::matrix::Matrix::mul(
+                &transform,
+                &crate::matrix::Matrix::from_yaw(*start, 0.0),
+            )
+            .translation();
+            st.ropes.push(Rope {
+                start: crate::matrix::Matrix::mul(&transform, end),
+                speed: 0.0,
+                length: 1.0,
+                max_length: at[2]
+                    - c.finder.ground_height(at[0], at[1])
+                    - st.data.rope_final_height,
+                next_drop: self
+                    .world
+                    .now()
+                    .wrapping_add(
+                        self.rng
+                            .int(st.data.delay_min as i32, st.data.delay_max as i32)
+                            as u32,
+                    )
+                    .wrapping_sub(st.data.delay_min),
+                rappellers: vec![],
+            });
+        }
+        if st.ropes.is_empty() {
+            sm::FAILURE
+        } else {
+            sm::CONTINUE
+        }
+    }
+    pub(super) fn chinook_drop_update(&mut self, state: u32) -> i32 {
+        if self.world.effectively_dead(self.id) {
+            return sm::FAILURE;
+        }
+        let st = self.ai.chinook.as_mut().unwrap();
+        if state == MOVE_TO_COMBAT_DROP {
+            let (Some(m), Some(c)) = (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) else {
+                return sm::FAILURE;
+            };
+            let status = m.update_move_to(&mut st.move_to, c);
+            return if status != sm::CONTINUE && (c.position[2] - st.dest[2]).abs() > 3.0 {
+                sm::CONTINUE
+            } else {
+                status
+            };
+        }
+        let mut riders = self.world.rappellers(self.id).into_iter();
+        let now = self.world.now();
+        for rope in &mut st.ropes {
+            rope.rappellers
+                .retain(|&id| !self.world.effectively_dead(id) && self.world.above_terrain(id));
+            if rope.length < rope.max_length {
+                rope.speed =
+                    (rope.speed + self.world.gravity(self.id).abs()).min(st.data.rope_drop_speed);
+                rope.length += rope.speed;
+                if st.data.wait_for_ropes {
+                    rope.next_drop = rope.next_drop.wrapping_add(1);
+                    continue;
+                }
+            }
+            if now >= rope.next_drop
+                && let Some(id) = riders.next()
+            {
+                self.effects.drop_riders.push(DropRider {
+                    rider: id,
+                    transform: rope.start,
+                    speed: st.data.rappel_speed,
+                    target: self.ai.goal_object,
+                    position: self.ai.goal_position,
+                });
+                rope.rappellers.push(id);
+                rope.next_drop = now.wrapping_add(
+                    self.rng
+                        .int(st.data.delay_min as i32, st.data.delay_max as i32)
+                        as u32,
+                );
+            }
+        }
+        if st.ropes.iter().all(|r| r.rappellers.is_empty())
+            && self.world.rappellers(self.id).is_empty()
+        {
+            sm::SUCCESS
+        } else {
+            sm::CONTINUE
+        }
+    }
+    pub(super) fn chinook_drop_exit(&mut self, state: u32) {
+        let st = self.ai.chinook.as_mut().unwrap();
+        if state == MOVE_TO_COMBAT_DROP {
+            self.effects.preferred_height = Some(st.old_height);
+            self.effects.ultra_accurate = Some(false);
+            if let Some(m) = self.motion.as_deref_mut() {
+                st.move_to.on_exit(m);
+                m.set_precise_air_movement(false);
+            }
+        } else {
+            self.effects.held = Some(false);
+            st.flight = Flight::Flying;
+            if self.world.effectively_dead(self.id) {
+                self.effects
+                    .stop_rappellers
+                    .extend(st.ropes.iter().flat_map(|r| r.rappellers.iter()).copied());
+            }
+            st.ropes.clear();
         }
     }
 }

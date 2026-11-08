@@ -24,7 +24,12 @@ cargo run --release -p rsage-viewer -- scenarios/<name>.json --paused
 Chinook transport: in `scenarios/skirmish-play-usa.json`, order Rangers into a
 Chinook and check that it lands for boarding. Fly it elsewhere and evacuate; it
 should land, let the passengers out and take off again. Replace move orders while
-it lands and takes off, and check that the latest order wins. Review pending.
+it lands and takes off, and check that the latest order wins. With Rangers aboard,
+use Combat Drop onto terrain and an enemy-held civilian building: Rangers descend,
+clear defenders (one Ranger sacrifices himself for two defenders), and survivors
+enter. Missile Defenders stay aboard. Replace move orders during the drop and check
+that the latest runs afterward. Rope graphics and rappel animation are pending;
+review the command and gameplay outcomes. Review pending.
 
 Selling: in `scenarios/skirmish-play-usa.json`, train two Raptors, send one into the
 air, queue a third and sell the Airfield with Delete. The queue is refunded and

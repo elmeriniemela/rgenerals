@@ -36,7 +36,7 @@ Spectre's portable-only HelixContain is covered in [AIRCRAFT](AIRCRAFT.md#spectr
 
 A held rider's pursue/approach states (it simply cannot fire out of range), model-condition fire-point
 redeploys, `PassengersInTurret`, transport object-attack orders passed to passengers,
-stealth garrisons, enemy-held
+stealth garrisons, ground entry into enemy-held
 containers, door animation and sounds,
 the rider cameos on exit buttons (the viewer labels them with the rider's template).
 
@@ -60,9 +60,40 @@ boards Rangers and Missile Defenders, flies them to a new position and evacuates
 landing and takeoff plus cancelled boarding; `chinook_shot_down_with_passengers`
 covers Gattling fire and rider cleanup. These use stock data through player messages.
 
-Not ported: COMBATDROP and rappelling, healing at airfields, scripted move-and-evacuate,
+Not ported: healing at airfields, scripted move-and-evacuate,
 Chinook passenger attack forwarding and Combat Chinook behavior, bridge landing
 layers, door animations and rotor presentation. Landing currently uses ground terrain.
+
+### Combat drop
+
+The player COMBATDROP button selects terrain or a visible, eligible container.
+`ActionManager::canEnterObject(COMBATDROP_INTO)` permits enemy occupants and ignores
+capacity, but rejects subdued targets and faction structures. Only `CAN_RAPPEL` passengers
+make the button available and leave the aircraft; other passengers stay aboard.
+
+`ChinookMoveToBldgState` approaches at the normal preferred height or above
+the target roof plus `MinDropHeight`. `ChinookCombatDropState` holds the aircraft,
+loses carried supply boxes and grows ropes under gravity, capped by `RopeDropSpeed`,
+using the pristine `RopeStartNN`/`RopeEndNN` bones. `WaitForRopesToDrop`,
+`RopeFinalHeight`, `PerRopeDelayMin` and `PerRopeDelayMax` determine deployment;
+`RappelSpeed` controls the riders. Orders during the drop replace the pending order and execute after
+the rappellers reach terrain. A dying transport cancels its outside rappellers'
+states; passengers still inside follow the transport-death rules.
+
+`AIRappelState` resets physics and clamps descent each frame. A rider reaching a
+building kills up to two enemy occupants. Killing two also kills the attacker;
+otherwise it enters if capacity permits, or scatters to ground and follows an
+exit path. Destruction of the target during descent redirects the rider to terrain.
+
+Local integration evidence: `transport::chinook_combat_drop_terrain_and_deferred_orders`
+checks the player terrain drop, non-rappelling passengers and latest-order deferral;
+`chinook_combat_drop_occupied_building` clears and captures an enemy-held bunker;
+`chinook_combat_drop_transport_loss` covers interception and rider survival/cleanup.
+These are stock-data `play` tests, not stock-executable comparisons.
+
+Not ported: rope rendering, RAPPELLING model-condition animation and combat-drop FX,
+or bridge landing layers. Ropes use pristine model bones rather than animation-dependent
+bone transforms.
 
 ## Assault transports
 

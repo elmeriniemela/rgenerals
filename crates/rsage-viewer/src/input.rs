@@ -27,6 +27,7 @@ pub enum Mode {
         anchor: Option<[f32; 3]>,
     },
     AttackMove,
+    CombatDrop,
     Guard(u8),
     Rally(u32),
     /// A targeted special power: the next click at a location or on an object.
@@ -429,6 +430,26 @@ pub fn mode_message(player: &Playback, mode: &Mode, pick: Option<Pick>) -> Optio
             _ => None,
         };
     }
+    if *mode == Mode::CombatDrop {
+        let core = player.world.core();
+        return match pick? {
+            Pick::Actor(target)
+                if selection(player)
+                    .iter()
+                    .any(|&id| core.can_combat_drop(id, target)) =>
+            {
+                Some(Message::CombatDrop {
+                    target: Some(target),
+                    position: core.object(target)?.position,
+                })
+            }
+            Pick::Ground(position) => Some(Message::CombatDrop {
+                target: None,
+                position,
+            }),
+            _ => None,
+        };
+    }
     let position = match pick? {
         Pick::Ground(p) => p,
         Pick::Actor(_) => return None,
@@ -443,7 +464,11 @@ pub fn mode_message(player: &Playback, mode: &Mode, pick: Option<Pick>) -> Optio
             object: *object,
             position,
         }),
-        Mode::Normal | Mode::Place { .. } | Mode::Power { .. } | Mode::Weapon { .. } => None,
+        Mode::CombatDrop
+        | Mode::Normal
+        | Mode::Place { .. }
+        | Mode::Power { .. }
+        | Mode::Weapon { .. } => None,
     }
 }
 
@@ -734,6 +759,7 @@ pub fn press_slot(player: &mut Playback, slot: &Slot) -> (Option<Message>, Optio
         "EXIT_CONTAINER" => (slot.rider.map(|object| Message::Exit { object }), None),
         "SELL" => (Some(Message::Sell), None),
         "STOP" => (Some(Message::DoStop), None),
+        "COMBATDROP" => (None, Some(Mode::CombatDrop)),
         "EVACUATE" => (Some(Message::Evacuate), None),
         "HACK_INTERNET" => (Some(Message::InternetHack), None),
         "DOZER_CONSTRUCT_CANCEL" => (Some(Message::DozerCancelConstruct), None),

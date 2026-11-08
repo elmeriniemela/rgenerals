@@ -42,6 +42,7 @@ pub mod point_defense;
 mod poison;
 mod production;
 mod projectile;
+mod rappel;
 mod rebuild;
 mod science;
 pub mod score;
@@ -179,7 +180,7 @@ pub enum ModuleData {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         jet: Option<JetData>,
         #[serde(default)]
-        chinook: bool,
+        chinook: Option<ai::chinook::Data>,
         /// HackInternetAIUpdateModuleData.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hack: Option<hack::HackData>,
@@ -815,6 +816,11 @@ pub enum Message {
     Enter { target: u32 },
     /// MSG_EVACUATE: selected containers order their riders out.
     Evacuate,
+    /// MSG_COMBAT_DROP: selected transports rappel eligible passengers.
+    CombatDrop {
+        target: Option<u32>,
+        position: [f32; 3],
+    },
     /// MSG_INTERNET_HACK: the selected Hackers start hacking.
     InternetHack,
     /// MSG_DOCK: the selected group docks with a supply warehouse or center.
@@ -1681,7 +1687,57 @@ impl ai::World for View<'_> {
             .object(id)
             .is_some_and(|o| o.position[2] > self.0.ground_height(o.position[0], o.position[1]))
     }
+    fn structure_height(&self, id: u32) -> Option<f32> {
+        let o = self.0.object(id)?;
+        (!World::effectively_dead(o) && self.0.templates[o.template].is_kind_of("STRUCTURE"))
+            .then(|| self.0.object_height(id).unwrap_or(0.0))
+    }
+    fn can_rappel(&self, id: u32) -> bool {
+        self.0.can_rappel(id)
+    }
+    fn can_combat_drop(&self, id: u32, target: u32) -> bool {
+        self.0.can_combat_drop(id, target)
+    }
+    fn rappellers(&self, id: u32) -> Vec<u32> {
+        self.0
+            .riders(id)
+            .into_iter()
+            .filter(|&r| self.0.can_rappel(r))
+            .collect()
+    }
+    fn gravity(&self, id: u32) -> f32 {
+        self.0
+            .physics
+            .get(&id)
+            .map_or(-1.0, |(_, p)| p.definition().gravity)
+    }
+    fn transform(&self, id: u32) -> crate::matrix::Matrix {
+        let o = self.0.object(id).unwrap();
+        let mut m = self
+            .0
+            .physics
+            .get(&id)
+            .and_then(|(_, p)| p.rotation())
+            .copied()
+            .unwrap_or_else(|| crate::matrix::Matrix::from_yaw(o.position, o.angle));
+        for (row, v) in m.0.iter_mut().zip(o.position) {
+            row[3] = v;
+        }
+        m
+    }
     fn preferred_height(&self, id: u32) -> f32 {
+        if self
+            .0
+            .object(id)
+            .is_some_and(|o| o.loco_set != LOCOMOTORSET_TAXIING)
+            && let Some(a) = self
+                .0
+                .locomotors
+                .get(&id)
+                .and_then(|l| l.definition().air.as_ref())
+        {
+            return a.preferred_height;
+        }
         self.0
             .index(id)
             .and_then(|i| self.0.set_spec(i, LOCOMOTORSET_NORMAL))
@@ -2134,8 +2190,12 @@ impl World {
             {
                 let mut module = Ai::new(force_idle_frames);
                 module.set_mood(mood);
-                if matches!(spec.data, ModuleData::AiUpdate { chinook: true, .. }) {
-                    module.set_chinook();
+                if let ModuleData::AiUpdate {
+                    chinook: Some(ref data),
+                    ..
+                } = spec.data
+                {
+                    module.set_chinook(data.clone());
                 }
                 if let ModuleData::AiUpdate { jet: Some(j), .. } = &spec.data {
                     let helipad = self.templates[template].is_kind_of("PRODUCED_AT_HELIPAD");
@@ -4643,6 +4703,26 @@ impl World {
                     );
                 }
             }
+            Message::CombatDrop { target, position } => {
+                for id in group.unwrap_or_default() {
+                    self.command(
+                        id,
+                        CommandSource::Player,
+                        |ai, view, rng, effects, _, ctx| {
+                            ai.combat_drop(
+                                view,
+                                id,
+                                rng,
+                                effects,
+                                ctx,
+                                target,
+                                position,
+                                CommandSource::Player,
+                            )
+                        },
+                    );
+                }
+            }
             Message::InternetHack => {
                 for id in group.unwrap_or_default() {
                     self.hack_internet(id, CommandSource::Player);
@@ -5038,7 +5118,7 @@ impl World {
         let angle = entry.angle;
         let terrain = self.terrain.as_ref().unwrap();
         let mut inputs = crate::physics::Inputs {
-            held: o.death.as_ref().is_some_and(|(_, s)| s.held),
+            held: o.held || o.death.as_ref().is_some_and(|(_, s)| s.held),
             ..Default::default()
         };
         if let Some(l) = self.locomotors.get(&id) {
@@ -5959,6 +6039,7 @@ impl World {
             self.order_passengers_out(id, source);
         }
         self.apply_jet_effects(id, effects);
+        self.apply_rappel_effects(id, effects);
     }
     fn order_passengers_out(&mut self, container: u32, source: CommandSource) {
         for rider in self.riders(container) {
@@ -5999,6 +6080,14 @@ impl World {
             }
             self.choose_locomotor_set(index, !allow)
                 .expect("validated locomotor set");
+        }
+        if let Some(held) = effects.held {
+            self.objects[index].as_mut().unwrap().held = held;
+        }
+        if let Some(height) = effects.preferred_height
+            && let Some(loco) = self.locomotors.get_mut(&id)
+        {
+            loco.set_preferred_height(height);
         }
         if let Some(lift) = effects.loco_max_lift
             && let Some(loco) = self.locomotors.get_mut(&id)

@@ -288,7 +288,12 @@ impl World {
             .is_some_and(|s| s.under_construction)
     }
     /// `TransportContain::isValidContainerFor` (with OpenContain's tests).
-    fn valid_container_for(&self, container: u32, rider: u32, check_capacity: bool) -> bool {
+    pub(super) fn valid_container_for(
+        &self,
+        container: u32,
+        rider: u32,
+        check_capacity: bool,
+    ) -> bool {
         let (Some(c), Some(r)) = (self.object(container), self.object(rider)) else {
             return false;
         };
@@ -383,9 +388,28 @@ impl World {
         self.can_enter_object(id, target, true)
     }
     pub(super) fn can_enter_object(&self, id: u32, target: u32, check_capacity: bool) -> bool {
+        self.can_enter_object_mode(id, target, check_capacity, false)
+    }
+    pub fn can_combat_drop(&self, id: u32, target: u32) -> bool {
+        self.can_enter_object_mode(id, target, false, true)
+    }
+    fn can_enter_object_mode(
+        &self,
+        id: u32,
+        target: u32,
+        check_capacity: bool,
+        combat: bool,
+    ) -> bool {
         let (Some(o), Some(t)) = (self.object(id), self.object(target)) else {
             return false;
         };
+        if combat
+            && (t.subdued
+                || self.shroud_status(o.actor.player, [t.position[0], t.position[1]])
+                    == Some(crate::shroud::Status::Shrouded))
+        {
+            return false;
+        }
         if id == target || Self::effectively_dead(t) {
             return false;
         }
@@ -412,6 +436,9 @@ impl World {
         // isHealContain: no point in healing at full health.
         if data.heal.is_some() && o.actor.health == o.max_health {
             return false;
+        }
+        if combat {
+            return !tt.kind_of.iter().any(|k| k.starts_with("FS_"));
         }
         let riders = t.contain.as_ref().map_or(0, |c| c.riders.len());
         let mut check = check_capacity;
@@ -447,11 +474,10 @@ impl World {
             // OpenContain: never busy, always DOOR_1.
             return Some(ai::ExitDoor::Open);
         }
-        if c.ai
-            .as_ref()
-            .is_some_and(|a| a.is_chinook() && !a.chinook_landed())
-            || (data.delay_exit_in_air
-                && c.position[2] > self.ground_height(c.position[0], c.position[1]))
+        if c.ai.as_ref().is_some_and(|a| {
+            a.is_chinook() && !a.chinook_landed() && !(a.chinook_dropping() && self.can_rappel(id))
+        }) || (data.delay_exit_in_air
+            && c.position[2] > self.ground_height(c.position[0], c.position[1]))
         {
             return Some(ai::ExitDoor::Busy);
         }
@@ -943,10 +969,11 @@ impl World {
         let Some(c) = self.object(container) else {
             return false;
         };
-        if c.ai
-            .as_ref()
-            .is_some_and(|a| a.is_chinook() && !a.chinook_landed())
-        {
+        if c.ai.as_ref().is_some_and(|a| {
+            a.is_chinook()
+                && !a.chinook_landed()
+                && !(a.chinook_dropping() && self.can_rappel(rider))
+        }) {
             return false;
         }
         if self

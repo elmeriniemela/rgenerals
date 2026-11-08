@@ -377,3 +377,104 @@ fn chinook_shot_down_with_passengers() {
         ],
     }));
 }
+
+/// CombatDrop leaves non-rappellers aboard and defers replacement orders until the drop finishes.
+#[test]
+fn chinook_combat_drop_terrain_and_deferred_orders() {
+    play(json!({
+        "allowed_boundaries": [],
+        "objects": [
+            [1, "AmericaVehicleChinook", [520.0, 560.0, 260.0]],
+            [1, "AmericaInfantryRanger", [640.0, 560.0, 40.0]],
+            [1, "AmericaInfantryMissileDefender", [650.0, 580.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2, 3]}],
+            [2, 1, {"type": "enter", "target": 1}],
+            [450, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [451, 1, {"type": "combat_drop", "target": null, "position": [1050.0, 560.0, 40.0]}],
+            [650, 1, {"type": "do_move_to", "position": [1250.0, 560.0, 40.0]}],
+            [651, 1, {"type": "do_move_to", "position": [1450.0, 560.0, 40.0]}],
+        ],
+        "expect": [
+            {"tick": 440, "object": 2, "see": "The Ranger is aboard before combat drop", "inside": 1},
+            {"tick": 640, "object": 1, "see": "The Chinook holds while the Ranger rappels", "state": "CHINOOK_COMBAT_DROP"},
+            {"tick": 1000, "object": 2, "see": "The Ranger survives the terrain drop", "inside": 0, "dead": false, "near": [1050.0, 560.0], "within": 60.0},
+            {"tick": 1000, "object": 3, "see": "The Missile Defender cannot rappel", "inside": 1, "dead": false},
+            {"tick": 1100, "object": 1, "see": "The latest deferred order runs after the drop", "near": [1450.0, 560.0], "within": 30.0},
+        ],
+    }));
+}
+
+/// AIRappelState kills two occupants at the cost of one Ranger, then captures the bunker.
+#[test]
+fn chinook_combat_drop_occupied_building() {
+    play(json!({
+        "allowed_boundaries": [],
+        "objects": [
+            [1, 1, "AmericaVehicleChinook", [520.0, 560.0, 260.0]],
+            [2, 1, "AmericaInfantryRanger", [640.0, 540.0, 40.0]],
+            [3, 1, "AmericaInfantryRanger", [640.0, 560.0, 40.0]],
+            [4, 1, "AmericaInfantryRanger", [640.0, 580.0, 40.0]],
+            [9, 1000, "CivilianBunker01", [1050.0, 560.0, 40.0]],
+            [10, 2, "AmericaInfantryRanger", [1160.0, 540.0, 40.0]],
+            [11, 2, "AmericaInfantryRanger", [1160.0, 560.0, 40.0]],
+            [12, 2, "AmericaInfantryRanger", [1160.0, 580.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2, 3, 4]}],
+            [1, 2, {"type": "create_selected_group", "new_group": true, "objects": [10, 11, 12]}],
+            [2, 1, {"type": "enter", "target": 1}],
+            [2, 2, {"type": "enter", "target": 9}],
+            [450, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [451, 1, {"type": "combat_drop", "target": 9, "position": [1050.0, 560.0, 40.0]}],
+        ],
+        "expect": [
+            {"tick": 440, "object": 9, "see": "Enemy infantry hold the bunker before the drop", "player": 2},
+            {"tick": 440, "object": 4, "see": "All three attackers boarded", "inside": 1},
+            {"tick": 1100, "object": 1, "see": "The Chinook finishes the building drop", "state": "AI_IDLE"},
+            {"tick": 1100, "object": 9, "see": "The survivors capture the cleared bunker", "player": 1},
+            {"tick": 1100, "object": 3, "see": "The Ranger who kills two defenders sacrifices himself", "removed": true},
+            {"tick": 1100, "object": 2, "see": "The next Ranger enters alive", "inside": 9, "dead": false},
+            {"tick": 1100, "object": 4, "see": "The last Ranger also enters", "inside": 9, "dead": false},
+            {"tick": 1100, "object": 10, "see": "The first defender was killed", "removed": true},
+            {"tick": 1100, "object": 11, "see": "The second defender was killed", "removed": true},
+            {"tick": 1100, "object": 12, "see": "The third defender was killed", "removed": true},
+        ],
+    }));
+}
+
+/// Losing the Chinook releases rappellers and kills passengers who cannot rappel.
+#[test]
+fn chinook_combat_drop_transport_loss() {
+    play(json!({
+        "initial_health": [[1, 11]],
+        "allowed_boundaries": ["death: helicopter smoke trail and death sound are presentation"],
+        "objects": [
+            [1, 1, "AmericaVehicleChinook", [520.0, 560.0, 260.0]],
+            [2, 1, "AmericaInfantryRanger", [640.0, 540.0, 40.0]],
+            [3, 1, "AmericaInfantryRanger", [640.0, 560.0, 40.0]],
+            [4, 1, "AmericaInfantryRanger", [640.0, 580.0, 40.0]],
+            [5, 1, "AmericaInfantryMissileDefender", [650.0, 600.0, 40.0]],
+            [10, 2, "ChinaTankGattling", [1100.0, 500.0, 40.0]],
+            [11, 2, "ChinaTankGattling", [1100.0, 620.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2, 3, 4, 5]}],
+            [2, 1, {"type": "enter", "target": 1}],
+            [450, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [451, 1, {"type": "combat_drop", "target": null, "position": [850.0, 560.0, 40.0]}],
+            [650, 2, {"type": "create_selected_group", "new_group": true, "objects": [10, 11]}],
+            [651, 2, {"type": "do_attack_object", "target": 1}],
+        ],
+        "expect": [
+            {"tick": 440, "object": 5, "see": "The Missile Defender is aboard before combat drop", "inside": 1},
+            {"tick": 670, "object": 1, "see": "The Chinook is dropping during interception", "state": "CHINOOK_COMBAT_DROP"},
+            {"tick": 710, "object": 3, "see": "A Ranger outside survives the interception", "inside": 0, "dead": false},
+            {"tick": 710, "object": 1, "see": "The transport dies during the drop", "dead": true},
+            {"tick": 1100, "object": 1, "see": "The transport completed its crash", "removed": true},
+            {"tick": 1100, "object": 5, "see": "A passenger who cannot rappel dies with the transport", "removed": true},
+            {"tick": 1100, "object": 3, "see": "An outside rappeller reaches the ground", "inside": 0, "dead": false, "altitude": 0.0},
+        ],
+    }));
+}

@@ -646,6 +646,12 @@ impl Motion {
             Some(self.queue_for_path_frame - ctx.now)
         }
     }
+    pub fn set_desired_speed(&mut self, speed: f32) {
+        self.desired_speed = speed;
+    }
+    pub fn desired_speed(&self) -> f32 {
+        self.desired_speed
+    }
     /// doLocomotor for a ground locomotor.
     /// Returns the command and doLocomotor's sleep (requiresConstantCalling is
     /// false only for TWO_LEGS maintain).

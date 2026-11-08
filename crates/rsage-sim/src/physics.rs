@@ -204,6 +204,10 @@ impl Physics {
         self.rotation = Some(m);
         angle
     }
+    /// Thing::setTransform preserves the supplied bone rotation.
+    pub fn set_rotation(&mut self, transform: Matrix) {
+        self.rotation = Some(transform);
+    }
     /// The object was reoriented to a plain yaw (`Thing::setOrientation`).
     pub fn clear_rotation(&mut self) {
         self.rotation = None;
@@ -237,6 +241,16 @@ impl Physics {
     pub fn velocity_magnitude(&self) -> f32 {
         let v = self.state.velocity;
         (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
+    }
+    /// PhysicsBehavior::resetDynamicPhysics, used before controlled rappelling.
+    pub fn reset_dynamic_physics(&mut self) {
+        self.state.acceleration = [0.0; 3];
+        self.state.previous_acceleration = [0.0; 3];
+        self.state.velocity = [0.0; 3];
+        self.state.rates = [0.0; 3];
+    }
+    pub fn scrub_velocity_z(&mut self, velocity: f32) {
+        self.state.velocity[2] = velocity;
     }
     /// onCollide's `m_vel = 0` against an immobile object.
     pub fn stop(&mut self) {

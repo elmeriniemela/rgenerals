@@ -329,6 +329,20 @@ impl World {
         rng: &mut rsage_compat::random::Random,
         finder: &Pathfinder,
     ) -> Option<[f32; 3]> {
+        self.find_position_around_with_start(
+            center,
+            options,
+            finder,
+            rng.real(0.0, 2.0 * std::f32::consts::PI),
+        )
+    }
+    pub(super) fn find_position_around_with_start(
+        &self,
+        center: [f32; 3],
+        options: &FindOptions,
+        finder: &Pathfinder,
+        start: f32,
+    ) -> Option<[f32; 3]> {
         let terrain = self.terrain.as_ref()?;
         let extent = terrain.info().maximum_pathfind_extent;
         // A goal off the map is a scripted setup: use the center.
@@ -341,7 +355,6 @@ impl World {
         }
         use std::f32::consts::PI;
         let two_pi = 2.0 * PI;
-        let start = rng.real(0.0, two_pi);
         let source = self
             .object(options.source_to_path)
             .and_then(|_| self.index(options.source_to_path))

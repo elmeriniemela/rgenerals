@@ -355,6 +355,12 @@ impl Locomotor {
         };
         Self::capped(speed, self.max_speed_cap)
     }
+    /// `setPreferredHeight`.
+    pub fn set_preferred_height(&mut self, height: f32) {
+        if let Some(a) = &mut self.definition.air {
+            a.preferred_height = height;
+        }
+    }
     /// `setMaxSpeed`.
     pub fn set_max_speed(&mut self, speed: f32) {
         self.max_speed_cap = speed;
@@ -1506,6 +1512,9 @@ impl Locomotor {
         // persists until a later move update sets it again.
     }
     pub fn hash_state(&self, crc: &mut Crc) {
+        if let Some(a) = &self.definition.air {
+            crc.update(&a.preferred_height.to_bits().to_le_bytes());
+        }
         crc.update(&[u8::from(self.ultra_accurate), u8::from(self.precise_z)]);
         if let Some(w) = &self.state.wheels {
             crc.update(b"wheels-v1");

@@ -969,7 +969,7 @@ mod tests {
                 mood: None,
                 turret: None,
                 jet: None,
-                chinook: false,
+                chinook: None,
                 hack: None,
                 deploy: None,
                 assault: None,

@@ -830,7 +830,17 @@ fn ai_update(
                 chase_frames: globals.guard_chase_frames,
             },
         }),
-        chinook: m.module.name == "ChinookAIUpdate",
+        chinook: (m.module.name == "ChinookAIUpdate").then(|| rsage_sim::ai::chinook::Data {
+            num_ropes: uint(fields, "NumRopes", 4),
+            delay_min: uint(fields, "PerRopeDelayMin", i32::MAX as u32),
+            delay_max: uint(fields, "PerRopeDelayMax", i32::MAX as u32),
+            min_drop_height: real(fields, "MinDropHeight", 30.0),
+            wait_for_ropes: boolean(fields, "WaitForRopesToDrop", true),
+            rope_drop_speed: real(fields, "RopeDropSpeed", 1e10),
+            rope_final_height: real(fields, "RopeFinalHeight", 0.0),
+            rappel_speed: real(fields, "RappelSpeed", globals.gravity.abs() * 30.0 * 0.5),
+            bones: vec![],
+        }),
         jet: jet.then(|| rsage_sim::objects::JetData {
             needs_runway: boolean(fields, "NeedsRunway", true),
             keeps_parking_space: boolean(fields, "KeepsParkingSpaceWhenAirborne", true),

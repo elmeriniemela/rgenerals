@@ -551,6 +551,13 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         data.append(&mut variants);
         for template in &mut data {
             for m in &mut template.modules {
+                if let rsage_sim::objects::ModuleData::AiUpdate {
+                    chinook: Some(data),
+                    ..
+                } = &mut m.data
+                {
+                    data.bones = store.rappel_bones(vfs, &template.name)?;
+                }
                 if let rsage_sim::objects::ModuleData::Transport { data, .. } = &mut m.data {
                     // Garrisons burst from their center and use garrison points.
                     if let Some(g) = &mut data.garrison {

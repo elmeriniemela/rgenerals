@@ -148,6 +148,13 @@ impl World {
                     Availability::Ready
                 }
             }
+            "COMBATDROP" => {
+                if self.riders(id).iter().any(|&r| self.can_rappel(r)) {
+                    Availability::Ready
+                } else {
+                    Availability::Restricted
+                }
+            }
             "EVACUATE" => {
                 if self.riders(id).is_empty() {
                     Availability::Restricted

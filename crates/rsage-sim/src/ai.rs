@@ -13,6 +13,7 @@ pub mod chinook;
 mod dock;
 mod guard;
 pub mod jet;
+mod rappel;
 mod truck;
 mod waypoint;
 use crate::attack::{self, Attack};
@@ -36,6 +37,7 @@ pub const AI_ATTACK_POSITION: u32 = 9;
 pub const AI_DEAD: u32 = 13;
 pub const AI_DOCK: u32 = 14;
 pub const AI_ENTER: u32 = 15;
+pub const AI_RAPPEL_INTO: u32 = 35;
 pub const AI_EXIT: u32 = 37;
 pub const AI_GUARD: u32 = 16;
 pub const AI_HUNT: u32 = 17;
@@ -383,6 +385,27 @@ pub trait World {
     fn preferred_height(&self, _id: u32) -> f32 {
         0.0
     }
+    fn structure_height(&self, _id: u32) -> Option<f32> {
+        None
+    }
+    fn can_rappel(&self, _id: u32) -> bool {
+        false
+    }
+    fn can_combat_drop(&self, _id: u32, _target: u32) -> bool {
+        false
+    }
+    fn rappellers(&self, _id: u32) -> Vec<u32> {
+        vec![]
+    }
+    fn gravity(&self, _id: u32) -> f32 {
+        -1.0
+    }
+    fn transform(&self, id: u32) -> crate::matrix::Matrix {
+        crate::matrix::Matrix::from_yaw(
+            self.facts(id).map_or([0.0; 3], |f| f.position),
+            self.orientation(id),
+        )
+    }
     /// The movement inputs of a locomotor set (`taxi`: SET_TAXIING).
     fn locomotor_set(&self, _id: u32, _taxi: bool) -> Option<jet::LocoSet> {
         None
@@ -510,6 +533,13 @@ pub struct Effects {
     /// AIExitState: `exitObjectViaDoor` from this container.
     pub exit_via_door: Option<u32>,
     pub evacuate: Option<CommandSource>,
+    pub held: Option<bool>,
+    pub preferred_height: Option<f32>,
+    pub reset_physics: bool,
+    pub rappel_velocity: Option<f32>,
+    pub finish_rappel: Option<u32>,
+    pub drop_riders: Vec<chinook::DropRider>,
+    pub stop_rappellers: Vec<u32>,
     /// JetAIUpdate `friend_setAllowAirLoco` (and the forced taxiing set).
     pub jet_air_loco: Option<bool>,
     /// JetOrHeliTaxiState(TO_PARKING): `reloadCountermeasures` at once.
@@ -608,6 +638,7 @@ struct AiState {
     /// JetAIUpdate's state.
     jet: Option<jet::Jet>,
     chinook: Option<chinook::Chinook>,
+    rappel: rappel::Rappel,
     /// AIStateMachine::m_goalWaypoint.
     goal_waypoint: Option<usize>,
     /// The AI_FOLLOW_WAYPOINT_PATH_AS_TEAM and AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM
@@ -1174,8 +1205,12 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
         if self.ai.chinook.is_some() && chinook::is_flight_state(state) {
             return self.chinook_flight_enter(state);
         }
+        if self.ai.chinook.is_some() && chinook::is_drop_state(state) {
+            return self.chinook_drop_enter(state);
+        }
         let now = self.world.now();
         match state {
+            AI_RAPPEL_INTO => self.rappel_enter(),
             AI_MOVE_OUT_OF_THE_WAY => match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
                 // AIMoveOutOfTheWayState::onEnter: the existing path is required.
                 (Some(m), Some(c)) => match m.take_path() {
@@ -1277,8 +1312,12 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
         if self.ai.chinook.is_some() && chinook::is_flight_state(state) {
             return self.chinook_flight_update();
         }
+        if self.ai.chinook.is_some() && chinook::is_drop_state(state) {
+            return self.chinook_drop_update(state);
+        }
         let now = self.world.now();
         match state {
+            AI_RAPPEL_INTO => self.rappel_update(),
             AI_MOVE_OUT_OF_THE_WAY => {
                 if self.world.effectively_dead(self.id) {
                     return sm::SUCCESS;
@@ -1384,6 +1423,15 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             self.chinook_flight_exit(state);
             return;
         }
+        if self.ai.chinook.is_some() && chinook::is_drop_state(state) {
+            self.chinook_drop_exit(state);
+            return;
+        }
+        if state == AI_RAPPEL_INTO
+            && let Some(m) = self.motion.as_deref_mut()
+        {
+            m.set_desired_speed(motion::FAST_AS_POSSIBLE);
+        }
         if state == AI_MOVE_OUT_OF_THE_WAY {
             if let Some(m) = self.motion.as_deref_mut() {
                 m.exit_out_of_the_way(&mut self.ai.out_of_way);
@@ -1483,6 +1531,7 @@ impl Ai {
                 state(AI_DOCK),
                 state(AI_ENTER),
                 state(AI_EXIT),
+                state(AI_RAPPEL_INTO),
             ])
             .unwrap(),
             s: AiState {
@@ -1513,6 +1562,7 @@ impl Ai {
                 enter: motion::MoveState::default(),
                 jet: None,
                 chinook: None,
+                rappel: Default::default(),
                 goal_waypoint: None,
                 waypoints: Default::default(),
                 hunt: Default::default(),
@@ -1540,11 +1590,17 @@ impl Ai {
             turret: None,
         }
     }
-    pub fn set_chinook(&mut self) {
+    pub fn set_chinook(&mut self, data: chinook::Data) {
         let mut definitions = self.machine.definitions().to_vec();
         definitions.extend(chinook::definitions());
         self.machine = Machine::new(definitions).unwrap();
-        self.s.chinook = Some(chinook::Chinook::default());
+        self.s.chinook = Some(chinook::Chinook::new(data));
+    }
+    pub fn chinook_dropping(&self) -> bool {
+        self.s
+            .chinook
+            .as_ref()
+            .is_some_and(|c| c.flight == chinook::Flight::Dropping)
     }
     pub fn is_chinook(&self) -> bool {
         self.s.chinook.is_some()
@@ -1773,6 +1829,7 @@ impl Ai {
     }
     /// Supply state words for the world checksum (trucks only).
     pub fn hash_supply(&self, crc: &mut rsage_compat::checksum::Crc) {
+        self.s.rappel.hash_state(crc);
         if let Some(chinook) = &self.s.chinook {
             chinook.hash_state(crc);
         }
@@ -2161,6 +2218,10 @@ impl Ai {
             effects.count_changed = true;
             self.locked = true;
             sleep = SLEEP_NONE;
+        }
+        if self.state() == Some(AI_RAPPEL_INTO) || self.chinook_dropping() {
+            effects.loco = Some((motion::LocoCommand::Nothing, SLEEP_NONE));
+            return SLEEP_NONE;
         }
         if let (Some(m), Some(c)) = (self.motion.as_mut(), ctx) {
             let (command, loco) = m.locomotor(c, self.dead);

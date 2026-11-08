@@ -192,6 +192,10 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
             format!("FORCE FIRE AT {:.0} {:.0}", position[0], position[1])
         }
         Message::DoMoveTo { position } => format!("MOVE TO {:.0} {:.0}", position[0], position[1]),
+        Message::CombatDrop { target, position } => match target {
+            Some(id) => format!("COMBAT DROP AT #{id}"),
+            None => format!("COMBAT DROP AT {:.0} {:.0}", position[0], position[1]),
+        },
         Message::DoAttackMoveTo { position } => {
             format!("ATTACK MOVE TO {:.0} {:.0}", position[0], position[1])
         }

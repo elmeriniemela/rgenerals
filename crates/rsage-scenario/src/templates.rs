@@ -1803,6 +1803,36 @@ impl Store {
             .find(|(b, _)| b == "helipark01")
             .map(|(_, m)| ([m[0][3], m[1][3], m[2][3]], m[1][0].atan2(m[0][0]))))
     }
+    /// ChinookCombatDropState pristine RopeStart and RopeEnd transforms.
+    pub fn rappel_bones(
+        &self,
+        vfs: &VirtualFileSystem,
+        name: &str,
+    ) -> Result<Vec<([f32; 3], rsage_sim::matrix::Matrix)>> {
+        let Some(model) = self.default_model(name)? else {
+            return Ok(vec![]);
+        };
+        let bones = rsage_assets::w3d::pristine_bone_transforms(
+            vfs,
+            &format!("art/w3d/{}.w3d", model.to_ascii_lowercase()),
+        )?;
+        Ok((1..=32)
+            .map_while(|i| {
+                let start = bones
+                    .iter()
+                    .find(|(b, _)| *b == format!("ropestart{i:02}"))?
+                    .1;
+                let end = bones
+                    .iter()
+                    .find(|(b, _)| *b == format!("ropeend{i:02}"))?
+                    .1;
+                Some((
+                    [start[0][3], start[1][3], start[2][3]],
+                    rsage_sim::matrix::Matrix(end),
+                ))
+            })
+            .collect())
+    }
     /// `OpenContain::exitObjectViaDoor`'s pristine ExitStart/ExitEnd bone positions
     /// (numbered 01.. when there are several paths), from the default model.
     /// Also returns the FIREPOINT01.. positions (`getMultiLogicalBonePosition`).

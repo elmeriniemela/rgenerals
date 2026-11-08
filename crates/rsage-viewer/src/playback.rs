@@ -286,6 +286,7 @@ pub(crate) mod tests {
                         hack: None,
                         deploy: None,
                         assault: None,
+                        chinook: None,
                     },
                     objects::MODULEINTERFACE_UPDATE,
                 ),
