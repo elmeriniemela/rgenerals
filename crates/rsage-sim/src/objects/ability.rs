@@ -223,10 +223,7 @@ impl World {
             .any(|&s| self.object(s).is_some_and(|c| c.producer == target))
     }
     fn airborne_target(&self, id: u32) -> bool {
-        self.object(id).is_some_and(|o| {
-            o.position[2] - self.ground_height(o.position[0], o.position[1]) > 9.0
-                && self.templates[o.template].is_kind_of("AIRCRAFT")
-        })
+        self.object(id).is_some_and(|o| o.airborne_target)
     }
     /// `SpecialAbilityUpdate::initiateIntentToDoSpecialPower`.
     pub(super) fn initiate_ability(&mut self, id: u32, slot: usize, target: Target) {
@@ -963,7 +960,7 @@ impl World {
         self.object(id).is_none_or(Self::effectively_dead)
     }
     /// `attemptDamage` from a callback without an event sink: events wait for the frame end.
-    fn damage_from(
+    pub(super) fn damage_from(
         &mut self,
         victim: u32,
         source: u32,

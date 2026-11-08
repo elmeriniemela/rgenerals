@@ -41,6 +41,13 @@ pub struct Definition {
     /// `SlideIntoPlaceTime` (frames): ULTRA_ACCURATE slides into place this close.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub slide_into_place: f32,
+    /// `AirborneTargetingHeight`: above this height the object is AIRBORNE_TARGET.
+    #[serde(default = "never_airborne")]
+    pub airborne_targeting_height: f32,
+}
+/// LocomotorTemplate's INT_MAX AirborneTargetingHeight default.
+pub fn never_airborne() -> f32 {
+    i32::MAX as f32
 }
 /// THRUST controller inputs (see `thrust.rs`): the missile locomotors are AIR-only,
 /// accelerate along the heading and steer by turning the heading toward the velocity.

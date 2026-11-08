@@ -790,6 +790,7 @@ pub fn temp_weapon(
         .unwrap_or("NORMAL")
         .to_owned();
     use rsage_sim::projectile as p;
+    use rsage_sim::weapon_set as w;
     let affects = match last("RadiusDamageAffects").map(|e| &e.value) {
         Some(Value::Flags(names)) => names.iter().fold(0, |bits, name| {
             bits | match name.as_str() {
@@ -817,6 +818,24 @@ pub fn temp_weapon(
             _ => 0,
         },
         reload_frames: frames("ClipReloadTime"),
+        attack_range: real("AttackRange"),
+        anti: block.fields.iter().fold(w::ANTI_GROUND, |anti, e| {
+            let bit = match e.token.as_str() {
+                "AntiGround" => w::ANTI_GROUND,
+                "AntiAirborneVehicle" => w::ANTI_AIRBORNE_VEHICLE,
+                "AntiAirborneInfantry" => w::ANTI_AIRBORNE_INFANTRY,
+                "AntiProjectile" => w::ANTI_PROJECTILE,
+                "AntiSmallMissile" => w::ANTI_SMALL_MISSILE,
+                "AntiMine" => w::ANTI_MINE,
+                "AntiParachute" => w::ANTI_PARACHUTE,
+                "AntiBallisticMissile" => w::ANTI_BALLISTIC_MISSILE,
+                _ => return anti,
+            };
+            match e.value {
+                Value::Bool(true) => anti | bit,
+                _ => anti & !bit,
+            }
+        }),
     })
 }
 

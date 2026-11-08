@@ -32,6 +32,7 @@ pub mod battle_plan;
 mod missile;
 mod ocl;
 pub mod payload;
+pub mod point_defense;
 mod production;
 mod projectile;
 mod rebuild;
@@ -316,6 +317,11 @@ pub enum ModuleData {
         tag: String,
         weapon: String,
     },
+    /// PointDefenseLaserUpdate: shoots down enemy missiles nearby.
+    PointDefenseLaser {
+        tag: String,
+        data: point_defense::PointDefenseData,
+    },
     /// UpgradeDie: the producer loses `UpgradeToRemove` (the drone it bought).
     UpgradeDie {
         tag: String,
@@ -425,6 +431,7 @@ impl ModuleData {
             | Self::CreateObjectDie { tag, .. }
             | Self::FireWeaponWhenDead { tag, .. }
             | Self::FireWeaponUpdate { tag, .. }
+            | Self::PointDefenseLaser { tag, .. }
             | Self::Stealth { tag, .. }
             | Self::OclUpdate { tag, .. }
             | Self::Slaved { tag, .. }
@@ -864,6 +871,10 @@ pub struct Object {
     stealthed: bool,
     stealth_allowed: u32,
     detected_until: u32,
+    /// OBJECT_STATUS_AIRBORNE_TARGET, refreshed by each AIUpdate's doLocomotor.
+    airborne_target: bool,
+    /// PointDefenseLaserUpdate state by module slot.
+    point_defense: BTreeMap<usize, point_defense::PointDefense>,
     /// `ActiveBody::m_currentSubdualDamage`.
     subdual_damage: f32,
     /// DISABLED_SUBDUED: maximum health is not above the subdual damage.
@@ -1908,6 +1919,8 @@ impl World {
             stealthed: false,
             stealth_allowed: 0,
             detected_until: 0,
+            airborne_target: false,
+            point_defense: BTreeMap::new(),
             subdual_damage: 0.0,
             subdued: false,
             heal_soonest: BTreeMap::new(),
@@ -4048,6 +4061,7 @@ impl World {
                     SLEEP_NONE
                 }
                 ModuleData::FireWeaponUpdate { .. } => self.update_fire_weapon(index, slot),
+                ModuleData::PointDefenseLaser { .. } => self.update_point_defense(index, slot),
                 ModuleData::OclUpdate { .. } => self.update_ocl(index, slot),
                 ModuleData::Slaved { .. } => self.update_slaved(index, slot),
                 ModuleData::SpecialAbility { .. }
@@ -4367,11 +4381,40 @@ impl World {
         }
         // Both body and turret fire inside AIUpdate before doLocomotor.
         self.apply_motion(index, outcome);
-        if let Some((command, _)) = effects.loco {
-            self.run_locomotor(id, command);
-            return sleep;
+        let sleep = match effects.loco {
+            Some((command, _)) => {
+                self.run_locomotor(id, command);
+                sleep
+            }
+            None => sleep.min(self.maintain_locomotor(id)),
+        };
+        let dead = self.objects[index]
+            .as_ref()
+            .unwrap()
+            .ai
+            .as_ref()
+            .is_some_and(|a| a.state() == Some(ai::AI_DEAD));
+        if !dead
+            || self
+                .locomotors
+                .get(&id)
+                .is_some_and(|l| l.definition().works_when_dead)
+        {
+            self.update_airborne_target(index);
         }
-        sleep.min(self.maintain_locomotor(id))
+        sleep
+    }
+    /// doLocomotor's last step: an object higher above the terrain than its
+    /// locomotor's AirborneTargetingHeight is an AIRBORNE_TARGET.
+    pub(super) fn update_airborne_target(&mut self, index: usize) {
+        let o = self.objects[index].as_ref().unwrap();
+        let Some(l) = self.locomotors.get(&o.actor.id) else {
+            return;
+        };
+        let p = o.position;
+        let airborne =
+            p[2] - self.ground_height(p[0], p[1]) > l.definition().airborne_targeting_height;
+        self.objects[index].as_mut().unwrap().airborne_target = airborne;
     }
     fn update_dozer_idle(&mut self, index: usize, bored: f32, bored_range: f32) {
         let o = self.objects[index].as_mut().unwrap();
@@ -5741,6 +5784,9 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::FireWeaponUpdate { .. }
         | ModuleData::Stealth { .. }
         | ModuleData::StealthDetector { .. } => update,
+        ModuleData::PointDefenseLaser { data, .. } => {
+            update && data.scan_range.is_finite() && data.scan_frames <= 1_000_000
+        }
         ModuleData::Transport { data, .. } => update && data.slots >= 0,
         ModuleData::AutoHeal { data, .. } => {
             update && data.healing_delay >= 1 && data.radius.is_finite() && data.radius >= 0.0

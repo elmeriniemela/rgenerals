@@ -55,6 +55,11 @@ pub struct TempWeapon {
     /// Shots between `reload_frames` waits.
     pub clip_size: u32,
     pub reload_frames: u32,
+    #[serde(default)]
+    pub attack_range: f32,
+    /// `WEAPON_ANTI_*` bits.
+    #[serde(default)]
+    pub anti: u32,
 }
 /// A temp weapon to fire at the end of the frame's updates.
 #[derive(Debug, Clone)]

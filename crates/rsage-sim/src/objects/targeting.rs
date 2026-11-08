@@ -20,8 +20,7 @@ impl CanAttack {
 }
 
 impl World {
-    /// `getVictimAntiMask` (no airborne target statuses exist yet: aircraft count as
-    /// airborne, and nothing is a parachute).
+    /// `getVictimAntiMask`.
     fn victim_anti_mask(&self, victim: &Object) -> u32 {
         let t = &self.templates[victim.template];
         if t.is_kind_of("SMALL_MISSILE") {
@@ -32,11 +31,13 @@ impl World {
             w::ANTI_PROJECTILE
         } else if t.is_kind_of("MINE") || t.is_kind_of("DEMOTRAP") {
             w::ANTI_MINE | w::ANTI_GROUND
-        } else if t.is_kind_of("AIRCRAFT") {
+        } else if victim.airborne_target {
             if t.is_kind_of("VEHICLE") {
                 w::ANTI_AIRBORNE_VEHICLE
             } else if t.is_kind_of("INFANTRY") {
                 w::ANTI_AIRBORNE_INFANTRY
+            } else if t.is_kind_of("PARACHUTE") {
+                w::ANTI_PARACHUTE
             } else {
                 0
             }

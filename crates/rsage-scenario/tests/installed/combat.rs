@@ -271,6 +271,33 @@ fn tomahawk_structure_attack() {
     }));
 }
 
+/// A Paladin beside the targeted power plant shoots the Tomahawk's missiles down (the
+/// same plant falls to six missiles without it, as in `tomahawk_structure_attack`).
+#[test]
+fn paladin_lasers_shoot_down_tomahawk_missiles() {
+    play(json!({
+        "money": [[1, 5000]],
+        "objects": [
+            [1, "AmericaWarFactory", [450.0, 500.0, 43.75]],
+            [1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [1, "AmericaStrategyCenter", [650.0, 220.0, 40.0]],
+            [2, "AmericaPowerPlant", [950.0, 450.0, 40.0]],
+            [2, "AmericaTankPaladin", [900.0, 450.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "queue_unit_create", "unit": "AmericaVehicleTomahawk", "production_id": 1}],
+            [8, 1, {"type": "set_rally_point", "object": 1, "position": [650.0, 400.0, 0.0]}],
+            [800, 1, {"type": "create_selected_group", "new_group": true, "objects": [6]}],
+            [801, 1, {"type": "do_attack_object", "target": 4}],
+        ],
+        "expect": [
+            {"tick": 2200, "object": 6, "see": "The launcher keeps firing", "state": "AI_ATTACK_OBJECT", "shots": 7},
+            {"tick": 2200, "object": 4, "see": "No missile reached the plant", "health": 800},
+        ],
+    }));
+}
+
 /// A Chinese Overlord and a GLA Scorpion (player 1, to the left) attack-move into two
 /// Crusaders (player 2) that attack-move toward them.
 #[test]

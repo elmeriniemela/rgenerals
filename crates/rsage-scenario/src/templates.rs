@@ -1040,6 +1040,10 @@ impl Store {
             airborne_friction: boolean("Apply2DFrictionWhenAirborne"),
             works_when_dead: boolean("LocomotorWorksWhenDead"),
             slide_into_place: scalar("SlideIntoPlaceTime", 0.0)?,
+            airborne_targeting_height: match field("AirborneTargetingHeight") {
+                Some(Value::Int(v)) => *v as f32,
+                _ => rsage_sim::locomotor::never_airborne(),
+            },
             air: if hover {
                 let lift = scalar("Lift", 0.0)?;
                 Some(rsage_sim::locomotor::Air {

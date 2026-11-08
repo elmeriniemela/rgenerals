@@ -152,6 +152,7 @@ fn world() -> World {
             thrust: None,
             works_when_dead: false,
             slide_into_place: 0.0,
+            airborne_targeting_height: crate::locomotor::never_airborne(),
         },
         close_enough: 1.0,
         crusher: false,

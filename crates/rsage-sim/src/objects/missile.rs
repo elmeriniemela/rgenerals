@@ -578,6 +578,8 @@ impl World {
             .expect("bounded missile position");
         self.set_orientation(id, result.angle)
             .expect("missile orientation");
+        let index = self.index(id).unwrap();
+        self.update_airborne_target(index);
     }
     /// `AIMoveToState::update` and `AIInternalMoveToState::update`; true when the
     /// state finished (success or failure both lead to AI_IDLE).

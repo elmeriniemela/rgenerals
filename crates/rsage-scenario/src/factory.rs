@@ -1348,6 +1348,19 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     _ => String::new(),
                 },
             },
+            "PointDefenseLaserUpdate" => {
+                let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
+                ModuleData::PointDefenseLaser {
+                    tag,
+                    data: rsage_sim::objects::point_defense::PointDefenseData {
+                        weapon: field_text(fields, "WeaponTemplate").unwrap_or_default(),
+                        primary: flags(fields, "PrimaryTargetTypes", kinds, &[]),
+                        secondary: flags(fields, "SecondaryTargetTypes", kinds, &[]),
+                        scan_frames: uint(fields, "ScanRate", 0),
+                        scan_range: real(fields, "ScanRange", 0.0),
+                    },
+                }
+            }
             "RebuildHoleExposeDie" => ModuleData::RebuildHoleExpose {
                 tag,
                 mux: die_mux(fields)?,

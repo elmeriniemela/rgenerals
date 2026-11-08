@@ -45,3 +45,6 @@ throw a grenade on their own.
 
 Upgrades: let enemy Missile Defenders shoot down a Humvee's drone. The Humvee's drone
 button becomes available again and buys a new drone.
+
+Point defense: park a Paladin beside one of your buildings and let an enemy Tomahawk fire
+at the building. The Paladin's laser shoots the missiles down before they land.

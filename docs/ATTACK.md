@@ -246,8 +246,24 @@ Crusader and shoots back.
 | Weapon masks | `Anti*` weapon fields, `m_totalAntiMask` | `weapon_set::ANTI_*`, `Definitions.anti` |
 
 Not ported: fog/shroud, stealth detection (stealth-capable victims are never
-acquired), containers and garrisons, the insignificant-building filter and airborne target
-statuses. Team common targets: [SCRIPTS](SCRIPTS.md#team-hooks-and-sequential-scripts).
+acquired), containers and garrisons and the insignificant-building filter. Team common targets: [SCRIPTS](SCRIPTS.md#team-hooks-and-sequential-scripts).
+
+An object is an AIRBORNE_TARGET while its last AIUpdate left it higher above the terrain
+than its locomotor's `AirborneTargetingHeight` (default INT_MAX: never); the status
+refreshes only after an awake AIUpdate's locomotor step, and only airborne targets take
+the anti-airborne masks. A landed or low-flying aircraft is a ground target.
+
+### Point-defense lasers
+
+PointDefenseLaserUpdate (Paladin, Avenger) scans every `ScanRate` frames within
+`ScanRange` (2D) for the closest enemy of its `PrimaryTargetTypes`, else
+`SecondaryTargetTypes`, preferring targets within the weapon's attack range; an
+anti-air-only laser skips targets that are not airborne, and a stealthed undetected
+target is skipped unless disguised. Between scans it fires its own weapon at the tracked
+target once per `DelayBetweenShots`. A target that leaves range, or dies, is dropped and
+the next scan comes within three frames (a random draw, at once on 0); until then the
+original keeps firing at a target that left range. `PredictTargetVelocityFactor` changes
+nothing, as in the original. Evidence: `combat::paladin_lasers_shoot_down_tomahawk_missiles`.
 
 With a non-default `AttackPriorityInfo`, findClosestEnemy walks the in-range
 candidates near to far: priority 0 is skipped, a container takes its riders' highest
