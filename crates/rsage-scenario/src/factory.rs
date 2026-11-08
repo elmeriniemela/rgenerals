@@ -469,6 +469,8 @@ pub struct Globals {
     pub group: rsage_sim::objects::GroupConfig,
     /// GameData UnitDamagedThreshold / UnitReallyDamagedThreshold.
     pub damage_thresholds: [f32; 2],
+    /// GameData MovementPenaltyDamageState (GlobalData default REALLYDAMAGED).
+    pub movement_penalty: rsage_sim::objects::body::BodyDamage,
 }
 impl Globals {
     pub fn new(catalog: &Catalog) -> Self {
@@ -505,6 +507,15 @@ impl Globals {
                 real(&game, "UnitDamagedThreshold", 0.7),
                 real(&game, "UnitReallyDamagedThreshold", 0.35),
             ],
+            movement_penalty: {
+                use rsage_sim::objects::body::BodyDamage as B;
+                match last(&game, "MovementPenaltyDamageState") {
+                    Some(Value::Index(i)) => {
+                        [B::Pristine, B::Damaged, B::ReallyDamaged, B::Rubble][(*i as usize).min(3)]
+                    }
+                    _ => B::ReallyDamaged,
+                }
+            },
             ground_stiffness: real(&game, "GroundStiffness", 0.5),
             supply_box_value: int(&game, "ValuePerSupplyBox", 100) as u32,
             attack_uses_line_of_sight: boolean(&ai, "AttackUsesLineOfSight", true),
@@ -1799,6 +1810,7 @@ mod tests {
             attack_uses_line_of_sight: true,
             group: Default::default(),
             damage_thresholds: [0.7, 0.35],
+            movement_penalty: rsage_sim::objects::body::BodyDamage::ReallyDamaged,
         };
         // Draw/client-update modules belong to the client Drawable (not built here;
         // W3DPoliceCarDraw draws from the client stream there).

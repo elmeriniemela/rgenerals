@@ -29,6 +29,7 @@ mod heal;
 pub use contain::{GarrisonData, TransportData};
 pub use heal::AutoHealData;
 pub mod battle_plan;
+pub mod body;
 mod missile;
 mod ocl;
 pub mod payload;
@@ -1079,6 +1080,7 @@ pub struct World {
     triggers_changed: u32,
     /// ScriptEngine `m_frameObjectCountChanged` (notifyOfObjectCreationOrDestruction).
     object_count_changed: u32,
+    body_rules: body::BodyRules,
     waypoints: Arc<[crate::triggers::Waypoint]>,
 }
 
@@ -1629,6 +1631,7 @@ impl World {
             trigger_areas: None,
             triggers_changed: 0,
             object_count_changed: 0,
+            body_rules: Default::default(),
             waypoints: Arc::new([]),
         };
         for setup in &s.objects {
@@ -2712,8 +2715,7 @@ impl World {
                 t.fence_width
             },
             walk_on_top_of_wall: t.is_kind_of("WALK_ON_TOP_OF_WALL"),
-            // BODY_RUBBLE needs ported damage states; bodies here are never rubble.
-            rubble: false,
+            rubble: self.damage_state(o) == body::BodyDamage::Rubble,
             transparent: t.is_kind_of("CAN_SEE_THROUGH_STRUCTURE"),
         })
     }
@@ -2857,6 +2859,7 @@ impl World {
     /// Execute doLocomotor's command with the object's ground locomotor and physics.
     fn run_locomotor(&mut self, id: u32, command: LocoCommand) {
         let mover = self.index(id).and_then(|index| self.mover(index));
+        let damaged = self.movement_damaged(id);
         let Some(loco) = self.locomotors.get_mut(&id) else {
             return;
         };
@@ -2892,7 +2895,7 @@ impl World {
                         goal,
                         path_distance,
                         desired_speed: speed,
-                        damaged: false,
+                        damaged,
                         blocked: false,
                         stunned: false,
                         no_slow_down: false,
@@ -2918,7 +2921,8 @@ impl World {
                     .sample(position[0], position[1])
                     .unwrap()
                     .height;
-                let turned = loco.maintain_air(self.tick, position, angle, physics, ground, false);
+                let turned =
+                    loco.maintain_air(self.tick, position, angle, physics, ground, damaged);
                 let handle = *handle;
                 if turned != angle {
                     self.set_orientation(id, turned)
@@ -2935,7 +2939,7 @@ impl World {
                     .unwrap()
                     .height;
                 let (moved, turned) = loco
-                    .move_towards_angle(self.tick, position, angle, goal, physics, ground, false);
+                    .move_towards_angle(self.tick, position, angle, goal, physics, ground, damaged);
                 let handle = *handle;
                 if moved != position {
                     self.set_position(id, moved)
@@ -4348,7 +4352,15 @@ impl World {
             let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
             physics.scrub_velocity_2d(speed * 0.8);
         }
+        // getMaxSpeedForCondition with the current damage state.
+        let max_speed = self
+            .locomotors
+            .get(&id)
+            .map(|l| l.max_speed(self.movement_damaged(id)));
         let mut module = self.objects[index].as_mut().unwrap().ai.take().unwrap();
+        if let (Some(speed), Some(motion)) = (max_speed, module.motion_mut()) {
+            motion.set_max_speed(speed);
+        }
         let mut rng = self.random.logic.clone();
         let mut effects = ai::Effects::default();
         let (sleep, outcome) = self.with_motion(index, true, |world, ctx| {
@@ -5352,6 +5364,12 @@ impl World {
         let died = before > 0.0 && health == 0.0;
         if died {
             victim.actor.death_tick = Some(tick);
+        }
+        // setCorrectDamageState: a structure turning to rubble pathfinds as rubble
+        // (its rubble height and NO_COLLISIONS status are not ported).
+        if died && self.templates[victim.template].is_kind_of("STRUCTURE") {
+            self.classify_footprint(j, false);
+            self.classify_footprint(j, true);
         }
         Some(Hit {
             damage,

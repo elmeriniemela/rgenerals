@@ -180,7 +180,8 @@ fluff stay client-side, and every other entry is created in file order on
 `validateTeam(originalOwner)` at map XY with Z plus ground height and the normalized
 angle. Map sides become players 1000 + side index; a skirmish validates against its own
 teams ([SCRIPTS](SCRIPTS.md#players-and-teams)). The ported property subset is
-`objectInitialHealth` 100 and negative `objectMaxHPs` (no-ops) and `objectAggressiveness`
+`objectInitialHealth` (setInitialHealth: that percentage of the body's InitialHealth),
+negative `objectMaxHPs` (a no-op) and `objectAggressiveness`
 (setAttitude after creation: Tournament Desert's civilian vehicles sleep,
 `skirmish::skirmish_start`); other values are rejected, and other property effects are recorded per object as boundaries.
 `onBuildComplete` runs as for start objects, and enabling teams runs `setActive` on each
@@ -317,6 +318,18 @@ ground, and parachutes land through their own update); a steep landing faster th
 MinFallHeightForDamage's speed deals DAMAGE_FALLING (DEATH_SPLATTED) of the excess speed
 times mass and FallHeightDamageFactor (`falling_bodies_take_falling_damage_on_landing`). Debris and hulks are drawn
 as static yaw-only models: the pitch/roll tumble is simulated but not presented.
+
+## Damage states
+
+An ActiveBody's BodyDamageType follows its health ratio (`calcDamageState`): above
+GameData `UnitDamagedThreshold` PRISTINE, above `UnitReallyDamagedThreshold` DAMAGED,
+above 0 REALLYDAMAGED, else RUBBLE; an InactiveBody is always PRISTINE. From
+`MovementPenaltyDamageState` (stock REALLYDAMAGED) on, locomotors use their damaged
+speed, turn rate, acceleration and lift, so a dying helicopter's spiral and a really
+damaged vehicle both slow (`really_damaged_units_move_at_their_damaged_speed`). A structure
+that reaches 0 health is re-added to the pathfinder as rubble cells; its rubble height
+and NO_COLLISIONS status are not ported. Damage-state transitions (TransitionDamageFX,
+model conditions) are not ported.
 
 ## Subdual and status damage
 

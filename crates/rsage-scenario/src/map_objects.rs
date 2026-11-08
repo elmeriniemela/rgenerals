@@ -38,6 +38,8 @@ pub struct Spawn {
     pub names: Vec<Option<String>>,
     /// Per setup: its objectAggressiveness (AIUpdateInterface::setAttitude).
     pub attitudes: Vec<Option<i32>>,
+    /// Per setup: its objectInitialHealth percentage (ActiveBody::setInitialHealth).
+    pub initial_health: Vec<Option<i32>>,
     pub report: Report,
 }
 
@@ -133,14 +135,6 @@ fn properties(d: &Dict, notes: &mut Vec<&'static str>) -> Result<()> {
     {
         return Err(Error("map objectMaxHPs is not ported".into()));
     }
-    if let Some(v) = d.int("objectInitialHealth")
-        && v != 100
-    {
-        // setInitialHealth(100) is a no-op on a fresh body; other values are not.
-        return Err(Error(
-            "map objectInitialHealth other than 100 is not ported".into(),
-        ));
-    }
     if d.get("objectVeterancy").is_some() {
         notes.push("map: objectVeterancy not ported");
     }
@@ -209,7 +203,8 @@ pub fn spawn(
             )));
         }
     }
-    let (mut setups, mut notes, mut names, mut attitudes) = (vec![], vec![], vec![], vec![]);
+    let (mut setups, mut notes, mut names) = (vec![], vec![], vec![]);
+    let (mut attitudes, mut initial_health) = (vec![], vec![]);
     for o in &world.objects {
         if flagged(o) {
             report.road_or_bridge_pieces += 1;
@@ -282,6 +277,7 @@ pub fn spawn(
         notes.push(object_notes);
         names.push(o.properties.ascii("objectName").map(str::to_string));
         attitudes.push(o.properties.int("objectAggressiveness"));
+        initial_health.push(o.properties.int("objectInitialHealth"));
     }
     report.spawned = setups.len();
     Ok(Spawn {
@@ -289,6 +285,7 @@ pub fn spawn(
         notes,
         names,
         attitudes,
+        initial_health,
         report,
     })
 }

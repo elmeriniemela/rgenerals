@@ -81,6 +81,13 @@ impl Store {
     pub fn supply_box_value(&self) -> u32 {
         self.globals.supply_box_value
     }
+    pub fn body_rules(&self) -> rsage_sim::objects::body::BodyRules {
+        rsage_sim::objects::body::BodyRules {
+            damaged: self.globals.damage_thresholds[0],
+            really_damaged: self.globals.damage_thresholds[1],
+            movement_penalty: self.globals.movement_penalty,
+        }
+    }
     /// SupplyCenterDockUpdate / SupplyWarehouseDockUpdate module data with the
     /// drawable's pristine dock bones (DockStart/DockAction/DockEnd/DockWaiting01..).
     pub fn dock_spec(

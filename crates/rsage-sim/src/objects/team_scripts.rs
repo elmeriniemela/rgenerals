@@ -67,8 +67,8 @@ impl World {
             t.instances[instance as usize].waypoint = waypoint;
         }
     }
-    /// AIGroup::getSpeed (the slowest mobile, non-rider member's current locomotor;
-    /// damage states do not slow locomotors yet) and getCenter of the team group.
+    /// AIGroup::getSpeed (the slowest mobile, non-rider member's current locomotor)
+    /// and getCenter of the team group.
     pub(super) fn team_group_motion(&self, id: u32) -> Option<(f32, [f32; 3])> {
         let group = self.object_team_group(id)?;
         let mut speed = 9_999_999_999.9_f32;
@@ -78,7 +78,7 @@ impl World {
                 continue;
             }
             if let Some(loco) = self.locomotors.get(&member) {
-                speed = speed.min(loco.max_speed(false));
+                speed = speed.min(loco.max_speed(self.movement_damaged(member)));
             }
         }
         Some((speed, self.group_center(&group)?))

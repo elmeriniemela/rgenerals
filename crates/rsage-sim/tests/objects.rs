@@ -992,6 +992,45 @@ fn templates_len(wall: Option<bool>) -> usize {
     if wall.is_some() { 1 } else { 2 }
 }
 
+/// A unit placed at 30% health (a map object's objectInitialHealth) is REALLYDAMAGED
+/// under the stock thresholds and drives at its locomotor's damaged speed.
+#[test]
+fn really_damaged_units_move_at_their_damaged_speed() {
+    use rsage_sim::objects::body::{BodyDamage, BodyRules};
+    let top_speed = |percent: i32| {
+        let mut w = build_movement_world(
+            None,
+            Message::DoMoveTo {
+                position: [300.0, 600.0, 0.0],
+            },
+        );
+        w.set_body_rules(BodyRules {
+            damaged: 0.7,
+            really_damaged: 0.35,
+            movement_penalty: BodyDamage::ReallyDamaged,
+        })
+        .unwrap();
+        w.set_initial_health(91, percent).unwrap();
+        // doInitIdleState settles onto the cell center on frames 0-1.
+        for _ in 0..5 {
+            w.step(|_| {});
+        }
+        let (mut top, mut last) = (0.0_f32, w.object(91).unwrap().position);
+        for _ in 0..400 {
+            w.step(|_| {});
+            let p = w.object(91).unwrap().position;
+            top = top.max(((p[0] - last[0]).powi(2) + (p[1] - last[1]).powi(2)).sqrt());
+            last = p;
+        }
+        (top, w.object(91).unwrap().actor.health)
+    };
+    let (pristine, _) = top_speed(100);
+    let (damaged, health) = top_speed(30);
+    assert!((pristine - 1.0).abs() < 0.01, "{pristine}");
+    assert!((damaged - 0.5).abs() < 0.01, "{damaged}");
+    assert!((health - 54.0).abs() < 0.01, "{health}");
+}
+
 #[test]
 fn move_order_routes_around_a_structure_footprint() {
     use rsage_sim::ai::AI_IDLE;

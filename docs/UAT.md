@@ -48,3 +48,6 @@ button becomes available again and buys a new drone.
 
 Point defense: park a Paladin beside one of your buildings and let an enemy Tomahawk fire
 at the building. The Paladin's laser shoots the missiles down before they land.
+
+Damage states: drive a vehicle until its health bar is red (below about a third). It
+moves at its damaged speed (a Humvee at half speed) until repaired.

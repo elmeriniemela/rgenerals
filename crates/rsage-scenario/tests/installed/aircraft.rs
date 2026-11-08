@@ -50,7 +50,7 @@ fn patriot_comanche() {
         "expect": [
             {"tick": 300, "object": 3, "see": "The Comanche attacks the power plant from the air", "state": "AI_ATTACK_OBJECT", "altitude": 100},
             {"tick": 600, "object": 3, "see": "Shot down, it spiralled down, crashed and is gone", "removed": true},
-            {"tick": 600, "object": 41, "see": "A rubble hull lies at the crash site", "near": [609, 695], "within": 3},
+            {"tick": 600, "object": 41, "see": "A rubble hull lies at the crash site", "near": [607, 700], "within": 3},
         ],
     }));
 }

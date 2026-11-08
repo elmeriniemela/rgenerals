@@ -370,7 +370,7 @@ impl World {
                     let close = self
                         .locomotors
                         .get(&id)
-                        .map_or(1.0, |l| l.thrust_max_speed(false));
+                        .map_or(1.0, |l| l.thrust_max_speed(self.movement_damaged(id)));
                     if self.sphere_distance_squared(id, goal) < close * close {
                         let at = self.object(goal).unwrap().position;
                         self.set_position(id, at).expect("bounded goal position");
@@ -549,11 +549,12 @@ impl World {
         } else {
             None
         };
+        let damaged = self.movement_damaged(id);
         let locomotor = self.locomotors.get_mut(&id).unwrap();
         let (_, physics) = self.physics.get_mut(&id).unwrap();
         let result = match command {
             Some((goal, path_distance, desired)) => {
-                let max = locomotor.thrust_max_speed(false);
+                let max = locomotor.thrust_max_speed(damaged);
                 let speed = if desired == crate::motion::FAST_AS_POSSIBLE || desired > max {
                     max
                 } else {
@@ -569,10 +570,10 @@ impl World {
                         desired_speed: speed,
                         surface,
                     },
-                    false,
+                    damaged,
                 )
             }
-            None => locomotor.maintain_thrust(now, position, physics, surface, false),
+            None => locomotor.maintain_thrust(now, position, physics, surface, damaged),
         };
         self.set_position(id, result.position)
             .expect("bounded missile position");

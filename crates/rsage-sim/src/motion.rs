@@ -243,6 +243,10 @@ impl Motion {
         self.max_speed = max_speed;
         self.works_when_dead = works_when_dead;
     }
+    /// The current locomotor's `getMaxSpeedForCondition`.
+    pub fn set_max_speed(&mut self, max_speed: f32) {
+        self.max_speed = max_speed;
+    }
     /// `setLocomotorGoalOrientation`.
     pub fn set_goal_orientation(&mut self, angle: f32) {
         self.goal_type = GoalType::Angle;
