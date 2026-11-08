@@ -424,6 +424,43 @@ impl<W: World> Bound<'_, '_, W> {
         let ret = self.run_nest(Nest::Hunt, |m, b| m.update(now, b));
         if ret > 0 { sm::CONTINUE } else { ret }
     }
+    /// `AIAttackAreaState::update`: like the hunt, but the scan is for the closest
+    /// enemy inside the area to guard (no team target), and finding none succeeds.
+    pub(super) fn attack_area_update(&mut self) -> i32 {
+        let now = self.world.now();
+        if self.ai.hunt.machine.is_none() {
+            return sm::FAILURE;
+        }
+        if now >= self.ai.hunt.next_scan {
+            // "units which never auto-reload, like the Raptor".
+            if self.world.out_of_ammo(self.id) {
+                return sm::FAILURE;
+            }
+            self.ai.hunt.next_scan = now + ENEMY_SCAN_RATE;
+            let Some(area) = self.ai.guard.area else {
+                return sm::FAILURE;
+            };
+            // No line-of-sight check: everything is found.
+            let victim = self.world.area_target(self.id, area, self.ctx.as_deref());
+            self.ai.hunt.goal = victim;
+            let idle = self
+                .ai
+                .hunt
+                .machine
+                .as_ref()
+                .and_then(|m| m.snapshot().current)
+                == Some(AI_IDLE);
+            if idle && victim.is_some() {
+                self.run_nest(Nest::Hunt, |m, b| m.set(AI_ATTACK_OBJECT, now, b).unwrap());
+            }
+            if victim.is_none() {
+                return sm::SUCCESS;
+            }
+        }
+        // CONVERT_SLEEP_TO_CONTINUE: the sub-machine is updated every frame.
+        let ret = self.run_nest(Nest::Hunt, |m, b| m.update(now, b));
+        if ret > 0 { sm::CONTINUE } else { ret }
+    }
     /// `AIHuntState::onExit`: the machine is deleted, exiting its current state.
     pub(super) fn hunt_exit(&mut self) {
         if self.ai.hunt.machine.is_some() {

@@ -1025,7 +1025,7 @@ impl World {
         let _ = self.set_position(id, [x, y, z]);
         let _ = self.set_orientation(id, angle);
     }
-    fn off_map(&self, position: [f32; 3]) -> bool {
+    pub(super) fn off_map(&self, position: [f32; 3]) -> bool {
         let e = self
             .terrain
             .as_ref()

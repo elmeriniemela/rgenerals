@@ -251,6 +251,18 @@ players' units acquire enemy buildings, and their mood scans ignore attack range
 at the path end; later waves take the Center and Flank paths. Boundaries: wall or off-map waypoint goals, checkBridges
 repairs, crates and as-individual follows.
 
+TEAM_ATTACK_AREA puts each mobile member in AI_ATTACK_AREA (AIAttackAreaState): the hunt's
+attack-then-idle machine, rescanning once a second for the closest enemy inside the trigger
+area (attack priorities apply, no line of sight) and succeeding when none is left; an
+out-of-ammo unit fails. TEAM_AVAILABLE_FOR_RECRUITMENT overrides the team's
+teamIsAIRecruitable for `tryToRecruit`. TEAM_INCREASE/DECREASE_PRIORITY move the
+prototype's production priority by its success increase or failure decrease.
+TEAM_PARTIAL_USE_COMMANDBUTTON presses an upgrade button on the truncated percentage of the
+members it is valid for (a producer with no upgrade queued, affected by and without it).
+TEAM_CAPTURE_NEAREST_UNOWNED_FACTION_UNIT sends the team into the closest unmanned object
+it does not own, and PLAYER_ALL_DESTROYED holds when the player has no living object but
+projectiles, inert things and mines. Evidence: `skirmish::script_team_attacks_an_area`.
+
 ### Reached boundaries of the stock USA AI
 
 Tournament Desert, USA against an idle player 1 for 54,000 frames (`rsage sim run
@@ -259,7 +271,7 @@ each entry leaves this list when it is ported.
 
 | Boundary | Reached | Original |
 |---|---|---|
-| Unmapped types: PLAYER_ALL_DESTROYED, TEAM_ATTACK_AREA, TEAM_AVAILABLE_FOR_RECRUITMENT, TEAM_DECREASE_PRIORITY, TEAM_PARTIAL_USE_COMMANDBUTTON, TEAM_CAPTURE_NEAREST_UNOWNED_FACTION_UNIT; teamAutoReinforce | not reached against an idle player | ScriptConditions, ScriptActions, AIPlayer `selectTeamToReinforce` |
+| teamAutoReinforce | not reached against an idle player | AIPlayer `selectTeamToReinforce` |
 
 `skirmish::usa_ai_destroys_an_idle_player` runs with victory enabled for the full
 54,000 frames and rejects reached unsupported boundaries, allowing only the documented

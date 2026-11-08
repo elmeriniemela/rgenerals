@@ -61,6 +61,7 @@ impl World {
                         rsage_sim::ai::AI_ATTACK_MOVE_TO => "AI_ATTACK_MOVE_TO",
                         rsage_sim::ai::AI_GUARD => "AI_GUARD",
                         rsage_sim::ai::AI_HUNT => "AI_HUNT",
+                        rsage_sim::ai::AI_ATTACK_AREA => "AI_ATTACK_AREA",
                         rsage_sim::ai::AI_FOLLOW_WAYPOINT_PATH_AS_TEAM => {
                             "AI_FOLLOW_WAYPOINT_PATH_AS_TEAM"
                         }

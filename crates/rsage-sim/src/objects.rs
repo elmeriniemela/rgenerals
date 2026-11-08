@@ -1503,6 +1503,14 @@ impl ai::World for View<'_> {
         self.0
             .find_closest_enemy(id, 9999.9, ai::Qualifiers::default(), ctx)
     }
+    fn area_target(&self, id: u32, area: usize, ctx: Option<&motion::Ctx>) -> Option<u32> {
+        // getAttackInfo applies as in findClosestEnemy.
+        let q = ai::Qualifiers {
+            area: Some(area),
+            ..Default::default()
+        };
+        self.0.find_closest_enemy(id, 9999.9, q, ctx)
+    }
     fn team_attacks_common_target(&self, id: u32) -> bool {
         let Some(instance) = self.0.object(id).and_then(|o| o.team_instance) else {
             return false;

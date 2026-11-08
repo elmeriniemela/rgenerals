@@ -103,3 +103,33 @@ fn player_defeats_the_usa_ai() {
         ],
     }));
 }
+
+/// TEAM_ATTACK_AREA: AIAttackAreaState hunts only enemies inside the trigger area (the
+/// enemy's base); a closer enemy outside it is ignored.
+#[test]
+fn script_team_attacks_an_area() {
+    let script = json!({
+        "name": "Attack Base", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "team_attack_area", "team": "teamplayer0", "area": "InnerPerimeter2"}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "allowed_boundaries": [],
+        "skirmish": {"money": 0, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "AmericaTankCrusader", [1000.0, 1700.0, 0.0]],
+            [901, 2, "AmericaInfantryRanger", [1010.0, 2050.0, 0.0]],
+            [902, 2, "AmericaInfantryRanger", [1500.0, 1700.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "expect": [
+            {"tick": 900, "object": 900, "see": "The Crusader attacks inside the enemy's inner perimeter", "state": "AI_ATTACK_AREA", "min_shots": 5},
+            {"tick": 900, "object": 902, "see": "The Ranger outside the area was left alone", "health": 180.0},
+        ],
+    }));
+}

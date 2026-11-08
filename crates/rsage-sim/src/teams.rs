@@ -15,6 +15,11 @@ pub struct Spec {
     /// Host capability boundaries, never substituted with another product.
     pub unavailable_products: Vec<(String, String)>,
     pub priority: i32,
+    /// teamProductionPrioritySuccessIncrease / FailureDecrease.
+    #[serde(default)]
+    pub priority_success: i32,
+    #[serde(default)]
+    pub priority_failure: i32,
     pub max_instances: i32,
     pub idle_frames: i32,
     pub condition: String,
@@ -83,6 +88,9 @@ pub struct Instance {
     /// m_enteredOrExited: a member entered or left a trigger area since the last
     /// Team::updateState.
     pub entered_or_exited: bool,
+    /// m_isRecruitablitySet / m_isRecruitable: overrides the prototype's
+    /// teamIsAIRecruitable.
+    pub recruitable: Option<bool>,
 }
 /// Team::updateState's onDestroyed and onIdle bookkeeping.
 #[derive(Debug, Clone, Default, Serialize)]

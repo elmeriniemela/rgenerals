@@ -592,7 +592,7 @@ impl World {
         }
     }
     /// pointInTrigger for an object position.
-    fn point_in_area(&self, area: usize, p: [f32; 3]) -> bool {
+    pub(super) fn point_in_area(&self, area: usize, p: [f32; 3]) -> bool {
         self.trigger_areas
             .as_ref()
             .and_then(|a| a.get(area))
@@ -632,6 +632,132 @@ impl World {
         }
         if disband {
             self.remove_team_instance(instance);
+        }
+    }
+    /// doTeamAttackArea: groupAttackArea, each member's privateAttackArea.
+    pub(super) fn team_attack_area(
+        &mut self,
+        engine: &Engine,
+        current: u32,
+        team: &str,
+        area: &str,
+    ) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        let Some(area) = self.qualified_trigger_area(current, area) else {
+            return;
+        };
+        for id in self.team_group(instance) {
+            let o = self.object(id).unwrap();
+            if o.ai.is_none() {
+                continue;
+            }
+            let t = &self.templates[o.template];
+            let (mobile, projectile) = (!t.is_kind_of("IMMOBILE"), t.is_kind_of("PROJECTILE"));
+            self.command(
+                id,
+                CommandSource::Script,
+                |ai, view, rng, effects, _, ctx| {
+                    ai.attack_area(view, id, rng, effects, ctx, area, mobile, projectile)
+                },
+            );
+        }
+    }
+    /// doTeamAvailableForRecruitment: Team::setRecruitable.
+    pub(super) fn team_recruitable(&mut self, engine: &Engine, team: &str, recruitable: bool) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        self.teams.as_mut().unwrap().instances[instance as usize].recruitable = Some(recruitable);
+    }
+    /// doTeamPartialUseCommandButton: of the members the button `isValidToUseOn`,
+    /// the first (percentage / 100 * count, truncated) press it.
+    pub(super) fn team_partial_use_command_button(
+        &mut self,
+        engine: &Engine,
+        percentage: f32,
+        team: &str,
+        ability: &str,
+    ) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        let Some(button) = self.retained.command_buttons.get(ability).cloned() else {
+            return;
+        };
+        let Some(upgrade) = button.upgrade.clone() else {
+            self.boundary(0, "script: partial use of a non-upgrade button not ported");
+            return;
+        };
+        // An upgrade button needs a producer with no upgrade queued, affected by and
+        // without the upgrade.
+        let valid: Vec<u32> = self
+            .team_members(instance)
+            .into_iter()
+            .filter(|&id| {
+                let Some(q) = self.production.as_ref().and_then(|p| p.queues.get(&id)) else {
+                    return false;
+                };
+                !q.entries.iter().any(|e| e.upgrade.is_some())
+                    && self.affected_by_upgrade(id, &upgrade)
+                    && !self.object(id).unwrap().object_upgrades.contains(&upgrade)
+            })
+            .collect();
+        let count = (percentage / 100.0 * valid.len() as f32) as usize;
+        for id in valid.into_iter().take(count) {
+            self.do_command_button(id, &button);
+        }
+    }
+    /// doTeamCaptureNearestUnownedFactionUnit: the group enters the closest (2D, from
+    /// the group center) unmanned object on the map that the team's player does not
+    /// own.
+    pub(super) fn team_capture_nearest_unmanned(&mut self, engine: &Engine, team: &str) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        let owner = self.team_owner(instance);
+        let group = self.team_group(instance);
+        let Some(center) = self.group_center(&group) else {
+            return;
+        };
+        let target = self
+            .objects()
+            .filter(|o| o.unmanned && o.actor.player != owner && !self.off_map(o.position))
+            .map(|o| {
+                let d = (o.position[0] - center[0]).powi(2) + (o.position[1] - center[1]).powi(2);
+                (d, o.actor.id)
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, id)| id);
+        if let Some(target) = target {
+            self.group_enter(&group, target);
+        }
+    }
+    /// `Player::hasAnyObjects`: a living member that is no projectile, inert or mine.
+    pub(super) fn player_has_any_objects(&self, player: u32) -> bool {
+        self.objects().any(|o| {
+            let t = &self.templates[o.template];
+            o.actor.player == player
+                && !Self::effectively_dead(o)
+                && !t.is_kind_of("PROJECTILE")
+                && !t.is_kind_of("INERT")
+                && !t.is_kind_of("MINE")
+        })
+    }
+    /// doTeamIncreasePriority / doTeamDecreasePriority: the team's prototype
+    /// production priority moves by its success increase or failure decrease.
+    pub(super) fn team_priority(&mut self, engine: &Engine, team: &str, success: bool) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        let system = self.teams.as_mut().unwrap();
+        let prototype = system.instances[instance as usize].prototype;
+        let spec = &mut system.specs[prototype];
+        if success {
+            spec.priority += spec.priority_success;
+        } else {
+            spec.priority -= spec.priority_failure;
         }
     }
     /// doMergeTeamIntoTeam: the source's members join the target, and the source goes.
@@ -807,7 +933,12 @@ impl World {
         let Some(target) = self.unit_named(unit).map(|o| o.actor.id) else {
             return;
         };
-        for id in self.team_group(instance) {
+        let group = self.team_group(instance);
+        self.group_enter(&group, target);
+    }
+    /// AIGroup::groupEnter: every AI member's aiEnter into `target`.
+    fn group_enter(&mut self, group: &[u32], target: u32) {
+        for &id in group {
             let o = self.object(id).unwrap();
             if o.ai.is_none() {
                 continue;

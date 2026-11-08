@@ -535,6 +535,9 @@ impl World {
             },
             // No object can become DISABLED_UNMANNED (pilot sniping is not ported), so
             // the neutral player's count is always zero.
+            Condition::PlayerAllDestroyed { player: side } => {
+                player(side).is_none_or(|p| !self.player_has_any_objects(p))
+            }
             Condition::UnownedFactionUnits { comparison, count } => comparison.test(0, *count),
             Condition::TeamHasUnits { team } => this.team_has_units(engine, team),
             // evaluateIsDestroyed: a nonexistent team is not destroyed.
@@ -717,6 +720,23 @@ impl World {
                     c.timer = true;
                 }
                 Action::TeamStop { team, disband } => self.team_stop(engine, team, *disband),
+                Action::TeamAttackArea { team, area } => {
+                    self.team_attack_area(engine, current, team, area)
+                }
+                Action::TeamRecruitable { team, recruitable } => {
+                    self.team_recruitable(engine, team, *recruitable)
+                }
+                Action::TeamPartialUseCommandButton {
+                    percentage,
+                    team,
+                    ability,
+                } => self.team_partial_use_command_button(engine, *percentage, team, ability),
+                Action::TeamCaptureNearestUnmanned { team } => {
+                    self.team_capture_nearest_unmanned(engine, team)
+                }
+                Action::TeamPriority { team, success } => {
+                    self.team_priority(engine, team, *success)
+                }
                 Action::TeamMerge { source, target } => self.team_merge(engine, source, target),
                 Action::TeamGarrisonNearest { team } => self.team_garrison_nearest(engine, team),
                 Action::TeamMoveTowardsNearest { team, types, area } => {

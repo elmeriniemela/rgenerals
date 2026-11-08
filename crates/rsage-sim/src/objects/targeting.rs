@@ -297,6 +297,12 @@ impl World {
             if Self::effectively_dead(target) || !self.hostile(me, target) {
                 return false;
             }
+            // PartitionFilterPolygonTrigger
+            if q.area
+                .is_some_and(|area| !self.point_in_area(area, target.position))
+            {
+                return false;
+            }
             // PartitionFilterRejectBuildings: a computer player's units acquire
             // enemy buildings.
             if !q.attack_buildings

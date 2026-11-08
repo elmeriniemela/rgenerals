@@ -80,6 +80,8 @@ fn production(d: &Dict) -> rsage_sim::teams::Spec {
             })
             .collect(),
         priority: d.int("teamProductionPriority").unwrap_or(0),
+        priority_success: d.int("teamProductionPrioritySuccessIncrease").unwrap_or(0),
+        priority_failure: d.int("teamProductionPriorityFailureDecrease").unwrap_or(0),
         max_instances: d.int("teamMaxInstances").unwrap_or(0),
         idle_frames: d.int("teamInitialIdleFrames").unwrap_or(0),
         condition: text("teamProductionCondition"),

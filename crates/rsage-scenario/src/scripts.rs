@@ -200,6 +200,7 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
                 None => Condition::False,
             }
         }
+        "PLAYER_ALL_DESTROYED" => Condition::PlayerAllDestroyed { player: s(0) },
         "SKIRMISH_UNOWNED_FACTION_UNIT_EXISTS" => match comparison(1) {
             Some(comparison) => Condition::UnownedFactionUnits {
                 comparison,
@@ -322,6 +323,30 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
         "TEAM_STOP_AND_DISBAND" => Action::TeamStop {
             team: s(0),
             disband: true,
+        },
+        "TEAM_ATTACK_AREA" => Action::TeamAttackArea {
+            team: s(0),
+            area: s(1),
+        },
+        "TEAM_AVAILABLE_FOR_RECRUITMENT" => Action::TeamRecruitable {
+            team: s(0),
+            recruitable: int(1) != 0,
+        },
+        "TEAM_PARTIAL_USE_COMMANDBUTTON" => Action::TeamPartialUseCommandButton {
+            percentage: a.parameters[0].real,
+            team: s(1),
+            ability: s(2),
+        },
+        "TEAM_CAPTURE_NEAREST_UNOWNED_FACTION_UNIT" => {
+            Action::TeamCaptureNearestUnmanned { team: s(0) }
+        }
+        "TEAM_INCREASE_PRIORITY" => Action::TeamPriority {
+            team: s(0),
+            success: true,
+        },
+        "TEAM_DECREASE_PRIORITY" => Action::TeamPriority {
+            team: s(0),
+            success: false,
         },
         "TEAM_MERGE_INTO_TEAM" => Action::TeamMerge {
             source: s(0),

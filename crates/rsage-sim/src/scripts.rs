@@ -160,6 +160,11 @@ pub enum Condition {
         types: String,
         area: String,
     },
+    /// PLAYER_ALL_DESTROYED: the player has no living objects but projectiles, inert
+    /// things and mines (a missing player counts as destroyed).
+    PlayerAllDestroyed {
+        player: String,
+    },
     /// SKIRMISH_UNOWNED_FACTION_UNIT_EXISTS: the neutral player's DISABLED_UNMANNED
     /// objects compared with `count`.
     UnownedFactionUnits {
@@ -196,6 +201,33 @@ pub enum Action {
     TeamStop {
         team: String,
         disband: bool,
+    },
+    /// TEAM_ATTACK_AREA: groupAttackArea.
+    TeamAttackArea {
+        team: String,
+        area: String,
+    },
+    /// TEAM_AVAILABLE_FOR_RECRUITMENT: Team::setRecruitable.
+    TeamRecruitable {
+        team: String,
+        recruitable: bool,
+    },
+    /// TEAM_PARTIAL_USE_COMMANDBUTTON: the first `percentage` of the members the
+    /// button is valid for press it.
+    TeamPartialUseCommandButton {
+        percentage: f32,
+        team: String,
+        ability: String,
+    },
+    /// TEAM_CAPTURE_NEAREST_UNOWNED_FACTION_UNIT: groupEnter the closest unmanned
+    /// non-own object.
+    TeamCaptureNearestUnmanned {
+        team: String,
+    },
+    /// TEAM_INCREASE_PRIORITY / TEAM_DECREASE_PRIORITY.
+    TeamPriority {
+        team: String,
+        success: bool,
     },
     TeamMerge {
         source: String,

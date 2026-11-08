@@ -41,6 +41,7 @@ impl World {
                 common_target: None,
                 hooks: Default::default(),
                 entered_or_exited: false,
+                recruitable: None,
             })
             .collect();
         self.teams = Some(Box::new(System {
@@ -229,6 +230,7 @@ impl World {
                 common_target: None,
                 hooks: Default::default(),
                 entered_or_exited: false,
+                recruitable: None,
             });
             id
         };
@@ -370,7 +372,10 @@ impl World {
                     || !old.active
                     || old.removed
                     || old_spec.priority >= spec.priority
-                    || (old.prototype != default && !old_spec.recruitable)
+                    // The default team is always recruitable; an explicit setting wins.
+                    || !old
+                        .recruitable
+                        .unwrap_or(old.prototype == default || old_spec.recruitable)
                     || o.held
                     || o.actor.health <= 0.0
                 {

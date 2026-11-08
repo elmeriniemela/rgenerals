@@ -42,6 +42,7 @@ pub const AI_EXIT: u32 = 37;
 pub const AI_BUSY: u32 = 41;
 pub const AI_GUARD: u32 = 16;
 pub const AI_HUNT: u32 = 17;
+pub const AI_ATTACK_AREA: u32 = 28;
 pub const AI_ATTACK_MOVE_TO: u32 = 30;
 pub const AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM: u32 = 32;
 /// AttitudeType (TeamTemplateInfo m_initialTeamAttitude, `teamAggressiveness`).
@@ -102,6 +103,8 @@ pub struct Qualifiers {
     pub can_see: bool,
     /// UNFOGGED: only targets whose shroud status is clear to the controller.
     pub unfogged: bool,
+    /// PartitionFilterPolygonTrigger: only targets inside this trigger area.
+    pub area: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -160,6 +163,10 @@ pub trait World {
     }
     /// `AI::findClosestEnemy(9999.9, CAN_ATTACK)` as AIHuntState calls it.
     fn hunt_target(&self, _id: u32, _ctx: Option<&motion::Ctx>) -> Option<u32> {
+        None
+    }
+    /// The same inside a trigger area, as AIAttackAreaState calls it.
+    fn area_target(&self, _id: u32, _area: usize, _ctx: Option<&motion::Ctx>) -> Option<u32> {
         None
     }
     /// The object's team template sets m_attackCommonTarget.
@@ -645,7 +652,7 @@ struct AiState {
     /// The AI_FOLLOW_WAYPOINT_PATH_AS_TEAM and AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM
     /// state instances.
     waypoints: [waypoint::Follow; 2],
-    /// The AI_HUNT state instance.
+    /// The AI_HUNT state instance, also AI_ATTACK_AREA's (only one is ever current).
     hunt: waypoint::Hunt,
     /// AIStateMachine's temporary state and its last frame (m_temporaryStateFramEnd).
     temporary: Option<(u32, u32)>,
@@ -821,6 +828,7 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             can_see: true,
             // Shroud limits a human player's automatic targeting, not attacking.
             unfogged: called_by_ai && !self.world.ai_controlled(self.id),
+            area: None,
         };
         self.world
             .closest_enemy(self.id, range, qualifiers, self.ctx.as_deref())
@@ -1303,7 +1311,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             AI_ATTACK_OBJECT | AI_ATTACK_POSITION => self.attack_enter(None),
             AI_FOLLOW_WAYPOINT_PATH_AS_TEAM => self.waypoint_enter(false),
             AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => self.attack_follow_enter(),
-            AI_HUNT => self.hunt_enter(),
+            AI_HUNT | AI_ATTACK_AREA => self.hunt_enter(),
             AI_GUARD => self.guard_enter(),
             guard::INNER..=guard::AGGRESSOR => self.guard_state_enter(state),
             _ => sm::CONTINUE,
@@ -1414,6 +1422,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             AI_FOLLOW_WAYPOINT_PATH_AS_TEAM => self.waypoint_update(false),
             AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => self.attack_follow_update(),
             AI_HUNT => self.hunt_update(),
+            AI_ATTACK_AREA => self.attack_area_update(),
             AI_GUARD => self.guard_update(),
             guard::INNER..=guard::AGGRESSOR => self.guard_state_update(state),
             _ => sm::CONTINUE,
@@ -1493,7 +1502,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
         match state {
             AI_FOLLOW_WAYPOINT_PATH_AS_TEAM => self.waypoint_exit(false),
             AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => self.attack_follow_exit(),
-            AI_HUNT => self.hunt_exit(),
+            AI_HUNT | AI_ATTACK_AREA => self.hunt_exit(),
             _ => {}
         }
         if (guard::INNER..=guard::AGGRESSOR).contains(&state) {
@@ -1526,6 +1535,7 @@ impl Ai {
                 state(AI_FOLLOW_WAYPOINT_PATH_AS_TEAM),
                 state(AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM),
                 state(AI_HUNT),
+                state(AI_ATTACK_AREA),
                 state(AI_ATTACK_OBJECT),
                 state(AI_ATTACK_POSITION),
                 state(AI_DEAD),
@@ -1753,7 +1763,7 @@ impl Ai {
             Some(AI_ATTACK_MOVE_TO | AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM) => {
                 nested(&self.s.attack_move.machine)
             }
-            Some(AI_HUNT) => nested(&self.s.hunt.machine),
+            Some(AI_HUNT | AI_ATTACK_AREA) => nested(&self.s.hunt.machine),
             Some(AI_GUARD) => {
                 self.s
                     .guard
@@ -2681,6 +2691,38 @@ impl Ai {
             return false;
         }
         self.command(world, id, rng, effects, ctx, source, AI_HUNT, |_| {});
+        true
+    }
+    /// privateAttackArea: mobile non-projectiles keep the area (m_areaToGuard) and
+    /// enter AI_ATTACK_AREA.
+    #[allow(clippy::too_many_arguments)]
+    pub fn attack_area<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        area: usize,
+        mobile: bool,
+        projectile: bool,
+    ) -> bool {
+        if !self.allowed(world.effectively_dead(id), false, CommandSource::Script)
+            || !mobile
+            || projectile
+        {
+            return false;
+        }
+        self.command(
+            world,
+            id,
+            rng,
+            effects,
+            ctx,
+            CommandSource::Script,
+            AI_ATTACK_AREA,
+            |s| s.guard.area = Some(area),
+        );
         true
     }
     /// privateFollowPath / privateTightenToPosition for supported player infantry.
