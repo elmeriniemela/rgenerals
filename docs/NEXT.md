@@ -1,6 +1,6 @@
 # Next: a usable base-USA roster
 
-Milestone 6 ([PLAN](PLAN.md#milestone-6-sequence-d32)), step 7: USA against the stock
+Milestone 6 ([STATUS](STATUS.md)): the rest of the USA tech tree, USA against the stock
 USA AI on Tournament Desert. Every commit rewrites this file for the following task.
 
 ## Outcome

@@ -163,9 +163,8 @@ verification.
 Custom blend edges, extra-blend drawing, cliff UV adjustment/triangulation, the
 original unflipped triangle order, point lights, the macro noise texture, water,
 objects/props and complete map semantics remain open.
-No terrain interpolation, collision, movement or LOS queries enter gameplay.
-The existing textured/animated Ranger and shared-core combat demos remain available;
-[MODELS](MODELS.md) and [OBJECTS](OBJECTS.md) own their respective boundaries.
+The render mesh never feeds gameplay; gameplay uses the
+[logical ground terrain](#logical-ground-terrain-provider).
 
 ## Map world chunks
 

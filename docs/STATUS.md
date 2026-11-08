@@ -1,12 +1,12 @@
 # Status: capabilities and coverage
 
-Target: Zero Hour 1.04 gameplay that plays the same to a human player (D32), Rust/Linux first.
-Milestone 6 (first complete skirmish) is active; steps 5, 7 and 8 of its [PLAN](PLAN.md#milestone-6-sequence-d32) sequence are open. Next: [NEXT](NEXT.md).
-Build and checks: [WORKFLOW](WORKFLOW.md).
+Milestones 1, 2, 4 and 5 of [PLAN](PLAN.md#milestones) are done (4 and 5 for USA); 3 is a preview
+([TERRAIN](TERRAIN.md#remaining-scope)). Milestone 6, the first complete skirmish, is active: the rest
+of the USA tech tree remains. It is done when the stock AI reaches no unported boundaries on Tournament
+Desert under active opposition, whole-skirmish victory and defeat tests pass and fog has headless
+acceptance; user play-testing follows. Next task: [NEXT](NEXT.md); checks: [WORKFLOW](WORKFLOW.md).
 
-Evidence: **S** synthetic fixtures, **D** source-derived (extracted original routines),
-**L** local integration with supplied game data. No row has stock-executable evidence;
-an executable oracle is not a goal (D32). Feature docs own scope, limits and evidence.
+Evidence: **S** synthetic, **D** source-derived (extracted original routines), **L** local game data; none is stock-executable (D32).
 
 | Capability | Status | Evidence | Doc |
 |---|---|---|---|

@@ -123,7 +123,7 @@
   end-to-end executable oracle is built. rsage stays deterministic with itself
   for its own replays and multiplayer. Supersedes D1's executable authority and the
   exactness requirements of D3, D4, D24 and D27; existing exact ports and vectors stay
-  but need no extension. Milestone 6 follows the [PLAN](PLAN.md#milestone-6-sequence-d32) sequence.
+  but need no extension.
 
 - **D33 — Probe world removed.** At the user's request the schema-1 probe world
   (`rsage_sim::World`, its scopes and fixture commands) and its scenarios are deleted;
