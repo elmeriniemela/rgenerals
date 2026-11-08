@@ -66,8 +66,15 @@ with the new range unless the object is still at the origin; [battle
 plans](UPGRADES.md#battle-plans) scale it. `triggerSpecialPower` with a
 location creates GameData's SpecialPowerViewObject (SuperweaponPing) for the controller with
 ViewObjectRange, deleted after ViewObjectDuration (`createViewObject`); evidence
-`aircraft::particle_beam_lights_trees`. Not ported: shrouders (GPS scrambler,
-`doShroudCover`) and vision spying ([stealth](ATTACK.md#stealth) is ported). Ghost
+`aircraft::particle_beam_lights_trees`. CIA Intelligence (`SpyVisionSpecialPower`,
+`SpyVisionUpdate`): firing the Strategy Center's power adds its owner to every enemy
+object's look (`setUnitsVisionSpied`, `m_visionSpiedMask`) for BaseDuration (plus
+BonusDurationPerCaptured per rider of a container, up to MaxDuration), then removes it;
+only objects existing at activation are spied, and per-player counts are signed, so
+objects made during the vision drop below zero when it ends (original behavior).
+Evidence `base::cia_intelligence`. Not ported: shrouders (GPS scrambler,
+`doShroudCover`), the self-powered and upgrade-driven spy vision (China), disabled
+edges and capture of a spying building ([stealth](ATTACK.md#stealth) is ported). Ghost
 objects and the fogged drawing are the [viewer's](VIEWER.md#playing). Synthetic tests cover the cell levels and
 the circle; `skirmish::skirmish_start` checks what player 1 sees.
 

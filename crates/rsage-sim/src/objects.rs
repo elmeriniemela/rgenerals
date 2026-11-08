@@ -53,6 +53,7 @@ pub mod slaved;
 pub mod spawn;
 mod special_power;
 pub mod spectre;
+mod spy_vision;
 mod start;
 pub mod stealth;
 mod supply;
@@ -492,6 +493,12 @@ pub enum ModuleData {
     ParkingPlace {
         tag: String,
     },
+    /// SpyVisionUpdate driven by its SpyVisionSpecialPower: `SpyOnKindof` (None is
+    /// every kind).
+    SpyVision {
+        tag: String,
+        kinds: Option<Vec<String>>,
+    },
     /// AutoFindHealingUpdate: a computer player's hurt idle unit seeks a heal pad.
     AutoFindHealing {
         tag: String,
@@ -574,6 +581,7 @@ impl ModuleData {
             | Self::StatusDamageHelper { tag }
             | Self::ParkingPlace { tag }
             | Self::AutoFindHealing { tag, .. }
+            | Self::SpyVision { tag, .. }
             | Self::InactiveBody { tag }
             | Self::AssistedTargeting { tag, .. }
             | Self::Stub { tag, .. } => tag,
@@ -956,6 +964,12 @@ pub struct Object {
     leaflet_start: u32,
     spectre: Option<spectre::Run>,
     portable_rider: Option<u32>,
+    /// Object::m_visionSpiedBy: players looking through this object's eyes (signed
+    /// reference counts, as in the original).
+    vision_spied: BTreeMap<u32, i32>,
+    /// SpyVisionUpdate's m_currentlyActive and m_deactivateFrame.
+    spy_active: bool,
+    spy_deactivate: u32,
     /// RebuildHoleBehavior's state, and OBJECT_STATUS_UNSELECTABLE.
     hole: Option<rebuild::Hole>,
     unselectable: bool,
@@ -2172,6 +2186,9 @@ impl World {
             leaflet_start: 0,
             spectre: None,
             portable_rider: None,
+            vision_spied: BTreeMap::new(),
+            spy_active: false,
+            spy_deactivate: 0,
             hacked: false,
             hacked_until: 0,
             hacking: None,
@@ -3917,6 +3934,7 @@ impl World {
         }
         self.remove_construction_power(index);
         self.remove_power_bonus(index);
+        self.spy_vision_deleted(index);
         self.abilities_destroyed(index);
         // Object::onDestroy: handlePartitionCellMaintenance unlooks a destroyed object.
         self.unlook(id);
@@ -4720,6 +4738,7 @@ impl World {
                 // ParkingPlaceBehavior::update runs every frame; its healing list stays
                 // empty because no ported aircraft lands.
                 ModuleData::ParkingPlace { .. } => SLEEP_NONE,
+                ModuleData::SpyVision { .. } => self.update_spy_vision(index),
                 ModuleData::AutoFindHealing { ref data, .. } => {
                     let data = data.clone();
                     self.update_auto_find_healing(index, &data)
@@ -6474,6 +6493,9 @@ impl World {
                 u32::from(o.held),
                 u32::from(o.garrisoned),
                 opt(o.contained_by),
+                u32::from(o.spy_active),
+                o.spy_deactivate,
+                o.vision_spied.values().filter(|&&n| n > 0).count() as u32,
                 opt(o.team.map(|t| t as u32)),
                 opt(o.team_instance),
                 o.producer,
@@ -6824,6 +6846,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::StatusDamageHelper { .. }
         | ModuleData::ParkingPlace { .. }
         | ModuleData::AutoFindHealing { .. }
+        | ModuleData::SpyVision { .. }
         | ModuleData::AssistedTargeting { .. } => update,
         ModuleData::OneShotSpawn { unit, .. } => update && !unit.is_empty(),
         ModuleData::Spawner { .. } | ModuleData::RebuildHole { .. } => update,

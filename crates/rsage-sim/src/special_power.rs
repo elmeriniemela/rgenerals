@@ -60,6 +60,9 @@ pub enum Kind {
         upgrades: Vec<(String, String)>,
         location: CreateLocation,
     },
+    /// `SpyVisionSpecialPower`: BaseDuration, BonusDurationPerCaptured and MaxDuration
+    /// in frames.
+    SpyVision { base: u32, bonus: u32, max: u32 },
     /// A module type that is not ported.
     Unported { name: String },
 }

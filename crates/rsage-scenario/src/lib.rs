@@ -1041,6 +1041,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::StatusDamageHelper { .. } => ("StatusDamageHelper", true),
                 ModuleData::ParkingPlace { .. } => ("ParkingPlaceBehavior", true),
                 ModuleData::AutoFindHealing { .. } => ("AutoFindHealingUpdate", true),
+                ModuleData::SpyVision { .. } => ("SpyVisionUpdate", true),
                 ModuleData::InactiveBody { .. } => ("InactiveBody", true),
                 ModuleData::AssistedTargeting { .. } => ("AssistedTargetingUpdate", true),
                 ModuleData::Spawner { .. } => ("SpawnBehavior", true),

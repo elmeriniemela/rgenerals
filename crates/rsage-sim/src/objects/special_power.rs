@@ -310,6 +310,18 @@ impl World {
                 self.trigger_special_power(id, slot, power, location);
                 self.create_ocl_at(&list, id, creation, aim, angle);
             }
+            Some(&Kind::SpyVision { base, bonus, max }) => {
+                // SpyVisionSpecialPower::doSpecialPower: a container adds a bonus per
+                // rider, capped.
+                self.trigger_special_power(id, slot, power, None);
+                let index = self.index(id).unwrap();
+                let mut duration = base;
+                if self.transport_data(index).is_some() {
+                    duration += self.riders(id).len() as u32 * bonus;
+                    duration = duration.min(max);
+                }
+                self.activate_spy_vision(index, duration);
+            }
             // The Particle Cannon's SpecialAbility drives its update module.
             Some(Kind::Unported { name })
                 if name == "SpecialAbility"

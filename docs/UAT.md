@@ -236,3 +236,10 @@ repair cursor and voice are absent.
 It should walk in, vanish, and walk back out at full health about two seconds later. A
 healthy Ranger is not let in. Hurt AI infantry standing idle near their Barracks should
 walk in by themselves. The heal cursor and door animation are absent.
+
+## CIA Intelligence
+
+`scenarios/skirmish-play-usa.json`: five minutes after a Strategy Center is built, press
+CIA Intelligence. For 30 seconds every enemy unit and building should clear the fog
+around itself for you, then the view fogs again. Units the enemy builds during the
+effect stay hidden. The activation sound is absent.

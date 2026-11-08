@@ -49,8 +49,8 @@ in its owning feature doc.
   ([PROJECTILE](PROJECTILE.md#base-defenses-patriot-battery)).
 - War Factory repair ([PRODUCTION](PRODUCTION.md#repair-docks)) and Barracks healing,
   with the AI's heal-pad search ([TRANSPORT](TRANSPORT.md#healing-ambulance-autohealbehavior-and-heal-pads)),
-  are connected. Remaining unported base-USA modules: the Strategy
-  Center's CIA Intelligence (`SpyVisionSpecialPower`/`SpyVisionUpdate`), the Ambulance
+  are connected, as is CIA Intelligence ([PARTITION](PARTITION.md#shroud-and-fog)).
+  Remaining unported base-USA modules: the Ambulance
   and Biohazard Tech cleanup (`CleanupHazardUpdate`/`CleanupAreaPower`) and the
   Avenger/Paladin point-defense parts still listed in their docs.
 

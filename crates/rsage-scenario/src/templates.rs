@@ -622,6 +622,11 @@ impl Store {
                         location,
                     }
                 }
+                "SpyVisionSpecialPower" => rsage_sim::special_power::Kind::SpyVision {
+                    base: crate::factory::uint(fields, "BaseDuration", 0),
+                    bonus: crate::factory::uint(fields, "BonusDurationPerCaptured", 0),
+                    max: crate::factory::uint(fields, "MaxDuration", 0),
+                },
                 name => rsage_sim::special_power::Kind::Unported {
                     name: name.to_owned(),
                 },

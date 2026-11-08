@@ -137,10 +137,21 @@ impl World {
         let mut looks = (None, None);
         if range > 0.0 {
             // ALLIES of the controller (only itself), or everyone for REVEAL_TO_ALL.
+            // Spying players look through our eyes too (m_visionSpiedMask).
             let players = if self.templates[template].is_kind_of("REVEAL_TO_ALL") {
                 all.clone()
             } else {
-                vec![player]
+                let mut players: Vec<u32> = std::iter::once(player)
+                    .chain(
+                        o.vision_spied
+                            .iter()
+                            .filter(|(_, n)| **n > 0)
+                            .map(|(p, _)| *p),
+                    )
+                    .collect();
+                players.sort_unstable();
+                players.dedup();
+                players
             };
             self.shroud
                 .as_mut()

@@ -201,6 +201,30 @@ fn barracks_heals_infantry() {
     }));
 }
 
+/// CIA Intelligence (SpyVisionSpecialPower): the Strategy Center's player sees through
+/// every enemy object's eyes for BaseDuration (30 s), then the view fogs again.
+#[test]
+fn cia_intelligence() {
+    play(json!({
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "AmericaStrategyCenter", [1000.0, 600.0, 40.0]],
+            [901, 2, "AmericaInfantryRanger", [1800.0, 2000.0, 40.0]],
+        ],
+        "messages": [
+            [9001, 1, {"type": "do_special_power", "power": "SuperweaponCIAIntelligence", "source": 900, "option": 0}],
+        ],
+        "expect": [
+            {"tick": 9001, "object": 901, "see": "The enemy Ranger is hidden", "unseen_by": 1},
+            {"tick": 9003, "object": 901, "see": "Player 1 sees through the Ranger's eyes", "clear_to": 1},
+            {"tick": 9895, "object": 901, "see": "Still spied just before 30 seconds", "clear_to": 1},
+            {"tick": 10100, "object": 901, "see": "The vision ended (after the unlook persistence)", "unseen_by": 1},
+        ],
+    }));
+}
+
 /// A Humvee researches a Battle Drone: it spawns on its master, hovers at its height and
 /// follows when the Humvee drives east.
 #[test]

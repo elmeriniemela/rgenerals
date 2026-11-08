@@ -1141,6 +1141,20 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 ModuleData::HelixPortable { tag }
             }
             "ParkingPlaceBehavior" => ModuleData::ParkingPlace { tag },
+            // Self-powered and upgrade-driven spy vision (China) keep their stub.
+            "SpyVisionUpdate"
+                if !boolean(fields, "NeedsUpgrade", false)
+                    && !boolean(fields, "SelfPowered", false) =>
+            {
+                let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
+                ModuleData::SpyVision {
+                    tag,
+                    kinds: fields
+                        .iter()
+                        .any(|e| e.token == "SpyOnKindof")
+                        .then(|| flags(fields, "SpyOnKindof", kinds, &[])),
+                }
+            }
             "AutoFindHealingUpdate" => ModuleData::AutoFindHealing {
                 tag,
                 data: rsage_sim::objects::AutoFindHealingData {
