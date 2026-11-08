@@ -106,7 +106,7 @@
 
 - **D30 — `cargo test` is the only verification harness.** At the user's request,
   the Python runner, check scripts and host batch modes are gone. Installed-content
-  checks are Rust tests that skip unless `RSAGE_PROFILE` is set; they call the
+  checks are Rust tests that skip without `artifacts/stock.json`; they call the
   libraries in-process and run extracted original routines from
   `target/reference/`. Python remains only for generating source-derived vectors
   and building those routines. Tests run in the `checked` profile (release speed,

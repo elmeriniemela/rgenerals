@@ -1,10 +1,15 @@
 use crate::{Sim, json};
 use rsage_assets::Result;
 
-pub fn run(command: Sim, as_json: bool, session: &mut rsage_scenario::Session) -> Result<bool> {
+pub fn run(
+    command: Sim,
+    as_json: bool,
+    profile: &std::path::Path,
+    session: &mut rsage_scenario::Session,
+) -> Result<bool> {
     match command {
-        Sim::Factory { profile, frames } => {
-            let report = rsage_scenario::factory_report(session.mount(&profile)?, frames)?;
+        Sim::Factory { frames } => {
+            let report = rsage_scenario::factory_report(session.mount(profile)?, frames)?;
             if as_json {
                 json(&report)?;
             } else {
@@ -26,14 +31,10 @@ pub fn run(command: Sim, as_json: bool, session: &mut rsage_scenario::Session) -
             }
             Ok(report.failures.is_empty())
         }
-        Sim::Run {
-            profile,
-            scenario,
-            notes,
-        } => {
+        Sim::Run { scenario, notes } => {
             let rsage_scenario::Prepared {
                 scenario, initial, ..
-            } = rsage_scenario::load_with_vfs(session.mount(&profile)?, &scenario)?;
+            } = rsage_scenario::load_with_vfs(session.mount(profile)?, &scenario)?;
             let mut world = initial;
             let mut shots = 0_u32;
             for _ in 0..scenario.tick_limit {

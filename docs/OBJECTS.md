@@ -42,7 +42,7 @@ and consumes the original offset draw, including stub AI subclasses. Not ported:
 - client Drawable construction (e.g. `W3DPoliceCarDraw`'s client random draw);
 - upgrades given in constructors.
 
-`rsage sim factory --profile <p>` creates all 2,115 stock templates in one world
+`rsage sim factory` creates all 2,115 stock templates in one world
 and reports ported and stub counts per module type. SpawnBehavior has a ported
 detached one-shot subset and explicit stubs for its other modes.
 

@@ -1,5 +1,5 @@
 //! Stock units moving on Tournament Desert: routing, locomotors and crushing.
-//! Skips without RSAGE_PROFILE.
+//! Skips without the local content profile.
 use crate::common::play;
 use serde_json::json;
 

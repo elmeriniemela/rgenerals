@@ -1,5 +1,5 @@
 //! Stock script decoding: SkirmishScripts.scb through the original readers, and the
-//! generated templates against the reference source. Skips without RSAGE_PROFILE or
+//! generated templates against the reference source. Skips without the local profile or
 //! the reference source.
 use rsage_assets::map::scripts::{self, ACTIONS, CONDITIONS};
 use rsage_assets::{profile::Profile, vfs::VirtualFileSystem};
@@ -35,11 +35,10 @@ fn generated_templates_match_the_reference_source() {
 
 #[test]
 fn stock_skirmish_scripts_decode_with_every_call_valid() {
-    let Some(path) = std::env::var_os("RSAGE_PROFILE") else {
-        eprintln!("skipped: set RSAGE_PROFILE to run installed-content tests");
+    let Some(path) = rsage_assets::profile::local() else {
         return;
     };
-    let vfs = VirtualFileSystem::mount(&Profile::load(&root().join(path)).unwrap()).unwrap();
+    let vfs = VirtualFileSystem::mount(&Profile::load(&path).unwrap()).unwrap();
     let file = scripts::decode(&vfs.read("data/scripts/skirmishscripts.scb").unwrap()).unwrap();
     let report = scripts::Report::new(&file);
     // Every stored name and parameter count matches the generated templates.

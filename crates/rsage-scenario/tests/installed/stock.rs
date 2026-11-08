@@ -1,5 +1,5 @@
 //! Stock definitions, models and the skirmish setup loaded without running a scenario.
-//! Skips without RSAGE_PROFILE.
+//! Skips without the local content profile.
 use crate::common::*;
 
 #[test]

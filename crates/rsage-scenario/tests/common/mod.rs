@@ -1,9 +1,12 @@
-//! Installed-content test support. Tests skip unless `RSAGE_PROFILE` names a local
-//! content profile (relative paths resolve from the repository root). Original
+//! Installed-content test support. Tests skip without the local content profile
+//! (`artifacts/stock.json`, found by `profile::local`). Original
 //! routines run from `target/reference/<name>/oracle`, built by
 //! `python3 tools/<name>.py`. Proprietary bytes stay in memory.
 #![allow(dead_code)]
-use rsage_assets::{profile::Profile, vfs::VirtualFileSystem};
+use rsage_assets::{
+    profile::{self, Profile},
+    vfs::VirtualFileSystem,
+};
 use sha2::{Digest, Sha256};
 use std::{
     fmt::Display,
@@ -22,12 +25,12 @@ pub fn vfs() -> Option<&'static VirtualFileSystem> {
     static VFS: OnceLock<Option<VirtualFileSystem>> = OnceLock::new();
     let vfs = VFS
         .get_or_init(|| {
-            let path = root().join(std::env::var_os("RSAGE_PROFILE")?);
+            let path = profile::local()?;
             Some(VirtualFileSystem::mount(&Profile::load(&path).unwrap()).unwrap())
         })
         .as_ref();
     if vfs.is_none() {
-        eprintln!("skipped: set RSAGE_PROFILE to run installed-content tests");
+        eprintln!("skipped: installed-content test");
     }
     vfs
 }

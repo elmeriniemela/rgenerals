@@ -1,5 +1,5 @@
 //! Stock special abilities: charges, hacks, disguise and capture.
-//! Skips without RSAGE_PROFILE.
+//! Skips without the local content profile.
 use crate::common::play;
 use serde_json::json;
 

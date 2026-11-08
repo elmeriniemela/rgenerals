@@ -38,7 +38,7 @@ output is stale; a Rust test compares the source hash.
 ## Report
 
 ```bash
-target/release/rsage assets scripts --profile artifacts/stock.json
+target/release/rsage assets scripts
 ```
 
 Per player: scripts, groups and the condition/action types used; overall: types used and

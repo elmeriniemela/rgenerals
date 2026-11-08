@@ -6,14 +6,14 @@ read-only VFS. CLI inspection and graphical viewing use the same production
 
 ```bash
 cargo build --release --locked
-./target/release/rsage --json assets map --profile artifacts/stock.json \
+./target/release/rsage --json assets map \
   'maps/tournament desert/tournament desert.map'
 ```
 
 The CLI reports archive provenance, profile fingerprint, compression, dimensions,
 border, boundaries, height range, top-level chunk inventory and SHA-256 identities
 of stored bytes, decoded bytes and height samples. It emits no proprietary sample
-bytes. `assets list --profile artifacts/stock.json --prefix maps/` lists other
+bytes. `assets list --prefix maps/` lists other
 virtual paths; the same map arguments accept supported maps from that inventory.
 
 Terrain geometry uploads once. Each frame updates only the presentation camera
@@ -178,7 +178,7 @@ are counted, scripts are not loaded), WaypointsList v1 links and the WorldInfo D
 Dict keys resolve through the map's symbol table; all five value types are kept.
 
 ```bash
-target/release/rsage --json assets map --profile artifacts/stock.json \
+target/release/rsage --json assets map \
   'maps/tournament desert/tournament desert.map'   # summary.world inventory
 ```
 
@@ -244,7 +244,7 @@ terrain scenario: ground samples at object XY and terrain-only LOS between activ
 attack targets. Reports do not affect simulation checksums.
 
 ```bash
-target/release/rsage --json assets terrain --profile artifacts/stock.json \
+target/release/rsage --json assets terrain \
   'maps/tournament desert/tournament desert.map' --point 950 1350 \
   --ray 950 1350 200 1061.5 1350 200
 ```

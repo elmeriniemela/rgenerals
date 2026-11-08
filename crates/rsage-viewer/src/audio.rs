@@ -597,13 +597,12 @@ mod tests {
     /// decode without an output device.
     #[test]
     fn stock_crusader_sounds_resolve_and_decode() {
-        let Some(profile) = std::env::var_os("RSAGE_PROFILE") else {
-            eprintln!("skipped: set RSAGE_PROFILE for installed-content checks");
+        let Some(profile) = rsage_assets::profile::local() else {
             return;
         };
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&root.join(profile)).unwrap();
+        let vfs = session.mount(&profile).unwrap();
         let path = root.join("scenarios/skirmish-play-usa.json");
         let prepared = rsage_scenario::load_with_vfs(vfs, &path).unwrap();
         let catalog = Catalog::load(vfs).unwrap();

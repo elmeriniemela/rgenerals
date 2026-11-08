@@ -68,8 +68,8 @@ byte-identical to those from the previous hand-written reader.
 - **No stock-executable comparison.**
 
 ```bash
-target/release/rsage assets definitions --profile artifacts/stock.json
-target/release/rsage --json assets definitions --profile artifacts/stock.json --object AmericaTankCrusader
+target/release/rsage assets definitions
+target/release/rsage --json assets definitions --object AmericaTankCrusader
 python3 tools/ini_tables.py --check
 ```
 
@@ -99,6 +99,6 @@ integration processed 136 INIs / 549,544 lines. These numbers describe supplied
 content, not original executable/version authentication.
 
 The `installation` test in `rsage-assets` checks installed content (with
-`RSAGE_PROFILE`), including base fallback and case/slash equivalence. Keep installations/reference sources
+`artifacts/stock.json`), including base fallback and case/slash equivalence. Keep installations/reference sources
 read-only and generated reports under `artifacts/`. See [WORKFLOW](WORKFLOW.md) for
 commands; no stock-executable oracle has yet been run.

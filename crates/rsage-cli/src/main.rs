@@ -23,6 +23,12 @@ use std::{
 struct Cli {
     #[arg(long, global = true, help = "Emit machine-readable JSON reports")]
     json: bool,
+    #[arg(
+        long,
+        global = true,
+        help = "Content profile (default: the nearest artifacts/stock.json)"
+    )]
+    profile: Option<PathBuf>,
     #[command(subcommand)]
     command: Command,
 }
@@ -58,15 +64,11 @@ enum Assets {
     },
     /// List effective virtual files, their winning source, and shadowed sources.
     List {
-        #[arg(long)]
-        profile: PathBuf,
         #[arg(default_value = "")]
         prefix: String,
     },
     /// Decode stock map height data and report hashes, dimensions and chunk inventory.
     Map {
-        #[arg(long)]
-        profile: PathBuf,
         path: String,
         /// Emit the decoded objects, sides, teams, waypoint links and world info.
         #[arg(long)]
@@ -75,8 +77,6 @@ enum Assets {
     /// Decode a script file (default: the skirmish AI scripts) and report each
     /// player's scripts and the condition/action types they use.
     Scripts {
-        #[arg(long)]
-        profile: PathBuf,
         #[arg(default_value = "data/scripts/skirmishscripts.scb")]
         path: String,
         /// Emit the decoded scripts, groups, conditions, actions and teams.
@@ -85,8 +85,6 @@ enum Assets {
     },
     /// Query original logical ground heights, normals, cliffs, extents and terrain LOS.
     Terrain {
-        #[arg(long)]
-        profile: PathBuf,
         path: String,
         #[arg(long, default_value_t = 0)]
         active_boundary: usize,
@@ -97,8 +95,6 @@ enum Assets {
     },
     /// Inspect original static ground classification (polygon water, grid disabled).
     Pathfinding {
-        #[arg(long)]
-        profile: PathBuf,
         path: String,
         #[arg(long, default_value_t = 0)]
         active_boundary: usize,
@@ -111,15 +107,9 @@ enum Assets {
         route: Vec<f32>,
     },
     /// Inspect a W3D HLOD model, resolve its hierarchy and build a static base pose.
-    Model {
-        #[arg(long)]
-        profile: PathBuf,
-        path: String,
-    },
+    Model { path: String },
     /// Inspect a selected raw animation and sample the original non-interpolated pose.
     Animation {
-        #[arg(long)]
-        profile: PathBuf,
         #[arg(long, default_value = "art/w3d/airngr_skn.w3d")]
         model: String,
         #[arg(long, default_value = "0", allow_hyphen_values = true)]
@@ -128,8 +118,6 @@ enum Assets {
     },
     /// Load every stock INI definition through the original block/FieldParse tables.
     Definitions {
-        #[arg(long)]
-        profile: PathBuf,
         #[arg(
             long,
             help = "Print one resolved thing template instead of the summary"
@@ -141,8 +129,6 @@ enum Assets {
 enum Sim {
     /// Run a scenario (such as an exported viewer session) to its tick limit.
     Run {
-        #[arg(long)]
-        profile: PathBuf,
         scenario: PathBuf,
         /// Print refusal/unsupported boundary notes with tick and object.
         #[arg(long)]
@@ -150,11 +136,16 @@ enum Sim {
     },
     /// Create every stock thing template through the object factory in one world.
     Factory {
-        #[arg(long)]
-        profile: PathBuf,
         #[arg(long, default_value_t = 30)]
         frames: u32,
     },
+}
+
+/// The content profile given with `--profile`, else the nearest local one.
+fn content(profile: Option<PathBuf>) -> Result<PathBuf> {
+    profile
+        .or_else(profile::local)
+        .ok_or_else(|| Error("no content profile; create artifacts/stock.json".into()))
 }
 
 fn json(value: &impl Serialize) -> Result<()> {
@@ -208,7 +199,9 @@ fn new_output(path: &Path, profile: &Profile) -> Result<std::fs::File> {
 
 fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
     match cli.command {
-        Command::Sim { command } => simulation::run(command, cli.json, session),
+        Command::Sim { command } => {
+            simulation::run(command, cli.json, &content(cli.profile)?, session)
+        }
         Command::Assets {
             command:
                 Assets::Audit {
@@ -246,18 +239,7 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
             Ok(audit.issues.is_empty())
         }
         Command::Assets { command } => {
-            let path = match &command {
-                Assets::List { profile, .. }
-                | Assets::Definitions { profile, .. }
-                | Assets::Map { profile, .. }
-                | Assets::Scripts { profile, .. }
-                | Assets::Pathfinding { profile, .. }
-                | Assets::Terrain { profile, .. }
-                | Assets::Model { profile, .. }
-                | Assets::Animation { profile, .. } => profile,
-                _ => unreachable!(),
-            };
-            let vfs = session.mount(path)?;
+            let vfs = session.mount(&content(cli.profile)?)?;
             match command {
                 Assets::List { prefix, .. } => {
                     let files = vfs.list(&prefix)?;

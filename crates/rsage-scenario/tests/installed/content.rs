@@ -1,5 +1,5 @@
 //! Installed content against extracted original routines (source-derived, local
-//! integration; never stock-executable verification). Skips without RSAGE_PROFILE.
+//! integration; never stock-executable verification). Skips without the local content profile.
 use crate::common::*;
 use serde_json::{Value, json};
 

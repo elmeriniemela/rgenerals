@@ -54,9 +54,8 @@ Press **Space** to play or pause, **Right arrow** to advance one tick, and **R**
 to restart. Use **WASD** to pan and the mouse wheel to zoom. See [VIEWER](VIEWER.md)
 for all controls.
 
-If startup reports `No such file or directory (os error 2)`, check that you are
-in the repository root and have created `artifacts/stock.json`. To use a profile
-stored elsewhere:
+rsage finds `artifacts/stock.json` in the current directory or a parent; startup
+reports a missing profile otherwise. To use a profile stored elsewhere:
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json --paused \
@@ -76,14 +75,15 @@ for t in animation gameplay_terrain materials pathfinding terrain terrain_tiles 
 done
 ```
 
-Format, lint and test with cargo. Tests that need game data skip unless
-`RSAGE_PROFILE` names your profile:
+Format, lint and test with cargo. Tests that need game data find
+`artifacts/stock.json` from the current directory upwards, and skip with a warning
+without it:
 
 ```bash
 cargo fmt --all --check
 cargo clippy --locked -p rsage-sim --all-targets -- -D warnings
-cargo test --profile checked --locked -p rsage-sim      # one crate, no game data
-RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked --locked -p rsage-compat -p rsage-assets -p rsage-sim -p rsage-scenario -p rsage-cli -p rsage-viewer
+cargo test --profile checked --locked -p rsage-sim      # one crate
+cargo test --profile checked --locked -p rsage-compat -p rsage-assets -p rsage-sim -p rsage-scenario -p rsage-cli -p rsage-viewer
 ```
 
 With the profile set, the installed `rsage-scenario` tests also play stock units on

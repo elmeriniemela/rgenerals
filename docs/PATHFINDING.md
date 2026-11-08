@@ -83,9 +83,9 @@ crusher levels above zero and closest/patch/safe searches are not ported.
 ## Inspection and viewing
 
 ```bash
-target/release/rsage --json assets pathfinding --profile artifacts/stock.json \
+target/release/rsage --json assets pathfinding \
   'maps/tournament desert/tournament desert.map' --point 950 1350
-target/release/rsage --json assets pathfinding --profile artifacts/stock.json \
+target/release/rsage --json assets pathfinding \
   'maps/tournament desert/tournament desert.map' --route 1010 649 1899 1597
 ```
 

@@ -119,7 +119,7 @@ world validation and observation between hosts. Playback schedules exact
 authoritative state. Stalls slow playback instead of skipping ticks; restart clones
 the initial world. Animation advances from observed ticks, independent of redraws.
 Map scenarios specify absolute world Z for initial actors. Authors can obtain it
-with `rsage assets terrain --profile artifacts/stock.json --point X Y`. The viewer keeps the authoritative Z instead of silently adjusting a
+with `rsage assets terrain --point X Y`. The viewer keeps the authoritative Z instead of silently adjusting a
 misplaced actor.
 
 ## Input path
@@ -134,7 +134,7 @@ is not ported. The local player
 owns the first non-map object. P writes the session scenario (default
 `artifacts/sessions/session.json`, `--export` overrides); it drops the source's review and
 expectations; replay one with
-`target/release/rsage sim run --profile artifacts/stock.json artifacts/sessions/session.json`.
+`target/release/rsage sim run artifacts/sessions/session.json`.
 
 ## Automated headless verification
 

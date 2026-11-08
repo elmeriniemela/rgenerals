@@ -3,20 +3,11 @@ use rsage_assets::{
     profile::{Profile, Root},
     vfs::VirtualFileSystem,
 };
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-/// Local content profile from RSAGE_PROFILE (relative to the repository root);
-/// `None` skips installed-content tests.
+/// The local content profile; `None` skips installed-content tests.
 fn profile() -> Option<PathBuf> {
-    let path = std::env::var_os("RSAGE_PROFILE");
-    if path.is_none() {
-        eprintln!("skipped: set RSAGE_PROFILE to run installed-content tests");
-    }
-    Some(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .join(path?),
-    )
+    rsage_assets::profile::local()
 }
 
 #[test]

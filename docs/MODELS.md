@@ -9,7 +9,7 @@ a single clip embedded beside a model's hierarchy and meshes, for the
 multiple raw clips still reject.
 
 ```bash
-./target/release/rsage --json assets model --profile artifacts/stock.json \
+./target/release/rsage --json assets model \
   art/w3d/airngr_skn.w3d
 ```
 
@@ -186,7 +186,7 @@ and reselection are not claimed. It is not an original attack or death pose.
 
 ```bash
 # Sample selected poses headlessly (repeat --frame to batch samples):
-./target/release/rsage --json assets animation --profile artifacts/stock.json \
+./target/release/rsage --json assets animation \
   --frame 0 --frame 30 --frame 83.5 art/w3d/airngr_sta.w3d
 python3 tools/animation.py --check
 ```

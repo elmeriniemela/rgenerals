@@ -39,8 +39,9 @@ const IDLE_CLIP: &str = "art/w3d/airngr_sta.w3d";
 struct Args {
     /// Scenario with a map; scenarios without one are headless-only (`rsage sim run`).
     scenario: Option<PathBuf>,
-    #[arg(long, default_value = "artifacts/stock.json")]
-    profile: PathBuf,
+    /// Content profile (default: the nearest artifacts/stock.json).
+    #[arg(long)]
+    profile: Option<PathBuf>,
     #[arg(long, help = "Start paused for single stepping")]
     paused: bool,
     #[arg(
@@ -1029,7 +1030,12 @@ fn animated_templates(
 
 fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<dyn Error>> {
     let path = args.scenario.clone().ok_or("a scenario path is required")?;
-    let vfs = session.mount(&args.profile)?;
+    let profile = args
+        .profile
+        .clone()
+        .or_else(rsage_assets::profile::local)
+        .ok_or("no content profile; create artifacts/stock.json")?;
+    let vfs = session.mount(&profile)?;
     let (mut player, terrain) = prepare(vfs, &path, false)?;
     player.paused = args.paused;
     let catalog = rsage_assets::data::Catalog::load(vfs)?;
@@ -1125,13 +1131,12 @@ mod installed_team_preparation {
     /// prepare() is CPU-only: no EventLoop, window, device or GPU.
     #[test]
     fn other_shipped_skirmishes_prepare() {
-        let Some(profile) = std::env::var_os("RSAGE_PROFILE") else {
-            eprintln!("skipped: set RSAGE_PROFILE for installed-content checks");
+        let Some(profile) = rsage_assets::profile::local() else {
             return;
         };
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&root.join(profile)).unwrap();
+        let vfs = session.mount(&profile).unwrap();
         for name in [
             "skirmish-play-china",
             "skirmish-play-gla",
@@ -1146,13 +1151,12 @@ mod installed_team_preparation {
 
     #[test]
     fn stock_team_catalog_prepares_without_changing_the_authoritative_world() {
-        let Some(profile) = std::env::var_os("RSAGE_PROFILE") else {
-            eprintln!("skipped: set RSAGE_PROFILE for installed-content checks");
+        let Some(profile) = rsage_assets::profile::local() else {
             return;
         };
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut session = rsage_scenario::Session::default();
-        let vfs = session.mount(&root.join(profile)).unwrap();
+        let vfs = session.mount(&profile).unwrap();
         let path = root.join(format!(
             "target/viewer-team-preparation-{}.json",
             std::process::id()

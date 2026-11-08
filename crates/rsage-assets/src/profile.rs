@@ -10,6 +10,22 @@ use std::{
 };
 
 pub const SCHEMA_VERSION: u32 = 1;
+/// Where the local content profile lives, relative to the repository root.
+pub const LOCAL: &str = "artifacts/stock.json";
+
+/// The local content profile: [`LOCAL`] under the current directory or its nearest
+/// ancestor that has one. Warns on stderr and returns `None` when there is none.
+pub fn local() -> Option<PathBuf> {
+    let dir = std::env::current_dir().ok()?;
+    let found = dir.ancestors().map(|d| d.join(LOCAL)).find(|p| p.is_file());
+    if found.is_none() {
+        eprintln!(
+            "warning: no {LOCAL} in {} or its parents; installed content is unavailable",
+            dir.display()
+        );
+    }
+    found
+}
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]

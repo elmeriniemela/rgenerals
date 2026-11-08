@@ -8,8 +8,9 @@ game files. The toolchain is pinned in `rust-toolchain.toml`.
 `cargo test` is the only verification harness. Agents select the crates a change
 affects with `-p` (CI alone runs the whole workspace, without game data) and use the
 `checked` profile: release optimization with debug assertions and integer-overflow
-panics on. Tests that need game data print `skipped` and pass unless `RSAGE_PROFILE`
-names a content profile; such a run is not pre-commit acceptance. Gameplay is checked
+panics on. Tests that need game data use `artifacts/stock.json`, found from the current
+directory upwards; without it they warn, print `skipped` and pass, and such a run is
+not pre-commit acceptance. Gameplay is checked
 by installed tests (D35). All verification is headless: no window, GPU, screenshots
 or visual interaction.
 
@@ -18,8 +19,8 @@ cargo test --profile checked --locked -p rsage-sim      # iterate on the crate y
 # Before commit: format, lint, then the changed crates and the crates testing them.
 cargo fmt --all --check
 cargo clippy --locked -p rsage-sim -p rsage-scenario --all-targets -- -D warnings
-RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked --locked -p rsage-sim -p rsage-scenario
-RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-scenario --test installed combat::  # one module
+cargo test --profile checked --locked -p rsage-sim -p rsage-scenario
+cargo test --profile checked -p rsage-scenario --test installed combat::  # one module
 cargo test -p rsage-compat --test docs   # documentation-only edits
 ```
 
@@ -35,7 +36,7 @@ Keep test output bounded: redirect long runs to a log under `target/` and read o
 first failure (`grep -n -m1 -A20 'panicked\|^error' target/test.log`).
 
 ```bash
-cargo run --profile checked -p rsage-cli -- assets terrain --profile artifacts/stock.json 'maps/tournament desert/tournament desert.map' --point 600 500
+cargo run --profile checked -p rsage-cli -- assets terrain 'maps/tournament desert/tournament desert.map' --point 600 500
 ```
 
 `assets terrain --point X Y` supplies logical height,
