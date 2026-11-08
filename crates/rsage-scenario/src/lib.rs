@@ -977,6 +977,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::Dock { .. } => ("SupplyWarehouseDockUpdate", true),
                 ModuleData::Lifetime { .. } => ("LifetimeUpdate", true),
                 ModuleData::FiringTracker { .. } => ("FiringTracker", true),
+                ModuleData::StatusDamageHelper { .. } => ("StatusDamageHelper", true),
                 ModuleData::ParkingPlace { .. } => ("ParkingPlaceBehavior", true),
                 ModuleData::AutoFindHealing { .. } => ("AutoFindHealingUpdate", true),
                 ModuleData::InactiveBody { .. } => ("InactiveBody", true),

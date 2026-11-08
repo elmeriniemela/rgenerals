@@ -211,6 +211,7 @@ mod tests {
             auto_reload_when_idle: 0,
             aim_delta: 0.0,
             return_to_base: false,
+            damage_status: None,
             extra_weapons: [None, None],
             weapon_lock_shared: false,
             blast: None,

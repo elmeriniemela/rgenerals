@@ -414,8 +414,17 @@ not presented.
 ## Subdual and status damage
 
 `ActiveBody` subdual damage accumulates to `SubdualDamageCap` and heals on its rate; an object
-whose maximum health is not above it is DISABLED_SUBDUED (modules wait, buttons gray). Status
-damage hits but has no ported reaction (`StatusDamageHelper`, `FAERIE_FIRE`).
+whose maximum health is not above it is DISABLED_SUBDUED (modules wait, buttons gray).
+
+`DAMAGE_STATUS` leaves health alone: the armor-adjusted amount is how many msec the
+`StatusDamageHelper` holds the weapon's `DamageStatusType` (a new status replaces the old,
+the same one restarts the timer), and the hit still counts as damage for retaliation. The
+Avenger's designator sets FAERIE_FIRE. `FiringTracker::shotFired` gives a shooter
+TARGET_FAERIE_FIRE while its shots hit a FAERIE_FIRE victim (any other shot clears it), and
+every bonus change restarts a running weapon delay under the new rate of fire
+(`onWeaponBonusChange`). Evidence: `combat::avenger_paints_a_target`. Other statuses are a
+boundary (no stock weapon sets one), and status damage from projectiles and blasts is not ported. The laser
+beam is not presented.
 
 ## Crushing
 

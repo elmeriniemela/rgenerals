@@ -72,3 +72,7 @@ its blades fly off, a pilot drops out under a parachute and lands near the crash
 Toppling: drive a tank through a palm tree. The tree falls over away from the tank (the
 viewer shows only its turn, not its tilt), a stump appears, and the fallen tree sinks away
 after about 20 seconds.
+
+Avenger target painting: order an Avenger and a Crusader to attack the same enemy building.
+The Crusader fires about one and a half times as often as a Crusader shelling another
+building alone (the designator laser itself is not drawn).

@@ -439,6 +439,10 @@ pub enum ModuleData {
     FiringTracker {
         tag: String,
     },
+    /// StatusDamageHelper: clears a STATUS hit's object status when it wakes.
+    StatusDamageHelper {
+        tag: String,
+    },
     /// ParkingPlaceBehavior: parking spaces and runways; its update stays awake.
     ParkingPlace {
         tag: String,
@@ -512,6 +516,7 @@ impl ModuleData {
             | Self::Dock { tag, .. }
             | Self::Lifetime { tag }
             | Self::FiringTracker { tag }
+            | Self::StatusDamageHelper { tag }
             | Self::ParkingPlace { tag }
             | Self::AutoFindHealing { tag }
             | Self::InactiveBody { tag }
@@ -954,6 +959,10 @@ pub struct Object {
     slots: [SlotState; 2],
     /// FiringTracker `m_frameToForceReload` (0 = none).
     force_reload_at: u32,
+    /// StatusDamageHelper `m_statusToHeal`: the object status a STATUS hit set.
+    status_damage: Option<String>,
+    /// WEAPONBONUSCONDITION_TARGET_FAERIE_FIRE, set by FiringTracker::shotFired.
+    target_faerie_fire: bool,
     /// The current locomotor set is SET_TAXIING.
     taxiing: bool,
     /// `Object::getProducerID` (0 = none).
@@ -2024,6 +2033,8 @@ impl World {
             current_slot: std::cell::Cell::new(0),
             slots: SlotState::loaded(data.definitions.as_ref()),
             force_reload_at: 0,
+            status_damage: None,
+            target_faerie_fire: false,
             taxiing: false,
             producer: 0,
             jet: None,
@@ -4196,6 +4207,11 @@ impl World {
                 // returns at once for human players (every scenario player).
                 ModuleData::ParkingPlace { .. } | ModuleData::AutoFindHealing { .. } => SLEEP_NONE,
                 ModuleData::FiringTracker { .. } => self.update_firing_tracker(index),
+                ModuleData::StatusDamageHelper { .. } => {
+                    // StatusDamageHelper::update: sleep driven, so the timer is done.
+                    self.objects[index].as_mut().unwrap().status_damage = None;
+                    SLEEP_FOREVER
+                }
                 ModuleData::Dock { .. } if self.is_dock_module(reference.object, handle) => {
                     self.update_dock(reference.object)
                 }
@@ -5238,6 +5254,7 @@ impl World {
         let request_assist_range = d.request_assist_range;
         let auto_reload_when_idle = d.auto_reload_when_idle;
         let return_to_base = d.return_to_base;
+        let damage_status = d.damage_status.clone();
         // Weapon::computeBonus: the veterancy rate of fire shortens delays (floor of
         // the quotient) and the damage bonus scales the dealt damage.
         let bonus = self.weapon_bonus(template, self.weapon_bonus_flags(index));
@@ -5265,6 +5282,12 @@ impl World {
                 None => return,
             }
         };
+        if let (Some(hit), Some(status)) = (&hit, &damage_status)
+            && damage_type == crate::damage_types::DamageType::Status
+            && !hit.died
+        {
+            self.do_status_damage(j, status, hit.damage);
+        }
         let source = self.objects[index].as_mut().unwrap();
         source.actor.shots += 1;
         let (ammo, ready_at, reloading, last_shot) = if slot == 0 {
@@ -5302,6 +5325,7 @@ impl World {
             source.force_reload_at = tick + auto_reload_when_idle;
             self.wake_firing_tracker(index, tick + auto_reload_when_idle);
         }
+        self.faerie_fire_shot(index, Some(target));
         match (hit, blast) {
             (Some(hit), _) => self.finish_hit(id, j, hit, &death_type, emit),
             (None, Some(weapon)) => self.fire_blast(
@@ -5405,12 +5429,13 @@ impl World {
             None => raw_damage,
         };
         let damage = adjusted * self.battle_plan_armor_scalar(victim);
-        // Status damage only starts the status (no ported reaction yet).
+        // DAMAGE_STATUS: the (armor-adjusted) amount is the status duration in msec;
+        // health is untouched. The firing weapon starts the status.
         if damage_type == crate::damage_types::DamageType::Status {
             let health = victim.actor.health;
             return Some(Hit {
                 damage_type,
-                damage: 0.0,
+                damage,
                 before: health,
                 health,
                 maximum,
@@ -5968,6 +5993,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::Deletion { .. }
         | ModuleData::CommandButtonHunt { .. }
         | ModuleData::FiringTracker { .. }
+        | ModuleData::StatusDamageHelper { .. }
         | ModuleData::ParkingPlace { .. }
         | ModuleData::AutoFindHealing { .. }
         | ModuleData::AssistedTargeting { .. } => update,

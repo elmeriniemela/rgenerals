@@ -687,6 +687,7 @@ fn helpers(thing: &Thing, catalog: &Catalog, globals: &Globals) -> Vec<ModuleSpe
         ModuleSpec {
             data: match name {
                 "FiringTracker" => ModuleData::FiringTracker { tag: tag.into() },
+                "StatusDamageHelper" => ModuleData::StatusDamageHelper { tag: tag.into() },
                 _ => ModuleData::Stub {
                     tag: tag.into(),
                     name: name.into(),

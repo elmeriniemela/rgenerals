@@ -256,6 +256,7 @@ pub fn load_named(
         auto_reload_when_idle: 0,
         aim_delta: 0.0,
         return_to_base: false,
+        damage_status: None,
         extra_weapons: [None, None],
         weapon_lock_shared: weapon_set
             .iter()
@@ -288,6 +289,7 @@ pub fn load_named(
         w.auto_reload_when_idle = 0;
         w.aim_delta = 0.0;
         w.return_to_base = false;
+        w.damage_status = None;
         w.weapon = name.clone();
         if apply_weapon(template, &one("Weapon", name)?, positioned, &mut w).is_ok()
             && w.damage_type.supported_health_damage()
@@ -629,6 +631,10 @@ fn apply_weapon(
                 Value::UInt(frames) => d.auto_reload_when_idle = *frames,
                 _ => return Err(Error(format!("unsupported {}", e.token))),
             },
+            "DamageStatusType" => {
+                d.damage_status =
+                    index_name("ObjectStatusMaskType::parseSingleBitFromINI", v).map(str::to_owned)
+            }
             "AutoReloadsClip" => match index_name("TheWeaponReloadNames", v) {
                 Some("YES") => d.return_to_base = false,
                 Some("RETURN_TO_BASE") => d.return_to_base = true,
@@ -686,7 +692,6 @@ fn apply_weapon(
             | "LaserName"
             | "LaserBoneName"
             | "ProjectileStreamName"
-            | "DamageStatusType"
             | "ContinueAttackRange"
             | "MinWeaponSpeed"
             | "ScaleWeaponSpeed"

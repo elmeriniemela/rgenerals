@@ -234,7 +234,7 @@ fn patriot_base_defense() {
             [901, 2, {"type": "do_attack_move_to", "position": [500.0, 450.0, 0.0]}],
         ],
         "expect": [
-            {"tick": 140, "object": 2, "see": "The Patriot has acquired the approaching Crusader", "state": "AI_ATTACK_OBJECT", "shots": 0},
+            {"tick": 140, "object": 2, "see": "The Patriot has acquired the approaching Crusader", "state": "AI_ATTACK_OBJECT", "see": "x", "shots": 0},
             {"tick": 600, "object": 3, "see": "Sixteen missiles destroyed the Crusader", "removed": true},
             {"tick": 600, "object": 2, "see": "The Patriot goes idle, powered", "state": "AI_IDLE", "shots": 16, "power": 5},
             {"tick": 790, "object": 1, "see": "The sold power plant is gone", "removed": true},
@@ -544,6 +544,35 @@ fn a_tank_topples_a_tree() {
             {"tick": 93, "object": 1, "see": "It lies down and dies", "dead": true},
             {"tick": 690, "object": 1, "see": "The fallen tree still lies there", "dead": true},
             {"tick": 700, "object": 1, "see": "It is gone after 20 seconds", "removed": true},
+        ],
+    }));
+}
+
+/// An Avenger (id 2) paints a power plant (id 1) with FAERIE_FIRE while a Crusader (id 3)
+/// shells it: the Crusader fires every 40 frames instead of 60 (TARGET_FAERIE_FIRE
+/// RATE_OF_FIRE 150%), unlike a Crusader (id 5) shelling an unpainted plant (id 4).
+#[test]
+fn avenger_paints_a_target() {
+    play(json!({
+        "objects": [
+            [1, 2, "AmericaPowerPlant", [720.0, 550.0, 40.0]],
+            [2, 1, "AmericaTankAvenger", [560.0, 550.0, 40.0]],
+            [3, 1, "AmericaTankCrusader", [600.0, 520.0, 40.0]],
+            [4, 2, "AmericaPowerPlant", [720.0, 850.0, 40.0]],
+            [5, 1, "AmericaTankCrusader", [600.0, 820.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2, 3]}],
+            [2, 1, {"type": "do_attack_object", "target": 1}],
+            [3, 1, {"type": "create_selected_group", "new_group": true, "objects": [5]}],
+            [4, 1, {"type": "do_attack_object", "target": 4}],
+        ],
+        "expect": [
+            {"tick": 100, "object": 2, "see": "The designator laser fires every 6 frames", "shots": 24},
+            {"tick": 400, "object": 3, "see": "The Crusader at the painted plant fires faster", "shots": 10},
+            {"tick": 400, "object": 5, "see": "The other Crusader keeps its normal rate", "shots": 7},
+            {"tick": 400, "object": 1, "see": "The painting itself does no damage", "health": 200.0},
+            {"tick": 400, "object": 4, "see": "Each shell does the same damage", "health": 380.0},
         ],
     }));
 }

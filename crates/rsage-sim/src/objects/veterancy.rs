@@ -6,6 +6,9 @@ use super::*;
 use crate::veterancy::{self as vet, Bonus, Rules};
 use rsage_compat::numeric::real_to_int_floor;
 
+/// WEAPONBONUSCONDITION_TARGET_FAERIE_FIRE's bit in `TheWeaponBonusNames`.
+const TARGET_FAERIE_FIRE: u32 = 22;
+
 impl World {
     /// Prepare the global veterancy data once, before simulation.
     pub fn enable_veterancy(&mut self, rules: Rules) -> Result<(), String> {
@@ -39,8 +42,9 @@ impl World {
     pub fn max_health_of(&self, id: u32) -> Option<f32> {
         self.object(id).map(|o| o.max_health)
     }
-    /// `Object::getWeaponBonusCondition` as the veterancy level and a garrison set it
-    /// (WEAPONBONUSCONDITION_GARRISONED is bit 0).
+    /// `Object::getWeaponBonusCondition` as the veterancy level, a garrison, upgrades,
+    /// battle plans and a faerie-fired target set it (WEAPONBONUSCONDITION_GARRISONED
+    /// is bit 0).
     pub(super) fn weapon_bonus_flags(&self, index: usize) -> u32 {
         let o = self.objects[index].as_ref().unwrap();
         let level = self
@@ -51,6 +55,7 @@ impl World {
         level
             | u32::from(o.garrisoned)
             | (u32::from(o.weapon_bonus_upgrade) << 5)
+            | (u32::from(o.target_faerie_fire) << TARGET_FAERIE_FIRE)
             | self.battle_plan_flags(o)
     }
     /// `Weapon::computeBonus` for the weapon held by `template`.
@@ -212,32 +217,75 @@ impl World {
         let ratio = o.actor.health / previous_maximum;
         let delta = maximum * ratio - o.actor.health;
         o.actor.health = (o.actor.health + delta).clamp(0.0, maximum);
-        // Weapon::onWeaponBonusChange: a running delay restarts under the new rate.
-        let (old_flags, new_flags) = (rules.flags(old), rules.flags(new));
-        if old_flags != new_flags {
-            let bonus = self.weapon_bonus(template, new_flags);
-            let now = self.tick;
-            let definition = self.templates[template].definitions.as_ref();
-            let definition = definition.cloned();
-            let o = self.objects[index].as_mut().unwrap();
-            for slot in 0..3 {
-                let Some(d) = definition.as_ref().and_then(|d| d.slot(slot)) else {
-                    continue;
-                };
-                let (ready_at, reloading) = if slot == 0 {
-                    (&mut o.actor.ready_at, o.reloading)
+        if rules.flags(old) != rules.flags(new) {
+            self.on_weapon_bonus_change(index);
+        }
+    }
+    /// FiringTracker::shotFired: shooting at a FAERIE_FIRE victim sets
+    /// TARGET_FAERIE_FIRE; any other shot (or a ground shot) clears it.
+    pub(super) fn faerie_fire_shot(&mut self, index: usize, victim: Option<u32>) {
+        let marked = victim
+            .and_then(|v| self.object(v))
+            .is_some_and(|v| v.status_damage.as_deref() == Some("FAERIE_FIRE"));
+        let o = self.objects[index].as_mut().unwrap();
+        if o.target_faerie_fire != marked {
+            o.target_faerie_fire = marked;
+            self.on_weapon_bonus_change(index);
+        }
+    }
+    /// `StatusDamageHelper::doStatusDamage` from a STATUS hit of `amount` msec: a new
+    /// status replaces the old one, the same one restarts its timer. Only FAERIE_FIRE
+    /// has a ported reaction.
+    pub(super) fn do_status_damage(&mut self, index: usize, status: &str, amount: f32) {
+        if status != "FAERIE_FIRE" {
+            let id = self.objects[index].as_ref().unwrap().actor.id;
+            self.boundary(
+                id,
+                "damage: status damage other than FAERIE_FIRE not ported",
+            );
+        }
+        // ConvertDurationFromMsecsToFrames, REAL_TO_INT_CEIL, then REAL_TO_INT_FLOOR.
+        let frames = (amount * (30.0f32 / 1000.0)).ceil() as u32;
+        let Some(slot) = self.objects[index]
+            .as_ref()
+            .unwrap()
+            .modules
+            .iter()
+            .position(|m| matches!(m, ModuleData::StatusDamageHelper { .. }))
+        else {
+            return;
+        };
+        self.objects[index].as_mut().unwrap().status_damage = Some(status.into());
+        if let Some(h) = self.module_handle(index, slot) {
+            self.scheduler.set_wake_delay(h, self.tick, frames);
+        }
+    }
+    /// `WeaponSet::weaponSetOnWeaponBonusChange`: each weapon between shots or
+    /// reloading restarts its delay from now under the new rate of fire (an
+    /// OUT_OF_AMMO weapon keeps waiting).
+    pub(super) fn on_weapon_bonus_change(&mut self, index: usize) {
+        let template = self.objects[index].as_ref().unwrap().template;
+        let bonus = self.weapon_bonus(template, self.weapon_bonus_flags(index));
+        let now = self.tick;
+        let definition = self.templates[template].definitions.clone();
+        let o = self.objects[index].as_mut().unwrap();
+        for slot in 0..3 {
+            let Some(d) = definition.as_ref().and_then(|d| d.slot(slot)) else {
+                continue;
+            };
+            let (ready_at, reloading) = if slot == 0 {
+                (&mut o.actor.ready_at, o.reloading)
+            } else {
+                (&mut o.slots[slot - 1].ready_at, o.slots[slot - 1].reloading)
+            };
+            if now < *ready_at && *ready_at != 0x7fff_ffff {
+                let base = if reloading {
+                    d.reload_frames
                 } else {
-                    (&mut o.slots[slot - 1].ready_at, o.slots[slot - 1].reloading)
+                    d.delay_frames
                 };
-                if now < *ready_at {
-                    let base = if reloading {
-                        d.reload_frames
-                    } else {
-                        d.delay_frames
-                    };
-                    let delay = real_to_int_floor(base as f32 / bonus.field(vet::RATE_OF_FIRE));
-                    *ready_at = now + delay as u32;
-                }
+                let delay = real_to_int_floor(base as f32 / bonus.field(vet::RATE_OF_FIRE));
+                *ready_at = now + delay as u32;
             }
         }
     }
