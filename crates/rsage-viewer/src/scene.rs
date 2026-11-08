@@ -1,26 +1,31 @@
-use crate::input::Mode;
-use crate::terrain::Fog;
-use crate::{playback::Playback, render::Canvas};
+//! The stock in-game interface over the rendered world, placed from the original
+//! `ControlBar.wnd`, `GeneralsExpPoints.wnd` and `ControlBarPopupDescription.wnd`
+//! layouts and the local side's `ControlBarScheme` (`ControlBarScheme::init`), at the
+//! 800x600 creation resolution. Only stock windows draw; nothing here enters the world.
+use crate::input::Slot;
+use crate::radar::{CELLS, Radar};
+use crate::render::{Canvas, HEIGHT, WIDTH, text_width};
+use crate::ui_art::Region;
+use crate::{playback::Playback, terrain::View};
+use rsage_assets::data::{Entry, Value};
+use rsage_assets::wnd::Window;
 use rsage_sim::command::Availability;
-const WHITE: [f32; 3] = [0.80, 0.87, 0.92];
-const MUTED: [f32; 3] = [0.36, 0.49, 0.58];
-const PANEL: [f32; 3] = [0.032, 0.055, 0.075];
-const RED: [f32; 3] = [0.86, 0.28, 0.19];
-const GREEN: [f32; 3] = [0.20, 0.75, 0.43];
-const GOLD: [f32; 3] = [0.95, 0.65, 0.18];
-const BUTTON: [f32; 3] = [0.075, 0.13, 0.18];
-const BUTTON_OFF: [f32; 3] = [0.05, 0.065, 0.08];
-const BUTTON_DONE: [f32; 3] = [0.09, 0.2, 0.13];
-const BUTTON_HOT: [f32; 3] = [0.14, 0.24, 0.32];
-/// The bottom panel: minimap, selection, command grid, playback.
-const PANEL_TOP: f32 = 640.0;
-const TOP_BAR: f32 = 24.0;
-const MINIMAP: [f32; 3] = [6.0, 646.0, 148.0];
-const GRID: [f32; 2] = [450.0, 660.0];
-const CELL: [f32; 2] = [84.0, 50.0];
-const GAP: f32 = 2.0;
-const QUEUE: [f32; 2] = [160.0, 700.0];
-const QUEUE_ROW: f32 = 16.0;
+
+/// Static text `ENABLEDTEXT 254 254 254` with its black drop border.
+const TEXT: [f32; 3] = [254.0 / 255.0; 3];
+/// Arial 8 and 14 at 800x600 in the viewer's 5x7 font.
+const SMALL: f32 = 1.0;
+const LARGE: f32 = 1.4;
+/// `Mouse.ini` tooltip colors.
+const TIP_TEXT: [f32; 3] = [220.0 / 255.0; 3];
+const TIP_BACK: [f32; 4] = [20.0 / 255.0, 20.0 / 255.0, 20.0 / 255.0, 1.0];
+const TIP_BORDER: [f32; 4] = [60.0 / 255.0, 60.0 / 255.0, 155.0 / 255.0, 1.0];
+/// `WIN_STATUS_ALWAYS_COLOR` disabled buttons: color multiplier 0xff909090.
+const ALWAYS_COLOR: [f32; 3] = [144.0 / 255.0; 3];
+const BAR: &str = "ControlBar.wnd:";
+const PROMOTIONS: &str = "GeneralsExpPoints.wnd:";
+const POPUP: &str = "ControlBarPopupDescription.wnd:";
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
     Pause,
@@ -28,110 +33,254 @@ pub enum Action {
     Restart,
     Slower,
     Faster,
-    /// Command grid slot (1-based, `CommandSet` numbering).
+    /// Command button (1-based, `CommandSet` numbering).
     Slot(usize),
-    /// Production queue row.
+    /// Production queue button.
     Queue(usize),
-    /// Minimap click: the world position to look at.
+    /// Radar click: the world position to look at.
     Look([f32; 2]),
-    /// Toggle the generals' promotions panel.
+    /// ButtonGeneral and the promotions window's exit.
     Generals,
     /// A promotions button, by position in `purchase_slots`.
     Purchase(usize),
     /// Inside the interface, no effect: keeps the click off the world.
     Panel,
 }
-const BUTTONS: [(f32, f32, f32, Action, &str); 5] = [
-    (1056.0, 660.0, 66.0, Action::Pause, "PAUSE"),
-    (1126.0, 660.0, 66.0, Action::Step, "STEP"),
-    (1056.0, 690.0, 66.0, Action::Slower, "SLOWER"),
-    (1126.0, 690.0, 66.0, Action::Faster, "FASTER"),
-    (1056.0, 720.0, 136.0, Action::Restart, "RESTART (F5)"),
-];
-/// Odd slots along the top row, even along the bottom, as the original grid.
-fn slot_rect(slot: usize) -> [f32; 4] {
-    let (col, row) = ((slot - 1) / 2, (slot - 1) % 2);
-    [
-        GRID[0] + col as f32 * (CELL[0] + GAP),
-        GRID[1] + row as f32 * (CELL[1] + GAP),
-        CELL[0],
-        CELL[1],
-    ]
+
+fn rect(w: &Window) -> [f32; 4] {
+    let [x0, y0, x1, y1] = w.rect.map(|v| v as f32);
+    [x0, y0, x1 - x0, y1 - y0]
 }
 fn inside([x, y]: [f32; 2], [rx, ry, w, h]: [f32; 4]) -> bool {
     x >= rx && x <= rx + w && y >= ry && y <= ry + h
 }
-fn queue_rect(row: usize) -> [f32; 4] {
-    [
-        QUEUE[0],
-        QUEUE[1] + row as f32 * QUEUE_ROW,
-        280.0,
-        QUEUE_ROW - 2.0,
-    ]
+fn window<'a>(player: &'a Playback, name: &str) -> Option<&'a Window> {
+    player.control_bar.windows.iter().find(|w| w.name == name)
 }
-const GENERALS_BUTTON: [f32; 4] = [530.0, 3.0, 120.0, 18.0];
-const GENERALS: [f32; 2] = [300.0, 396.0];
-const GENERALS_CELL: [f32; 2] = [84.0, 42.0];
-fn purchase_rect(cell: [usize; 2]) -> [f32; 4] {
-    [
-        GENERALS[0] + cell[0] as f32 * (GENERALS_CELL[0] + GAP),
-        GENERALS[1] + cell[1] as f32 * (GENERALS_CELL[1] + GAP),
-        GENERALS_CELL[0],
-        GENERALS_CELL[1],
-    ]
+
+/// The local side's `ControlBarScheme` fields.
+struct Scheme<'a>(&'a [Entry]);
+impl<'a> Scheme<'a> {
+    fn of(player: &'a Playback) -> Option<Self> {
+        let bar = &player.control_bar;
+        let side = bar.sides.get(player.local_template.as_deref()?)?;
+        bar.schemes.get(side).map(|f| Self(f))
+    }
+    fn get(&self, key: &str) -> Option<&'a Value> {
+        self.0
+            .iter()
+            .rev()
+            .find(|e| e.token == key)
+            .map(|e| &e.value)
+    }
+    fn image(&self, key: &str) -> Option<&'a str> {
+        self.get(key)?.str()
+    }
+    fn ints(&self, key: &str) -> Option<&'a [i32]> {
+        match self.get(key)? {
+            Value::Ints(v) => Some(v),
+            _ => None,
+        }
+    }
+    fn color(&self, key: &str) -> Option<[f32; 4]> {
+        let v = self.ints(key)?;
+        Some(std::array::from_fn(|i| {
+            v.get(i).copied().unwrap_or(255) as f32 / 255.0
+        }))
+    }
+    /// `ControlBarScheme::init` moves a window to the scheme's `<key>UL`/`<key>LR`.
+    fn corners(&self, key: &str) -> Option<[f32; 4]> {
+        let (ul, lr) = (
+            self.ints(&format!("{key}UL"))?,
+            self.ints(&format!("{key}LR"))?,
+        );
+        let (x, y) = (ul[0] as f32, ul[1] as f32);
+        Some([x, y, lr[0] as f32 - x, lr[1] as f32 - y])
+    }
+    /// `ImagePart` (position, size, image) entries of layers `range`, deepest first.
+    fn parts(&self, layers: std::ops::RangeInclusive<i32>) -> Vec<([f32; 4], &'a str)> {
+        let mut parts = vec![];
+        for layer in layers.rev() {
+            for e in self.0.iter().filter(|e| e.token == "ImagePart") {
+                let Value::Block { fields, .. } = &e.value else {
+                    continue;
+                };
+                let field = |key| {
+                    fields
+                        .iter()
+                        .rev()
+                        .find(|f| f.token == key)
+                        .map(|f| &f.value)
+                };
+                let (Some(Value::Ints(p)), Some(Value::Ints(s)), Some(name)) = (
+                    field("Position"),
+                    field("Size"),
+                    field("ImageName").and_then(Value::str),
+                ) else {
+                    continue;
+                };
+                let deep = match field("Layer") {
+                    Some(Value::Int(l)) => *l,
+                    _ => 0,
+                };
+                if deep == layer {
+                    parts.push(([p[0] as f32, p[1] as f32, s[0] as f32, s[1] as f32], name));
+                }
+            }
+        }
+        parts
+    }
 }
-pub fn hit_test(player: &Playback, fog: &Fog, generals: bool, cursor: [f32; 2]) -> Option<Action> {
-    if inside(cursor, GENERALS_BUTTON) && player.local_template.is_some() {
-        return Some(Action::Generals);
+/// Windows the scheme repositions (`ControlBarScheme::init`), by the key of its corners.
+const PLACED: [(&str, &str); 9] = [
+    ("PopupCommunicator", "Chat"),
+    ("ButtonIdleWorker", "Worker"),
+    ("ButtonOptions", "Options"),
+    ("ButtonPlaceBeacon", "Beacon"),
+    ("MoneyDisplay", "Money"),
+    ("PowerWindow", "PowerBar"),
+    ("ButtonGeneral", "General"),
+    ("ButtonLarge", "MinMax"),
+    ("WinUAttack", "UAttack"),
+];
+/// A control bar window's screen rectangle after the scheme's placement.
+fn placed(player: &Playback, scheme: Option<&Scheme>, short: &str) -> Option<[f32; 4]> {
+    if let (Some(scheme), Some((_, key))) = (scheme, PLACED.iter().find(|(name, _)| *name == short))
+        && let Some(r) = scheme.corners(key)
+    {
+        return Some(r);
     }
-    if cursor[1] < TOP_BAR {
-        return Some(Action::Panel);
+    window(player, &format!("{BAR}{short}")).map(rect)
+}
+
+/// What the control bar shows for the selection (`ControlBar::evaluateContextUI`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Context {
+    None,
+    /// One object: its commands, and its queue when producing, else its portrait.
+    Command {
+        id: u32,
+        queue: bool,
+    },
+    UnderConstruction(u32),
+    MultiSelect,
+}
+fn context(player: &Playback) -> Context {
+    let group = crate::input::selection(player);
+    match group.as_slice() {
+        [] => Context::None,
+        &[id] => {
+            let core = player.world.core();
+            if core
+                .construction_report()
+                .and_then(|r| r.sites.get(&id))
+                .is_some_and(|s| s.under_construction)
+            {
+                return Context::UnderConstruction(id);
+            }
+            let queue = !crate::input::queue_rows(player).is_empty();
+            Context::Command { id, queue }
+        }
+        _ => Context::MultiSelect,
     }
+}
+fn command_window(slot: usize) -> String {
+    format!("{BAR}ButtonCommand{slot:02}")
+}
+fn queue_window(index: usize) -> String {
+    format!("{BAR}ButtonQueue{:02}", index + 1)
+}
+
+/// `LeftHUDInput`: a click on the radar image looks at `Radar::localPixelToRadar`'s
+/// world point (the radar does not need to be on, only present).
+fn radar_look(player: &Playback, radar: Option<&Radar>, cursor: [f32; 2]) -> Option<[f32; 2]> {
+    let w = window(player, &format!("{BAR}LeftHUD"))?;
+    if !inside(cursor, rect(w)) {
+        return None;
+    }
+    let [x0, y0, x1, y1] = w.rect;
+    let pixel = [cursor[0] as i32 - x0, cursor[1] as i32 - y0];
+    radar?.local_pixel_to_world(pixel, [x1 - x0, y1 - y0])
+}
+
+pub fn hit_test(
+    player: &Playback,
+    radar: Option<&Radar>,
+    generals: bool,
+    cursor: [f32; 2],
+) -> Option<Action> {
+    let scheme = Scheme::of(player);
     if generals {
-        for (index, (cell, _)) in crate::input::purchase_slots(player).iter().enumerate() {
-            if inside(cursor, purchase_rect(*cell)) {
+        for (index, (name, _)) in crate::input::purchase_slots(player).iter().enumerate() {
+            if window(player, name).is_some_and(|w| inside(cursor, rect(w))) {
                 return Some(Action::Purchase(index));
             }
         }
-    }
-    if cursor[1] < PANEL_TOP {
-        return None;
-    }
-    for (x, y, w, action, _) in BUTTONS {
-        if inside(cursor, [x, y, w, 26.0]) {
-            return Some(action);
+        if window(player, &format!("{PROMOTIONS}ButtonExit"))
+            .is_some_and(|w| inside(cursor, rect(w)))
+        {
+            return Some(Action::Generals);
+        }
+        if window(player, &format!("{PROMOTIONS}GenExpParent"))
+            .is_some_and(|w| inside(cursor, rect(w)))
+        {
+            return Some(Action::Panel);
         }
     }
-    for slot in crate::input::command_slots(player) {
-        if inside(cursor, slot_rect(slot.slot)) {
-            return Some(Action::Slot(slot.slot));
+    match context(player) {
+        Context::UnderConstruction(_) => {
+            if window(player, &format!("{BAR}ButtonCancelConstruction"))
+                .is_some_and(|w| inside(cursor, rect(w)))
+            {
+                return Some(Action::Slot(1));
+            }
+        }
+        Context::None => {}
+        Context::Command { .. } | Context::MultiSelect => {
+            for slot in crate::input::command_slots(player) {
+                if window(player, &command_window(slot.slot))
+                    .is_some_and(|w| inside(cursor, rect(w)))
+                {
+                    return Some(Action::Slot(slot.slot));
+                }
+            }
         }
     }
-    for row in 0..crate::input::queue_rows(player).len() {
-        if inside(cursor, queue_rect(row)) {
-            return Some(Action::Queue(row));
+    if let Context::Command { queue: true, .. } = context(player) {
+        for row in 0..crate::input::queue_rows(player).len() {
+            if window(player, &queue_window(row)).is_some_and(|w| inside(cursor, rect(w))) {
+                return Some(Action::Queue(row));
+            }
         }
     }
-    let [mx, my, size] = MINIMAP;
-    if inside(cursor, [mx, my, size, size]) && fog.inv > 0.0 {
-        let u = (cursor[0] - mx) / size;
-        let v = 1.0 - (cursor[1] - my) / size;
-        return Some(Action::Look([
-            fog.lo[0] + u * fog.counts[0] as f32 / fog.inv,
-            fog.lo[1] + v * fog.counts[1] as f32 / fog.inv,
-        ]));
+    if player.local_template.is_some()
+        && placed(player, scheme.as_ref(), "ButtonGeneral").is_some_and(|r| inside(cursor, r))
+    {
+        return Some(Action::Generals);
     }
-    Some(Action::Panel)
+    if let Some(at) = radar_look(player, radar, cursor) {
+        return Some(Action::Look(at));
+    }
+    // GameWinBlockInput backgrounds and the radar keep clicks off the world.
+    let blocks = player.control_bar.windows.iter().any(|w| {
+        w.name.starts_with(BAR)
+            && (w.input == "GameWinBlockInput" || w.input == "LeftHUDInput")
+            && inside(cursor, rect(w))
+    });
+    let buttons = PLACED
+        .iter()
+        .any(|(name, _)| placed(player, scheme.as_ref(), name).is_some_and(|r| inside(cursor, r)));
+    (blocks || buttons).then_some(Action::Panel)
 }
+
 /// What the interface draws besides the world state.
 pub struct Hud<'a> {
     pub player: &'a Playback,
-    pub view: Option<&'a crate::terrain::View>,
-    pub mode: &'a Mode,
+    pub view: Option<&'a View>,
     pub cursor: [f32; 2],
     /// Box-select drag start.
     pub drag: Option<[f32; 2]>,
-    /// The promotions panel is open.
+    /// The promotions window is open.
     pub generals: bool,
 }
 impl<'a> Hud<'a> {
@@ -140,194 +289,813 @@ impl<'a> Hud<'a> {
         Self {
             player,
             view: None,
-            mode: &Mode::Normal,
             cursor: [0.0; 2],
             drag: None,
             generals: false,
         }
     }
+    fn art(&self, name: &str) -> Option<Region> {
+        self.view?.art.regions.get(name).copied()
+    }
+    fn image(&self, c: &mut Canvas, name: Option<&str>, at: [f32; 4]) {
+        if let Some(region) = name.and_then(|n| self.art(n)) {
+            c.image(at, region.uv, [1.0; 3]);
+        }
+    }
+    fn hot(&self, at: [f32; 4]) -> bool {
+        inside(self.cursor, at)
+    }
 }
-/// The one viewer HUD: the command bar over the rendered world.
-pub fn draw(hud: &Hud, name: &str) -> Canvas {
+
+/// The one viewer HUD: the stock control bar over the rendered world.
+pub fn draw(hud: &Hud) -> Canvas {
     let player = hud.player;
+    let scheme = Scheme::of(player);
     let mut c = Canvas::default();
     if let Some(view) = hud.view {
         world_markers(&mut c, hud, view);
     }
-    top_bar(&mut c, player, name);
-    if let Some(report) = player.world.core().victory_report() {
-        let mut line: Vec<String> = report
-            .defeated
-            .iter()
-            .map(|(p, t)| format!("PLAYER {p} DEFEATED T{t}"))
-            .collect();
-        if !report.winners.is_empty() {
-            line.push(format!(
-                "WINNER {}",
-                report
-                    .winners
-                    .iter()
-                    .map(u32::to_string)
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            ));
-        }
-        c.text(24.0, 610.0, 2.0, &line.join(" / "), RED);
-    }
-    if let Some(note) = crate::presentation::boundary_notes(player, 1).first() {
-        let note: String = format!("NOT PORTED: {note}").chars().take(140).collect();
-        c.text(160.0, 626.0, 1.0, &note, MUTED);
-    }
-    c.rect(0.0, PANEL_TOP, 1200.0, 160.0, PANEL);
-    // The original faction panel art sits behind the existing input regions.
-    // Keep those regions stable while replacing flat command buttons with stock art.
-    if let Some(view) = hud.view {
-        let faction = player.local_template.as_deref().unwrap_or("");
-        let name = if faction.contains("China") {
-            "InGameUIChinaBase"
-        } else if faction.contains("GLA") {
-            "InGameUIGLABase"
-        } else {
-            "InGameUIAmericaBase"
-        };
-        if let Some(&uv) = view.art.regions.get(name) {
-            c.image([0.0, PANEL_TOP, 1200.0, 160.0], uv, [1.0; 3]);
-            // Dark inset keeps selection and playback text legible over the frame.
-            c.rect(158.0, 646.0, 286.0, 148.0, PANEL);
-            c.rect(1052.0, 646.0, 146.0, 148.0, PANEL);
+    // BackgroundMarker: scheme layers 5..3 (W3DCommandBarBackgroundDraw).
+    if let Some(s) = &scheme {
+        for (at, name) in s.parts(3..=5) {
+            hud.image(&mut c, Some(name), at);
         }
     }
     if let Some(view) = hud.view {
-        minimap(&mut c, player, view);
+        radar(&mut c, player, view);
     }
-    selection_panel(&mut c, hud);
-    command_grid(&mut c, hud);
-    controls(&mut c, hud);
+    let context = context(player);
+    let mut tooltip: Option<Tooltip> = None;
+    match context {
+        Context::None => {}
+        Context::UnderConstruction(id) => under_construction(&mut c, hud, id, &mut tooltip),
+        Context::Command { .. } | Context::MultiSelect => {
+            commands(&mut c, hud, scheme.as_ref(), &mut tooltip);
+        }
+    }
+    right_hud(&mut c, hud, scheme.as_ref(), context);
+    generals_experience(&mut c, hud, scheme.as_ref());
+    system_buttons(&mut c, hud, scheme.as_ref());
+    // ForegroundMarker: scheme layers 2..0 (W3DCommandBarForegroundDraw).
+    if let Some(s) = &scheme {
+        for (at, name) in s.parts(0..=2) {
+            hud.image(&mut c, Some(name), at);
+        }
+    }
+    general_button(&mut c, hud, scheme.as_ref());
+    money(&mut c, hud, scheme.as_ref());
+    power(&mut c, hud, scheme.as_ref());
     if hud.generals {
-        generals_panel(&mut c, hud);
+        promotions(&mut c, hud, scheme.as_ref(), &mut tooltip);
     }
+    if let Some(tip) = tooltip {
+        build_tooltip(&mut c, hud, &tip);
+    } else if let Some(view) = hud.view {
+        cursor_tooltip(&mut c, hud, view);
+    }
+    outcome(&mut c, player);
     c
 }
-/// The generals' promotions: rank, points and the purchasable sciences.
-fn generals_panel(c: &mut Canvas, hud: &Hud) {
-    let player = hud.player;
-    let rank = player
-        .local
-        .and_then(|local| player.world.core().rank_of(local));
-    c.rect(GENERALS[0] - 8.0, GENERALS[1] - 30.0, 620.0, 250.0, PANEL);
-    if let Some(rank) = rank {
-        let next = if rank.level_up == i32::MAX {
-            "TOP RANK".to_owned()
-        } else {
-            format!("{} / {} XP", rank.skill_points, rank.level_up)
-        };
-        c.text(
-            GENERALS[0],
-            GENERALS[1] - 22.0,
-            1.4,
-            &format!(
-                "GENERAL RANK {} / {} POINTS TO SPEND / {next}",
-                rank.level, rank.purchase_points
-            ),
-            GOLD,
-        );
+
+/// The build tooltip's contents (`ControlBar::populateBuildTooltipLayout`).
+struct Tooltip {
+    name: String,
+    cost: Option<String>,
+    description: String,
+}
+fn slot_tooltip(player: &Playback, slot: &Slot, science: bool) -> Tooltip {
+    let bar = &player.control_bar;
+    let format = if science {
+        "tooltip:sciencecost"
+    } else {
+        "tooltip:cost"
+    };
+    Tooltip {
+        name: slot.label.clone(),
+        cost: slot.cost.filter(|&c| c > 0).map(|cost| {
+            bar.text
+                .get(format)
+                .map_or_else(|| format!("{cost}"), |f| printf(f, &[cost as f64]))
+        }),
+        description: bar
+            .descriptions
+            .get(&slot.button.name)
+            .cloned()
+            .unwrap_or_default(),
     }
-    for (cell, slot) in crate::input::purchase_slots(player) {
-        let rect = purchase_rect(cell);
-        let [x, y, w, h] = rect;
-        let (back, text) = match slot.availability {
-            Availability::Ready => (
-                if inside(hud.cursor, rect) {
-                    BUTTON_HOT
-                } else {
-                    BUTTON
-                },
-                WHITE,
-            ),
-            Availability::Done => (BUTTON_DONE, GREEN),
-            _ => (BUTTON_OFF, MUTED),
+}
+/// The `%d`/`%.0f`/`%%` subset of `UnicodeString::format` the interface strings use.
+fn printf(format: &str, args: &[f64]) -> String {
+    let mut out = String::new();
+    let mut args = args.iter();
+    let mut chars = format.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch != '%' {
+            out.push(ch);
+            continue;
+        }
+        let mut spec = String::new();
+        while let Some(&next) = chars.peek() {
+            chars.next();
+            if next.is_ascii_alphabetic() || next == '%' {
+                spec.push(next);
+                break;
+            }
+            spec.push(next);
+        }
+        match spec.chars().last() {
+            Some('%') => out.push('%'),
+            Some('d' | 'f' | 'i' | 'u') => {
+                out += &format!("{:.0}", args.next().copied().unwrap_or(0.0).trunc())
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Command button look (`W3DGadgetPushButtonImageDrawOne` with `WIN_STATUS_USE_OVERLAY_STATES`):
+/// restricted buttons draw grayscale, done ones dimmed (ALWAYS_COLOR), recharging ones in
+/// color; then the border in the scheme's command type color and the hilite overlay.
+fn cameo(
+    c: &mut Canvas,
+    hud: &Hud,
+    at: [f32; 4],
+    image: Option<&str>,
+    availability: Availability,
+    border: Option<[f32; 4]>,
+    clock: Option<(f32, [f32; 4])>,
+) {
+    if let Some(region) = image.and_then(|n| hud.art(n)) {
+        match availability {
+            Availability::Restricted | Availability::Hidden => c.image_gray(at, region.uv),
+            Availability::Done => c.image(at, region.uv, ALWAYS_COLOR),
+            _ => c.image(at, region.uv, [1.0; 3]),
+        }
+    }
+    if let Some((percent, color)) = clock {
+        remaining_clock(c, at, percent, color);
+    }
+    if let Some(color) = border {
+        let [x, y, w, h] = at;
+        c.open_rect([x - 1.0, y - 1.0, w + 2.0, h + 2.0], color);
+    }
+    if availability == Availability::Ready && hud.hot(at) {
+        hud.image(c, Some("Cameo_hilited"), at);
+    }
+}
+/// `W3DDisplay::drawRemainingRectClock`: darken the part of the button not yet swept
+/// clockwise from twelve o'clock. Each eighth of the sweep runs linearly along one half
+/// edge, as the original's per-quadrant triangles do.
+fn remaining_clock(c: &mut Canvas, [x, y, w, h]: [f32; 4], percent: f32, color: [f32; 4]) {
+    let percent = percent.floor();
+    if !(0.0..=99.0).contains(&percent) {
+        return;
+    }
+    let (mx, my) = (x + w / 2.0, y + h / 2.0);
+    let path = [
+        [mx, y],
+        [x + w, y],
+        [x + w, my],
+        [x + w, y + h],
+        [mx, y + h],
+        [x, y + h],
+        [x, my],
+        [x, y],
+        [mx, y],
+    ];
+    let edge = |t: f32| {
+        let at = (t * 8.0).min(8.0);
+        let i = (at.floor() as usize).min(7);
+        let f = at - i as f32;
+        let (a, b) = (path[i], path[i + 1]);
+        [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]
+    };
+    let start = percent / 100.0;
+    let mut stops = vec![start];
+    stops.extend((1..=8).map(|k| k as f32 / 8.0).filter(|&t| t > start));
+    for pair in stops.windows(2) {
+        c.triangle([[mx, my], edge(pair[0]), edge(pair[1])], color);
+    }
+}
+
+fn border_color(scheme: Option<&Scheme>, player: &Playback, button: &str) -> Option<[f32; 4]> {
+    let key = match player.control_bar.borders.get(button)?.as_str() {
+        "BUILD" => "ButtonBorderBuildColor",
+        "ACTION" => "ButtonBorderActionColor",
+        "UPGRADE" => "ButtonBorderUpgradeColor",
+        "SYSTEM" => "ButtonBorderSystemColor",
+        _ => return None,
+    };
+    scheme?.color(key)
+}
+fn button_image<'a>(player: &'a Playback, slot: &Slot) -> Option<&'a str> {
+    player
+        .control_bar
+        .button_images
+        .get(&slot.button.name)
+        .map(String::as_str)
+}
+
+/// CommandWindow (`populateCommand`, `populateMultiSelect`): the selection's command set.
+fn commands(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, tooltip: &mut Option<Tooltip>) {
+    let player = hud.player;
+    for slot in crate::input::command_slots(player) {
+        let Some(w) = window(player, &command_window(slot.slot)) else {
+            continue;
         };
-        c.rect(x, y, w, h, back);
-        let image = hud.view.and_then(|view| {
-            let name = hud
-                .player
-                .control_bar
-                .button_images
-                .get(&slot.button.name)?;
-            view.art.regions.get(name).copied()
-        });
-        if let Some(uv) = image {
-            let tint = match slot.availability {
-                Availability::Ready if inside(hud.cursor, rect) => [1.2; 3],
-                Availability::Ready => [1.0; 3],
-                Availability::Done => [0.55, 0.8, 0.55],
-                _ => [0.3; 3],
-            };
-            c.image([x + 2.0, y + 2.0, w - 4.0, h - 4.0], uv, tint);
+        let at = rect(w);
+        cameo(
+            c,
+            hud,
+            at,
+            button_image(player, &slot),
+            slot.availability,
+            border_color(scheme, player, &slot.button.name),
+            None,
+        );
+        if hud.hot(at) {
+            *tooltip = Some(slot_tooltip(player, &slot, false));
+        }
+    }
+}
+
+/// UnderConstructionWindow: the cancel button and `CONTROLBAR:UnderConstructionDesc`.
+fn under_construction(c: &mut Canvas, hud: &Hud, id: u32, tooltip: &mut Option<Tooltip>) {
+    let player = hud.player;
+    let core = player.world.core();
+    if let (Some(w), Some(slot)) = (
+        window(player, &format!("{BAR}ButtonCancelConstruction")),
+        crate::input::command_slots(player).into_iter().next(),
+    ) {
+        let at = rect(w);
+        cameo(
+            c,
+            hud,
+            at,
+            button_image(player, &slot),
+            slot.availability,
+            border_color(Scheme::of(player).as_ref(), player, &slot.button.name),
+            None,
+        );
+        if hud.hot(at) {
+            let mut tip = slot_tooltip(player, &slot, false);
+            if let Some(label) = player.control_bar.labels.get(&slot.button.name) {
+                tip.name = label.replace('&', "");
+            }
+            *tooltip = Some(tip);
+        }
+    }
+    if let (Some(w), Some(site)) = (
+        window(player, &format!("{BAR}UnderConstructionDesc")),
+        core.construction_report().and_then(|r| r.sites.get(&id)),
+    ) {
+        let [x, y, _, h] = rect(w);
+        let format = player
+            .control_bar
+            .text
+            .get("controlbar:underconstructiondesc")
+            .map_or("%.0f%%", String::as_str);
+        let text = printf(format, &[f64::from(site.percent)]);
+        c.text_dropped(x, y + (h - 7.0 * LARGE) / 2.0, LARGE, &text, TEXT);
+    }
+}
+
+/// RightHUD: the scheme logo, or the selection portrait with its veterancy and upgrade
+/// cameos (`setPortraitByObject`), or the production queue (`populateBuildQueue`).
+fn right_hud(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, context: Context) {
+    let player = hud.player;
+    let core = player.world.core();
+    let portrait = match context {
+        Context::Command { id, queue: false } | Context::UnderConstruction(id) => Some(id),
+        _ => None,
+    };
+    let Some(id) = portrait else {
+        if let (Some(w), Some(s)) = (window(player, &format!("{BAR}RightHUD")), scheme) {
+            hud.image(c, s.image("RightHUDImage"), rect(w));
+        }
+        if let Context::Command { queue: true, .. } = context {
+            queue(c, hud, scheme);
+        }
+        return;
+    };
+    let Some(o) = core.object(id) else { return };
+    let template = &player.templates[o.template].name;
+    let bar = &player.control_bar;
+    if let Some(w) = window(player, &format!("{BAR}CameoWindow")) {
+        let at = rect(w);
+        hud.image(c, bar.portraits.get(template).map(String::as_str), at);
+        let chevron = match core.veterancy_of(id).map_or(0, |(_, level)| level) {
+            1 => Some("SSChevron1L"),
+            2 => Some("SSChevron2L"),
+            3 => Some("SSChevron3L"),
+            _ => None,
+        };
+        hud.image(c, chevron, at);
+    }
+    for (slot, upgrade) in bar.upgrade_cameos.get(template).into_iter().flatten() {
+        let Some(w) = window(player, &format!("{BAR}UnitUpgrade{slot}")) else {
+            continue;
+        };
+        let done = core.object_has_upgrade(id, upgrade)
+            || core
+                .upgrades_of(o.actor.player)
+                .is_some_and(|u| u.completed.contains(upgrade));
+        let availability = if done {
+            Availability::Ready
         } else {
-            for (line, words) in wrap(&slot.label, 13).iter().take(3).enumerate() {
-                c.text(x + 3.0, y + 4.0 + line as f32 * 9.0, 1.0, words, text);
+            Availability::Restricted
+        };
+        let image = bar.upgrade_images.get(upgrade).map(String::as_str);
+        if let Some(region) = image.and_then(|n| hud.art(n)) {
+            match availability {
+                Availability::Ready => c.image(rect(w), region.uv, [1.0; 3]),
+                _ => c.image_gray(rect(w), region.uv),
             }
         }
-        if inside(hud.cursor, rect) {
-            c.text(GENERALS[0], GENERALS[1] + 202.0, 1.1, &slot.label, WHITE);
+    }
+}
+fn queue(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
+    let player = hud.player;
+    let rows = crate::input::queue_rows(player);
+    let clock = scheme
+        .and_then(|s| s.color("BuildUpClockColor"))
+        .unwrap_or([0.0, 0.0, 0.0, 160.0 / 255.0]);
+    for index in 0..9 {
+        let Some(w) = window(player, &queue_window(index)) else {
+            continue;
+        };
+        let at = rect(w);
+        match rows.get(index) {
+            Some(row) => cameo(
+                c,
+                hud,
+                at,
+                row.image.as_deref(),
+                Availability::Ready,
+                None,
+                (index == 0).then_some((row.percent, clock)),
+            ),
+            // Empty queue buttons are disabled with the scheme's QueueButtonImage.
+            None => hud.image(c, scheme.and_then(|s| s.image("QueueButtonImage")), at),
         }
     }
 }
-fn top_bar(c: &mut Canvas, player: &Playback, name: &str) {
-    c.rect(0.0, 0.0, 1200.0, TOP_BAR, PANEL);
-    let seconds = player.world.tick() / 30;
-    let status = if player.finished() {
-        if player.passed() {
-            "COMPLETE / PASS"
-        } else {
-            "COMPLETE / FAIL"
-        }
-    } else if player.paused {
-        "PAUSED"
-    } else {
-        "RUNNING"
-    };
-    c.text(
-        10.0,
-        8.0,
-        1.2,
-        &format!("{:02}:{:02} / {status}", seconds / 60, seconds % 60),
-        GOLD,
-    );
-    if let (Some(report), Some(local)) = (player.world.core().construction_report(), player.local)
-        && let Some(p) = report.players.get(&local)
+
+/// `W3DCommandBarGenExpDraw` and ExpBarForeground: the rank progress, bottom up.
+fn generals_experience(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
+    let player = hud.player;
+    let core = player.world.core();
+    if let (Some(local), Some(w)) = (player.local, window(player, &format!("{BAR}GeneralsExp")))
+        && let Some(rank) = core.rank_of(local)
     {
-        c.text(240.0, 6.0, 1.5, &format!("${}", p.money), GOLD);
-        let color = if p.production < p.consumption {
-            RED
+        let down = core.skill_points_level_down(local).unwrap_or(0);
+        let progress = if rank.level_up == i32::MAX {
+            100
         } else {
-            GREEN
+            ((rank.skill_points - down) * 100 / (rank.level_up - down).max(1)).min(100)
         };
-        c.text(
-            360.0,
-            6.0,
-            1.5,
-            &format!("POWER {} / {}", p.consumption, p.production),
-            color,
+        let (bottom, top, center) = (
+            hud.art("GenExpBarBottom1"),
+            hud.art("GenExpBarTop1"),
+            hud.art("GenExpBar1"),
+        );
+        if let (true, Some(bottom), Some(top), Some(center)) = (progress > 0, bottom, top, center) {
+            let [x, y, width, height] = rect(w);
+            let range = (height * progress as f32 / 100.0).floor();
+            let bottom_end = y + height - bottom.size[1];
+            let top_start = y + height - range - top.size[1];
+            // The repeating center from the top start down to the bottom end, clipped.
+            let mut at = top_start;
+            while at < bottom_end {
+                let piece = center.size[1].min(bottom_end - at);
+                let [u0, v0, u1, v1] = center.uv;
+                let v1 = v0 + (v1 - v0) * piece / center.size[1];
+                c.image([x, at, width, piece], [u0, v0, u1, v1], [1.0; 3]);
+                at += center.size[1];
+            }
+            c.image([x, bottom_end, width, bottom.size[1]], bottom.uv, [1.0; 3]);
+            let top_at = (y + height - range - top.size[1]).min(bottom_end - top.size[1]);
+            c.image([x, top_at, width, top.size[1]], top.uv, [1.0; 3]);
+        }
+    }
+    if let (Some(w), Some(s)) = (window(player, &format!("{BAR}ExpBarForeground")), scheme) {
+        hud.image(c, s.image("ExpBarForegroundImage"), rect(w));
+    }
+}
+
+/// A plain image push button (`W3DGadgetPushButtonImageDrawOne` without overlay states).
+fn gadget(
+    c: &mut Canvas,
+    hud: &Hud,
+    at: [f32; 4],
+    [enabled, hilite, disabled]: [Option<&str>; 3],
+    on: bool,
+) {
+    let image = if !on {
+        disabled
+    } else if hud.hot(at) {
+        hilite
+    } else {
+        enabled
+    };
+    hud.image(c, image, at);
+}
+/// Options, idle worker, beacon and communicator, with their scheme images. Only the
+/// placement and look are ported: the idle worker stays disabled (`ButtonIdleWorker`
+/// has no ENABLED status until a worker idles, which is not tracked here).
+fn system_buttons(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
+    let Some(s) = scheme else { return };
+    for (window, prefix, on) in [
+        ("ButtonIdleWorker", "IdleWorkerButton", false),
+        ("ButtonPlaceBeacon", "BeaconButton", true),
+        ("PopupCommunicator", "BuddyButton", true),
+        ("ButtonOptions", "OptionsButton", true),
+    ] {
+        if let Some(at) = placed(hud.player, Some(s), window) {
+            let image = |state: &str| s.image(&format!("{prefix}{state}"));
+            gadget(
+                c,
+                hud,
+                at,
+                [image("Enable"), image("Hightlited"), image("Disabled")],
+                on,
+            );
+        }
+    }
+}
+fn general_button(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
+    let Some(s) = scheme else { return };
+    let player = hud.player;
+    if let Some(at) = placed(player, Some(s), "ButtonGeneral") {
+        let pushed = hud
+            .generals
+            .then(|| s.image("GeneralButtonPushed"))
+            .flatten();
+        let images = [
+            pushed.or(s.image("GeneralButtonEnable")),
+            pushed.or(s.image("GeneralButtonHightlited")),
+            s.image("GeneralButtonDisabled"),
+        ];
+        gadget(c, hud, at, images, player.local_template.is_some());
+    }
+    // ButtonLarge in CONTROL_BAR_STAGE_DEFAULT (setUpDownImages): the bar cannot
+    // be minimized here, so it only draws.
+    if let Some(at) = placed(player, Some(s), "ButtonLarge") {
+        let images = [
+            s.image("ToggleButtonDownOn"),
+            s.image("ToggleButtonDownIn"),
+            None,
+        ];
+        gadget(c, hud, at, images, true);
+    }
+    if let Some(at) = placed(player, Some(s), "WinUAttack") {
+        hud.image(c, s.image("UAttackButtonEnable"), at);
+    }
+}
+/// MoneyDisplay: `GUI:ControlBarMoneyDisplay`, centered (`InGameUI::update`).
+fn money(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
+    let player = hud.player;
+    let (Some(report), Some(local)) = (player.world.core().construction_report(), player.local)
+    else {
+        return;
+    };
+    let (Some(p), Some([x, y, w, h])) = (
+        report.players.get(&local),
+        placed(player, scheme, "MoneyDisplay"),
+    ) else {
+        return;
+    };
+    let format = player
+        .control_bar
+        .text
+        .get("gui:controlbarmoneydisplay")
+        .map_or("$ %d", String::as_str);
+    let text = printf(format, &[f64::from(p.money)]);
+    let width = text_width(&text, SMALL);
+    c.text_dropped(
+        x + (w - width) / 2.0,
+        y + (h - 7.0 * SMALL) / 2.0,
+        SMALL,
+        &text,
+        TEXT,
+    );
+}
+/// `W3DPowerDraw`: a log-scale production bar of repeating PowerPoint images in
+/// green/yellow/red and the consumption slider (GlobalData PowerBarBase 7,
+/// PowerBarIntervals 3, PowerBarYellowRange 5).
+fn power(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>) {
+    const BASE: f32 = 7.0;
+    const INTERVALS: f32 = 3.0;
+    const YELLOW: i32 = 5;
+    let player = hud.player;
+    let (Some(report), Some(local)) = (player.world.core().construction_report(), player.local)
+    else {
+        return;
+    };
+    let (Some(p), Some([x, y, w, h])) = (
+        report.players.get(&local),
+        placed(player, scheme, "PowerWindow"),
+    ) else {
+        return;
+    };
+    let (production, consumption) = (p.production, p.consumption);
+    let center = if consumption > production - YELLOW && consumption <= production {
+        "PowerPointY"
+    } else if consumption > production {
+        "PowerPointR"
+    } else {
+        "PowerPointG"
+    };
+    let (Some(center), Some(slider)) = (hud.art(center), hud.art("PowerBarSlider")) else {
+        return;
+    };
+    // Integer pixels as the original: static `size.x / intervals` truncates.
+    let interval = (w / INTERVALS).floor();
+    let log = |v: f32| v.log10() / BASE.log10();
+    let range = ((log(production as f32) * interval) as i32).min(w as i32) as f32;
+    let mut center_width = range;
+    if center_width > 0.0 {
+        let piece = center.size[0];
+        let pieces = (center_width / piece).floor() as i32;
+        let mut at = x;
+        for _ in 0..pieces {
+            c.image([at, y, piece, h], center.uv, [1.0; 3]);
+            at += piece;
+        }
+        // The last piece clips at the window edge (not at the range).
+        center_width = x + w - at;
+        if center_width > 0.0 {
+            let shown = piece.min(center_width);
+            let [u0, v0, u1, v1] = center.uv;
+            c.image(
+                [at, y, shown, h],
+                [u0, v0, u0 + (u1 - u0) * shown / piece, v1],
+                [1.0; 3],
+            );
+        }
+    }
+    let needle = if consumption == 1 {
+        1.5
+    } else {
+        consumption as f32
+    };
+    let range = (log(needle) * interval) as i32 as f32;
+    if center_width <= 0.0 && range <= 0.0 {
+        return;
+    }
+    let sw = slider.size[0];
+    let mut start = if range >= w {
+        x + w - sw
+    } else {
+        x + range - (sw / 2.0).floor()
+    };
+    if start <= x {
+        start = x;
+    }
+    c.image(
+        [start, y + h - slider.size[1], sw, slider.size[1]],
+        slider.uv,
+        [1.0; 3],
+    );
+}
+
+/// GeneralsExpPoints.wnd: the scheme's PowerPurchaseImage, rank title, points and the
+/// rank 1/3/8 science buttons (`ControlBar::populatePurchaseScience`).
+fn promotions(c: &mut Canvas, hud: &Hud, scheme: Option<&Scheme>, tooltip: &mut Option<Tooltip>) {
+    let player = hud.player;
+    let Some(parent) = window(player, &format!("{PROMOTIONS}GenExpParent")) else {
+        return;
+    };
+    let [px, py, mut pw, mut ph] = rect(parent);
+    let background = scheme.and_then(|s| s.image("PowerPurchaseImage"));
+    if let Some(region) = background.and_then(|n| hud.art(n)) {
+        [pw, ph] = region.size;
+    }
+    hud.image(c, background, [px, py, pw, ph]);
+    let core = player.world.core();
+    let rank = player.local.and_then(|l| core.rank_of(l));
+    let centered = |c: &mut Canvas, name: &str, text: &str| {
+        if let Some(w) = window(player, &format!("{PROMOTIONS}{name}")) {
+            let [x, y, w, h] = rect(w);
+            let width = text_width(text, SMALL);
+            c.text_dropped(
+                x + (w - width) / 2.0,
+                y + (h - 7.0 * SMALL) / 2.0,
+                SMALL,
+                text,
+                TEXT,
+            );
+        }
+    };
+    if let Some(rank) = rank {
+        let title = player
+            .control_bar
+            .text
+            .get(&format!("science:rank{}", rank.level))
+            .cloned()
+            .unwrap_or_default();
+        centered(c, "StaticTextTitle", &title);
+        centered(
+            c,
+            "StaticTextRankPointsAvailable",
+            &rank.purchase_points.to_string(),
+        );
+        if let (Some(w), Some(local)) = (
+            window(player, &format!("{PROMOTIONS}ProgressBarExperience")),
+            player.local,
+        ) {
+            let down = core.skill_points_level_down(local).unwrap_or(0);
+            let fraction = if rank.level_up == i32::MAX {
+                1.0
+            } else {
+                ((rank.skill_points - down) as f32 / (rank.level_up - down).max(1) as f32)
+                    .clamp(0.0, 1.0)
+            };
+            let [x, y, width, height] = rect(w);
+            if let Some(region) = w.image.as_deref().and_then(|n| hud.art(n)) {
+                let [u0, v0, u1, v1] = region.uv;
+                c.image(
+                    [x, y, width * fraction, height],
+                    [u0, v0, u0 + (u1 - u0) * fraction, v1],
+                    [1.0; 3],
+                );
+            }
+        }
+    }
+    for (name, slot) in crate::input::purchase_slots(player) {
+        let Some(w) = window(player, &name) else {
+            continue;
+        };
+        let at = rect(w);
+        cameo(
+            c,
+            hud,
+            at,
+            button_image(player, &slot),
+            slot.availability,
+            None,
+            None,
+        );
+        if hud.hot(at) {
+            *tooltip = Some(slot_tooltip(player, &slot, true));
+        }
+    }
+    // The window's fixed captions and the exit button's text (WND `TEXT`).
+    for w in player
+        .control_bar
+        .windows
+        .iter()
+        .filter(|w| w.name.starts_with(PROMOTIONS))
+    {
+        let Some(text) = w
+            .text
+            .as_ref()
+            .and_then(|t| player.control_bar.text.get(&t.to_ascii_lowercase()))
+        else {
+            continue;
+        };
+        let [x, y, width, height] = rect(w);
+        let shown = text_width(text, SMALL);
+        c.text_dropped(
+            x + (width - shown) / 2.0,
+            y + (height - 7.0 * SMALL) / 2.0,
+            SMALL,
+            text,
+            TEXT,
         );
     }
-    if player.local_template.is_some() {
-        let rank = player
-            .local
-            .and_then(|local| player.world.core().rank_of(local));
-        let [x, y, w, h] = GENERALS_BUTTON;
-        c.rect(x, y, w, h, BUTTON);
-        let label = rank.map_or("GENERAL".to_owned(), |r| {
-            format!("GENERAL R{} ({})", r.level, r.purchase_points)
-        });
-        c.text(x + 4.0, y + 6.0, 1.0, &label, GOLD);
-    }
-    let name: String = name.chars().take(60).collect();
-    c.text(660.0, 8.0, 1.2, &name, MUTED);
 }
-/// Health bars over the selection, the build rectangle and the drag box.
-fn world_markers(c: &mut Canvas, hud: &Hud, view: &crate::terrain::View) {
+
+/// ControlBarPopupDescription.wnd: name, cost and wrapped description, growing upward
+/// from its bottom edge to at least 102 pixels.
+fn build_tooltip(c: &mut Canvas, hud: &Hud, tip: &Tooltip) {
+    let player = hud.player;
+    let (Some(parent), Some(desc)) = (
+        window(player, &format!("{POPUP}Parent")),
+        window(player, &format!("{POPUP}StaticTextDescription")),
+    ) else {
+        return;
+    };
+    let [px, py, pw, ph] = rect(parent);
+    let [dx, dy, dw, dh] = rect(desc);
+    let line = 9.0 * SMALL;
+    let lines = wrap(&tip.description, ((dw - 10.0) / (6.0 * SMALL)) as usize);
+    let mut diff = lines.len() as f32 * line - dh;
+    if ph + diff < 102.0 {
+        diff = 102.0 - ph;
+    }
+    let top = py - diff;
+    hud.image(c, parent.image.as_deref(), [px, top, pw, ph + diff]);
+    let text = |c: &mut Canvas, name: &str, text: &str, center: bool| {
+        if let Some(w) = window(player, &format!("{POPUP}{name}")) {
+            let [x, y, w, h] = rect(w);
+            let y = y - py + top;
+            let x = if center {
+                x + (w - text_width(text, SMALL)) / 2.0
+            } else {
+                x + 4.0
+            };
+            c.text_dropped(x, y + (h - 7.0 * SMALL) / 2.0, SMALL, text, TEXT);
+        }
+    };
+    text(c, "StaticTextName", &tip.name, true);
+    if let Some(cost) = &tip.cost {
+        text(c, "StaticTextCost", cost, false);
+    }
+    for (row, words) in lines.iter().enumerate() {
+        c.text_dropped(
+            dx + 5.0,
+            dy - py + top + 2.0 + row as f32 * line,
+            SMALL,
+            words,
+            TEXT,
+        );
+    }
+}
+
+/// `InGameUI` mouse-over: the object's display name, with a warehouse's remaining cash
+/// (`TOOLTIP:SupplyWarehouse`), drawn as `Mouse::drawTooltip` while its cell is clear.
+fn cursor_tooltip(c: &mut Canvas, hud: &Hud, view: &View) {
+    let player = hud.player;
+    if hud.drag.is_some()
+        || hit_test(player, view.radar.as_ref(), hud.generals, hud.cursor).is_some()
+    {
+        return;
+    }
+    let Some(crate::input::Pick::Actor(id)) = crate::input::pick(view, player, hud.cursor) else {
+        return;
+    };
+    let core = player.world.core();
+    let Some(o) = core.object(id) else { return };
+    if !crate::presentation::visible(player, view, o) {
+        return;
+    }
+    let template = &player.templates[o.template].name;
+    let Some(name) = player
+        .control_bar
+        .names
+        .get(template)
+        .filter(|n| !n.is_empty())
+    else {
+        return;
+    };
+    let mut text = name.clone();
+    if let Some(cash) = crate::presentation::supply_cash(player, view, id)
+        && let Some(format) = player.control_bar.text.get("tooltip:supplywarehouse")
+    {
+        text += &printf(format, &[cash as f64]);
+    }
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    let width = lines
+        .iter()
+        .map(|l| text_width(l, SMALL))
+        .fold(0.0, f32::max);
+    let height = lines.len() as f32 * 9.0 * SMALL;
+    let [mut x, mut y] = [hud.cursor[0] + 20.0, hud.cursor[1]];
+    if x + width + 4.0 > crate::render::WIDTH {
+        x -= 20.0 + width;
+    }
+    if y + height + 4.0 > crate::render::HEIGHT {
+        y -= height;
+    }
+    c.fill([x, y, width + 4.0, height + 2.0], TIP_BACK);
+    c.open_rect([x, y, width + 4.0, height + 2.0], TIP_BORDER);
+    for (row, l) in lines.iter().enumerate() {
+        c.text_dropped(
+            x + 2.0,
+            y + 2.0 + row as f32 * 9.0 * SMALL,
+            SMALL,
+            l,
+            TIP_TEXT,
+        );
+    }
+}
+
+/// `GUI:Victory` or `GUI:Defeat` once the local player's match is decided.
+fn outcome(c: &mut Canvas, player: &Playback) {
+    let (Some(report), Some(local)) = (player.world.core().victory_report(), player.local) else {
+        return;
+    };
+    let label = if report.winners.contains(&local) {
+        "gui:victory"
+    } else if report.defeated.iter().any(|(p, _)| *p == local) {
+        "gui:defeat"
+    } else {
+        return;
+    };
+    let text = player
+        .control_bar
+        .text
+        .get(label)
+        .map_or(label, String::as_str);
+    let size = 3.0;
+    let x = (crate::render::WIDTH - text_width(text, size)) / 2.0;
+    c.text_dropped(x, 180.0, size, text, TEXT);
+}
+
+/// Health bars over the selection and the drag box.
+fn world_markers(c: &mut Canvas, hud: &Hud, view: &View) {
     let player = hud.player;
     let core = player.world.core();
     for id in crate::input::selection(player) {
@@ -337,40 +1105,16 @@ fn world_markers(c: &mut Canvas, hud: &Hud, view: &crate::terrain::View) {
         let Some([x, y]) = view.camera.project(top) else {
             continue;
         };
-        if y < TOP_BAR || y > PANEL_TOP {
-            continue;
-        }
         let ratio = (o.actor.health / player.world.max_health(id)).clamp(0.0, 1.0);
         c.rect(x - 16.0, y - 6.0, 32.0, 4.0, [0.05, 0.05, 0.05]);
         let color = if ratio > 0.5 {
-            GREEN
+            [0.0, 1.0, 0.0]
         } else if ratio > 0.25 {
-            GOLD
+            [1.0, 1.0, 0.0]
         } else {
-            RED
+            [1.0, 0.0, 0.0]
         };
         c.rect(x - 16.0, y - 6.0, 32.0 * ratio, 4.0, color);
-    }
-    // Warehouses include piles and docks; centers are delivery points, not stockpiles.
-    // Read only visible live objects so fog cannot disclose off-screen harvesting.
-    for o in core.objects() {
-        let Some(cash) = crate::presentation::supply_cash(player, view, o.actor.id) else {
-            continue;
-        };
-        let height = core.object_height(o.actor.id).unwrap_or(0.0).max(16.0);
-        let Some([x, y]) =
-            view.camera
-                .project([o.position[0], o.position[2] + height + 8.0, o.position[1]])
-        else {
-            continue;
-        };
-        if !(TOP_BAR + 14.0..PANEL_TOP).contains(&y) || !(0.0..1200.0).contains(&x) {
-            continue;
-        }
-        let label = format!("${cash}");
-        let w = label.len() as f32 * 7.2;
-        c.rect(x - w / 2.0 - 3.0, y - 3.0, w + 6.0, 14.0, PANEL);
-        c.text(x - w / 2.0, y, 1.2, &label, GOLD);
     }
     shot_lines(c, player, view);
     for at in player.world.core().beams() {
@@ -395,32 +1139,13 @@ fn world_markers(c: &mut Canvas, hud: &Hud, view: &crate::terrain::View) {
     if let Some(start) = hud.drag {
         let [x0, y0] = start;
         let [x1, y1] = hud.cursor;
-        let (x, y, w, h) = (x0.min(x1), y0.min(y1), (x1 - x0).abs(), (y1 - y0).abs());
-        c.rect(x, y, w, 1.5, GREEN);
-        c.rect(x, y + h, w, 1.5, GREEN);
-        c.rect(x, y, 1.5, h, GREEN);
-        c.rect(x + w, y, 1.5, h, GREEN);
-    }
-    let hint = match hud.mode {
-        Mode::Normal => None,
-        Mode::Place { unit, .. } => Some(format!(
-            "PLACE {}: CLICK TO BUILD, DRAG TO ROTATE, RIGHT CLICK CANCELS",
-            player.control_bar.names.get(unit).unwrap_or(unit)
-        )),
-        Mode::AttackMove => Some("ATTACK MOVE: CLICK THE GROUND".to_owned()),
-        Mode::Guard(_) => Some("GUARD: CLICK THE GROUND".to_owned()),
-        Mode::Rally(_) => Some("RALLY POINT: CLICK THE GROUND".to_owned()),
-        Mode::Power { .. } => {
-            Some("SPECIAL POWER: CLICK THE TARGET, RIGHT CLICK CANCELS".to_owned())
-        }
-    };
-    if let Some(hint) = hint {
-        c.text(24.0, 610.0, 1.5, &hint, GOLD);
+        let at = [x0.min(x1), y0.min(y1), (x1 - x0).abs(), (y1 - y0).abs()];
+        c.open_rect(at, [0.0, 1.0, 0.0, 1.0]);
     }
 }
 /// A dotted line along each recent shot, in the shooter's side color. No original
 /// weapon FX is ported; this only makes fights readable.
-fn shot_lines(c: &mut Canvas, player: &Playback, view: &crate::terrain::View) {
+fn shot_lines(c: &mut Canvas, player: &Playback, view: &View) {
     let core = player.world.core();
     let tick = player.world.tick();
     for e in &player.recent {
@@ -448,237 +1173,295 @@ fn shot_lines(c: &mut Canvas, player: &Playback, view: &crate::terrain::View) {
             [1.0, 0.7, 0.3]
         };
         let length = (to[0] - from[0]).hypot(to[1] - from[1]);
-        let dots = ((length / 6.0) as usize).clamp(1, 120);
+        let dots = ((length / 4.0) as usize).clamp(1, 160);
         for i in 0..=dots {
             let f = i as f32 / dots as f32;
             c.rect(
-                from[0] + (to[0] - from[0]) * f - 0.75,
-                from[1] + (to[1] - from[1]) * f - 0.75,
-                1.5,
-                1.5,
+                from[0] + (to[0] - from[0]) * f - 0.5,
+                from[1] + (to[1] - from[1]) * f - 0.5,
+                1.0,
+                1.0,
                 color,
             );
         }
-        c.rect(to[0] - 3.0, to[1] - 3.0, 6.0, 6.0, [1.0, 0.85, 0.3]);
+        c.rect(to[0] - 2.0, to[1] - 2.0, 4.0, 4.0, [1.0, 0.85, 0.3]);
     }
 }
-fn minimap(c: &mut Canvas, player: &Playback, view: &crate::terrain::View) {
-    let [mx, my, size] = MINIMAP;
-    c.rect(mx - 2.0, my - 2.0, size + 4.0, size + 4.0, MUTED);
-    let fog = &view.fog;
-    // Player::hasRadar: without a radar the minimap stays dark.
-    let radar = player
-        .local
-        .is_none_or(|p| player.world.core().has_radar(p));
-    if fog.inv <= 0.0 || !radar {
-        c.rect(mx, my, size, size, [0.05, 0.08, 0.05]);
+/// `W3DLeftHUDDraw` and `W3DRadar::draw` inside LeftHUD's one-pixel frame while the
+/// player has a radar (`Player::hasRadar`): map-aspect bars, the terrain image, object
+/// blips, the shroud, hero icons and the view box. Radar events are not ported.
+fn radar(c: &mut Canvas, player: &Playback, view: &View) {
+    let (Some(r), Some(w)) = (&view.radar, window(player, &format!("{BAR}LeftHUD"))) else {
         return;
-    }
-    let (cw, ch) = (size / fog.counts[0] as f32, size / fog.counts[1] as f32);
-    for y in 0..fog.counts[1] {
-        for x in 0..fog.counts[0] {
-            let v = f32::from(fog.pixels[(y * fog.counts[0] + x) as usize]) / 255.0;
-            c.rect(
-                mx + x as f32 * cw,
-                my + size - (y + 1) as f32 * ch,
-                cw + 0.5,
-                ch + 0.5,
-                [0.22 * v, 0.27 * v, 0.14 * v],
-            );
-        }
-    }
-    let to_map = |p: [f32; 2]| {
-        [
-            mx + (p[0] - fog.lo[0]) * fog.inv * cw,
-            my + size - (p[1] - fog.lo[1]) * fog.inv * ch,
-        ]
     };
     let core = player.world.core();
+    if player.local.is_some_and(|p| !core.has_radar(p)) {
+        return;
+    }
+    let f = |v: i32| v as f32;
+    let [x0, y0, x1, y1] = w.rect;
+    let area @ [px, py, width, height] = [x0 + 1, y0 + 1, x1 - x0 - 2, y1 - y0 - 2];
+    let (ul, lr) = r.draw_positions(area);
+    let (black, gray) = (
+        [0.0, 0.0, 0.0, 1.0],
+        [50.0 / 255.0, 50.0 / 255.0, 50.0 / 255.0, 1.0],
+    );
+    let bars = if r.wide(area) {
+        [
+            [px, py, width, ul[1] - py - 1],
+            [px, lr[1] + 1, width, py + height - lr[1] - 1],
+            [px, ul[1], width, 1],
+            [px, lr[1] + 1, width, 1],
+        ]
+    } else {
+        [
+            [px, py, ul[0] - px - 1, height],
+            [lr[0] + 1, py, width - (lr[0] - px) - 1, height],
+            [ul[0], py, 1, height],
+            [lr[0] + 1, py, 1, height],
+        ]
+    };
+    for (i, [x, y, w, h]) in bars.into_iter().enumerate() {
+        if w > 0 && h > 0 {
+            c.fill([f(x), f(y), f(w), f(h)], if i < 2 { black } else { gray });
+        }
+    }
+    let image = [f(ul[0]), f(ul[1]), f(lr[0] - ul[0]), f(lr[1] - ul[1])];
+    if let Some(region) = view.art.regions.get(crate::radar::IMAGE) {
+        c.image(image, region.uv, [1.0; 3]);
+    }
+    // A radar texel (y up) on the screen.
+    let (cw, ch) = (image[2] / CELLS as f32, image[3] / CELLS as f32);
+    let texel = |[x, y]: [i32; 2]| {
+        [
+            image[0] + f(x) * cw,
+            image[1] + f(CELLS - 1 - y) * ch,
+            cw,
+            ch,
+        ]
+    };
+    let sample = [r.size[0] / CELLS as f32, r.size[1] / CELLS as f32];
+    let to_radar = |p: [f32; 2]| [0, 1].map(|i| (p[i] / sample[i]).clamp(-1e6, 1e6) as i32);
+    let legal = |[x, y]: [i32; 2]| (0..CELLS).contains(&x) && (0..CELLS).contains(&y);
+    // Radar::addObject: other players' objects, then the local player's, each list
+    // ascending by RadarPriority with the newest first.
+    let fogged = |id| {
+        player.local.is_some_and(|local| {
+            !view.reveal
+                && crate::ghost::mobile_status(core, local, id) > crate::ghost::Status::Partial
+        })
+    };
+    let mut blips = vec![];
+    let mut heroes = vec![];
     for o in core.objects() {
-        let neutral = o.actor.player >= rsage_sim::objects::MAP_PLAYER_BASE;
-        if neutral && !player.templates[o.template].is_kind_of("STRUCTURE")
-            || core.contained_by(o.actor.id).is_some()
-            || o.actor.health <= 0.0
-            || !crate::presentation::visible(player, view, o)
-        {
+        let template = &player.templates[o.template];
+        let priority = player.control_bar.radar_priorities.get(&template.name);
+        let id = o.actor.id;
+        // isPriorityVisible: RADAR_PRIORITY_INVALID and NOT_ON_RADAR never show.
+        let Some(&priority) = priority.filter(|&&p| p >= 2) else {
+            continue;
+        };
+        let local = Some(o.actor.player) == player.local;
+        if core.contained_by(id).is_some() {
             continue;
         }
-        let color = if Some(o.actor.player) == player.local {
+        if local && template.is_kind_of("HERO") {
+            heroes.push(o.position);
+        }
+        // RADAR_PRIORITY_LOCAL_UNIT_ONLY shows only to its owner.
+        if fogged(id) || priority == 4 && !local && player.local.is_some() {
+            continue;
+        }
+        let mut alpha = 1.0;
+        if core.stealthed(id) {
+            let enemy = player
+                .local
+                .is_some_and(|l| rsage_sim::objects::relationship_enemies(l, o.actor.player));
+            if enemy && core.stealthed_undetected(id) && core.disguised_as(id).is_none() {
+                continue;
+            }
+            // Stealthed blips twinkle over a second, from alpha 32.
+            let scale = (player.world.tick() % 30) as f32 / 15.0;
+            let a = if scale > 0.0 {
+                (scale - 1.0) * 223.0 + 32.0
+            } else {
+                32.0
+            };
+            alpha = f32::from(a as i32 as u8) / 255.0;
+        }
+        // Player colors are not ported: the local player blue, others red, map players gray.
+        let [red, green, blue] = if local {
             [0.3, 0.7, 1.0]
-        } else if neutral {
+        } else if o.actor.player >= rsage_sim::objects::MAP_PLAYER_BASE {
             [0.7, 0.7, 0.7]
         } else {
             [1.0, 0.25, 0.2]
         };
-        let [x, y] = to_map([o.position[0], o.position[1]]);
-        c.rect(x - 1.0, y - 1.0, 2.5, 2.5, color);
+        let key = (local, priority, std::cmp::Reverse(id));
+        blips.push((
+            key,
+            to_radar([o.position[0], o.position[1]]),
+            [red, green, blue, alpha],
+        ));
     }
-    // Where the camera looks.
-    let [x, y] = to_map([view.camera.look_at()[0], view.camera.look_at()[1]]);
-    c.rect(x - 3.0, y - 0.5, 6.0, 1.0, WHITE);
-    c.rect(x - 0.5, y - 3.0, 1.0, 6.0, WHITE);
-}
-fn selection_panel(c: &mut Canvas, hud: &Hud) {
-    let player = hud.player;
-    let core = player.world.core();
-    let selected = crate::input::selection(player);
-    let (x, mut y) = (160.0, 648.0);
-    let shown = &selected;
-    if selected.len() > 3 {
-        c.text(
-            x,
-            y,
-            1.5,
-            &format!("{} UNITS SELECTED", selected.len()),
-            WHITE,
-        );
+    blips.sort_by_key(|b| b.0);
+    for (_, [x, y], color) in blips {
+        for p in [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]] {
+            if legal(p) {
+                c.fill(texel(p), color);
+            }
+        }
+    }
+    // W3DRadar::setShroudLevel: black, alpha 255 shrouded and 127 fogged, per texel.
+    let fog = &view.fog;
+    if player.local.is_some() && core.shroud().is_some() && !view.reveal && fog.inv > 0.0 {
+        let mut shroud = vec![0u8; (CELLS * CELLS) as usize];
+        for sy in 0..fog.counts[1] {
+            for sx in 0..fog.counts[0] {
+                let alpha = match fog.pixels[(sy * fog.counts[0] + sx) as usize] {
+                    crate::terrain::FOG_CLEAR => 0,
+                    crate::terrain::FOG_FOGGED => 127,
+                    _ => 255,
+                };
+                let corner = |i: u32, j: u32| {
+                    r.world_to_radar([
+                        fog.lo[0] + i as f32 / fog.inv,
+                        fog.lo[1] + j as f32 / fog.inv,
+                    ])
+                };
+                let ([lx, ly], [hx, hy]) = (corner(sx, sy), corner(sx + 1, sy + 1));
+                for y in ly..=hy {
+                    for x in lx..=hx {
+                        shroud[(y * CELLS + x) as usize] = alpha;
+                    }
+                }
+            }
+        }
+        for y in 0..CELLS {
+            let row = &shroud[(y * CELLS) as usize..][..CELLS as usize];
+            let mut x = 0;
+            while x < CELLS {
+                let alpha = row[x as usize];
+                let run = row[x as usize..]
+                    .iter()
+                    .take_while(|&&a| a == alpha)
+                    .count() as i32;
+                if alpha > 0 {
+                    let [tx, ty, _, _] = texel([x, y]);
+                    c.fill(
+                        [tx, ty, cw * f(run), ch],
+                        [0.0, 0.0, 0.0, f32::from(alpha) / 255.0],
+                    );
+                }
+                x += run;
+            }
+        }
+    }
+    // radarToPixel: integer radar cells to pixels of the scaled image.
+    let (sw, sh) = (lr[0] - ul[0], lr[1] - ul[1]);
+    let to_pixel = |[x, y]: [i32; 2]| {
+        [
+            f(x * sw / CELLS + ul[0]),
+            f((CELLS - 1 - y) * sh / CELLS + ul[1]),
+        ]
+    };
+    // drawHeroIcon: HeroReticle centered on the local player's heroes.
+    if let Some(icon) = view.art.regions.get("HeroReticle") {
+        let [iw, ih] = icon.size.map(|v| v as i32);
+        for p in heroes {
+            let [x, y] = to_pixel(to_radar([p[0], p[1]]));
+            let at = [x - f(iw / 2 - 1), y - f(ih / 2), f(iw), f(ih)];
+            c.image(at, icon.uv, [1.0; 3]);
+        }
+    }
+    // drawViewBox: the screen corners at the terrain average Z, clipped to LeftHUD.
+    let z = r.terrain_average_z;
+    let corners = [[0.0, 0.0], [WIDTH, 0.0], [WIDTH, HEIGHT], [0.0, HEIGHT]].map(|at| {
+        let (eye, dir) = view.camera.ray(at);
+        let t = (z - eye[1]) / dir[1];
+        (t > 0.0).then(|| to_pixel(to_radar([eye[0] + t * dir[0], eye[2] + t * dir[2]])))
+    });
+    let [Some(a), Some(b), Some(d), Some(e)] = corners else {
         return;
-    }
-    for &id in shown.iter().take(3) {
-        let Some(o) = core.object(id) else { continue };
-        let template = &player.templates[o.template].name;
-        let title = player.control_bar.names.get(template).unwrap_or(template);
-        let title: String = format!("{title} #{id}").chars().take(44).collect();
-        c.text(x, y, 1.1, &title, WHITE);
-        let ratio = (o.actor.health / player.world.max_health(id)).clamp(0.0, 1.0);
-        c.rect(x, y + 11.0, 200.0, 4.0, MUTED);
-        c.rect(x, y + 11.0, 200.0 * ratio, 4.0, GREEN);
-        c.text(
-            x + 206.0,
-            y + 10.0,
-            1.0,
-            &format!("{:.0}/{:.0}", o.actor.health, player.world.max_health(id)),
-            WHITE,
-        );
-        let mut status = String::new();
-        if let Some(site) = core.construction_report().and_then(|r| r.sites.get(&id))
-            && site.under_construction
-        {
-            status = format!("CONSTRUCTION {:.1}%", site.percent);
-        } else if let Some(cash) = core.warehouse_cash(id) {
-            status = format!("SUPPLIES ${cash}");
-        } else if let Some((label, _)) = crate::presentation::ai_label(player, id) {
-            status = label;
-            if let Some(boxes) = core.truck_boxes(id) {
-                status += &format!(" / BOXES {boxes}");
-            }
+    };
+    let (top, bottom) = (
+        [225.0 / 255.0, 225.0 / 255.0, 0.0, 1.0],
+        [158.0 / 255.0, 158.0 / 255.0, 0.0, 1.0],
+    );
+    let clip = [f(x0), f(y0), f(x1), f(y1)];
+    for (from, to, start, end) in [
+        (a, b, top, top),
+        (b, d, top, bottom),
+        (d, e, bottom, bottom),
+        (e, a, bottom, top),
+    ] {
+        if let Some((p, q)) = clip_line(from, to, clip) {
+            c.line(p.map(|v| v + 0.5), q.map(|v| v + 0.5), 1.0, start, end);
         }
-        let status: String = status.chars().take(44).collect();
-        c.text(x, y + 18.0, 1.0, &status, GOLD);
-        y += 30.0;
-    }
-    for (row, entry) in crate::input::queue_rows(player).iter().take(5).enumerate() {
-        let [rx, ry, w, h] = queue_rect(row);
-        c.rect(rx, ry, w, h, BUTTON);
-        c.rect(rx, ry, w * entry.percent / 100.0, h, BUTTON_DONE);
-        let label: String = entry.label.chars().take(38).collect();
-        c.text(rx + 4.0, ry + 3.0, 1.1, &label, WHITE);
     }
 }
-fn command_grid(c: &mut Canvas, hud: &Hud) {
-    let slots = crate::input::command_slots(hud.player);
-    let cursor = hud.cursor;
-    let mut tooltip = None;
-    for slot in &slots {
-        let rect = slot_rect(slot.slot);
-        let [x, y, w, h] = rect;
-        let hot = inside(cursor, rect);
-        let (back, text) = match slot.availability {
-            Availability::Ready => (if hot { BUTTON_HOT } else { BUTTON }, WHITE),
-            Availability::Done => (BUTTON_DONE, GREEN),
-            _ => (BUTTON_OFF, MUTED),
-        };
-        c.rect(x, y, w, h, back);
-        let image = hud.view.and_then(|view| {
-            let name = hud
-                .player
-                .control_bar
-                .button_images
-                .get(&slot.button.name)?;
-            view.art.regions.get(name).copied()
-        });
-        if let Some(uv) = image {
-            let tint = match slot.availability {
-                Availability::Ready if inside(hud.cursor, rect) => [1.2; 3],
-                Availability::Ready => [1.0; 3],
-                Availability::Done => [0.55, 0.8, 0.55],
-                _ => [0.3; 3],
-            };
-            c.image([x + 2.0, y + 2.0, w - 4.0, h - 4.0], uv, tint);
-            c.rect(x + 2.0, y + h - 13.0, w - 4.0, 11.0, PANEL);
-        } else {
-            for (line, words) in wrap(&slot.label, 13).iter().take(3).enumerate() {
-                c.text(x + 3.0, y + 4.0 + line as f32 * 9.0, 1.0, words, text);
+/// `ClipLine2D` against the region `[x0, y0, x1, y1]` (Liang-Barsky).
+fn clip_line(a: [f32; 2], b: [f32; 2], [x0, y0, x1, y1]: [f32; 4]) -> Option<([f32; 2], [f32; 2])> {
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    for (p, q) in [
+        (-d[0], a[0] - x0),
+        (d[0], x1 - a[0]),
+        (-d[1], a[1] - y0),
+        (d[1], y1 - a[1]),
+    ] {
+        if p == 0.0 {
+            if q < 0.0 {
+                return None;
             }
-        }
-        if let Some(cost) = slot.cost.filter(|&cost| cost > 0) {
-            c.text(x + 3.0, y + h - 10.0, 1.0, &format!("${cost}"), GOLD);
-        }
-        if let Some(key) = slot.hotkey {
-            c.text(x + w - 9.0, y + h - 10.0, 1.0, &key.to_string(), GREEN);
-        }
-        if hot {
-            tooltip = Some(slot);
+        } else if p < 0.0 {
+            lo = lo.max(q / p);
+        } else {
+            hi = hi.min(q / p);
         }
     }
-    if let Some(slot) = tooltip {
-        let text = match slot.availability {
-            Availability::Ready => slot.label.clone(),
-            Availability::NotReady => format!("{} (RECHARGING)", slot.label),
-            Availability::Done => format!("{} (DONE OR IN PROGRESS)", slot.label),
-            _ => format!("{} (UNAVAILABLE)", slot.label),
-        };
-        c.text(GRID[0], 646.0, 1.2, &text, WHITE);
-    }
+    let at = |t: f32| [a[0] + d[0] * t, a[1] + d[1] * t];
+    (lo <= hi).then(|| (at(lo), at(hi)))
 }
 /// Greedy word wrap for the 6-pixel-per-character font.
 fn wrap(text: &str, width: usize) -> Vec<String> {
     let mut lines: Vec<String> = vec![];
-    for word in text.split_whitespace() {
-        match lines.last_mut() {
-            Some(line) if line.len() + 1 + word.len() <= width => {
-                line.push(' ');
-                line.push_str(word);
+    for paragraph in text.split('\n') {
+        let mut fresh = true;
+        for word in paragraph.split_whitespace() {
+            match lines.last_mut() {
+                Some(line) if !fresh && line.len() + 1 + word.len() <= width => {
+                    line.push(' ');
+                    line.push_str(word);
+                }
+                _ => lines.push(word.chars().take(width).collect()),
             }
-            _ => lines.push(word.chars().take(width).collect()),
+            fresh = false;
         }
     }
     lines
 }
-fn controls(c: &mut Canvas, hud: &Hud) {
-    let player = hud.player;
-    for (x, y, width, action, label) in BUTTONS {
-        let hot = inside(hud.cursor, [x, y, width, 26.0]);
-        c.rect(x, y, width, 26.0, if hot { BUTTON_HOT } else { BUTTON });
-        let label = match action {
-            Action::Pause if player.paused => "PLAY",
-            _ => label,
-        };
-        c.text(x + 6.0, y + 9.0, 1.1, label, WHITE);
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn interface_strings_format_like_the_original() {
+        assert_eq!(super::printf("$ %d", &[10000.0]), "$ 10000");
+        assert_eq!(super::printf("Building: %.0f%%", &[45.7]), "Building: 45%");
+        assert_eq!(super::printf("\n $%d remain", &[750.0]), "\n $750 remain");
+        assert_eq!(super::wrap("one two\nthree", 7), ["one two", "three"]);
     }
-    c.text(
-        1056.0,
-        648.0,
-        1.2,
-        &format!("SPEED {}", player.speed_label()),
-        GOLD,
-    );
-    for (row, line) in [
-        "LEFT SELECT/DRAG BOX",
-        "RIGHT COMMAND/DRAG PAN",
-        "MIDDLE DRAG/Q E ORBIT",
-        "WASD ARROWS WHEEL",
-    ]
-    .iter()
-    .enumerate()
-    {
-        c.text(1056.0, 752.0 + 10.0 * row as f32, 0.95, line, MUTED);
+    #[test]
+    fn the_build_clock_darkens_only_the_remaining_sweep() {
+        let mut c = crate::render::Canvas::default();
+        super::remaining_clock(&mut c, [0.0, 0.0, 50.0, 44.0], 100.0, [0.0; 4]);
+        assert!(c.vertices.is_empty(), "complete builds draw no clock");
+        super::remaining_clock(&mut c, [0.0, 0.0, 50.0, 44.0], 0.0, [0.0; 4]);
+        // Eight half edges cover the whole button.
+        assert_eq!(c.vertices.len(), 8 * 3);
+        let mut c = crate::render::Canvas::default();
+        super::remaining_clock(&mut c, [0.0, 0.0, 50.0, 44.0], 50.0, [0.0; 4]);
+        assert_eq!(c.vertices.len(), 4 * 3, "half built: the left half remains");
+        assert_eq!(c.vertices[1].position().map(f32::round), [25.0, 44.0]);
     }
-    c.text(
-        160.0,
-        786.0,
-        1.0,
-        "CTRL+0-9 GROUP / 0-9 RECALL / C HOME / F FOG / G GRID / X STOP / DEL SELL / P SAVE / SPACE PAUSE / ESC CANCEL OR EXIT",
-        MUTED,
-    );
 }

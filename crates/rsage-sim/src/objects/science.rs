@@ -28,6 +28,11 @@ impl World {
     pub fn rank_of(&self, player: u32) -> Option<&PlayerRank> {
         self.ranks.get(&player)
     }
+    /// `Player::getSkillPointsLevelDown`: the points the current rank required.
+    pub fn skill_points_level_down(&self, player: u32) -> Option<i32> {
+        let level = self.ranks.get(&player)?.level;
+        Some(self.retained.science.rank(level).map_or(0, |r| r.needed))
+    }
     /// `Player::hasScience`.
     pub fn has_science(&self, player: u32, science: &str) -> bool {
         self.ranks.get(&player).is_some_and(|r| r.has(science))

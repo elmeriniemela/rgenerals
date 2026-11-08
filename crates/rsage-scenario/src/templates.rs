@@ -27,7 +27,52 @@ pub struct ControlBar {
     pub scaffolds: BTreeMap<String, (String, Option<String>)>,
     /// Template name -> translated `DisplayName`.
     pub names: BTreeMap<String, String>,
+    /// Template name -> `SelectPortrait`, `ButtonImage` and its `UpgradeCameo1..5` (slot, upgrade).
+    pub portraits: BTreeMap<String, String>,
+    pub template_images: BTreeMap<String, String>,
+    pub upgrade_cameos: BTreeMap<String, Vec<(usize, String)>>,
+    /// Upgrade name -> `ButtonImage` (production queue cameo).
+    pub upgrade_images: BTreeMap<String, String>,
+    /// Button name -> translated `DescriptLabel` and `ButtonBorderType`.
+    pub descriptions: BTreeMap<String, String>,
+    pub borders: BTreeMap<String, String>,
+    /// PlayerTemplate name -> `Side`.
+    pub sides: BTreeMap<String, String>,
+    /// Side -> its `ControlBarScheme` with the largest `ScreenCreationRes`
+    /// (`setControlBarSchemeByPlayerTemplate`).
+    pub schemes: BTreeMap<String, Vec<Entry>>,
+    /// The stock control bar, generals' promotion and build tooltip window layouts.
+    pub windows: Vec<rsage_assets::wnd::Window>,
+    /// Lowercased `generals.csf` label -> text, for the interface's fixed strings.
+    pub text: BTreeMap<String, String>,
+    /// Template name -> `RadarPriority` index (`RadarPriorityNames`; absent is
+    /// RADAR_PRIORITY_INVALID).
+    pub radar_priorities: BTreeMap<String, i32>,
+    /// `WaterTransparency` `RadarWaterColor` (0-255).
+    pub radar_water: Option<[i32; 3]>,
 }
+/// Fixed interface strings the control bar formats (`TheGameText->fetch`).
+const INTERFACE_TEXT: [&str; 12] = [
+    "GUI:ControlBarMoneyDisplay",
+    "CONTROLBAR:UnderConstructionDesc",
+    "TOOLTIP:Cost",
+    "TOOLTIP:ScienceCost",
+    "TOOLTIP:SupplyWarehouse",
+    "GUI:Victory",
+    "GUI:Defeat",
+    "SCIENCE:Rank1",
+    "SCIENCE:Rank2",
+    "SCIENCE:Rank3",
+    "SCIENCE:Rank4",
+    "SCIENCE:Rank5",
+];
+/// Window layouts the control bar loads (`ControlBar::init`, `GeneralsExpPoints`,
+/// `ControlBarPopupDescription`).
+const LAYOUTS: [&str; 3] = [
+    "window/controlbar.wnd",
+    "window/generalsexppoints.wnd",
+    "window/controlbarpopupdescription.wnd",
+];
 pub struct Store {
     pub(crate) catalog: Catalog,
     things: Things,
@@ -859,9 +904,71 @@ impl Store {
             .and_then(|bytes| rsage_assets::csf::parse(&bytes).ok())
             .unwrap_or_default();
         let translate = |label: &str| strings.get(&label.to_ascii_lowercase()).cloned();
+        let last = |fields: &[Entry], key: &str| {
+            fields
+                .iter()
+                .rev()
+                .find(|e| e.token == key)
+                .and_then(|e| text(&e.value))
+        };
         let mut bar = ControlBar::default();
+        for label in INTERFACE_TEXT {
+            if let Some(value) = translate(label) {
+                bar.text.insert(label.to_ascii_lowercase(), value);
+            }
+        }
+        bar.radar_water = self
+            .catalog
+            .of_kind("WaterTransparency")
+            .flat_map(|b| &b.fields)
+            .filter(|e| e.token == "RadarWaterColor")
+            .last()
+            .and_then(|e| match &e.value {
+                Value::Ints(v) if v.len() >= 3 => Some([v[0], v[1], v[2]]),
+                _ => None,
+            });
+        for path in LAYOUTS {
+            let parsed = vfs
+                .read(path)
+                .ok()
+                .and_then(|bytes| rsage_assets::wnd::parse(&String::from_utf8_lossy(&bytes)).ok());
+            bar.windows.extend(parsed.unwrap_or_default());
+        }
+        for label in bar.windows.iter().filter_map(|w| w.text.as_deref()) {
+            if let Some(value) = translate(label) {
+                bar.text.insert(label.to_ascii_lowercase(), value);
+            }
+        }
+        let width = |fields: &[Entry]| match fields.iter().find(|e| e.token == "ScreenCreationRes")
+        {
+            Some(Entry {
+                value: Value::Ints(v),
+                ..
+            }) => v.first().copied().unwrap_or(0),
+            _ => 0,
+        };
+        for block in self.catalog.of_kind("ControlBarScheme") {
+            let Some(side) = last(&block.fields, "Side") else {
+                continue;
+            };
+            if bar
+                .schemes
+                .get(&side)
+                .is_none_or(|kept| width(kept) < width(&block.fields))
+            {
+                bar.schemes.insert(side, block.fields.clone());
+            }
+        }
+        for block in self.catalog.of_kind("Upgrade") {
+            if let Some(image) = last(&block.fields, "ButtonImage") {
+                bar.upgrade_images.insert(block.name().to_owned(), image);
+            }
+        }
         for block in self.catalog.of_kind("PlayerTemplate") {
             let name = block.name().to_owned();
+            if let Some(side) = last(&block.fields, "Side") {
+                bar.sides.insert(name.clone(), side);
+            }
             bar.purchase_sets
                 .insert(name.clone(), self.purchase_sets(&name));
         }
@@ -911,6 +1018,22 @@ impl Store {
                 .and_then(|label| translate(&label))
             {
                 bar.names.insert(t.name.clone(), name);
+            }
+            if let Some(&Value::Index(priority)) = thing.field("RadarPriority") {
+                bar.radar_priorities.insert(t.name.clone(), priority);
+            }
+            if let Some(image) = thing.field("SelectPortrait").and_then(text) {
+                bar.portraits.insert(t.name.clone(), image);
+            }
+            if let Some(image) = thing.field("ButtonImage").and_then(text) {
+                bar.template_images.insert(t.name.clone(), image);
+            }
+            let cameos: Vec<(usize, String)> = (1..=5)
+                .filter_map(|i| Some((i, thing.field(&format!("UpgradeCameo{i}")).and_then(text)?)))
+                .filter(|(_, u)| !u.eq_ignore_ascii_case("None"))
+                .collect();
+            if !cameos.is_empty() {
+                bar.upgrade_cameos.insert(t.name.clone(), cameos);
             }
             let Some(set) = thing.field("CommandSet").and_then(text) else {
                 continue;
@@ -963,6 +1086,14 @@ impl Store {
                 .and_then(|label| translate(&label))
             {
                 bar.labels.insert(block.name().to_owned(), label);
+            }
+            if let Some(label) =
+                last(&block.fields, "DescriptLabel").and_then(|label| translate(&label))
+            {
+                bar.descriptions.insert(block.name().to_owned(), label);
+            }
+            if let Some(border) = last(&block.fields, "ButtonBorderType") {
+                bar.borders.insert(block.name().to_owned(), border);
             }
         }
         bar

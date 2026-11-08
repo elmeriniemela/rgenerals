@@ -2,38 +2,51 @@ use std::{error::Error, sync::Arc};
 use wgpu::util::DeviceExt;
 use winit::window::Window;
 
-pub const WIDTH: f32 = 1200.0;
-pub const HEIGHT: f32 = 800.0;
+/// The stock interface's creation resolution (`CREATIONRESOLUTION: 800 600`): the HUD,
+/// picking and camera share this logical canvas, letterboxed into the window.
+pub const WIDTH: f32 = 800.0;
+pub const HEIGHT: f32 = 600.0;
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Vertex {
     position: [f32; 2],
-    color: [f32; 3],
+    color: [f32; 4],
     uv: [f32; 2],
+    /// 1 draws the texel as luminance (`Display::DRAW_IMAGE_GRAYSCALE`).
+    gray: f32,
+}
+#[cfg(test)]
+impl Vertex {
+    /// Back to logical canvas pixels.
+    pub fn position(&self) -> [f32; 2] {
+        [
+            (self.position[0] + 1.0) / 2.0 * WIDTH,
+            (1.0 - self.position[1]) / 2.0 * HEIGHT,
+        ]
+    }
 }
 #[derive(Default)]
 pub struct Canvas {
     pub vertices: Vec<Vertex>,
 }
+const WHITE_TEXEL: [f32; 2] = [0.5 / crate::ui_art::SIZE as f32; 2];
 impl Canvas {
-    pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: [f32; 3]) {
-        for [px, py] in [
-            [x, y],
-            [x + w, y],
-            [x, y + h],
-            [x, y + h],
-            [x + w, y],
-            [x + w, y + h],
-        ] {
-            self.vertices.push(Vertex {
-                position: [px / WIDTH * 2.0 - 1.0, 1.0 - py / HEIGHT * 2.0],
-                color,
-                uv: [0.5 / crate::ui_art::SIZE as f32; 2],
-            });
-        }
+    fn push(&mut self, [px, py]: [f32; 2], color: [f32; 4], uv: [f32; 2], gray: bool) {
+        self.vertices.push(Vertex {
+            position: [px / WIDTH * 2.0 - 1.0, 1.0 - py / HEIGHT * 2.0],
+            color,
+            uv,
+            gray: f32::from(u8::from(gray)),
+        });
     }
-    pub fn image(&mut self, [x, y, w, h]: [f32; 4], [u0, v0, u1, v1]: [f32; 4], color: [f32; 3]) {
-        for ([px, py], uv) in [
+    fn quad(
+        &mut self,
+        [x, y, w, h]: [f32; 4],
+        [u0, v0, u1, v1]: [f32; 4],
+        color: [f32; 4],
+        gray: bool,
+    ) {
+        for (p, uv) in [
             ([x, y], [u0, v0]),
             ([x + w, y], [u1, v0]),
             ([x, y + h], [u0, v1]),
@@ -41,12 +54,58 @@ impl Canvas {
             ([x + w, y], [u1, v0]),
             ([x + w, y + h], [u1, v1]),
         ] {
-            self.vertices.push(Vertex {
-                position: [px / WIDTH * 2.0 - 1.0, 1.0 - py / HEIGHT * 2.0],
-                color,
-                uv,
-            });
+            self.push(p, color, uv, gray);
         }
+    }
+    pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, [r, g, b]: [f32; 3]) {
+        self.fill([x, y, w, h], [r, g, b, 1.0]);
+    }
+    pub fn fill(&mut self, rect: [f32; 4], color: [f32; 4]) {
+        let [u, v] = WHITE_TEXEL;
+        self.quad(rect, [u, v, u, v], color, false);
+    }
+    /// `Display::drawOpenRect` with a one pixel line.
+    pub fn open_rect(&mut self, [x, y, w, h]: [f32; 4], color: [f32; 4]) {
+        self.fill([x, y, w, 1.0], color);
+        self.fill([x, y + h - 1.0, w, 1.0], color);
+        self.fill([x, y + 1.0, 1.0, h - 2.0], color);
+        self.fill([x + w - 1.0, y + 1.0, 1.0, h - 2.0], color);
+    }
+    pub fn triangle(&mut self, points: [[f32; 2]; 3], color: [f32; 4]) {
+        for p in points {
+            self.push(p, color, WHITE_TEXEL, false);
+        }
+    }
+    /// `Display::drawLine`, shaded from `start` at `a` to `end` at `b`.
+    pub fn line(&mut self, a: [f32; 2], b: [f32; 2], width: f32, start: [f32; 4], end: [f32; 4]) {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let length = dx.hypot(dy);
+        if length == 0.0 {
+            return;
+        }
+        let n = [-dy / length * width / 2.0, dx / length * width / 2.0];
+        let corners = [
+            [a[0] + n[0], a[1] + n[1]],
+            [a[0] - n[0], a[1] - n[1]],
+            [b[0] + n[0], b[1] + n[1]],
+            [b[0] - n[0], b[1] - n[1]],
+        ];
+        for (i, color) in [
+            (0, start),
+            (1, start),
+            (2, end),
+            (2, end),
+            (1, start),
+            (3, end),
+        ] {
+            self.push(corners[i], color, WHITE_TEXEL, false);
+        }
+    }
+    pub fn image(&mut self, rect: [f32; 4], uv: [f32; 4], [r, g, b]: [f32; 3]) {
+        self.quad(rect, uv, [r, g, b, 1.0], false);
+    }
+    pub fn image_gray(&mut self, rect: [f32; 4], uv: [f32; 4]) {
+        self.quad(rect, uv, [1.0; 4], true);
     }
     pub fn text(&mut self, x: f32, y: f32, size: f32, text: &str, color: [f32; 3]) {
         for (index, ch) in text.to_ascii_uppercase().chars().enumerate() {
@@ -66,8 +125,16 @@ impl Canvas {
             }
         }
     }
+    /// Text with the windows' black drop border (`DisplayString::draw` drop color).
+    pub fn text_dropped(&mut self, x: f32, y: f32, size: f32, text: &str, color: [f32; 3]) {
+        self.text(x + 1.0, y + 1.0, size, text, [0.0; 3]);
+        self.text(x, y, size, text, color);
+    }
 }
-
+/// Width of `text` in the viewer's 6-pixel-advance font.
+pub fn text_width(text: &str, size: f32) -> f32 {
+    text.chars().count() as f32 * 6.0 * size
+}
 pub struct Renderer {
     instance: wgpu::Instance,
     window: Arc<Window>,
@@ -134,7 +201,7 @@ impl Renderer {
             immediate_size: 0,
         });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("diagnostic quads"),
+            label: Some("interface quads"),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
                 module: &shader,
@@ -143,7 +210,7 @@ impl Renderer {
                 buffers: &[wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<Vertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0=>Float32x2,1=>Float32x3,2=>Float32x2],
+                    attributes: &wgpu::vertex_attr_array![0=>Float32x2,1=>Float32x4,2=>Float32x2,3=>Float32],
                 }],
             },
             primitive: Default::default(),

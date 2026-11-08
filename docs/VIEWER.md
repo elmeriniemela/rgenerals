@@ -18,9 +18,10 @@ cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json --paused
 driver are needed for viewing; automated verification needs neither. Packages:
 [README](README.md#build-and-try-it).
 
-The top panel shows the tick, state checksum and, at the tick limit, whether the
-scenario's assertions passed. The bottom panel lists each selected unit's health,
-shots and AI state, plus the latest "not ported" boundary.
+The screen shows only the stock in-game interface ([Stock interface](#stock-interface)).
+Developer controls without a stock window (pause, step, restart, speed, spectate, the
+pathfinder overlay, session save) are keys only; the terminal reports speed changes,
+issued commands and the tick limit's assertion result.
 
 | Control | Action |
 |---|---|
@@ -28,24 +29,23 @@ shots and AI state, plus the latest "not ported" boundary.
 | Left drag | Box-select your units |
 | Right click | Context command: attack an enemy; move; rally point for a selected producer; Dozer on your structure resumes or repairs; truck on supplies docks; unit on a transport or building enters |
 | Ctrl / Alt plus right click | Attack-move / guard the ground point |
-| Command bar buttons or their letter | The selected object's stock command set (below) |
+| Command buttons or their letter | The selected object's stock command set (below) |
+| Production queue button | Cancel that entry |
+| General button (top right of the bar) | Open/close the generals' promotions |
 | Ctrl+digit, digit | Assign, recall a control group |
-| Minimap click | Look there |
+| Radar click | Look there |
 | Mouse at the window edge, WASD, right drag | Pan (a command letter wins over WASD while its button shows) |
 | Q/E, middle drag / wheel | Orbit / zoom |
 | C | Back to your units |
 | F | Spectate: drop the fog (no gameplay effect) |
-| G | Toggle the pathfinder classification overlay (green ground, red cliff, blue water, amber pinched, magenta structures) |
+| G | Toggle the pathfinder classification overlay (green ground, red cliff, blue water, amber pinched, magenta structures; polygon water only, no routes) |
 | X / Delete | Stop / sell the selection |
-| Space or Pause/Play | Pause/resume |
-| Right arrow or Step | Pause and advance exactly one simulation tick |
-| F5 or Restart | Restore initial world, RNG, command cursor and indicators |
-| Minus / Plus or Slower/Faster | 0.25x, 0.5x, 1x, 2x, 4x or 8x playback |
+| Space | Pause/resume |
+| Right arrow | Pause and advance exactly one simulation tick |
+| F5 | Restore initial world, RNG, command cursor and indicators |
+| Minus / Plus | 0.25x, 0.5x, 1x, 2x, 4x or 8x playback |
 | P | Save the session scenario |
 | Escape | Cancel the armed command, else exit |
-
-The top bar shows the time, money and power; the bottom panel the minimap, selection and
-production queue (click a row to cancel it), the command grid and playback controls.
 
 While focused, the window confines the visible cursor so holding it against an edge
 keeps panning the camera. Alt-Tab releases it; returning to the viewer confines it
@@ -62,17 +62,14 @@ cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json
 
 You are USA (north) against the stock USA AI on Tournament Desert. The command grid
 (`ControlBar::getCommandAvailability`, `processCommandUI`) shows the selection's stock
-`CommandSet` slots with their `generals.csf` labels and hotkeys, odd slots on the top row;
-stock ButtonImage artwork fills the buttons, with labels on hover and costs/hotkeys
-overlaid; dim buttons are restricted, green ones done or in progress. Dozer buttons arm a placement:
+`CommandSet` slots in `ButtonCommand01`-`14` with their `generals.csf` hotkeys
+([Stock interface](#stock-interface)). Dozer buttons arm a placement:
 a ghost follows the cursor, green when `isLocationLegalToBuild` passes; press to anchor,
 drag to rotate, release to build, right click to cancel. Attack-move, guard and rally
 buttons arm the next ground click. A group shows OK_FOR_MULTI_SELECT buttons only.
-The bottom panel uses the stock faction frame artwork with the existing minimap,
-selection and playback layout. Visible supply warehouses show their remaining cash
-above the pile/dock; delivery centers and GLA Supply Stashes do not hold finite supplies.
-Boundaries: no tooltips' description text,
-special powers, sciences and other unported commands stay gray, a rising model stands in
+Hovering a visible object shows its stock mouse-over tooltip; a supply warehouse's adds
+its remaining cash. Boundaries: special powers, sciences and other unported commands
+stay gray, a rising model stands in
 for the construction clip plane inside the stock scaffold, and the fog is multiplied into terrain. Models follow the body's
 REALLYDAMAGED and RUBBLE states; dotted lines mark recent shots until weapon FX are ported. Fog draws only the local
 player's view (`getShroudedStatus`): other players' objects draw and pick while a cell they
@@ -131,19 +128,74 @@ Each template with `SKL.ANIM` clips animates per actor from its conditions (DYIN
 USING_WEAPON_A, then MOVING, else the first default idle clip); other models stay static. Random
 idle selection, transitions and vehicle turrets are not ported.
 
-## Stock interface artwork
+## Stock interface
 
-`CommandButton::ButtonImage` resolves through the catalog's `MappedImage` definitions.
-`Image::parseImageCoords` supplies the stock rectangles; localized English sheets
-precede common art, with DDS replacement precedence inside each directory. The viewer
-packs the referenced rectangles into one bounded atlas and uploads it once. The same
-headless preparation serves both the command grid and promotions. Missing images keep
-the text fallback; rotated mapped images and atlas overflow reject explicitly.
-This adds original artwork, not the original window layout, fonts or complete tooltips.
+The HUD draws only stock windows on the 800x600 creation-resolution canvas
+(`CREATIONRESOLUTION`), letterboxed into the window; picking and the camera share it.
+Rectangles come from the installed `ControlBar.wnd`, `GeneralsExpPoints.wnd` and
+`ControlBarPopupDescription.wnd` (`rsage_assets::wnd`); the local side's
+`ControlBarScheme` (largest `ScreenCreationRes`) supplies the frame `ImagePart`s by
+layer (5-3 behind the windows, 2-0 in front), button images, border and clock colors,
+and moves the options, idle worker, beacon, communicator, money, power, general,
+minimize and under-attack windows to its corners (`ControlBarScheme::init`).
 
-Supply labels read the warehouse's remaining boxes times `ValuePerSupplyBox`;
-only visible live warehouses display them, so fogged buildings cannot reveal harvesting.
-The selected warehouse's status also shows its remaining cash. Source-derived/local
-integration evidence: installed viewer preparation checks localized artwork and supply
-cash; HUD preparation leaves the authoritative checksum unchanged. GPU appearance
-remains pending in [UAT](UAT.md).
+| Window | Shows | Source |
+|---|---|---|
+| LeftHUD | Radar (below), only with a radar; a click on the image looks there | `W3DLeftHUDDraw`, `LeftHUDInput` |
+| CommandWindow | Command buttons: ButtonImage; restricted grayscale, done/in production 0x90 dimmed, recharging in color; type border color; `Cameo_hilited` on hover | `W3DGadgetPushButtonImageDrawOne`, `setCommandBarBorder` |
+| UnderConstructionWindow | Cancel button and `CONTROLBAR:UnderConstructionDesc` | `populateUnderConstruction` |
+| RightHUD | Scheme logo without a portrait; one object's `SelectPortrait`, veterancy chevron and `UpgradeCameo` icons (gray until owned) | `setPortraitByObject` |
+| ProductionQueueWindow | While producing: queue ButtonImages, the first with the remaining build clock; empty slots the scheme's queue image | `populateBuildQueue`, `drawRemainingRectClock` |
+| MoneyDisplay, PowerWindow | `GUI:ControlBarMoneyDisplay`; log-scale power bar and consumption slider | `InGameUI::update`, `W3DPowerDraw` |
+| GeneralsExp, ButtonGeneral | Rank progress bar; the general button toggles the promotions window | `W3DCommandBarGenExpDraw` |
+| GeneralsExpPoints | PowerPurchaseImage, rank title, points, experience, rank 1/3/8 science buttons, captions | `populatePurchaseScience` |
+| ControlBarPopupDescription | Hovered button's name, `TOOLTIP:Cost` and DescriptLabel, growing upward to at least 102 pixels | `populateBuildTooltipLayout` |
+| Mouse tooltip | Hovered visible object's DisplayName plus `TOOLTIP:SupplyWarehouse` | `InGameUI` mouse-over, `Mouse::drawTooltip` |
+
+`MappedImage` rectangles (`Image::parseImageCoords`; localized sheets precede common art,
+DDS replacement precedence per directory; ROTATED_90_CLOCKWISE pages turned upright) are
+shelf-packed tallest first into one bounded atlas uploaded once; overflow rejects
+explicitly. Selected units keep health bars; recent shots draw dotted lines and
+Particle Cannon beams a column until weapon FX are ported. `GUI:Victory`/`GUI:Defeat`
+shows once the local player's match is decided.
+
+The radar follows `W3DRadar`. Its 128x128 terrain image is built once per map
+(`buildTerrainTexture`). Each texel averages the 3x3 neighbouring samples of the source
+tile's one-pixel mip (`TileData::doMip`), darkened toward the map's lowest Z by
+`interpolateColorForHeight` (called with the terrain average as hi and the map maximum as
+mid). Water texels use `RadarWaterColor` darkened by depth. The image keeps the map aspect
+inside LeftHUD's one-pixel frame, with black bars and gray separators
+(`findDrawPositions`). Over it draw, in order:
+
+- 2x2 object blips. Only templates whose `RadarPriority` is STRUCTURE, UNIT or
+  LOCAL_UNIT_ONLY show; other players' objects draw first, then the local player's, each
+  ascending by priority. Fogged objects, other players' LOCAL_UNIT_ONLY objects and
+  undetected enemy stealthers are skipped; other stealthers twinkle.
+- The shroud overlay: black, alpha 255 shrouded and 127 fogged (`setShroudLevel`).
+- `HeroReticle` on the local player's heroes.
+- The view box: the screen corners at the terrain average Z, yellow top and darker bottom
+  edges, clipped to LeftHUD.
+
+Clicks follow `localPixelToRadar`. Radar boundaries:
+
+- Blips use fixed viewer colors (local blue, other players red, map players gray), since
+  player colors are not ported.
+- Bridges, radar events, radar hiding/forcing scripts and the disguise color are not
+  ported.
+- Contained objects never show.
+- The terrain image is built once, so later terrain changes do not reach it.
+
+Boundaries: the viewer's 5x7 font replaces Arial/Times; no cursor shapes (an armed
+command has no cursor), tooltip delay or window animation; options, beacon,
+communicator, minimize and idle-worker buttons only draw (idle worker always disabled);
+the general button does not flash; science buttons do not hide on missing root
+prerequisites and omit science costs; `InGameUI` messages, build-tooltip requirement and
+warning lines, observer and OCL-timer windows are not ported.
+
+Supply labels read the warehouse's remaining boxes times `ValuePerSupplyBox`; only
+visible live warehouses report them, so fogged buildings cannot reveal harvesting.
+Source-derived/local integration evidence: `wnd::tests`, `scene::tests`, `radar::tests` and
+the installed viewer preparation, which checks WND hit regions, the radar image, center
+look and stock radar priorities, scheme and portrait art, border types,
+descriptions and supply cash, and that HUD preparation leaves the authoritative checksum
+unchanged. GPU appearance remains pending in [UAT](UAT.md).

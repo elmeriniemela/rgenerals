@@ -55,7 +55,8 @@ pub struct Slot {
 /// One production queue row; pressing it cancels the entry.
 #[derive(Debug, Clone)]
 pub struct QueueRow {
-    pub label: String,
+    /// The unit's or upgrade's `ButtonImage` (`populateBuildQueue`).
+    pub image: Option<String>,
     pub percent: f32,
     pub cancel: Message,
 }
@@ -430,8 +431,8 @@ pub fn command_slots(player: &Playback) -> Vec<Slot> {
     slots
 }
 /// The generals' promotions panel: the local PlayerTemplate's PURCHASE_SCIENCE buttons
-/// with their grid cell. Rank 3's set stacks three rows per column, as the stock INI says.
-pub fn purchase_slots(player: &Playback) -> Vec<([usize; 2], Slot)> {
+/// with their window: set slot N of rank 1, 3 or 8 is `ButtonRank<rank>Number<N-1>`.
+pub fn purchase_slots(player: &Playback) -> Vec<(String, Slot)> {
     let (Some(local), Some(template)) = (player.local, &player.local_template) else {
         return vec![];
     };
@@ -445,11 +446,8 @@ pub fn purchase_slots(player: &Playback) -> Vec<([usize; 2], Slot)> {
             let Some(button) = core.command_button(name).cloned() else {
                 continue;
             };
-            let cell = match set {
-                1 => [(slot - 1) / 3, 1 + (slot - 1) % 3],
-                2 => [slot - 1, 4],
-                _ => [slot - 1, 0],
-            };
+            let rank = [1, 3, 8].get(set).copied().unwrap_or(8);
+            let window = format!("GeneralsExpPoints.wnd:ButtonRank{rank}Number{}", slot - 1);
             let next = button.sciences.iter().find(|s| !core.has_science(local, s));
             let availability = match next {
                 None => Availability::Done,
@@ -459,7 +457,7 @@ pub fn purchase_slots(player: &Playback) -> Vec<([usize; 2], Slot)> {
             let (label, hotkey) =
                 split_label(player.control_bar.labels.get(name).map_or(name, |s| s));
             out.push((
-                cell,
+                window,
                 Slot {
                     slot: *slot,
                     button,
@@ -502,7 +500,7 @@ pub fn queue_rows(player: &Playback) -> Vec<QueueRow> {
         .iter()
         .map(|e| match &e.upgrade {
             Some(upgrade) => QueueRow {
-                label: upgrade.trim_start_matches("Upgrade_").to_owned(),
+                image: player.control_bar.upgrade_images.get(upgrade).cloned(),
                 percent: e.percent,
                 cancel: Message::CancelUpgrade {
                     upgrade: upgrade.clone(),
@@ -511,7 +509,7 @@ pub fn queue_rows(player: &Playback) -> Vec<QueueRow> {
             None => {
                 let name = &player.templates[e.template].name;
                 QueueRow {
-                    label: player.control_bar.names.get(name).unwrap_or(name).clone(),
+                    image: player.control_bar.template_images.get(name).cloned(),
                     percent: e.percent,
                     cancel: Message::CancelUnitCreate {
                         production_id: e.id,

@@ -1,5 +1,5 @@
 //! Presentation-only mesh and camera; original samples/scales come from assets.
-use crate::render::{Canvas, HEIGHT, WIDTH};
+use crate::render::{HEIGHT, WIDTH};
 use rsage_assets::map::{HEIGHT_SCALE, HeightMap, LoadedMap, XY_SCALE};
 use rsage_assets::w3d::LoadedModel;
 use wgpu::util::DeviceExt;
@@ -81,10 +81,6 @@ impl Camera {
         let y = i32::from(self.keys[2]) - i32::from(self.keys[3]);
         self.pan(x as f32 * dt * 0.5, y as f32 * dt * 0.5);
         self.yaw += (i32::from(self.keys[5]) - i32::from(self.keys[4])) as f32 * dt;
-    }
-    /// The game XY the camera looks at.
-    pub fn look_at(&self) -> [f32; 2] {
-        [self.target[0], self.target[2]]
     }
     pub fn set_look_at(&mut self, [x, y]: [f32; 2]) {
         self.target[0] = x;
@@ -317,8 +313,8 @@ pub struct Fog {
     revision: u32,
     tick: u32,
 }
-const FOG_CLEAR: u8 = 255;
-const FOG_FOGGED: u8 = 140;
+pub(crate) const FOG_CLEAR: u8 = 255;
+pub(crate) const FOG_FOGGED: u8 = 140;
 const FOG_SHROUDED: u8 = 18;
 impl Default for Fog {
     fn default() -> Self {
@@ -347,6 +343,8 @@ pub struct View {
     pub reveal: bool,
     pub static_models: Vec<StaticModel>,
     pub art: crate::ui_art::Art,
+    /// The radar's terrain image and map extent (None until the scenario prepares it).
+    pub radar: Option<crate::radar::Radar>,
     /// Templates drawn with the shared (animated) model; None draws every actor.
     pub(crate) primary_units: Option<Vec<String>>,
     terrain_identity: Option<u32>,
@@ -383,6 +381,7 @@ impl View {
             reveal: false,
             static_models: vec![],
             art: Default::default(),
+            radar: None,
             primary_units: None,
             terrain_identity: None,
             construction_sites: 0,
@@ -444,16 +443,6 @@ impl View {
             self.plan.vertices.iter().map(|v| v.classification),
         ));
     }
-    pub fn draw_pathfind_legend(&self, canvas: &mut Canvas) {
-        if self.show_grid {
-            let top = 572.0;
-            canvas.rect(0.0, top, WIDTH, 28.0, [0.018, 0.025, 0.038]);
-            canvas.text(24.0, top + 9.0, 1.3,
-                "GROUND GREEN / CLIFF RED / WATER BLUE / PINCHED AMBER / STRUCTURE MAGENTA / POLYGON WATER ONLY / NO ROUTES",
-                [0.8, 0.87, 0.92]);
-        }
-    }
-
     /// Refresh the fog texture from the core's shroud (every few ticks: looks persist
     /// for many frames and the whole cell grid is uploaded).
     pub fn update_fog(&mut self, player: &crate::playback::Playback) {
@@ -618,8 +607,10 @@ impl View {
             };
             let count = binding.tracks.len();
             let vertices = m.plan.vertices.len();
-            if anim.vertices.len() != count * vertices {
-                anim.vertices = (0..count)
+            // One region per bound actor plus a last bind-pose region for the
+            // placement ghost, which follows the actors' instances.
+            if anim.vertices.len() != (count + 1) * vertices {
+                anim.vertices = (0..=count)
                     .flat_map(|_| m.plan.vertices.iter().copied())
                     .collect();
                 anim.samples.resize_with(count, Default::default);

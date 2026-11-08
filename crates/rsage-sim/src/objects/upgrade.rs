@@ -26,6 +26,11 @@ impl World {
         }
         Ok(())
     }
+    /// `Object::hasUpgrade` for object-level upgrades.
+    pub fn object_has_upgrade(&self, id: u32, upgrade: &str) -> bool {
+        self.object(id)
+            .is_some_and(|o| o.object_upgrades.contains(upgrade))
+    }
     pub fn upgrades_of(&self, player: u32) -> Option<&PlayerState> {
         self.player_upgrades.get(&player)
     }

@@ -441,6 +441,9 @@ pub struct Atlas {
     pub coverage: &'static str,
     #[serde(skip)]
     pub rgba: Vec<u8>,
+    /// One-pixel mip of each source tile (`blend.positions` order), for the radar.
+    #[serde(skip)]
+    pub tile_colors: Vec<[u8; 3]>,
     #[serde(skip)]
     pub cell_uvs: Vec<[[f32; 2]; 4]>,
     #[serde(skip)]
@@ -517,6 +520,8 @@ fn terrain_names(vfs: &VirtualFileSystem) -> Result<std::collections::BTreeMap<S
 pub fn load(vfs: &VirtualFileSystem, map: &HeightMap, blend: &Blend) -> Result<Atlas> {
     let names = terrain_names(vfs)?;
     let mut packed = vec![0u16; ATLAS_WIDTH * blend.atlas_height];
+    // TileData keeps the 8-bit source pixels the radar mips (`getRGBDataForWidth(1)`).
+    let mut source = vec![[0u8; 3]; ATLAS_WIDTH * blend.atlas_height];
     let mut textures = vec![];
     for class in &blend.classes {
         let name = names
@@ -541,6 +546,7 @@ pub fn load(vfs: &VirtualFileSystem, map: &HeightMap, blend: &Blend) -> Result<A
         for y in 0..side {
             for x in 0..side {
                 let [r, g, b, _] = pixels[(side - 1 - y) * w + x];
+                source[(oy + y) * ATLAS_WIDTH + ox + x] = [r, g, b];
                 packed[(oy + y) * ATLAS_WIDTH + ox + x] = 0x8000
                     + ((u16::from(r >> 3)) << 10)
                     + ((u16::from(g >> 3)) << 5)
@@ -585,6 +591,38 @@ pub fn load(vfs: &VirtualFileSystem, map: &HeightMap, blend: &Blend) -> Result<A
             if p & 0x8000 != 0 { 255 } else { 0 },
         ]);
     }
+    let tile_colors = blend
+        .positions
+        .iter()
+        .map(|&[x, y]| {
+            if [x, y] == [0, 0] {
+                return [0; 3];
+            }
+            let mut level: Vec<[u8; 3]> = (0..TILE * TILE)
+                .map(|i| source[(y + i / TILE) * ATLAS_WIDTH + x + i % TILE])
+                .collect();
+            // TileData::doMip: rounded 2x2 averages down to one pixel.
+            let mut row = TILE;
+            while row > 1 {
+                let half = row / 2;
+                level = (0..half * half)
+                    .map(|i| {
+                        let (hx, hy) = (i % half * 2, i / half * 2);
+                        let at = |dx, dy| level[(hy + dy) * row + hx + dx];
+                        std::array::from_fn(|c| {
+                            let sum: u32 = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)]
+                                .iter()
+                                .map(|p| u32::from(p[c]))
+                                .sum();
+                            ((sum + 2) / 4) as u8
+                        })
+                    })
+                    .collect();
+                row = half;
+            }
+            level[0]
+        })
+        .collect();
     let mut cell_uvs = vec![];
     let mut cell_blend_uvs = vec![];
     let mut cell_blend_alpha = vec![];
@@ -660,6 +698,7 @@ pub fn load(vfs: &VirtualFileSystem, map: &HeightMap, blend: &Blend) -> Result<A
         textures,
         coverage: "primary blend overlays on base tiles; custom edges, extra blends, cliff UV/stretch and mipmaps excluded",
         rgba,
+        tile_colors,
         cell_uvs,
         cell_blend_uvs,
         cell_blend_alpha,

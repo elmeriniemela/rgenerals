@@ -27,7 +27,7 @@ pub struct Rules {
     pub ranks: Vec<Rank>,
 }
 impl Rules {
-    fn rank(&self, level: i32) -> Option<&Rank> {
+    pub(crate) fn rank(&self, level: i32) -> Option<&Rank> {
         usize::try_from(level - 1)
             .ok()
             .and_then(|i| self.ranks.get(i))

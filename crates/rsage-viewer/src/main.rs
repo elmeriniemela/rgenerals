@@ -4,6 +4,7 @@ mod input;
 mod model;
 mod playback;
 mod presentation;
+mod radar;
 mod render;
 mod rifle;
 mod scene;
@@ -106,8 +107,15 @@ impl App {
             Action::Pause => player.toggle_pause(),
             Action::Step => player.single_step(),
             Action::Restart => player.restart(),
-            Action::Slower => player.slower(),
-            Action::Faster => player.faster(),
+            // Developer keys without stock windows report on the terminal.
+            Action::Slower | Action::Faster => {
+                if action == Action::Slower {
+                    player.slower();
+                } else {
+                    player.faster();
+                }
+                eprintln!("Playback speed {}", player.speed_label());
+            }
             Action::Slot(slot) => {
                 let slots = input::command_slots(&self.player);
                 if let Some(slot) = slots.iter().find(|s| s.slot == slot) {
@@ -290,8 +298,8 @@ impl ApplicationHandler for App {
                 event_loop.create_window(
                     Window::default_attributes()
                         .with_title(format!("rsage / {}", self.name))
-                        .with_inner_size(LogicalSize::new(1200.0, 800.0))
-                        .with_min_inner_size(LogicalSize::new(720.0, 480.0)),
+                        .with_inner_size(LogicalSize::new(1024.0, 768.0))
+                        .with_min_inner_size(LogicalSize::new(640.0, 480.0)),
                 )?,
             );
             let mut renderer = pollster::block_on(Renderer::new(window.clone()))?;
@@ -326,7 +334,9 @@ impl ApplicationHandler for App {
                         self.terrain.camera.orbit(dx, dy);
                     }
                     if self.dragging[1] {
-                        self.terrain.camera.pan(dx / 1200.0, dy / 800.0);
+                        self.terrain
+                            .camera
+                            .pan(dx / render::WIDTH, dy / render::HEIGHT);
                     }
                     self.cursor = next;
                     // Dragging an anchored placement rotates the structure.
@@ -369,7 +379,7 @@ impl ApplicationHandler for App {
                     if index == 0
                         && let Some(action) = scene::hit_test(
                             &self.player,
-                            &self.terrain.fog,
+                            self.terrain.radar.as_ref(),
                             self.generals,
                             self.cursor,
                         )
@@ -505,18 +515,13 @@ impl ApplicationHandler for App {
                         .hypot(self.cursor[1] - self.pressed[0][1])
                         >= 4.0)
                     .then_some(self.pressed[0]);
-                let mut canvas = scene::draw(
-                    &scene::Hud {
-                        player: &self.player,
-                        view: Some(&self.terrain),
-                        mode: &self.mode,
-                        cursor: self.cursor,
-                        drag,
-                        generals: self.generals,
-                    },
-                    &self.name,
-                );
-                self.terrain.draw_pathfind_legend(&mut canvas);
+                let canvas = scene::draw(&scene::Hud {
+                    player: &self.player,
+                    view: Some(&self.terrain),
+                    cursor: self.cursor,
+                    drag,
+                    generals: self.generals,
+                });
                 let placement = self.placement();
                 let ghost = placement
                     .as_ref()
@@ -744,7 +749,15 @@ fn prepare(
             });
         }
     }
-    view.art = ui_art::Art::load(vfs, &player.control_bar)?;
+    let core = player.world.core();
+    let boundary = core.terrain().map_or(0, |t| t.info().active_boundary);
+    // Water.h's default when Water.ini omits it.
+    let water = player.control_bar.radar_water.unwrap_or([140, 140, 255]);
+    view.radar = radar::Radar::new(&view.map, boundary, water)
+        .map_err(|e| eprintln!("radar terrain: {e}"))
+        .ok();
+    let image = view.radar.as_ref().map(|r| r.rgba.as_slice());
+    view.art = ui_art::Art::load(vfs, &player.control_bar, image)?;
     for (unit, (name, animation)) in &player.control_bar.scaffolds {
         let path = format!("art/w3d/{}.w3d", name.to_ascii_lowercase());
         let model = rsage_assets::w3d::load(vfs, &path)
@@ -1258,6 +1271,65 @@ mod installed_team_preparation {
         assert_eq!(plant.availability, rsage_sim::command::Availability::Ready);
         assert!(plant.hotkey.is_some() && !plant.label.contains('&'));
         assert!(plant.cost.unwrap() > 0);
+        // The stock layout: ControlBar.wnd's ButtonCommandNN rectangle presses the slot,
+        // the radar looks, the bar background swallows clicks and the world keeps the rest.
+        let bar = &player.control_bar;
+        let button = bar
+            .windows
+            .iter()
+            .find(|w| w.name == format!("ControlBar.wnd:ButtonCommand{:02}", plant.slot))
+            .unwrap();
+        let [x0, y0, x1, y1] = button.rect.map(|v| v as f32);
+        let hit = |at| crate::scene::hit_test(&player, view.radar.as_ref(), false, at);
+        assert_eq!(
+            hit([(x0 + x1) / 2.0, (y0 + y1) / 2.0]),
+            Some(crate::scene::Action::Slot(plant.slot))
+        );
+        assert!(matches!(
+            hit([90.0, 520.0]),
+            Some(crate::scene::Action::Look(_))
+        ));
+        assert_eq!(hit([700.0, 590.0]), Some(crate::scene::Action::Panel));
+        assert_eq!(hit([400.0, 200.0]), None);
+        // W3DRadar: the terrain image shades the map's tiles, the LeftHUD center looks at
+        // the map center and stock RadarPriority puts units and structures on the radar.
+        let radar = view.radar.as_ref().expect("radar terrain image");
+        let texels: std::collections::BTreeSet<&[u8]> = radar.rgba.chunks(4).collect();
+        assert!(texels.len() > 100, "{} radar colors", texels.len());
+        assert!(view.art.regions.contains_key(crate::radar::IMAGE));
+        let left = bar
+            .windows
+            .iter()
+            .find(|w| w.name == "ControlBar.wnd:LeftHUD")
+            .unwrap();
+        let [lx0, ly0, lx1, ly1] = left.rect.map(|v| v as f32);
+        let Some(crate::scene::Action::Look(center)) = hit([(lx0 + lx1) / 2.0, (ly0 + ly1) / 2.0])
+        else {
+            panic!("the radar center looks");
+        };
+        for i in 0..2 {
+            assert!(
+                (center[i] - radar.size[i] / 2.0).abs() <= radar.size[i] / 64.0,
+                "{center:?} in {:?}",
+                radar.size
+            );
+        }
+        assert_eq!(bar.radar_priorities["AmericaVehicleDozer"], 3);
+        assert_eq!(bar.radar_priorities["AmericaCommandCenter"], 2);
+        assert_eq!(bar.radar_water, Some([140, 140, 255]));
+        assert_eq!(bar.sides["FactionAmerica"], "America");
+        for image in [
+            "InGameUIAmericaBase",
+            "SALogo",
+            "PowerBarSlider",
+            "Cameo_hilited",
+        ] {
+            assert!(view.art.regions.contains_key(image), "{image} packed");
+        }
+        let dozer_portrait = &bar.portraits["AmericaVehicleDozer"];
+        assert!(view.art.regions.contains_key(dozer_portrait));
+        assert!(bar.descriptions.contains_key(&plant.button.name));
+        assert_eq!(bar.borders[&plant.button.name], "BUILD");
         let (_, mode) = input::press_slot(&mut player, plant);
         let Some(input::Mode::Place { unit, builder, .. }) = mode else {
             panic!("the Power Plant button arms a placement");
@@ -1304,10 +1376,34 @@ mod installed_team_preparation {
             instances[scaffold][0].position[1],
             crate::terrain::FOOT + spot[2]
         );
+        // A placement ghost of an animated template that already has actors still
+        // gets its own pose region, so it draws.
+        view.update_actor_poses(&player).unwrap();
+        let ghost = crate::terrain::Ghost {
+            unit: "AmericaPowerPlant",
+            position: spot,
+            angle: 0.0,
+            legal: true,
+        };
+        let (_, instances) = view.instances(&player, Some(&ghost));
+        let frame = view.frame(&[], &instances);
+        let plant = view
+            .static_models
+            .iter()
+            .position(|m| m.unit == "AmericaPowerPlant")
+            .unwrap();
+        assert!(
+            view.static_models[plant].anim.is_some(),
+            "the Power Plant animates"
+        );
+        let regions = frame.extra_vertices[plant].map_or(usize::MAX, |v| {
+            v.len() / view.static_models[plant].plan.vertices.len()
+        });
+        assert!(instances[plant].len() >= 2 && regions >= instances[plant].len());
         let checksum = player.world.core().checksum();
         let mut hud = crate::scene::Hud::idle(&player);
         hud.view = Some(&view);
-        crate::scene::draw(&hud, "stock construction HUD");
+        crate::scene::draw(&hud);
         assert_eq!(
             player.world.core().checksum(),
             checksum,

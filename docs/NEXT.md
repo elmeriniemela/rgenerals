@@ -5,8 +5,8 @@ Finish USA versus the stock USA AI on Tournament Desert, following milestone 6 i
 player can do, how combat works and whether the opponent sustains a match.
 Drone lifecycles are implemented ([UPGRADES](UPGRADES.md#drones)); their user review
 and the fog review remain pending in [UAT](UAT.md).
-Stock UI artwork, construction scaffolds and remaining-supply labels are implemented;
-their visual review is also pending in [UAT](UAT.md).
+The viewer shows only the stock control bar layout ([VIEWER](VIEWER.md#stock-interface));
+its visual review, with the radar, construction scaffolds and supply tooltips, is pending in [UAT](UAT.md).
 
 ## Outcome
 

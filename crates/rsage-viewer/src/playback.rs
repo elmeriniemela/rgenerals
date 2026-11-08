@@ -117,6 +117,11 @@ impl Playback {
             return;
         }
         self.world.step(|event| self.recent.push(event));
+        // No stock window shows the scenario's limit; the terminal reports it.
+        if self.finished() {
+            let verdict = if self.passed() { "pass" } else { "fail" };
+            eprintln!("Tick limit {}: assertions {verdict}", self.world.tick());
+        }
         if let Some(rifle) = &mut self.rifle
             && let Some(conditions) = self.world.conditions()
         {
@@ -314,7 +319,7 @@ mod tests {
         player.toggle_pause();
         let draw = |player: &Playback| {
             let checksum = player.world.checksum();
-            let _ = crate::scene::draw(&crate::scene::Hud::idle(player), "synthetic objects");
+            let _ = crate::scene::draw(&crate::scene::Hud::idle(player));
             assert_eq!(player.world.checksum(), checksum);
         };
         assert!(player.world.range_queries().unwrap().is_empty());

@@ -115,16 +115,30 @@ Turrets (USA skirmish above): drive a Humvee past enemy infantry. Its turret fir
 while the vehicle keeps its move order, then stops tracking a victim that dies or
 leaves range. The Hellfire Drone uses the same independent turret acquisition.
 
-UI artwork (`scenarios/skirmish-play-usa.json`, also China/GLA): select a dozer,
-producer and fighting unit; inspect the stock faction frame and command icons.
-Hover for labels, check dim unavailable buttons, costs/hotkeys and promotion icons.
-The layout and font are still the viewer's; original window-layout parity is pending.
+Stock interface (`scenarios/skirmish-play-usa.json`, also China/GLA): the screen shows only
+the original control bar, laid out as Zero Hour at 800x600 (letterboxed) in each faction's
+frame: radar at the left, money and power bar at the top, command buttons in the middle,
+the logo/portrait/production queue at the right, the general button and rank bar at the
+far right. No debug text or playback buttons remain. Select a dozer, a producer (queue an
+item: its icon darkens clockwise until built), a structure under construction (cancel and
+"Building: N%") and a fighting unit (portrait, upgrade icons); hover buttons for the stock
+description popup above the bar's left corner; open the promotions window from the general
+button. Unavailable buttons are grayscale. Fonts are the viewer's, there are no cursor
+shapes, and options/beacon/chat/minimize only draw.
+
+Radar (`scenarios/skirmish-play-usa.json`): once the Command Center gives radar, the left
+panel shows the map's terrain in its tile colors, darker in low ground and blue-gray in
+water, with black bars keeping the map's shape. Your units and buildings are blue 2x2
+dots, seen enemies red, map objects gray (player colors are not ported); fogged ground is
+half dark, unexplored ground black. A yellow outline (brighter top edge) shows the camera's
+view and follows panning and zoom; clicking the radar looks there.
 
 Construction (`scenarios/skirmish-play-usa.json`): place a Power Plant, Barracks and
 Supply Center. Stock scaffolding appears around the site while the building rises
 inside it; stop/resume construction and let it finish. The scaffold disappears at
 completion. Erection/teardown transitions and construction particles are not ported.
 
-Remaining supplies (`scenarios/skirmish-play-usa.json`): look at a visible supply pile
-or dock while Chinooks collect from it. Its cash label decreases as boxes are taken;
-a delivery center has no remaining-supply label. Fog hides live supply amounts.
+Remaining supplies (`scenarios/skirmish-play-usa.json`): hover a visible supply pile or
+dock while Chinooks collect from it. The mouse-over tooltip shows its name and "$N remain",
+decreasing as boxes are taken; a delivery center shows only its name. Fogged
+warehouses show no tooltip.
