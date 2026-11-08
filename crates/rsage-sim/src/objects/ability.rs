@@ -593,7 +593,7 @@ impl World {
         let o = self.objects[index].as_ref().unwrap();
         let (id, player) = (o.actor.id, o.actor.player);
         if data.award_xp != 0 {
-            self.add_experience_points(index, data.award_xp);
+            self.add_experience_points(index, data.award_xp, true);
         }
         let skill = if data.skill_points != -1 {
             data.skill_points

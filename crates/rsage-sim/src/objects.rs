@@ -33,6 +33,7 @@ pub mod body;
 mod missile;
 mod ocl;
 pub mod payload;
+mod pilot;
 pub mod point_defense;
 mod poison;
 mod production;
@@ -330,6 +331,13 @@ pub enum ModuleData {
         tag: String,
         data: point_defense::PointDefenseData,
     },
+    /// PilotFindVehicleUpdate: an idle AI pilot enters a nearby vehicle.
+    PilotFindVehicle {
+        tag: String,
+        scan_frames: u32,
+        scan_range: f32,
+        min_health: f32,
+    },
     /// UpgradeDie: the producer loses `UpgradeToRemove` (the drone it bought).
     UpgradeDie {
         tag: String,
@@ -459,6 +467,7 @@ impl ModuleData {
             | Self::FireWeaponWhenDead { tag, .. }
             | Self::FireWeaponUpdate { tag, .. }
             | Self::PointDefenseLaser { tag, .. }
+            | Self::PilotFindVehicle { tag, .. }
             | Self::Poisoned { tag, .. }
             | Self::Stealth { tag, .. }
             | Self::OclUpdate { tag, .. }
@@ -908,6 +917,8 @@ pub struct Object {
     defector_until: u32,
     /// PointDefenseLaserUpdate state by module slot.
     point_defense: BTreeMap<usize, point_defense::PointDefense>,
+    /// PilotFindVehicleUpdate's `m_didMoveToBase`.
+    moved_to_base: bool,
     /// PoisonedBehavior state by module slot.
     poison: BTreeMap<usize, poison::Poison>,
     /// `ActiveBody::m_currentSubdualDamage`.
@@ -1973,6 +1984,7 @@ impl World {
             airborne_target: false,
             defector_until: 0,
             point_defense: BTreeMap::new(),
+            moved_to_base: false,
             poison: BTreeMap::new(),
             subdual_damage: 0.0,
             subdued: false,
@@ -4117,6 +4129,7 @@ impl World {
                 }
                 ModuleData::FireWeaponUpdate { .. } => self.update_fire_weapon(index, slot),
                 ModuleData::PointDefenseLaser { .. } => self.update_point_defense(index, slot),
+                ModuleData::PilotFindVehicle { .. } => self.update_pilot_find_vehicle(index, slot),
                 ModuleData::Poisoned { .. } => self.update_poisoned(index, slot),
                 ModuleData::OclUpdate { .. } => self.update_ocl(index, slot),
                 ModuleData::Slaved { .. } => self.update_slaved(index, slot),
@@ -5042,7 +5055,12 @@ impl World {
         {
             teams.instances[instance as usize].common_target = target;
         }
-        if let Some(container) = effects.force_contain {
+        if let Some(container) = effects.force_contain
+            && self
+                .index(container)
+                .and_then(|i| self.transport_data(i))
+                .is_some()
+        {
             self.add_to_contain(container, id);
         }
         if let Some(container) = effects.exit_via_door {
@@ -5873,6 +5891,11 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::Stealth { .. }
         | ModuleData::StealthDetector { .. } => update,
         ModuleData::Poisoned { .. } => update,
+        ModuleData::PilotFindVehicle {
+            scan_range,
+            min_health,
+            ..
+        } => update && scan_range.is_finite() && min_health.is_finite(),
         ModuleData::PointDefenseLaser { data, .. } => {
             update && data.scan_range.is_finite() && data.scan_frames <= 1_000_000
         }

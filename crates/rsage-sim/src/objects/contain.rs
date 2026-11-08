@@ -296,6 +296,10 @@ impl World {
         if ot.is_kind_of("STRUCTURE") || ot.is_kind_of("IMMOBILE") {
             return false;
         }
+        // A pilot enters a vehicle by colliding with it, without any capacity.
+        if self.would_like_to_collide(id, t) {
+            return true;
+        }
         if self.transport_data(self.index(target).unwrap()).is_none() {
             return false;
         }

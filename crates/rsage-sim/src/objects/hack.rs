@@ -165,7 +165,7 @@ impl World {
                 {
                     p.money = p.money.wrapping_add(amount);
                 }
-                self.add_experience_points(index, data.xp);
+                self.add_experience_points(index, data.xp, true);
                 h.frames = if contained {
                     data.delay_fast
                 } else {

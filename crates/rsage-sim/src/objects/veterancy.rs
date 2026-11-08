@@ -89,11 +89,11 @@ impl World {
         let level = usize::from(v.level);
         let value = experience.map_or(0, |e| e.value[level]);
         let skill = experience.map_or(0, |e| e.skill(level));
-        self.add_experience_points(k, value);
+        self.add_experience_points(k, value, true);
         self.add_skill_points_for_kill(killer_player, skill);
     }
     /// `ExperienceTracker::addExperiencePoints` (scalar 1.0, no sink).
-    pub(super) fn add_experience_points(&mut self, index: usize, gain: i32) {
+    pub(super) fn add_experience_points(&mut self, index: usize, gain: i32, scale: bool) {
         let o = self.objects[index].as_ref().unwrap();
         let Some(experience) = self.templates[o.template]
             .experience
@@ -103,7 +103,11 @@ impl World {
         };
         let old = o.level;
         // canScaleForBonus: the ExperienceTracker scalar (ExperienceScalarUpgrade).
-        let gain = (gain as f32 * o.experience_scalar) as i32;
+        let gain = if scale {
+            (gain as f32 * o.experience_scalar) as i32
+        } else {
+            gain
+        };
         let total = o.experience + gain;
         let new = vet::level_for(&experience.required, total);
         let o = self.objects[index].as_mut().unwrap();

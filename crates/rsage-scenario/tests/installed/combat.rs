@@ -474,3 +474,27 @@ fn ranger_flash_bang_stays_locked() {
         ],
     }));
 }
+
+/// A computer player's idle pilot walks to its nearby Crusader and climbs in: the pilot
+/// is gone and the Crusader takes his veteran level. A human player's pilot stays put.
+#[test]
+fn ai_pilot_enters_a_vehicle() {
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
+        "objects": [
+            [900, 2, "AmericaInfantryPilot", [1300.0, 2000.0, 0.0]],
+            [901, 2, "AmericaTankCrusader", [1450.0, 2000.0, 0.0]],
+            [902, 1, "AmericaInfantryPilot", [1100.0, 700.0, 0.0]],
+            [903, 1, "AmericaTankCrusader", [1200.0, 700.0, 0.0]],
+        ],
+        "expect": [
+            {"tick": 2, "object": 900, "see": "The AI's pilot starts a veteran and heads for the Crusader", "state": "AI_ENTER", "level": 1},
+            {"tick": 134, "object": 900, "see": "He is almost there", "state": "AI_ENTER", "near": [1429, 2004], "within": 2},
+            {"tick": 137, "object": 900, "see": "He climbed in", "removed": true},
+            {"tick": 137, "object": 901, "see": "The Crusader is a veteran", "level": 1, "experience": 200, "health": 576.0},
+            {"tick": 300, "object": 902, "see": "The human player's pilot stays idle", "state": "AI_IDLE", "near": [1100, 700], "within": 2},
+            {"tick": 300, "object": 903, "see": "His Crusader stays a recruit", "level": 0},
+        ],
+    }));
+}

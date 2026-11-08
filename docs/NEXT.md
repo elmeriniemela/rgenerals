@@ -16,8 +16,8 @@ OCL `LIKE_EXISTING` placement) go with them. Done: `UpgradeDie` (lost drones can
 again), `PointDefenseLaserUpdate` with the AIRBORNE_TARGET status,
 damage states (locomotor penalty, structure rubble, map `objectInitialHealth`),
 client-only `TransitionDamageFX`/`FXListDie`/`KeepObjectDie`, `PoisonedBehavior`,
-ground `EjectPilotDie` with `VeterancyGainCreate` (next: the pilot's vehicle search and
-collide, the parachute ejection).
+ground `EjectPilotDie` with `VeterancyGainCreate`, and the AI pilot's
+`PilotFindVehicleUpdate` into a vehicle (next: the parachute ejection).
 
 ## First reads
 

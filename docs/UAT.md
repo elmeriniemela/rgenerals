@@ -58,3 +58,7 @@ ambulance is cured.
 
 Pilots: get a vehicle to veteran (two or three kills) and let it be destroyed on the
 ground. A veteran pilot jumps out and nearby enemies ignore him for about two seconds.
+
+AI pilots: destroy a veteran vehicle of a computer opponent on the ground near its other
+vehicles. Its pilot walks to the closest healthy vehicle and climbs in, and that vehicle
+shows the veteran chevron.

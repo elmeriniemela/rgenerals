@@ -1319,7 +1319,10 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                                     }
                                 }
                                 "HealCrateCollide" => rsage_sim::objects::payload::CrateKind::Heal,
-                                _ => rsage_sim::objects::payload::CrateKind::Veterancy,
+                                _ => rsage_sim::objects::payload::CrateKind::Veterancy {
+                                    owner_levels: boolean(fields, "AddsOwnerVeterancy", false),
+                                    pilot: boolean(fields, "IsPilot", false),
+                                },
                             },
                         }
                     },
@@ -1377,6 +1380,12 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     },
                 }
             }
+            "PilotFindVehicleUpdate" => ModuleData::PilotFindVehicle {
+                tag,
+                scan_frames: uint(fields, "ScanRate", 0),
+                scan_range: real(fields, "ScanRange", 0.0),
+                min_health: real(fields, "MinHealth", 0.0),
+            },
             "RebuildHoleExposeDie" => ModuleData::RebuildHoleExpose {
                 tag,
                 mux: die_mux(fields)?,

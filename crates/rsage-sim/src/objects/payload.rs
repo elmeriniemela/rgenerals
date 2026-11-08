@@ -152,9 +152,12 @@ pub enum CrateKind {
     },
     /// HealCrateCollide: every object of the picker's player heals fully.
     Heal,
-    /// VeterancyCrateCollide: the picker gains a level.
-    Veterancy,
+    /// VeterancyCrateCollide: the picker gains a level, or (`AddsOwnerVeterancy`) the
+    /// crate's own levels; `IsPilot` limits it to its player's ground vehicles.
+    Veterancy { owner_levels: bool, pilot: bool },
 }
+/// `LEVEL_LAST` (heroic).
+const LEVEL_LAST: usize = 3;
 const PARACHUTE_OPEN_DISTANCE: f32 = 25.0;
 /// ParachuteLocomotor: Speed 60/s, SpeedLimitZ 15/s.
 const PARACHUTE_DRIFT: f32 = 2.0;
@@ -595,7 +598,7 @@ impl World {
         if self.retained.geometries.is_empty() {
             return;
         }
-        let crates: Vec<(u32, [f32; 3], f32, u32, CrateData)> = self
+        let crates: Vec<(u32, [f32; 3], f32, CrateData)> = self
             .objects()
             .filter(|o| o.contained_by.is_none())
             .filter_map(|o| {
@@ -604,15 +607,11 @@ impl World {
                     _ => None,
                 })?;
                 let radius = self.retained.geometries[o.template].major;
-                Some((o.actor.id, o.position, radius, o.actor.player, data))
+                Some((o.actor.id, o.position, radius, data))
             })
             .collect();
-        for (id, position, radius, owner, data) in crates {
-            let ground = self.ground_height_clamped(position);
-            let airborne = position[2] - ground > 2.0;
+        for (id, position, radius, data) in crates {
             let picker = self.objects().find(|other| {
-                let t = &self.templates[other.template];
-                let building = data.building_pickup && t.is_kind_of("STRUCTURE");
                 let (dx, dy) = (
                     other.position[0] - position[0],
                     other.position[1] - position[1],
@@ -621,24 +620,18 @@ impl World {
                 other.actor.id != id
                     && dx * dx + dy * dy <= reach * reach
                     && other.contained_by.is_none()
-                    && other.actor.player < MAP_PLAYER_BASE
-                    && !Self::effectively_dead(other)
-                    && (other.ai.is_some() || building)
-                    && (!airborne || building)
-                    && !(data.forbid_owner && other.actor.player == owner)
-                    && !t.is_kind_of("PARACHUTE")
-                    && !t.is_kind_of("CRATE")
-                    && !data.forbidden.iter().any(|k| t.is_kind_of(k))
-                    && data.required.iter().all(|k| t.is_kind_of(k))
+                    && !self.templates[other.template].is_kind_of("CRATE")
+                    && self.would_like_to_collide(id, other)
+                    && self.veterancy_crate_entering(&data.kind, id, other)
             });
             let Some(picker) = picker.map(|o| (o.actor.id, o.actor.player)) else {
                 continue;
             };
-            self.execute_crate(&data.kind, picker.0, picker.1);
+            self.execute_crate(&data.kind, id, picker.0, picker.1);
             self.queue_destroy(id);
         }
     }
-    fn execute_crate(&mut self, kind: &CrateKind, picker: u32, player: u32) {
+    fn execute_crate(&mut self, kind: &CrateKind, crate_id: u32, picker: u32, player: u32) {
         match kind {
             CrateKind::Money { money, boost } => {
                 let mut amount = *money;
@@ -665,24 +658,67 @@ impl World {
                     }
                 }
             }
-            CrateKind::Veterancy => {
+            CrateKind::Veterancy {
+                owner_levels,
+                pilot,
+            } => {
                 let Some(index) = self.index(picker) else {
                     return;
                 };
+                // EffectRange 0 (every stock crate): gainExpForLevel on the collider.
+                let levels = self.crate_levels(crate_id, *owner_levels);
                 let o = self.objects[index].as_ref().unwrap();
-                let Some(e) = self.templates[o.template]
-                    .experience
-                    .filter(|e| e.trainable)
-                else {
-                    return;
-                };
-                let next = usize::from(o.level) + 1;
-                if let Some(&required) = e.required.get(next) {
-                    let gain = required - o.experience;
-                    self.add_experience_points(index, gain.max(0));
+                let level = (usize::from(o.level) + levels).min(LEVEL_LAST);
+                let required = self.templates[o.template].experience.unwrap().required[level];
+                self.add_experience_points(index, required - o.experience, !pilot);
+                // The pilot's map name moves to the vehicle for the scripts.
+                if *pilot {
+                    self.transfer_object_name(crate_id, picker);
                 }
             }
         }
+    }
+    /// `getLevelsToGain`: the crate's own level with `AddsOwnerVeterancy`, else one.
+    fn crate_levels(&self, crate_id: u32, owner_levels: bool) -> usize {
+        if owner_levels {
+            self.object(crate_id).map_or(0, |o| usize::from(o.level))
+        } else {
+            1
+        }
+    }
+    /// `VeterancyCrateCollide::executeCrateBehavior` runs only while the crate's AI is
+    /// entering the collider (other crates always run).
+    fn veterancy_crate_entering(&self, kind: &CrateKind, crate_id: u32, other: &Object) -> bool {
+        !matches!(kind, CrateKind::Veterancy { .. })
+            || self
+                .object(crate_id)
+                .and_then(|o| o.ai.as_ref())
+                .is_some_and(|a| a.goal_object() == Some(other.actor.id))
+    }
+    /// `VeterancyCrateCollide::isValidToExecute` past the CrateCollide checks.
+    pub(super) fn veterancy_crate_valid(
+        &self,
+        crate_id: u32,
+        other: &Object,
+        owner_levels: bool,
+        pilot: bool,
+    ) -> bool {
+        let levels = self.crate_levels(crate_id, owner_levels);
+        let trainable = self.templates[other.template]
+            .experience
+            .is_some_and(|e| e.trainable);
+        let airborne_locomotor = self
+            .index(other.actor.id)
+            .and_then(|i| self.mover(i))
+            .is_some_and(|m| m.surfaces & crate::pathfinding::LOCOMOTORSURFACE_AIR != 0);
+        !Self::effectively_dead(other)
+            && !self.significantly_above_terrain(other)
+            && levels > 0
+            && trainable
+            && usize::from(other.level) < LEVEL_LAST
+            && (!pilot
+                || (self.object(crate_id).map(|o| o.actor.player) == Some(other.actor.player)
+                    && !airborne_locomotor))
     }
     /// A rider under a parachute draws with it, unlike any other contained object.
     pub fn parachuting(&self, id: u32) -> bool {
@@ -871,7 +907,7 @@ impl World {
             }
         }
     }
-    fn ground_height_clamped(&self, p: [f32; 3]) -> f32 {
+    pub(super) fn ground_height_clamped(&self, p: [f32; 3]) -> f32 {
         let e = self
             .terrain
             .as_ref()

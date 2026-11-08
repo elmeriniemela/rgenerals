@@ -615,7 +615,7 @@ impl Blast {
 
 impl World {
     /// `Object::isSignificantlyAboveTerrain`.
-    fn significantly_above_terrain(&self, o: &Object) -> bool {
+    pub(super) fn significantly_above_terrain(&self, o: &Object) -> bool {
         o.position[2] - self.ground_height(o.position[0], o.position[1]) > 9.0
     }
     /// `WeaponTemplate::fireWeaponTemplate` -> `dealDamageInternal` with no projectile:
