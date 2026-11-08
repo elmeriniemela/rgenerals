@@ -659,11 +659,11 @@ impl World {
         self.handle_shroud(rider);
         // ResetMoodCheckTimeOnExit: wakeUpAndAttemptToTarget acts only on an idle AI,
         // and the rider is still in AI_EXIT.
-        if data.go_aggressive {
-            self.boundary(
-                rider,
-                "transport: AI attitude (GoAggressiveOnExit) not ported",
-            );
+        // GoAggressiveOnExit: AI_AGGRESSIVE (it only matters to computer players).
+        if data.go_aggressive
+            && let Some(ai) = self.objects[ri].as_mut().unwrap().ai.as_mut()
+        {
+            ai.set_attitude(ai::AI_AGGRESSIVE);
         }
         // Exit paths: ExitStartNN/ExitEndNN bones, cycling 1..n.
         let n = data.exit_paths;
@@ -923,11 +923,10 @@ impl World {
         if data.as_ref().is_some_and(|d| d.garrison.is_some()) {
             self.garrison_on_removing(ci, ri);
         }
-        if data.is_some_and(|d| d.go_aggressive) {
-            self.boundary(
-                rider,
-                "transport: AI attitude (GoAggressiveOnExit) not ported",
-            );
+        if data.is_some_and(|d| d.go_aggressive)
+            && let Some(ai) = self.objects[ri].as_mut().unwrap().ai.as_mut()
+        {
+            ai.set_attitude(ai::AI_AGGRESSIVE);
         }
         if scatter {
             self.scatter_to_nearby_position(ci, ri);

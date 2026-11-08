@@ -448,6 +448,9 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                         names
                     }
                     rsage_sim::objects::ModuleData::CreateObjectDie { ocl, .. } => vec![ocl],
+                    rsage_sim::objects::ModuleData::InstantDeath { ocl, .. } => {
+                        ocl.iter().collect()
+                    }
                     rsage_sim::objects::ModuleData::Countermeasures { data, .. } => {
                         wanted.extend(store.contains(&data.flare).then(|| data.flare.clone()));
                         vec![]

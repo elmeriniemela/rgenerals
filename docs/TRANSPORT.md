@@ -35,8 +35,7 @@ Spectre's portable-only HelixContain is covered in [AIRCRAFT](AIRCRAFT.md#spectr
 A held rider's pursue/approach states (it simply cannot fire out of range),
 `killRidersWhoAreNotFreeToExit` for airborne containers, model-condition fire-point
 redeploys, `PassengersInTurret`, transport object-attack orders passed to passengers,
-`GoAggressiveOnExit` attitude
-(the mood matrix is not ported), exit bones without numbers on
+exit bones without numbers on
 multi-path models, enter/exit wanters, stealth garrisons, enemy-held
 containers, airborne transports (`DelayExitInAir`, Chinook), door animation and sounds,
 the rider cameos on exit buttons (the viewer labels them with the rider's template).
@@ -51,7 +50,7 @@ MembersGetHealedAtLifeRatio) climb back in; riders boarding after the order stay
 target gone an attack order calls the members back, an attack-move resumes. Attacking with no
 eligible members idles the crawler (`isAttackPointless`). A player order forgets the members (stop
 calls them back first); a member that takes another order leaves the list. If the crawler dies, the
-members outside take over its attack. Members' `GoAggressiveOnExit` stays unported.
+members outside take over its attack. Riders leaving a `GoAggressiveOnExit` container (Troop Crawler) take the aggressive attitude.
 
 ## Rider change
 
