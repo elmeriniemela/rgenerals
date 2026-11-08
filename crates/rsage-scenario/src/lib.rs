@@ -439,6 +439,9 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                         air.iter().chain(ground).collect()
                     }
                     rsage_sim::objects::ModuleData::OclUpdate { ocl, .. } => vec![ocl],
+                    rsage_sim::objects::ModuleData::FireSpread { data, .. } => {
+                        data.embers.iter().collect()
+                    }
                     rsage_sim::objects::ModuleData::Upgrade {
                         effect: rsage_sim::upgrade::Effect::ObjectCreation { ocl },
                         ..
@@ -934,6 +937,8 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::OclUpdate { .. } => ("OCLUpdate", true),
                 ModuleData::Slaved { .. } => ("SlavedUpdate", true),
                 ModuleData::Flammable { .. } => ("FlammableUpdate", true),
+                ModuleData::FireSpread { .. } => ("FireSpreadUpdate", true),
+                ModuleData::FireWeaponCollide { .. } => ("FireWeaponCollide", true),
                 ModuleData::ParticleCannon { .. } => ("ParticleUplinkCannonUpdate", true),
                 ModuleData::GrantUpgrade { .. } => ("GrantUpgradeCreate", true),
                 ModuleData::LockWeapon { .. } => ("LockWeaponCreate", true),

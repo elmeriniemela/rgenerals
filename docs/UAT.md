@@ -88,3 +88,6 @@ explodes into debris a moment later.
 Collisions: order a column of tanks along one road, or two tanks head-on. Tanks behind
 slow down instead of driving through the leader; a tank meeting your Rangers makes them
 step aside. Destroy a tank: its debris pieces bounce apart instead of overlapping.
+
+Fire spread: fire the Particle Cannon or a Daisy Cutter into a grove of palms. The trees it
+hits burn, and a few seconds later the unhit trees beside them catch fire too.

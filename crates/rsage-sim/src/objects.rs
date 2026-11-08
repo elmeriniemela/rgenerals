@@ -272,6 +272,17 @@ pub enum ModuleData {
         tag: String,
         data: payload::FlameData,
     },
+    /// FireWeaponCollide with RequiredStatus AFLAME or none (the stock trees).
+    FireWeaponCollide {
+        tag: String,
+        weapon: String,
+        aflame: bool,
+    },
+    /// FireSpreadUpdate (runs with its object's FlammableUpdate).
+    FireSpread {
+        tag: String,
+        data: payload::FireSpreadData,
+    },
     /// SpecialAbilityUpdate.
     SpecialAbility {
         tag: String,
@@ -489,6 +500,8 @@ impl ModuleData {
             | Self::SpecialAbility { tag, .. }
             | Self::StickyBomb { tag, .. }
             | Self::Flammable { tag, .. }
+            | Self::FireSpread { tag, .. }
+            | Self::FireWeaponCollide { tag, .. }
             | Self::GrantUpgrade { tag, .. }
             | Self::LockWeapon { tag, .. }
             | Self::Deletion { tag }
@@ -4185,6 +4198,7 @@ impl World {
                 ModuleData::SpecialAbility { .. }
                 | ModuleData::StickyBomb { .. }
                 | ModuleData::Flammable { .. }
+                | ModuleData::FireSpread { .. }
                 | ModuleData::ParticleCannon { .. } => SLEEP_FOREVER,
                 ModuleData::BaseRegenerate { rate, delay, .. } => {
                     self.update_base_regenerate(index, rate, delay)
@@ -4251,6 +4265,7 @@ impl World {
                 | ModuleData::CreateObjectDie { .. }
                 | ModuleData::FireWeaponWhenDead { .. }
                 | ModuleData::Crate { .. }
+                | ModuleData::FireWeaponCollide { .. }
                 | ModuleData::Upgrade { .. }
                 | ModuleData::GrantUpgrade { .. }
                 | ModuleData::LockWeapon { .. }
@@ -6078,6 +6093,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::CreateObjectDie { .. }
         | ModuleData::FireWeaponWhenDead { .. }
         | ModuleData::Crate { .. }
+        | ModuleData::FireWeaponCollide { .. }
         | ModuleData::Upgrade { .. }
         | ModuleData::GrantUpgrade { .. }
         | ModuleData::LockWeapon { .. }
@@ -6092,6 +6108,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::ParticleCannon { .. }
         | ModuleData::BaseRegenerate { .. }
         | ModuleData::Flammable { .. }
+        | ModuleData::FireSpread { .. }
         | ModuleData::SpecialAbility { .. }
         | ModuleData::StickyBomb { .. }
         | ModuleData::BattlePlan { .. }

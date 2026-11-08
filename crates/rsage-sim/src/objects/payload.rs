@@ -79,6 +79,8 @@ pub(super) struct PendingBlast {
     source: u32,
     player: u32,
     position: [f32; 3],
+    /// `fireWeapon(source, victim)`: the blast's primary victim.
+    primary: Option<u32>,
 }
 /// `SlavedUpdateModuleData`, the ranges and repair the ported logic uses.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -131,6 +133,15 @@ pub struct FlameData {
     pub limit: f32,
     pub expiration: u32,
 }
+/// `FireSpreadUpdateModuleData`, delays in frames.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FireSpreadData {
+    pub embers: Option<String>,
+    pub min_delay: u32,
+    pub max_delay: u32,
+    pub range: f32,
+}
 /// `FlammableStatusType` and the frames around it; `burned` is OBJECT_STATUS_BURNED.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct FlameState {
@@ -142,6 +153,8 @@ pub struct FlameState {
     /// `m_flameDamageLimit` used so far.
     pub taken: f32,
     pub last_damage: u32,
+    /// FireSpreadUpdate's wake frame while aflame (0: asleep).
+    pub spread_at: u32,
 }
 /// One `CrateCollide`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -399,6 +412,24 @@ impl World {
         if o.flame.taken < data.limit {
             return;
         }
+        self.try_to_ignite(j, data);
+    }
+    /// `FlammableUpdate::tryToIgnite` for an object that is not aflame or burned, with
+    /// `FireSpreadUpdate::startFireSpreading`.
+    fn try_to_ignite(&mut self, j: usize, data: FlameData) {
+        let now = self.tick;
+        let spread = self.objects[j]
+            .as_ref()
+            .unwrap()
+            .modules
+            .iter()
+            .find_map(|m| match m {
+                ModuleData::FireSpread { data, .. } => Some((data.min_delay, data.max_delay)),
+                _ => None,
+            });
+        let spread_at = spread.map_or(0, |(lo, hi)| now + self.spread_delay(lo, hi));
+        let o = self.objects[j].as_mut().unwrap();
+        o.flame.spread_at = spread_at;
         o.flame.aflame = true;
         o.flame.aflame_end = now + data.aflame_duration;
         o.flame.burned_end = if data.burned_delay > 0 {
@@ -450,6 +481,70 @@ impl World {
             {
                 self.finish_hit(id, j, hit, "BURNED", emit);
             }
+            self.update_fire_spread(id);
+        }
+    }
+    /// `FireSpreadUpdate::calcNextSpreadDelay`.
+    fn spread_delay(&mut self, lo: u32, hi: u32) -> u32 {
+        (self.random.logic.int(lo as i32, hi as i32) as u32).max(1)
+    }
+    /// `FireSpreadUpdate::update` at its wake frame: while aflame, drop embers and light
+    /// the closest flammable object (3D center distance) that would ignite.
+    fn update_fire_spread(&mut self, id: u32) {
+        let Some(j) = self.index(id) else { return };
+        let o = self.objects[j].as_ref().unwrap();
+        if o.flame.spread_at == 0 || self.tick < o.flame.spread_at {
+            return;
+        }
+        let Some(data) = o.modules.iter().find_map(|m| match m {
+            ModuleData::FireSpread { data, .. } => Some(data.clone()),
+            _ => None,
+        }) else {
+            return;
+        };
+        if !o.flame.aflame {
+            self.objects[j].as_mut().unwrap().flame.spread_at = 0;
+            return; // not on fire -- sleep forever
+        }
+        if let Some(embers) = &data.embers {
+            self.create_ocl(embers, id);
+        }
+        if data.range != 0.0 {
+            let center = |w: &World, o: &Object| {
+                let mut p = o.position;
+                p[2] += w.attack_geometry.get(o.template).map_or(0.0, |g| g.1);
+                p
+            };
+            let me = center(self, self.objects[j].as_ref().unwrap());
+            let mut best: Option<(f32, usize, FlameData)> = None;
+            for (k, other) in self.objects.iter().enumerate() {
+                let Some(other) = other else { continue };
+                if k == j
+                    || other.contained_by.is_some()
+                    || other.flame.aflame
+                    || other.flame.burned
+                {
+                    continue;
+                }
+                let Some(flame) = other.modules.iter().find_map(|m| match m {
+                    ModuleData::Flammable { data, .. } => Some(*data),
+                    _ => None,
+                }) else {
+                    continue;
+                };
+                let p = center(self, other);
+                let d = (p[0] - me[0]).powi(2) + (p[1] - me[1]).powi(2) + (p[2] - me[2]).powi(2);
+                if d <= data.range * data.range && best.is_none_or(|b| d < b.0) {
+                    best = Some((d, k, flame));
+                }
+            }
+            if let Some((_, k, flame)) = best {
+                self.try_to_ignite(k, flame);
+            }
+        }
+        let next = self.tick + self.spread_delay(data.min_delay, data.max_delay);
+        if let Some(o) = self.objects[j].as_mut() {
+            o.flame.spread_at = next;
         }
     }
     /// `BaseRegenerateUpdate::update` (three frames at a time); damage within the delay
@@ -766,6 +861,23 @@ impl World {
             source,
             player,
             position,
+            primary: None,
+        });
+    }
+    /// `Weapon::fireWeapon(source, victim)` of an instant weapon at the victim.
+    pub(super) fn fire_temp_weapon_at(&mut self, weapon: &str, source: u32, victim: u32) {
+        let (Some(player), Some(position)) = (
+            self.object(source).map(|o| o.actor.player),
+            self.object(victim).map(|o| o.position),
+        ) else {
+            return;
+        };
+        self.pending_blasts.push(PendingBlast {
+            weapon: weapon.to_owned(),
+            source,
+            player,
+            position,
+            primary: Some(victim),
         });
     }
     pub(super) fn flush_temp_weapons(&mut self, emit: &mut impl FnMut(Event)) {
@@ -801,7 +913,7 @@ impl World {
             death_type: w.death_type.clone(),
             bonus_flags: 0,
             bonus_set: None,
-            primary: None,
+            primary: blast.primary,
         })
     }
     /// FireWeaponUpdate: the weapon at the object's own position, on its firing cadence.
@@ -1198,6 +1310,7 @@ impl World {
                     source: payload,
                     player,
                     position,
+                    primary: None,
                 })
             });
             let Some(mut blast) = blast else {

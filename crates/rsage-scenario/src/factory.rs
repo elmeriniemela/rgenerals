@@ -1250,6 +1250,26 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     expiration: uint(fields, "FlameDamageExpiration", 60),
                 },
             },
+            "FireWeaponCollide"
+                if !boolean(fields, "FireOnce", false)
+                    && field_text(fields, "ForbiddenStatus").is_none()
+                    && field_text(fields, "RequiredStatus").is_none_or(|s| s == "AFLAME") =>
+            {
+                ModuleData::FireWeaponCollide {
+                    tag,
+                    weapon: field_text(fields, "CollideWeapon").unwrap_or_default(),
+                    aflame: field_text(fields, "RequiredStatus").is_some(),
+                }
+            }
+            "FireSpreadUpdate" => ModuleData::FireSpread {
+                tag,
+                data: rsage_sim::objects::payload::FireSpreadData {
+                    embers: field_text(fields, "OCLEmbers").filter(|n| n != "None"),
+                    min_delay: uint(fields, "MinSpreadDelay", 0),
+                    max_delay: uint(fields, "MaxSpreadDelay", 0),
+                    range: real(fields, "SpreadTryRange", 0.0),
+                },
+            },
             "SlavedUpdate" => ModuleData::Slaved {
                 tag,
                 data: rsage_sim::objects::payload::SlaveData {

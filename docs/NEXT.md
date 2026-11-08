@@ -9,9 +9,8 @@ the remaining death lifecycle notes are still stubs. Then step 8's fog part 2 an
 
 `TransitionDamageFX` damage states, `PoisonedBehavior`, `ToppleUpdate`, `EjectPilotDie`,
 `TempWeaponBonusHelper`/weapon status and collision response on every object that has
-them, each with its own module kind so the factory report counts ports honestly. The
-death lifecycle notes the 54k run still reaches (OCL `LIKE_EXISTING` placement) go
-with them. Done: `UpgradeDie` (lost drones can be bought
+them, each with its own module kind so the factory report counts ports honestly. OCL
+`LIKE_EXISTING` structure placement is China and GLA only and goes with milestone 7. Done: `UpgradeDie` (lost drones can be bought
 again), `PointDefenseLaserUpdate` with the AIRBORNE_TARGET status,
 damage states (locomotor penalty, structure rubble, map `objectInitialHealth`),
 client-only `TransitionDamageFX`/`FXListDie`/`KeepObjectDie`, `PoisonedBehavior`,
@@ -20,7 +19,8 @@ ground `EjectPilotDie` with `VeterancyGainCreate`, and the AI pilot's
 self-repair) and map `objectVeterancy` and `objectSelectable`, the `ScoreKeeper`, `LIKE_EXISTING` falling, client-side death FX,
 the parachute pilot ejection (helicopters and `PutInContainer`), `ToppleUpdate`,
 `StatusDamageHelper` (the Avenger's FAERIE_FIRE), fling deaths, `JetSlowDeathBehavior`,
-collision response (blocking, pushes, crushing, a shell's physics push). `TempWeaponBonusHelper` is China's
+collision response (blocking, pushes, crushing, a shell's physics push), `FireSpreadUpdate`
+and `FireWeaponCollide` (burning trees light their neighbours). `TempWeaponBonusHelper` is China's
 Frenzy only and goes with the China roster.
 
 ## First reads

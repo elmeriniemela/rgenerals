@@ -149,6 +149,7 @@ impl World {
                 ModuleData::Stub { name, .. } if name == "SquishCollide" => Some(1),
                 ModuleData::Topple { .. } => Some(2),
                 ModuleData::Transport { .. } => Some(3),
+                ModuleData::FireWeaponCollide { .. } => Some(4),
                 _ => None,
             })
             .collect();
@@ -169,7 +170,8 @@ impl World {
                 0 => self.physics_on_collide(id, other, emit),
                 1 => self.squish_collide(id, other, emit),
                 2 => self.topple_collide(id, other),
-                _ => self.contain_on_collide(id, other),
+                3 => self.contain_on_collide(id, other),
+                _ => self.fire_weapon_collide(id, other),
             }
         }
     }
@@ -184,6 +186,21 @@ impl World {
         if !shell.no_collisions {
             self.projectile_collide(id, Some(other), emit);
         }
+    }
+    /// `FireWeaponCollide::onCollide`: fire the weapon at what touches us while the
+    /// required status holds.
+    fn fire_weapon_collide(&mut self, id: u32, other: u32) {
+        let Some(o) = self.object(id) else { return };
+        let Some((weapon, aflame)) = o.modules.iter().find_map(|m| match m {
+            ModuleData::FireWeaponCollide { weapon, aflame, .. } => Some((weapon.clone(), *aflame)),
+            _ => None,
+        }) else {
+            return;
+        };
+        if aflame && !o.flame.aflame {
+            return;
+        }
+        self.fire_temp_weapon_at(&weapon, id, other);
     }
     /// The unit direction of an object's heading.
     fn heading(&self, id: u32) -> [f32; 2] {

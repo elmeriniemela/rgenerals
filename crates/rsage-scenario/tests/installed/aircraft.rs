@@ -229,3 +229,30 @@ fn raptor_shot_down() {
         ],
     }));
 }
+
+/// The Particle Cannon beam ignites the palms it sweeps; FireSpreadUpdate
+/// then lights the untouched palm beside them while it is still burning.
+#[test]
+fn particle_beam_lights_trees() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaParticleCannonUplink", [800.0, 1000.0, 40.0]],
+            [2, 1, "AmericaPowerPlant", [800.0, 1300.0, 40.0]],
+            [3, 1, "AmericaPowerPlant", [800.0, 700.0, 40.0]],
+            [4, 2, "TreePalm1", [1400.0, 1000.0, 40.0]],
+            [5, 2, "TreePalm1", [1440.0, 1000.0, 40.0]],
+            [6, 2, "TreePalm1", [1480.0, 1000.0, 40.0]],
+            [7, 2, "TreePalm1", [1530.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [7300, 1, {"type": "do_special_power_at_location", "power": "SuperweaponParticleUplinkCannon", "position": [1400.0, 1000.0, 40.0], "angle": 0.0, "source": 1}],
+        ],
+        "expect": [
+            {"tick": 7600, "object": 4, "see": "the beam set the palm alight", "aflame": true},
+            {"tick": 7600, "object": 5, "see": "the beam set the palm alight", "aflame": true},
+            {"tick": 7600, "object": 7, "see": "the far palm is untouched", "aflame": false, "health": 50},
+            {"tick": 7700, "object": 7, "see": "fire spread to the far palm", "aflame": true, "health": 50},
+        ],
+    }));
+}
