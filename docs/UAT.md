@@ -94,3 +94,7 @@ hits burn, and a few seconds later the unhit trees beside them catch fire too.
 
 Superweapon view: fire the Particle Cannon or a Daisy Cutter into the shroud. The area around
 the target stays revealed for about 30 seconds, then fogs over again a few seconds later.
+
+Search and Destroy: switch the Strategy Center to Search and Destroy. After the transition
+the revealed area around the center doubles and your infantry and vehicles see a little
+farther; switching to another plan shrinks it back.

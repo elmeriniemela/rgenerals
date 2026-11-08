@@ -15,6 +15,11 @@ pub struct Data {
     pub paralyze: u32,
     pub hold_armor: f32,
     pub hold_max_health: f32,
+    /// SearchAndDestroyPlanSightRangeScalar (the army) and
+    /// StrategyCenterSearchAndDestroySightRangeScalar/DetectsStealth (the center).
+    pub sight: f32,
+    pub center_sight: f32,
+    pub center_detects: bool,
 }
 /// `TransitionStatus`.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -36,12 +41,25 @@ pub struct State {
     pub next_ready: u32,
 }
 /// `Player::m_battlePlanBonuses` as `changeBattlePlan` keeps them.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct PlayerPlans {
     pub counts: [i32; 3],
     pub armor: f32,
+    /// The product of the applied sight range scalars, for new objects.
+    pub sight: f32,
     pub valid: Vec<String>,
     pub invalid: Vec<String>,
+}
+impl Default for PlayerPlans {
+    fn default() -> Self {
+        Self {
+            counts: [0; 3],
+            armor: 1.0,
+            sight: 1.0,
+            valid: vec![],
+            invalid: vec![],
+        }
+    }
 }
 /// WEAPONBONUSCONDITION_BATTLEPLAN_* in `TheWeaponBonusNames`.
 const FLAG_BASE: u32 = 12;
@@ -62,6 +80,45 @@ impl World {
         (0..3)
             .filter(|&i| plans.counts[i] > 0)
             .fold(0, |bits, i| bits | (1 << (FLAG_BASE + i as u32)))
+    }
+    /// The Object constructor's `applyBattlePlanBonusesForObject`: a new member of an
+    /// army with active plans gets their sight scalar.
+    pub(super) fn battle_plan_new_object(&mut self, index: usize) {
+        let o = self.objects[index].as_ref().unwrap();
+        let t = &self.templates[o.template];
+        let Some(plans) = self.battle_plans.get(&o.actor.player) else {
+            return;
+        };
+        if plans.counts.iter().any(|&c| c > 0)
+            && !t.is_kind_of("PROJECTILE")
+            && Self::valid_for_plan(t, plans)
+        {
+            let sight = plans.sight;
+            self.objects[index].as_mut().unwrap().sight_scalar *= sight;
+        }
+    }
+    /// `applyBattlePlanBonusesForPlayerObjects`' sight range part: every member (not
+    /// projectiles) of the player's army.
+    fn scale_army_sight(&mut self, player: u32, scalar: f32) {
+        let plans = self.battle_plans.get_mut(&player).unwrap();
+        plans.sight *= scalar;
+        if scalar == 1.0 {
+            return;
+        }
+        let plans = &self.battle_plans[&player];
+        let army: Vec<u32> = self
+            .objects()
+            .filter(|o| {
+                let t = &self.templates[o.template];
+                o.actor.player == player
+                    && !t.is_kind_of("PROJECTILE")
+                    && Self::valid_for_plan(t, plans)
+            })
+            .map(|o| o.actor.id)
+            .collect();
+        for id in army {
+            self.scale_sight(id, scalar);
+        }
     }
     /// HoldTheLine's armor damage scalar for a member of the army.
     pub(super) fn battle_plan_armor_scalar(&self, o: &Object) -> f32 {
@@ -142,7 +199,7 @@ impl World {
         SLEEP_NONE
     }
     /// `BattlePlanUpdate::setBattlePlan`: remove the old plan's bonuses, paralyze the army
-    /// when a plan ends, grant the new one's. Sight range and stealth detection are not ported.
+    /// when a plan ends, grant the new one's.
     fn set_battle_plan(&mut self, index: usize, data: &Data, plan: u8) {
         let o = self.objects[index].as_mut().unwrap();
         let player = o.actor.player;
@@ -159,8 +216,34 @@ impl World {
         if old != 0 {
             plans.counts[usize::from(old) - 1] -= 1;
         }
+        let id = o.actor.id;
+        // Search and Destroy: the last plan's removal inverts the army's sight bonus;
+        // the center loses its own and stops detecting.
+        if old == 3 {
+            if self.battle_plans[&player].counts[2] == 0 {
+                self.scale_army_sight(player, 1.0 / data.sight.max(0.01));
+            }
+            if data.center_sight != 1.0 {
+                self.scale_sight(id, 1.0 / data.center_sight);
+            }
+            if data.center_detects {
+                self.set_detector_enabled(index, false);
+            }
+        }
+        if plan == 3 {
+            if data.center_sight != 1.0 {
+                self.scale_sight(id, data.center_sight);
+            }
+            if data.center_detects {
+                self.set_detector_enabled(index, true);
+            }
+        }
+        let plans = self.battle_plans.get_mut(&player).unwrap();
         if plan != 0 {
             plans.counts[usize::from(plan) - 1] += 1;
+        }
+        if plan == 3 && plans.counts[2] == 1 {
+            self.scale_army_sight(player, data.sight);
         }
         // HoldTheLine scales the Strategy Center's own maximum health (ratio preserved).
         let o = self.objects[index].as_mut().unwrap();

@@ -116,8 +116,11 @@ repair timing and sparks, drone-only weapon conditions.
 the OPTION_ONE..THREE buttons choose the plan. Active plans set the player's army weapon bonus
 conditions (GameData's BATTLEPLAN_* bonuses) for ValidMemberKindOf objects, and HoldTheLine
 scales their damage taken and the center's maximum health. Ending a plan paralyzes the army for
-BattlePlanChangeParalyzeTime. Not ported: Bombardment's turret, SearchAndDestroy's sight range and
-stealth detection, the announcements. The center's `SpecialAbility` module has no recharge here.
+BattlePlanChangeParalyzeTime. Search and Destroy multiplies its members' vision and shroud
+clearing ranges by SearchAndDestroyPlanSightRangeScalar while any center runs it (new members
+get the player's product of scalars), and the center's own by
+StrategyCenterSearchAndDestroySightRangeScalar with its `StealthDetectorUpdate` enabled;
+evidence `base::search_and_destroy_sight`. Not ported: Bombardment's turret, the announcements. The center's `SpecialAbility` module has no recharge here.
 
 ## Other upgrade modules
 

@@ -213,6 +213,10 @@ pub trait World {
     fn ai_controlled(&self, _id: u32) -> bool {
         false
     }
+    /// The battle plans' sight scalar on `Object::m_visionRange`.
+    fn sight_scalar(&self, _id: u32) -> f32 {
+        1.0
+    }
     /// getMoodMatrixActionAdjustment applies: AI-controlled and not an angry-mob
     /// member (INFANTRY with IGNORED_IN_GUI).
     fn mood_adjusts(&self, _id: u32) -> bool {
@@ -634,18 +638,21 @@ impl<'c, W: World> Bound<'_, 'c, W> {
     /// when `inner` (an uncontained unit).
     fn adjusted_vision_range(&self, inner: bool) -> f32 {
         let Some(m) = self.ai.mood else { return 0.0 };
+        let sight = self.world.sight_scalar(self.id);
         if !self.world.ai_controlled(self.id) {
-            return if inner {
-                m.guard.inner_range
-            } else {
-                m.vision_range
-            };
+            return sight
+                * if inner {
+                    m.guard.inner_range
+                } else {
+                    m.vision_range
+                };
         }
-        let range = if inner {
-            m.guard.ai_inner_range
-        } else {
-            m.ai_vision_range
-        };
+        let range = sight
+            * if inner {
+                m.guard.ai_inner_range
+            } else {
+                m.ai_vision_range
+            };
         match self.ai.attitude {
             AI_SLEEP => 0.0,
             AI_ALERT => range * m.alert,

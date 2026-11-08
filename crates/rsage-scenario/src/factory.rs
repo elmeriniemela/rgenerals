@@ -1139,6 +1139,17 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                             "StrategyCenterHoldTheLineMaxHealthScalar",
                             1.0,
                         ),
+                        sight: real(fields, "SearchAndDestroyPlanSightRangeScalar", 1.0),
+                        center_sight: real(
+                            fields,
+                            "StrategyCenterSearchAndDestroySightRangeScalar",
+                            1.0,
+                        ),
+                        center_detects: boolean(
+                            fields,
+                            "StrategyCenterSearchAndDestroyDetectsStealth",
+                            false,
+                        ),
                     }
                 },
             },

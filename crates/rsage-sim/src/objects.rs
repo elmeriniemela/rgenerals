@@ -883,6 +883,11 @@ pub struct Object {
     last_reveal_all: Option<shroud::Look>,
     /// `m_shroudClearingRange` once `setShroudClearingRange` changed it.
     shroud_clearing_range: Option<f32>,
+    /// The battle plans' product of sight range scalars on the vision and shroud
+    /// clearing ranges.
+    sight_scalar: f32,
+    /// `StealthDetectorUpdate::m_enabled` once `setSDEnabled` changed it.
+    detector_enabled: Option<bool>,
     /// `m_soleHealingBenefactorID` and its expiration frame.
     healer: Option<u32>,
     healer_until: u32,
@@ -1400,6 +1405,9 @@ impl ai::World for View<'_> {
     }
     fn ai_controlled(&self, id: u32) -> bool {
         self.0.ai_controlled(id)
+    }
+    fn sight_scalar(&self, id: u32) -> f32 {
+        self.0.object(id).map_or(1.0, |o| o.sight_scalar)
     }
     fn mood_adjusts(&self, id: u32) -> bool {
         let Some(o) = self.0.object(id) else {
@@ -2061,6 +2069,8 @@ impl World {
             last_look: None,
             last_reveal_all: None,
             shroud_clearing_range: None,
+            sight_scalar: 1.0,
+            detector_enabled: None,
             current_slot: std::cell::Cell::new(0),
             slots: SlotState::loaded(data.definitions.as_ref()),
             force_reload_at: 0,
@@ -2099,6 +2109,7 @@ impl World {
                 self.apply_step(step, None, now);
             }
         }
+        self.battle_plan_new_object(index as usize);
         self.create_special_powers(index as usize);
         // Object::onObjectCreated: run the upgrade modules with the owner's upgrades.
         self.update_upgrade_modules(index as usize);

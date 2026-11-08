@@ -126,6 +126,22 @@ impl World {
         }
         SLEEP_NONE
     }
+    /// `StealthDetectorUpdate::setSDEnabled`: wake now, or sleep forever.
+    pub(super) fn set_detector_enabled(&mut self, index: usize, enabled: bool) {
+        let o = self.objects[index].as_mut().unwrap();
+        o.detector_enabled = Some(enabled);
+        let o = self.objects[index].as_ref().unwrap();
+        let handle = o.handles.iter().copied().find(|&h| {
+            matches!(
+                o.modules[self.module_refs[h].slot],
+                ModuleData::StealthDetector { .. }
+            )
+        });
+        if let Some(h) = handle {
+            let delay = if enabled { SLEEP_NONE } else { SLEEP_FOREVER };
+            self.scheduler.set_wake_delay(h, self.tick, delay);
+        }
+    }
     /// `StealthDetectorUpdate::update`: enemies stealthed in range stay detected until
     /// the next scan.
     pub(super) fn update_stealth_detector(&mut self, index: usize, slot: usize) -> u32 {
@@ -135,7 +151,7 @@ impl World {
             return SLEEP_FOREVER;
         };
         let data = data.clone();
-        if data.initially_disabled || Self::effectively_dead(o) {
+        if !o.detector_enabled.unwrap_or(!data.initially_disabled) || Self::effectively_dead(o) {
             return SLEEP_FOREVER;
         }
         let id = o.actor.id;
@@ -160,6 +176,7 @@ impl World {
                 .shroud_ranges
                 .get(template)
                 .map_or(0.0, |r| r.0)
+                * o.sight_scalar
         };
         let squared = range * range;
         let found: Vec<usize> = self

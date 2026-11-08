@@ -231,6 +231,36 @@ fn strategy_center_plan() {
     }));
 }
 
+/// Search and Destroy doubles the Strategy Center's sight (400 to 800) and scales its
+/// Ranger's by 1.2 (400 to 480) once the 7 s transition ends; switching to Bombardment
+/// takes both back, and the fog returns after UnlookPersistDuration.
+#[test]
+fn search_and_destroy_sight() {
+    play(json!({
+        "money": [[1, 5000], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaStrategyCenter", [600.0, 600.0, 40.0]],
+            [2, 1, "AmericaPowerPlant", [250.0, 600.0, 40.0]],
+            [3, 1, "AmericaInfantryRanger", [600.0, 1400.0, 40.0]],
+            [4, 2, "AmericaPowerPlant", [1150.0, 600.0, 40.0]],
+            [5, 2, "AmericaPowerPlant", [1080.0, 1400.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [10, 1, {"type": "do_special_power", "power": "SpecialAbilityChangeBattlePlans", "source": null, "option": 3}],
+            [400, 1, {"type": "do_special_power", "power": "SpecialAbilityChangeBattlePlans", "source": null, "option": 1}],
+        ],
+        "expect": [
+            {"tick": 200, "object": 4, "see": "The plant 550 from the center is fogged", "unseen_by": 1},
+            {"tick": 200, "object": 5, "see": "The plant 480 from the Ranger is fogged", "unseen_by": 1},
+            {"tick": 300, "object": 4, "see": "The center sees it under the plan", "clear_to": 1},
+            {"tick": 300, "object": 5, "see": "The Ranger sees it under the plan", "clear_to": 1},
+            {"tick": 700, "object": 4, "see": "Bombardment took the center's sight back", "unseen_by": 1},
+            {"tick": 700, "object": 5, "see": "and the Ranger's", "unseen_by": 1},
+        ],
+    }));
+}
+
 /// Missile Defenders shoot down a Humvee's Battle Drone: its UpgradeDie takes the drone
 /// upgrade off the Humvee, so the Humvee buys a second drone ($300 again).
 #[test]

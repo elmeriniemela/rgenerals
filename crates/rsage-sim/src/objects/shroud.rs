@@ -85,6 +85,15 @@ impl World {
             self.handle_shroud(id);
         }
     }
+    /// A battle plan's `setVisionRange`/`setShroudClearingRange` by `scalar`.
+    pub(super) fn scale_sight(&mut self, id: u32, scalar: f32) {
+        let Some(index) = self.index(id) else { return };
+        let o = self.objects[index].as_mut().unwrap();
+        o.sight_scalar *= scalar;
+        if scalar != 1.0 && o.position != [0.0; 3] {
+            self.handle_shroud(id);
+        }
+    }
     /// `Object::unlook`: queue undoing the last look (and the reveal-to-all look).
     pub(super) fn unlook(&mut self, id: u32) {
         let Some(index) = self.index(id) else { return };
@@ -119,7 +128,7 @@ impl World {
             .and_then(|c| c.report.sites.get(&id))
             .is_some_and(|s| s.under_construction);
         let (mut range, reveal_all) = self.retained.shroud_ranges[template];
-        range = o.shroud_clearing_range.unwrap_or(range);
+        range = o.shroud_clearing_range.unwrap_or(range) * o.sight_scalar;
         // getShroudClearingRange: a structure under construction sees only itself.
         if constructing {
             range = self.bounding_circle_radius(template).unwrap_or(0.0);
