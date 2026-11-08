@@ -48,6 +48,30 @@ pub enum Target {
     Air,
 }
 
+/// The victim's side of `ActiveBody::estimateDamage`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Victim<'a> {
+    pub armor: Option<&'a ArmorTable>,
+    /// `canBeSubdued`: a SubdualDamageCap.
+    pub subduable: bool,
+    /// An occupied garrison clear-building attacks reach.
+    pub clearable_garrison: bool,
+}
+impl Victim<'_> {
+    /// `ActiveBody::estimateDamage`: subdual needs a cap, KILL_GARRISONED an occupied
+    /// garrison (a nominal 1), everything else the armor's adjustment.
+    pub fn estimate(&self, damage_type: DamageType, amount: f32) -> f32 {
+        if damage_type.is_subdual() && !self.subduable {
+            return 0.0;
+        }
+        if damage_type == DamageType::KillGarrisoned {
+            return if self.clearable_garrison { 1.0 } else { 0.0 };
+        }
+        self.armor
+            .map_or(amount, |armor| armor.adjust_damage(damage_type, amount))
+    }
+}
+
 /// Backwards slot iteration and `>=` ties prefer PRIMARY. A ready weapon
 /// outranks every unready candidate; a valid backup is selected if none is ready.
 /// Slots whose AutoChooseSources exclude `source` are skipped (unless the
@@ -56,7 +80,7 @@ pub enum Target {
 pub fn choose(
     slots: &[Option<Candidate>; 3],
     target: Target,
-    armor: &ArmorTable,
+    victim: Victim,
     ready: [bool; 3],
     source: u32,
     victim_kinds: &[String],
@@ -78,7 +102,7 @@ pub fn choose(
         } {
             continue;
         }
-        let mut damage = armor.adjust_damage(weapon.damage_type, weapon.damage);
+        let mut damage = victim.estimate(weapon.damage_type, weapon.damage);
         if damage <= 0.0 && weapon.damage_type != DamageType::Unresistable {
             continue;
         }
@@ -120,7 +144,10 @@ mod tests {
             choose(
                 &slots,
                 Target::Ground,
-                &armor,
+                Victim {
+                    armor: Some(&armor),
+                    ..Default::default()
+                },
                 [false, true, false],
                 FROM_AI,
                 &[]
@@ -131,7 +158,10 @@ mod tests {
             choose(
                 &slots,
                 Target::Ground,
-                &armor,
+                Victim {
+                    armor: Some(&armor),
+                    ..Default::default()
+                },
                 [true, true, false],
                 FROM_AI,
                 &[]
@@ -142,7 +172,10 @@ mod tests {
             choose(
                 &slots,
                 Target::Ground,
-                &armor,
+                Victim {
+                    armor: Some(&armor),
+                    ..Default::default()
+                },
                 [false, false, false],
                 FROM_AI,
                 &[]
@@ -164,7 +197,10 @@ mod tests {
             choose(
                 &slots,
                 Target::Ground,
-                &armor,
+                Victim {
+                    armor: Some(&armor),
+                    ..Default::default()
+                },
                 [true, true, false],
                 FROM_PLAYER,
                 &kinds
@@ -175,7 +211,10 @@ mod tests {
             choose(
                 &slots,
                 Target::Ground,
-                &armor,
+                Victim {
+                    armor: Some(&armor),
+                    ..Default::default()
+                },
                 [true, true, true],
                 FROM_PLAYER,
                 &[]

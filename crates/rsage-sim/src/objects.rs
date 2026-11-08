@@ -1209,6 +1209,10 @@ impl Object {
     pub fn hacked(&self) -> bool {
         self.hacked
     }
+    /// DISABLED_SUBDUED.
+    pub fn subdued(&self) -> bool {
+        self.subdued
+    }
     pub fn attack_snapshot(&self) -> attack::Snapshot {
         self.ai
             .as_ref()
@@ -3818,11 +3822,8 @@ impl World {
             return Some(0);
         };
         let victim_template = &self.templates[victim.template];
-        let armor = victim_template
-            .definitions
-            .as_ref()
-            .map(|d| &d.armor_table)
-            .or(victim_template.default_armor.as_ref())?;
+        let body = self.body_victim(victim);
+        body.armor?;
         let kind = if victim_template
             .kind_of
             .iter()
@@ -3847,7 +3848,7 @@ impl World {
         }
         let ready = std::array::from_fn(|slot| self.tick >= Self::slot_ready_at(owner, slot));
         let chosen =
-            crate::weapon_set::choose(slots, kind, armor, ready, from, &victim_template.kind_of);
+            crate::weapon_set::choose(slots, kind, body, ready, from, &victim_template.kind_of);
         // WeaponSet::chooseBestWeaponForTarget sets m_curWeapon; only firing slots
         // are representable.
         if let Some(slot) = chosen
@@ -6516,6 +6517,19 @@ impl World {
         if damage_type.is_subdual() {
             return Some(self.subdual_hit(j, damage, damage_type));
         }
+        // DAMAGE_KILL_GARRISONED is alreadyHandled: no health change; `finish_hit`
+        // kills the riders with the raw amount.
+        if damage_type == crate::damage_types::DamageType::KillGarrisoned {
+            let health = victim.actor.health;
+            return Some(Hit {
+                damage_type,
+                damage: raw_damage,
+                before: health,
+                health,
+                maximum,
+                died: false,
+            });
+        }
         if template.modules.iter().any(
             |m| matches!(&m.data, ModuleData::ActiveBody { hive, .. } if hive.contains(&damage_type)),
         ) {
@@ -6630,6 +6644,9 @@ impl World {
             health,
             died,
         });
+        if damage_type == crate::damage_types::DamageType::KillGarrisoned {
+            self.kill_garrisoned(source, j, damage);
+        }
         if damage > 0.0 {
             self.record_damage(j, source);
         }

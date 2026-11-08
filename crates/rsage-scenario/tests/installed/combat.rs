@@ -756,3 +756,37 @@ fn weapon_buttons() {
         ],
     }));
 }
+
+/// The Microwave Tank's WeaponSet: against an occupied garrison only the
+/// KILL_GARRISONED clearer estimates damage (one rider per shot, no structure
+/// damage); against a subduable structure the SUBDUAL_BUILDING disabler wins.
+#[test]
+fn microwave_tank_clears_garrisons_and_subdues_structures() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "allowed_boundaries": [],
+        "objects": [
+            [1000, "CivilianBunker01", [700.0, 560.0, 40.0]],
+            [2, "AmericaInfantryRanger", [690.0, 540.0, 40.0]],
+            [2, "AmericaInfantryRanger", [690.0, 580.0, 40.0]],
+            [1, "AmericaTankMicrowave", [500.0, 560.0, 40.0]],
+            [2, "AmericaBarracks", [500.0, 300.0, 40.0]],
+        ],
+        "messages": [
+            [1, 2, {"type": "create_selected_group", "new_group": true, "objects": [2, 3]}],
+            [2, 2, {"type": "enter", "target": 1}],
+            [200, 1, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
+            [201, 1, {"type": "do_attack_object", "target": 1}],
+            [500, 1, {"type": "do_attack_object", "target": 5}],
+            [900, 1, {"type": "do_stop"}],
+        ],
+        "expect": [
+            {"tick": 150, "object": 1, "see": "The Rangers hold the bunker", "player": 2},
+            {"tick": 450, "object": 2, "see": "The microwaves killed the first Ranger inside", "dead": true},
+            {"tick": 450, "object": 3, "see": "and the second", "dead": true},
+            {"tick": 450, "object": 1, "see": "The emptied bunker reverts to neutral, undamaged", "player": 1000, "health": 2000.0},
+            {"tick": 880, "object": 5, "see": "The disabler subdued the Barracks", "subdued": true, "health": 1000.0},
+            {"tick": 1300, "object": 5, "see": "Without the stream the subdual damage heals away", "subdued": false},
+        ],
+    }));
+}

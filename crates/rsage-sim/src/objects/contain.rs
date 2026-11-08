@@ -79,6 +79,9 @@ pub struct GarrisonData {
     pub heal_frames: Option<f32>,
     /// GameData UnitDamagedThreshold / UnitReallyDamagedThreshold.
     pub thresholds: [f32; 2],
+    /// `ImmuneToClearBuildingAttacks`: KILL_GARRISONED does not reach the riders.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub immune_to_clear: bool,
 }
 /// MAX_GARRISON_POINTS.
 const MAX_GARRISON_POINTS: usize = 40;
@@ -268,6 +271,38 @@ impl World {
         let goal = [goal[0], goal[1], self.ground_height(goal[0], goal[1])];
         self.set_orientation(rider, angle).expect("tunnel exit yaw");
         self.group_move_to_position(&[rider], goal, CommandSource::Ai);
+    }
+    /// A garrisoned structure clear-building attacks reach: occupied and not
+    /// `ImmuneToClearBuildingAttacks` (`ActiveBody::estimateDamage`).
+    pub(super) fn clearable_garrison(&self, id: u32) -> bool {
+        let Some(index) = self.index(id) else {
+            return false;
+        };
+        self.transport_data(index)
+            .and_then(|d| d.garrison)
+            .is_some_and(|g| !g.immune_to_clear)
+            && !self.riders(id).is_empty()
+    }
+    /// `ActiveBody::attemptDamage` DAMAGE_KILL_GARRISONED: the first `amount` (floored)
+    /// living riders die, each kill scored for the damager.
+    pub(super) fn kill_garrisoned(&mut self, damager: u32, victim: usize, amount: f32) {
+        let id = self.objects[victim].as_ref().unwrap().actor.id;
+        if !self.clearable_garrison(id) {
+            return;
+        }
+        let kills = real_to_int_floor(amount).max(0) as usize;
+        let living: Vec<u32> = self
+            .riders(id)
+            .into_iter()
+            .filter(|&r| self.object(r).is_some_and(|o| !Self::effectively_dead(o)))
+            .take(kills)
+            .collect();
+        for rider in living {
+            if let Some(index) = self.index(rider) {
+                self.score_the_kill(damager, index);
+            }
+            self.kill_object(rider);
+        }
     }
     /// The object has a GarrisonContain module.
     pub fn garrisonable(&self, id: u32) -> bool {

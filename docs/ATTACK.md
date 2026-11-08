@@ -180,6 +180,20 @@ them. `tools/combat.py` extracts the original Weapon.cpp, Armor.cpp and
 ActiveBody.cpp methods for the attack oracle. Every unported Behavior module of
 a template is a stub ([OBJECTS](OBJECTS.md)).
 
+### Damage estimates and special damage
+
+`ActiveBody::estimateDamage` drives weapon choice (`chooseBestWeaponForTarget`) and
+`getAbleToUseWeaponAgainstTarget`, which tries every slot from TERTIARY down (only a
+locked one): subdual damage needs a `SubdualDamageCap`, KILL_GARRISONED estimates a
+nominal 1 against an occupied garrison that is not `ImmuneToClearBuildingAttacks`
+(the Fire Base, China Bunker, GLA Palace) and 0 otherwise. A KILL_GARRISONED hit
+changes no health: the first floor(amount) living riders are killed, each kill scored
+for the shooter, and the emptied structure reverts to its owner. So the Microwave Tank
+clears a garrison one rider per shot with `MicrowaveTankBuildingClearer` and subdues
+other structures with `MicrowaveTankBuildingDisabler` until the body heals the subdual
+damage. Evidence: `combat::microwave_tank_clears_garrisons_and_subdues_structures`.
+Not ported: the microwave stream laser and its looping sound, academy statistics.
+
 ### Weapon locks
 
 `WeaponSet::setWeaponLock` makes a slot current and keeps it through weapon choice.

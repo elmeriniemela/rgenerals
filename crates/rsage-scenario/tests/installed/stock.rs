@@ -43,7 +43,10 @@ fn stock_default_armor_and_humvee_weapon_slots_project_from_the_catalog() {
         rsage_sim::weapon_set::choose(
             slots,
             rsage_sim::weapon_set::Target::Ground,
-            ranger_armor,
+            rsage_sim::weapon_set::Victim {
+                armor: Some(ranger_armor),
+                ..Default::default()
+            },
             [true, true, true],
             rsage_sim::weapon_set::FROM_AI,
             &[],
@@ -54,7 +57,10 @@ fn stock_default_armor_and_humvee_weapon_slots_project_from_the_catalog() {
         rsage_sim::weapon_set::choose(
             slots,
             rsage_sim::weapon_set::Target::Air,
-            ranger_armor,
+            rsage_sim::weapon_set::Victim {
+                armor: Some(ranger_armor),
+                ..Default::default()
+            },
             [true, true, true],
             rsage_sim::weapon_set::FROM_AI,
             &[],

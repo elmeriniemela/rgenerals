@@ -129,23 +129,53 @@ impl World {
             if !self.within_target_pitch(source, victim) {
                 return CanAttack::InvalidShot;
             }
-            if self.estimate_weapon_damage(source, victim) > 0.0 {
+            // The weapons from TERTIARY down (only a locked one) until one does damage.
+            let slots = match source.weapon_lock {
+                Some((slot, _)) => slot..slot + 1,
+                None => 0..3,
+            };
+            if slots
+                .rev()
+                .any(|slot| self.estimate_weapon_damage(source, victim, slot) > 0.0)
+            {
                 return ok;
             }
         }
         CanAttack::InvalidShot
     }
-    /// `Weapon::estimateWeaponDamage` of the primary weapon against `victim`.
-    fn estimate_weapon_damage(&self, source: &Object, victim: &Object) -> f32 {
+    /// The victim's `ActiveBody::estimateDamage` inputs.
+    pub(super) fn body_victim(&self, victim: &Object) -> crate::weapon_set::Victim<'_> {
+        let template = &self.templates[victim.template];
+        crate::weapon_set::Victim {
+            armor: template
+                .definitions
+                .as_ref()
+                .map(|v| &v.armor_table)
+                .or(template.default_armor.as_ref()),
+            subduable: victim.modules.iter().any(|m| {
+                matches!(m, ModuleData::ActiveBody { subdual: Some((cap, ..)), .. } if *cap > 0.0)
+            }),
+            clearable_garrison: self.clearable_garrison(victim.actor.id),
+        }
+    }
+    /// `Weapon::estimateWeaponDamage` of weapon slot `slot` against `victim`.
+    fn estimate_weapon_damage(&self, source: &Object, victim: &Object, slot: usize) -> f32 {
         let template = &self.templates[source.template];
         let Some(d) = template.definitions.as_ref() else {
             return 0.0;
+        };
+        let (damage, damage_type) = match (slot, &d.weapon_slots) {
+            (0, _) => (d.damage, d.damage_type),
+            (_, Some(slots)) => match &slots[slot] {
+                Some(c) => (c.damage, c.damage_type),
+                None => return 0.0,
+            },
+            (_, None) => return 0.0,
         };
         // WeaponTemplate::estimateWeaponTemplateDamage: shrubbery only burns.
         if self.templates[victim.template].is_kind_of("SHRUBBERY") {
             return 0.0;
         }
-        let victim_template = &self.templates[victim.template];
         // InactiveBody::estimateDamage: no damage but UNRESISTABLE.
         if victim
             .modules
@@ -154,19 +184,16 @@ impl World {
         {
             return 0.0;
         }
-        let armor = victim_template
-            .definitions
-            .as_ref()
-            .map(|v| &v.armor_table)
-            .or(victim_template.default_armor.as_ref());
-        let Some(armor) = armor else { return 0.0 };
+        let body = self.body_victim(victim);
+        if body.armor.is_none() {
+            return 0.0;
+        }
         let flags = self
             .veterancy
             .as_ref()
             .map_or(0, |rules| rules.flags(source.level));
         let bonus = self.weapon_bonus(source.template, flags);
-        let damage = d.damage * bonus.field(crate::veterancy::DAMAGE);
-        armor.adjust_damage(d.damage_type, damage)
+        body.estimate(damage_type, damage * bonus.field(crate::veterancy::DAMAGE))
     }
     /// `AIGuardMachine::lookForInnerTarget`'s closest-object query: enemies the weapon
     /// can attack (new target), by 2D center distance from `center`, no range,
