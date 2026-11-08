@@ -2,7 +2,7 @@ mod simulation;
 
 use clap::{Parser, Subcommand};
 use rsage_assets::{
-    Error, Result, ini,
+    Error, Result,
     profile::{self, Profile},
 };
 use serde::Serialize;
@@ -23,12 +23,6 @@ use std::{
 struct Cli {
     #[arg(long, global = true, help = "Emit machine-readable JSON reports")]
     json: bool,
-    #[arg(
-        long,
-        global = true,
-        help = "Emit coarse phase timings as JSON lines on stderr"
-    )]
-    timings: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -41,10 +35,6 @@ enum Command {
     Assets {
         #[command(subcommand)]
         command: Assets,
-    },
-    Compat {
-        #[command(subcommand)]
-        command: Compat,
     },
 }
 #[derive(Subcommand)]
@@ -72,14 +62,6 @@ enum Assets {
         profile: PathBuf,
         #[arg(default_value = "")]
         prefix: String,
-    },
-    /// Copy a virtual file to stdout or a new output file; JSON uses hex bytes.
-    Read {
-        #[arg(long)]
-        profile: PathBuf,
-        path: String,
-        #[arg(long)]
-        output: Option<PathBuf>,
     },
     /// Decode stock map height data and report hashes, dimensions and chunk inventory.
     Map {
@@ -154,25 +136,14 @@ enum Assets {
         )]
         object: Option<String>,
     },
-    /// Inspect original INI line processing and tokens (not game-definition schemas).
-    Ini {
-        #[arg(long)]
-        profile: PathBuf,
-        path: String,
-    },
 }
 #[derive(Subcommand)]
 enum Sim {
-    /// Run a deterministic combat probe (full-unit gameplay is unsupported).
+    /// Run a scenario (such as an exported viewer session) to its tick limit.
     Run {
         #[arg(long)]
         profile: PathBuf,
         scenario: PathBuf,
-        #[arg(long, help = "Include damage events and per-tick checksums")]
-        trace: bool,
-        /// Object IDs @ completed ticks, for example 1,3,5@100,200,400.
-        #[arg(long, value_parser = simulation::parse_observe)]
-        observe: Option<simulation::Observation>,
         /// Print refusal/unsupported boundary notes with tick and object.
         #[arg(long)]
         notes: bool,
@@ -184,20 +155,6 @@ enum Sim {
         #[arg(long, default_value_t = 30)]
         frames: u32,
     },
-    /// Benchmark exact ticks with a fresh world for every repeat.
-    Bench {
-        #[arg(long)]
-        profile: PathBuf,
-        scenario: PathBuf,
-        #[arg(long, default_value_t = 1)]
-        warmup: u32,
-        #[arg(long, default_value_t = 5)]
-        repeats: u32,
-    },
-}
-#[derive(Subcommand)]
-enum Compat {
-    Verify,
 }
 
 fn json(value: &impl Serialize) -> Result<()> {
@@ -205,19 +162,6 @@ fn json(value: &impl Serialize) -> Result<()> {
     serde_json::to_writer(&mut out, value)?;
     writeln!(out)?;
     Ok(())
-}
-
-fn timed<T>(enabled: bool, phase: &str, work: impl FnOnce() -> Result<T>) -> Result<T> {
-    if !enabled {
-        return work();
-    }
-    let start = Instant::now();
-    let result = work();
-    eprintln!(
-        "{}",
-        serde_json::json!({"phase": phase, "elapsed_ns": start.elapsed().as_nanos(), "success": result.is_ok()})
-    );
-    result
 }
 
 fn new_output(path: &Path, profile: &Profile) -> Result<std::fs::File> {
@@ -264,7 +208,7 @@ fn new_output(path: &Path, profile: &Profile) -> Result<std::fs::File> {
 
 fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
     match cli.command {
-        Command::Sim { command } => simulation::run(command, cli.json, cli.timings, session),
+        Command::Sim { command } => simulation::run(command, cli.json, session),
         Command::Assets {
             command:
                 Assets::Audit {
@@ -275,9 +219,7 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                 },
         } => {
             let start = Instant::now();
-            let audit = timed(cli.timings, "assets.audit", || {
-                profile::audit(&generals, &zero_hour, provenance)
-            })?;
+            let audit = profile::audit(&generals, &zero_hour, provenance)?;
             if let Some(output) = output {
                 let mut file = new_output(&output, &audit.profile)?;
                 serde_json::to_writer_pretty(&mut file, &audit.profile)?;
@@ -306,8 +248,6 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
         Command::Assets { command } => {
             let path = match &command {
                 Assets::List { profile, .. }
-                | Assets::Read { profile, .. }
-                | Assets::Ini { profile, .. }
                 | Assets::Definitions { profile, .. }
                 | Assets::Map { profile, .. }
                 | Assets::Scripts { profile, .. }
@@ -317,20 +257,7 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                 | Assets::Animation { profile, .. } => profile,
                 _ => unreachable!(),
             };
-            let profile = if matches!(
-                &command,
-                Assets::Read {
-                    output: Some(_),
-                    ..
-                }
-            ) {
-                Some(Profile::load(path)?)
-            } else {
-                None
-            };
-            let vfs = timed(cli.timings, "assets.verify_and_mount", || {
-                session.mount(path)
-            })?;
+            let vfs = session.mount(path)?;
             match command {
                 Assets::List { prefix, .. } => {
                     let files = vfs.list(&prefix)?;
@@ -347,22 +274,6 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                                 f.shadowed.len()
                             );
                         }
-                    }
-                }
-                Assets::Read { path, output, .. } => {
-                    if cli.json && output.is_some() {
-                        return Err(Error("choose JSON stdout or --output, not both".into()));
-                    }
-                    if let Some(output) = output {
-                        vfs.copy_to(&path, &mut new_output(&output, profile.as_ref().unwrap())?)?;
-                    } else if cli.json {
-                        let bytes = vfs.read(&path)?;
-                        let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-                        json(
-                            &serde_json::json!({"path": path, "source": vfs.source(&path)?, "encoding": "hex", "data": hex}),
-                        )?;
-                    } else {
-                        vfs.copy_to(&path, &mut io::stdout().lock())?;
                     }
                 }
                 Assets::Animation {
@@ -396,9 +307,7 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                 }
 
                 Assets::Definitions { object, .. } => {
-                    let catalog = timed(cli.timings, "assets.definitions", || {
-                        rsage_assets::data::Catalog::load(vfs)
-                    })?;
+                    let catalog = rsage_assets::data::Catalog::load(vfs)?;
                     let things = rsage_assets::data::Things::build(&catalog)?;
                     let report = &catalog.report;
                     if let Some(name) = object {
@@ -447,9 +356,7 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                     }
                 }
                 Assets::Model { path, .. } => {
-                    let model = timed(cli.timings, "assets.model", || {
-                        rsage_assets::w3d::load(vfs, &path)
-                    })?;
+                    let model = rsage_assets::w3d::load(vfs, &path)?;
                     if cli.json {
                         json(&model)?;
                     } else {
@@ -492,9 +399,7 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                     json(&report)?;
                 }
                 Assets::Map { path, world, .. } => {
-                    let loaded = timed(cli.timings, "assets.map", || {
-                        rsage_assets::map::load(vfs, &path)
-                    })?;
+                    let loaded = rsage_assets::map::load(vfs, &path)?;
                     if world {
                         json(&loaded.terrain.world)?;
                     } else if cli.json {
@@ -522,9 +427,7 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                 }
                 Assets::Scripts { path, full, .. } => {
                     use rsage_assets::map::scripts;
-                    let file = timed(cli.timings, "assets.scripts", || {
-                        scripts::decode(&vfs.read(&path)?)
-                    })?;
+                    let file = scripts::decode(&vfs.read(&path)?)?;
                     if full {
                         json(&file)?;
                     } else {
@@ -553,49 +456,9 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                         }
                     }
                 }
-                Assets::Ini { path, .. } => {
-                    let lines = timed(cli.timings, "assets.ini", || {
-                        ini::lines(&vfs.read(&path)?, &path)
-                    })?;
-                    let processed: Vec<_> = lines.iter().map(|line| serde_json::json!({"line": line.number, "text": line.text, "tokens": ini::Tokens::new(&line.text).collect::<Vec<_>>()})).collect();
-                    if cli.json {
-                        json(
-                            &serde_json::json!({"path": path, "source": vfs.source(&path)?, "lines": processed}),
-                        )?;
-                    } else {
-                        for line in lines {
-                            println!("{:5}: {}", line.number, line.text);
-                        }
-                    }
-                }
                 _ => unreachable!(),
             }
             Ok(true)
-        }
-        Command::Compat {
-            command: Compat::Verify,
-        } => {
-            let report = timed(cli.timings, "compat.verify", || {
-                Ok(rsage_compat::verify::verify())
-            })?;
-            if cli.json {
-                json(&report)?;
-            } else {
-                println!(
-                    "{} comparisons; {}",
-                    report.checks,
-                    if report.failures.is_empty() {
-                        "PASS"
-                    } else {
-                        "FAIL"
-                    }
-                );
-                println!("Evidence: {}", report.evidence);
-                for failure in &report.failures {
-                    println!("First mismatch: {failure}");
-                }
-            }
-            Ok(report.failures.is_empty())
         }
     }
 }

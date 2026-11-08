@@ -4,18 +4,22 @@
   regeneration.
 - **D1 — Rust, stock Zero Hour 1.04, Linux x86_64 first.** Original executable is
   the runtime authority; published source guides implementation.
+
 - **D2 — Explicit content allowlists.** Profiles pin captured files by SHA-256 and
   expose lookup provenance. User-supplied clean data is recorded as such, without
   automatically certifying version or authenticity. Content writes target separate
   locations and never overwrite existing files.
+
 - **D3 — Preserve source quirks.** RNG ADC aliasing, per-call XferCRC padding, endian
   handling, and separate logic/client/audio streams are deliberate compatibility
   behavior. CRC here is rotating-add, not CRC32. Keep a 30 Hz authoritative clock.
+
 - **D4 — Scoped numeric evidence.** Source-derived GCC/x87 24-bit vectors cover
   selected finite RNG ranges, scalar parsing, and named conversions. x87 extended
   exponent behavior, Windows CRT edge cases, transcendental math, and retail
   executable agreement remain open. Bit-based WWMath shift behavior explicitly
   models x86 shift counts; it is not assumed to be portable C++ semantics.
+
 - **D5 — Minimal dependencies and reproducible checks.** Serde/JSON for reports and
   profiles, SHA-256 for content identities, Clap for the CLI. Pinned toolchain and
   committed lockfile; synthetic tests in CI, proprietary content only in local
@@ -30,80 +34,10 @@
   original preserved index child-rebalance branch for the C++ oracle, avoiding
   its pointer alternative's out-of-bounds pointer formation on modern hosts.
 
-- **D10 — Share original map data before gameplay terrain.** CLI and viewer use
-  one bounded asset decoder; validate compression and heights against extracted
-  original routines before GPU presentation. Use static GPU mesh buffers and a
-  host-only camera. Preview fixed diagonals, normals and shading are diagnostic;
-  blend/cliff topology and gameplay queries require their own literal ports.
-  Skip/inventory unimplemented chunks without interpreting their contents. Keep
-  stock bytes out of committed fixtures, and retain scenario/terrain mode boundaries
-  until real geometry providers exist. Next prioritize a static W3D unit model.
-
-- **D11 — Verify W3D base pose before animation.** Resolve HLOD hierarchy assets
-  through the verified VFS and retain single-bone influences, root-local transform
-  quirks, parent order and original quaternion/matrix arithmetic. Share inspection
-  and pose building in assets; keep GPU uploads/camera/diagnostic shading outside
-  simulation. Report omitted collision/hidden subobjects and reject unresolved
-  model dependencies. Preview placement aligns to a grid sample without adding a
-  gameplay terrain provider. Preserve original scale and label static base-pose
-  rendering; do not confuse it with idle animation or original material fidelity.
-
-- **D13 — Agent verification is headless only.** At the user's instruction, remove
-  automated graphical launches from verification. Agents run tests, source oracles
-  and CLI/headless scenarios, including viewer presentation preparation and shader
-  validation without a device. Give visual launch commands to the user only when
-  ready; keep visual verification pending until the user reports it. Historical
-  GPU evidence remains historical and cannot verify new graphical changes.
-
-- **D14 — Query parity before approach/LOS integration.** Add immutable positions
-  under `positioned_weapon_range_probe_v1`, never to old positionless scopes.
-  Port original 2D circle-edge arithmetic and rationalized maximum/minimum ranges
-  with neutral bonuses. Use these as an explicit weapon-probe attempt gate; full
-  original attack transitions require obstacle/approach providers and remain open.
-  Hash validated positions as f32 bits. Viewer XY/relative Z comes from the core;
-  a common display height offset never feeds back into geometry.
-
-- **D15 — Original Ranger materials before animation.** Decode stock texture assets
-  through the verified VFS with DDS preference, original UV `1 - V`, original TGA
-  DX8 row normalization and original DXT1 CPU fallback arithmetic. Reject other
-  material/texture branches rather than silently approximating them. Report
-  source, wire/UV/pixel hashes without pixel arrays; retain existing pose hashes.
-  Upload each texture once for both actors. Top-mip linear sampling, lighting
-  and shot-indicator gating of additive effects are presentation limits, not full
-  original renderer/draw-state parity. Keep normal body texture color neutral,
-  with diagnostic gold-hit/gray-health-zero overlays and actor-colored HUD bars.
-
-- **D16 — Explicit raw idle clip before draw-state integration.** Preserve Generals'
-  raw-animation dispatch to the specialized HTree overload: nearest-even whole
-  frames, no interpolation and literal base/translation/quaternion composition.
-  Preview one selected stock idle clip using the original LOOP wrap branch;
-  original default ONCE/random idle reselection remains open. Combat observes
-  authoritative ticks for repeatable pose timing; standalone inspection may use
-  a host clock. Keep animation assets/pose buffers outside simulation and preserve
-  base-pose inspection with `--base-pose`. Both diagnostic actors share the clip
-  and phase until per-actor combat/death draw conditions are implemented. Source
-  agreement covers CPU sampling, not original clock/random/draw-module parity.
-
-- **D18 — Per-actor shot-event preview before original conditions.** Resolve the
-  installed primary Ranger LOOP clip and reuse verified raw sampling. Keep each
-  actor's observer track outside World and update it every simulation tick. Share
-  immutable resources but upload independent poses. The clip-length idle timeout
-  is explicitly synthetic; do not promote it to original draw-condition behavior.
-  Preserve single-clip and base-pose inspection. [MODELS](MODELS.md) owns details.
-
-- **D20 — Original base atlas before blend/cliff layers.** Follow terrain-specific
-  TGA loading, class packing, 16-bit quantization and quarter-tile UVs before
-  original blend overlays. Share one CPU atlas/preparation across hosts and keep
-  per-cell UV seams in the upload plan. Preserve fixed diagonals and diagnostic
-  lighting until their own source-backed ports. [TERRAIN](TERRAIN.md) owns evidence
-  and remaining scope; the atlas stays outside authoritative simulation.
-
-- **D21 — Primary vertex-alpha blends before edges, cliffs and index order.**
-  Apply `getAlphaUVData` corner alpha and second-tile UVs on the base atlas,
-  then the `FLIP_TRIANGLES` four-vertex rotation. Stock `Use3WayTerrainBlends`
-  stays 1. Custom edges, extra blends and cliff UV stay out. Unflipped cells
-  keep the current diagonal until the original index buffer is ported.
-  [TERRAIN](TERRAIN.md) owns evidence. Blends stay outside simulation.
+- **D16 — Explicit raw idle clip.** Preserve Generals' raw-animation dispatch to the
+  specialized HTree overload: nearest-even whole frames, no interpolation and literal
+  base/translation/quaternion composition. The viewer plays one explicit stock idle clip
+  with the original LOOP wrap; original ONCE/random idle reselection is not ported.
 
 - **D22 — Gameplay breadth before presentation fidelity.** Rendering polish has
   been ahead of the simulation. Until milestone 2's two-unit move-and-attack
@@ -154,15 +88,13 @@
 
 - **D28 — Checks assert behavior, not checksum values.** Without a stock-executable
   oracle a pinned checksum proves only "nothing changed" and fails on harmless state
-  additions. Checks compare checksums between runs (CLI/viewer per tick, replay,
-  timings, benchmark repeats) and assert events, states, positions and outcomes.
+  additions. Checks compare checksums between runs (viewer per tick, replay) and
+  assert events, states, positions and outcomes.
 
-- **D29 — One viewer; the scenario is the review contract.** At the user's request,
-  the viewer has a single world view chosen only by the scenario: its own map, its
-  units' model and condition-driven clips. Scenario `review` text and tick-anchored
-  `expect` entries are checked by `rsage sim run` and the viewer HUD alike (D34). This supersedes D16's standalone inspections and launch flags (the idle clip
-  stays explicit). Scenarios without a map are headless-only.
-  [VIEWER](VIEWER.md) owns the controls and checks.
+- **D29 — One viewer; the scenario chooses the view.** At the user's request the viewer
+  has a single world view chosen only by the scenario: its own map, its units' model and
+  condition-driven clips, without standalone inspections or launch flags (the D16 idle
+  clip stays explicit). [VIEWER](VIEWER.md) owns the controls.
 
 - **D31 — Dock state lives in a `RefCell` hub on the world.** AI callbacks see a
   read-only world view, but docks reserve slots, grant entry and release them
@@ -179,8 +111,8 @@
   `target/reference/`. Python remains only for generating source-derived vectors
   and building those routines. Tests run in the `checked` profile (release speed,
   debug assertions and overflow checks on). Agents run `cargo fmt`, `cargo clippy` and
-  `cargo test` directly on the crates selected with `-p` (no whole-workspace run, at
-  the user's request); there is no wrapper script.
+  `cargo test` directly on the crates selected with `-p` (CI alone runs the whole
+  workspace, without game data); there is no wrapper script.
 
 - **D32 — Same game to a player, not bit-for-bit.** At the user's request the goal is
   gameplay a human player cannot tell apart from the original, not executable-level
@@ -199,11 +131,7 @@
   extracted C++ fragment tests for weapon/body arithmetic, attack branches and range
   geometry stay. Scenarios another
   scenario already covers are deleted too: one scenario per mechanic.
-- **D34 — Scenarios are outside the test suite.** At the user's request no test loads
-  `scenarios/*.json`: the every-scenario run, the per-scenario detail and variant
-  tests and the viewer's installed presentation tests are deleted. Scenarios are
-  separate headless (`rsage sim run`, one file per run) and visual (viewer) checks.
-  Gameplay evidence for a change is its scenario's expectations run that way.
+
 - **D35 — Gameplay checks are installed tests.** At the user's request every scenario
   except the playable skirmishes (`scenarios/skirmish-play*.json`) is ported into
   `rsage-scenario`'s installed tests and deleted. `common::play` builds the stock-data
@@ -211,6 +139,11 @@
   observed state of each expectation that does not hold; the gameplay modules group the
   tests by subsystem and pin only fully ported outcomes that later ports will not move
 ([WORKFLOW](WORKFLOW.md#compact-diagnostics-and-gameplay-tests)). The viewer opens only
-the playable skirmishes; neither its HUD nor `rsage sim run` checks expectations. Supersedes D34's
-  scenario evidence; D34's rule that no test loads `scenarios/*.json` stays, apart from
-  the viewer's skirmish preparation test.
+the playable skirmishes; neither its HUD nor `rsage sim run` checks expectations. No test
+  loads `scenarios/*.json`, apart from the viewer's skirmish preparation test.
+
+- **D36 — Commit messages are the change log.** At the user's request the UAT review
+  queue is deleted. Each commit message says what now plays differently, and NEXT is
+  rewritten in every commit for the following task, holding no finished work. The user
+  plays the playable skirmishes and reports problems as tasks; no document tracks
+  review state.

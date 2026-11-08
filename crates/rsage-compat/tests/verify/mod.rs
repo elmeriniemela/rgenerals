@@ -1,16 +1,15 @@
 //! Committed source-derived vectors make the default check fast and portable.
-use crate::{
+use rsage_compat::{
     checksum::{Crc, XferCrc},
     numeric,
     random::Random,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
-pub const VECTORS_JSON: &str = include_str!("../../../tools/vectors.json");
+pub const VECTORS_JSON: &str = include_str!("../../../../tools/vectors.json");
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct Report {
-    pub evidence: String,
     pub checks: usize,
     pub failures: Vec<String>,
 }
@@ -26,16 +25,11 @@ impl Report {
 
 #[derive(Deserialize)]
 struct Vectors {
-    metadata: Metadata,
     rng: Vec<RngCase>,
     ranges: Vec<RangeCase>,
     reals: Vec<RealCase>,
     checksums: Vec<ChecksumCase>,
     numeric: Vec<NumericCase>,
-}
-#[derive(Deserialize)]
-struct Metadata {
-    evidence: String,
 }
 #[derive(Deserialize)]
 struct RngCase {
@@ -82,7 +76,6 @@ pub fn verify() -> Report {
     let vectors: Vectors =
         serde_json::from_str(VECTORS_JSON).expect("committed reference vector schema");
     let mut report = Report {
-        evidence: vectors.metadata.evidence,
         checks: 0,
         failures: Vec::new(),
     };

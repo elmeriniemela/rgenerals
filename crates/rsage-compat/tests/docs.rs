@@ -86,7 +86,7 @@ fn documents_live_in_docs_and_local_links_resolve() {
 #[test]
 fn status_and_next_stay_brief_and_linked() {
     let docs = root().join("docs");
-    for (name, limit) in [("STATUS.md", 60), ("NEXT.md", 100)] {
+    for (name, limit) in [("STATUS.md", 60), ("NEXT.md", 40)] {
         let lines = std::fs::read_to_string(docs.join(name))
             .unwrap()
             .lines()
@@ -97,17 +97,11 @@ fn status_and_next_stay_brief_and_linked() {
         );
     }
     let status = std::fs::read_to_string(docs.join("STATUS.md")).unwrap();
-    for link in ["NEXT.md", "UAT.md", "WORKFLOW.md"] {
+    for link in ["NEXT.md", "WORKFLOW.md"] {
         assert!(status.contains(link), "STATUS.md must link to {link}");
     }
     let next = std::fs::read_to_string(docs.join("NEXT.md")).unwrap();
     for heading in ["## Outcome", "## First reads", "## Acceptance"] {
         assert!(next.contains(heading), "NEXT.md needs {heading}");
     }
-    assert!(next.contains("(UAT.md)"), "NEXT.md must link to UAT.md");
-    let uat = std::fs::read_to_string(docs.join("UAT.md")).unwrap();
-    assert!(
-        uat.contains("## Pending reviews"),
-        "UAT.md needs a pending review queue"
-    );
 }

@@ -15,7 +15,6 @@ border, boundaries, height range, top-level chunk inventory and SHA-256 identiti
 of stored bytes, decoded bytes and height samples. It emits no proprietary sample
 bytes. `assets list --profile artifacts/stock.json --prefix maps/` lists other
 virtual paths; the same map arguments accept supported maps from that inventory.
-`--timings` on the CLI measures profile mounting and map reading separately.
 
 Terrain geometry uploads once. Each frame updates only the presentation camera
 uniform and diagnostic overlay. Resize recreates the depth attachment. Camera,
@@ -44,7 +43,6 @@ is involved.
 
 ```bash
 python3 tools/terrain.py --check
-RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-scenario --test installed content::
 ```
 
 The integration command requires installation content and a release CLI,
@@ -56,9 +54,7 @@ raw/zlib containers are covered by synthetic tests. Agents never open graphical 
 The user can use the launch above to verify terrain visually.
 
 Tournament Desert passes the installed-data check: 270 × 340
-samples, border 35, height bytes 3–255, sample SHA-256
-`6ee202903db4ef3cde9b9576636a587c7687f5da71ea5522d2e38bc283709e15`.
-Historical preview evidence predates the headless-only workflow. Evidence is source-derived
+samples, border 35, height bytes 3–255. Evidence is source-derived
 and local integration, with no stock-executable or retail visual comparison.
 
 ## Stock base tiles
@@ -112,16 +108,14 @@ and Naga shader/vertex-layout validation also run without a device.
 Installed Tournament Desert verification runs those routines on the actual map
 and all 19 installed terrain images. Original class placements, every base-cell
 UV, the entire packed atlas and RGBA expansion match the Rust reports. The atlas
-is 2048 × 1024; packed SHA-256:
-`e9e203c8419930f9e85eb79b21de5068a2c36f5ec3dac482996c03b32d08a8cd`.
+is 2048 × 1024.
 The map contains 18,580 primary-blend references, 463 extra-blend references and
 zero cliff-UV references. Counts include the stored final sample row/column;
 rendering uses the cell grid. Evidence is source-derived/local integration, not
-GPU or stock-executable verification. User visual-review state: [UAT](UAT.md).
+GPU or stock-executable verification.
 
 ```bash
 python3 tools/terrain_tiles.py --check
-RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-scenario --test installed content::
 ```
 
 ## Primary blend overlays
@@ -160,10 +154,9 @@ vertical, both diagonals, the long diagonal, the flip bit and a custom edge.
 Installed Tournament Desert matches post-flip base UVs, blend UVs and corner
 alpha on every render cell: 4,058 flipped cells and 0 custom-edge cells. Stored
 references remain 18,580 primary, 463 extra and 0 cliff, including the final
-sample row and column. The packed atlas hash is unchanged:
-`e9e203c8419930f9e85eb79b21de5068a2c36f5ec3dac482996c03b32d08a8cd`.
+sample row and column.
 Evidence is source-derived and local integration, not GPU or stock-executable
-verification. User visual-review state: [UAT](UAT.md).
+verification.
 
 ## Remaining scope
 
@@ -271,6 +264,4 @@ flags to the query oracle in memory, comparing CLI samples and rays. No stock
 bytes enter committed fixtures. Evidence is synthetic/source-derived plus local
 integration, not stock-executable verification or complete terrain/gameplay parity.
 
-Full headless acceptance passed all 19 outer steps, including debug/release tests,
-all source generators and installed suites, at that checkpoint (2026-10-11).
-[Partition attachment](PARTITION.md) now extends that fixture and its checksum schema.
+[Partition attachment](PARTITION.md) extends that fixture.

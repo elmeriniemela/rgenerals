@@ -95,7 +95,6 @@ the regular terrain texture. The overlay shows categories on the existing height
 mesh, not a rendered water surface. With G off the normal terrain preview
 is retained. The same immutable classified grid feeds CLI inspection and actual
 prepared viewer vertex values; the overlay has no simulation/RNG side effects.
-User visual-review state lives only in [UAT](UAT.md).
 
 ## Evidence
 

@@ -63,9 +63,3 @@ pub fn inspect(terrain: &Terrain, points: &[[f32; 2]], rays: &[[f32; 6]]) -> Res
             .collect::<Result<_>>()?,
     })
 }
-
-#[derive(Debug, Serialize)]
-pub struct Frame {
-    pub tick: u32,
-    pub report: Report,
-}

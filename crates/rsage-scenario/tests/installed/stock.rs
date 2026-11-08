@@ -122,7 +122,7 @@ fn stock_dock_models_have_the_bones_the_specs_assume() {
     }
 }
 
-/// Supported gameplay models, independent of scenario files (D34). Exercise the
+/// Supported gameplay models, independent of scenario files (D35). Exercise the
 /// complete loader, including materials/textures; bone-only reads miss regressions.
 #[test]
 fn supported_gameplay_models_load_with_supply_piles() {

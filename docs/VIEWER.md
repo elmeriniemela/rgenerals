@@ -138,8 +138,7 @@ expectations; replay one with
 
 ## Automated headless verification
 
-AI agents run only automated headless tests; they never open a window. Visual
-verification belongs to the user; [UAT](UAT.md) owns its current state. Gameplay is
+AI agents run only automated headless tests; they never open a window. Gameplay is
 checked by `rsage-scenario`'s installed gameplay tests alone (D35); neither `sim run`
 nor the viewer checks expectations. The viewer's own tests prepare HUD, playback,
 poses and draw data without an event loop, window or GPU, and both WGSL shaders
@@ -232,7 +231,7 @@ Source-derived/local integration evidence: `wnd::tests`, `scene::tests`, `radar:
 the installed viewer preparation, which checks WND hit regions, the radar image, center
 look and stock radar priorities, scheme and portrait art, border types,
 descriptions and supply cash, and that HUD preparation leaves the authoritative checksum
-unchanged. GPU appearance remains pending in [UAT](UAT.md).
+unchanged.
 
 ## Audio
 
@@ -262,4 +261,4 @@ FireSound, UI clicks, EVA speech, music and the options' volume sliders.
 Evidence: synthetic `audio::tests` and `playback::tests::ticks_collect_shot_cues`;
 local integration `stock_crusader_sounds_resolve_and_decode`, which resolves the
 Crusader's voices, gun and death sounds and decodes the stock WAV files without a
-device. What it sounds like is pending in [UAT](UAT.md).
+device.

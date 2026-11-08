@@ -165,7 +165,7 @@ Evidence: source-derived partition radius tables for five configurations and
 synthetic timing/RNG, strict-range/tie/radius and no-command return-fire tests.
 Legacy probes remain frozen; object-world identity/state includes mood config and
 its random-offset flag. This is source-derived/local integration, not stock
-executable verification. Synthetic tests cover return fire; visual review is recorded only in [UAT](UAT.md).
+executable verification. Synthetic tests cover return fire.
 
 Full headless stock-profile acceptance passed:
 `artifacts/verify-acquire-accepted/summary.json` (including session replay).

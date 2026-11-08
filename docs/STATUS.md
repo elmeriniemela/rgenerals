@@ -2,7 +2,7 @@
 
 Target: Zero Hour 1.04 gameplay that plays the same to a human player (D32), Rust/Linux first.
 Milestone 6 (first complete skirmish) is active; steps 5, 7 and 8 of its [PLAN](PLAN.md#milestone-6-sequence-d32) sequence are open. Next: [NEXT](NEXT.md).
-User review queue: [UAT](UAT.md). Build and checks: [WORKFLOW](WORKFLOW.md).
+Build and checks: [WORKFLOW](WORKFLOW.md).
 
 Evidence: **S** synthetic fixtures, **D** source-derived (extracted original routines),
 **L** local integration with supplied game data. No row has stock-executable evidence;
@@ -10,7 +10,7 @@ an executable oracle is not a goal (D32). Feature docs own scope, limits and evi
 
 | Capability | Status | Evidence | Doc |
 |---|---|---|---|
-| CLI, JSON reports, coarse timings, exact-tick bench | Done | S, L | [README](README.md) |
+| CLI inspection and JSON reports | Done | S, L | [README](README.md) |
 | Profiles, SHA-256 change detection, BIG indexing, VFS precedence | Done | S, L | [DEFINITIONS](DEFINITIONS.md#compatibility-foundation-evidence) |
 | INI lines/tokens, RNG streams, CRC/XferCRC, selected x87 conversions | Subset | D | [DEFINITIONS](DEFINITIONS.md#compatibility-foundation-evidence) |
 | All stock INI definitions via generated original tables | Subset | D, L | [DEFINITIONS](DEFINITIONS.md) |

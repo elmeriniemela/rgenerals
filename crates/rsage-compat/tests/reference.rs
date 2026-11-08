@@ -1,8 +1,7 @@
 use rsage_assets::ini;
-use rsage_compat::{
-    random::{Random, RandomStreams},
-    verify,
-};
+mod verify;
+
+use rsage_compat::random::{Random, RandomStreams};
 use serde::Deserialize;
 
 #[test]

@@ -479,7 +479,7 @@ fn chinook_deferred_orders_and_cancelled_boarding() {
 fn chinook_shot_down_with_passengers() {
     play(json!({
         "money": [[1, 0], [2, 0]],
-        "allowed_boundaries": ["death: helicopter smoke trail and death sound are presentation"],
+        "allowed_boundaries": [],
         "objects": [
             [1, 1, "AmericaVehicleChinook", [520.0, 560.0, 260.0]],
             [2, 1, "AmericaInfantryRanger", [640.0, 560.0, 40.0]],
@@ -574,7 +574,7 @@ fn chinook_combat_drop_occupied_building() {
 fn chinook_combat_drop_transport_loss() {
     play(json!({
         "initial_health": [[1, 11]],
-        "allowed_boundaries": ["death: helicopter smoke trail and death sound are presentation"],
+        "allowed_boundaries": [],
         "objects": [
             [1, 1, "AmericaVehicleChinook", [520.0, 560.0, 260.0]],
             [2, 1, "AmericaInfantryRanger", [640.0, 540.0, 40.0]],

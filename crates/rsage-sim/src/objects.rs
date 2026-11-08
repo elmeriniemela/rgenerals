@@ -5730,10 +5730,6 @@ impl World {
             locomotor.set_max_lift(-gravity * (1.0 - heli.fall_how_fast));
             locomotor.set_max_braking(heli.max_braking);
         }
-        self.boundary(
-            id,
-            "death: helicopter smoke trail and death sound are presentation",
-        );
     }
     /// `HelicopterSlowDeathBehavior::update` after the base class: spin and spiral
     /// until the ground is hit, then the final blow-up, rubble hull and destruction.

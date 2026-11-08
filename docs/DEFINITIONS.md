@@ -83,7 +83,7 @@ capability coverage is in [STATUS](STATUS.md); original entry points are in
   lookup, allowlists, truncation and content change detection. INI support covers
   lexical lines/tokens and selected scalars, not engine-wide definition schemas.
 - `tools/generate.py --check` reproduces original C++ primitive vectors.
-  `rsage compat verify` performs 1,780 comparisons covering selected RNG, seed,
+  The `rsage-compat` reference test compares selected RNG, seed,
   checksum, scalar/line and float/integer routines, including BaseType's
   `fast_float_trunc`/`REAL_TO_INT_CEIL`/`REAL_TO_INT_FLOOR` (D27). CRC is rotating-add with
   per-call XferCRC padding; it is not CRC32 or a complete original world snapshot.
@@ -96,8 +96,7 @@ The supplied local profile `artifacts/stock.json` records 38 archives, 26,268 ar
 entries and 353 loose files. Its audit reported 959 overridden paths and no
 structural findings. The effective inventory contains 25,484 files; lexical
 integration processed 136 INIs / 549,544 lines. These numbers describe supplied
-content, not original executable/version authentication. The profile fingerprint
-is `a9f93d30919a444931309f8ef291c34f80bb04a1403b1156d1e4cd47133ecbd9`.
+content, not original executable/version authentication.
 
 The `installation` test in `rsage-assets` checks installed content (with
 `RSAGE_PROFILE`), including base fallback and case/slash equivalence. Keep installations/reference sources

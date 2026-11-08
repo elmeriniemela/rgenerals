@@ -1,28 +1,6 @@
 use std::process::Command;
 
 #[test]
-fn compatibility_json_is_machine_readable_and_timings_do_not_change_it() {
-    let exe = env!("CARGO_BIN_EXE_rsage");
-    let plain = Command::new(exe)
-        .args(["--json", "compat", "verify"])
-        .output()
-        .unwrap();
-    let timed = Command::new(exe)
-        .args(["--json", "--timings", "compat", "verify"])
-        .output()
-        .unwrap();
-    assert!(plain.status.success());
-    assert!(timed.status.success());
-    assert_eq!(plain.stdout, timed.stdout);
-    let report: serde_json::Value = serde_json::from_slice(&plain.stdout).unwrap();
-    assert_eq!(report["checks"], 1780);
-    assert_eq!(report["failures"], serde_json::json!([]));
-    let timing: serde_json::Value = serde_json::from_slice(&timed.stderr).unwrap();
-    assert_eq!(timing["phase"], "compat.verify");
-    assert!(plain.stderr.is_empty());
-}
-
-#[test]
 fn unsupported_commands_are_not_reported_as_successful() {
     let output = Command::new(env!("CARGO_BIN_EXE_rsage"))
         .args(["sim", "teleport"])
@@ -32,7 +10,7 @@ fn unsupported_commands_are_not_reported_as_successful() {
 }
 
 #[test]
-fn synthetic_scenario_cli_traces_timings_bench_and_failure_codes() {
+fn synthetic_scenario_cli_runs_and_reports_failure_codes() {
     // Constructed diagnostic definitions, not extracted proprietary fixtures.
     use rsage_assets::profile;
     use std::fs;
@@ -64,51 +42,25 @@ fn synthetic_scenario_cli_traces_timings_bench_and_failure_codes() {
             {"tick": 0, "player": 1, "message": {"type": "do_move_to", "position": [100,0,0]}}
         ]
     });
-    let invoke = |extra: &[&str], subcommand: &str| {
+    let invoke = || {
         Command::new(env!("CARGO_BIN_EXE_rsage"))
-            .args(["--json", "sim", subcommand, "--profile"])
+            .args(["--json", "sim", "run", "--profile"])
             .arg(&profile_path)
             .arg(&scenario_path)
-            .args(extra)
             .output()
             .unwrap()
     };
     fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
-    let baseline = invoke(&[], "run");
+    let baseline = invoke();
     assert!(
         baseline.status.success(),
         "{}",
         String::from_utf8_lossy(&baseline.stderr)
     );
-    // Traces, timings and benchmarks never alter simulation.
-    let traced = invoke(&["--trace"], "run");
-    let timed = invoke(&["--timings"], "run");
-    assert!(traced.status.success() && timed.status.success());
-    assert_eq!(baseline.stdout, timed.stdout);
-    let bench = invoke(&["--warmup", "1", "--repeats", "2"], "bench");
-    assert!(bench.status.success());
-    let observed = invoke(&["--observe", "1,999@1,10", "--notes"], "run");
-    assert!(observed.status.success());
     let baseline: serde_json::Value = serde_json::from_slice(&baseline.stdout).unwrap();
-    let observed: serde_json::Value = serde_json::from_slice(&observed.stdout).unwrap();
-    let traced: serde_json::Value = serde_json::from_slice(&traced.stdout).unwrap();
-    let bench: serde_json::Value = serde_json::from_slice(&bench.stdout).unwrap();
-    assert_eq!(traced["checksum"], baseline["checksum"]);
-    assert_eq!(bench["checksum"], baseline["checksum"]);
-    assert_eq!(traced["tick_checksums"].as_array().unwrap().len(), 10);
-    for key in ["checksum", "actors", "random", "messages"] {
-        assert_eq!(baseline[key], observed[key]);
-    }
-    assert_eq!(observed["observations"].as_array().unwrap().len(), 4);
-    assert!(
-        observed["observations"][0]["observed"]
-            .as_str()
-            .unwrap()
-            .contains("health 10")
-    );
-    assert_eq!(observed["observations"][1]["observed"], "object missing");
-    assert_eq!(invoke(&["--observe", "1@11"], "run").status.code(), Some(2));
-    // Exercise text observations and boundary notes as well as the JSON contract.
+    assert_eq!(baseline["ticks"], 10);
+    assert!(baseline["checksum"].is_u64());
+    // Text output with boundary notes.
     let text = |flags: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_rsage"))
             .args(["sim", "run", "--profile"])
@@ -118,14 +70,13 @@ fn synthetic_scenario_cli_traces_timings_bench_and_failure_codes() {
             .output()
             .unwrap()
     };
-    let notes = text(&["--notes", "--observe", "1,999@1"]);
+    let notes = text(&["--notes"]);
     assert!(notes.status.success());
     let notes = String::from_utf8_lossy(&notes.stdout);
-    assert!(notes.contains("tick 1 object 999: object missing"));
     assert!(notes.contains("NOTE tick 0 object 1:"));
     scenario["presented"] = serde_json::json!([{"unit": "AmericaInfantryRanger", "ids": [1]}]);
     fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
-    assert!(invoke(&[], "run").status.success());
+    assert!(invoke().status.success());
     for ids in [
         serde_json::json!([]),
         serde_json::json!([0]),
@@ -133,14 +84,14 @@ fn synthetic_scenario_cli_traces_timings_bench_and_failure_codes() {
     ] {
         scenario["presented"][0]["ids"] = ids;
         fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
-        assert_eq!(invoke(&[], "run").status.code(), Some(2));
+        assert_eq!(invoke().status.code(), Some(2));
     }
     scenario.as_object_mut().unwrap().remove("presented");
     scenario["content_fingerprint"] = "mismatch".into();
     fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
-    assert_eq!(invoke(&[], "run").status.code(), Some(2));
+    assert_eq!(invoke().status.code(), Some(2));
     scenario["schema_version"] = 1.into();
     fs::write(&scenario_path, serde_json::to_vec(&scenario).unwrap()).unwrap();
-    assert_eq!(invoke(&[], "run").status.code(), Some(2));
+    assert_eq!(invoke().status.code(), Some(2));
     fs::remove_dir_all(base).unwrap();
 }

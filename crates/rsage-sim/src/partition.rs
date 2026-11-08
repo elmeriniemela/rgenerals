@@ -76,11 +76,6 @@ pub struct Report {
     pub dirty_order: Vec<u32>,
     pub last_update: Update,
 }
-#[derive(Debug, Clone, Serialize)]
-pub struct Frame {
-    pub tick: u32,
-    pub report: Report,
-}
 
 #[derive(Debug, Clone)]
 pub struct Partition {

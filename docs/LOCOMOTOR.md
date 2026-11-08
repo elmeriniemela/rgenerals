@@ -76,11 +76,7 @@ status. Reports live inside the final and per-tick physics reports.
 
 ```bash
 python3 tools/locomotor.py --check
-RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked --locked -p rsage-sim -p rsage-scenario
 ```
-
-Full headless acceptance passed at that checkpoint (2026-10-11), including after
-strengthening the blocked-turn regression.
 
 ## Crusader treads
 
@@ -195,5 +191,4 @@ motive expiry, clamp/stop, held/braking/stick flags, landing and damage amounts.
 
 ```bash
 python3 tools/physics.py --check
-RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked --locked -p rsage-sim -p rsage-scenario
 ```

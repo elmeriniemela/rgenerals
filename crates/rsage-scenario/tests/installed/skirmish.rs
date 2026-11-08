@@ -68,7 +68,7 @@ fn player_defeats_the_usa_ai() {
         "map_objects": true,
         "victory": true,
         // Defeat also kills the AI's Chinooks; their smoke and sound are deferred.
-        "allowed_boundaries": ["move: findGroundPath uninitialized neighbor cost read", "move: tightenPath uninitialized position read", "death: helicopter smoke trail and death sound are presentation"],
+        "allowed_boundaries": ["move: findGroundPath uninitialized neighbor cost read", "move: tightenPath uninitialized position read"],
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
         "objects": [
             [900, 1, "AmericaTankCrusader", [900.0, 1800.0, 0.0]],

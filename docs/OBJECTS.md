@@ -284,9 +284,6 @@ callback sleep values in the oracle are synthetic. These are source-derived
 checks, not stock-executable verification. The integrated attack cadence is a
 composition check against separately verified source layers.
 
-`--trace` buffers `tick_schedulers` outside the authoritative core; the final
-`scheduler` is always inspectable in JSON.
-
 ## Death effects and ObjectCreationLists
 
 Destroyed vehicles now run `SlowDeathBehavior` to the end: INITIAL, MIDPOINT and FINAL

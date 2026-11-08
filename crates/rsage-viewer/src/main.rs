@@ -1121,7 +1121,7 @@ mod shader_tests {
 
 #[cfg(test)]
 mod installed_team_preparation {
-    /// Synthetic skirmish setup with stock data, not a shipped scenario (D34).
+    /// Synthetic skirmish setup with stock data, not a shipped scenario (D35).
     /// prepare() is CPU-only: no EventLoop, window, device or GPU.
     #[test]
     fn other_shipped_skirmishes_prepare() {

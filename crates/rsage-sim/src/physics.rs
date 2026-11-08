@@ -142,11 +142,6 @@ pub struct Report {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub locomotors: Option<crate::locomotor::Report>,
 }
-#[derive(Debug, Clone, Serialize)]
-pub struct Frame {
-    pub tick: u32,
-    pub report: Report,
-}
 impl Physics {
     pub fn new(definition: Definition) -> std::result::Result<Self, String> {
         if !definition.validate() {

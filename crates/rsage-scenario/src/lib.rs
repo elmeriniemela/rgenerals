@@ -21,7 +21,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
-pub use world::{AiView, ConditionFrame, World};
+pub use world::{AiView, World};
 
 /// Host-local, read-only mounts. Verify each profile once per bounded batch.
 /// Installation files must remain unchanged for the lifetime of the session.

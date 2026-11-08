@@ -32,7 +32,6 @@ timing. The idle clip uses the original animation data below.
 ```bash
 python3 tools/w3d.py --check
 python3 tools/materials.py --check
-RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-scenario --test installed content::
 ```
 
 The CLI reports both asset sources/hashes, recursive chunk inventory, mesh counts,
@@ -40,9 +39,7 @@ geometry hashes, pivot metadata, HLOD attachments, omitted subobjects, posed bou
 and a posed-geometry SHA-256. Texture metadata includes verified source/path,
 dimensions, stored/decoded mip counts and file/RGBA hashes. Material metadata
 includes original shader bytes, colors/opacity, per-triangle texture IDs and
-wire/UV hashes. Vertex/index/UV/pixel arrays are not serialized. With
-`--timings`, `assets.model` measures read/decode/hierarchy resolution/pose building
-separately from profile/VFS mounting.
+wire/UV hashes. Vertex/index/UV/pixel arrays are not serialized.
 
 The source generator extracts original `HTreeClass::read_pivots`, `Base_Update`,
 `Build_Matrix3D`, `Matrix3D::Translate`, `Multiply`, `Transform_Vector` and
@@ -65,10 +62,7 @@ the Rust loader. Agents never launch a
 window or GPU check; the user runs the visual commands above separately.
 
 The installed Ranger passes the source-derived static-pose and UV/DXT1 CPU checks,
-and independent TGA/material wire checks. Its posed hash remains
-`3d49239e122ea0d8976d67bd9cfeb41d1854b881c0be07fc3e8ef54e4aba3dff`.
-User visual-review state is recorded only in [UAT](UAT.md). Earlier GPU
-and base-pose inspection evidence predates the headless-only rule. This is not
+and independent TGA/material wire checks. This is not
 stock-executable, original renderer or idle-animation compatibility.
 
 ## Supported format and limits
@@ -181,12 +175,6 @@ texture bytes. A present but unsupported/corrupt DDS fails explicitly instead of
 silently falling back to TGA. This is bounded subset rejection, not original
 malformed-input/failure-recovery parity.
 
-Full headless acceptance on 2026-10-11 passed all 18 steps; all seven scenario
-traces remained unchanged; headless CLI/viewer texture metadata and draw bindings
-agree. The release viewer includes the updated texture/status labels. New visual
-texture review was subsequently accepted by the user; agents performed no
-GPU/window/screenshot verification.
-
 ## Original raw idle animation subset
 
 The explicit preview selects installed `AIRngr_SKL.AIRngr_STA` from
@@ -201,7 +189,6 @@ and reselection are not claimed. It is not an original attack or death pose.
 ./target/release/rsage --json assets animation --profile artifacts/stock.json \
   --frame 0 --frame 30 --frame 83.5 art/w3d/airngr_sta.w3d
 python3 tools/animation.py --check
-RSAGE_PROFILE=artifacts/stock.json cargo test --profile checked -p rsage-scenario --test installed content::
 ```
 
 `Animatable3DObjClass::Anim_Update` dispatches raw clips to the specialized
@@ -252,16 +239,11 @@ The independent installation checker passes actual pivot/channel/geometry bytes
 in memory through those original C++ routines. All 168 integer frames and seven
 fractional/reset samples must match Rust transform/geometry hashes; stock arrays
 are never committed. The viewer comparator checks CLI pose agreement at every
-animated combat tick for all seven scenarios, preserving all core traces. Clock
+animated combat tick. Clock
 tests cover pause, batched redraws, speed-independent ticks and restart; shaders
 and upload layout are checked without a GPU. These are source-derived CPU and
 headless presentation checks, not GPU/stock executable or full original animation
-system compatibility. User visual-review state lives in [UAT](UAT.md).
-
-Full headless acceptance on 2026-10-11 passed all 20 steps. This included all
-175 installed animation samples and every-tick CLI/animated-viewer agreement for
-all seven scenarios. All core checksums and the static base-pose hash remain
-unchanged. No agent GPU/window checks ran.
+system compatibility.
 
 ## Per-actor rifle-fire preview
 
@@ -269,8 +251,7 @@ Every viewer scenario binds per-unit clips from object conditions (D29).
 
 The installed Ranger's first W3DModelDraw selects `AIRngr_SKL.AIRngr_ATA` with
 `AnimationMode = LOOP` for plain `USING_WEAPON_A`. Its raw clip has six frames at
-30 fps, 50 channels, SHA-256
-`ddb0cdd9bb281e73df3549de6551ceee274f9140cedce1bd79174b9f3b554036`.
+30 fps and 50 channels.
 The shared typed template loader resolves this reference and mode from VFS INI
 data; the viewer consumes its draw data and rejects another model/mode. It does not implement
 condition matching/inheritance. No new animation format is required.
@@ -318,11 +299,7 @@ samples. Headless comparisons cover every tick of all seven probes in diagram,
 shared-idle and rifle modes. Synthetic tests cover independent IDs, repeated shots,
 idle return, health zero, pause, sparse redraws/speed/restart and draw offsets.
 This verifies source-derived CPU sampling and the synthetic binding; it is not
-GPU, original draw-state or stock-executable verification. User review: [UAT](UAT.md).
-
-Full headless acceptance for this slice passed on 2026-10-11. All seven core
-checksums stayed unchanged; 21 scenario/presentation runs and 188 installed pose
-samples passed. This is source-derived/local headless evidence only.
+GPU, original draw-state or stock-executable verification.
 
 The schema-2 object scenario now consumes object condition inputs instead of the
 shot-event timeout. It shares the same raw clips/sampler and per-actor buffer
@@ -348,7 +325,7 @@ equal endpoints, all selectors and cross-byte indices. The installed-content che
 compares every dozer texture pixel through that source routine in memory. Headless
 viewer checks cover static buffers, alpha/depth bindings, per-tick world agreement
 and restart. This is source-derived/stock-data evidence, without GPU or stock
-executable verification. Manual review is tracked in [UAT](UAT.md).
+executable verification.
 
 Completed stock power-plant draw groups and their required material/shader arrays
 are covered in [CONSTRUCTION](CONSTRUCTION.md#presentation-and-demo). Construction

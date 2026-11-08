@@ -85,7 +85,7 @@ retain the scaffold with their frozen construction height. Scaffold erection/tea
 transitions, construction-state body/crane clips, night/snow variants and particles
 remain unsupported. Installed viewer command-path checks cover immediate scaffold
 placement, completion/removal on restart, and read-only HUD preparation. These are
-source-derived/local integration checks; visual review is pending in [UAT](UAT.md).
+source-derived/local integration checks.
 The required single-pass material/shader
 arrays, untextured meshes and alpha test are supported; triangles with mixed vertex
 materials still reject. Alpha testing uses the original `0x60` reference with

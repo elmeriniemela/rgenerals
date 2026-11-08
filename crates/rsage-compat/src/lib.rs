@@ -2,6 +2,5 @@
 pub mod checksum;
 pub mod numeric;
 pub mod random;
-pub mod verify;
 
 pub const LOGIC_FRAMES_PER_SECOND: u32 = 30;

@@ -18,11 +18,6 @@ impl From<objects::World> for World {
         }
     }
 }
-#[derive(serde::Serialize)]
-pub struct ConditionFrame {
-    pub tick: u32,
-    pub objects: Vec<objects::Conditions>,
-}
 /// Per-object AI state for reports and presentation (read from the core).
 #[derive(serde::Serialize, Clone, Debug, PartialEq)]
 pub struct AiView {
@@ -42,32 +37,6 @@ impl World {
     }
     pub fn core(&self) -> &objects::World {
         &self.core
-    }
-    pub fn terrain_report(&self) -> Option<crate::terrain::Report> {
-        let core = self.core();
-        let terrain = core.terrain()?;
-        let points: Vec<_> = core
-            .objects()
-            .map(|o| [o.position[0], o.position[1]])
-            .collect();
-        let rays: Vec<_> = core
-            .objects()
-            .filter_map(|o| {
-                let target = core.object(o.actor.target?)?;
-                Some([
-                    o.position[0],
-                    o.position[1],
-                    o.position[2],
-                    target.position[0],
-                    target.position[1],
-                    target.position[2],
-                ])
-            })
-            .collect();
-        Some(crate::terrain::inspect(terrain, &points, &rays).expect("validated core coordinates"))
-    }
-    pub fn partition_report(&self) -> Option<rsage_sim::partition::Report> {
-        Some(self.core().partition()?.report())
     }
     pub fn physics_report(&self) -> Option<rsage_sim::physics::Report> {
         self.core().physics_report()
