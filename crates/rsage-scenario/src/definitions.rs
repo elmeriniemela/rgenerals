@@ -268,6 +268,7 @@ pub fn load_named(
             .rev()
             .find(|e| e.token == "ShareWeaponReloadTime")
             .is_some_and(|e| matches!(e.value, Value::Bool(true))),
+        attack_garrisoned: false,
         excluded_modules: declared_behaviors(catalog, unit),
     };
     apply_weapon(template, &one("Weapon", &weapon)?, positioned, &mut d)?;
@@ -295,6 +296,7 @@ pub fn load_named(
         w.aim_delta = 0.0;
         w.return_to_base = false;
         w.damage_status = None;
+        w.attack_garrisoned = false;
         w.weapon = name.clone();
         if apply_weapon(template, &one("Weapon", name)?, positioned, &mut w).is_ok()
             && w.damage_type.supported_health_damage()
@@ -370,6 +372,7 @@ pub fn load_named(
                     || get_bool("AntiAirborneInfantry").unwrap_or(false),
                 auto_choose: auto_choose(slot)?,
                 preferred: slot_tokens("PreferredAgainst", slot).unwrap_or_default(),
+                attack_garrisoned: get_bool("AllowAttackGarrisonedBldgs").unwrap_or(false),
             })
         };
         let mut slots: [Option<Candidate>; 3] = Default::default();
@@ -380,6 +383,7 @@ pub fn load_named(
             anti_air: d.anti & (ANTI_AIRBORNE_VEHICLE | ANTI_AIRBORNE_INFANTRY) != 0,
             auto_choose: auto_choose(0)?,
             preferred: slot_tokens("PreferredAgainst", 0).unwrap_or_default(),
+            attack_garrisoned: d.attack_garrisoned,
         });
         for (slot, name) in &others {
             slots[*slot] = Some(candidate(name, *slot)?);
@@ -713,12 +717,12 @@ fn apply_weapon(
             | "ScatterTarget"
             | "ScatterTargetScalar"
             | "ScatterLength"
-            | "AllowAttackGarrisonedBldgs"
             | "LeechRangeWeapon"
             | "ContinuousFireOne"
             | "ContinuousFireTwo"
             | "ContinuousFireCoast" => {}
             "RequestAssistRange" => d.request_assist_range = finite(&e.token, v.real())?,
+            "AllowAttackGarrisonedBldgs" => d.attack_garrisoned = matches!(v, Value::Bool(true)),
             _ => return Err(Error(format!("unsupported weapon field {}", e.token))),
         }
     }

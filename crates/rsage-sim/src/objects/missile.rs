@@ -505,12 +505,19 @@ impl World {
             Some(other) => {
                 let (victim, launcher, player) = (m.victim, m.launcher, m.launcher_player);
                 let mask = m.weapon.as_ref().map_or(0, |w| w.collide_mask);
-                let garrison = m.data.garrison_hit_kill_count;
+                let garrison = m.data.garrison_hit_kill.clone();
                 if !self.should_collide_with(id, victim, launcher, player, mask, other) {
                     return;
                 }
-                if garrison > 0 {
-                    self.boundary(id, "missile: garrison hit kills not ported");
+                // Garrisonable buildings subvert the normal process: no explosion.
+                if let Some(spec) = garrison
+                    && self.garrison_hit_kill(launcher, other, &spec)
+                {
+                    self.queue_destroy(id);
+                    if let Some(m) = self.projectiles.as_mut().unwrap().missiles.get_mut(&id) {
+                        m.no_collisions = true;
+                    }
+                    return;
                 }
             }
         }

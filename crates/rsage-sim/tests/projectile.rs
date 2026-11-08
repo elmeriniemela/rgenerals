@@ -149,6 +149,7 @@ fn dumb_projectile_flights_match_the_extracted_original_bit_for_bit() {
             first_percent_indent: f(&d["first_indent"]),
             second_percent_indent: f(&d["second_indent"]),
             adjust_per_frame: f(&d["adjust"]),
+            garrison_hit_kill: None,
         };
         let weapon = Weapon {
             template: "shell".into(),

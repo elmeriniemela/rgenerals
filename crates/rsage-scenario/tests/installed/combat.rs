@@ -790,3 +790,40 @@ fn microwave_tank_clears_garrisons_and_subdues_structures() {
         ],
     }));
 }
+
+/// DumbProjectileBehavior's garrison hit kill: a flash-bang that strikes an occupied
+/// garrison kills its infantry (GarrisonHitKillCount 10) instead of exploding, and the
+/// emptied building reverts to neutral. AllowAttackGarrisonedBldgs lets the grenade
+/// target the garrison at all.
+#[test]
+fn flash_bang_clears_a_garrison() {
+    play(json!({
+        "money": [[1, 5000], [2, 0]],
+        "allowed_boundaries": [],
+        "objects": [
+            [1, 1, "AmericaBarracks", [400.0, 900.0, 40.0]],
+            [2, 1, "AmericaInfantryRanger", [500.0, 560.0, 40.0]],
+            [3, 1000, "CivilianBunker01", [700.0, 560.0, 40.0]],
+            [4, 2, "AmericaInfantryRanger", [690.0, 540.0, 40.0]],
+            [5, 2, "AmericaInfantryRanger", [690.0, 580.0, 40.0]],
+            [6, 2, "AmericaInfantryRanger", [710.0, 580.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaRangerFlashBangGrenade"}],
+            [3, 2, {"type": "create_selected_group", "new_group": true, "objects": [4, 5, 6]}],
+            [4, 2, {"type": "enter", "target": 3}],
+            [1100, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [1101, 1, {"type": "switch_weapons", "slot": 1}],
+            [1102, 1, {"type": "do_attack_object", "target": 3}],
+        ],
+        "expect": [
+            {"tick": 1100, "object": 3, "see": "Three enemy Rangers hold the bunker", "player": 2},
+            {"tick": 1500, "object": 4, "see": "The grenade killed every Ranger inside", "removed": true},
+            {"tick": 1500, "object": 5, "see": "the second", "removed": true},
+            {"tick": 1500, "object": 6, "see": "and the third", "removed": true},
+            {"tick": 1500, "object": 3, "see": "The emptied bunker is neutral and unharmed", "player": 1000, "health": 2000.0},
+            {"tick": 1500, "object": 2, "see": "Each kill was scored for the thrower", "experience": 60},
+        ],
+    }));
+}

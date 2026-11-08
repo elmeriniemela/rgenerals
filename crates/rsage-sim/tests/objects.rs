@@ -105,6 +105,7 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
         extra_weapons: [None, None],
         weapon_lock_shared: false,
         reload_time_shared: false,
+        attack_garrisoned: false,
         blast: None,
         blast_at_self: false,
         delay_max: 0,

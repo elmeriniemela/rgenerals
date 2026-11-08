@@ -77,6 +77,9 @@ pub struct Definitions {
     /// ShareWeaponReloadTime: firing and clip reload delays apply to every slot.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reload_time_shared: bool,
+    /// The primary weapon's `AllowAttackGarrisonedBldgs` (or SURRENDER damage).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub attack_garrisoned: bool,
 }
 fn no_extra_weapons(v: &[Option<SlotWeapon>; 2]) -> bool {
     v.iter().all(Option::is_none)

@@ -304,6 +304,41 @@ impl World {
             self.kill_object(rider);
         }
     }
+    /// `projectileHandleCollision`'s garrison hit kill: up to `count` living riders of
+    /// the required (and none of the forbidden) kinds die, scored for the launcher.
+    /// True when one died: the projectile is destroyed instead of detonating.
+    pub(super) fn garrison_hit_kill(
+        &mut self,
+        launcher: u32,
+        other: u32,
+        spec: &crate::projectile::GarrisonHitKill,
+    ) -> bool {
+        if !self.clearable_garrison(other) {
+            return false;
+        }
+        let mut killed = 0;
+        for rider in self.riders(other) {
+            if killed >= spec.count {
+                break;
+            }
+            let Some(o) = self.object(rider) else {
+                continue;
+            };
+            let t = &self.templates[o.template];
+            if Self::effectively_dead(o)
+                || !spec.required.iter().all(|k| t.is_kind_of(k))
+                || spec.forbidden.iter().any(|k| t.is_kind_of(k))
+            {
+                continue;
+            }
+            if let Some(index) = self.index(rider) {
+                self.score_the_kill(launcher, index);
+            }
+            self.kill_object(rider);
+            killed += 1;
+        }
+        killed > 0
+    }
     /// The object has a GarrisonContain module.
     pub fn garrisonable(&self, id: u32) -> bool {
         self.object(id)

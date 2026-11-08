@@ -184,7 +184,9 @@ a template is a stub ([OBJECTS](OBJECTS.md)).
 
 `ActiveBody::estimateDamage` drives weapon choice (`chooseBestWeaponForTarget`) and
 `getAbleToUseWeaponAgainstTarget`, which tries every slot from TERTIARY down (only a
-locked one): subdual damage needs a `SubdualDamageCap`, KILL_GARRISONED estimates a
+locked one). A weapon with `AllowAttackGarrisonedBldgs` or SURRENDER damage estimates a
+nominal 1 against an occupied, clearable garrison (so a flash-bang Ranger may target
+one); then subdual damage needs a `SubdualDamageCap`, KILL_GARRISONED estimates a
 nominal 1 against an occupied garrison that is not `ImmuneToClearBuildingAttacks`
 (the Fire Base, China Bunker, GLA Palace) and 0 otherwise. A KILL_GARRISONED hit
 changes no health: the first floor(amount) living riders are killed, each kill scored
@@ -193,6 +195,7 @@ clears a garrison one rider per shot with `MicrowaveTankBuildingClearer` and sub
 other structures with `MicrowaveTankBuildingDisabler` until the body heals the subdual
 damage. Evidence: `combat::microwave_tank_clears_garrisons_and_subdues_structures`.
 Not ported: the microwave stream laser and its looping sound, academy statistics.
+Projectile garrison hit kills (the flash-bang) are described in [PROJECTILE](PROJECTILE.md).
 
 ### Weapon locks
 

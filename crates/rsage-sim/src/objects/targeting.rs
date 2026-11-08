@@ -164,10 +164,10 @@ impl World {
         let Some(d) = template.definitions.as_ref() else {
             return 0.0;
         };
-        let (damage, damage_type) = match (slot, &d.weapon_slots) {
-            (0, _) => (d.damage, d.damage_type),
+        let (damage, damage_type, garrisons) = match (slot, &d.weapon_slots) {
+            (0, _) => (d.damage, d.damage_type, d.attack_garrisoned),
             (_, Some(slots)) => match &slots[slot] {
-                Some(c) => (c.damage, c.damage_type),
+                Some(c) => (c.damage, c.damage_type, c.attack_garrisoned),
                 None => return 0.0,
             },
             (_, None) => return 0.0,
@@ -193,7 +193,11 @@ impl World {
             .as_ref()
             .map_or(0, |rules| rules.flags(source.level));
         let bonus = self.weapon_bonus(source.template, flags);
-        body.estimate(damage_type, damage * bonus.field(crate::veterancy::DAMAGE))
+        body.estimate(
+            damage_type,
+            damage * bonus.field(crate::veterancy::DAMAGE),
+            garrisons,
+        )
     }
     /// `AIGuardMachine::lookForInnerTarget`'s closest-object query: enemies the weapon
     /// can attack (new target), by 2D center distance from `center`, no range,

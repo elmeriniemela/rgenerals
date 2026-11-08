@@ -227,14 +227,14 @@ fn missile_ai(
         detonate_on_no_fuel: boolean(fields, "DetonateOnNoFuel", false),
         detonate_calls_kill: boolean(fields, "DetonateCallsKill", false),
         kill_self_delay: uint(fields, "KillSelfDelay", 3),
-        garrison_hit_kill_count: uint(fields, "GarrisonHitKillCount", 0),
+        garrison_hit_kill: garrison_hit_kill(fields),
         close_enough,
     })
 }
 
 /// DumbProjectileBehaviorModuleData for the bounded tank-shell subset.
 fn dumb_projectile(fields: &[Entry]) -> Result<rsage_sim::projectile::Data> {
-    // Tumbling is presentation; garrison hit kills are not ported.
+    // Tumbling and the garrison hit FX are presentation.
     const SUPPORTED: [&str; 13] = [
         "TumbleRandomly",
         "GarrisonHitKillRequiredKindOf",
@@ -272,6 +272,18 @@ fn dumb_projectile(fields: &[Entry]) -> Result<rsage_sim::projectile::Data> {
         first_percent_indent: real(fields, "FirstPercentIndent", 0.0),
         second_percent_indent: real(fields, "SecondPercentIndent", 0.0),
         adjust_per_frame: real(fields, "FlightPathAdjustDistPerSecond", 0.0),
+        garrison_hit_kill: garrison_hit_kill(fields),
+    })
+}
+
+/// The projectile's `GarrisonHitKill*` fields (none without a count).
+fn garrison_hit_kill(fields: &[Entry]) -> Option<rsage_sim::projectile::GarrisonHitKill> {
+    let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
+    let count = uint(fields, "GarrisonHitKillCount", 0);
+    (count > 0).then(|| rsage_sim::projectile::GarrisonHitKill {
+        count,
+        required: flags(fields, "GarrisonHitKillRequiredKindOf", kinds, &[]),
+        forbidden: flags(fields, "GarrisonHitKillForbiddenKindOf", kinds, &[]),
     })
 }
 

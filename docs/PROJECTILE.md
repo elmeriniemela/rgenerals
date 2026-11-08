@@ -60,10 +60,17 @@ objects its `ProjectileCollidesWith` mask selects (stock tank guns: enemy struct
 walls; not the launcher, units or its own structures). A destroyed shell no longer
 reaches the second object's `onCollide`.
 
+A shell or missile with `GarrisonHitKillCount` that collides with an occupied garrison
+(not `ImmuneToClearBuildingAttacks`) kills up to that many living riders of
+`GarrisonHitKillRequiredKindOf` (none of the forbidden kinds), scores each kill for the
+launcher and is destroyed without detonating; with no rider killed it explodes as usual.
+The Ranger flash-bang (10 kills) clears a building in one hit:
+`combat::flash_bang_clears_a_garrison`.
+
 ## Not ported
 
 Veterancy, weapon bonuses, `Locomotor` pitch/roll,
-tumbling and garrison-kill shells, countermeasures, projectile
+tumbling shells, the garrison hit FX, countermeasures, projectile
 streams, lasers, the damaged `AVLeopard_D` model's bones, other tanks' conditional
 weapon sets and their upgrade switches, draw-side recoil and the turret pitch bone, airfield parking
 reservations and sneaky-target offsets in `shouldProjectileCollideWith`. Shell and
@@ -108,7 +115,7 @@ Countermeasure diversion is in [AIRCRAFT](AIRCRAFT.md#countermeasures).
 
 ### Not ported
 
-Jamming scatter, garrison hit kills (noted when reached),
+Jamming scatter,
 bridge layers, water surface
 heights, `MissileCallsOnDie`, PER_ATTACK
 pre-attack, ignition/exhaust/detonation FX, missile pitch and turret drawing. The

@@ -28,6 +28,9 @@ pub struct Candidate {
     /// `PreferredAgainst` kinds: such victims always prefer this slot.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub preferred: Vec<String>,
+    /// `AllowAttackGarrisonedBldgs` or SURRENDER damage.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub attack_garrisoned: bool,
 }
 fn every_source() -> u32 {
     u32::MAX
@@ -58,9 +61,14 @@ pub struct Victim<'a> {
     pub clearable_garrison: bool,
 }
 impl Victim<'_> {
+    /// `WeaponTemplate::estimateWeaponTemplateDamage`'s garrison case (a weapon that
+    /// may attack garrisons estimates a nominal 1 against an occupied one), then
     /// `ActiveBody::estimateDamage`: subdual needs a cap, KILL_GARRISONED an occupied
     /// garrison (a nominal 1), everything else the armor's adjustment.
-    pub fn estimate(&self, damage_type: DamageType, amount: f32) -> f32 {
+    pub fn estimate(&self, damage_type: DamageType, amount: f32, attack_garrisoned: bool) -> f32 {
+        if (attack_garrisoned || damage_type == DamageType::Surrender) && self.clearable_garrison {
+            return 1.0;
+        }
         if damage_type.is_subdual() && !self.subduable {
             return 0.0;
         }
@@ -102,7 +110,8 @@ pub fn choose(
         } {
             continue;
         }
-        let mut damage = victim.estimate(weapon.damage_type, weapon.damage);
+        let mut damage =
+            victim.estimate(weapon.damage_type, weapon.damage, weapon.attack_garrisoned);
         if damage <= 0.0 && weapon.damage_type != DamageType::Unresistable {
             continue;
         }
@@ -137,6 +146,7 @@ mod tests {
             anti_air: false,
             auto_choose: u32::MAX,
             preferred: vec![],
+            attack_garrisoned: false,
         };
         let slots = [Some(gun.clone()), Some(gun.clone()), None];
         let armor = ArmorTable(vec![1.0; DamageType::ALL.len()]);

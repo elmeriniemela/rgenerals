@@ -13,8 +13,7 @@ pub const APPROACH_HEIGHT: f32 = 10.0;
 /// `m_nextTargetTrackTime`'s and `m_fuelExpirationDate`'s "never".
 pub const NEVER: u32 = 0x7fff_ffff;
 
-/// `MissileAIUpdateModuleData` (garrison kills, jamming and countermeasures are
-/// boundaries; their fields are kept only to report them).
+/// `MissileAIUpdateModuleData` (jamming and countermeasures are boundaries).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Data {
@@ -34,7 +33,8 @@ pub struct Data {
     pub detonate_on_no_fuel: bool,
     pub detonate_calls_kill: bool,
     pub kill_self_delay: u32,
-    pub garrison_hit_kill_count: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub garrison_hit_kill: Option<crate::projectile::GarrisonHitKill>,
     /// CloseEnoughDist of the THRUST locomotor (getCloseEnoughDist).
     pub close_enough: f32,
 }

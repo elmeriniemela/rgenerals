@@ -714,10 +714,29 @@ impl World {
         other: Option<u32>,
         emit: &mut impl FnMut(Event),
     ) {
-        if let Some(other) = other
-            && !self.should_projectile_collide(shell, other)
-        {
-            return;
+        if let Some(other) = other {
+            if !self.should_projectile_collide(shell, other) {
+                return;
+            }
+            let launcher = self.projectiles.as_ref().unwrap().flights[&shell].launcher;
+            let garrison = self.object(shell).and_then(|o| {
+                o.modules.iter().find_map(|m| match m {
+                    ModuleData::Projectile { data, .. } => data.garrison_hit_kill.clone(),
+                    _ => None,
+                })
+            });
+            // Garrisonable buildings subvert the normal process: no explosion.
+            if let Some(spec) = garrison
+                && self.garrison_hit_kill(launcher, other, &spec)
+            {
+                self.queue_destroy(shell);
+                let flight = self.projectiles.as_mut().unwrap().flights.get_mut(&shell);
+                if let Some(flight) = flight {
+                    flight.detonated = true;
+                    flight.no_collisions = true;
+                }
+                return;
+            }
         }
         // Collided with something (or the ground): blow up, then mark ourselves
         // as "no collisions".

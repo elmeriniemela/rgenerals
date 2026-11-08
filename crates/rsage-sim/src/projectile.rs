@@ -43,6 +43,18 @@ pub struct Data {
     pub second_percent_indent: f32,
     /// FlightPathAdjustDistPerSecond per logic frame.
     pub adjust_per_frame: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub garrison_hit_kill: Option<GarrisonHitKill>,
+}
+
+/// `GarrisonHitKillCount` riders of `GarrisonHitKillRequiredKindOf` (and none of
+/// `GarrisonHitKillForbiddenKindOf`) die when the projectile hits their garrison.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct GarrisonHitKill {
+    pub count: u32,
+    pub required: Vec<String>,
+    pub forbidden: Vec<String>,
 }
 
 /// The projectile half of a `WeaponTemplate`; damage and type stay in `Definitions`.
