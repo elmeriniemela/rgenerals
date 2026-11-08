@@ -211,6 +211,11 @@ pub fn message_text(r: &rsage_sim::objects::MessageRecord) -> String {
         Message::Dock { target } => format!("DOCK {target}"),
         Message::GetRepaired { target } => format!("GET_REPAIRED {target}"),
         Message::GetHealed { target } => format!("GET_HEALED {target}"),
+        Message::SwitchWeapons { slot } => format!("SWITCH_WEAPONS {slot}"),
+        Message::DoWeaponAtLocation { slot, position, .. } => {
+            format!("DO_WEAPON {slot} AT {:.0},{:.0}", position[0], position[1])
+        }
+        Message::DoWeaponAtObject { slot, target, .. } => format!("DO_WEAPON {slot} AT {target}"),
         Message::Enter { target } => format!("ENTER #{target}"),
         Message::Evacuate => "EVACUATE".into(),
         Message::InternetHack => "INTERNET HACK".into(),

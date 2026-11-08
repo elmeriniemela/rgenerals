@@ -690,6 +690,20 @@ impl Store {
                             _ => None,
                         })
                         .unwrap_or_default(),
+                    weapon_slot: match fields.iter().rev().find(|e| e.token == "WeaponSlot") {
+                        Some(Entry {
+                            value: Value::Index(i),
+                            ..
+                        }) => *i as usize,
+                        _ => 0,
+                    },
+                    max_shots: match fields.iter().rev().find(|e| e.token == "MaxShotsToFire") {
+                        Some(Entry {
+                            value: Value::Int(v),
+                            ..
+                        }) => *v,
+                        _ => 0x7fff_ffff,
+                    },
                 }
             })
             .collect()

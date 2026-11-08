@@ -177,6 +177,23 @@ impl World {
                     Some((false, _)) => Availability::NotReady,
                 }
             }
+            // The weapon in the button's slot: SWITCH_WEAPON shows active while it is
+            // current; FIRE_WEAPON needs an AI (the ready-to-fire clock is not shown).
+            "SWITCH_WEAPON" | "FIRE_WEAPON" => {
+                let exists = self.templates[o.template]
+                    .definitions
+                    .as_ref()
+                    .is_some_and(|d| d.slot(button.weapon_slot).is_some());
+                if !exists || (button.command == "FIRE_WEAPON" && o.ai.is_none()) {
+                    Availability::Restricted
+                } else if button.command == "SWITCH_WEAPON"
+                    && o.current_slot.get() == button.weapon_slot
+                {
+                    Availability::Done
+                } else {
+                    Availability::Ready
+                }
+            }
             // The rider portraits need riders (and the MSG_EXIT path, not ported).
             "EXIT_CONTAINER" => Availability::Hidden,
             _ => Availability::Restricted,

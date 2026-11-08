@@ -188,8 +188,16 @@ rifle); a temporary lock (laser missiles, a dead laser's PRIMARY) never replaces
 permanent one, and attack, move, guard, enter and stop orders release only temporary
 locks. A new weapon set (WeaponSetUpgrade) refills every slot's clip and releases every
 lock unless the set has `WeaponLockSharedAcrossSets`, so a Ranger with flash-bangs keeps
-its rifle until switched; the player's SWITCH_WEAPON button is not ported. Evidence:
-`combat::ranger_flash_bang_stays_locked`.
+its rifle until switched. The player's SWITCH_WEAPON button (MSG_SWITCH_WEAPONS) locks
+its `WeaponSlot` permanently for every selected member; it shows active while that slot
+is current. FIRE_WEAPON arms a targeting click: MSG_DO_WEAPON_AT_LOCATION/_AT_OBJECT
+lock the slot temporarily (`setWeaponLockForGroup`, unlike other orders without releasing
+temporary locks first), give the attack-position or attack-object order and set
+`MaxShotsToFire`; emptying the clip releases the lock. The button is available while the
+slot holds a weapon (its reload clock is not shown). Evidence:
+`combat::ranger_flash_bang_stays_locked`, `combat::weapon_buttons` (Ranger flash-bangs,
+Comanche rocket pods). Not ported: the target-less MSG_DO_WEAPON, mine clearing
+(USES_MINE_CLEARING_WEAPONSET) and the mode voices.
 
 ### Damage-type integration
 

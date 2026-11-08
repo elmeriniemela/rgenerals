@@ -35,6 +35,13 @@ pub enum Mode {
         source: u32,
         at_object: bool,
     },
+    /// FIRE_WEAPON: the next click fires the slot at a location or an object.
+    Weapon {
+        slot: usize,
+        max_shots: i32,
+        at_object: bool,
+        at_position: bool,
+    },
 }
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Pick {
@@ -393,6 +400,33 @@ pub fn mode_message(player: &Playback, mode: &Mode, pick: Option<Pick>) -> Optio
             Pick::Ground(_) => None,
         };
     }
+    if let &Mode::Weapon {
+        slot,
+        max_shots,
+        at_object,
+        at_position,
+    } = mode
+    {
+        let core = player.world.core();
+        return match pick? {
+            Pick::Actor(target) if at_object => Some(Message::DoWeaponAtObject {
+                slot,
+                target,
+                max_shots,
+            }),
+            Pick::Actor(target) if at_position => Some(Message::DoWeaponAtLocation {
+                slot,
+                position: core.object(target)?.position,
+                max_shots,
+            }),
+            Pick::Ground(position) if at_position => Some(Message::DoWeaponAtLocation {
+                slot,
+                position,
+                max_shots,
+            }),
+            _ => None,
+        };
+    }
     let position = match pick? {
         Pick::Ground(p) => p,
         Pick::Actor(_) => return None,
@@ -407,7 +441,7 @@ pub fn mode_message(player: &Playback, mode: &Mode, pick: Option<Pick>) -> Optio
             object: *object,
             position,
         }),
-        Mode::Normal | Mode::Place { .. } | Mode::Power { .. } => None,
+        Mode::Normal | Mode::Place { .. } | Mode::Power { .. } | Mode::Weapon { .. } => None,
     }
 }
 
@@ -465,6 +499,8 @@ pub fn command_slots(player: &Playback) -> Vec<Slot> {
                 special_power: None,
                 options: vec![],
                 sciences: vec![],
+                weapon_slot: 0,
+                max_shots: 0,
             },
             label: "Cancel Construction".into(),
             hotkey: None,
@@ -640,6 +676,23 @@ pub fn press_slot(player: &mut Playback, slot: &Slot) -> (Option<Message>, Optio
                 .clone()
                 .map(|upgrade| Message::QueueUpgrade { upgrade }),
             None,
+        ),
+        "SWITCH_WEAPON" => (
+            Some(Message::SwitchWeapons {
+                slot: button.weapon_slot,
+            }),
+            None,
+        ),
+        // A target-less FIRE_WEAPON (MSG_DO_WEAPON) has no base-USA button.
+        "FIRE_WEAPON" => (
+            None,
+            Some(Mode::Weapon {
+                slot: button.weapon_slot,
+                max_shots: button.max_shots,
+                at_object: button.has_option("NEED_TARGET_ENEMY_OBJECT")
+                    || button.has_option("NEED_TARGET_NEUTRAL_OBJECT"),
+                at_position: button.has_option("NEED_TARGET_POS"),
+            }),
         ),
         "SELL" => (Some(Message::Sell), None),
         "STOP" => (Some(Message::DoStop), None),

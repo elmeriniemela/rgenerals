@@ -720,3 +720,38 @@ fn patriot_assists_a_neighbor() {
         ],
     }));
 }
+
+/// Weapon buttons: after Flash-Bang Grenades a selected Ranger switches to its grenades
+/// (MSG_SWITCH_WEAPONS) and back; a Comanche with Rocket Pods fires them at a power
+/// plant (MSG_DO_WEAPON_AT_LOCATION locks the TERTIARY slot only for that attack).
+#[test]
+fn weapon_buttons() {
+    play(json!({
+        "money": [[1, 5000], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaBarracks", [400.0, 500.0, 40.0]],
+            [2, 1, "AmericaInfantryRanger", [600.0, 500.0, 40.0]],
+            [3, 1, "AmericaAirfield", [400.0, 1000.0, 40.0]],
+            [4, 1, "AmericaVehicleComanche", [700.0, 1000.0, 40.0]],
+            [5, 2, "AmericaPowerPlant", [1300.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaRangerFlashBangGrenade"}],
+            [3, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [4, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_ComancheRocketPods"}],
+            [1300, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [1301, 1, {"type": "switch_weapons", "slot": 1}],
+            [1310, 1, {"type": "switch_weapons", "slot": 0}],
+            [1320, 1, {"type": "create_selected_group", "new_group": true, "objects": [4]}],
+            [1321, 1, {"type": "do_weapon_at_location", "slot": 2, "position": [1300.0, 1000.0, 40.0], "max_shots": 2147483647}],
+        ],
+        "expect": [
+            {"tick": 1305, "object": 2, "see": "The Ranger holds his flash-bangs", "slot": 1},
+            {"tick": 1315, "object": 2, "see": "Switched back to the machine gun", "slot": 0},
+            {"tick": 1319, "object": 4, "see": "The Comanche has not fired", "shots": 0},
+            {"tick": 1325, "object": 4, "see": "Its rocket pods are locked for the attack", "slot": 2},
+            {"tick": 1700, "object": 4, "see": "The Comanche fired its rocket pods", "min_shots": 1},
+        ],
+    }));
+}

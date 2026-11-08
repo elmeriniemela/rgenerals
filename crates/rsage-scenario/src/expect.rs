@@ -31,6 +31,9 @@ pub struct Expectation {
     /// Shots fired is at least this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_shots: Option<u32>,
+    /// The current weapon slot (0 primary).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dead: Option<bool>,
     /// A surviving player reported as winner by the skirmish victory rules.
@@ -237,6 +240,7 @@ impl Checker {
                     && e.health.is_none_or(|h| actor.health == h)
                     && e.shots.is_none_or(|s| actor.shots == s)
                     && e.min_shots.is_none_or(|s| actor.shots >= s)
+                    && e.slot.is_none_or(|s| object.current_slot() == s)
                     && e.dead.is_none_or(|d| dead == d)
                     && e.defeated
                         .is_none_or(|d| world.core().player_defeated(actor.player) == d)
@@ -263,6 +267,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.health.is_some()
                 || e.shots.is_some()
                 || e.min_shots.is_some()
+                || e.slot.is_some()
                 || e.dead.is_some()
                 || e.winner.is_some()
                 || e.construction.is_some()
@@ -338,10 +343,11 @@ pub fn describe(world: &World, id: u32) -> String {
         .and_then(|p| p.queues.get(&id));
     let defeated = world.core().player_defeated(actor.player);
     let mut observed = format!(
-        "state {} at ({x:.0}, {y:.0}) health {} shots {}{}",
+        "state {} at ({x:.0}, {y:.0}) health {} shots {} slot {}{}",
         state.unwrap_or("-"),
         actor.health,
         actor.shots,
+        object.current_slot(),
         if dead { " dead" } else { "" }
     );
     if let Some(h) = altitude_above_ground.filter(|h| *h > 0.0) {

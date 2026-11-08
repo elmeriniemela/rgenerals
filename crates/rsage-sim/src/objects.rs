@@ -821,6 +821,20 @@ pub enum Message {
     GetRepaired { target: u32 },
     /// MSG_GET_HEALED: the selected infantry enter a heal pad.
     GetHealed { target: u32 },
+    /// MSG_SWITCH_WEAPONS: the selected group locks a weapon slot until switched again.
+    SwitchWeapons { slot: usize },
+    /// MSG_DO_WEAPON_AT_LOCATION / MSG_DO_WEAPON_AT_OBJECT: lock a slot until the attack
+    /// ends, then attack with at most `max_shots` shots.
+    DoWeaponAtLocation {
+        slot: usize,
+        position: [f32; 3],
+        max_shots: i32,
+    },
+    DoWeaponAtObject {
+        slot: usize,
+        target: u32,
+        max_shots: i32,
+    },
     /// MSG_QUEUE_UNIT_CREATE: template ID resolved to its catalog name by the host.
     QueueUnitCreate { unit: String, production_id: u32 },
     /// MSG_CANCEL_UNIT_CREATE.
@@ -3639,6 +3653,33 @@ impl World {
             o.weapon_lock = None;
         }
     }
+    /// AIGroup::setWeaponLockForGroup(LOCKED_TEMPORARILY): whether any member locked.
+    fn weapon_lock_for_group(&mut self, members: &[u32], slot: usize) -> bool {
+        let mut any = false;
+        for &id in members {
+            let Some(index) = self.index(id) else {
+                continue;
+            };
+            self.set_weapon_lock(index, slot, false);
+            any |= self.objects[index]
+                .as_ref()
+                .unwrap()
+                .weapon_lock
+                .is_some_and(|(s, _)| s == slot);
+        }
+        any
+    }
+    /// The attack command's `setMaxShotCount` on each member's current weapon.
+    fn set_max_shots_for_group(&mut self, members: &[u32], max_shots: i32) {
+        for &id in members {
+            let Some(index) = self.index(id) else {
+                continue;
+            };
+            let o = self.objects[index].as_mut().unwrap();
+            o.max_shots[o.current_slot.get()] =
+                (max_shots != ai::NO_MAX_SHOTS_LIMIT).then_some(max_shots);
+        }
+    }
     /// LockWeaponCreate::onBuildComplete.
     pub(super) fn lock_weapon_build_complete(&mut self, index: usize) {
         let o = self.objects[index].as_ref().unwrap();
@@ -4363,6 +4404,55 @@ impl World {
             Message::GetRepaired { target } => {
                 if let Some(members) = group {
                     self.group_get_repaired(&members, target);
+                }
+            }
+            Message::SwitchWeapons { slot } => {
+                for id in group.unwrap_or_default() {
+                    if let Some(index) = self.index(id) {
+                        self.set_weapon_lock(index, slot, true);
+                    }
+                }
+            }
+            Message::DoWeaponAtLocation {
+                slot,
+                position,
+                max_shots,
+            } => {
+                let members = group.unwrap_or_default();
+                if self.weapon_lock_for_group(&members, slot) {
+                    self.group_attack_position(&members, position, CommandSource::Player);
+                    self.set_max_shots_for_group(&members, max_shots);
+                }
+            }
+            Message::DoWeaponAtObject {
+                slot,
+                target,
+                max_shots,
+            } => {
+                let members = group.unwrap_or_default();
+                if self.object(target).is_some() && self.weapon_lock_for_group(&members, slot) {
+                    for &id in &members {
+                        if id == target {
+                            continue;
+                        }
+                        self.command(
+                            id,
+                            CommandSource::Player,
+                            |ai, view, rng, effects, _, ctx| {
+                                ai.attack_object(
+                                    view,
+                                    id,
+                                    rng,
+                                    effects,
+                                    ctx,
+                                    target,
+                                    false,
+                                    CommandSource::Player,
+                                )
+                            },
+                        );
+                    }
+                    self.set_max_shots_for_group(&members, max_shots);
                 }
             }
             Message::GetHealed { target } => {

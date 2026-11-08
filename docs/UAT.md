@@ -243,3 +243,11 @@ walk in by themselves. The heal cursor and door animation are absent.
 CIA Intelligence. For 30 seconds every enemy unit and building should clear the fog
 around itself for you, then the view fogs again. Units the enemy builds during the
 effect stay hidden. The activation sound is absent.
+
+## Weapon buttons
+
+`scenarios/skirmish-play-usa.json`: research Flash-Bang Grenades, select Rangers and press
+the grenade button, then the machine gun button; the active one shows checked and the
+Rangers fire what is chosen. Research Rocket Pods, select a Comanche, press Fire Rocket
+Pods and click the ground near enemies: it should fire a rocket volley there, then return
+to its gun. Colonel Burton's knife button attacks the clicked unit. Mode voices are absent.

@@ -19,6 +19,14 @@ pub struct Button {
     /// `Science` requirements of an upgrade button.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sciences: Vec<String>,
+    /// `WeaponSlot` (0 primary) and `MaxShotsToFire` of a weapon button.
+    #[serde(default)]
+    pub weapon_slot: usize,
+    #[serde(default = "no_max_shots")]
+    pub max_shots: i32,
+}
+fn no_max_shots() -> i32 {
+    0x7fff_ffff
 }
 
 impl Button {
