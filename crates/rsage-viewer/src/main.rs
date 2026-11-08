@@ -1462,6 +1462,82 @@ mod installed_team_preparation {
             view.instances(&player, None).1[scaffold][0].position[1],
             crate::terrain::FOOT + spot[2]
         );
+        // Stop the Dozer, then right click the unfinished building on screen to resume.
+        let percent = |player: &crate::playback::Playback| {
+            player.world.core().construction_report().unwrap().sites[&site].percent
+        };
+        input::send(&mut player, Message::DestroySelectedGroup).unwrap();
+        input::send(
+            &mut player,
+            Message::CreateSelectedGroup {
+                new_group: true,
+                objects: vec![builder],
+            },
+        )
+        .unwrap();
+        input::send(&mut player, Message::DoStop).unwrap();
+        for _ in 0..30 {
+            player.world.step(|_| {});
+        }
+        let stopped = percent(&player);
+        for _ in 0..30 {
+            player.world.step(|_| {});
+        }
+        assert_eq!(percent(&player), stopped, "a stopped Dozer stops building");
+        // Walk it away so it does not stand between the camera and the site.
+        input::send(
+            &mut player,
+            Message::DoMoveTo {
+                position: [spot[0] + 150.0, spot[1] - 150.0, spot[2]],
+            },
+        )
+        .unwrap();
+        for _ in 0..150 {
+            player.world.step(|_| {});
+        }
+        view.camera.set_look_at([spot[0], spot[1]]);
+        // Look south at it, so the Command Center south of the site is behind it.
+        view.camera.orbit(std::f32::consts::PI / 0.006, 0.0);
+        view.update_fog(&player);
+        let height = player.world.core().object_height(site).unwrap();
+        let geometry = player
+            .world
+            .core()
+            .partition()
+            .unwrap()
+            .entry(site)
+            .unwrap()
+            .geometry;
+        let (major, minor) = (geometry.major, geometry.minor);
+        let points = [
+            [0.0, 0.0, 0.0],
+            [0.0, 0.0, height * 0.9],
+            [major * 0.9, minor * 0.9, 0.0],
+            [-major * 0.9, -minor * 0.9, 0.0],
+            [major * 0.9, -minor * 0.9, height * 0.5],
+            [-major * 0.9, minor * 0.9, height * 0.5],
+        ];
+        for [dx, dy, dz] in points {
+            let at = view
+                .camera
+                .project([spot[0] + dx, spot[2] + dz, spot[1] + dy])
+                .unwrap();
+            assert_eq!(
+                input::pick(&view, &player, at),
+                Some(input::Pick::Actor(site)),
+                "clicking the site at offset {dx} {dy} {dz} ({major} x {minor} x {height})"
+            );
+        }
+        let resume = input::context_message(&player, Some(input::Pick::Actor(site)));
+        assert_eq!(resume, Some(Message::ResumeConstruction { target: site }));
+        input::send(&mut player, resume.unwrap()).unwrap();
+        for _ in 0..150 {
+            player.world.step(|_| {});
+        }
+        assert!(
+            percent(&player) > stopped,
+            "the Dozer resumes the stopped building"
+        );
         // Complete through the shared command path, without changing the scenario's limit.
         for _ in 0..750 {
             player.world.step(|_| {});

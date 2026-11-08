@@ -122,8 +122,12 @@ misplaced actor.
 ## Input path
 
 Each input becomes an original GameMessage queued with `World::queue_message` on the
-current frame (D26); picking casts the camera ray against visible selectable or structure
-objects (their geometry, at least 8 units) and then the logical terrain. The local player
+current frame (D26); picking takes the visible selectable or structure object
+whose geometry footprint the camera ray enters first, and then the logical terrain. The
+footprint is a box turned by the object's angle (else a circle of the major radius),
+raised to the object's height, with each extent at least 8 units. Nearer objects, such
+as a tall building in front, take the click. The original's W3D render-object picking
+is not ported. The local player
 owns the first non-map object. P writes the session scenario (default
 `artifacts/sessions/session.json`, `--export` overrides); it drops the source's review and
 expectations; replay one with

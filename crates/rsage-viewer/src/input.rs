@@ -6,6 +6,7 @@ use crate::playback::Playback;
 use crate::terrain::View;
 use rsage_sim::command::{Availability, Button};
 use rsage_sim::objects::{MAP_PLAYER_BASE, Message, MessageRecord, Object};
+use rsage_sim::partition::Shape;
 use std::path::{Path, PathBuf};
 
 /// Smallest pick cylinder around an object's origin (view units).
@@ -102,21 +103,20 @@ pub fn pick(view: &View, player: &Playback, cursor: [f32; 2]) -> Option<Pick> {
         {
             continue;
         }
-        let g = core.partition().and_then(|p| p.entry(o.actor.id));
-        let radius = g.map_or(PICK_RADIUS, |e| {
-            e.geometry.major.max(e.geometry.minor).max(PICK_RADIUS)
-        });
+        let entry = core.partition().and_then(|p| p.entry(o.actor.id));
         let above = core
             .object_height(o.actor.id)
             .unwrap_or(0.0)
             .max(PICK_ABOVE);
-        // Closest approach of the ray to the object's vertical axis.
-        let (ox, oz) = (eye[0] - p[0], eye[2] - p[2]);
-        let t = -(ox * dir[0] + oz * dir[2]) / a;
-        let (cx, cz, y) = (ox + dir[0] * t, oz + dir[2] * t, eye[1] + dir[1] * t);
-        if t > 0.0
-            && cx * cx + cz * cz <= radius * radius
-            && (p[1] - PICK_BELOW..=p[1] + above).contains(&y)
+        let shape = entry.map_or((Shape::Cylinder, 0.0, 0.0, 0.0), |e| {
+            (
+                e.geometry.shape,
+                e.geometry.major,
+                e.geometry.minor,
+                e.angle,
+            )
+        });
+        if let Some(t) = ray_hit(eye, dir, p, shape, [p[1] - PICK_BELOW, p[1] + above])
             && best.is_none_or(|(b, _)| t < b)
         {
             best = Some((t, o.actor.id));
@@ -126,6 +126,55 @@ pub fn pick(view: &View, player: &Playback, cursor: [f32; 2]) -> Option<Pick> {
         return Some(Pick::Actor(id));
     }
     ground(view, player, cursor).map(Pick::Ground)
+}
+/// Where the view-space ray first enters the object's geometry footprint (a box turned
+/// by its angle, else a circle of the major radius), extruded over `heights`; each
+/// extent is at least `PICK_RADIUS`.
+fn ray_hit(
+    eye: [f32; 3],
+    dir: [f32; 3],
+    p: [f32; 3],
+    (shape, major, minor, angle): (Shape, f32, f32, f32),
+    heights: [f32; 2],
+) -> Option<f32> {
+    let (major, minor) = (major.max(PICK_RADIUS), minor.max(PICK_RADIUS));
+    // Into the footprint's frame: view X/Z are game x/y.
+    let (sin, cos) = angle.sin_cos();
+    let local = |x: f32, y: f32| [cos * x + sin * y, -sin * x + cos * y];
+    let origin = local(eye[0] - p[0], eye[2] - p[2]);
+    let toward = local(dir[0], dir[2]);
+    let (mut lo, mut hi) = (0.0f32, f32::INFINITY);
+    let mut slab = |o: f32, d: f32, min: f32, max: f32| {
+        if d == 0.0 {
+            if o < min || o > max {
+                hi = -1.0;
+            }
+            return;
+        }
+        let (a, b) = ((min - o) / d, (max - o) / d);
+        lo = lo.max(a.min(b));
+        hi = hi.min(a.max(b));
+    };
+    slab(eye[1], dir[1], heights[0], heights[1]);
+    if shape == Shape::Box {
+        slab(origin[0], toward[0], -major, major);
+        slab(origin[1], toward[1], -minor, minor);
+    } else {
+        let a = toward[0] * toward[0] + toward[1] * toward[1];
+        let b = origin[0] * toward[0] + origin[1] * toward[1];
+        let c = origin[0] * origin[0] + origin[1] * origin[1] - major * major;
+        let disc = b * b - a * c;
+        if a == 0.0 || disc < 0.0 {
+            if c > 0.0 {
+                return None;
+            }
+        } else {
+            let root = disc.sqrt();
+            lo = lo.max((-b - root) / a);
+            hi = hi.min((-b + root) / a);
+        }
+    }
+    (lo <= hi).then_some(lo)
 }
 /// The logical terrain point under the cursor.
 pub fn ground(view: &View, player: &Playback, cursor: [f32; 2]) -> Option<[f32; 3]> {
@@ -627,6 +676,29 @@ pub fn export(source: &Path, player: &Playback, output: &Path) -> Result<PathBuf
 
 #[cfg(test)]
 mod tests {
+    use rsage_sim::partition::Shape;
+    #[test]
+    fn a_ray_enters_the_turned_footprint_box_low_on_its_near_side() {
+        // View space (x, height, y): a 40 x 20 box turned 90 degrees spans 20 in x
+        // and 40 in y (its near wall at y -20), 30 high.
+        let shape = (Shape::Box, 20.0, 10.0, std::f32::consts::FRAC_PI_2);
+        let hit = |eye, dir| super::ray_hit(eye, dir, [0.0; 3], shape, [-4.0, 30.0]);
+        // Descending toward +y, entering the near wall at its foot.
+        let t = hit([0.0, 41.0, -100.0], [0.0, -0.5, 1.0]).unwrap();
+        assert!((t - 80.0).abs() < 1e-3, "{t}");
+        // Turned, the box is only 10 wide in x: this ray passes beside it.
+        assert_eq!(hit([15.0, 10.0, -100.0], [0.0, 0.0, 1.0]), None);
+        assert!(hit([5.0, 10.0, -100.0], [0.0, 0.0, 1.0]).is_some());
+        let circle = (Shape::Cylinder, 20.0, 20.0, 0.0);
+        let t = super::ray_hit(
+            [0.0, 10.0, -100.0],
+            [0.0, 0.0, 1.0],
+            [0.0; 3],
+            circle,
+            [-4.0, 30.0],
+        );
+        assert!((t.unwrap() - 80.0).abs() < 1e-3);
+    }
     #[test]
     fn labels_lose_the_hotkey_mark() {
         assert_eq!(
