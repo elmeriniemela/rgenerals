@@ -43,7 +43,8 @@ The output must be a new file. If you later change the game files, capture a new
 profile and use its path with `--profile`.
 
 Play USA against the stock AI (`skirmish-play-china.json` and `skirmish-play-gla.json`
-play China and GLA):
+play China and GLA; `skirmish-play-green-pastures.json` plays USA on Green Pastures
+instead of Tournament Desert):
 
 ```bash
 cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json --paused
