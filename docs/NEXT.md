@@ -12,9 +12,10 @@ template construction alone does not prove usability. Then: the stock AI keeps
 fighting after wave losses (rebuilding production and economy, capturing resources),
 and a contested match ends in player victory or defeat.
 
-The next task is the last boundary a USA AI-against-USA AI run on Tournament Desert
-still reaches: the AI's `checkBridges` broken-bridge repair (AIPlayer `checkBridges`,
-`repairStructure`), then CrushDie for crushed car hulks.
+A USA AI-against-USA AI run on Tournament Desert now reaches only the documented
+tightenPath quirk. The next task is CrushDie for crushed car hulks, then the rest of
+this outcome: an audit of base-USA command buttons against a human player's use, by
+stock-data `play` tests through each button's command path.
 
 Defer cosmetic FX, sounds, animation polish and exhaustive edge cases unless they
 block these outcomes; prioritization never permits approximating original behavior.

@@ -458,27 +458,7 @@ impl World {
             self.group_move_to_position(&group, goal, CommandSource::Script);
         }
     }
-    /// AISkirmishPlayer::checkBridges: from `waypoint` along the waypoint list, a
-    /// waypoint the unit cannot reach would look for a broken bridge to repair.
-    fn check_bridges(&mut self, unit: u32, waypoint: usize) {
-        let (Some(o), Some(finder)) = (self.object(unit), self.pathfinder.as_ref()) else {
-            return;
-        };
-        let Some(surfaces) =
-            o.ai.as_ref()
-                .and_then(|ai| ai.motion())
-                .map(|m| m.mover.surfaces)
-        else {
-            return;
-        };
-        let from = o.position;
-        let blocked = (waypoint..self.waypoints.len())
-            .any(|w| !finder.quick_does_path_exist(surfaces, from, self.waypoint_location(w)));
-        if blocked {
-            self.boundary(unit, "script: checkBridges broken-bridge repair not ported");
-        }
-    }
-    /// doTeamFollowSkirmishApproachPath: the approach waypoint, checkBridges, then
+    /// doTeamFollowSkirmishApproachPath: the approach waypoint, then
     /// groupFollowWaypointPathAsTeam(CMD_FROM_SCRIPT) for every member with an AI.
     pub(super) fn team_follow_approach_path(
         &mut self,
@@ -495,9 +475,8 @@ impl World {
             return;
         };
         let group = self.team_group(instance);
-        if let Some(&first) = self.team_members(instance).first() {
-            self.check_bridges(first, waypoint);
-        }
+        // AISkirmishPlayer::checkBridges repairs a broken bridge that separates the first
+        // member from a waypoint; maps with bridges are refused, so it never finds one.
         if !as_team {
             if let Some(&first) = group.first() {
                 self.boundary(
