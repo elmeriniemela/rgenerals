@@ -338,7 +338,11 @@ impl<W: World> Bindings for TruckBound<'_, '_, W> {
             OWNER_PLAYER_COMMANDED => self.ai.last_source == Some(CommandSource::Player),
             OWNER_IDLE => idle,
             // isAvailableForSupplying: a Chinook with an empty contain module.
-            OWNER_AVAILABLE => idle,
+            OWNER_AVAILABLE => {
+                idle && (!self.ai.is_chinook()
+                    || (self.world.transport_empty(self.id)
+                        && !self.world.transport_wanters(self.id)))
+            }
             OWNER_NOT_DOCKING_OR_IDLE => !idle && !docking,
             _ => false,
         }

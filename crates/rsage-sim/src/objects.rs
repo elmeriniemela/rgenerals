@@ -178,6 +178,8 @@ pub enum ModuleData {
         /// JetAIUpdateModuleData: its update never sleeps.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         jet: Option<JetData>,
+        #[serde(default)]
+        chinook: bool,
         /// HackInternetAIUpdateModuleData.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hack: Option<hack::HackData>,
@@ -1663,6 +1665,29 @@ impl ai::World for View<'_> {
     fn held(&self, id: u32) -> bool {
         self.0.object(id).is_some_and(|o| o.held)
     }
+    fn transport_wanters(&self, id: u32) -> bool {
+        self.0.objects.iter().flatten().any(|o| {
+            !World::effectively_dead(o) && o.ai.as_ref().and_then(Ai::enter_exit_target) == Some(id)
+        })
+    }
+    fn transport_empty(&self, id: u32) -> bool {
+        self.0
+            .object(id)
+            .is_some_and(|o| World::transport_data_of(o).is_some())
+            && self.0.riders(id).is_empty()
+    }
+    fn above_terrain(&self, id: u32) -> bool {
+        self.0
+            .object(id)
+            .is_some_and(|o| o.position[2] > self.0.ground_height(o.position[0], o.position[1]))
+    }
+    fn preferred_height(&self, id: u32) -> f32 {
+        self.0
+            .index(id)
+            .and_then(|i| self.0.set_spec(i, LOCOMOTORSET_NORMAL))
+            .and_then(|s| s.locomotor.air)
+            .map_or(0.0, |a| a.preferred_height)
+    }
     fn exit_door(&self, id: u32, container: u32) -> Option<ai::ExitDoor> {
         self.0.exit_door(id, container)
     }
@@ -2109,6 +2134,9 @@ impl World {
             {
                 let mut module = Ai::new(force_idle_frames);
                 module.set_mood(mood);
+                if matches!(spec.data, ModuleData::AiUpdate { chinook: true, .. }) {
+                    module.set_chinook();
+                }
                 if let ModuleData::AiUpdate { jet: Some(j), .. } = &spec.data {
                     let helipad = self.templates[template].is_kind_of("PRODUCED_AT_HELIPAD");
                     module.set_jet(j, helipad);
@@ -2783,6 +2811,9 @@ impl World {
     /// locomotion, else the attack set while it persists, else the return set.
     fn effective_set(&self, index: usize, set: u8) -> u8 {
         let o = self.objects[index].as_ref().unwrap();
+        if o.ai.as_ref().is_some_and(Ai::chinook_landed) {
+            return LOCOMOTORSET_TAXIING;
+        }
         let (Some(j), Some(d)) = (o.jet, self.jet_data(index)) else {
             return set;
         };
@@ -4618,24 +4649,24 @@ impl World {
                 }
             }
             Message::Evacuate => {
-                // groupEvacuate: each container orders its riders out (aiExit).
                 for container in group.unwrap_or_default() {
-                    for rider in self.riders(container) {
+                    if self.object(container).is_some_and(|o| o.ai.is_some()) {
                         self.command(
-                            rider,
+                            container,
                             CommandSource::Player,
                             |ai, view, rng, effects, _, ctx| {
-                                ai.exit_object(
+                                ai.evacuate(
                                     view,
-                                    rider,
+                                    container,
                                     rng,
                                     effects,
                                     ctx,
-                                    container,
                                     CommandSource::Player,
                                 )
                             },
                         );
+                    } else {
+                        self.order_passengers_out(container, CommandSource::Player);
                     }
                 }
             }
@@ -5924,7 +5955,17 @@ impl World {
         if let Some(container) = effects.exit_via_door {
             self.exit_via_door(container, id);
         }
+        if let Some(source) = effects.evacuate {
+            self.order_passengers_out(id, source);
+        }
         self.apply_jet_effects(id, effects);
+    }
+    fn order_passengers_out(&mut self, container: u32, source: CommandSource) {
+        for rider in self.riders(container) {
+            self.command(rider, source, |ai, view, rng, effects, _, ctx| {
+                ai.exit_object(view, rider, rng, effects, ctx, container, source)
+            });
+        }
     }
     /// The jet states' world changes, in the order the states make them.
     fn apply_jet_effects(&mut self, id: u32, effects: &ai::Effects) {

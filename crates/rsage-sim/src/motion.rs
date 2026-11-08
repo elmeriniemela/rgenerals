@@ -45,6 +45,8 @@ pub enum GoalType {
     OnPath,
     /// ANGLE (`setLocomotorGoalOrientation`).
     Angle,
+    /// POSITION_EXPLICIT: a direct 3D locomotor goal, without a path.
+    Explicit,
 }
 
 /// What doLocomotor asks the current locomotor to do this frame.
@@ -325,6 +327,11 @@ impl Motion {
         self.goal_type = GoalType::Angle;
         self.goal_angle = angle;
     }
+    pub fn set_goal_position_explicit(&mut self, position: [f32; 3]) {
+        self.goal_type = GoalType::Explicit;
+        self.requested_destination = position;
+        self.movement_complete = false;
+    }
     pub fn set_goal_none(&mut self) {
         self.goal_type = GoalType::None;
         self.model_moving = false;
@@ -560,7 +567,7 @@ impl Motion {
     /// getLocomotorDistanceToGoal for POSITION_ON_PATH ground movement.
     fn distance_to_goal(&mut self, ctx: &mut Ctx) -> f32 {
         match self.goal_type {
-            GoalType::None | GoalType::Angle => 0.0,
+            GoalType::None | GoalType::Angle | GoalType::Explicit => 0.0,
             GoalType::OnPath => {
                 let Some(path) = self.path.as_mut() else {
                     return 0.0;
@@ -710,6 +717,12 @@ impl Motion {
                     LocoCommand::Maintain
                 }
             }
+            GoalType::Explicit => LocoCommand::Move {
+                goal: self.requested_destination,
+                path_distance: 0.0,
+                speed: self.desired_speed.min(self.max_speed),
+                blocked,
+            },
             GoalType::None => LocoCommand::Maintain,
             GoalType::Angle => LocoCommand::Turn {
                 angle: self.goal_angle,

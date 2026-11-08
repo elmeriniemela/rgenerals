@@ -2251,6 +2251,80 @@ impl Pathfinder {
         }
         false
     }
+    /// Pathfinder::adjustToLandingDestination/checkForLanding, ground layer.
+    pub fn adjust_landing_destination(
+        &self,
+        mover: &Mover,
+        position: [f32; 3],
+        dest: &mut [f32; 3],
+    ) -> bool {
+        let (radius, center) = Self::radius_and_center(mover);
+        if self.world_to_cell(*dest).1 && self.world_to_cell(position).1 {
+            return true;
+        }
+        let mut adjusted = *dest;
+        if !center {
+            adjusted[0] += CELL_SIZE * 0.5;
+            adjusted[1] += CELL_SIZE * 0.5;
+        }
+        let ([mut x, mut y], _) = self.world_to_cell(adjusted);
+        let check = |x, y, dest: &mut [f32; 3]| {
+            let Some(c) = self.get_cell(x, y) else {
+                return false;
+            };
+            if matches!(
+                self.cells[c].kind,
+                CELL_CLIFF | CELL_WATER | CELL_IMPASSABLE
+            ) {
+                return false;
+            }
+            let above = radius + center as i32;
+            for i in x - radius..x + above {
+                for j in y - radius..y + above {
+                    let Some(c) = self.get_cell(i, j) else {
+                        return false;
+                    };
+                    if self.cells[c].kind == CELL_OBSTACLE {
+                        if self.is_obstacle_present(c, 0) {
+                            continue;
+                        }
+                        return false;
+                    }
+                    if matches!(self.cells[c].kind, CELL_IMPASSABLE | CELL_BRIDGE_IMPASSABLE) {
+                        return false;
+                    }
+                    if self.cells[c].flags != NO_UNITS && self.goal_unit(c) != 0 {
+                        return false;
+                    }
+                }
+            }
+            *dest = self.adjust_coord_to_cell(x, y, center);
+            true
+        };
+        if check(x, y, dest) {
+            return true;
+        }
+        let (mut limit, mut delta) = (400, 1);
+        while limit > 0 {
+            for (dx, dy, count) in [
+                (1, 0, delta),
+                (0, 1, delta),
+                (-1, 0, delta + 1),
+                (0, -1, delta + 1),
+            ] {
+                for _ in 0..count {
+                    x += dx;
+                    y += dy;
+                    limit -= 1;
+                    if check(x, y, dest) {
+                        return true;
+                    }
+                }
+            }
+            delta += 2;
+        }
+        false
+    }
     fn check_destination(&self, ctx: &Ctx, cell: [i32; 2], radius: i32, center: bool) -> bool {
         let (me, units) = (ctx.mover.id, ctx.units);
         let ignore = ctx.mover.ignored_obstacle;

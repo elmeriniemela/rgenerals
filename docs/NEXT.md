@@ -41,9 +41,10 @@ in its owning feature doc.
   `play` tests under `crates/rsage-scenario/tests/installed/`, the USA command sets in
   the stock `CommandSet.ini` and the boundaries listed in each feature doc's "Not
   ported" section.
-- Next connected roster path: Chinook boarding, flight and COMBATDROP, from
-  `ChinookAIUpdate` through `AIRappelIntoState`. First resolve its deferred commands
-  during takeoff, landing and rappelling; then cover drops onto terrain and into
+- Next connected roster path: Chinook COMBATDROP, from
+  `ChinookAIUpdate` through the rappel states. Boarding, flight, evacuation and
+  takeoff/landing command deferral are connected ([TRANSPORT](TRANSPORT.md#chinook-transport-flight)).
+  Cover drops onto terrain and into
   occupied buildings, competing orders and transport loss through the player command.
 - Spectre deployment, orbit, retargeting, fire and cleanup are connected
   ([AIRCRAFT](AIRCRAFT.md#spectre-gunship)); Leaflet Drop is also done.

@@ -100,6 +100,14 @@ impl World {
                         rsage_sim::ai::AI_DEAD => "AI_DEAD",
                         rsage_sim::ai::AI_DOCK => "AI_DOCK",
                         rsage_sim::ai::AI_ENTER => "AI_ENTER",
+                        rsage_sim::ai::chinook::TAKING_OFF
+                            if ai.is_some_and(|a| a.is_chinook()) =>
+                        {
+                            "CHINOOK_TAKING_OFF"
+                        }
+                        rsage_sim::ai::chinook::LANDING if ai.is_some_and(|a| a.is_chinook()) => {
+                            "CHINOOK_LANDING"
+                        }
                         rsage_sim::ai::jet::TAXI_FROM_HANGAR => "TAXI_FROM_HANGAR",
                         rsage_sim::ai::jet::ORIENT_FOR_PARKING_PLACE => "ORIENT_FOR_PARKING_PLACE",
                         rsage_sim::ai::jet::RELOAD_AMMO => "RELOAD_AMMO",

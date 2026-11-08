@@ -1813,7 +1813,7 @@ impl Store {
         paths: i32,
     ) -> Result<ContainBones> {
         let Some(model) = self.default_model(name)? else {
-            return Ok((vec![], vec![]));
+            return Ok((vec![([0.0; 3], [0.0; 3]); paths.max(0) as usize], vec![]));
         };
         let bones = rsage_assets::w3d::pristine_bone_transforms(
             vfs,
@@ -1835,13 +1835,12 @@ impl Store {
             } else {
                 String::new()
             };
-            match (
-                find(&format!("exitstart{suffix}")),
-                find(&format!("exitend{suffix}")),
-            ) {
-                (Some(a), Some(b)) => out.push((a, b)),
-                _ => return Ok((vec![], fire_points)),
-            }
+            // Object::getSingleLogicalBonePosition falls back to the object's
+            // position separately for each missing bone.
+            out.push((
+                find(&format!("exitstart{suffix}")).unwrap_or([0.0; 3]),
+                find(&format!("exitend{suffix}")).unwrap_or([0.0; 3]),
+            ));
         }
         Ok((out, fire_points))
     }

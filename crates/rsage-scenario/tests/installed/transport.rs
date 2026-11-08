@@ -286,3 +286,94 @@ fn exit_one_rider() {
         ],
     }));
 }
+
+/// ChinookAIUpdate lands for wanters, carries them, then lands before evacuation.
+#[test]
+fn chinook_transport_flight_and_evacuation() {
+    play(json!({
+        "money": [[1, 0]],
+        "allowed_boundaries": [],
+        "objects": [
+            [1, "AmericaVehicleChinook", [520.0, 560.0, 260.0]],
+            [1, "AmericaInfantryRanger", [640.0, 560.0, 40.0]],
+            [1, "AmericaInfantryMissileDefender", [650.0, 580.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2, 3]}],
+            [2, 1, {"type": "enter", "target": 1}],
+            [450, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [451, 1, {"type": "do_move_to", "position": [1050.0, 560.0, 40.0]}],
+            [750, 1, {"type": "evacuate"}],
+        ],
+        "expect": [
+            {"tick": 10, "object": 2, "see": "The Ranger waits outside while the Chinook descends", "inside": 0},
+            {"tick": 440, "object": 2, "see": "The Ranger boarded after landing", "inside": 1},
+            {"tick": 440, "object": 3, "see": "The Missile Defender boarded too", "inside": 1},
+            {"tick": 740, "object": 1, "see": "The loaded Chinook reaches the transport destination", "near": [1050.0, 560.0], "within": 30.0},
+            {"tick": 751, "object": 2, "see": "Evacuation does not release a rider in flight", "inside": 1},
+            {"tick": 1100, "object": 2, "see": "The Ranger leaves alive after landing", "inside": 0, "dead": false},
+            {"tick": 1100, "object": 3, "see": "The Missile Defender leaves alive too", "inside": 0, "dead": false},
+            {"tick": 1300, "object": 1, "see": "The empty Chinook takes off again", "altitude": 100.0},
+        ],
+    }));
+}
+
+/// aiDoCommand keeps only the latest command while landing or taking off.
+#[test]
+fn chinook_deferred_orders_and_cancelled_boarding() {
+    play(json!({
+        "money": [[1, 0]],
+        "allowed_boundaries": [],
+        "objects": [
+            [1, "AmericaVehicleChinook", [520.0, 560.0, 260.0]],
+            [1, "AmericaInfantryRanger", [640.0, 560.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [2, 1, {"type": "enter", "target": 1}],
+            [10, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [11, 1, {"type": "do_move_to", "position": [900.0, 560.0, 40.0]}],
+            [12, 1, {"type": "do_move_to", "position": [1150.0, 560.0, 40.0]}],
+            [20, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [21, 1, {"type": "do_stop"}],
+            [120, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [121, 1, {"type": "do_move_to", "position": [1250.0, 560.0, 40.0]}],
+            [122, 1, {"type": "do_move_to", "position": [1400.0, 560.0, 40.0]}],
+        ],
+        "expect": [
+            {"tick": 50, "object": 1, "see": "Move orders do not interrupt the descent", "state": "CHINOOK_LANDING", "near": [520.0, 560.0], "within": 30.0},
+            {"tick": 125, "object": 1, "see": "Replacement orders wait for takeoff", "state": "CHINOOK_TAKING_OFF"},
+            {"tick": 600, "object": 1, "see": "The latest queued destination wins", "near": [1400.0, 560.0], "within": 30.0, "altitude": 100.0},
+            {"tick": 600, "object": 2, "see": "Cancelling entry leaves the Ranger alive outside", "inside": 0, "dead": false, "state": "AI_IDLE"},
+        ],
+    }));
+}
+
+/// TransportContain kills riders who cannot exit a flying Chinook.
+#[test]
+fn chinook_shot_down_with_passengers() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "allowed_boundaries": ["death: helicopter smoke trail and death sound are presentation"],
+        "objects": [
+            [1, 1, "AmericaVehicleChinook", [520.0, 560.0, 260.0]],
+            [2, 1, "AmericaInfantryRanger", [640.0, 560.0, 40.0]],
+            [10, 2, "ChinaTankGattling", [1100.0, 500.0, 40.0]],
+            [11, 2, "ChinaTankGattling", [1100.0, 620.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [2, 1, {"type": "enter", "target": 1}],
+            [450, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [451, 1, {"type": "do_move_to", "position": [1050.0, 560.0, 40.0]}],
+            [452, 2, {"type": "create_selected_group", "new_group": true, "objects": [10, 11]}],
+            [453, 2, {"type": "do_attack_object", "target": 1}],
+        ],
+        "expect": [
+            {"tick": 440, "object": 2, "see": "The Ranger boarded before the flight into enemy fire", "inside": 1},
+            {"tick": 1100, "object": 10, "see": "The enemy intercepted the transport", "min_shots": 1},
+            {"tick": 1100, "object": 1, "see": "The transport completed its crash", "removed": true},
+            {"tick": 1100, "object": 2, "see": "The passenger did not survive a transport loss in flight", "removed": true},
+        ],
+    }));
+}

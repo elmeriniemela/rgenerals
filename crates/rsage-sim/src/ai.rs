@@ -9,6 +9,7 @@
 //! boundaries. AI_MOVE_TO follows original ground paths when the world
 //! lends movement services (see `motion`), otherwise the unit holds position;
 //! attacks need the ported weapon subset.
+pub mod chinook;
 mod dock;
 mod guard;
 pub mod jet;
@@ -369,6 +370,19 @@ pub trait World {
     fn runway_takeoff_waiter(&self, _id: u32) -> Option<u32> {
         None
     }
+    /// OpenContain's active enter/exit requests, registered by AI_ENTER/AI_EXIT.
+    fn transport_wanters(&self, _id: u32) -> bool {
+        false
+    }
+    fn transport_empty(&self, _id: u32) -> bool {
+        true
+    }
+    fn above_terrain(&self, _id: u32) -> bool {
+        false
+    }
+    fn preferred_height(&self, _id: u32) -> f32 {
+        0.0
+    }
     /// The movement inputs of a locomotor set (`taxi`: SET_TAXIING).
     fn locomotor_set(&self, _id: u32, _taxi: bool) -> Option<jet::LocoSet> {
         None
@@ -495,6 +509,7 @@ pub struct Effects {
     pub force_contain: Option<u32>,
     /// AIExitState: `exitObjectViaDoor` from this container.
     pub exit_via_door: Option<u32>,
+    pub evacuate: Option<CommandSource>,
     /// JetAIUpdate `friend_setAllowAirLoco` (and the forced taxiing set).
     pub jet_air_loco: Option<bool>,
     /// JetOrHeliTaxiState(TO_PARKING): `reloadCountermeasures` at once.
@@ -592,6 +607,7 @@ struct AiState {
     enter: motion::MoveState,
     /// JetAIUpdate's state.
     jet: Option<jet::Jet>,
+    chinook: Option<chinook::Chinook>,
     /// AIStateMachine::m_goalWaypoint.
     goal_waypoint: Option<usize>,
     /// The AI_FOLLOW_WAYPOINT_PATH_AS_TEAM and AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM
@@ -1101,6 +1117,12 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             (Some(m), Some(c)) => m.update_move_to(&mut self.ai.enter, c),
             _ => return sm::FAILURE,
         };
+        if code == sm::SUCCESS
+            && self.world.above_terrain(goal)
+            && !self.world.above_terrain(self.id)
+        {
+            return sm::CONTINUE;
+        }
         if code == sm::SUCCESS {
             // Close enough without a collision: force ourselves in.
             self.effects.force_contain = Some(goal);
@@ -1109,6 +1131,11 @@ impl<'c, W: World> Bound<'_, 'c, W> {
     }
     /// AIExitState::update.
     fn update_exit(&mut self) -> i32 {
+        // exitObjectViaDoor runs after the machine update. With no exit path,
+        // finish here on the next update (AIExitState::update returns success).
+        if !self.world.held(self.id) {
+            return sm::SUCCESS;
+        }
         let Some(goal) = self.ai.goal_object else {
             return sm::FAILURE;
         };
@@ -1144,6 +1171,9 @@ impl<'c, W: World> Bound<'_, 'c, W> {
 
 impl<W: World> Bindings for Bound<'_, '_, W> {
     fn enter(&mut self, state: u32) -> i32 {
+        if self.ai.chinook.is_some() && chinook::is_flight_state(state) {
+            return self.chinook_flight_enter(state);
+        }
         let now = self.world.now();
         match state {
             AI_MOVE_OUT_OF_THE_WAY => match (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) {
@@ -1227,7 +1257,7 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             jet::RETURN_TO_DEAD_AIRFIELD => self.jet_dead_airfield_return_enter(),
             jet::CIRCLING_DEAD_AIRFIELD => self.jet_circling_enter(),
             AI_EXIT => {
-                // AIExitState::onEnter (the enter/exit wanters list is not ported).
+                // AIExitState::onEnter: its active goal registers a WANTS_TO_EXIT request.
                 if self.ai.goal_object.is_some() {
                     sm::CONTINUE
                 } else {
@@ -1244,6 +1274,9 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
         }
     }
     fn update(&mut self, state: u32) -> i32 {
+        if self.ai.chinook.is_some() && chinook::is_flight_state(state) {
+            return self.chinook_flight_update();
+        }
         let now = self.world.now();
         match state {
             AI_MOVE_OUT_OF_THE_WAY => {
@@ -1347,6 +1380,10 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
         }
     }
     fn exit(&mut self, state: u32) {
+        if self.ai.chinook.is_some() && chinook::is_flight_state(state) {
+            self.chinook_flight_exit(state);
+            return;
+        }
         if state == AI_MOVE_OUT_OF_THE_WAY {
             if let Some(m) = self.motion.as_deref_mut() {
                 m.exit_out_of_the_way(&mut self.ai.out_of_way);
@@ -1475,6 +1512,7 @@ impl Ai {
                 guard: guard::Guard::new(),
                 enter: motion::MoveState::default(),
                 jet: None,
+                chinook: None,
                 goal_waypoint: None,
                 waypoints: Default::default(),
                 hunt: Default::default(),
@@ -1501,6 +1539,21 @@ impl Ai {
             supply: None,
             turret: None,
         }
+    }
+    pub fn set_chinook(&mut self) {
+        let mut definitions = self.machine.definitions().to_vec();
+        definitions.extend(chinook::definitions());
+        self.machine = Machine::new(definitions).unwrap();
+        self.s.chinook = Some(chinook::Chinook::default());
+    }
+    pub fn is_chinook(&self) -> bool {
+        self.s.chinook.is_some()
+    }
+    pub fn chinook_landed(&self) -> bool {
+        self.s
+            .chinook
+            .as_ref()
+            .is_some_and(|c| c.flight == chinook::Flight::Landed)
     }
     /// A JetAIUpdate: JetAIStateMachine or HeliAIStateMachine states.
     pub fn set_jet(&mut self, data: &crate::objects::JetData, helipad: bool) {
@@ -1620,6 +1673,7 @@ impl Ai {
     /// AIUpdateInterface::isIdle for the plain AIUpdate; a stateless machine is idle.
     pub fn is_idle(&self) -> bool {
         self.state().is_none_or(|s| s == AI_IDLE)
+            && self.s.chinook.as_ref().is_none_or(|c| c.pending.is_none())
     }
     /// AIUpdateInterface::isMoving: not idle, with a locomotor goal or moving.
     pub fn is_moving(&self) -> bool {
@@ -1719,6 +1773,9 @@ impl Ai {
     }
     /// Supply state words for the world checksum (trucks only).
     pub fn hash_supply(&self, crc: &mut rsage_compat::checksum::Crc) {
+        if let Some(chinook) = &self.s.chinook {
+            chinook.hash_state(crc);
+        }
         let Some(truck) = &self.s.truck else { return };
         crc.update(b"supply-truck-v1");
         truck.hash_state(crc);
@@ -1936,6 +1993,7 @@ impl Ai {
         effects: &mut Effects,
         mut ctx: Option<&mut motion::Ctx>,
     ) -> u32 {
+        self.update_chinook(world, id, rng, effects, ctx.as_deref_mut());
         // SupplyTruckAIUpdate::update runs its own machine, then extends the base update.
         let supply = (self.supply.is_some() && self.truck_brain_active())
             .then(|| self.update_truck(world, id, rng, effects, ctx.as_deref_mut()));
@@ -2238,6 +2296,52 @@ impl Ai {
         if self.locked {
             return; // StateMachine::clear/setState ignore a locked machine
         }
+        if self.s.chinook.is_some() && !chinook::is_flight_state(state) {
+            let saved = chinook::Goals::take(&mut self.s);
+            setup(&mut self.s);
+            let goals = chinook::Goals::take(&mut self.s);
+            saved.restore(&mut self.s);
+            self.chinook_command(
+                world,
+                id,
+                rng,
+                effects,
+                ctx,
+                chinook::Order {
+                    state,
+                    source,
+                    goals,
+                },
+            );
+            return;
+        }
+        self.command_raw(world, id, rng, effects, ctx, source, state, setup);
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn command_raw<W: World>(
+        &mut self,
+        world: &W,
+        id: u32,
+        rng: &mut Random,
+        effects: &mut Effects,
+        ctx: Option<&mut motion::Ctx>,
+        source: CommandSource,
+        state: u32,
+        setup: impl FnOnce(&mut AiState),
+    ) {
+        if state == chinook::EVACUATE {
+            effects.evacuate = Some(source);
+            return;
+        }
+        // SupplyTruckAIUpdate::privateIdle: a player's stop turns autopilot off.
+        // WorkerAIUpdate::privateIdle does not: it would break the worker's dozer brain.
+        if state == AI_IDLE
+            && source == CommandSource::Player
+            && let Some(truck) = self.s.truck.as_mut()
+            && !truck.spec.worker
+        {
+            truck.force_busy = true;
+        }
         self.with(world, id, rng, effects, ctx, |m, b| {
             m.clear(b);
             if state == AI_ATTACK_POSITION
@@ -2342,7 +2446,7 @@ impl Ai {
         if let Some(m) = self.motion.as_mut() {
             m.clear_blocked();
         }
-        if source == CommandSource::Ai && !self.is_idle() {
+        if source == CommandSource::Ai && !self.is_idle() && !self.is_chinook() {
             self.s.goal_position = position;
             self.set_temporary(world, id, rng, effects, ctx, AI_MOVE_TO, 20 * 30);
             return true;
@@ -2398,10 +2502,10 @@ impl Ai {
         if !self.allowed(world.effectively_dead(id), forbid_player, source) || !mobile {
             return false;
         }
-        self.s.guard.set_target(guard::TARGET_LOCATION);
-        self.s.guard.location = position;
-        self.s.guard.mode = mode;
         self.command(world, id, rng, effects, ctx, source, AI_GUARD, |s| {
+            s.guard.set_target(guard::TARGET_LOCATION);
+            s.guard.location = position;
+            s.guard.mode = mode;
             s.goal_position = position;
         });
         true
@@ -2423,10 +2527,6 @@ impl Ai {
         if !self.allowed(world.effectively_dead(id), false, CommandSource::Script) || !mobile {
             return false;
         }
-        self.s.guard.set_target(guard::TARGET_AREA);
-        self.s.guard.area = Some(area);
-        self.s.guard.mode = mode;
-        self.s.guard.location = center;
         self.command(
             world,
             id,
@@ -2435,7 +2535,12 @@ impl Ai {
             ctx,
             CommandSource::Script,
             AI_GUARD,
-            |_| {},
+            |s| {
+                s.guard.set_target(guard::TARGET_AREA);
+                s.guard.area = Some(area);
+                s.guard.mode = mode;
+                s.guard.location = center;
+            },
         );
         true
     }
@@ -2646,6 +2751,11 @@ impl Ai {
         });
         true
     }
+    pub fn enter_exit_target(&self) -> Option<u32> {
+        matches!(self.state(), Some(AI_ENTER | AI_EXIT))
+            .then_some(self.s.goal_object)
+            .flatten()
+    }
     /// The AI_ENTER target (`getEnterTarget`).
     pub fn enter_target(&self) -> Option<u32> {
         (self.state() == Some(AI_ENTER))
@@ -2667,14 +2777,6 @@ impl Ai {
     ) -> bool {
         if !self.allowed(world.effectively_dead(id), forbid_player, source) || projectile {
             return false;
-        }
-        // SupplyTruckAIUpdate::privateIdle: a player's stop turns autopilot off.
-        // WorkerAIUpdate::privateIdle does not: it would break the worker's dozer brain.
-        if source == CommandSource::Player
-            && let Some(truck) = self.s.truck.as_mut()
-            && !truck.spec.worker
-        {
-            truck.force_busy = true;
         }
         self.command(world, id, rng, effects, ctx, source, AI_IDLE, |_| {});
         true

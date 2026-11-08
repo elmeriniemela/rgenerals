@@ -25,6 +25,10 @@ pub struct TransportData {
     pub allow_enemies: bool,
     pub allow_neutral: bool,
     pub exit_delay: u32,
+    #[serde(default)]
+    pub delay_exit_in_air: bool,
+    #[serde(default)]
+    pub destroy_riders_not_free: bool,
     pub exit_paths: i32,
     pub go_aggressive: bool,
     pub reset_mood: bool,
@@ -443,6 +447,14 @@ impl World {
             // OpenContain: never busy, always DOOR_1.
             return Some(ai::ExitDoor::Open);
         }
+        if c.ai
+            .as_ref()
+            .is_some_and(|a| a.is_chinook() && !a.chinook_landed())
+            || (data.delay_exit_in_air
+                && c.position[2] > self.ground_height(c.position[0], c.position[1]))
+        {
+            return Some(ai::ExitDoor::Busy);
+        }
         if self.tick < state.exit_not_busy {
             return Some(ai::ExitDoor::Busy);
         }
@@ -460,6 +472,16 @@ impl World {
         // Riders of other players would be ordered out; own transports hold only
         // their owner's riders.
         if !self.valid_container_for(container, other, true) {
+            return;
+        }
+        if let Some(c) = self.object(container)
+            && self
+                .index(container)
+                .and_then(|i| self.mover(i))
+                .is_some_and(|m| m.airborne)
+            && c.position[2] > self.ground_height(c.position[0], c.position[1])
+            && o.position[2] <= self.ground_height(o.position[0], o.position[1])
+        {
             return;
         }
         self.add_to_contain(container, other);
@@ -901,10 +923,45 @@ impl World {
                 }
             }
         }
-        // Every rider on firm ground is free to exit a TransportAIUpdate container.
+        if data.garrison.is_none() && data.heal.is_none() {
+            for rider in self.riders(id) {
+                if !self.rider_free_to_exit(id, rider) {
+                    if data.destroy_riders_not_free {
+                        self.destroy(rider).expect("contained rider exists");
+                    } else {
+                        self.kill_object(rider);
+                    }
+                }
+            }
+        }
         for rider in self.riders(id) {
             self.remove_from_contain(id, rider, true);
         }
+    }
+    /// TransportContain::isSpecificRiderFreeToExit.
+    fn rider_free_to_exit(&self, container: u32, rider: u32) -> bool {
+        let Some(c) = self.object(container) else {
+            return false;
+        };
+        if c.ai
+            .as_ref()
+            .is_some_and(|a| a.is_chinook() && !a.chinook_landed())
+        {
+            return false;
+        }
+        if self
+            .index(container)
+            .and_then(|i| self.mover(i))
+            .is_some_and(|m| m.airborne)
+        {
+            return true;
+        }
+        let Some(m) = self.index(rider).and_then(|i| self.mover(i)) else {
+            return false;
+        };
+        self.pathfinder
+            .as_ref()
+            .is_some_and(|p| p.valid_movement_terrain(m.surfaces, c.position))
     }
     /// `removeFromContainViaIterator` with TransportContain::onRemoving; a dead
     /// container scatters the rider.

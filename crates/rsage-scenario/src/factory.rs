@@ -830,6 +830,7 @@ fn ai_update(
                 chase_frames: globals.guard_chase_frames,
             },
         }),
+        chinook: m.module.name == "ChinookAIUpdate",
         jet: jet.then(|| rsage_sim::objects::JetData {
             needs_runway: boolean(fields, "NeedsRunway", true),
             keeps_parking_space: boolean(fields, "KeepsParkingSpaceWhenAirborne", true),
@@ -1586,7 +1587,9 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 let garrison = m.module.name == "GarrisonContain";
                 let heal = m.module.name == "HealContain";
                 let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
-                const PORTED: [&str; 36] = [
+                const PORTED: [&str; 38] = [
+                    "DelayExitInAir",
+                    "DestroyRidersWhoAreNotFreeToExit",
                     "ContainMax",
                     "HealObjects",
                     "TimeForFullHeal",
@@ -1647,6 +1650,12 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         allow_enemies: boolean(fields, "AllowEnemiesInside", true),
                         allow_neutral: boolean(fields, "AllowNeutralInside", true),
                         exit_delay: uint(fields, "ExitDelay", 0),
+                        delay_exit_in_air: boolean(fields, "DelayExitInAir", false),
+                        destroy_riders_not_free: boolean(
+                            fields,
+                            "DestroyRidersWhoAreNotFreeToExit",
+                            false,
+                        ),
                         exit_paths: int(fields, "NumberOfExitPaths", 1),
                         go_aggressive: boolean(fields, "GoAggressiveOnExit", false),
                         reset_mood: boolean(fields, "ResetMoodCheckTimeOnExit", true),

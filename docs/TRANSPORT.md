@@ -1,6 +1,6 @@
 # Transports: entering, riding and evacuating
 
-Infantry enter a friendly `TransportContain` (the stock USA Ambulance), ride out of the
+Infantry enter a friendly `TransportContain`, ride out of the
 world while regenerating, and leave through its exit paths on evacuation. Evidence is
 source-derived plus stock-data gameplay tests; no stock executable has been used as an
 oracle. In `transport::ambulance_transport` three Missile Defenders board an
@@ -18,14 +18,15 @@ and die with it.
 | Regenerate | `TransportContain::update`: `HealthRegen%PerSec` of max health per frame via `attemptHealing` | `update_transport` |
 | Fire points | `redeployOccupants`/`putObjAtNextFirePoint` on entry and every container transform change: riders, last first, at the cycling FIREPOINTnn bones (else the container's position) | `redeploy_occupants`, `container_moved` |
 | Passengers fire | `isAbleToAttack`/`TransportContain::isPassengerAllowedToFire` (infantry, `PassengersAllowedToFire`, uncontained container); a held rider is not mobile, so it fights only in range | `passenger_may_fire`, `attack_inputs`, `mobile()` |
-| Container dies | `OpenContain::onDie` (DieMux): `processDamageToContained` (UNRESISTABLE share of max health, BURNED or NORMAL death, kill at 100%), `removeAllContained` with `scatterToNearbyPosition` (two draws) | `contain_on_die`, `scatter_to_nearby_position` |
+| Container dies | `OpenContain::onDie` (DieMux): `processDamageToContained` (UNRESISTABLE share of max health, BURNED or NORMAL death, kill at 100%), `TransportContain::killRidersWhoAreNotFreeToExit`, `removeAllContained` with `scatterToNearbyPosition` (two draws) | `contain_on_die`, `rider_free_to_exit`, `scatter_to_nearby_position` |
 | Evacuate | MSG_EVACUATE `groupEvacuate` -> `orderAllPassengersToExit` -> `aiExit` | `Message::Evacuate`, `Ai::exit_object` |
 | Exit one | EXIT_CONTAINER buttons hold the riders in contain order up to `getContainMax` (the rest disabled, `populateCommand`); MSG_EXIT: the single selected container, the player's own rider, temporary lock released, `aiExit` | `Message::Exit`, viewer `command_slots` |
 | Container sold | `GarrisonContain::onSelling` removes occupants immediately; `OpenContain::onSelling` orders exits | `contain_on_selling`; stock-data `selling_garrison_releases_occupants` |
-| Exit | `AIExitState`: `isExitBusy` (ExitDelay), `reserveDoorForExit` (`validMovementTerrain`), `exitObjectViaDoor` (ExitStartNN/ExitEndNN bones cycling, `adjustToPossibleDestination`, `aiFollowPath`) | AI_EXIT, `exit_via_door` |
+| Exit | `AIExitState`: `isExitBusy` (ExitDelay, DelayExitInAir), `reserveDoorForExit` (`validMovementTerrain`), `exitObjectViaDoor` (ExitStartNN/ExitEndNN bones cycling, missing bones fall back to the container position, `adjustToPossibleDestination`, `aiFollowPath`) | AI_EXIT, `exit_via_door` |
 
 Capacity counts `TransportSlotCount` against `Slots` (with extra slots for multi-slot
-riders); a full transport turns later arrivals idle. Physics and locomotors do not run
+riders); a full transport turns later arrivals idle. On death, riders not free to exit
+are killed, or destroyed outright with `DestroyRidersWhoAreNotFreeToExit`. Physics and locomotors do not run
 for riders while out of the world; damage events raised in death callbacks are emitted
 at the end of the frame.
 
@@ -33,13 +34,35 @@ at the end of the frame.
 
 Spectre's portable-only HelixContain is covered in [AIRCRAFT](AIRCRAFT.md#spectre-gunship).
 
-A held rider's pursue/approach states (it simply cannot fire out of range),
-`killRidersWhoAreNotFreeToExit` for airborne containers, model-condition fire-point
+A held rider's pursue/approach states (it simply cannot fire out of range), model-condition fire-point
 redeploys, `PassengersInTurret`, transport object-attack orders passed to passengers,
-exit bones without numbers on
-multi-path models, enter/exit wanters, stealth garrisons, enemy-held
-containers, airborne transports (`DelayExitInAir`, Chinook), door animation and sounds,
+stealth garrisons, enemy-held
+containers, door animation and sounds,
 the rider cameos on exit buttons (the viewer labels them with the rider's template).
+
+## Chinook transport flight
+
+`ChinookAIUpdate` extends the supply-truck brain with takeoff and landing states.
+An idle Chinook lands for active `AIEnterState`/`AIExitState` requests; ground
+passengers wait until contact is possible. Landing loses carried supply boxes,
+finds a landing position with `findPositionAround` and `adjustToLandingDestination`,
+then uses the taxi locomotor. Without waiting passengers it takes off to the normal
+locomotor's preferred height. Loaded or requested transports cannot start supplying.
+
+Player evacuation lands first and then orders the passengers out. Other movement
+orders take off first. Orders during takeoff or landing are deferred, with the latest
+replacing the previous order; their parameters do not alter the executing flight.
+Riders cannot exit a flying Chinook, and die if it is shot down before landing.
+
+Local integration evidence: `transport::chinook_transport_flight_and_evacuation`
+boards Rangers and Missile Defenders, flies them to a new position and evacuates;
+`chinook_deferred_orders_and_cancelled_boarding` covers replaced orders during
+landing and takeoff plus cancelled boarding; `chinook_shot_down_with_passengers`
+covers Gattling fire and rider cleanup. These use stock data through player messages.
+
+Not ported: COMBATDROP and rappelling, healing at airfields, scripted move-and-evacuate,
+Chinook passenger attack forwarding and Combat Chinook behavior, bridge landing
+layers, door animations and rotor presentation. Landing currently uses ground terrain.
 
 ## Assault transports
 

@@ -35,7 +35,7 @@ SHA-256 of every file they read.
 | Supply docks and trucks | DockUpdate, Supply*DockUpdate, SupplyTruckAIUpdate, ChinookAIUpdate, AIDock | sim/supply, ai/dock, ai/truck, objects/supply | [PRODUCTION](PRODUCTION.md#usa-supply-gathering) |
 | Projectiles | DumbProjectileBehavior, BezierSegment, BezFwdIterator | sim/projectile, bezier, objects/projectile | [PROJECTILE](PROJECTILE.md) |
 | Missiles, base defense | MissileAIUpdate, AssistedTargetingUpdate, WeaponSet | sim/missile, objects/missile | [PROJECTILE](PROJECTILE.md#guided-missiles-tomahawk) |
-| Contain, healing | OpenContain, TransportContain, GarrisonContain, AutoHealBehavior, AutoFindHealingUpdate | objects/contain, heal | [TRANSPORT](TRANSPORT.md) |
+| Contain, healing | OpenContain, TransportContain, GarrisonContain, ChinookAIUpdate, AutoHealBehavior, AutoFindHealingUpdate | objects/contain, ai/chinook, heal | [TRANSPORT](TRANSPORT.md) |
 | Aircraft | JetAIUpdate, ParkingPlaceBehavior, HelicopterSlowDeathUpdate, JetSlowDeathBehavior | sim/ai/jet | [AIRCRAFT](AIRCRAFT.md) |
 | Spectre Gunship | SpectreGunshipDeploymentUpdate, SpectreGunshipUpdate, HelixContain | sim/objects/spectre, motion | [AIRCRAFT](AIRCRAFT.md#spectre-gunship) |
 | Death, OCLs, debris | SlowDeathBehavior, DieModule, ObjectCreationList, CreateObjectDie | sim/ocl, objects/death, ocl, scenario/ocl | [OBJECTS](OBJECTS.md#death-effects-and-objectcreationlists) |

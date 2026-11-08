@@ -34,6 +34,7 @@ fn ai() -> ModuleSpec {
             mood: None,
             turret: None,
             jet: None,
+            chinook: false,
             hack: None,
             deploy: None,
             assault: None,
