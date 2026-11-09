@@ -736,6 +736,10 @@ pub struct AttackQuery {
     pub container: u32,
 }
 impl AttackQuery {
+    /// WeaponTemplate::isContactWeapon (the attack range is already undersized).
+    pub fn is_contact(&self) -> bool {
+        self.attack_range < CELL_SIZE
+    }
     /// Weapon::isGoalPosWithinAttackRange (2D boundary distance; no bridges).
     pub fn goal_within_range(&self, goal: [f32; 3]) -> bool {
         let range = self.attack_range - CELL_SIZE * 0.25;
@@ -953,6 +957,18 @@ impl Path {
     }
     pub fn last(&self) -> &PathNode {
         self.nodes.last().unwrap()
+    }
+    /// Path::updateLastNode (ground layer; no bridges): move the tail and relink the
+    /// optimized node that leads to it.
+    pub fn update_last_node(&mut self, pos: [f32; 3]) {
+        let tail = self.nodes.len() - 1;
+        self.nodes[tail].pos = pos;
+        self.nodes[tail].layer = LAYER_GROUND;
+        if self.optimized
+            && let Some(node) = (0..tail).find(|&i| self.nodes[i].next_optimized == Some(tail))
+        {
+            self.set_next_optimized(node, Some(tail));
+        }
     }
     /// AIUpdateInterface::computeQuickPath's ground path: start (at the destination's
     /// height) linked straight to the destination; not optimized.

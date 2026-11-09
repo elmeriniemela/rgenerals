@@ -1132,6 +1132,9 @@ pub struct Object {
     status_damage: Option<String>,
     /// WEAPONBONUSCONDITION_TARGET_FAERIE_FIRE, set by FiringTracker::shotFired.
     target_faerie_fire: bool,
+    /// FiringTracker `m_victimID` and `m_consecutiveShots` (no continuous-fire coast).
+    firing_victim: Option<u32>,
+    consecutive_shots: u32,
     /// The current locomotor set is SET_TAXIING.
     /// The current locomotor set (`m_curLocomotorSet`).
     loco_set: u8,
@@ -2450,6 +2453,8 @@ impl World {
             force_reload_at: 0,
             status_damage: None,
             target_faerie_fire: false,
+            firing_victim: None,
+            consecutive_shots: 0,
             loco_set: LOCOMOTORSET_NORMAL,
             producer: 0,
             jet: None,
@@ -3588,6 +3593,7 @@ impl World {
                 path_distance,
                 speed,
                 blocked,
+                no_slow_down,
             } => {
                 let ground = self
                     .terrain
@@ -3610,7 +3616,7 @@ impl World {
                         damaged,
                         blocked,
                         stunned: false,
-                        no_slow_down: false,
+                        no_slow_down,
                     },
                     |p| {
                         mover.is_none_or(|m| {
@@ -3953,11 +3959,7 @@ impl World {
     /// The attack inputs of any armed attacker, mobile or not.
     pub(super) fn any_attack_target(&self, id: u32, victim: u32) -> Option<motion::AttackTarget> {
         let o = self.object(id)?;
-        let range = self.templates[o.template]
-            .definitions
-            .as_ref()?
-            .range
-            .as_ref()?;
+        let range = self.current_range(o)?;
         let (shooter_height, _, line_of_sight) = self
             .attack_geometry
             .get(o.template)
@@ -6394,8 +6396,17 @@ impl World {
         } else {
             o.slots[slot - 1].ammo
         };
-        // getPreAttackDelay: PER_CLIP delays only the first shot of a clip.
+        // getPreAttackDelay: PER_CLIP delays only the first shot of a clip, PER_ATTACK
+        // only the first at this victim (getNumConsecutiveShotsFiredAtTarget).
         if d.pre_attack_per_clip && d.clip_size > 0 && ammo < d.clip_size {
+            return;
+        }
+        let victim = o.ai.as_ref().and_then(|a| a.goal_object());
+        if d.pre_attack_per_attack
+            && victim.is_some()
+            && o.firing_victim == victim
+            && o.consecutive_shots > 0
+        {
             return;
         }
         let (base, template) = (d.pre_attack_delay, o.template);
@@ -6554,6 +6565,14 @@ impl World {
             self.wake_firing_tracker(index, tick + auto_reload_when_idle);
         }
         self.faerie_fire_shot(index, j.map(|_| target));
+        // FiringTracker::shotFired: a new victim starts the count over.
+        let o = self.objects[index].as_mut().unwrap();
+        let victim = j.map(|_| target);
+        if victim == o.firing_victim {
+            o.consecutive_shots += 1;
+        } else {
+            (o.firing_victim, o.consecutive_shots) = (victim, 1);
+        }
         match (hit, blast) {
             (Some(hit), _) => self.finish_hit(id, j.unwrap(), hit, &death_type, emit),
             (None, Some(weapon)) => self.fire_blast(

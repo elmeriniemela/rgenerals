@@ -13,9 +13,11 @@ fighting after wave losses (rebuilding production and economy, capturing resourc
 and a contested match ends in player victory or defeat.
 
 A USA AI-against-USA AI run on Tournament Desert now reaches only the documented
-tightenPath quirk. The next task is the rest of this outcome: an audit of base-USA
-command buttons against a human player's use, by stock-data `play` tests through each
-button's command path, starting with buttons no test covers yet.
+tightenPath quirk, and Colonel Burton's knife button works. The next task continues
+the audit of base-USA command buttons against a human player's use, by stock-data
+`play` tests through each button's command path: next the mine-clearing
+(`DisarmMinesAtPosition`) and remaining Burton/Ranger/Missile Defender buttons no test
+covers yet.
 
 Defer cosmetic FX, sounds, animation polish and exhaustive edge cases unless they
 block these outcomes; prioritization never permits approximating original behavior.

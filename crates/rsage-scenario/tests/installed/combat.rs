@@ -875,3 +875,25 @@ fn destroyed_oil_derrick_reverts_to_neutral() {
         ],
     }));
 }
+
+/// Colonel Burton's knife button (FIRE_WEAPON, SECONDARY) sends him to stab an enemy
+/// Ranger: the locked contact weapon approaches to melee range and kills it.
+#[test]
+fn burton_knife_attack() {
+    play(json!({
+        "allowed_boundaries": [],
+        "objects": [
+            [1, 1, "AmericaInfantryColonelBurton", [1000.0, 1000.0, 40.0]],
+            [2, 2, "AmericaInfantryRanger", [1150.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_weapon_at_object", "slot": 1, "target": 2, "max_shots": 2147483647}],
+        ],
+        "expect": [
+            {"tick": 140, "object": 2, "see": "Burton has walked up but not yet stabbed", "health": 180},
+            {"tick": 160, "object": 2, "see": "One knife stab kills the Ranger", "dead": true},
+            {"tick": 200, "object": 1, "see": "Burton stands at melee range", "state": "AI_IDLE", "near": [1134, 1000], "within": 2},
+        ],
+    }));
+}

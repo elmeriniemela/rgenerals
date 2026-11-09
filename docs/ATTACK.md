@@ -121,8 +121,19 @@ victim beyond its 2,500-cell limit), `doPathfind` falls back literally to
 `adjustToPossibleDestination` near the victim (oracle-checked), ignores the victim as
 an obstacle and, being a non-final goal, takes `computeQuickPath`'s straight
 two-node path when the line is passable. Auto-acquired human Rangers fail the
-original non-contact chase gate when targets leave range; guard/deploy/contact
+original non-contact chase gate when targets leave range; guard/deploy
 exceptions and `findClosestPath` remain unsupported.
+
+Contact weapons (`isContactWeapon`: undersized range under one cell, such as
+Colonel Burton's knife) follow the original approach: the attacker ignores its
+victim as an obstacle, keeps an exact destination with ten cells of extra path
+distance, and `computeAttackPath` paths to the victim's center (jamming it into a
+last node within three cells, failing on a path under one cell) with the
+locomotor's no-slow-down flag set until the locomotor changes. In-range contact
+approaches succeed without the view test, `outOfWeaponRangeObject` skips it, and
+an auto-acquired human contact attacker still approaches.
+`combat::burton_knife_attack` covers the knife button on stock data. Contact
+attack-path paths to positions (mine clearing) remain unported.
 
 `combat::ranger_move_attack` exercises it on stock data; its expectations
 assert the move/stop, approach, first shot, return fire and outcome.

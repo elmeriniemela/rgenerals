@@ -58,6 +58,8 @@ pub enum LocoCommand {
         path_distance: f32,
         speed: f32,
         blocked: bool,
+        /// Locomotor NO_SLOW_DOWN_AS_APPROACHING_DEST.
+        no_slow_down: bool,
     },
     /// locoUpdate_maintainCurrentPosition (TWO_LEGS: no constant calling).
     Maintain,
@@ -117,6 +119,8 @@ pub struct Motion {
     requested_victim: u32,
     is_approach_path: bool,
     precise_air_movement: bool,
+    /// The current locomotor's NO_SLOW_DOWN_AS_APPROACHING_DEST (contact attack paths).
+    no_slow_down: bool,
 }
 
 impl Motion {
@@ -158,6 +162,7 @@ impl Motion {
             requested_victim: 0,
             is_approach_path: false,
             precise_air_movement: false,
+            no_slow_down: false,
         }
     }
     pub fn snapshot(&self) -> Snapshot {
@@ -314,6 +319,7 @@ impl Motion {
         self.close_enough = close_enough;
         self.max_speed = max_speed;
         self.works_when_dead = works_when_dead;
+        self.no_slow_down = false;
     }
     /// The current locomotor's `getMaxSpeedForCondition`.
     pub fn set_max_speed(&mut self, max_speed: f32) {
@@ -714,6 +720,7 @@ impl Motion {
                         path_distance: info.dist_along_path + self.path_extra_distance,
                         speed,
                         blocked,
+                        no_slow_down: self.no_slow_down,
                     }
                 } else {
                     if self.waiting_for_path {
@@ -728,6 +735,7 @@ impl Motion {
                 path_distance: 0.0,
                 speed: self.desired_speed.min(self.max_speed),
                 blocked,
+                no_slow_down: self.no_slow_down,
             },
             GoalType::None => LocoCommand::Maintain,
             GoalType::Angle => LocoCommand::Turn {
@@ -927,7 +935,7 @@ impl Motion {
         }
         ctx.finder.queue_for_path(self.mover.id);
     }
-    /// AIUpdateInterface::computeAttackPath for a land-bound, non-contact weapon.
+    /// AIUpdateInterface::computeAttackPath for a land-bound weapon.
     fn compute_attack_path(&mut self, ctx: &mut Ctx, target: &AttackTarget) -> bool {
         if self.path_timestamp >= ctx.now.wrapping_sub(2)
             && self.path.is_some()
@@ -945,6 +953,29 @@ impl Motion {
         {
             self.destroy_path();
             return true;
+        }
+        if target.query.is_contact() {
+            // The approach lets a contact weapon run into its victim's position.
+            let goal = target.center;
+            self.destroy_path();
+            self.no_slow_down = true;
+            let ok = self.compute_path(ctx, goal);
+            let Some(path) = &mut self.path else {
+                return false;
+            };
+            let last = path.last().pos;
+            let (dx, dy) = (goal[0] - last[0], goal[1] - last[1]);
+            if dx * dx + dy * dy < (3.0 * CELL) * (3.0 * CELL) {
+                path.update_last_node(goal);
+            }
+            let last = path.last().pos;
+            let (dx, dy) = (ctx.position[0] - last[0], ctx.position[1] - last[1]);
+            if dx * dx + dy * dy < CELL * CELL {
+                // Very short path: the goal cannot be reached.
+                self.destroy_path();
+                return false;
+            }
+            return ok;
         }
         // Airborne objects that can fly do not pathfind: a one-leg path to the approach
         // target (every ported flying locomotor is HOVER, which adjusts destinations).
@@ -1260,8 +1291,14 @@ impl Repath for ApproachRepath<'_> {
             return true;
         }
         self.f.prev_victim = victim;
-        // canPursue is false without a turret; no contact weapons.
+        // canPursue is false without a turret.
         st.adjusts_destination = true;
+        if self.target.query.is_contact() {
+            // Pathfind into the victim without slowing down.
+            m.mover.ignored_obstacle = self.target.victim;
+            st.adjusts_destination = false;
+            m.path_extra_distance = 10.0 * CELL;
+        }
         st.goal = self.f.prev_victim;
         st.waiting = true;
         m.request_attack_path(ctx, self.target.victim, self.target.center);
@@ -1300,7 +1337,7 @@ impl Approach {
         if Self::in_clear_range(m, ctx, target) {
             return SUCCESS;
         }
-        if from_ai {
+        if from_ai && !target.query.is_contact() {
             // Human, non-contact weapon, !isAllowedToChase, not GUARD_RETALIATE:
             // original AIAttackApproachTargetState fails instead of pursuing.
             return FAILURE;
@@ -1323,6 +1360,9 @@ impl Approach {
             return FAILURE; // notifyVictimIsDead
         }
         self.fields.stop_if_in_range = !m.is_attack_path;
+        if target.query.is_contact() && target.within_range {
+            return SUCCESS;
+        }
         if self.fields.stop_if_in_range && Self::in_clear_range(m, ctx, target) {
             return SUCCESS;
         }

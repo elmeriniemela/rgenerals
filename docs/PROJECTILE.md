@@ -95,7 +95,7 @@ that locks re-enters AI_MOVE_TO as `AIStateMachine::setTemporaryState` (the same
 | Step | Source | Rust |
 |---|---|---|
 | Aim | `TurretAIAimTurretState::update` pitch branch, `friend_turnTowardsPitch`; recenter/idle-scan pitch | `turret.rs` (`Pitch`, FirePitch only) |
-| Pre-attack | `AIAttackFireWeaponState::onEnter/update/onExit`, `Weapon::preFireWeapon`, `getPreAttackDelay` (PER_SHOT, PER_CLIP), `getStatus` | `turret::Fire`, `World::weapon_call` |
+| Pre-attack | `AIAttackFireWeaponState::onEnter/update/onExit`, `Weapon::preFireWeapon`, `getPreAttackDelay` (PER_SHOT, PER_CLIP, PER_ATTACK: no delay while the AI keeps its goal object as the last-fired victim), `getStatus` | `turret::Fire`, `World::weapon_call` |
 | Launch | `fireWeaponTemplate` projectile branch, `positionProjectileForLaunch` (pitched launch transform, velocity transfer) | `launch_projectile` |
 | Fire | `projectileFireAtObjectOrPosition`: z factor, initial motive force, `buildTransformMatrix`, `aiMoveToObject`/`aiMoveToPosition` | `missile_fire`, `missile_move_to` |
 | States | `update`: no-turn distance, PRELAUNCH, LAUNCH, IGNITION, ATTACK(_NOTURN) lock/dive, KILL (BRAKING cheat), KILL_SELF, DEAD | `update_missile` and helpers |

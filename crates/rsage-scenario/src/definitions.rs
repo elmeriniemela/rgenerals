@@ -243,6 +243,7 @@ pub fn load_named(
         clip_size: 0,
         pre_attack_delay: 0,
         pre_attack_per_clip: false,
+        pre_attack_per_attack: false,
         request_assist_range: 0.0,
         death_type: "NORMAL".into(),
         weapon_slots: None,
@@ -283,6 +284,7 @@ pub fn load_named(
         w.clip_size = 0;
         w.pre_attack_delay = 0;
         w.pre_attack_per_clip = false;
+        w.pre_attack_per_attack = false;
         w.request_assist_range = 0.0;
         w.death_type = "NORMAL".into();
         w.projectile = None;
@@ -578,8 +580,15 @@ fn apply_weapon(
                 };
             }
             "PreAttackType" => match index_name("TheWeaponPrefireNames", v) {
-                Some("PER_SHOT") => d.pre_attack_per_clip = false,
-                Some("PER_CLIP") => d.pre_attack_per_clip = true,
+                Some("PER_SHOT") => {
+                    (d.pre_attack_per_clip, d.pre_attack_per_attack) = (false, false)
+                }
+                Some("PER_CLIP") => {
+                    (d.pre_attack_per_clip, d.pre_attack_per_attack) = (true, false)
+                }
+                Some("PER_ATTACK") => {
+                    (d.pre_attack_per_clip, d.pre_attack_per_attack) = (false, true)
+                }
                 _ => return Err(Error(format!("unsupported {}", e.token))),
             },
             // The default of one shot per barrel keeps the first barrel (see PROJECTILE.md).

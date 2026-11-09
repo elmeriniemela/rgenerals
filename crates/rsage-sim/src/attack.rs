@@ -201,6 +201,7 @@ impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
             // (non-contact weapons, victims on the ground).
             OUT_OF_RANGE => {
                 (!m.motion.mover.airborne
+                    && !m.target.query.is_contact()
                     && m.ctx
                         .finder
                         .attack_view_blocked(&m.target.query, m.ctx.position))

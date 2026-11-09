@@ -20,12 +20,14 @@ pub struct Definitions {
     pub delay_frames: u32,
     pub reload_frames: u32,
     pub clip_size: u32,
-    /// `PreAttackDelay` in frames and whether `PreAttackType` is PER_CLIP (else
-    /// PER_SHOT; PER_ATTACK is not ported).
+    /// `PreAttackDelay` in frames and whether `PreAttackType` is PER_CLIP or
+    /// PER_ATTACK (else PER_SHOT).
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub pre_attack_delay: u32,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pre_attack_per_clip: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pre_attack_per_attack: bool,
     /// `RequestAssistRange`: on firing, equal objects this close are asked to assist.
     #[serde(default, skip_serializing_if = "is_zero_f32")]
     pub request_assist_range: f32,
@@ -97,6 +99,7 @@ pub struct SlotWeapon {
     pub clip_size: u32,
     pub pre_attack_delay: u32,
     pub pre_attack_per_clip: bool,
+    pub pre_attack_per_attack: bool,
     pub request_assist_range: f32,
     pub death_type: String,
     pub projectile: Option<crate::projectile::Weapon>,
@@ -124,6 +127,7 @@ impl SlotWeapon {
             clip_size: d.clip_size,
             pre_attack_delay: d.pre_attack_delay,
             pre_attack_per_clip: d.pre_attack_per_clip,
+            pre_attack_per_attack: d.pre_attack_per_attack,
             request_assist_range: d.request_assist_range,
             death_type: d.death_type.clone(),
             projectile: d.projectile.clone(),
