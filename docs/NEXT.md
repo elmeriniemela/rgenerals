@@ -12,11 +12,11 @@ template construction alone does not prove usability. Then: the stock AI keeps
 fighting after wave losses (rebuilding production and economy, capturing resources),
 and a contested match ends in player victory or defeat.
 
-A USA AI-against-USA AI run on Tournament Desert reaches only the documented
-tightenPath quirk; the base-USA buttons have play tests, parked jets heal and the A-10
-strafes. Next is the outcome's AI part: the stock AI rebuilding production and
-economy after wave losses, and a contested match that ends in victory or defeat
-(a 20-minute AI-against-AI run still ends undecided).
+The base-USA buttons have play tests, and a USA AI-against-USA AI run on Tournament
+Desert ends with player 1's victory at 16.5 minutes (`usa_ai_defeats_the_usa_ai`).
+Next is the rest of the outcome's AI part: the stock AI rebuilding lost production
+and economy buildings and dozers, and capturing oil derricks and tech buildings, with
+the losing AI's rebuild attempts covered by a play test.
 
 Defer cosmetic FX, sounds, animation polish and exhaustive edge cases unless they
 block these outcomes; prioritization never permits approximating original behavior.

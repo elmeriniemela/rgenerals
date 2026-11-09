@@ -133,3 +133,19 @@ fn script_team_attacks_an_area() {
         ],
     }));
 }
+
+/// Two stock USA AIs fight on Tournament Desert. Transport riders are held, so they
+/// ignore their team's path and hunt orders (`Object::isMobile`) and the wave's team
+/// goes idle with its transport; player 1's waves wipe out player 2 after 16.5 minutes.
+#[test]
+fn usa_ai_defeats_the_usa_ai() {
+    play(json!({
+        "map_objects": true,
+        "victory": true,
+        "allowed_boundaries": ["move: findGroundPath uninitialized neighbor cost read", "move: tightenPath uninitialized position read"],
+        "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1, "ai": true}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
+        "expect": [
+            {"tick": 29700, "object": 147, "see": "Player 1's rebuilt Command Center stands and player 1 wins", "player": 1, "health": 5000.0, "defeated": false, "winner": 1},
+        ],
+    }));
+}

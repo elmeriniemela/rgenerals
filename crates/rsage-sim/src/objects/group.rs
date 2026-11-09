@@ -343,7 +343,7 @@ impl World {
     fn group_move_unpathed(&mut self, ids: &[u32], position: [f32; 3], source: CommandSource) {
         for &id in ids {
             let o = self.object(id).unwrap();
-            let mobile = !self.templates[o.template].is_kind_of("IMMOBILE");
+            let mobile = self.is_mobile(o);
             self.command(id, source, |ai, view, rng, effects, data, ctx| {
                 let ModuleData::AiUpdate {
                     forbid_player_commands,

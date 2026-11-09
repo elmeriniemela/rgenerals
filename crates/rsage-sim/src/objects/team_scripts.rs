@@ -383,7 +383,7 @@ impl World {
             if o.ai.is_none() {
                 continue;
             }
-            let mobile = !self.templates[o.template].is_kind_of("IMMOBILE");
+            let mobile = self.is_mobile(o);
             self.command(
                 unit,
                 CommandSource::Script,
@@ -491,7 +491,7 @@ impl World {
             if o.ai.is_none() {
                 continue;
             }
-            let mobile = !self.templates[o.template].is_kind_of("IMMOBILE");
+            let mobile = self.is_mobile(o);
             self.command(
                 id,
                 CommandSource::Script,
@@ -633,7 +633,7 @@ impl World {
                 continue;
             }
             let t = &self.templates[o.template];
-            let (mobile, projectile) = (!t.is_kind_of("IMMOBILE"), t.is_kind_of("PROJECTILE"));
+            let (mobile, projectile) = (self.is_mobile(o), t.is_kind_of("PROJECTILE"));
             self.command(
                 id,
                 CommandSource::Script,
@@ -885,7 +885,7 @@ impl World {
                 continue;
             }
             let t = &self.templates[o.template];
-            let (mobile, projectile) = (!t.is_kind_of("IMMOBILE"), t.is_kind_of("PROJECTILE"));
+            let (mobile, projectile) = (self.is_mobile(o), t.is_kind_of("PROJECTILE"));
             self.command(
                 id,
                 CommandSource::Script,
@@ -922,7 +922,7 @@ impl World {
             if o.ai.is_none() {
                 continue;
             }
-            let mobile = !self.templates[o.template].is_kind_of("IMMOBILE");
+            let mobile = self.is_mobile(o);
             self.command(
                 id,
                 CommandSource::Script,

@@ -215,7 +215,7 @@ impl World {
                 continue;
             }
             let t = &self.templates[o.template];
-            let mobile = !t.is_kind_of("IMMOBILE") && !t.is_kind_of("PROJECTILE");
+            let mobile = self.is_mobile(o) && !t.is_kind_of("PROJECTILE");
             self.command(
                 id,
                 CommandSource::Script,

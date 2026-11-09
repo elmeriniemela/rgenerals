@@ -2219,7 +2219,7 @@ impl Ai {
                 effects,
                 ctx.as_deref_mut(),
                 goal,
-                true,
+                !world.held(id),
                 false,
                 CommandSource::Ai,
             );
@@ -2233,7 +2233,7 @@ impl Ai {
                 ctx.as_deref_mut(),
                 waypoint,
                 true,
-                true,
+                !world.held(id),
                 CommandSource::Ai,
             );
         }

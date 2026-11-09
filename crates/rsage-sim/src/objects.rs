@@ -4696,7 +4696,7 @@ impl World {
                 let Some(members) = group else { return };
                 for id in members {
                     let o = self.object(id).unwrap();
-                    let mobile = !self.templates[o.template].is_kind_of("IMMOBILE");
+                    let mobile = self.is_mobile(o);
                     let attacker = self.is_able_to_attack(o);
                     self.command(
                         id,
@@ -4744,7 +4744,7 @@ impl World {
                 for id in members {
                     let o = self.object(id).unwrap();
                     let t = &self.templates[o.template];
-                    let mobile = !t.is_kind_of("IMMOBILE") && !t.is_kind_of("PROJECTILE");
+                    let mobile = self.is_mobile(o) && !t.is_kind_of("PROJECTILE");
                     self.command(
                         id,
                         CommandSource::Player,
@@ -4790,7 +4790,7 @@ impl World {
                 }
                 for id in members {
                     let o = self.object(id).unwrap();
-                    let mobile = !self.templates[o.template].is_kind_of("IMMOBILE");
+                    let mobile = self.is_mobile(o);
                     self.command(
                         id,
                         CommandSource::Player,

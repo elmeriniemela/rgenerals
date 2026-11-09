@@ -62,6 +62,11 @@ impl World {
             }),
         }
     }
+    /// `Object::isMobile`: not IMMOBILE and not disabled; a held transport rider
+    /// (DISABLED_HELD) ignores move, follow-path, hunt, guard and enter orders.
+    pub(super) fn is_mobile(&self, o: &Object) -> bool {
+        !self.templates[o.template].is_kind_of("IMMOBILE") && !o.held && !o.disabled(self.tick)
+    }
     /// `Object::isAbleToAttack` for the statuses the world models.
     pub(super) fn is_able_to_attack(&self, o: &Object) -> bool {
         self.templates[o.template]
