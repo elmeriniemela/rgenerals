@@ -920,3 +920,33 @@ fn crusader_force_attacks_its_own_power_plant() {
         ],
     }));
 }
+
+#[test]
+fn pathfinder_snipes_and_garrisoned_fire_base_shells_a_tank() {
+    play(json!({
+        "allowed_boundaries": [],
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaInfantryPathfinder", [500.0, 500.0, 40.0]],
+            [2, 2, "AmericaInfantryRanger", [800.0, 500.0, 40.0]],
+            [3, 1, "AmericaFireBase", [500.0, 900.0, 40.0]],
+            [4, 2, "AmericaTankCrusader", [700.0, 900.0, 40.0]],
+            [5, 1, "AmericaInfantryRanger", [450.0, 900.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [5]}],
+            [1, 1, {"type": "enter", "target": 3}],
+        ],
+        "expect": [
+            {"tick": 30, "object": 2, "see": "One Pathfinder round kills the Ranger", "dead": true},
+            {"tick": 30, "object": 1, "see": "The Pathfinder fired once", "shots": 1},
+            {"tick": 30, "object": 3, "see": "The Fire Base acquires the Crusader", "state": "AI_ATTACK_OBJECT"},
+            {"tick": 60, "object": 4, "see": "Each howitzer shell deals 75", "health": 405.0},
+            {"tick": 90, "object": 5, "see": "The Ranger garrisons the Fire Base", "inside": 3},
+            {"tick": 390, "object": 4, "see": "Six shells have landed", "health": 30.0},
+            {"tick": 420, "object": 4, "see": "The seventh shell kills the Crusader", "dead": true},
+            {"tick": 420, "object": 3, "see": "Seven shells fired", "shots": 7},
+            {"tick": 420, "object": 3, "see": "The Fire Base goes idle", "state": "AI_IDLE"},
+        ],
+    }));
+}
