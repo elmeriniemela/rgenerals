@@ -690,3 +690,93 @@ fn leaflet_drop_disables_enemies() {
         ],
     }));
 }
+
+/// The Command Center's General's strike powers through their buttons: one A-10
+/// missile run kills an enemy Ranger and Crusader at the target, a Paradrop lands five
+/// Rangers by parachute and a Daisy Cutter kills a Crusader.
+#[test]
+fn command_center_strike_powers() {
+    let promote = json!({
+        "name": "Promote", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "set_rank_level", "player": "<This Player>", "level": 8}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "allowed_boundaries": [],
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "AmericaCommandCenter", [1250.0, 700.0, 0.0]],
+            [902, 2, "AmericaInfantryRanger", [1600.0, 1000.0, 0.0]],
+            [903, 2, "AmericaTankCrusader", [1650.0, 1000.0, 0.0]],
+            [904, 2, "AmericaTankCrusader", [1600.0, 500.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [promote], "groups": []}],
+        "messages": [
+            [5, 1, {"type": "purchase_science", "science": "SCIENCE_A10ThunderboltMissileStrike1"}],
+            [6, 1, {"type": "purchase_science", "science": "SCIENCE_Paradrop1"}],
+            [7, 1, {"type": "purchase_science", "science": "SCIENCE_DaisyCutter"}],
+            [11, 1, {"type": "do_special_power_at_location", "power": "SuperweaponA10ThunderboltMissileStrike", "position": [1620.0, 1000.0, 69.375], "angle": 0.0, "source": 900}],
+            [12, 1, {"type": "do_special_power_at_location", "power": "SuperweaponParadropAmerica", "position": [1300.0, 900.0, 0.0], "angle": 0.0, "source": 900}],
+            [13, 1, {"type": "do_special_power_at_location", "power": "SuperweaponDaisyCutter", "position": [1600.0, 500.0, 0.0], "angle": 0.0, "source": 900}],
+        ],
+        "expect": [
+            {"tick": 200, "object": 910, "see": "The A-10 flies in", "unit": "AmericaJetA10Thunderbolt"},
+            {"tick": 200, "object": 912, "see": "Paradropped Rangers descend", "unit": "AmericaInfantryRanger", "inside": 913},
+            {"tick": 200, "object": 924, "see": "The B-52 has dropped its bomb", "unit": "DaisyCutterBomb"},
+            {"tick": 390, "object": 902, "see": "The Ranger waits for the missiles", "health": 180},
+            {"tick": 400, "object": 902, "see": "They kill it", "dead": true},
+            {"tick": 410, "object": 903, "see": "and the Crusader", "dead": true},
+            {"tick": 380, "object": 904, "see": "The bomb destroyed the other Crusader", "removed": true},
+            {"tick": 600, "object": 920, "see": "The last Ranger landed", "inside": 0},
+        ],
+    }));
+}
+
+/// The Command Center's support powers through their buttons: Emergency Repair's
+/// single burst heals a damaged Crusader by 100, the Spy Drone hovers where it was
+/// sent and the Spy Satellite reveals an enemy Ranger for a while.
+#[test]
+fn command_center_support_powers() {
+    let promote = json!({
+        "name": "Promote", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "set_rank_level", "player": "<This Player>", "level": 8}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "allowed_boundaries": [],
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "AmericaCommandCenter", [1250.0, 700.0, 0.0]],
+            [901, 1, "AmericaTankCrusader", [1300.0, 900.0, 0.0]],
+            [902, 2, "AmericaInfantryRanger", [1600.0, 1600.0, 0.0]],
+        ],
+        "initial_health": [[901, 20]],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [promote], "groups": []}],
+        "messages": [
+            [5, 1, {"type": "purchase_science", "science": "SCIENCE_EmergencyRepair1"}],
+            [6, 1, {"type": "purchase_science", "science": "SCIENCE_SpyDrone"}],
+            [11, 1, {"type": "do_special_power_at_location", "power": "SuperweaponEmergencyRepair", "position": [1300.0, 900.0, 69.0], "angle": 0.0, "source": 900}],
+            [12, 1, {"type": "do_special_power_at_location", "power": "SpecialPowerSpyDrone", "position": [700.0, 1500.0, 69.0], "angle": 0.0, "source": 900}],
+            [13, 1, {"type": "do_special_power_at_location", "power": "SpecialPowerSpySatellite", "position": [1600.0, 1600.0, 69.0], "angle": 0.0, "source": 900}],
+        ],
+        "expect": [
+            {"tick": 11, "object": 901, "see": "The Crusader starts damaged", "health": 96},
+            {"tick": 13, "object": 901, "see": "One repair burst", "health": 196},
+            {"tick": 300, "object": 901, "see": "and no more", "health": 196},
+            {"tick": 300, "object": 908, "see": "The Spy Drone hovers at its spot", "unit": "AmericaVehicleSpyDrone", "near": [700, 1500], "within": 1},
+            {"tick": 13, "object": 902, "see": "The Ranger is hidden", "unseen_by": 1},
+            {"tick": 14, "object": 902, "see": "until the satellite scan", "clear_to": 1},
+            {"tick": 600, "object": 902, "see": "which ends", "unseen_by": 1},
+        ],
+    }));
+}

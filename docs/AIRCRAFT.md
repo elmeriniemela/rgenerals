@@ -178,7 +178,10 @@ banking or dives), parachutes descend at the locomotor's speeds without sway or 
 temp weapons deal blast damage at once. Not ported: `FireWeapon` payloads (Carpet Bomb,
 Fuel Air), strafing weapons and the delivery decal. Delivered objects set the
 `SpecialPowerCompletionDie` creator (see [SCRIPTS](SCRIPTS.md#faction-script-calls)).
-Evidence: source-derived with the stock data's installed test in the viewer crate.
+Evidence: source-derived with stock-data `play` tests
+`aircraft::command_center_strike_powers` (A-10, Paradrop, Daisy Cutter through their
+Command Center buttons; the A-10's missiles fly at the target's given height, which
+the original's GUI takes from the terrain) and `aircraft::leaflet_drop_disables_enemies`.
 
 ## Spectre Gunship
 

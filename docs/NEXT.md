@@ -12,12 +12,11 @@ template construction alone does not prove usability. Then: the stock AI keeps
 fighting after wave losses (rebuilding production and economy, capturing resources),
 and a contested match ends in player victory or defeat.
 
-A USA AI-against-USA AI run on Tournament Desert now reaches only the documented
-tightenPath quirk, and Colonel Burton's knife button works. The next task continues
-the audit of base-USA command buttons against a human player's use, by stock-data
-`play` tests through each button's command path: next the mine-clearing
-(`DisarmMinesAtPosition`) and remaining Burton/Ranger/Missile Defender buttons no test
-covers yet.
+A USA AI-against-USA AI run on Tournament Desert reaches only the documented
+tightenPath quirk; Burton's knife and the Command Center's general powers have tests.
+The audit continues by stock-data `play` tests through each base-USA button's command
+path: next the Dozer's mine clearing (`DisarmMinesAtPosition`), the Ranger's
+flash-bang grenades and the Chinook's unload button.
 
 Defer cosmetic FX, sounds, animation polish and exhaustive edge cases unless they
 block these outcomes; prioritization never permits approximating original behavior.

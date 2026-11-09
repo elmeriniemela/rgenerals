@@ -156,7 +156,8 @@ academy statistics.
 Ambulance (`AmericaVehicleMedic`) carries two that start active (infantry, and vehicles
 other than aircraft). Evidence is source-derived; no gameplay test pins the healing (its stock-data
 check needed a wounding fight) and no stock executable has been used as an oracle.
-Barracks healing has a stock-data test, `base::barracks_heals_infantry`.
+Barracks healing has a stock-data test, `base::barracks_heals_infantry`; Emergency
+Repair's single-burst marker has `aircraft::command_center_support_powers`.
 
 ### Implemented
 
