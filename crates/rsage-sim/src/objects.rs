@@ -5139,7 +5139,7 @@ impl World {
         if let (Some(contacts), true) = (contacts, self.projectiles.is_some()) {
             self.process_contacts(&contacts, &mut emit);
         }
-        self.update_payloads();
+        self.update_payloads(&mut emit);
         self.update_crates();
         self.update_subdual_healing();
         self.update_flames(&mut emit);

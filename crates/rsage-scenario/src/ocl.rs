@@ -151,6 +151,14 @@ fn delivery(fields: &[Entry]) -> Delivery {
         visible_per_interval: int(fields, "VisibleItemsDroppedPerInterval", 1),
         inherit_velocity: boolean(fields, "InheritTransportVelocity", false),
         parachute_directly: boolean(fields, "ParachuteDirectly", false),
+        dive_start_distance: real(fields, "DiveStartDistance", 0.0),
+        dive_end_distance: real(fields, "DiveEndDistance", 0.0),
+        strafing_slot: text(fields, "StrafingWeaponSlot").and_then(|s| match &s[..] {
+            "PRIMARY" => Some(0),
+            "SECONDARY" => Some(1),
+            "TERTIARY" => Some(2),
+            _ => None,
+        }),
         ..Default::default()
     }
 }

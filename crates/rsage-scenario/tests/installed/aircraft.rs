@@ -696,7 +696,7 @@ fn leaflet_drop_disables_enemies() {
 }
 
 /// The Command Center's General's strike powers through their buttons: one A-10
-/// missile run kills an enemy Ranger and Crusader at the target, a Paradrop lands five
+/// strafes past the target and its missiles kill an enemy Ranger and Crusader there, a Paradrop lands five
 /// Rangers by parachute and a Daisy Cutter kills a Crusader.
 #[test]
 fn command_center_strike_powers() {
@@ -732,7 +732,11 @@ fn command_center_strike_powers() {
             {"tick": 200, "object": 910, "see": "The A-10 flies in", "unit": "AmericaJetA10Thunderbolt"},
             {"tick": 200, "object": 912, "see": "Paradropped Rangers descend", "unit": "AmericaInfantryRanger", "inside": 913},
             {"tick": 200, "object": 924, "see": "The B-52 has dropped its bomb", "unit": "DaisyCutterBomb"},
+            {"tick": 300, "object": 910, "see": "Outside DiveStartDistance the A-10 holds fire", "shots": 0},
+            {"tick": 380, "object": 910, "see": "then strafes from the target forward until DiveEndDistance", "shots": 28},
+            {"tick": 430, "object": 910, "see": "and stops", "shots": 28},
             {"tick": 390, "object": 902, "see": "The Ranger waits for the missiles", "health": 180},
+
             {"tick": 400, "object": 902, "see": "They kill it", "dead": true},
             {"tick": 410, "object": 903, "see": "and the Crusader", "dead": true},
             {"tick": 380, "object": 904, "see": "The bomb destroyed the other Crusader", "removed": true},

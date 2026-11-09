@@ -83,6 +83,10 @@ pub struct Delivery {
     pub visible_per_interval: i32,
     pub inherit_velocity: bool,
     pub parachute_directly: bool,
+    pub dive_start_distance: f32,
+    pub dive_end_distance: f32,
+    /// StrafingWeaponSlot (None: -1).
+    pub strafing_slot: Option<usize>,
     /// The transport's locomotor speed and turn rate, per frame, and preferred height.
     pub speed: f32,
     pub turn_rate: f32,

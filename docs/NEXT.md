@@ -13,10 +13,10 @@ fighting after wave losses (rebuilding production and economy, capturing resourc
 and a contested match ends in player victory or defeat.
 
 A USA AI-against-USA AI run on Tournament Desert reaches only the documented
-tightenPath quirk; the base-USA buttons have play tests and parked jets heal. Next:
-`DeliverPayloadAIUpdate`'s dive and strafing weapon (StrafingWeaponSlot, StrafeLength)
-for the A-10 strikes, then the outcome's AI part: rebuilding after wave losses and a
-contested match that ends in victory or defeat.
+tightenPath quirk; the base-USA buttons have play tests, parked jets heal and the A-10
+strafes. Next is the outcome's AI part: the stock AI rebuilding production and
+economy after wave losses, and a contested match that ends in victory or defeat
+(a 20-minute AI-against-AI run still ends undecided).
 
 Defer cosmetic FX, sounds, animation polish and exhaustive edge cases unless they
 block these outcomes; prioritization never permits approximating original behavior.

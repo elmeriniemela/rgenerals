@@ -30,6 +30,16 @@ pub(super) struct Flight {
     visible_delivered: i32,
     attempts: i32,
     previous_distance_squared: f32,
+    dive: Dive,
+    /// The last frame's movement (the kinematic flight's physics velocity).
+    velocity: [f32; 3],
+}
+/// DeliverPayloadAIUpdate's m_diveState.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Dive {
+    Pre,
+    Diving,
+    Post,
 }
 /// One `ParachuteContain`.
 #[derive(Debug, Clone)]
@@ -916,6 +926,12 @@ impl World {
                     state: State::Approach,
                     drop_delay_left: 0,
                     visible_delivered: 0,
+                    dive: if data.dive_start_distance <= 0.0 {
+                        Dive::Post
+                    } else {
+                        Dive::Pre
+                    },
+                    velocity: [0.0; 3],
                     attempts: 0,
                     previous_distance_squared: f32::MAX,
                 },
@@ -996,10 +1012,13 @@ impl World {
         Some(id)
     }
     /// The transports and parachutes in flight, once a frame.
-    pub(super) fn update_payloads(&mut self) {
+    pub(super) fn update_payloads(&mut self, emit: &mut impl FnMut(Event)) {
         let ids: Vec<u32> = self.flights.keys().copied().collect();
         for id in ids {
             self.update_flight(id);
+            if self.flights.contains_key(&id) {
+                self.update_dive(id, emit);
+            }
         }
         // SpecialAbilityUpdate's constructor sleeps until the ability starts: running the
         // started ones here is the same frame's work.
@@ -1039,6 +1058,68 @@ impl World {
         let z = position[2] + (ground + data.preferred_height - position[2]) * 0.1;
         let _ = self.set_position(id, [x, y, z]);
         let _ = self.set_orientation(id, angle);
+        if let Some(f) = self.flights.get_mut(&id) {
+            f.velocity = [x - position[0], y - position[1], z - position[2]];
+        }
+    }
+    /// DeliverPayloadAIUpdate::update's dive logic, after the state machine: within
+    /// DiveStartDistance (2D) of the target the transport dives until DiveEndDistance
+    /// (3D), strafing a point that sweeps toward the target with its strafing weapon.
+    /// The flight keeps its height (setUsePreciseZPos has no kinematic effect).
+    fn update_dive(&mut self, id: u32, emit: &mut impl FnMut(Event)) {
+        let f = &self.flights[&id];
+        let (data, target, velocity) = (f.data.clone(), f.target, f.velocity);
+        let Some(position) = self.object(id).map(|o| o.position) else {
+            return;
+        };
+        let d = [
+            position[0] - target[0],
+            position[1] - target[1],
+            position[2] - target[2],
+        ];
+        match f.dive {
+            Dive::Post => {}
+            Dive::Pre => {
+                let start = data.dive_start_distance;
+                if d[0] * d[0] + d[1] * d[1] <= start * start {
+                    self.flights.get_mut(&id).unwrap().dive = Dive::Diving;
+                }
+            }
+            Dive::Diving => {
+                let end_squared = data.dive_end_distance * data.dive_end_distance;
+                let current_squared = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+                if current_squared <= end_squared {
+                    self.flights.get_mut(&id).unwrap().dive = Dive::Post;
+                }
+                let Some(slot) = data.strafing_slot else {
+                    return;
+                };
+                if velocity[2] >= 5.0 {
+                    return;
+                }
+                let ratio = (data.dive_start_distance - current_squared.sqrt())
+                    / (data.dive_start_distance - end_squared.sqrt());
+                let length = velocity[0].hypot(velocity[1]);
+                let (vx, vy) = if length > 0.0 {
+                    (
+                        velocity[0] / length * ratio * 100.0,
+                        velocity[1] / length * ratio * 100.0,
+                    )
+                } else {
+                    (0.0, 0.0)
+                };
+                let (x, y) = (target[0] - vx * 0.33 + vx, target[1] - vy * 0.33 + vy);
+                let point = [x, y, self.ground_height(x, y)];
+                // Locked until the weapon is empty or the attack is done.
+                let index = self.index(id).unwrap();
+                self.set_weapon_lock(index, slot, false);
+                // Object::fireCurrentWeapon: only a READY_TO_FIRE weapon fires.
+                let o = self.objects[index].as_ref().unwrap();
+                if self.tick >= Self::ready_at(o) {
+                    self.fire_at(index, 0, Some(point), emit);
+                }
+            }
+        }
     }
     pub(super) fn off_map(&self, position: [f32; 3]) -> bool {
         let e = self

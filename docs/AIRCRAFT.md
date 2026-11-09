@@ -182,8 +182,13 @@ states (approach, delivering, consider new approach, recover from off map, head 
 Paradrop, Daisy Cutter/MOAB and A-10 missile runs deliver through them. Subset: flight is
 kinematic (the transport's locomotor speed, turn rate and preferred height, no physics,
 banking or dives), parachutes descend at the locomotor's speeds without sway or sway bones,
-temp weapons deal blast damage at once. Not ported: `FireWeapon` payloads (Carpet Bomb,
-Fuel Air), strafing weapons and the delivery decal. Delivered objects set the
+temp weapons deal blast damage at once. `update`'s dive logic runs after the states:
+within DiveStartDistance (2D) of the target the transport is diving until
+DiveEndDistance (3D) and, while its frame movement climbs under 5, temporarily locks
+StrafingWeaponSlot and fires it when ready at a point sweeping from the target ahead
+by the dive ratio (the A-10's Vulcan). The kinematic flight does not descend
+(setUsePreciseZPos). Not ported: `FireWeapon` payloads (Carpet Bomb, Fuel Air),
+StrafeWeaponFX and the delivery decal. Delivered objects set the
 `SpecialPowerCompletionDie` creator (see [SCRIPTS](SCRIPTS.md#faction-script-calls)).
 Evidence: source-derived with stock-data `play` tests
 `aircraft::command_center_strike_powers` (A-10, Paradrop, Daisy Cutter through their
