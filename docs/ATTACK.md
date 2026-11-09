@@ -34,8 +34,15 @@ Evidence is source-derived behavior plus local integration: installed `play` tes
 The Crusader case replaces an in-progress move and continues after its splash victim
 is gone. No graphical review or stock-executable comparison has been performed.
 
-Not ported: forced object tracking (`AI_FORCE_ATTACK_OBJECT`), finite shot limits,
-contact/mine-clearing position attacks and SpawnBehavior's slave forwarding.
+`MSG_DO_FORCE_ATTACK_OBJECT` (Ctrl+click on an object) releases temporary weapon locks
+and runs `groupForceAttackObject` (`groupAttackObjectPrivate` forced, near to far) into
+AI_FORCE_ATTACK_OBJECT, the same AIAttackState machine. Its forced condition list only
+reorders CANNOT_ATTACK, which the port passes for any living target, so friends and
+neutrals are attacked like enemies. `combat::crusader_force_attacks_its_own_power_plant` covers it.
+A jet's queued force attack resumes as a plain attack (JetCommand::Attack).
+
+Not ported: finite shot limits, contact/mine-clearing position attacks and
+SpawnBehavior's slave forwarding.
 Ground-position DEPLOY weapons report an explicit unsupported boundary.
 
 ## Original path and implemented boundary

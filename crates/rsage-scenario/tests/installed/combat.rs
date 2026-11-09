@@ -897,3 +897,26 @@ fn burton_knife_attack() {
         ],
     }));
 }
+
+/// Ctrl+click on a friendly building (MSG_DO_FORCE_ATTACK_OBJECT): the Crusader
+/// force-attacks its own player's Power Plant until it is destroyed, then idles.
+#[test]
+fn crusader_force_attacks_its_own_power_plant() {
+    play(json!({
+        "allowed_boundaries": [],
+        "objects": [
+            [1, 1, "AmericaTankCrusader", [500.0, 500.0, 40.0]],
+            [2, 1, "AmericaPowerPlant", [750.0, 500.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "do_force_attack_object", "target": 2}],
+        ],
+        "expect": [
+            {"tick": 30, "object": 1, "see": "The Crusader force-attacks its own plant", "state": "AI_FORCE_ATTACK_OBJECT"},
+            {"tick": 840, "object": 2, "see": "Thirteen shells hit it", "health": 20},
+            {"tick": 870, "object": 2, "see": "The fourteenth destroys it", "removed": true},
+            {"tick": 870, "object": 1, "see": "and the Crusader idles", "state": "AI_IDLE", "shots": 14},
+        ],
+    }));
+}

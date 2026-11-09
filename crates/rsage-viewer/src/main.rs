@@ -185,7 +185,9 @@ impl App<'_> {
             Message::CreateSelectedGroup { .. } => |u| &u.select,
             Message::DoMoveTo { .. } | Message::DoAttackMoveTo { .. } => |u| &u.move_to,
             Message::DoGuardPosition { .. } => |u| &u.guard,
-            Message::DoAttackObject { .. } | Message::DoForceAttackGround { .. } => |u| &u.attack,
+            Message::DoAttackObject { .. }
+            | Message::DoForceAttackObject { .. }
+            | Message::DoForceAttackGround { .. } => |u| &u.attack,
             _ => return,
         };
         // A new group takes effect next tick; other commands go to the selection.

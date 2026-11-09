@@ -181,7 +181,9 @@ impl World {
                         JetCommand::MoveTo(p) => self.group_move_to_position(&[id], p, source),
                         JetCommand::Attack(t) => {
                             self.command(id, source, |ai, view, rng, effects, _, ctx| {
-                                ai.attack_object(view, id, rng, effects, ctx, t, false, source)
+                                ai.attack_object(
+                                    view, id, rng, effects, ctx, t, false, false, source,
+                                )
                             });
                         }
                     }

@@ -194,6 +194,7 @@ impl World {
                     ctx,
                     target,
                     false,
+                    false,
                     CommandSource::Ai,
                 )
             });

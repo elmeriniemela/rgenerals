@@ -33,6 +33,8 @@ pub const AI_FOLLOW_EXITPRODUCTION_PATH: u32 = 7;
 pub const AI_MOVE_OUT_OF_THE_WAY: u32 = 23;
 pub const AI_MOVE_AND_TIGHTEN: u32 = 24;
 pub const AI_ATTACK_OBJECT: u32 = 10;
+/// AIAttackState(follow false, attacking an object, force attacking).
+pub const AI_FORCE_ATTACK_OBJECT: u32 = 11;
 pub const AI_ATTACK_POSITION: u32 = 9;
 pub const AI_DEAD: u32 = 13;
 pub const AI_DOCK: u32 = 14;
@@ -1336,7 +1338,9 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                     sm::FAILURE
                 }
             }
-            AI_ATTACK_OBJECT | AI_ATTACK_POSITION => self.attack_enter(None, false),
+            AI_ATTACK_OBJECT | AI_FORCE_ATTACK_OBJECT | AI_ATTACK_POSITION => {
+                self.attack_enter(None, false)
+            }
             AI_FOLLOW_WAYPOINT_PATH_AS_TEAM => self.waypoint_enter(false),
             AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => self.attack_follow_enter(),
             AI_HUNT | AI_ATTACK_AREA => self.hunt_enter(),
@@ -1446,7 +1450,9 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             jet::TAKING_OFF => self.jet_takeoff_update(),
             jet::ORIENT_FOR_PARKING_PLACE => self.jet_orient_update(),
             jet::RELOAD_AMMO => self.jet_reload_update(),
-            AI_ATTACK_OBJECT | AI_ATTACK_POSITION => self.attack_update(None),
+            AI_ATTACK_OBJECT | AI_FORCE_ATTACK_OBJECT | AI_ATTACK_POSITION => {
+                self.attack_update(None)
+            }
             AI_FOLLOW_WAYPOINT_PATH_AS_TEAM => self.waypoint_update(false),
             AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM => self.attack_follow_update(),
             AI_HUNT => self.hunt_update(),
@@ -1521,7 +1527,10 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
                 self.ai.tighten.exit(m);
             }
         }
-        if matches!(state, AI_ATTACK_OBJECT | AI_ATTACK_POSITION) {
+        if matches!(
+            state,
+            AI_ATTACK_OBJECT | AI_FORCE_ATTACK_OBJECT | AI_ATTACK_POSITION
+        ) {
             self.attack_exit();
         }
         if state == AI_GUARD {
@@ -1565,6 +1574,7 @@ impl Ai {
                 state(AI_HUNT),
                 state(AI_ATTACK_AREA),
                 state(AI_ATTACK_OBJECT),
+                state(AI_FORCE_ATTACK_OBJECT),
                 state(AI_ATTACK_POSITION),
                 state(AI_DEAD),
                 state(AI_DOCK),
@@ -1787,7 +1797,7 @@ impl Ai {
                 .is_some_and(|m| m.snapshot().current.is_none_or(|s| s == AI_ATTACK_OBJECT))
         };
         match self.state() {
-            None | Some(AI_ATTACK_OBJECT | AI_ATTACK_POSITION) => true,
+            None | Some(AI_ATTACK_OBJECT | AI_FORCE_ATTACK_OBJECT | AI_ATTACK_POSITION) => true,
             Some(AI_ATTACK_MOVE_TO | AI_ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM) => {
                 nested(&self.s.attack_move.machine)
             }
@@ -2014,9 +2024,12 @@ impl Ai {
         self.machine.snapshot().current
     }
     pub fn victim(&self) -> Option<u32> {
-        self.s
-            .goal_object
-            .filter(|_| self.state() == Some(AI_ATTACK_OBJECT))
+        self.s.goal_object.filter(|_| {
+            matches!(
+                self.state(),
+                Some(AI_ATTACK_OBJECT | AI_FORCE_ATTACK_OBJECT)
+            )
+        })
     }
     pub fn goal_position(&self) -> [f32; 3] {
         self.s.goal_position
@@ -2232,6 +2245,7 @@ impl Ai {
                 effects,
                 ctx.as_deref_mut(),
                 victim,
+                false,
                 false,
                 CommandSource::Ai,
             );
@@ -2473,6 +2487,7 @@ impl Ai {
         effects: &mut Effects,
         ctx: Option<&mut motion::Ctx>,
         victim: u32,
+        forced: bool,
         forbid_player: bool,
         source: CommandSource,
     ) -> bool {
@@ -2486,7 +2501,11 @@ impl Ai {
             effects,
             ctx,
             source,
-            AI_ATTACK_OBJECT,
+            if forced {
+                AI_FORCE_ATTACK_OBJECT
+            } else {
+                AI_ATTACK_OBJECT
+            },
             |s| s.goal_object = Some(victim),
         );
         true

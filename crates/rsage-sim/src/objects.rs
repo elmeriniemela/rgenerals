@@ -820,6 +820,8 @@ pub enum Message {
     },
     /// MSG_DO_ATTACK_OBJECT.
     DoAttackObject { target: u32 },
+    /// MSG_DO_FORCE_ATTACK_OBJECT: attack any object, friend or foe.
+    DoForceAttackObject { target: u32 },
     /// MSG_DO_SPECIAL_POWER_OVERRIDE_DESTINATION.
     DoSpecialPowerOverrideDestination {
         power: String,
@@ -3379,6 +3381,7 @@ impl World {
                         effects,
                         ctx,
                         target,
+                        false,
                         forbid_player_commands,
                         source,
                     )
@@ -4347,6 +4350,7 @@ impl World {
         if matches!(
             record.message,
             Message::DoAttackObject { .. }
+                | Message::DoForceAttackObject { .. }
                 | Message::DoMoveTo { .. }
                 | Message::DoGuardPosition { .. }
                 | Message::Enter { .. }
@@ -4510,7 +4514,9 @@ impl World {
                     }
                 }
             }
-            Message::DoAttackObject { target } => {
+            Message::DoAttackObject { target } | Message::DoForceAttackObject { target } => {
+                // groupForceAttackObject is groupAttackObjectPrivate(forced).
+                let forced = matches!(record.message, Message::DoForceAttackObject { .. });
                 let (Some(members), true) = (group, self.object(target).is_some()) else {
                     return;
                 };
@@ -4551,6 +4557,7 @@ impl World {
                                 effects,
                                 ctx,
                                 target,
+                                forced,
                                 forbid_player_commands,
                                 CommandSource::Player,
                             )
@@ -4663,6 +4670,7 @@ impl World {
                                     effects,
                                     ctx,
                                     target,
+                                    false,
                                     false,
                                     CommandSource::Player,
                                 )
@@ -6380,6 +6388,7 @@ impl World {
                         effects,
                         ctx,
                         victim,
+                        false,
                         false,
                         CommandSource::Ai,
                     )

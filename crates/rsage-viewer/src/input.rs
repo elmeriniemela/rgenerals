@@ -291,16 +291,20 @@ fn on_screen_units(
         .collect()
 }
 
-/// Ctrl+left click on ground: MSG_DO_FORCE_ATTACK_GROUND.
+/// Ctrl+left click: MSG_DO_FORCE_ATTACK_OBJECT on an object other than the lone
+/// selected unit, MSG_DO_FORCE_ATTACK_GROUND on ground.
 pub fn force_fire_message(player: &Playback, pick: Option<Pick>) -> Option<Message> {
-    if selection(player).is_empty() {
+    let selected = selection(player);
+    if selected.is_empty() {
         return None;
     }
-    let position = match pick? {
-        Pick::Ground(p) => p,
-        Pick::Actor(_) => return None,
-    };
-    Some(Message::DoForceAttackGround { position })
+    match pick? {
+        Pick::Ground(position) => Some(Message::DoForceAttackGround { position }),
+        Pick::Actor(target) if selected != [target] => {
+            Some(Message::DoForceAttackObject { target })
+        }
+        Pick::Actor(_) => None,
+    }
 }
 
 /// Right click: `CommandXlat::evaluateContextCommand` for the ported commands.

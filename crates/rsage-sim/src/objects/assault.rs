@@ -129,6 +129,7 @@ impl World {
                                 ctx,
                                 t,
                                 false,
+                                false,
                                 CommandSource::Player,
                             )
                         },
@@ -266,6 +267,7 @@ impl World {
                                             effects,
                                             ctx,
                                             target,
+                                            false,
                                             false,
                                             CommandSource::Ai,
                                         )
