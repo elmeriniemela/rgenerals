@@ -3,6 +3,9 @@
 use super::*;
 use crate::production::{self as prod, Entry, Queue};
 
+/// ParkingPlaceBehavior.cpp `HEAL_RATE_FRAMES` (LOGICFRAMES_PER_SECOND / 5).
+const HEAL_RATE_FRAMES: u32 = 6;
+
 impl World {
     pub fn production_report(&self) -> Option<&prod::System> {
         self.production.as_ref()
@@ -579,7 +582,23 @@ impl World {
                     .collect()
             })
             .unwrap_or_default();
+        let dead_healees: Vec<u32> = self
+            .production
+            .as_ref()?
+            .parking
+            .get(&producer)
+            .map(|p| {
+                p.healing
+                    .iter()
+                    .copied()
+                    .filter(|&id| self.object(id).is_none_or(Self::effectively_dead))
+                    .collect()
+            })
+            .unwrap_or_default();
         let system = self.production.as_mut()?;
+        if let Some(p) = system.parking.get_mut(&producer) {
+            p.healing.retain(|id| !dead_healees.contains(id));
+        }
         if let std::collections::btree_map::Entry::Vacant(e) = system.parking.entry(producer) {
             if building {
                 return None;
@@ -587,6 +606,8 @@ impl World {
             e.insert(prod::Parking {
                 spaces: vec![(0, false); spec.spaces.len()],
                 runways: vec![(0, 0, false); spec.runways.len()],
+                healing: vec![],
+                next_heal_frame: u32::MAX,
             });
         }
         let mut released = vec![];
@@ -610,6 +631,61 @@ impl World {
             self.set_hold_door_open(producer, door, false);
         }
         self.production.as_mut()?.parking.get_mut(&producer)
+    }
+    /// `ParkingPlaceBehavior::setHealee`.
+    pub(super) fn set_healee(&mut self, producer: u32, healee: u32, add: bool) {
+        let now = self.tick;
+        let Some(p) = self.parking_state(producer) else {
+            return;
+        };
+        let listed = p.healing.contains(&healee);
+        if add && !listed {
+            p.healing.push(healee);
+        } else if !add && listed {
+            p.healing.retain(|&id| id != healee);
+        } else {
+            return;
+        }
+        // resetWakeFrame.
+        p.next_heal_frame = if p.healing.is_empty() {
+            u32::MAX
+        } else {
+            now + HEAL_RATE_FRAMES
+        };
+    }
+    /// `ParkingPlaceBehavior::update`: buildInfo, purgeDead, then every HEAL_RATE_FRAMES
+    /// each listed aircraft gets HealAmountPerSecond's share of healing.
+    pub(super) fn update_parking(&mut self, producer: u32) {
+        let now = self.tick;
+        let Some(heal_amount) = self.parking_spec(producer).map(|s| s.heal_amount) else {
+            return;
+        };
+        let Some(p) = self.parking_state(producer) else {
+            return;
+        };
+        if now < p.next_heal_frame {
+            return;
+        }
+        p.next_heal_frame = now + HEAL_RATE_FRAMES;
+        let healees = p.healing.clone();
+        let amount = HEAL_RATE_FRAMES as f32 * heal_amount * (1.0 / 30.0);
+        for healee in healees {
+            match self.index(healee) {
+                Some(index) if !Self::effectively_dead(self.objects[index].as_ref().unwrap()) => {
+                    self.heal(index, amount, producer);
+                }
+                _ => {
+                    let p = self
+                        .production
+                        .as_mut()
+                        .unwrap()
+                        .parking
+                        .get_mut(&producer)
+                        .unwrap();
+                    p.healing.retain(|&id| id != healee);
+                }
+            }
+        }
     }
     /// `ParkingPlaceBehavior::reserveDoorForExit` for a runway aircraft: the first
     /// empty space, reserved for exit (helipad aircraft need no door).

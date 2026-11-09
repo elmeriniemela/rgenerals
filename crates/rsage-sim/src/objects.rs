@@ -3272,7 +3272,12 @@ impl World {
             return;
         };
         let state = ai.state();
+        let (id, producer) = (o.actor.id, o.producer);
+        let pp = self.parking_airfield(producer);
         if state != Some(ai::AI_IDLE) && state != Some(ai::jet::RELOAD_AMMO) {
+            if let Some(pp) = pp {
+                self.set_healee(pp, id, false);
+            }
             // Not idle: m_returnToBaseFrame = 0.
             self.objects[index]
                 .as_mut()
@@ -3283,9 +3288,21 @@ impl World {
                 .return_to_base = 0;
             return;
         }
+        // Calling RELOAD_AMMO idle lets parked aircraft heal while reloading.
+        if let Some(pp) = pp {
+            let o = self.objects[index].as_ref().unwrap();
+            if !jet.allow_air_loco
+                && jet.pending.is_none()
+                && self.templates[o.template].is_kind_of("PRODUCED_AT_HELIPAD")
+                && o.actor.health == o.max_health
+            {
+                self.boundary(id, "jet: a healed helipad aircraft's takeoff not ported");
+            } else {
+                self.set_healee(pp, id, !jet.allow_air_loco);
+            }
+        }
         // isOutOfSpecialReloadAmmo: every RETURN_TO_BASE weapon is empty.
         if jet.allow_air_loco && self.out_of_special_reload_ammo(index) {
-            let id = o.actor.id;
             let j = self.objects[index].as_mut().unwrap().jet.as_mut().unwrap();
             j.return_to_base = 0;
             j.special_return = true;
@@ -5046,9 +5063,11 @@ impl World {
                     self.kill_object(reference.object);
                     SLEEP_FOREVER
                 }
-                // ParkingPlaceBehavior::update runs every frame; its healing list stays
-                // empty because no ported aircraft lands.
-                ModuleData::ParkingPlace { .. } => SLEEP_NONE,
+                // ParkingPlaceBehavior::update runs every frame.
+                ModuleData::ParkingPlace { .. } => {
+                    self.update_parking(reference.object);
+                    SLEEP_NONE
+                }
                 ModuleData::SpyVision { .. } => self.update_spy_vision(index),
                 ModuleData::AutoFindHealing { ref data, .. } => {
                     let data = data.clone();

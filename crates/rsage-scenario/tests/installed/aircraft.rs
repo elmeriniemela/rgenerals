@@ -447,7 +447,7 @@ fn particle_beam_lights_trees() {
 /// flares leaves at once, at the jet with its velocity, and two more follow 30 frames
 /// apart until the nine flares are spent. 200 ms after launch the diverted missile turns
 /// to the newest flare and bursts on it harmlessly; a flare lives 3 seconds. Landing at
-/// the airfield reloads the flares for the next sortie.
+/// the airfield reloads the flares for the next sortie and heals the parked jet.
 #[test]
 fn raptor_countermeasures() {
     play(json!({
@@ -481,7 +481,11 @@ fn raptor_countermeasures() {
             {"tick": 2280, "object": 5, "see": "without damaging the jet", "health": 137.5},
             {"tick": 2333, "object": 8, "see": "A flare burns", "unit": "CountermeasureFlare"},
             {"tick": 2334, "object": 8, "see": "for 3 seconds", "removed": true},
+            {"tick": 3300, "object": 5, "see": "The damaged Raptor parks", "state": "AI_IDLE", "health": 70},
+            {"tick": 3400, "object": 5, "see": "and the airfield heals it", "health": 104},
+            {"tick": 3600, "object": 5, "see": "to full health", "health": 160},
             {"tick": 4000, "object": 5, "see": "The Raptor landed", "state": "AI_IDLE", "near": [429, 523], "within": 1},
+
             {"tick": 4271, "object": 23, "see": "The airfield reloaded its flares", "unit": "CountermeasureFlare", "near": [1220, 351], "within": 1},
         ],
     }));

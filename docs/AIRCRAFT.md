@@ -81,6 +81,13 @@ TAXI_FROM_LANDING, the park orient and RELOAD_AMMO; so does `ReturnToBaseIdleTim
 `aircraft::raptor_sortie` covers it. Subset: landing speed is the larger of MinSpeed and
 half speed, and the first landing runway reservation has no circling pattern.
 
+Parked healing follows `ParkingPlaceBehavior::setHealee`/`update`: while idle or
+reloading, a jet on the ground (no air locomotion) is listed on its producer airfield,
+and leaves the list when it is busy or airborne; every `HEAL_RATE_FRAMES` (6) the
+airfield gives each listed aircraft HealAmountPerSecond's share as healing.
+`aircraft::raptor_countermeasures` pins a damaged Raptor healing to full. A fully
+healed parked helipad aircraft's takeoff is an explicit boundary (none parks yet).
+
 ## Losing the airfield
 
 | Step | Source | Rust |
@@ -161,7 +168,7 @@ attack, Patriot misses, SLUGGISH return and reload) and `aircraft::stealth_fight
 ## Not ported
 
 Better-parking-space reassignment, aircraft carriers,
-landing on an airfield (`doLandingCommand`) and parked healing, the minimum-height draw
+landing on an airfield (`doLandingCommand`), the minimum-height draw
 offset, JETEXHAUST conditions, lockon; in the death spiral the blade bone position
 (blade debris start at the copter), tree collisions (helicopters and jets), bridge layers, the smoke trail, FX lists and sounds. The Comanche is a static model (no rotor animation); its canopy's
 environment mapping is drawn with stored UVs and later material passes are skipped.

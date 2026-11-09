@@ -54,6 +54,10 @@ pub struct Parking {
     pub spaces: Vec<(u32, bool)>,
     /// (m_inUseBy, m_nextInLineForTakeoff, m_wasInLine) per runway.
     pub runways: Vec<(u32, u32, bool)>,
+    /// m_healing: the parked aircraft being healed, in insertion order.
+    pub healing: Vec<u32>,
+    /// m_nextHealFrame (u32::MAX: FOREVER).
+    pub next_heal_frame: u32,
 }
 
 /// `ParkingPlaceBehaviorInterface::PPInfo` in world space.
@@ -196,6 +200,9 @@ impl System {
                     .into_iter()
                     .for_each(&mut word);
             }
+            word(p.healing.len() as u32);
+            p.healing.iter().copied().for_each(&mut word);
+            word(p.next_heal_frame);
         }
     }
 }
