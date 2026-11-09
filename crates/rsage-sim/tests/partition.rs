@@ -229,3 +229,22 @@ fn closest_search_preserves_coi_ties_strict_range_and_first_successful_radius() 
         Some(4)
     );
 }
+
+/// Source-derived: leaving partition cells does not destroy an off-map object.
+#[test]
+fn finite_off_map_transforms_leave_cells_and_can_return() {
+    let mut p = Partition::new([0.0; 2], [100.0; 2], 10.0).unwrap();
+    p.register(1, [5.0, 5.0, 0.0], 0.0, geometry(), false)
+        .unwrap();
+    p.update();
+    for x in [100001.0, -100001.0, f32::MAX, -f32::MAX] {
+        p.set_transform(1, [x, x, 0.0], 0.0).unwrap();
+        p.update();
+        let e = p.entry(1).unwrap();
+        assert!(e.cells.is_empty());
+        assert_eq!(e.center_cell, None);
+    }
+    p.set_transform(1, [5.0, 5.0, 0.0], 0.0).unwrap();
+    p.update();
+    assert_eq!(p.entry(1).unwrap().center_cell, Some([0, 0]));
+}

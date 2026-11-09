@@ -24,6 +24,7 @@ mod construction;
 mod contain;
 pub mod death;
 pub mod deploy;
+mod deposit;
 mod group;
 pub mod hack;
 mod heal;
@@ -516,6 +517,16 @@ pub enum ModuleData {
     ParkingPlace {
         tag: String,
     },
+    /// AutoDepositUpdate: `DepositTiming` frames, `DepositAmount`, `InitialCaptureBonus`,
+    /// `ActualMoney` and the `UpgradedBoost` (upgrade, amount) pairs.
+    AutoDeposit {
+        tag: String,
+        frames: u32,
+        amount: i32,
+        capture_bonus: i32,
+        actual_money: bool,
+        boost: Vec<(String, i32)>,
+    },
     /// SpyVisionUpdate driven by its SpyVisionSpecialPower: `SpyOnKindof` (None is
     /// every kind).
     SpyVision {
@@ -613,6 +624,7 @@ impl ModuleData {
             | Self::ParkingPlace { tag }
             | Self::AutoFindHealing { tag, .. }
             | Self::SpyVision { tag, .. }
+            | Self::AutoDeposit { tag, .. }
             | Self::InactiveBody { tag }
             | Self::AssistedTargeting { tag, .. }
             | Self::TechBuilding { tag }
@@ -1034,6 +1046,8 @@ pub struct Object {
     spy_deactivate: u32,
     /// RebuildHoleBehavior's state, and OBJECT_STATUS_UNSELECTABLE.
     hole: Option<rebuild::Hole>,
+    /// AutoDepositUpdate's state.
+    deposit: deposit::Deposit,
     unselectable: bool,
     /// `m_isSelectable`.
     selectable: bool,
@@ -1323,6 +1337,7 @@ pub struct World {
     sell_list: Vec<sell::SellInfo>,
     /// `Player::m_upgradesCompleted` / `m_upgradesInProgress` by player index.
     player_upgrades: BTreeMap<u32, crate::upgrade::PlayerState>,
+    deposit_upgrade: Option<String>,
     /// Each player's `ScoreKeeper`.
     scores: BTreeMap<u32, score::ScoreKeeper>,
     /// `Player::m_specialPowerReadyTimerList`: (player, power) -> ready frame, in
@@ -2078,6 +2093,7 @@ impl World {
             burning: vec![],
             sell_list: vec![],
             player_upgrades: BTreeMap::new(),
+            deposit_upgrade: None,
             scores: BTreeMap::new(),
             shared_power_timers: vec![],
             battle_plans: BTreeMap::new(),
@@ -2389,6 +2405,13 @@ impl World {
             scuttle_at: None,
             booby_trapped: false,
             hole: None,
+            deposit: deposit::Deposit::new(
+                self.tick,
+                specs.iter().find_map(|m| match m.data {
+                    ModuleData::AutoDeposit { frames, .. } => Some(frames),
+                    _ => None,
+                }),
+            ),
             unselectable: false,
             selectable: self.templates[template].is_kind_of("SELECTABLE"),
             second_life: false,
@@ -3729,10 +3752,7 @@ impl World {
     /// Authoritative position setter for the future PhysicsBehavior path.
     /// Range reads this position immediately; cell membership changes at update.
     pub fn set_position(&mut self, id: u32, position: [f32; 3]) -> Result<(), String> {
-        if position
-            .iter()
-            .any(|v| !v.is_finite() || v.abs() > 100_000.0)
-        {
+        if position.iter().any(|v| !v.is_finite()) {
             return Err("invalid object position".into());
         }
         let index = self.index(id).ok_or("missing object")?;
@@ -5077,6 +5097,7 @@ impl World {
                     SLEEP_NONE
                 }
                 ModuleData::SpyVision { .. } => self.update_spy_vision(index),
+                ModuleData::AutoDeposit { .. } => self.update_auto_deposit(index, slot),
                 ModuleData::AutoFindHealing { ref data, .. } => {
                     let data = data.clone();
                     self.update_auto_find_healing(index, &data)
@@ -5243,14 +5264,20 @@ impl World {
             o.position,
             [angle.cos(), angle.sin()],
             inputs,
-            |x, y| terrain.sample(x, y).expect("bounded core position").height,
+            |x, y| terrain.sample(x, y).expect("finite core position").height,
         );
         let projectile = self
             .projectiles
             .as_ref()
             .is_some_and(|p| p.flights.contains_key(&id) || p.missiles.contains_key(&id));
+        // PhysicsBehavior::update destroys invalid transforms; spent missiles may
+        // continue flying outside the map at MinSpeed.
+        if result.position.iter().any(|v| !v.is_finite()) {
+            self.queue_destroy(id);
+            return SLEEP_NONE;
+        }
         self.set_position(id, result.position)
-            .expect("bounded physics position");
+            .expect("finite physics position");
         if let Some(tumble) = result.orientation.filter(|_| !projectile) {
             self.partition
                 .as_mut()
@@ -6883,6 +6910,16 @@ impl World {
         word(self.next_message as u32);
         word(self.next_object_id);
         word(self.next_group_id);
+        word(
+            self.deposit_upgrade
+                .as_ref()
+                .map_or(0, |name| name.len() as u32),
+        );
+        if let Some(name) = &self.deposit_upgrade {
+            for byte in name.bytes() {
+                word(u32::from(byte));
+            }
+        }
         for v in self.hash_upgrades() {
             word(v);
         }
@@ -6971,6 +7008,8 @@ impl World {
                 opt(o.contained_by),
                 u32::from(o.spy_active),
                 o.spy_deactivate,
+                o.deposit.on_frame,
+                u32::from(o.deposit.award) | u32::from(o.deposit.initialized) << 1,
                 o.vision_spied.values().filter(|&&n| n > 0).count() as u32,
                 opt(o.team.map(|t| t as u32)),
                 opt(o.team_instance),
@@ -7288,6 +7327,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
             update && data.scan_range.is_finite() && data.scan_frames <= 1_000_000
         }
         ModuleData::Transport { data, .. } => update && data.slots >= 0,
+        ModuleData::AutoDeposit { .. } => update,
         ModuleData::AutoHeal { data, .. } => {
             update && data.healing_delay >= 1 && data.radius.is_finite() && data.radius >= 0.0
         }

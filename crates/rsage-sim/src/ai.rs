@@ -945,13 +945,17 @@ impl<'c, W: World> Bound<'_, 'c, W> {
                 .push("attack: weapon not in ported subset");
             return sm::FAILURE; // chooseWeapon would succeed in the original
         }
-        let slot = self.choose_attack_weapon(victim);
-        let Some(slot) = slot.filter(|&slot| self.world.slot_fires(self.id, slot)) else {
+        // chooseWeapon fails (no weapon can target the victim, or it is outside every
+        // weapon's target pitch): STATE_FAILURE.
+        let Some(slot) = self.choose_attack_weapon(victim) else {
+            return sm::FAILURE;
+        };
+        if !self.world.slot_fires(self.id, slot) {
             self.effects
                 .boundaries
                 .push("attack: selected weapon slot unsupported");
             return sm::FAILURE;
-        };
+        }
         self.effects.reset_max_shots.push(slot);
         self.ai.locked_on_enter = self.world.weapon_lock(self.id).filter(|&s| s == slot);
         let context = VictimContext {
@@ -1026,13 +1030,17 @@ impl<'c, W: World> Bound<'_, 'c, W> {
             }
             return sm::FAILURE;
         }
-        let slot = self.choose_attack_weapon(victim);
-        let Some(slot) = slot.filter(|&slot| self.world.slot_fires(self.id, slot)) else {
+        // chooseWeapon fails (no weapon can target the victim, or it is outside every
+        // weapon's target pitch): STATE_FAILURE.
+        let Some(slot) = self.choose_attack_weapon(victim) else {
+            return sm::FAILURE;
+        };
+        if !self.world.slot_fires(self.id, slot) {
             self.effects
                 .boundaries
                 .push("attack: selected weapon slot unsupported");
             return sm::FAILURE;
-        };
+        }
         // A locked entry weapon must stay current; a finite shot count must remain.
         if self.ai.locked_on_enter.is_some_and(|locked| locked != slot)
             || self.world.max_shots(self.id, slot) <= 0
@@ -2560,7 +2568,9 @@ impl Ai {
         forbid_player: bool,
         source: CommandSource,
     ) -> bool {
-        if !self.allowed(world.effectively_dead(id), forbid_player, source) || !mobile {
+        if !self.allowed(world.effectively_dead(id), forbid_player, source)
+            || (!mobile && !self.defers_chinook_command())
+        {
             return false;
         }
         if let Some(m) = self.motion.as_mut() {

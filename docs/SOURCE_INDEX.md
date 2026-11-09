@@ -33,6 +33,7 @@ SHA-256 of every file they read.
 | Dozer construction, sell, repair | DozerAIUpdate, BuildAssistant, ActionManager, Energy, Money, ProductionUpdate | sim/construction, objects/construction, sell | [CONSTRUCTION](CONSTRUCTION.md) |
 | Production and exits | ProductionUpdate, DefaultProductionExitUpdate, SupplyCenterProductionExitUpdate, Player | sim/production, objects/production, spawn | [PRODUCTION](PRODUCTION.md) |
 | Supply docks and trucks | DockUpdate, Supply*DockUpdate, SupplyTruckAIUpdate, ChinookAIUpdate, AIDock | sim/supply, ai/dock, ai/truck, objects/supply | [PRODUCTION](PRODUCTION.md#usa-supply-gathering) |
+| Oil income | AutoDepositUpdate, Player::becomingTeamMember | objects/deposit, objects/ability | [PRODUCTION](PRODUCTION.md#oil-derrick-income) |
 | Projectiles | DumbProjectileBehavior, BezierSegment, BezFwdIterator | sim/projectile, bezier, objects/projectile | [PROJECTILE](PROJECTILE.md) |
 | Missiles, base defense | MissileAIUpdate, AssistedTargetingUpdate, WeaponSet | sim/missile, objects/missile | [PROJECTILE](PROJECTILE.md#guided-missiles-tomahawk) |
 | Contain, healing | OpenContain, TransportContain, GarrisonContain, ChinookAIUpdate, AutoHealBehavior, AutoFindHealingUpdate | objects/contain, ai/chinook, heal | [TRANSPORT](TRANSPORT.md) |

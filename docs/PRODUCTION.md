@@ -108,9 +108,27 @@ PRODUCTION; AI gatherer assignment and replacements are in
 [SCRIPTS](SCRIPTS.md#economy-production-lifecycle). Not ported: takeoff/landing, the
 supply-lines upgrade boost, stealth grants, the depleted-supplies voice, drawable
 stock displays, dock crippling and sabotage, captured or destroyed centers (their
-manager cleanup in the original is undefined), `findClosestByKindOf` order ties and temporary move states. Aircraft
-goal cells do not exist, so several flyers can share a spot. `ImmortalBody` loads
-as the ported body; its damage floor is unported. Sources: [SOURCE_INDEX](SOURCE_INDEX.md).
+manager cleanup in the original is undefined), `findClosestByKindOf` order ties.
+Regroup orders use the AI's temporary move state when another task is running, and
+ignore dead trucks. Aircraft goal cells do not exist, so several flyers can share
+a spot. `ImmortalBody` loads as the ported body; its damage floor is unported.
+Sources: [SOURCE_INDEX](SOURCE_INDEX.md).
+
+## Oil derrick income
+
+`AutoDepositUpdate` runs in the shared object world. Its constructor starts
+`DepositTiming`; the first elapsed period arms `InitialCaptureBonus`, including
+while neutral. `Player::becomingTeamMember` on capture restarts the period and pays
+that bonus once. A complete, non-neutral object then pays `DepositAmount` every
+period when `ActualMoney` is set. `UpgradedBoost` follows the original first-template
+cache; upgraded cash includes the boost, while money-earned score counts the base
+amount. Presentation text is outside the simulation.
+
+Local integration evidence: `abilities::ranger_captures_an_oil_derrick` covers the
+bonus, timer restart, recurring income and Lotus recapture without another bonus;
+`oil_capture_can_be_interrupted_and_retried` covers cancelling and retrying the
+Ranger's capture. The stock AI uses the same income path
+([SCRIPTS](SCRIPTS.md#reached-boundaries-of-the-stock-usa-ai)).
 
 ## Repair docks
 

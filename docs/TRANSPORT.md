@@ -27,8 +27,9 @@ and die with it.
 
 Capacity counts `TransportSlotCount` against `Slots` (with extra slots for multi-slot
 riders); a full transport turns later arrivals idle. On death, riders not free to exit
-are killed, or destroyed outright with `DestroyRidersWhoAreNotFreeToExit`. Physics and locomotors do not run
-for riders while out of the world; damage events raised in death callbacks are emitted
+are killed, or destroyed outright with `DestroyRidersWhoAreNotFreeToExit`; a death
+during a sleepy update queues destruction until that update completes. Physics and
+locomotors do not run for riders while out of the world; damage events raised in death callbacks are emitted
 at the end of the frame.
 
 ## Not ported
@@ -77,9 +78,10 @@ the target roof plus `MinDropHeight`. `ChinookCombatDropState` holds the aircraf
 loses carried supply boxes and grows ropes under gravity, capped by `RopeDropSpeed`,
 using the pristine `RopeStartNN`/`RopeEndNN` bones. `WaitForRopesToDrop`,
 `RopeFinalHeight`, `PerRopeDelayMin` and `PerRopeDelayMax` determine deployment;
-`RappelSpeed` controls the riders. Orders during the drop replace the pending order and execute after
-the rappellers reach terrain. A dying transport cancels its outside rappellers'
-states; passengers still inside follow the transport-death rules.
+`RappelSpeed` controls the riders. `ChinookAIUpdate::aiDoCommand` defers orders before
+the base command checks `isMobile`, so orders during the held drop replace the pending
+order and execute after the rappellers reach terrain. A dying transport cancels its
+outside rappellers' states; passengers still inside follow the transport-death rules.
 
 `AIRappelState` resets physics and clamps descent each frame. A rider reaching a
 building kills up to two enemy occupants. Killing two also kills the attacker;

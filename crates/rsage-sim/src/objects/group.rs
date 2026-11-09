@@ -87,6 +87,14 @@ impl World {
         tighten: bool,
         source: CommandSource,
     ) {
+        // ChinookAIUpdate defers before privateFollowPath/privateTightenToPosition
+        // test isMobile; ordinary held or disabled members ignore the order.
+        if !self
+            .object(id)
+            .is_some_and(|o| self.is_mobile(o) || o.ai().is_some_and(Ai::defers_chinook_command))
+        {
+            return;
+        }
         self.command(id, source, |ai, view, rng, effects, data, ctx| {
             let ModuleData::AiUpdate {
                 forbid_player_commands,
@@ -316,6 +324,7 @@ impl World {
             self.adjust_group_destination(&m, &mut dest, Some(goal));
             clamp(&mut dest, e.lo, e.hi, self.partition_cell_size * 0.5);
             let id = m.mover.id;
+            let mobile = self.object(id).is_some_and(|o| self.is_mobile(o));
             self.command(id, source, |ai, view, rng, effects, data, ctx| {
                 let ModuleData::AiUpdate {
                     forbid_player_commands,
@@ -331,7 +340,7 @@ impl World {
                     effects,
                     ctx,
                     dest,
-                    true,
+                    mobile,
                     forbid_player_commands,
                     source,
                 )

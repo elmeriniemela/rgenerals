@@ -1016,8 +1016,17 @@ impl World {
     /// and team follow the new owner, and it looks for them.
     pub(super) fn capture_object(&mut self, target: u32, player: u32) {
         self.cancel_all_production(target);
+        if self.set_object_team(target, player) {
+            // onCapture: the new owner's score keeper.
+            self.score_captured(target, player);
+        }
+    }
+    /// `Object::setTeam` to `player`'s default team: power follows the owner
+    /// (becomingTeamMember), a derrick may pay its capture bonus, and the object looks
+    /// for its new owner. False when the object is gone.
+    pub(super) fn set_object_team(&mut self, target: u32, player: u32) -> bool {
         let Some(index) = self.index(target) else {
-            return;
+            return false;
         };
         let o = self.objects[index].as_ref().unwrap();
         let (old, template, complete) = (
@@ -1048,9 +1057,9 @@ impl World {
             move_power(old, -1);
             move_power(player, 1);
         }
-        // onCapture: the new owner's score keeper.
-        self.score_captured(target, player);
+        self.award_capture_bonus(index, player);
         self.handle_shroud(target);
+        true
     }
     /// `Object::setDisabledUntil(DISABLED_HACKED)`; the first disabling edge takes a
     /// power plant's production away (`onDisabledEdge`).

@@ -159,6 +159,71 @@ fn ranger_capture() {
     }));
 }
 
+/// A Ranger captures a neutral oil derrick (AutoDepositUpdate): its first deposit period
+/// has passed, so the capture pays the $1000 InitialCaptureBonus at once and restarts
+/// the timer; then the derrick pays $200 every 12 seconds.
+#[test]
+fn ranger_captures_an_oil_derrick() {
+    play(json!({
+        "money": [[1, 5000], [2, 0]],
+        "objects": [
+            [1, 1, "AmericaBarracks", [1000.0, 1000.0, 40.0]],
+            [2, 1, "AmericaPowerPlant", [1000.0, 1300.0, 40.0]],
+            [3, 1, "AmericaInfantryRanger", [1150.0, 1000.0, 40.0]],
+            [4, 1000, "TechOilDerrick", [1300.0, 1000.0, 40.0]],
+            [5, 2, "ChinaInfantryBlackLotus", [1600.0, 1000.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_InfantryCaptureBuilding"}],
+            [1700, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [1701, 1, {"type": "do_special_power_at_object", "power": "SpecialAbilityRangerCaptureBuilding", "target": 4, "source": null}],
+            [3300, 1, {"type": "do_move_to", "position": [800.0, 800.0, 40.0]}],
+            [3400, 2, {"type": "create_selected_group", "new_group": true, "objects": [5]}],
+            [4000, 2, {"type": "do_special_power_at_object", "power": "SpecialAbilityBlackLotusCaptureBuilding", "target": 4, "source": null}],
+        ],
+        "expect": [
+            {"tick": 2552, "object": 4, "see": "The neutral derrick pays nobody", "player": 1000},
+            {"tick": 2552, "object": 1, "see": "Player 1 paid for the capture upgrade", "money": 4000},
+            {"tick": 2553, "object": 4, "see": "The Ranger captured the derrick", "player": 1},
+            {"tick": 2553, "object": 1, "see": "The capture bonus is paid at once", "money": 5000},
+            {"tick": 2912, "object": 1, "see": "The capture restarted the deposit timer", "money": 5000},
+            {"tick": 2913, "object": 1, "see": "Twelve seconds later the derrick pays $200", "money": 5200},
+            {"tick": 3273, "object": 1, "see": "And again", "money": 5400},
+            {"tick": 3999, "object": 4, "see": "The derrick belongs to its first captor", "player": 1},
+            {"tick": 5500, "object": 4, "see": "Lotus recaptures the derrick without another initial bonus", "player": 2, "money": 400, "score": 400},
+            {"tick": 5500, "object": 1, "see": "The old owner stops receiving deposits", "money": 6200},
+        ],
+    }));
+}
+
+/// Stopping a Ranger cancels capture without transferring ownership or paying a bonus.
+#[test]
+fn oil_capture_can_be_interrupted_and_retried() {
+    play(json!({
+        "money": [[1, 5000]],
+        "objects": [
+            [1, 1, "AmericaBarracks", [1000, 1000, 40]],
+            [2, 1, "AmericaPowerPlant", [1000, 1300, 40]],
+            [3, 1, "AmericaInfantryRanger", [1150, 1000, 40]],
+            [4, 1000, "TechOilDerrick", [1300, 1000, 40]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_InfantryCaptureBuilding"}],
+            [1700, 1, {"type": "create_selected_group", "new_group": true, "objects": [3]}],
+            [1701, 1, {"type": "do_special_power_at_object", "power": "SpecialAbilityRangerCaptureBuilding", "target": 4, "source": null}],
+            [1800, 1, {"type": "do_stop"}],
+            [3100, 1, {"type": "do_special_power_at_object", "power": "SpecialAbilityRangerCaptureBuilding", "target": 4, "source": null}],
+        ],
+        "expect": [
+            {"tick": 3000, "object": 4, "see": "The interrupted capture leaves the derrick neutral", "player": 1000},
+            {"tick": 3000, "object": 1, "see": "No capture bonus was paid", "money": 4000},
+            {"tick": 4300, "object": 4, "see": "Retrying completes capture", "player": 1},
+        ],
+    }));
+}
+
 /// TEAM_HUNT_WITH_COMMAND_BUTTON: a scripted Colonel Burton scans for the closest enemy
 /// his timed charge can take, walks over and blows it up, then rescans and charges the
 /// farther one once the charge is ready again.

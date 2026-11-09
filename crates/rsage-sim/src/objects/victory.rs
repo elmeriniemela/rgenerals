@@ -97,7 +97,7 @@ impl World {
         }
     }
     /// `Player::killPlayer`: no more useful OCL spawns, every remaining object dies
-    /// (tech buildings would change sides), and the money is withdrawn.
+    /// (tech buildings turn neutral), and the money is withdrawn.
     fn kill_player(&mut self, player: u32) {
         self.dead_players.insert(player);
         let doomed: Vec<u32> = self
@@ -106,8 +106,9 @@ impl World {
             .map(|o| o.actor.id)
             .collect();
         for id in doomed {
+            // Team::killTeam: tech buildings go back to the neutral player.
             if self.templates[self.object(id).unwrap().template].is_kind_of("TECH_BUILDING") {
-                self.boundary(id, "victory: defeated tech buildings do not change sides");
+                self.set_object_team(id, MAP_PLAYER_BASE);
                 continue;
             }
             self.kill_object(id);

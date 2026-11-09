@@ -259,13 +259,9 @@ impl<W: World> TruckBound<'_, '_, W> {
         else {
             return sm::FAILURE;
         };
+        // aiMoveToPosition from the AI: a busy truck takes a 20-second temporary
+        // AI_MOVE_TO, and the dead ignore it.
         let (world, id) = (self.world, self.id);
-        if !self.ai.state().is_some_and(|s| s == AI_IDLE) {
-            self.effects
-                .boundaries
-                .push("supply: temporary move state not ported");
-            return sm::FAILURE;
-        }
         self.ai.move_command(
             world,
             id,

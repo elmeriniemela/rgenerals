@@ -18,8 +18,10 @@ Registration prepends master and dirty lists. Initial coverage is primed before
 the first frame, as in GameLogic startup. Transform setters change authoritative
 positions immediately; range queries read those positions. Cell updates remain
 deferred until after sleepy updates, in original dirty-list order. Destroying an
-object removes all coverage and pending dirty membership. Tiny transforms dirty
-coverage only when an individual XYZ or orientation difference exceeds 0.01;
+object removes all coverage and pending dirty membership. Finite off-map transforms
+remain valid; coverage clips to the partition and objects can return to it
+(`finite_off_map_transforms_leave_cells_and_can_return`, source-derived).
+Tiny transforms dirty coverage only when an individual XYZ or orientation difference exceeds 0.01;
 successive tiny differences do not accumulate against the last registered cell.
 
 All three footprints are ported: small geometry's clamped square, sphere/cylinder's

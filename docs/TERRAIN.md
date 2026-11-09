@@ -205,8 +205,9 @@ are not implemented.
 
 Height sampling floors `coordinate * 0.1f`, adds the map border, selects the
 triangle with `fy > fx` and uses the original operation order. The outer rows
-clip to the nearest sample and return an up normal. Normal smoothing retains
-X3's repeated `d6-d0` delta. Normalization ports the Win32/x86 WWMath inverse
+clip to the nearest sample and return an up normal, including finite coordinates
+far outside the map (`off_map_ground_queries_keep_the_edge_height`, source-derived).
+Normal smoothing retains X3's repeated `d6-d0` delta. Normalization ports the Win32/x86 WWMath inverse
 square root instruction arithmetic under 24-bit x87 precision, rather than the
 non-Windows fallback. Cliff and maximum-cell queries instead truncate
 `coordinate / 10.0f` and clamp to a cell. These are deliberately different rules.

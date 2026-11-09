@@ -23,9 +23,10 @@ managers; its dock exists from site creation), its other create modules, its upg
 from creation. Barracks,
 supply center and war factory are covered by [PRODUCTION](PRODUCTION.md) and `base::base_expansion`.
 
-The command validates the builder's command set, idles the dozer, checks money and
-legal placement, and uses the shared object factory (including module constructor
-random draws and wake frames). A site starts at one health, zero construction
+A missing prerequisite rejects the request normally, including an AI rebuild while
+its supply center is being replaced. The command validates the builder's command
+set, idles the dozer, checks money and legal placement, and uses the shared object
+factory (including module constructor random draws and wake frames). A site starts at one health, zero construction
 percent and awaiting construction. Creation withdraws its cost. Placement checks
 original narrow collisions, structure bib/factory-exit overlaps, quick reachability,
 30/10-unit footprint samples, restricted tiles, cliffs/water, map edges and height

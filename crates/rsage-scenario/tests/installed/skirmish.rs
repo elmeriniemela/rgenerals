@@ -52,7 +52,7 @@ fn usa_ai_destroys_an_idle_player() {
             // The live Spectre deployment updates participate in the source's tied scheduler;
             // hurt idle AI infantry leave to heal at its Barracks (AutoFindHealingUpdate);
             // its Strategy Center shells under Bombardment (BattlePlanUpdate::enableTurret).
-            {"tick": 19100, "object": 147, "see": "The AI's score: what it built, earned and destroyed", "score": 48820},
+            {"tick": 19100, "object": 147, "see": "The AI's score: what it built, earned and destroyed", "score": 63400},
             {"tick": 54000, "object": 147, "see": "The USA AI completes the long run with no unsupported path and remains the winner", "winner": 2},
         ],
     }));
@@ -93,7 +93,7 @@ fn player_defeats_the_usa_ai() {
             {"tick": 1500, "object": 914, "see": "is destroyed", "removed": true},
             {"tick": 1500, "object": 916, "see": "Its first Power Plant is finished", "unit": "AmericaPowerPlant", "construction": -1.0},
             {"tick": 2400, "object": 916, "see": "and destroyed", "removed": true},
-            {"tick": 2400, "object": 902, "see": "The AI's Rangers destroyed a Crusader", "removed": true},
+            {"tick": 2400, "object": 902, "see": "The AI's Rangers destroyed a Crusader", "dead": true},
             {"tick": 2400, "object": 1071, "see": "It built a Supply Center", "unit": "AmericaSupplyCenter", "player": 2},
             {"tick": 3000, "object": 1164, "see": "Its next plant site is destroyed", "removed": true},
             {"tick": 3000, "object": 913, "see": "and the idle Crusaders destroyed its dozer", "removed": true},
@@ -134,9 +134,8 @@ fn script_team_attacks_an_area() {
     }));
 }
 
-/// Two stock USA AIs fight on Tournament Desert. Transport riders are held, so they
-/// ignore their team's path and hunt orders (`Object::isMobile`) and the wave's team
-/// goes idle with its transport; player 1's waves wipe out player 2 after 16.5 minutes.
+/// Two stock USA AIs fight: oil income funds player 2's win. The losing AI replaces
+/// a destroyed Strategy Center and dozers while its base comes under sustained attack.
 #[test]
 fn usa_ai_defeats_the_usa_ai() {
     play(json!({
@@ -145,7 +144,42 @@ fn usa_ai_defeats_the_usa_ai() {
         "allowed_boundaries": ["move: findGroundPath uninitialized neighbor cost read", "move: tightenPath uninitialized position read"],
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1, "ai": true}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
         "expect": [
-            {"tick": 29700, "object": 147, "see": "Player 1's rebuilt Command Center stands and player 1 wins", "player": 1, "health": 5000.0, "defeated": false, "winner": 1},
+            {"tick": 18000, "object": 115, "see": "Player 2's capture team took an oil derrick", "unit": "TechOilDerrick", "player": 2},
+            {"tick": 24000, "object": 1648, "see": "Player 1 lost its first Strategy Center site", "removed": true},
+            {"tick": 24000, "object": 2395, "see": "Its replacement is complete", "unit": "AmericaStrategyCenter", "player": 1, "construction": -1.0},
+            {"tick": 27000, "object": 144, "see": "Player 1 lost its starting dozer", "removed": true},
+            {"tick": 27000, "object": 3590, "see": "Its Command Center trained a replacement", "unit": "AmericaVehicleDozer", "player": 1},
+            {"tick": 30000, "object": 3590, "see": "That dozer was lost too", "removed": true},
+            {"tick": 33000, "object": 3905, "see": "The losing AI replaces it again", "unit": "AmericaVehicleDozer", "player": 1},
+            {"tick": 39000, "object": 147, "see": "Player 1's Command Center eventually falls", "removed": true},
+            {"tick": 39000, "object": 148, "see": "Player 2 wins the contested match", "player": 2, "defeated": false, "winner": 2},
+        ],
+    }));
+}
+
+/// Loss of the stock build-list's supply and production buildings triggers rebuilds.
+#[test]
+fn usa_ai_replaces_supply_and_production() {
+    play(json!({
+        "map_objects": true,
+        "allowed_boundaries": ["move: findGroundPath uninitialized neighbor cost read", "move: tightenPath uninitialized position read"],
+        "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
+        "messages": [
+            [9000, 2, {"type": "create_selected_group", "new_group": true, "objects": [151]}],
+            [9001, 2, {"type": "sell"}],
+            [9002, 2, {"type": "create_selected_group", "new_group": true, "objects": [152]}],
+            [9003, 2, {"type": "sell"}],
+            [9004, 2, {"type": "create_selected_group", "new_group": true, "objects": [158]}],
+            [9005, 2, {"type": "sell"}],
+        ],
+        "expect": [
+            {"tick": 9000, "object": 151, "see": "The original supply center is complete", "unit": "AmericaSupplyCenter", "construction": -1.0},
+            {"tick": 10000, "object": 151, "see": "The supply center was sold", "removed": true},
+            {"tick": 10000, "object": 152, "see": "The barracks was sold", "removed": true},
+            {"tick": 10000, "object": 158, "see": "The war factory was sold", "removed": true},
+            {"tick": 18000, "object": 192, "see": "The AI rebuilt its supply center", "unit": "AmericaSupplyCenter", "player": 2, "construction": -1.0},
+            {"tick": 18000, "object": 193, "see": "The AI rebuilt its barracks", "unit": "AmericaBarracks", "player": 2, "construction": -1.0},
+            {"tick": 18000, "object": 198, "see": "The AI rebuilt its war factory", "unit": "AmericaWarFactory", "player": 2, "construction": -1.0},
         ],
     }));
 }

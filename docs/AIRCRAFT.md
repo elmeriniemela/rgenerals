@@ -239,7 +239,8 @@ in `parseLocomotorSet`). `LeafletDropBehavior` takes its start frame (creation +
 and, before it, its update sleeps forever, so the stock canister acts only in `onDie`
 when `HeightDieUpdate` kills it: `doDisableAttack` gives every enemy INFANTRY or VEHICLE
 within AffectRadius (bounding sphere, from the canister's position) DISABLED_EMP for
-DisabledDuration. A disabled unit keeps its orders but does not run them. Evidence:
+DisabledDuration. A disabled unit keeps its existing orders but does not run them;
+`Object::isMobile` rejects new move orders until recovery. Evidence:
 `aircraft::leaflet_drop_disables_enemies`. Not ported: the leaflet particle system and
 the visual EMP state.
 

@@ -969,6 +969,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::PointDefenseLaser { .. } => ("PointDefenseLaserUpdate", true),
                 ModuleData::Poisoned { .. } => ("PoisonedBehavior", true),
                 ModuleData::PilotFindVehicle { .. } => ("PilotFindVehicleUpdate", true),
+                ModuleData::AutoDeposit { .. } => ("AutoDepositUpdate", true),
                 ModuleData::Topple { .. } => ("ToppleUpdate", true),
                 ModuleData::Countermeasures { .. } => ("CountermeasuresBehavior", true),
                 ModuleData::OclUpdate { .. } => ("OCLUpdate", true),

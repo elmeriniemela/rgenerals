@@ -240,6 +240,31 @@ fn crusader_victory() {
     }));
 }
 
+/// Losing the last victory-counting structure returns tech buildings to neutral
+/// without killing them, as Team::killTeam does during Player::killPlayer.
+#[test]
+fn defeated_player_returns_tech_buildings_to_neutral() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "victory": true,
+        "objects": [
+            [1, 1, "AmericaPowerPlant", [1000, 1000, 40]],
+            [2, 2, "AmericaPowerPlant", [1000, 1300, 40]],
+            [3, 2, "TechOilDerrick", [1300, 1000, 40]],
+        ],
+        "messages": [
+            [400, 2, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [401, 2, {"type": "sell"}],
+        ],
+        "expect": [
+            {"tick": 399, "object": 3, "see": "The owned derrick pays before defeat", "player": 2, "money": 200},
+            {"tick": 600, "object": 2, "see": "The last enemy structure was sold", "removed": true},
+            {"tick": 600, "object": 3, "see": "Defeat returns the intact derrick to neutral", "player": 1000, "dead": false},
+            {"tick": 600, "object": 1, "see": "Player 1 wins", "winner": 1},
+        ],
+    }));
+}
+
 /// A produced Humvee kills an enemy Ranger and then a power plant with its turret gun,
 /// holding and recentering the turret when stopped.
 #[test]

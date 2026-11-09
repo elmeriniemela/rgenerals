@@ -346,6 +346,29 @@ fn die_mux(fields: &[Entry]) -> Result<rsage_sim::objects::death::DieMux> {
         required_status: flags(fields, "RequiredStatus", statuses, &[]),
     })
 }
+/// `parseUpgradePair`: each `UpgradedBoost = UpgradeType:<name> Boost:<amount>`.
+fn upgrade_pairs(fields: &[Entry]) -> Result<Vec<(String, i32)>> {
+    let mut pairs = vec![];
+    for e in fields.iter().filter(|e| e.token == "UpgradedBoost") {
+        let Value::Tokens(tokens) = &e.value else {
+            continue;
+        };
+        let parts: Vec<&str> = tokens
+            .iter()
+            .flat_map(|t| t.split(':'))
+            .filter(|t| !t.is_empty())
+            .collect();
+        let invalid = || Error(format!("UpgradedBoost {tokens:?} is not an upgrade pair"));
+        let [kind, name, boost, amount] = parts[..] else {
+            return Err(invalid());
+        };
+        if !kind.eq_ignore_ascii_case("UpgradeType") || !boost.eq_ignore_ascii_case("Boost") {
+            return Err(invalid());
+        }
+        pairs.push((name.to_owned(), amount.parse().map_err(|_| invalid())?));
+    }
+    Ok(pairs)
+}
 /// The last value of `token` as one name.
 fn field_text(fields: &[Entry], token: &str) -> Option<String> {
     match last(fields, token) {
@@ -599,7 +622,8 @@ fn constructor(
         | "WeaponBonusUpdate"
         | "CleanupHazardUpdate"
         | "PointDefenseLaserUpdate"
-        | "PilotFindVehicleUpdate" => wake(SLEEP_NONE),
+        | "PilotFindVehicleUpdate"
+        | "AutoDepositUpdate" => wake(SLEEP_NONE),
         "NeutronBlastBehavior"
         | "OverchargeBehavior"
         | "PoisonedBehavior"
@@ -1559,6 +1583,14 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     initial_accel: real(fields, "InitialAccelPercent", 0.01),
                     bounce_velocity: real(fields, "BounceVelocityPercent", 0.3),
                 },
+            },
+            "AutoDepositUpdate" => ModuleData::AutoDeposit {
+                tag,
+                frames: uint(fields, "DepositTiming", 0),
+                amount: int(fields, "DepositAmount", 0),
+                capture_bonus: int(fields, "InitialCaptureBonus", 0),
+                actual_money: boolean(fields, "ActualMoney", true),
+                boost: upgrade_pairs(fields)?,
             },
             "PilotFindVehicleUpdate" => ModuleData::PilotFindVehicle {
                 tag,

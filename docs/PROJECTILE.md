@@ -90,6 +90,10 @@ Defenders track a Humvee and scatter shots at Rangers. A scattered (non-tracking
 that locks re-enters AI_MOVE_TO as `AIStateMachine::setTemporaryState` (the same state,
 20-second limit, the main state updating in the frame it ends).
 
+A spent missile without a detonation weapon can keep flying at `MinSpeed` after
+`MissileAIUpdate::doKillSelf`. Physics retains finite off-map positions and samples
+the terrain edge; it destroys invalid transforms as `PhysicsBehavior::update` does.
+
 ### Lifecycle
 
 | Step | Source | Rust |

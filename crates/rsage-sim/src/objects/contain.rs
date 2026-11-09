@@ -1023,7 +1023,11 @@ impl World {
             for rider in self.riders(id) {
                 if !self.rider_free_to_exit(id, rider) {
                     if data.destroy_riders_not_free {
-                        self.destroy(rider).expect("contained rider exists");
+                        // TheGameLogic->destroyObject: at the end of the update when
+                        // the container dies during one (a shot).
+                        if self.destroy(rider).is_err() {
+                            self.queue_destroy(rider);
+                        }
                     } else {
                         self.kill_object(rider);
                     }

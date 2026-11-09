@@ -649,7 +649,7 @@ fn stealth_fighter_sortie() {
 /// A rank 8 player (PLAYER_SET_RANKLEVEL) buys Leaflet Drop and drops it on an enemy
 /// Ranger and Crusader. The B-52's canister falls until HeightDieUpdate kills it; its
 /// LeafletDropBehavior then disables both (DISABLED_EMP) for 20 seconds, so an order to
-/// move waits until the disable ends. The canister's death also completes the power for
+/// move is ignored until the disable ends. The canister's death also completes the power for
 /// PLAYER_COMPLETED_SPECIAL_POWER, whose script pays one credit.
 #[test]
 fn leaflet_drop_disables_enemies() {
@@ -683,14 +683,16 @@ fn leaflet_drop_disables_enemies() {
             [11, 1, {"type": "do_special_power_at_location", "power": "SuperweaponLeafletDrop", "position": [1620.0, 1000.0, 0.0], "angle": 0.0, "source": 900}],
             [700, 2, {"type": "create_selected_group", "new_group": true, "objects": [902, 903]}],
             [701, 2, {"type": "do_move_to", "position": [1650.0, 1400.0, 0.0]}],
+            [1301, 2, {"type": "do_move_to", "position": [1650.0, 1400.0, 0.0]}],
         ],
         "expect": [
             {"tick": 366, "object": 900, "see": "Triggering the power did not complete it", "money": 10000},
             {"tick": 368, "object": 900, "see": "The canister's SpecialPowerCompletionDie did", "money": 10001},
-            {"tick": 800, "object": 903, "see": "Disabled, the Crusader holds its move order", "state": "AI_MOVE_TO", "near": [1655, 1005], "within": 1},
+            {"tick": 800, "object": 903, "see": "Disabled, the Crusader ignores the move order", "state": "AI_IDLE", "near": [1655, 1005], "within": 1},
             {"tick": 800, "object": 902, "see": "and so does the Ranger", "near": [1600, 1000], "within": 1},
-            {"tick": 1300, "object": 903, "see": "The disable ended: it drives off", "near": [1663, 1332], "within": 2},
-            {"tick": 1300, "object": 902, "see": "the Ranger walks", "near": [1663, 1209], "within": 2},
+            {"tick": 1300, "object": 903, "see": "Ending the disable does not replay the rejected order", "state": "AI_IDLE"},
+            {"tick": 2200, "object": 903, "see": "A new order moves the Crusader after recovery", "near": [1650, 1400], "within": 30},
+            {"tick": 2200, "object": 902, "see": "and the Ranger", "near": [1650, 1400], "within": 30},
         ],
     }));
 }

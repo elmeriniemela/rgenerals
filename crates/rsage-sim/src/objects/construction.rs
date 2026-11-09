@@ -451,7 +451,7 @@ impl World {
             return None;
         }
         if !self.prerequisites_met(player, template) {
-            self.boundary(id, "construction: prerequisite missing");
+            // canMakeUnit rejects a temporarily unavailable prerequisite normally.
             return None;
         }
         if spec.maximum > 0

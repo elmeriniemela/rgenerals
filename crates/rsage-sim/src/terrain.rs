@@ -156,12 +156,18 @@ impl Terrain {
     fn cell(&self, x: f32, y: f32) -> [i32; 2] {
         // isCliffCell/getMaxCellHeight truncate x/10, unlike ground height's floor(x*0.1).
         [
-            ((x / XY_SCALE) as i32 + self.border).clamp(0, self.width - 2),
-            ((y / XY_SCALE) as i32 + self.border).clamp(0, self.height - 2),
+            ((x / XY_SCALE) as i32)
+                .saturating_add(self.border)
+                .clamp(0, self.width - 2),
+            ((y / XY_SCALE) as i32)
+                .saturating_add(self.border)
+                .clamp(0, self.height - 2),
         ]
     }
     pub fn sample(&self, x: f32, y: f32) -> Result<Sample, String> {
-        validate(&[x, y])?;
+        if !x.is_finite() || !y.is_finite() {
+            return Err("invalid terrain coordinates".into());
+        }
         let [cx, cy] = self.cell(x, y);
         let max_cell_height = self
             .at(cx, cy)
@@ -177,8 +183,8 @@ impl Terrain {
         let yf = fast_float_floor(yd);
         let fx = xd - xf;
         let fy = yd - yf;
-        let ix = xf as i32 + self.border;
-        let iy = yf as i32 + self.border;
+        let ix = (xf as i32).saturating_add(self.border);
+        let iy = (yf as i32).saturating_add(self.border);
         let (height, normal) = if ix > self.width - 3 || iy > self.height - 3 || iy < 1 || ix < 1 {
             (self.clipped_height(ix, iy), [0.0, 0.0, 1.0])
         } else {

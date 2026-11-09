@@ -3,7 +3,8 @@
 The original non-turret aim/fire state sequence (`AIAttackAimAtTargetState`,
 `AIAttackFireWeaponState`) runs inside AI_ATTACK_OBJECT in the object world
 ([OBJECTS](OBJECTS.md#message-and-frame-loop)); turreted vehicles add the turret AI
-below.
+below. A failed weapon choice (including target pitch) ends the attack normally;
+a selected weapon whose firing path is unported still records a boundary.
 
 ## Ground-position attacks
 

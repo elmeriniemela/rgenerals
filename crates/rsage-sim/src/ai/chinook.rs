@@ -178,6 +178,16 @@ pub(super) fn definitions() -> Vec<Definition> {
         .collect()
 }
 impl Ai {
+    /// ChinookAIUpdate::aiDoCommand stores orders before the base private command's
+    /// isMobile check, including while DISABLED_HELD keeps it steady for rappelling.
+    pub fn defers_chinook_command(&self) -> bool {
+        self.s.chinook.as_ref().is_some_and(|c| {
+            matches!(
+                c.flight,
+                Flight::TakingOff | Flight::Landing | Flight::Dropping
+            )
+        })
+    }
     #[allow(clippy::too_many_arguments)]
     pub(super) fn chinook_command<W: World>(
         &mut self,
@@ -189,10 +199,7 @@ impl Ai {
         order: Order,
     ) {
         let flight = self.s.chinook.as_ref().unwrap().flight;
-        if matches!(
-            flight,
-            Flight::TakingOff | Flight::Landing | Flight::Dropping
-        ) {
+        if self.defers_chinook_command() {
             self.s.chinook.as_mut().unwrap().pending = Some(order);
             return;
         }

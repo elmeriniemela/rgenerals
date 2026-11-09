@@ -471,7 +471,7 @@ impl Partition {
             for x in 0..r {
                 for (lo, hi, row) in [(-x, x, y), (-x, x, -y), (-y, y, x), (-y, y, -x)] {
                     for col in lo..=hi {
-                        add([center[0] + col, center[1] + row]);
+                        add([center[0].saturating_add(col), center[1].saturating_add(row)]);
                     }
                 }
                 if dec >= 0 {
@@ -585,9 +585,7 @@ impl Partition {
     }
 }
 fn valid_transform(p: [f32; 3], angle: f32) -> bool {
-    p.into_iter()
-        .chain([angle])
-        .all(|v| v.is_finite() && v.abs() <= 100_000.0)
+    p.into_iter().chain([angle]).all(|v| v.is_finite())
 }
 /// PartitionManager::calcMinRadius: the smallest distance, in whole cells, between
 /// any points of cell (0, 0) and cell `cur`. Double arithmetic runs at PC_24.

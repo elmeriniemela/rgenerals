@@ -1,10 +1,9 @@
 # Status: capabilities and coverage
 
-Milestones 1, 2, 4 and 5 of [PLAN](PLAN.md#milestones) are done (4 and 5 for USA); 3 is a preview
-([TERRAIN](TERRAIN.md#remaining-scope)). Milestone 6, the first complete skirmish, is active: the rest
-of the USA tech tree remains. It is done when the stock AI reaches no unported boundaries on Tournament
-Desert under active opposition, whole-skirmish victory and defeat tests pass and fog has headless
-acceptance; user play-testing follows. Next task: [NEXT](NEXT.md); checks: [WORKFLOW](WORKFLOW.md).
+Milestones 1, 2, 4 and 5 of [PLAN](PLAN.md#milestones) are done (4 and 5 for USA);
+3 is a [preview](TERRAIN.md#remaining-scope). Milestone 6 awaits fog acceptance and user play-testing.
+Acceptance: stock AI under opposition on Tournament Desert without unported paths, skirmish victory/defeat,
+and headless fog checks. Next: [NEXT](NEXT.md); checks: [WORKFLOW](WORKFLOW.md).
 
 Evidence: **S** synthetic, **D** source-derived (extracted original routines), **L** local game data; none is stock-executable (D32).
 
@@ -30,6 +29,7 @@ Evidence: **S** synthetic, **D** source-derived (extracted original routines), *
 | Infantry/vehicle move and group orders | Subset | D, S | [MOVEMENT](MOVEMENT.md) |
 | Dozer construction, cancel/resume, selling, repair | Subset | S, L | [CONSTRUCTION](CONSTRUCTION.md) |
 | Supply gathering (Chinook, China truck, GLA Worker) | Subset | S, L | [PRODUCTION](PRODUCTION.md#usa-supply-gathering) |
+| Oil derrick capture bonuses and periodic income | Subset | L | [PRODUCTION](PRODUCTION.md#oil-derrick-income) |
 | Unit production, exits, doors, rally points | Subset | S, L | [PRODUCTION](PRODUCTION.md) |
 | Infantry death lifecycle | Subset | D | [OBJECTS](OBJECTS.md#infantry-death-lifecycle) |
 | Vehicle/structure death effects and debris | Subset | D | [OBJECTS](OBJECTS.md#death-effects-and-objectcreationlists) |

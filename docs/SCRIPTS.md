@@ -290,9 +290,19 @@ as sole winner. The test owns tick and score expectations.
 evidence: player-controlled Crusaders destroy the AI's Command Center, power and
 replacement construction while its Rangers fight back and destroy a tank. After
 losing its dozer, the AI runs `SELL_EVERYTHING`; removal of its last structure
-defeats it and makes player 1 the winner. The test also permits the deferred helicopter
-death smoke/sound presentation note when defeat kills its Chinooks. This early base
-assault does not establish later-wave recovery or reinforcement coverage.
+defeats it and makes player 1 the winner. This early base
+assault complements the later recovery coverage below.
+
+`skirmish::usa_ai_defeats_the_usa_ai` supplies local integration evidence under
+sustained opposition: a capture team takes an oil derrick, and the losing AI
+replaces a destroyed Strategy Center site and successive lost dozers before the
+opponent wins. Oil income affects production and the outcome, through
+[AutoDepositUpdate](PRODUCTION.md#oil-derrick-income). It rejects unsupported
+boundaries except the documented pathfinder undefined reads.
+`usa_ai_replaces_supply_and_production` sells the AI's supply center, barracks and
+war factory through player commands, then checks their completed replacements.
+`processBaseBuilding` detects the missing objects and applies its rebuild delay;
+temporarily missing prerequisites reject construction normally and can be retried.
 
 TEAM_HAS_UNITS (`ScriptConditions::evaluateHasUnits`, `Team::hasAnyUnits`) tests the
 calling/condition team when its name matches; otherwise it tests every instance of
@@ -329,7 +339,7 @@ garrison the bunker, industrial building and hangar. A synthetic test covers the
 lost-object cache. SKIRMISH_TECH_BUILDING_WITHIN_DISTANCE keeps its first answer
 (a non-allied KINDOF_TECH_BUILDING within the area's radius plus the distance, 2D from
 its center); in the stock opening it finds an oil derrick and the AI trains a capture team
-whose move and capture orders are not ported. SKIRMISH_UNOWNED_FACTION_UNIT_EXISTS counts
+whose hunt uses the Ranger capture command button. SKIRMISH_UNOWNED_FACTION_UNIT_EXISTS counts
 the neutral player's DISABLED_UNMANNED objects, always zero while pilot sniping is not
 ported.
 
@@ -389,8 +399,10 @@ In a multiplayer (skirmish) game, `GameLogic::update` ends each frame with
 player is defeated once it has no live structure that counts for victory
 (`STRUCTURE` + `MP_COUNT_FOR_VICTORY`, not effectively dead, not pending destruction);
 the frame it happens `Player::killPlayer` kills every remaining object, empties the
-player's money and stops its object-creation lists from spawning useful objects
-(`RequiresLivePlayer`). When at most one side is left the game is effectively over.
+player's money, returns its tech buildings to the neutral player, and stops its
+object-creation lists from spawning useful objects (`RequiresLivePlayer`).
+`combat::defeated_player_returns_tech_buildings_to_neutral` checks the intact
+derrick's ownership after defeat. When at most one side is left the game is effectively over.
 Evidence is source-derived logic plus the stock-data `combat::crusader_victory` test; no
 stock executable was used. In it a Crusader destroys the enemy's only power plant (tick
 1370); at the end of that frame the enemy is defeated and its Humvee is killed.
@@ -408,9 +420,8 @@ A scenario enables the rules with `"victory": true`; its players are the owners 
 scenario's objects (and of its construction setup). Distinct players are never allied.
 
 Not ported: observers, the local-player defeat UI and radar, allied victory,
-`hasAnyUnits`/`NOUNITS` rules, script victory/defeat, tech buildings changing sides
-(recorded as a boundary), and object kill order within a defeated team (object ID order is
-used; the original walks the team member list).
+`hasAnyUnits`/`NOUNITS` rules, script victory/defeat, and object kill order within a
+defeated team (object ID order is used; the original walks the team member list).
 
 ## Faction script calls
 
