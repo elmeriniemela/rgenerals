@@ -129,8 +129,7 @@ load two named objects through one catalog and reject the unknown `ChildObject` 
 Reusable sampling retains buffer addresses and inspection hashes. Concurrent BIG
 reads exercise retained archive handles with synchronized seek/read cursors.
 
-The rifle pose sampler is independently checked by extracted
-original C++ routines. Evidence is synthetic/source-derived/local integration,
+Evidence is synthetic/source-derived/local integration,
 **not stock-executable verification or full original AI/module/draw parity**.
 
 The checksum schema `rsage-object-world-state-v4` (spatial/physics/locomotor/movement
@@ -239,7 +238,7 @@ first (a boundary), and the flailing/bouncing model conditions. AI death
 wakes the state machine, deselects the unit, clears weapon conditions and scrubs
 infantry velocity. Destruction unregisters modules, partition, occupancy and goals.
 
-Source-derived Rust timing/draw/filter vectors and synthetic lifecycle tests cover
+Synthetic timing/draw/filter and lifecycle tests cover
 this subset; `combat::ranger_move_attack` covers corpse removal.
 Headless viewer checks retain survivor tracks by ID and verify the first DYING
 ONCE clip, its held final pose, sinking positions and removal against the shared
@@ -289,20 +288,12 @@ frames. No clock, I/O or instrumentation enters the core scheduler.
 
 ### Evidence and inspection
 
-`python3 tools/scheduler.py --check` reproduces six script cases against
-whole original heap/wake methods and selected registration/reschedule fragments.
-Cases cover equality, phase order, erasure, re-registration, self-wake suppression,
-due-now preservation, setup wakes, saturation, unsigned wake addition, nonpositive sleep returns, relative delays
-and AI wake-up rules. Each operation compares heap order, packed priorities,
-module indices, delays, current handle and selected update result.
-
-The original optimized child rebalance forms pointers beyond the vector bounds.
-The oracle selects the author's preserved index-based alternative in that same
-method; Rust uses safe indices with the same comparisons/swaps. Source hashes and
-compiler flags accompany the committed vectors. Lifetimes, list membership and
-callback sleep values in the oracle are synthetic. These are source-derived
-checks, not stock-executable verification. The integrated attack cadence is a
-composition check against separately verified source layers.
+The heap/wake methods and the registration/reschedule fragments follow the source.
+The original optimized child rebalance forms pointers beyond the vector bounds; Rust
+uses safe indices with the same comparisons/swaps as the author's preserved
+index-based alternative in that method. The object-world replay and clone tests and
+the stock-data gameplay tests exercise the order; none is stock-executable
+verification.
 
 ## Death effects and ObjectCreationLists
 
@@ -311,9 +302,8 @@ phases pick an FX, an `ObjectCreationList` and a weapon (fired as a temp weapon 
 object) with the original logic draws, the FINAL
 phase destroys the wreck, and `CreateObject`/`CreateDebris` nuggets create real objects
 (hulk, tumbling debris) that bounce, come to rest, die and sink. Evidence is
-source-derived: tumbling physics matches extracted C++ within 1e-2 (simulation trig
-is portable, the vectors used the host's `sinf`/`cosf`; `tools/physics.py`, 24 added cases); lists and death flow are stock-data
-gameplay tests. No stock executable was used. In `combat::crusader_duel` both Crusaders die at ticks 929/930; about 60 frames later each wreck is removed and
+source-derived: tumbling physics follows PhysicsBehavior's update; lists and death
+flow are stock-data gameplay tests. No stock executable was used. In `combat::crusader_duel` both Crusaders die at ticks 929/930; about 60 frames later each wreck is removed and
 a hulk plus debris pieces appear (drawn yaw-only, see below), sinking and vanishing
 over the next few seconds.
 

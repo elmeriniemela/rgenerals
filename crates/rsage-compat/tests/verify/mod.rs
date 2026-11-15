@@ -1,4 +1,4 @@
-//! Committed source-derived vectors make the default check fast and portable.
+//! Pinned primitive values: these define replays and checksums, so they never change.
 use rsage_compat::{
     checksum::{Crc, XferCrc},
     numeric,
@@ -6,7 +6,7 @@ use rsage_compat::{
 };
 use serde::Deserialize;
 
-pub const VECTORS_JSON: &str = include_str!("../../../../tools/vectors.json");
+pub const VECTORS_JSON: &str = include_str!("../primitives.json");
 
 #[derive(Debug)]
 pub struct Report {
@@ -73,8 +73,7 @@ struct NumericCase {
 }
 
 pub fn verify() -> Report {
-    let vectors: Vectors =
-        serde_json::from_str(VECTORS_JSON).expect("committed reference vector schema");
+    let vectors: Vectors = serde_json::from_str(VECTORS_JSON).expect("pinned primitive schema");
     let mut report = Report {
         checks: 0,
         failures: Vec::new(),

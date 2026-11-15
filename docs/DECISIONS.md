@@ -1,7 +1,5 @@
 # Decisions
 
-- CI initializes only the pinned original-source submodule for C++ vector
-  regeneration.
 - **D1 — Rust, stock Zero Hour 1.04, Linux x86_64 first.** Original executable is
   the runtime authority; published source guides implementation.
 
@@ -14,8 +12,9 @@
   handling, and separate logic/client/audio streams are deliberate compatibility
   behavior. CRC here is rotating-add, not CRC32. Keep a 30 Hz authoritative clock.
 
-- **D4 — Scoped numeric evidence.** Source-derived GCC/x87 24-bit vectors cover
-  selected finite RNG ranges, scalar parsing, and named conversions. x87 extended
+- **D4 — Scoped numeric evidence.** Pinned primitive values (first recorded from the
+  original routines under GCC/x87 24-bit) cover selected finite RNG ranges, scalar
+  parsing, and named conversions. x87 extended
   exponent behavior, Windows CRT edge cases, transcendental math, and retail
   executable agreement remain open. Bit-based WWMath shift behavior explicitly
   models x86 shift counts; it is not assumed to be portable C++ semantics.
@@ -23,16 +22,13 @@
 - **D5 — Minimal dependencies and reproducible checks.** Serde/JSON for reports and
   profiles, SHA-256 for content identities, Clap for the CLI. Pinned toolchain and
   committed lockfile; synthetic tests in CI, proprietary content only in local
-  integration checks. Generated oracle code stays in target; reviewed vectors are
-  committed with source hashes and compiler flags.
+  integration checks.
 
 - **D8 — Resident heap order is authoritative.** Port packed phase/frame ordering
   and wake quirks without adding stable-ID ties. The scheduled fixture declares
   module registration in actor-list order and always returns one-frame sleeps;
   full Behavior registration/AI sleep providers remain open. Hash registration
-  order and heap state, and retain previous fixture scopes/checksums. Use the
-  original preserved index child-rebalance branch for the C++ oracle, avoiding
-  its pointer alternative's out-of-bounds pointer formation on modern hosts.
+  order and heap state, and retain previous fixture scopes/checksums.
 
 - **D16 — Explicit raw idle clip.** Preserve Generals' raw-animation dispatch to the
   specialized HTree overload: nearest-even whole frames, no interpolation and literal
@@ -46,8 +42,7 @@
   milestone 7c, a gameplay task that needs them, or the user asks. Bridges, grid
   water and railroads are gameplay (pathfinding layers, map objects) and belong to
   milestone 7b, not to this parked list. Port whole subsystems per task. Generate
-  repetitive tables (INI fields, module registry, enums) from the source. Use
-  C++ oracles for compatibility-sensitive arithmetic. Stock-data loading and
+  repetitive tables (INI fields, module registry, enums) from the source. Stock-data loading and
   spot values are enough evidence for parse tables. Keep existing demos running
   and their checksums unchanged.
 
@@ -84,9 +79,8 @@
 - **D27 — BaseType fast conversions are not ceil/floor.** `REAL_TO_INT_CEIL`/
   `REAL_TO_INT_FLOOR`/`FAST_REAL_FLOOR` add or subtract `almost1` (1 − 2⁻²⁴) and
   bit-truncate. Under setFPMode (PC_24, RC_NEAR) exact integers n ≥ 1 ceil to n + 1
-  and exact negative integers floor to n − 1. Oracles use the extracted functions
-  (asm helpers translated) and `rsage-compat::numeric` ports them; ported code never
-  substitutes `ceilf`/`floorf`. [FOUNDATION](DEFINITIONS.md#compatibility-foundation-evidence) owns the vectors.
+  and exact negative integers floor to n − 1. `rsage-compat::numeric` ports them;
+  ported code never substitutes `ceilf`/`floorf`. [FOUNDATION](DEFINITIONS.md#compatibility-foundation-evidence) owns the pinned values.
 
 - **D28 — Checks assert behavior, not checksum values.** Without a stock-executable
   oracle a pinned checksum proves only "nothing changed" and fails on harmless state
@@ -109,9 +103,7 @@
 - **D30 — `cargo test` is the only verification harness.** At the user's request,
   the Python runner, check scripts and host batch modes are gone. Installed-content
   checks are Rust tests that skip without `artifacts/stock.json`; they call the
-  libraries in-process and run extracted original routines from
-  `target/reference/`. Python remains only for generating source-derived vectors
-  and building those routines. Tests run in the `checked` profile (release speed,
+  libraries in-process. Python remains only for the table generators (D37). Tests run in the `checked` profile (release speed,
   debug assertions and overflow checks on). Agents run `cargo fmt`, `cargo clippy` and
   `cargo test` directly on the crates selected with `-p` (CI alone runs the whole
   workspace, without game data); there is no wrapper script.
@@ -124,14 +116,12 @@
   replay/save formats and mixed stock/rsage multiplayer are not goals, and no
   end-to-end executable oracle is built. rsage stays deterministic with itself
   for its own replays and multiplayer. Supersedes D1's executable authority and the
-  exactness requirements of D3, D4, D24 and D27; existing exact ports and vectors stay
-  but need no extension.
+  exactness requirements of D3, D4, D24 and D27; existing exact ports stay but need no
+  extension.
 
 - **D33 — Probe world removed.** At the user's request the schema-1 probe world
   (`rsage_sim::World`, its scopes and fixture commands) and its scenarios are deleted;
-  every scenario is a schema-2 object world, and the loader rejects schema 1. The
-  extracted C++ fragment tests for weapon/body arithmetic, attack branches and range
-  geometry stay. Scenarios another
+  every scenario is a schema-2 object world, and the loader rejects schema 1. Scenarios another
   scenario already covers are deleted too: one scenario per mechanic.
 
 - **D35 — Gameplay checks are installed tests.** At the user's request every scenario
@@ -149,3 +139,16 @@ the playable skirmishes; neither its HUD nor `rsage sim run` checks expectations
   rewritten in every commit for the following task, holding no finished work. The user
   plays the playable skirmishes and reports problems as tasks; no document tracks
   review state.
+
+- **D37 — No C++ oracles; rsage pins its own determinism.** At the user's request,
+  following D32, the extracted-routine oracles, their generators, the recorded
+  `tools/*_vectors.json` and the tests that compared against them are deleted;
+  `tools/` keeps only the table generators (INI tables, script tables, damage types).
+  Simulation transcendental math goes through `rsage-compat::numeric` (binary64 libm
+  rounded once), and clippy forbids the host methods outside the viewer, so every
+  host computes the same state. `rsage-compat`'s pinned values (RNG streams, CRC and
+  XferCRC, x87 conversions, INI scanning, trig bits) fix the primitives replays depend
+  on, and `skirmish::skirmish_is_deterministic_across_runs_and_clones` checks that a
+  stock AI match repeats and resumes from a clone; whole-world checksum values stay
+  unpinned (D28). Gameplay evidence is the installed `play` tests (D35) and porting by
+  reading the source.

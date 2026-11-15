@@ -120,8 +120,8 @@ pins the idle case.
 
 ## Evidence
 
-Search, occupancy, adjustment and point-on-path methods are covered by the route
-oracle ([PATHFINDING](PATHFINDING.md#route-search)). Synthetic sim tests order a unit
+Search, occupancy, adjustment and point-on-path methods follow the source
+([PATHFINDING](PATHFINDING.md#route-search)). Synthetic sim tests order a unit
 across a cliff wall (it routes through the gap, arrives within one unit of its goal
 and leaves fixed goal/position occupancy) and into an unreachable zone (boundary,
 back to idle), with clone lockstep checksums every tick. The gameplay tests
@@ -155,15 +155,10 @@ and no focused test isolates it. Collisions and stuck recovery remain outside th
 
 The original findGroundPath reads an uninitialized neighbor cost when the goal is
 the first viable neighbor; otherwise it reuses the preceding neighbor's cost. The
-Rust port and instrumented oracle reject/count the undefined read and preserve the
-defined reuse. tightenPath's separate uninitialized position read remains a counted
-boundary. Agreement covers the defined/instrumented source subset, not executable
-compatibility.
+Rust port records the undefined read as a boundary and preserves the defined reuse.
+tightenPath's separate uninitialized position read remains a counted boundary.
 
-Evidence: 84 extracted whole-method C++ column cases compare command order, packed
-columns and every waypoint bit (flat synthetic terrain, no-op goal adjustment).
-The route oracle additionally covers ground/closest searches and closest searches
-with occupied goals/structures. Synthetic world scenarios march three infantry
+Evidence: the infantry columns follow AIGroup's whole methods. Synthetic world scenarios march three infantry
 through a cliff gap and gather into distinct occupied cells, with clone checksums
 every tick. No stock
 executable has been used as an oracle.

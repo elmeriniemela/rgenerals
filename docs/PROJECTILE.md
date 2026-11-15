@@ -1,8 +1,8 @@
 # Projectile weapons: Crusader gun
 
 The stock USA Crusader's `CrusaderTankGun` fires a `GenericTankShell` through the
-ported turret, attack and production paths. Evidence is source-derived (extracted C++
-routines) plus stock-data gameplay tests; no stock executable has been used as an oracle.
+ported turret, attack and production paths. Evidence is source-derived plus stock-data
+gameplay tests; no stock executable has been used as an oracle.
 `combat::crusader_duel` pits a produced Crusader against an enemy Crusader that
 shoots back; `combat::crusader_victory` has it shell the enemy's power plant. Shells
 are drawn as the static `AVTankShel` model (yaw only, no turret animation).
@@ -39,23 +39,18 @@ by player relationship and damages only living objects with a body.
 
 ## Evidence
 
-`tools/projectile.py` extracts `BezierSegment`/`BezFwdIterator`, the
-`Matrix3D` launch arithmetic, `GeometryInfo` bounds and pitches, the 3D distance
-callback, the terrain-extreme cell walk and the whole `DumbProjectileBehavior`
-`calcFlightPath`/`update` methods; `crates/rsage-sim/tests/projectile.rs` compares 24
-curves, 24 launch transforms, 48 flights over cached synthetic terrain, 6 bounds,
-48 distances, 48 pitch cases, 24 terrain walks and 480 narrow-phase collision pairs bit for bit,
-except the launch transforms, which agree within 1e-4 because simulation trig is portable
-while the vectors used the host's `sinf`/`cosf`. D3DX8 `Vec4Transform`
-and `Vec4Dot` are bound by their documented expressions because the DLL is not
-available.
+`BezierSegment`/`BezFwdIterator`, the `Matrix3D` launch arithmetic, `GeometryInfo`
+bounds and pitches, the 3D distance callback, the terrain-extreme cell walk and
+`DumbProjectileBehavior`'s `calcFlightPath`/`update` are ported by reading the source;
+`combat::crusader_duel` plays them with stock data. D3DX8 `Vec4Transform` and `Vec4Dot`
+follow their documented expressions.
 
 ## Collisions
 
 Shells are dirty every frame, so the partition's end-of-frame contact list pairs them
 with whatever shares their cells. Only pairs that involve a shell are processed (other
 pairs would run physics responses, an open partition boundary): `collidesWith`
-(every Sphere/Cylinder/Box pair, extracted C++ bit-checked), the NO_COLLISIONS
+(every Sphere/Cylinder/Box pair), the NO_COLLISIONS
 status, `Object::onCollide` in contact order and the original re-dirtying of mobile
 survivors. A shell collides with its intended victim always and otherwise only with
 objects its `ProjectileCollidesWith` mask selects (stock tank guns: enemy structures and
@@ -82,7 +77,7 @@ turret animation and shell pitch are not presented.
 
 The stock USA Tomahawk launcher's `TomahawkMissileWeapon` launches `TomahawkMissile`
 objects driven by `MissileAIUpdate` and the THRUST locomotor. Evidence is
-source-derived (ported routines, extracted collision vectors) plus
+source-derived plus
 `combat::tomahawk_structure_attack`; no stock executable has been used as an oracle. In
 it a produced Tomahawk launcher destroys an enemy power plant with six missiles from
 about 400 units away. Missiles are drawn as the static `AVTomahawk_M` model (yaw only).
@@ -125,8 +120,7 @@ Jamming scatter,
 bridge layers, water surface
 heights, `MissileCallsOnDie`, PER_ATTACK
 pre-attack, ignition/exhaust/detonation FX, missile pitch and turret drawing. The
-thrust and missile arithmetic follows the source but is not yet bit-checked against an
-extracted oracle; the moving-target lead uses the target's yaw (ground units).
+thrust and missile arithmetic follows the source; the moving-target lead uses the target's yaw (ground units).
 
 ## Base defenses: Patriot battery
 

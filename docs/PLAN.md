@@ -33,9 +33,9 @@ Windows, macOS, standalone Generals, improvements and bug fixes come later.
   Player and AI orders enter as GameMessages through the outer AI (D25).
 - **Content:** the user's own installations, pinned by an explicit hashed profile
   (D2); no proprietary bytes in the repository, fixtures or releases.
-- **Evidence:** stock-data gameplay tests in `rsage-scenario` (D35), source-derived
-  vectors from extracted original routines, and synthetic tests; checks assert
-  behavior, not checksum values (D28). `cargo test` is the only harness (D30).
+- **Evidence:** stock-data gameplay tests in `rsage-scenario` (D35), synthetic tests
+  and rsage's own pinned determinism (D37); checks assert behavior, not checksum
+  values (D28). `cargo test` is the only harness (D30).
   Profiling must never change simulation state or decisions.
 - **Order of work:** gameplay breadth before presentation fidelity (D22), as whole
   subsystems through the active command path.

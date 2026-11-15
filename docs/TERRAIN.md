@@ -34,28 +34,12 @@ dimensions 2–4096, at most 4 Mi samples and 256 boundaries. Version 1's origin
 decimation path is unsupported. These rejection bounds are host constraints,
 not a claim that the original parser safely rejected malformed files.
 
-`tools/terrain.py` extracts the whole original `REF_decode` and
-`WorldHeightMap::ParseHeightMapData` methods. Forty synthetic RefPack cases cover
-four header forms, literal/back-reference forms, overlap, extended length and end
-tails; three height cases cover versions 2–4. Source hashes and compiler flags
-are committed with the vectors. Seismic services are stubbed; no stock executable
-is involved.
-
-```bash
-python3 tools/terrain.py --check
-```
-
-The integration command requires installation content and a release CLI,
-but no display. It passes actual installed RefPack bytes and height payloads
-through the extracted original routines and compares decoded/sample hashes,
-metadata and chunk inventory with the Rust CLI. Bytes stay in memory and are
-never added to fixtures. This integration currently requires an EAR/RefPack map;
-raw/zlib containers are covered by synthetic tests. Agents never open graphical previews.
-The user can use the launch above to verify terrain visually.
-
-Tournament Desert passes the installed-data check: 270 × 340
-samples, border 35, height bytes 3–255. Evidence is source-derived
-and local integration, with no stock-executable or retail visual comparison.
+`REF_decode` and `WorldHeightMap::ParseHeightMapData` are ported from the source;
+synthetic tests cover raw/zlib containers and malformed input. Agents never open
+graphical previews; the user can use the launch above to verify terrain visually.
+Tournament Desert decodes to 270 × 340 samples, border 35, height bytes 3–255.
+Evidence is source-derived and local integration, with no stock-executable or retail
+visual comparison.
 
 ## Stock base tiles
 
@@ -96,27 +80,14 @@ diagonal, and flipped cells use the rotation in the next section. Normals are th
 original central differences; lighting is described in the next section. Geometry and textures upload once; neither enters
 simulation or its checksums. Maps without BlendTileData retain untextured preview.
 
-`tools/terrain_tiles.py` extracts whole original `ParseBlendTileData`,
-`updateTileTexturePositions`, `getUVForNdx`, `countTiles`, `readTiles`, and
-`TerrainTextureClass::update` methods. The harness supplies image bytes, named
-classes, fake texture memory and no-op mip/services; it opens no graphics device.
-Synthetic parser/UV cases cover v7/v8, quadrants, class ordering, multiple
-sizes. An RLE stored-row case and complete packed-atlas hash exercise orientation,
-quantization and border copies independently of Rust. Truncation/reference tests
-and Naga shader/vertex-layout validation also run without a device.
-
-Installed Tournament Desert verification runs those routines on the actual map
-and all 19 installed terrain images. Original class placements, every base-cell
-UV, the entire packed atlas and RGBA expansion match the Rust reports. The atlas
-is 2048 × 1024.
-The map contains 18,580 primary-blend references, 463 extra-blend references and
-zero cliff-UV references. Counts include the stored final sample row/column;
-rendering uses the cell grid. Evidence is source-derived/local integration, not
-GPU or stock-executable verification.
-
-```bash
-python3 tools/terrain_tiles.py --check
-```
+`ParseBlendTileData`, `updateTileTexturePositions`, `getUVForNdx`, `countTiles`,
+`readTiles` and `TerrainTextureClass::update` are ported from the source.
+Truncation/reference tests and Naga shader/vertex-layout validation run without a
+device. Tournament Desert's atlas is 2048 × 1024. The map contains 18,580
+primary-blend references, 463 extra-blend references and zero cliff-UV references.
+Counts include the stored final sample row/column; rendering uses the cell grid.
+Evidence is source-derived/local integration, not GPU or stock-executable
+verification.
 
 ## Primary blend overlays
 
@@ -148,15 +119,9 @@ light. As in D3D8, texels times light reach a non-sRGB swapchain without gamma
 encoding. Point lights, water depth fade, clouds and the macro noise pass stay out. Upload hashes use
 the rotated corner order. Scenario checksums do not include this mesh.
 
-The tile oracle now runs `getAlphaUVData` with the base UV branch stubbed and
-cliff height rejected if reached. The added synthetic case covers horizontal,
-vertical, both diagonals, the long diagonal, the flip bit and a custom edge.
-Installed Tournament Desert matches post-flip base UVs, blend UVs and corner
-alpha on every render cell: 4,058 flipped cells and 0 custom-edge cells. Stored
-references remain 18,580 primary, 463 extra and 0 cliff, including the final
-sample row and column.
-Evidence is source-derived and local integration, not GPU or stock-executable
-verification.
+`getAlphaUVData` covers horizontal, vertical, both diagonals, the long diagonal, the
+flip bit and custom edges; Tournament Desert has 4,058 flipped cells and 0
+custom-edge cells.
 
 ## Remaining scope
 
@@ -251,17 +216,11 @@ target/release/rsage --json assets terrain \
 
 ### Evidence
 
-`tools/gameplay_terrain.py` extracts whole original query/extent
-methods and the x86 inverse-square-root floating instruction body. Sixteen
-synthetic flat/ramp/ridge/irregular maps cover 624 points and 624 rays, including small
-maps, negative coordinates, border clipping, triangle equality and LOS quirks.
-Tests compare height/normal/max-height f32 bits, cliff decisions and extents.
-Packed cliff row parsing is tested independently of the query implementation.
-World tests cover immutable identity, cloning and unchanged creation RNG/positions.
-
-Installed-map checks pass actual decoded stock heights and original-parser cliff
-flags to the query oracle in memory, comparing CLI samples and rays. No stock
-bytes enter committed fixtures. Evidence is synthetic/source-derived plus local
-integration, not stock-executable verification or complete terrain/gameplay parity.
+The query/extent methods and the x86 inverse-square-root body are ported from the
+source. Packed cliff row parsing is tested independently of the query implementation;
+synthetic tests reject malformed maps and non-finite queries and keep the edge height
+off map. World tests cover immutable identity, cloning and unchanged creation
+RNG/positions. Evidence is synthetic/source-derived plus local integration (the stock
+gameplay tests), not stock-executable verification or complete terrain/gameplay parity.
 
 [Partition attachment](PARTITION.md) extends that fixture.

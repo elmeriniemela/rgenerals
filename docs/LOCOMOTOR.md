@@ -55,32 +55,16 @@ water/layers and collision callbacks remain open. Live routing and attack approa
 are covered by [MOVEMENT](MOVEMENT.md).
 The provider assumes legal terrain; it does not certify a route is passable.
 
-The C++ harness extracts whole original constructor, controller/wrapper/turn/limit,
-forward-speed/scrub and physics methods. Unsupported services abort rather than
-invent results; legal terrain and no-Z-force branches are explicit bindings.
-108 synthetic cases compare 12,960 complete frames, including RNG state,
-position/orientation/velocity/acceleration, wander, braking, blocked and turn flags.
-The vectors recorded the host's `sinf`/`cosf`, while simulation trig is portable
-(`rsage-compat::numeric`, binary64 rounded once), so values agree to 1e-2 (relative
-above 1) rather than bit for bit; in four cases the ULP crosses a controller
-threshold late in the run (hover lift, a turn step) and the comparison ends at that
-frame. (The generator no longer builds against the current physics harness.) The current demo also runs an autonomous duel through
+The constructor, controller/wrapper/turn/limit, forward-speed/scrub and physics
+methods are ported from the source; unsupported services are explicit boundaries.
+Yaw uses portable `rsage-compat::numeric::atan2` (binary64 libm, rounded once): host
+`atan2f` implementations differ by an ULP even on a first infantry turn, which would
+split replays between machines; a focused test pins the bits, signed zero and
+quadrants. The autonomous duel runs through
 [ATTACK](ATTACK.md#idle-acquisition-and-return-fire).
-
-Yaw uses pinned `libm` binary64 `atan2`, rounded once to binary32, to retain
-the frozen source-derived vectors across host math libraries. Ubuntu 24.04's
-glibc 2.39 `atan2f` differs by one ULP on the first infantry turn from the
-glibc 2.44 oracle-generation host. The unchanged full vectors pass with either
-host's trig functions; a focused regression also covers signed zero and quadrants.
-This scopes yaw rounding to these vectors, not Windows CRT or stock-executable
-parity; oracle regeneration still depends on the generation host's math library.
 
 Movement worlds hash each controller's wander, turn/braking flags and object BRAKING
 status. Reports live inside the final and per-tick physics reports.
-
-```bash
-python3 tools/locomotor.py --check
-```
 
 ## Crusader treads
 
@@ -88,9 +72,8 @@ python3 tools/locomotor.py --check
 with the turn angle (`goalSpeed = (1 - |rel|/(PI/4)) * desired`, 0.6 x speed inside two
 path cells while still turning), then brakes with its own `m_brakingFactor` (clamped to
 5). Stock `CrusaderLocomotor`: speed 30/25 damaged, acceleration/braking 1000,
-turn rate 180 degrees/second. 48 oracle cases / 6,720 frames match within the tolerance above
-(the oracle now compiles with `-fexcess-precision=fast` so float literals such as
-`0.6f` stay single precision; other vectors are unchanged). Pivot offsets and
+turn rate 180 degrees/second. Float literals such as `0.6f` stay single precision.
+Pivot offsets and
 tread-mark/animation presentation are unported.
 
 ## USA dozer wheels
@@ -103,12 +86,9 @@ and three-point flags, speed-scaled turning, projected half/end passability chec
 slowdown, the 90-frame donut timer and the braking-factor overwrite to 1.0.
 Pivot turning preserves the planar matrix column across updates, including original
 Matrix3D multiplication order and cached atan2 yaw refresh after physics translation.
-No additional RNG draws occur. The oracle now binds the original matrix methods;
-its wheel cases cover pivots, reverse, three-point turns, braking, damaged limits,
-blocked projection and stun. Stock dozer integration covers routing, stop and resume.
+No additional RNG draws occur. Stock dozer integration covers routing, stop and resume.
 Construction, repair/mine tasks, suspension, crushing collisions and vehicle groups
-remain outside this slice. The source arithmetic agreement does not establish full
-runtime compatibility.
+remain outside this slice.
 
 ## Airborne HOVER (Chinook)
 
@@ -126,8 +106,6 @@ cliff cell still moves to the nearest legal cell like the original. The diagonal
 overshoot visible in `base::base_expansion` comes from the original
 `getForwardSpeed2D` product quirk (above), not from the port.
 
-The oracle gained 40 HOVER cases (sloped synthetic surface, damaged lift, hold,
-Z damping/speed limit, airborne blocked input; 6,400 frames) that match within the same tolerance.
 `AllowAirborneMotiveForce` replaces a misspelled host token. Water surfaces,
 pitch/roll suspension, tall-building path jogs and ChinookAIUpdate's
 passenger/airfield/combat-drop states remain unported. Sources: [SOURCE_INDEX](SOURCE_INDEX.md).
@@ -174,7 +152,7 @@ state.
 
 World integration supplies ordinary ground flags; locomotors set
 braking/stick/friction options. Tumbling rotation (yaw/pitch/roll rates with damping), ground bounce, extra friction and
-kill-when-resting follow the original update ([OCL](OBJECTS.md#death-effects-and-objectcreationlists); 24 extracted-C++ cases).
+kill-when-resting follow the original update ([OCL](OBJECTS.md#death-effects-and-objectcreationlists)).
 Containment, freefall/stun state, deck/layer handling, fall-damage application and
 landing callbacks remain open. The core calculates source falling-damage amounts
 but reports the unported application boundary. No overlap is treated as a collision.
@@ -187,12 +165,5 @@ hash velocities, acceleration, previous acceleration, motive expiry and airborne
 flags into the world checksum. The CLI reports final/per-tick physics state. The viewer
 prepares instances from absolute gameplay XYZ plus a model-foot offset.
 
-The C++ oracle extracts whole original force, friction, translation update and
-sleep methods. Its nonrotating/nonbouncing ground-layer harness records callbacks
-instead of invoking unported modules. Twenty-four synthetic cases cover 2,880
-frames with exact float-bit comparison: slope/air friction, force accumulation,
-motive expiry, clamp/stop, held/braking/stick flags, landing and damage amounts.
-
-```bash
-python3 tools/physics.py --check
-```
+Force, friction, translation update and sleep follow the original methods; synthetic
+tests cover rejected forces, motive expiry and allow-to-fall landing.

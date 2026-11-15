@@ -93,20 +93,11 @@ CLI and viewer read `partition` and every-tick `tick_partition` from the same co
 
 The single-result FASTER_GCO closest-object search now serves idle acquisition:
 source radius buckets, COI deduplication, strict boundary distance and first
-successful radius/tie ordering. Radius arithmetic is checked against five
-extracted original configurations; iterator/priority sorting remains open.
+successful radius/tie ordering; iterator/priority sorting remains open.
 
 ## Verification
 
-```bash
-python3 tools/partition.py --check
-```
-
-The C++ oracle extracts whole original coverage, capacity, coordinate and transform
-predicate routines, with original Sin/Cos and x87 24-bit rounding. Its synthetic
-initialization/COI harness supplies 744 cases, including rotated boxes, translated
-extents, clipping, small-radius clamping, degenerate shapes and adjacent transform
-thresholds. Generated vectors contain no installation content.
+Coverage, capacity, coordinate and transform predicates follow the original routines.
 
 Synthetic lifecycle tests cover dirty upgrades, stale coverage, pair ordering,
 collision-only updates, immobile objects, out-of-map transitions, duplicate

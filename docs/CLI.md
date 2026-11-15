@@ -19,6 +19,5 @@ machine-readable report.
 | `rsage sim run <scenario> [--notes]` | Run a scenario (an exported viewer session) to its tick limit; `--notes` lists reached unported boundaries |
 | `rsage-viewer <scenario> [--paused] [--export <file>]` | Play a scenario (`scenarios/skirmish-play*.json`); P exports the session. User only; controls in [VIEWER](VIEWER.md) |
 | `python3 tools/ini_tables.py`, `script_tables.py`, `damage_types.py` | Regenerate the committed Rust tables from the original source (`--check` on the first two fails if stale) |
-| `python3 tools/<name>.py --check` | Build an extracted original routine into `target/reference/` and compare it with its committed vectors under `tools/` (`generate.py` covers the RNG/CRC/INI primitives) |
 
 `cargo build --profile profiling` keeps symbols for external profilers such as `perf`.

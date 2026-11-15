@@ -1,4 +1,2 @@
 # Reference trees are opt-in: rg --no-ignore <pattern> assets/<tree>/<path>
 /assets/
-# Generated source-derived vectors: read them through their tests, not searches
-tools/*vectors.json

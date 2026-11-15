@@ -95,10 +95,8 @@ upgraded attachments remain preview boundaries. See [MODELS](MODELS.md).
 
 ## Evidence and remaining scope
 
-Source-derived: the existing geometry C++ harness extracts whole
-`ThingTemplate::calcTimeToBuild`, `Energy::getEnergySupplyRatio` and the DozerAIUpdate
-progress fragment. Eighty-four duration/progress cases compare integer frames,
-contribution counts and final float bits. Synthetic tests cover footprint sampling,
+Source-derived: `ThingTemplate::calcTimeToBuild`, `Energy::getEnergySupplyRatio` and
+the DozerAIUpdate progress fragment follow the source. Synthetic tests cover footprint sampling,
 collision quirks, flattening/clone isolation and material/shader bindings/bounds.
 Stock-data integration checks money/terrain/overlap rejection, interruption,
 construction health/power/accounting, pause/resume/cancel/replacement, group builder

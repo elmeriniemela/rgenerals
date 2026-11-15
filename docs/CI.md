@@ -92,12 +92,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          clean: false          # keep target/: incremental builds and the built reference routines
+          clean: false          # keep target/: incremental builds
           submodules: false
       - name: Check out original source reference
         run: git submodule update --init --depth 1 -- assets/CnC_Generals_Zero_Hour
-      - name: Build the original routines
-        run: for t in animation gameplay_terrain materials pathfinding terrain terrain_tiles w3d; do python3 tools/$t.py --check; done
       - name: Format
         run: cargo fmt --all --check
       - name: Lint

@@ -431,17 +431,9 @@ impl Gpu {
 mod tests {
     use super::*;
     #[test]
-    fn original_animation_vertex_bits_reach_existing_upload_layout_with_uvs_retained() {
-        let vectors: serde_json::Value =
-            serde_json::from_str(include_str!("../../../tools/animation_vectors.json")).unwrap();
-        let expected = &vectors["cases"][7]["expected"]["vertices"][1];
-        let bits: Vec<u32> = expected
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_u64().unwrap() as u32)
-            .collect();
-        let values: Vec<f32> = bits.iter().map(|v| f32::from_bits(*v)).collect();
+    fn posed_vertex_bits_reach_the_upload_layout_with_uvs_retained() {
+        let values = [1.5f32, -2.25, 3.0, 0.0, 0.6, -0.8];
+        let bits: Vec<u32> = values.iter().map(|v| v.to_bits()).collect();
         let pose = rsage_assets::w3d::animation::Pose {
             requested_frame: 0.0,
             sampled_frame: 0,

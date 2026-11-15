@@ -1,5 +1,4 @@
 use rsage_assets::{profile, vfs::VirtualFileSystem, w3d};
-use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
 fn chunk(id: u32, data: &[u8], container: bool) -> Vec<u8> {
     let mut out = id.to_le_bytes().to_vec();
@@ -79,48 +78,6 @@ fn model_with_subobject(bone: u16, index: u32, missing: Option<&str>) -> Vec<u8>
     let mut out = chunk(0, &mesh, true);
     out.extend(chunk(0x700, &hlod, true));
     out
-}
-#[test]
-fn source_derived_original_base_pose_and_skin_transform_bits_match() {
-    let vectors: Value =
-        serde_json::from_str(include_str!("../../../tools/w3d_vectors.json")).unwrap();
-    for case in vectors["cases"].as_array().unwrap() {
-        let pivots: Vec<u8> = case["pivots"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|b| b.as_u64().unwrap() as u8)
-            .collect();
-        let doc = w3d::decode(&hierarchy(&pivots, (pivots.len() / 60) as u32)).unwrap();
-        let transforms = doc.hierarchies[0].base_transforms().unwrap();
-        let matrices: Vec<Vec<u32>> = transforms
-            .iter()
-            .map(|m| m.iter().flatten().map(|v| v.to_bits()).collect())
-            .collect();
-        assert_eq!(
-            json!(matrices),
-            case["expected"]["transforms"],
-            "{}",
-            case["name"]
-        );
-        let mut vertices = vec![];
-        for v in case["vertices"].as_array().unwrap() {
-            let bone = v[0].as_u64().unwrap() as usize;
-            let values: Vec<f32> = v.as_array().unwrap()[1..]
-                .iter()
-                .map(|b| f32::from_bits(b.as_u64().unwrap() as u32))
-                .collect();
-            let p = w3d::transform(transforms[bone], values[..3].try_into().unwrap(), false);
-            let n = w3d::transform(transforms[bone], values[3..].try_into().unwrap(), true);
-            vertices.push(p.into_iter().chain(n).map(f32::to_bits).collect::<Vec<_>>());
-        }
-        assert_eq!(
-            json!(vertices),
-            case["expected"]["vertices"],
-            "{}",
-            case["name"]
-        );
-    }
 }
 #[test]
 fn bounded_chunks_mesh_indices_pivots_and_float_values_reject_malformed_data() {
@@ -235,54 +192,6 @@ fn dds(block: &[u8]) -> Vec<u8> {
     out[84..88].copy_from_slice(b"DXT1");
     out.extend(block);
     out
-}
-#[test]
-fn original_uv_and_dxt1_dxt5_cpu_fallback_vectors_match() {
-    use rsage_assets::texture;
-    let vectors: Value =
-        serde_json::from_str(include_str!("../../../tools/material_vectors.json")).unwrap();
-    let input: Vec<f32> = vectors["uv_bits"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|v| f32::from_bits(v.as_u64().unwrap() as u32))
-        .collect();
-    let output: Vec<u32> = input
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .flat_map(|v| w3d::texture_coordinate(v[0], v[1]).map(f32::to_bits))
-        .collect();
-    assert_eq!(json!(output), vectors["expected_uv_bits"]);
-    for case in vectors["dds_cases"].as_array().unwrap() {
-        let block: Vec<u8> = case["block"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_u64().unwrap() as u8)
-            .collect();
-        let mut data = dds(&block);
-        if case["format"] == "DXT5" {
-            data[84..88].copy_from_slice(b"DXT5");
-        }
-        let image = texture::decode_dds(&data).unwrap();
-        assert_eq!(json!(image.rgba), case["rgba"], "{}", case["name"]);
-        assert_eq!(image.width, 4);
-        assert_eq!(image.height, 4);
-        assert!(serde_json::to_value(image).unwrap().get("rgba").is_none());
-    }
-    let good = dds(&[0; 8]);
-    for n in 0..good.len() {
-        assert!(texture::decode_dds(&good[..n]).is_err());
-    }
-    for (offset, value) in [(16, 4097u32), (16, 3), (28, 4), (112, 0x200)] {
-        let mut bad = good.clone();
-        bad[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
-        assert!(texture::decode_dds(&bad).is_err());
-    }
-    let mut extra = good.clone();
-    extra.push(0);
-    assert!(texture::decode_dds(&extra).is_err());
 }
 #[test]
 fn tga_dx8_orientation_channels_alpha_and_bounds() {
@@ -513,84 +422,6 @@ fn raw_animation(channels: &[Vec<u8>], frames: u32) -> Vec<u8> {
         data.extend(chunk(0x202, c, false));
     }
     chunk(0x200, &data, true)
-}
-#[test]
-fn original_raw_animation_sampling_pose_bits_and_loop_quirks_match() {
-    use w3d::animation;
-    let vectors: Value =
-        serde_json::from_str(include_str!("../../../tools/animation_vectors.json")).unwrap();
-    let bytes = |value: &Value| {
-        value
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_u64().unwrap() as u8)
-            .collect::<Vec<_>>()
-    };
-    let common = &vectors["inputs"];
-    let pivots = bytes(&common["pivots"]);
-    let tree = w3d::decode(&hierarchy(&pivots, (pivots.len() / 60) as u32)).unwrap();
-    for case in vectors["cases"].as_array().unwrap() {
-        let channels = case
-            .get("channels")
-            .unwrap_or(&common["channels"])
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(bytes)
-            .collect::<Vec<_>>();
-        let clip = animation::decode(&raw_animation(&channels, 4)).unwrap();
-        let mut frame = f32::from_bits(case["frame_bits"].as_u64().unwrap() as u32);
-        if case["advance"].as_bool().unwrap() {
-            frame = animation::advance_loop(
-                frame,
-                f32::from_bits(case["delta_bits"].as_u64().unwrap() as u32),
-                4,
-            );
-        }
-        assert_eq!(
-            frame.to_bits(),
-            case["expected"]["frame_bits"].as_u64().unwrap() as u32
-        );
-        let (sampled, transforms) =
-            animation::transforms(&clip, &tree.hierarchies[0], frame).unwrap();
-        assert_eq!(json!(sampled), case["expected"]["sampled_frame"]);
-        let bits = transforms
-            .iter()
-            .map(|m| m.iter().flatten().map(|v| v.to_bits()).collect::<Vec<_>>())
-            .collect::<Vec<_>>();
-        assert_eq!(
-            json!(bits),
-            case["expected"]["transforms"],
-            "{}",
-            case["name"]
-        );
-        let mut vertices = vec![];
-        for v in common["vertices"].as_array().unwrap() {
-            let bone = v[0].as_u64().unwrap() as usize;
-            let f = v.as_array().unwrap()[1..]
-                .iter()
-                .map(|v| f32::from_bits(v.as_u64().unwrap() as u32))
-                .collect::<Vec<_>>();
-            vertices.push(
-                w3d::transform(transforms[bone], f[..3].try_into().unwrap(), false)
-                    .into_iter()
-                    .chain(w3d::transform(
-                        transforms[bone],
-                        f[3..].try_into().unwrap(),
-                        true,
-                    ))
-                    .map(f32::to_bits)
-                    .collect::<Vec<_>>(),
-            );
-        }
-        assert_eq!(
-            json!(vertices),
-            case["expected"]["vertices"],
-            "{}",
-            case["name"]
-        );
-    }
 }
 #[test]
 fn raw_animation_embedded_in_a_model_uses_the_same_channels() {

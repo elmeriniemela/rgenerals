@@ -240,3 +240,46 @@ fn usa_tech_tree_unported_modules() {
         "{stubs:?}"
     );
 }
+
+/// Determinism: two USA AIs on Tournament Desert reach the same checksum every 500
+/// frames whether the match runs fresh, again, or continues from a mid-match clone.
+/// Simulation trig is portable (`rsage_compat::numeric`), so the same holds on every
+/// host; the checksum values themselves are not pinned, since gameplay changes move
+/// them.
+#[test]
+fn skirmish_is_deterministic_across_runs_and_clones() {
+    let Some(vfs) = vfs() else { return };
+    let scenario = json!({
+        "schema_version": 2, "rules": "zero_hour_1_04_source_subset_v1",
+        "content_fingerprint": vfs.fingerprint, "seed": 7, "tick_limit": 6000,
+        "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+        "map_objects": true, "victory": true,
+        "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1, "ai": true}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
+        "objects": [], "messages": [], "assertions": [],
+    });
+    let run = |world: &mut rsage_scenario::World, until: u32| {
+        let mut sums = vec![];
+        while world.tick() < until {
+            world.step(|_| {});
+            if world.tick().is_multiple_of(500) {
+                sums.push(world.checksum());
+            }
+        }
+        sums
+    };
+    let fresh = || {
+        rsage_scenario::load_value(vfs, scenario.clone())
+            .unwrap()
+            .initial
+    };
+    let mut first = fresh();
+    let mut early = run(&mut first, 3000);
+    let mut clone = first.clone();
+    early.extend(run(&mut first, 6000));
+    let mut again = fresh();
+    assert_eq!(run(&mut again, 6000), early);
+    assert_eq!(run(&mut clone, 6000), early[6..]);
+    assert_eq!(early.len(), 12);
+    // The match moves: no two samples agree.
+    assert!(early.windows(2).all(|w| w[0] != w[1]));
+}

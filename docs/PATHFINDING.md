@@ -98,46 +98,14 @@ prepared viewer vertex values; the overlay has no simulation/RNG side effects.
 
 ## Evidence
 
-`tools/pathfinding.py` extracts whole original PolygonTrigger bounds/ray,
-TerrainLogic water and Pathfinder classifyMap/surface/predicate methods. It reuses
-the logical terrain harness. Grid visual service returns disabled, layers are
-unused and zone calculation is a no-op; this is classification evidence only.
-Original arithmetic uses x87 single precision and wrapping integer operations.
-Generated enums come directly from the source headers.
+PolygonTrigger bounds/ray, TerrainLogic water and Pathfinder classifyMap/surface/
+predicate methods are ported from the source (`pathfinding_constants.rs` holds the
+enums from its headers); grid water is disabled and layers are unused. The zone,
+cell-list, search, path-build and optimize methods follow `AIPathfind.h`. Synthetic
+tests cover aircraft destination reservation; the stock-data movement and skirmish
+tests exercise routing, adjustment and occupancy on Tournament Desert.
 
-`tools/route.py` compiles the real `AIPathfind.h` with engine-type stubs and
-extracts the zone, cell-list, search, path-build and optimize methods. Five synthetic
-maps (flat, cliff walls, water islands, cliff noise) compare all cell zones, zone
-equivalency and block tables, then 1,160 sequential queries for three mover sizes and
-eight surface masks: zone screen, block passable flags, free cell infos, cumulative
-cells and every path node's bits, layer, optimize flag and next-optimized segment.
-127 queries find paths (2,953 nodes). Each map then runs a 295–299-operation script for
-six objects on two teams (infantry, vehicle, small and large footprints): positions,
-goals, removals, plain and group destination adjustment, snaps, path cost, line
-passability, `adjustToPossibleDestination` (after every adjustment, same target),
-attack view/range/paths (weapon, distance and LOS methods extracted from
-Weapon.cpp and PartitionManager.cpp) and findPath with eight point-on-path probes.
-Four structures (cylinder, transparent box, small and plain sphere) are inserted at
-frame 0 and randomly removed/reinserted with zone recalculations; results, every
-occupied cell, free infos, uninitialized reads, dangling lists, every obstacle cell's
-ID/type/pinched state, an FNV hash of all cell zones and the next zone frame match
-after each operation.
-The 135-degree turn-cost tie-break and ally-blocked paths are not yet sensitive in
-these vectors.
-
-Twelve synthetic maps compare every classified cell and 2,688 water queries, including
-negative/overlapping/tied water, edge rounding, varying heights, cliff margins and
-integer intersection overflow. All 1,024 type/mask/override predicate combinations
-match. Reader tests cover versions, order/discard rules, Latin-1, truncation, malformed
+Reader tests cover versions, order/discard rules, Latin-1, truncation, malformed
 counts and trailing data. Headless shader/layout tests cover the extra vertex input.
-
-The `installed` test's `content` module sends installed compressed map bytes through the existing
-original decoder/height/cliff routines, retains stock bytes only in memory, and
-compares all grid cells and water samples against original routines. Tournament
-Desert has 55,080 classified cells and 189 water samples; Tournament Island has
-124,254 cells and 177 samples. It also compares
-the actual prepared viewer vertex-classification SHA-256 with CLI cells, including
-border offsets and outside-grid vertices. Default maps are Tournament Desert and
-Tournament Island; the latter exercises polygon water. Full acceptance owns frozen
-scenario CRCs and every-tick CLI/viewer locomotor/physics/AI agreement, including
-full locomotor-demo report equality with and without the overlay.
+Tournament Desert has 55,080 classified cells and 189 water samples; Tournament Island
+has 124,254 cells and 177 samples (polygon water).

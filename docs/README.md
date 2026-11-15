@@ -7,7 +7,7 @@ included.
 
 ## Build
 
-Install Rust (`rustup`), a C/C++ toolchain, Vulkan and ALSA. On Arch Linux
+Install Rust (`rustup`), a C toolchain, Vulkan and ALSA. On Arch Linux
 (replace `vulkan-intel` with your GPU's driver):
 
 ```bash
@@ -39,15 +39,13 @@ play the other factions and map. Space pauses, WASD pans and the mouse wheel zoo
 
 ## Test
 
-Once (and again after deleting `target/`), build the original routines the game-data
-tests compare against:
+The table generators' staleness tests read the original source:
 
 ```bash
 git submodule update --init --depth 1 -- assets/CnC_Generals_Zero_Hour
-for t in animation gameplay_terrain materials pathfinding terrain terrain_tiles w3d; do python3 tools/$t.py --check; done
 ```
 
-Then test one crate, or all of them:
+Test one crate, or all of them:
 
 ```bash
 cargo test --profile checked --locked -p rsage-sim

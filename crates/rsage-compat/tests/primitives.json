@@ -3081,24 +3081,6 @@
     }
   ],
   "metadata": {
-    "evidence": "source_derived_linux_x86_64_x87_24bit_not_stock_executable",
-    "compiler": "c++ (GCC) 16.2.1 20260810",
-    "flags": [
-      "-std=c++20",
-      "-O0",
-      "-fwrapv",
-      "-fno-strict-aliasing",
-      "-mfpmath=387",
-      "-frounding-math",
-      "-ffp-contract=off"
-    ],
-    "sources": {
-      "GameEngine/Source/Common/RandomValue.cpp": "145aa0f419fe488c667757fbc5d4c1c9e546906cdef127c20cb31290a791353c",
-      "GameEngine/Source/Common/crc.cpp": "a8abc8b27d627d91da9e33831c4ced1e63b8c8edf2c3b573794922ceef756b58",
-      "GameEngine/Source/Common/System/XferCRC.cpp": "1126ef8a8349e12e530c5d47933725d3d10490ea80cf4d48139a5ecd3704ddc3",
-      "Libraries/Source/WWVegas/WWMath/wwmath.h": "255334fe157908152e4528eecee4d87b445854983b989bafedaf4c395a6e6466",
-      "GameEngine/Source/Common/INI/INI.cpp": "829d874d2b9073cf23b220426a7c5eafb887204da370abc59f6df65e8f9615a5",
-      "Libraries/Include/Lib/BaseType.h": "d19d53e93022dd91bf68b365e129f7958d4b539cab7dbcff71e703bc332ef8dd"
-    }
+    "evidence": "pinned rsage values: replay-defining RNG, CRC, x87 conversions and INI scanning; first recorded from the original routines"
   }
 }

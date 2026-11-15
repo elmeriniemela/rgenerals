@@ -8,8 +8,8 @@ use serde::Deserialize;
 fn yaw_rounding_is_independent_of_host_atan2f() {
     use rsage_compat::numeric::atan2;
 
-    // Source-derived locomotor case 0, tick 0: sinf/cosf of the first 0.2 turn.
-    // Ubuntu 24.04 atan2f returns 0x3e4ccccd; the frozen oracle needs 0x3e4ccccc.
+    // sinf/cosf of a first 0.2 turn: Ubuntu 24.04 atan2f returns 0x3e4ccccd, so a
+    // host libm would split replays between machines.
     let y = f32::from_bits(0x3e4b6ff9);
     let x = f32::from_bits(0x3f7ae5a5);
     assert_eq!(atan2(y, x).to_bits(), 0x3e4ccccc);
@@ -29,8 +29,21 @@ fn yaw_rounding_is_independent_of_host_atan2f() {
     }
 }
 
+/// Simulation trig is binary64 libm rounded once, so every host computes these bits.
 #[test]
-fn original_cpp_primitive_vectors() {
+fn portable_trig_bits_are_pinned() {
+    use rsage_compat::numeric::{acos, asin, cos, hypot, sin};
+    let pinned: Vec<u32> = [0.2f32, 1.0, -2.4, std::f32::consts::PI, 100.0]
+        .into_iter()
+        .flat_map(|x| [sin(x), cos(x)])
+        .chain([acos(0.3), asin(-0.7), hypot(3.0, 4.0), hypot(1e-3, 7.5)])
+        .map(f32::to_bits)
+        .collect();
+    assert_eq!(pinned, PINNED_TRIG);
+}
+
+#[test]
+fn pinned_primitive_values() {
     let report = verify::verify();
     assert!(report.checks > 1500);
     assert!(report.failures.is_empty(), "{:?}", report.failures);
@@ -105,7 +118,7 @@ fn unhex(text: &str) -> Vec<u8> {
 }
 
 #[test]
-fn original_ini_scan_line_and_token_vectors() {
+fn pinned_ini_scan_line_and_token_values() {
     let vectors: IniVectors = serde_json::from_str(verify::VECTORS_JSON).unwrap();
     for v in vectors.ini_int {
         assert_eq!(ini::scan_int(&v.token).unwrap(), v.signed, "{}", v.token);
@@ -162,3 +175,8 @@ fn ini_errors_locations_and_delimiter_switching() {
     assert_eq!(line[0].text, "ÿ = 1 ");
     assert_eq!(line[0].checksum_bytes, b"\xff = 1 ");
 }
+
+const PINNED_TRIG: [u32; 14] = [
+    0x3e4b6ff9, 0x3f7ae5a5, 0x3f576aa4, 0x3f0a5140, 0xbf2ceb27, 0xbf3cc5d7, 0xb3bbbd2e, 0xbf800000,
+    0xbf01a12e, 0x3f5cc0ee, 0x3fa20faf, 0xbf468073, 0x40a00000, 0x40f00000,
+];

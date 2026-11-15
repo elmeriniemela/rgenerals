@@ -82,15 +82,15 @@ capability coverage is in [STATUS](STATUS.md); original entry points are in
 - BIG/VFS tests cover endian/layout bounds, source precedence/overrides, case/slash
   lookup, allowlists, truncation and content change detection. INI support covers
   lexical lines/tokens and selected scalars, not engine-wide definition schemas.
-- `tools/generate.py --check` reproduces original C++ primitive vectors.
-  The `rsage-compat` reference test compares selected RNG, seed,
-  checksum, scalar/line and float/integer routines, including BaseType's
+- `rsage-compat`'s reference test pins selected RNG, seed, checksum, scalar/line and
+  float/integer values (`tests/primitives.json`, first recorded from the original
+  routines) and the portable trig bits (D37), including BaseType's
   `fast_float_trunc`/`REAL_TO_INT_CEIL`/`REAL_TO_INT_FLOOR` (D27). CRC is rotating-add with
   per-call XferCRC padding; it is not CRC32 or a complete original world snapshot.
-- Source-derived finite numeric vectors use Linux x86_64 GCC/x87 24-bit settings.
-  Full x87 exponent/Windows CRT behavior and stock-executable agreement remain open.
-- CI initializes the pinned original-source submodule for regeneration. It does
-  not need proprietary content, Wine or a display.
+- The pinned values were recorded under Linux x86_64 GCC/x87 24-bit settings; full
+  x87 exponent/Windows CRT behavior and stock-executable agreement are not goals (D32).
+- CI initializes the pinned original-source submodule for the table generators'
+  staleness tests. It does not need proprietary content, Wine or a display.
 
 The supplied local profile `artifacts/stock.json` records 38 archives, 26,268 archive
 entries and 353 loose files. Its audit reported 959 overridden paths and no

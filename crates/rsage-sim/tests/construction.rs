@@ -1,47 +1,9 @@
 use rsage_sim::{
-    construction::{self, Player, Rules},
+    construction,
     partition::{Geometry, Shape},
     terrain::Terrain,
 };
-use serde_json::Value;
 
-#[test]
-fn original_duration_and_binary32_progress_match_extracted_source() {
-    let vectors: Value =
-        serde_json::from_str(include_str!("../../../tools/geometry_vectors.json")).unwrap();
-    for case in vectors["construction"]["cases"].as_array().unwrap() {
-        let i = &case["inputs"];
-        let real = |n: usize| i[n].as_f64().unwrap() as f32;
-        let p = Player {
-            money: 0,
-            production: real(1) as i32,
-            consumption: real(2) as i32,
-            built: 0,
-            spent: 0,
-            earned: 0,
-        };
-        let r = Rules {
-            low_energy_penalty: real(3),
-            min_low_energy_speed: real(4),
-            max_low_energy_speed: real(5),
-            ..Default::default()
-        };
-        let frames = construction::frames(real(0), &p, &r);
-        assert_eq!(frames as i64, case["expected"][0].as_i64().unwrap(), "{i}");
-        let mut progress = 0.0f32;
-        let mut steps = 0;
-        while progress < 100.0 {
-            progress += 100.0 / frames as f32;
-            steps += 1;
-        }
-        assert_eq!(steps, case["expected"][1].as_u64().unwrap(), "{i}");
-        assert_eq!(
-            u64::from(progress.to_bits()),
-            case["expected"][2].as_u64().unwrap(),
-            "{i}"
-        );
-    }
-}
 fn rect(major: f32, minor: f32) -> Geometry {
     Geometry {
         shape: Shape::Box,

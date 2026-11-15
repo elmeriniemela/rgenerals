@@ -5,7 +5,7 @@ Milestones 1, 2, 4 and 5 of [PLAN](PLAN.md#milestones) are done (4 and 5 for USA
 Acceptance: stock AI under opposition on Tournament Desert without unported paths, skirmish victory/defeat,
 and headless fog checks. Next: [NEXT](NEXT.md); checks: [WORKFLOW](WORKFLOW.md).
 
-Evidence: **S** synthetic, **D** source-derived (extracted original routines), **L** local game data; none is stock-executable (D32).
+Evidence: **S** synthetic, **D** source-derived (ported by reading the original source), **L** local game data; none is stock-executable (D32).
 
 | Capability | Status | Evidence | Doc |
 |---|---|---|---|

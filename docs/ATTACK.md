@@ -100,14 +100,10 @@ cross-machine global guard interaction are not claimed as supported yet.
 
 ## Verification
 
-`tools/state_machine.py` compiles entire original transition/update/
-entry/initialization methods with synthetic callbacks. `tools/attack.py`
-combines those methods with original weapon methods and selected non-turret AI
-branches; it explicitly stubs movement, geometry, mood/team and audiovisual paths.
-Five cases compare every tick's state, aim/fire flags, shot indicator, ammo and
-ready frame (`rsage-sim` `attack` test). Source hashes and compiler flags accompany
-committed vectors. Run both generators with `--check`. This is source-derived
-evidence; the stock-data gameplay tests cover the integrated path.
+The state machine's transition/update/entry/initialization methods and the
+non-turret AI attack branches are ported from the source; a synthetic test covers
+stop, dead targets and reengagement, and the stock-data gameplay tests cover the
+integrated path.
 
 ## Approach and chase for ground movers
 
@@ -126,7 +122,7 @@ condition, not a failed aim). `cannotPossiblyAttackObject` is false for the port
 living-enemy subset. Movers in the world aim with their bodies (see "Turning to
 aim" below). When `findAttackPath` fails (for example a far
 victim beyond its 2,500-cell limit), `doPathfind` falls back literally to
-`adjustToPossibleDestination` near the victim (oracle-checked), ignores the victim as
+`adjustToPossibleDestination` near the victim, ignores the victim as
 an obstacle and, being a non-final goal, takes `computeQuickPath`'s straight
 two-node path when the line is passable. Auto-acquired human Rangers fail the
 original non-contact chase gate when targets leave range; guard/deploy
@@ -204,8 +200,7 @@ Weapon cadence (inter-shot delay, clip size, reload replacing the delay), armor
 coefficients, overkill clipping and NORMAL death run in the object world through
 the attack states (ATTACK) and the scheduler ([SCHEDULER](OBJECTS.md#sleepy-update-scheduler)).
 Gameplay tests such as `combat::crusader_duel` and `combat::ranger_move_attack` exercise
-them. `tools/combat.py` extracts the original Weapon.cpp, Armor.cpp and
-ActiveBody.cpp methods for the attack oracle. Every unported Behavior module of
+them. Every unported Behavior module of
 a template is a stub ([OBJECTS](OBJECTS.md)).
 
 ### Damage estimates and special damage
@@ -254,8 +249,7 @@ Comanche rocket pods). Not ported: the target-less MSG_DO_WEAPON, mine clearing
 | Death and cleanup | `Object::kill`, ActiveBody onDie / die modules | Existing `on_die`, deferred destruction |
 
 Acceptance covers ordered defaults/overrides, negative coefficient clamping,
-armor bypass, different victim tables, unsupported special body paths, unchanged
-Ranger arithmetic/timing vectors, death/removal, replay and shared-client agreement.
+armor bypass, different victim tables, unsupported special body paths, death/removal, replay and shared-client agreement.
 Healing, subdual, pilot/garrison kills and status damage require separate body
 behavior and reject; turret/weapon-set swaps, projectiles and area damage remain open.
 
@@ -263,7 +257,7 @@ The generated `DamageType` bindings and ordered `ArmorTable` replace the scalar
 SMALL_ARMS projection. Damage is selected by the shooter's type and the victim's
 default armor; missing/unrepresentable armor records a boundary instead of assuming
 100%. Target-only tables now participate in the diagnostic configuration CRC, so
-old checksum identities change while Ranger event/timing vectors stay unchanged.
+old checksum identities change.
 Installed tests
 also wrap stock HumveeGun/DozerArmor in a synthetic actor to check COMANCHE_VULCAN;
 positioned turret weapons still reject. These are synthetic/source-derived and
@@ -275,7 +269,7 @@ stock-data integration checks, with no stock-executable evidence.
 | Typed victim lookup, immunity, bypass and normal kill/removal | Synthetic object-world damage/death tests |
 | Unknown/special types, bad tables and numeric overflow | Catalog/projection and object-world rejection tests |
 | Stop/reengage, competing orders, invalid targets | Existing command/attack regressions; `combat::humvee_turret_attack` stop |
-| Ranger arithmetic and draws; fresh replay | Unchanged source vectors, object replay and installed gameplay tests |
+| Ranger arithmetic and draws; fresh replay | Object replay and installed gameplay tests |
 
 ## Weapon range geometry
 
@@ -299,20 +293,13 @@ squared range and accepts values equal to maximum squared range.
 
 Thus the stock center-distance boundary is **111.5 = 97.5 + 7 + 7**. At the authored
 X origin 950, the target boundary is X 1061.5.
-The isolated oracle also tests smaller synthetic radii and minimum ranges.
 
 ### Evidence
 
-The generator extracts five original methods/functions: the 2D distance routine,
-object/object distance wrapper, template maximum/minimum queries and object/object
-Weapon predicate. Harness objects supply explicit radii and neutral bonuses;
-bridge/contact/structure paths are excluded and abort if called. Source hashes
-include `AIPathfind.h`; 29 synthetic cases compare distance/vector f32 bits and
-range decisions, including overlap, diagonal vectors, elevation independence,
-minimum/maximum boundaries, signed zero, clamping and authored stock coordinates.
-
-`rsage-sim`'s `geometry` test compares those vectors; run
-`python3 tools/geometry.py --check` to regenerate them.
+The 2D distance routine, the object/object distance wrapper, the template
+maximum/minimum queries and the object/object Weapon predicate are ported from the
+source; bridge/contact/structure paths are excluded. Stock-data gameplay tests exercise
+them through every attack (for example `combat::ranger_move_attack`).
 
 ## Targeting
 

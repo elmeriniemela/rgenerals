@@ -27,12 +27,7 @@ materials and textures are supported as described below. The muzzle mesh shows
 during the shot indicator; this timing is diagnostic, not original draw-module/recoil
 timing. The idle clip uses the original animation data below.
 
-## CLI and original-routine verification
-
-```bash
-python3 tools/w3d.py --check
-python3 tools/materials.py --check
-```
+## CLI inspection
 
 The CLI reports both asset sources/hashes, recursive chunk inventory, mesh counts,
 geometry hashes, pivot metadata, HLOD attachments, omitted subobjects, posed bounds
@@ -41,29 +36,19 @@ dimensions, stored/decoded mip counts and file/RGBA hashes. Material metadata
 includes original shader bytes, colors/opacity, per-triangle texture IDs and
 wire/UV hashes. Vertex/index/UV/pixel arrays are not serialized.
 
-The source generator extracts original `HTreeClass::read_pivots`, `Base_Update`,
-`Build_Matrix3D`, `Matrix3D::Translate`, `Multiply`, `Transform_Vector` and
-`MeshGeometryClass::get_deformed_vertices`, with original W3D struct declarations.
-A small host harness supplies buffers, identity matrices and inactive capture
-services. It uses the preserved `ALLOW_TEMPORARIES` arithmetic branch. Four
-synthetic cases cover identity, quarter-turn, mixed non-unit quaternions, child
-composition, ignored root-local transforms, bone links and signed zero. Rust
-compares transform and posed vertex/normal float bits; source hashes and compiler
-flags accompany the committed synthetic vectors. No stock bytes enter fixtures.
+`HTreeClass::read_pivots`, `Base_Update`, `Build_Matrix3D`, `Matrix3D::Translate`,
+`Multiply`, `Transform_Vector` and `MeshGeometryClass::get_deformed_vertices` are
+ported from the source (the preserved `ALLOW_TEMPORARIES` arithmetic branch).
+Synthetic tests reject malformed chunks, indices, pivots and float values. No stock
+bytes enter fixtures.
 
 A W3D file with meshes but no HLOD (the tank shell `AVTankShel`) loads as a bare mesh
 on the identity pivot, as `Create_Render_Obj` builds it; the scrolling tread UV mapper
 of tank models (`AVLeopard`) is accepted and drawn unscrolled.
 
-The local integration checker independently walks the installed wire records,
-checks asset/mesh hashes and passes actual pivot bytes and local vertices/normals
-through the extracted original routines. Its full posed-geometry hash must equal
-the Rust loader. Agents never launch a
-window or GPU check; the user runs the visual commands above separately.
-
-The installed Ranger passes the source-derived static-pose and UV/DXT1 CPU checks,
-and independent TGA/material wire checks. This is not
-stock-executable, original renderer or idle-animation compatibility.
+Agents never launch a window or GPU check; the user runs the visual commands above
+separately. This is not stock-executable, original renderer or idle-animation
+compatibility.
 
 ## Supported format and limits
 
@@ -154,20 +139,13 @@ culling and complete draw-state visibility are not claimed. Original muzzle
 hide/recoil code is traced, but the host's existing four-tick event indicator
 controls muzzle visibility pending draw-module integration.
 
-`tools/materials.py` extracts the whole original UV reader and
-RGB565/Combine_Colors helpers plus the DXT1 branch of `Get_Pixel`. Synthetic
-vectors cover fractional/out-of-range/signed-zero UVs, both endpoint orderings,
-all selectors, equal endpoints and transparency. Synthetic Rust tests additionally
-cover TGA channels/alpha/all origins, malformed lengths/dimensions/mips, VFS DDS
-preference/fallback, material counts/IDs and unsupported branches. Source file
-hashes and compiler flags accompany vectors; no stock pixels enter fixtures.
-
-The `installed` test's `content` module independently walks installed material records and feeds
-actual UV/DDS bytes to the original C++ oracle in memory, comparing decoded hashes;
-it independently traverses TGA rows/channels. Naga validates shaders and checks host/shader vertex locations,
-types and uniform sizes without a GPU. These establish source-derived CPU/data
-agreement; GPU execution, new texture appearance and stock executable behavior
-are not verified by agents.
+The UV reader, RGB565/Combine_Colors helpers and the DXT1 branch of `Get_Pixel` are
+ported from the source. Synthetic Rust tests cover TGA channels/alpha/all origins,
+malformed lengths/dimensions/mips, VFS DDS preference/fallback, material counts/IDs
+and unsupported branches; no stock pixels enter fixtures. Naga validates shaders and
+checks host/shader vertex locations, types and uniform sizes without a GPU. GPU
+execution, texture appearance and stock executable behavior are not verified by
+agents.
 
 Texture limits: 32 MiB per stored file, 4,096 per dimension, four million pixels
 per image, 64 texture references per mesh and 64 MiB aggregate decoded model
@@ -188,7 +166,6 @@ and reselection are not claimed. It is not an original attack or death pose.
 # Sample selected poses headlessly (repeat --frame to batch samples):
 ./target/release/rsage --json assets animation \
   --frame 0 --frame 30 --frame 83.5 art/w3d/airngr_sta.w3d
-python3 tools/animation.py --check
 ```
 
 `Animatable3DObjClass::Anim_Update` dispatches raw clips to the specialized
@@ -225,25 +202,14 @@ pivot and mismatched-hierarchy paths reject explicitly. This is bounded subset
 handling, not original malformed-file recovery parity. Original visibility is
 implicitly true for this clip, which has no visibility channels.
 
-`tools/animation.py` reuses the extracted original pivot/matrix/skin
-harness and adds whole original MotionChannel loader/vector/quaternion readers,
-raw HTree update and the selected LOOP branch. Its nearest-even conversion service
-is a host stub; original numeric/x87 behavior is separately covered by the
-foundation oracle. Capture, scale changes and visibility channels are inactive.
-Twenty synthetic cases cover signed zeros, non-unit rotations, parent composition,
-partial/missing/root/duplicate channels, exporter excess, rounding ties and loop
-reset quirks. Rust compares transform/vertex/normal bits and upload layout; source
-hashes/compiler flags accompany synthetic vectors.
-
-The independent installation checker passes actual pivot/channel/geometry bytes
-in memory through those original C++ routines. All 168 integer frames and seven
-fractional/reset samples must match Rust transform/geometry hashes; stock arrays
-are never committed. The viewer comparator checks CLI pose agreement at every
-animated combat tick. Clock
-tests cover pause, batched redraws, speed-independent ticks and restart; shaders
-and upload layout are checked without a GPU. These are source-derived CPU and
-headless presentation checks, not GPU/stock executable or full original animation
-system compatibility.
+The MotionChannel loader/vector/quaternion readers, raw HTree update and the selected
+LOOP branch are ported from the source; capture, scale changes and visibility
+channels are inactive. Synthetic tests cover embedded clips, malformed channels and
+retained exporter excess; the viewer test checks the upload layout. Clock tests cover
+pause, batched redraws, speed-independent ticks and restart; shaders and upload
+layout are checked without a GPU. These are source-derived CPU and headless
+presentation checks, not GPU/stock executable or full original animation system
+compatibility.
 
 ## Per-actor rifle-fire preview
 
@@ -293,13 +259,10 @@ indicators retain their previous behavior. Existing top-level animation reports
 still describe the explicit idle reference; `rifle_clip`, `actor_poses` and
 `actor_animation_trace` describe the actual per-actor preview.
 
-Evidence: the existing extracted C++ sampler independently checks all six fire
-frames and seven rounding/reset boundaries (13 samples), alongside the 175 idle
-samples. Headless comparisons cover every tick of all seven probes in diagram,
-shared-idle and rifle modes. Synthetic tests cover independent IDs, repeated shots,
-idle return, health zero, pause, sparse redraws/speed/restart and draw offsets.
-This verifies source-derived CPU sampling and the synthetic binding; it is not
-GPU, original draw-state or stock-executable verification.
+Evidence: synthetic tests cover independent IDs, repeated shots, idle return, health
+zero, pause, sparse redraws/speed/restart and draw offsets. This is source-derived
+CPU sampling and a synthetic binding; it is not GPU, original draw-state or
+stock-executable verification.
 
 The schema-2 object scenario now consumes object condition inputs instead of the
 shot-event timeout. It shares the same raw clips/sampler and per-actor buffer
@@ -319,11 +282,7 @@ sets SPECULARENABLE false). Opaque geometry precedes blended batches; original
 transparent sorting is not claimed.
 
 DDS DXT5 decoding follows the original Get_Pixel CPU fallback, including rounded
-alpha interpolation and the 255-sum/256 color helper. The existing material oracle
-now extracts whole Get_Pixel; synthetic blocks cover both alpha endpoint orders,
-equal endpoints, all selectors and cross-byte indices. The installed-content check
-compares every dozer texture pixel through that source routine in memory. Headless
-viewer checks cover static buffers, alpha/depth bindings, per-tick world agreement
+alpha interpolation and the 255-sum/256 color helper. Headless viewer checks cover static buffers, alpha/depth bindings, per-tick world agreement
 and restart. This is source-derived/stock-data evidence, without GPU or stock
 executable verification.
 

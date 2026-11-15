@@ -11,6 +11,3 @@ rsage-assets = { path = "../rsage-assets" }
 rsage-sim = { path = "../rsage-sim" }
 serde_json.workspace = true
 rsage-compat = { path = "../rsage-compat" }
-
-[dev-dependencies]
-sha2.workspace = true
