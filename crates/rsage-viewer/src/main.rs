@@ -650,13 +650,27 @@ impl ApplicationHandler for App<'_> {
                 if let Some(renderer) = &mut self.renderer {
                     let (instances, extra) = self.terrain.instances(&self.player, ghost.as_ref());
                     let [eye, right, up] = self.terrain.camera.basis();
-                    let (vertices, batches) = self
+                    let (mut vertices, mut batches) = self
                         .player
                         .particles
                         .as_ref()
                         .map_or_else(Default::default, |p| {
                             particles::geometry(p, eye, right, up, terrain::FOOT)
                         });
+                    // W3DWaypointBuffer::setDefaultLineStyle: width 1.5, (0.25, 0.5, 1.0).
+                    for id in input::selection(&self.player) {
+                        if let Some((points, _)) = terrain::rally_path(&self.player, id) {
+                            particles::segmented_line(
+                                &points,
+                                1.5,
+                                [0.25, 0.5, 1.0],
+                                eye,
+                                terrain::FOOT,
+                                &mut vertices,
+                                &mut batches,
+                            );
+                        }
+                    }
                     let mut frame = self.terrain.frame(&instances, &extra);
                     frame.particles = (&vertices, &batches);
                     if let Err(error) = renderer.draw(&canvas, Some(&self.terrain.camera), frame) {

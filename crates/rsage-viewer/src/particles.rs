@@ -1509,7 +1509,65 @@ pub struct Vertex {
 pub struct Batch {
     pub texture: String,
     pub shader: Shader,
+    /// Drawn over everything (depth compare PASS_ALWAYS).
+    pub always: bool,
     pub range: std::ops::Range<u32>,
+}
+
+/// `W3DWaypointBuffer`'s line: EXLaser.tga on a SegmentedLineClass.
+pub const WAYPOINT_LINE_TEXTURE: &str = "exlaser.tga";
+
+/// `SegLineRendererClass` with TILED_TEXTURE_MAP: a camera-facing ribbon of `width`
+/// through the points, u across the width and v one tile per point, in one color.
+pub fn segmented_line(
+    points: &[[f32; 3]],
+    width: f32,
+    color: [f32; 3],
+    eye: [f32; 3],
+    lift: f32,
+    vertices: &mut Vec<Vertex>,
+    batches: &mut Vec<Batch>,
+) {
+    if points.len() < 2 {
+        return;
+    }
+    let start = vertices.len() as u32;
+    let view: Vec<[f32; 3]> = points.iter().map(|p| [p[0], p[2] + lift, p[1]]).collect();
+    let n = view.len();
+    let side = |k: usize| {
+        let (a, b) = (view[k.saturating_sub(1)], view[(k + 1).min(n - 1)]);
+        let along = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let to_eye = [
+            eye[0] - view[k][0],
+            eye[1] - view[k][1],
+            eye[2] - view[k][2],
+        ];
+        scale(normalize(cross(along, to_eye)), width / 2.0)
+    };
+    let rgba = [color[0], color[1], color[2], 1.0];
+    for k in 0..n - 1 {
+        let (sa, sb) = (side(k), side(k + 1));
+        let v = |p: [f32; 3], u: f32, t: usize| Vertex {
+            position: p,
+            uv: [u, t as f32],
+            color: rgba,
+        };
+        let (a0, a1) = (
+            v(add(view[k], sa), 0.0, k),
+            v(add(view[k], scale(sa, -1.0)), 1.0, k),
+        );
+        let (b0, b1) = (
+            v(add(view[k + 1], sb), 0.0, k + 1),
+            v(add(view[k + 1], scale(sb, -1.0)), 1.0, k + 1),
+        );
+        vertices.extend([a0, a1, b1, a0, b1, b0]);
+    }
+    batches.push(Batch {
+        texture: WAYPOINT_LINE_TEXTURE.into(),
+        shader: Shader::Additive,
+        always: true,
+        range: start..vertices.len() as u32,
+    });
 }
 
 /// `W3DParticleSystemManager::doParticles`: each system's particles as camera-facing
@@ -1598,12 +1656,18 @@ pub fn geometry(
         }
         let texture = t.texture.to_ascii_lowercase();
         match batches.last_mut() {
-            Some(b) if b.texture == texture && b.shader == t.shader && b.range.end == start => {
+            Some(b)
+                if b.texture == texture
+                    && b.shader == t.shader
+                    && !b.always
+                    && b.range.end == start =>
+            {
                 b.range.end = end;
             }
             _ => batches.push(Batch {
                 texture,
                 shader: t.shader,
+                always: false,
                 range: start..end,
             }),
         }
@@ -1618,9 +1682,11 @@ pub struct Image {
     pub height: u32,
     pub rgba: Vec<u8>,
 }
-/// The stock textures of every drawn particle template.
+/// The stock textures of every drawn particle template and the waypoint line.
 pub fn load_textures(lib: &Library, vfs: &rsage_assets::vfs::VirtualFileSystem) -> Vec<Image> {
-    lib.textures()
+    let mut names = lib.textures();
+    names.push(WAYPOINT_LINE_TEXTURE.into());
+    names
         .into_iter()
         .filter_map(|name| {
             let t = rsage_assets::texture::load(vfs, &name).ok()?;
@@ -1639,7 +1705,7 @@ const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 3] =
 
 /// The particle pass: one pipeline per sprite shader, depth tested without writes.
 pub struct Gpu {
-    pipelines: Vec<(Shader, wgpu::RenderPipeline)>,
+    pipelines: Vec<((Shader, bool), wgpu::RenderPipeline)>,
     textures: HashMap<String, wgpu::BindGroup>,
     buffer: wgpu::Buffer,
     capacity: u64,
@@ -1675,7 +1741,9 @@ impl Gpu {
             ],
         });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("particle sprite clamp"),
+            label: Some("particle sprite repeat"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
@@ -1742,18 +1810,31 @@ impl Gpu {
         };
         use wgpu::BlendFactor as F;
         let pipelines = [
-            (Shader::Additive, component(F::One, F::One), "fs_main"),
             (
-                Shader::Alpha,
+                (Shader::Additive, true),
+                component(F::One, F::One),
+                "fs_main",
+            ),
+            (
+                (Shader::Additive, false),
+                component(F::One, F::One),
+                "fs_main",
+            ),
+            (
+                (Shader::Alpha, false),
                 component(F::SrcAlpha, F::OneMinusSrcAlpha),
                 "fs_main",
             ),
             (
-                Shader::AlphaTest,
+                (Shader::AlphaTest, false),
                 component(F::SrcAlpha, F::OneMinusSrcAlpha),
                 "fs_test",
             ),
-            (Shader::Multiply, component(F::Zero, F::Src), "fs_main"),
+            (
+                (Shader::Multiply, false),
+                component(F::Zero, F::Src),
+                "fs_main",
+            ),
         ]
         .map(|(kind, color, entry)| {
             let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1769,7 +1850,11 @@ impl Gpu {
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: wgpu::TextureFormat::Depth32Float,
                     depth_write_enabled: Some(false),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    depth_compare: Some(if kind.1 {
+                        wgpu::CompareFunction::Always
+                    } else {
+                        wgpu::CompareFunction::LessEqual
+                    }),
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),
@@ -1829,7 +1914,11 @@ impl Gpu {
         }
         pass.set_vertex_buffer(0, self.buffer.slice(..));
         for b in batches {
-            let Some((_, pipeline)) = self.pipelines.iter().find(|(s, _)| *s == b.shader) else {
+            let Some((_, pipeline)) = self
+                .pipelines
+                .iter()
+                .find(|(s, _)| *s == (b.shader, b.always))
+            else {
                 continue;
             };
             pass.set_pipeline(pipeline);
@@ -1889,6 +1978,11 @@ mod tests {
             Some("WeaponFX_RocketBuggyMissileDetonation")
         );
         assert!(lib.textures().contains(&"excontrail.tga".to_owned()));
+        let images = load_textures(&lib, vfs);
+        assert!(
+            images.iter().any(|i| i.name == WAYPOINT_LINE_TEXTURE),
+            "W3DWaypointBuffer's EXLaser.tga"
+        );
         let mut player = crate::playback::Playback::new(prepared, false);
         player.particles = Some(Particles::new(Arc::new(lib)));
         let (mut trailed, mut exploded) = (false, false);
@@ -1996,5 +2090,35 @@ mod tests {
             assert!(frames < 50);
         }
         assert_eq!(frames, 10, "black at the second key, then gone");
+    }
+
+    /// Synthetic: a TILED segmented line tiles v once per point, spans u across its
+    /// width and draws over everything.
+    #[test]
+    fn segmented_line_tiles_one_texture_per_segment() {
+        let (mut vertices, mut batches) = (vec![], vec![]);
+        let points = [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 10.0, 0.0]];
+        segmented_line(
+            &points,
+            1.5,
+            [0.25, 0.5, 1.0],
+            [5.0, 100.0, 5.0],
+            0.0,
+            &mut vertices,
+            &mut batches,
+        );
+        assert_eq!(vertices.len(), 12);
+        assert_eq!(batches.len(), 1);
+        assert!(batches[0].always && batches[0].shader == Shader::Additive);
+        let vs: Vec<f32> = vertices.iter().map(|v| v.uv[1]).collect();
+        assert_eq!(
+            vs,
+            [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0, 2.0, 1.0, 2.0, 2.0]
+        );
+        let width = (0..3)
+            .map(|i| (vertices[0].position[i] - vertices[1].position[i]).powi(2))
+            .sum::<f32>()
+            .sqrt();
+        assert!((width - 1.5).abs() < 1e-5);
     }
 }

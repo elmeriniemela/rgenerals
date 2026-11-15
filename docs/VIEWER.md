@@ -104,8 +104,11 @@ destination for 40 frames (`W3DInGameUI::drawMoveHints`; logic ticks stand in fo
 client frames, and the hint lies flat rather than aligned to the terrain). A selected
 producer with a rally point draws `W3DWaypointBuffer`'s rally line from its exit
 through the natural rally point, wrapping the footprint's corners when the rally point
-lies behind the door, with SCMNode markers; the line is plain blue rather than the
-additive EXLaser texture. Waypoint mode (MSG_ADD_WAYPOINT queues) is not ported.
+lies behind the door, with SCMNode markers at the natural rally point and corners. The
+line is `setDefaultLineStyle`'s SegmentedLineClass: EXLaser.tga tiled once per point
+(TILED_TEXTURE_MAP), width 1.5, color (0.25, 0.5, 1.0), additive and drawn over
+everything; the segment line's subdivision noise and intersection merging are not
+ported. Waypoint mode (MSG_ADD_WAYPOINT queues) is not ported.
 
 Units use the scenario templates' W3D models at authoritative positions and full
 body orientation, including missile pitch. Every further plain W3DModelDraw module
