@@ -439,6 +439,12 @@ pub struct TerrainTexture {
     pub width: usize,
     pub height: usize,
 }
+/// GlobalData's terrain filtering switches, before host graphics preferences.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Filtering {
+    pub bilinear: bool,
+    pub trilinear: bool,
+}
 #[derive(Debug, Serialize)]
 pub struct Atlas {
     pub width: usize,
@@ -451,6 +457,7 @@ pub struct Atlas {
     pub macro_noise: Option<crate::texture::Texture>,
     /// UseCloudMap's scrolling layer, suppressed for the map's night lighting.
     pub clouds: Option<crate::texture::Texture>,
+    pub filtering: Filtering,
     pub coverage: &'static str,
     #[serde(skip)]
     pub rgba: Vec<u8>,
@@ -694,7 +701,8 @@ pub fn load(vfs: &VirtualFileSystem, map: &HeightMap, blend: &Blend) -> Result<A
         textures,
         macro_noise: noise.macro_noise,
         clouds: noise.clouds,
-        coverage: "primary and extra blend overlays on base tiles; custom edges, cliff UV/stretch and mipmaps excluded",
+        filtering: noise.filtering,
+        coverage: "primary and extra blend overlays on base tiles; custom edges and cliff UV/stretch excluded; three A1R5G5B5 box-filtered atlas levels in viewer",
         rgba,
         tile_colors,
         cell_uvs,

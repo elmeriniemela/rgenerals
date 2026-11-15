@@ -56,7 +56,7 @@ inheritance are not added. `readTexClass` opens the exact `Art/Terrain/*.tga` fi
 this path does not use the model loader's DDS preference or TGA orientation rules.
 The terrain reader supports bounded 24/32-bit raw/RLE images with no palette or
 image ID, reads stored rows verbatim, and rejects row-crossing RLE packets. The
-original loader's mip-generation services are excluded.
+original loader's general texture-reduction services are excluded.
 
 Base texture classes use the literal `updateTileTexturePositions` normal-class
 packing branch, including its inner-loop break quirk. Tiles are 64 × 64 pixels;
@@ -65,9 +65,24 @@ height. The atlas combines `readTiles` scan order, class tile-row reversal and
 per-tile scanline reversal, then wraps four-pixel class borders. It retains the
 original A1R5G5B5 quantization. Presentation expands
 five-bit channels by bit replication into RGBA8 for upload; the original 16-bit
-hardware sampling remains unverified. The viewer adds two box-filtered mips with
-trilinear sampling; the four-pixel class borders keep one pixel at the last level, so
-classes do not bleed. The original's exact mip generation is not ported.
+hardware sampling remains unverified. `TerrainTextureClass::update` allocates three
+levels and calls `D3DXFilterTexture` with `D3DX_FILTER_BOX`. The viewer generates
+the two lower levels with a 2×2 box average, storing five-bit colors and one-bit
+alpha at each level before filtering the following level. The four-pixel wrapped
+class borders keep one pixel at the last level, so classes do not bleed.
+Individual D3DX rounding and hardware sampling results remain unverified.
+
+`GlobalData` initializes `BilinearTerrainTex` and `TrilinearTerrainTex` false; the
+atlas loader applies default/stock GameData overrides independently. The installed
+stock settings enable both. Following `TerrainShaderPixelShader::set` and
+`TerrainShader2Stage::set`, either flag enables linear minification/magnification
+for the base and primary blend; otherwise they use point sampling. Base mip
+selection is linear only with trilinear enabled. The original primary-stage quirk
+keeps linear mip filtering even with trilinear disabled. Both stages clamp UVs.
+The extra-blend path follows `RoadShaderPixelShader::set`: default linear min/mag,
+repeating UVs and the trilinear flag for mip selection. Shroud retains its separate
+linear sampler. Host-dependent graphics presets, anisotropy and texture LOD
+reduction remain outside this path.
 
 `getUVForNdx` selects quarter tiles with the original low two index bits and
 flipped V quadrant; the base `getUVForTileIndex` corner order is preserved.
@@ -85,6 +100,12 @@ Truncation/reference tests and Naga shader/vertex-layout validation run without 
 device. Tournament Desert's atlas is 2048 × 1024. The map contains 18,580
 primary-blend references, 463 extra-blend references and zero cliff-UV references.
 Counts include the stored final sample row/column; rendering uses the cell grid.
+Source-derived synthetic `terrain_filters_follow_independent_gamedata_overrides`
+and `terrain_sampler_modes_follow_original_stage_rules` cover the flags and stages;
+`atlas_mips_keep_packed_precision` checks the filter/format with synthetic texels.
+Local-integration `stock_atlas_mips_keep_packed_precision_and_wrapped_borders`
+checks installed settings, all three level dimensions, packed precision and every
+texture class's wrapped borders at each level.
 Evidence is source-derived/local integration, not GPU or stock-executable
 verification.
 
@@ -210,8 +231,7 @@ remain outside this path; GPU and retail visual comparison remain unverified.
 
 ## Remaining scope
 
-Custom blend edges, cliff UV adjustment/triangulation,
-original atlas mip generation/filter selection, point lights, water,
+Custom blend edges, cliff UV adjustment/triangulation, point lights, water,
 objects/props and complete map semantics remain open.
 The render mesh never feeds gameplay; gameplay uses the
 [logical ground terrain](#logical-ground-terrain-provider).

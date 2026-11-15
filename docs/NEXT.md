@@ -1,4 +1,4 @@
-# Next: USA skirmish terrain parity
+# Next: USA skirmish terrain lighting parity
 
 Stay on USA versus the stock USA AI on Tournament Desert in milestone 6
 ([PLAN](PLAN.md#milestones)); milestone 7 remains deferred. Every commit rewrites
@@ -6,25 +6,26 @@ this file for the following task.
 
 ## Outcome
 
-Match original terrain atlas mip generation and texture filter selection.
+Restore terrain illumination from USA weapon and explosion light pulses.
 Continue toward a USA skirmish indistinguishable to a human player: terrain,
 USA functionality, AI, controls, visuals, effects, animation and audio
 (D32 in [DECISIONS](DECISIONS.md)).
 
 ## First reads
 
-- [STATUS](STATUS.md), [TERRAIN](TERRAIN.md#stock-base-tiles) and
+- [STATUS](STATUS.md), [TERRAIN](TERRAIN.md#primary-blend-overlays) and
   [WORKFLOW](WORKFLOW.md#verification).
-- Original `TerrainTextureClass::update`, its three-level A1R5G5B5 texture,
-  and `TerrainShaderPixelShader` filter setup, via [SOURCE_INDEX](SOURCE_INDEX.md).
-- Installed `GameData` terrain filter settings, the assets atlas builder and
-  viewer atlas mip/sampler code. Keep source content read-only.
+- Original `LightPulseFXNugget`, `W3DDisplay::createLightPulse`,
+  `W3DDynamicLight` and `BaseHeightMapRenderObjClass::doTheLight`, via
+  [SOURCE_INDEX](SOURCE_INDEX.md).
+- Stock USA FX lists and the existing effect events, client playback and terrain
+  lighting path. Keep source content read-only.
 
 ## Acceptance
 
-- Match the original box-filtered atlas levels, quantization and wrapped class
-  borders, and apply `TrilinearTerrainTex` to the appropriate texture stages in
-  the existing base/primary/extra terrain path.
+- Port source-derived pulse color, radius, fade and attenuation behavior into the
+  existing USA skirmish presentation path, including primary and extra terrain
+  blends. Keep graphics and client-frame state outside the authoritative core.
 - Verify source-derived cases and Tournament Desert integration headlessly with
   focused tests, formatting and Clippy; document remaining terrain boundaries.
 - Keep subsequent tasks within USA skirmish parity, including remaining terrain

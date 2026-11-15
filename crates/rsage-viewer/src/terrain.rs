@@ -311,8 +311,8 @@ fn prepare(heights: &HeightMap, texture: Option<&rsage_assets::map::tiles::Atlas
     }
 }
 
-/// The atlas and two box-filtered mips: the classes' four-pixel wrapped borders keep a
-/// one-pixel border at the last level, so neighbouring classes do not bleed in.
+/// TerrainTextureClass::update: MIP_LEVELS_3, A1R5G5B5, D3DX_FILTER_BOX.
+/// Four wrapped border pixels become one at the last level, preventing class bleed.
 fn atlas_mips(width: u32, height: u32, rgba: &[u8]) -> Vec<(u32, u32, Vec<u8>)> {
     let mut mips = vec![(width, height, rgba.to_vec())];
     while mips.len() < 3 {
@@ -328,14 +328,67 @@ fn atlas_mips(width: u32, height: u32, rgba: &[u8]) -> Vec<(u32, u32, Vec<u8>)> 
                     let at = |dx: usize, dy: usize| {
                         u32::from(src[((2 * y + dy) * *w as usize + 2 * x + dx) * 4 + c])
                     };
-                    out[(y * nw as usize + x) * 4 + c] =
-                        ((at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1) + 2) / 4) as u8;
+                    let values = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
+                    out[(y * nw as usize + x) * 4 + c] = if c == 3 {
+                        // Every mip is stored with one alpha bit, not RGBA8 alpha.
+                        if values.iter().sum::<u32>() >= 510 {
+                            255
+                        } else {
+                            0
+                        }
+                    } else {
+                        // Filter normalized five-bit colors, then store the next
+                        // A1R5G5B5 level before filtering it again. Expand for wgpu.
+                        let v = ((values.iter().map(|v| v >> 3).sum::<u32>() + 2) / 4) as u8;
+                        (v << 3) | (v >> 2)
+                    };
                 }
             }
         }
         mips.push((nw, nh, out));
     }
     mips
+}
+
+/// TerrainShaderPixelShader (also TerrainShader2Stage) and RoadShaderPixelShader.
+/// The extra pass uses TextureFilterClass's linear default min/mag independently
+/// of the terrain switches; device-dependent anisotropy is not selected here.
+fn atlas_samplers(
+    filtering: rsage_assets::map::tiles::Filtering,
+) -> [wgpu::SamplerDescriptor<'static>; 3] {
+    let linear = filtering.bilinear || filtering.trilinear;
+    let base = wgpu::SamplerDescriptor {
+        label: Some("terrain base atlas"),
+        mag_filter: if linear {
+            wgpu::FilterMode::Linear
+        } else {
+            wgpu::FilterMode::Nearest
+        },
+        min_filter: if linear {
+            wgpu::FilterMode::Linear
+        } else {
+            wgpu::FilterMode::Nearest
+        },
+        mipmap_filter: if filtering.trilinear {
+            wgpu::MipmapFilterMode::Linear
+        } else {
+            wgpu::MipmapFilterMode::Nearest
+        },
+        ..Default::default()
+    };
+    let mut primary = base.clone();
+    primary.label = Some("terrain primary blend atlas");
+    // Original quirk: stage 1 keeps linear mip filtering even with trilinear off.
+    primary.mipmap_filter = wgpu::MipmapFilterMode::Linear;
+    let extra = wgpu::SamplerDescriptor {
+        label: Some("terrain extra blend atlas"),
+        address_mode_u: wgpu::AddressMode::Repeat,
+        address_mode_v: wgpu::AddressMode::Repeat,
+        min_filter: wgpu::FilterMode::Linear,
+        mag_filter: wgpu::FilterMode::Linear,
+        ..base.clone()
+    };
+    [base, primary, extra]
 }
 /// Terrain then object lights for the shaders: ambient, three diffuse colors and three
 /// light rays (`-lightPos`) in viewer axes (game x, z, y).
@@ -1619,6 +1672,24 @@ impl Gpu {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 9,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 10,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 11,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
             ],
         });
         // The fog texture exists from the first frame; its size is the shroud grid's.
@@ -1691,8 +1762,15 @@ impl Gpu {
                 },
             );
         }
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("terrain atlas trilinear"),
+        let filtering = view
+            .map
+            .terrain_texture
+            .as_ref()
+            .map(|a| a.filtering)
+            .unwrap_or_default();
+        let [base, primary, extra] = atlas_samplers(filtering).map(|d| device.create_sampler(&d));
+        let fog_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("terrain shroud"),
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
@@ -1755,7 +1833,7 @@ impl Gpu {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
+                    resource: wgpu::BindingResource::Sampler(&base),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
@@ -1790,6 +1868,18 @@ impl Gpu {
                 wgpu::BindGroupEntry {
                     binding: 8,
                     resource: cloud_uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 9,
+                    resource: wgpu::BindingResource::Sampler(&primary),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 10,
+                    resource: wgpu::BindingResource::Sampler(&extra),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 11,
+                    resource: wgpu::BindingResource::Sampler(&fog_sampler),
                 },
             ],
         });
@@ -2239,19 +2329,118 @@ mod tests {
             "the missile nose must pitch vertically"
         );
     }
-    /// Synthetic: two box-filtered levels below the atlas, rounding to nearest.
+    /// Synthetic, source-derived format/filter: each box-filtered level stores
+    /// five-bit colors and one-bit alpha before filtering the following level.
     #[test]
-    fn atlas_mips_halve_twice() {
+    fn atlas_mips_keep_packed_precision() {
         let mut rgba = vec![0u8; 4 * 4 * 4];
         for (i, p) in rgba.chunks_mut(4).enumerate() {
-            p.copy_from_slice(&[(i * 10) as u8, 255, 0, 255]);
+            let v = i as u8;
+            let opaque = matches!(i, 0 | 2 | 3 | 8 | 9 | 12 | 10 | 11 | 14 | 15);
+            p.copy_from_slice(&[(v << 3) | (v >> 2), 255, 0, if opaque { 255 } else { 0 }]);
         }
         let mips = atlas_mips(4, 4, &rgba);
         let sizes: Vec<_> = mips.iter().map(|m| (m.0, m.1)).collect();
         assert_eq!(sizes, [(4, 4), (2, 2), (1, 1)]);
-        // Texels 0, 1, 4, 5 average (0 + 10 + 40 + 50) / 4.
-        assert_eq!(&mips[1].2[..4], &[25, 255, 0, 255]);
-        assert_eq!(mips[2].2[0], 75);
+        assert_eq!(mips[0].2, rgba);
+        assert_eq!(
+            mips[1].2,
+            [
+                24, 255, 0, 0, 41, 255, 0, 255, 90, 255, 0, 255, 107, 255, 0, 255
+            ]
+        );
+        assert_eq!(mips[2].2, [66, 255, 0, 255]);
+        assert_eq!(atlas_mips(1, 1, &[255; 4]), [(1, 1, vec![255; 4])]);
+    }
+    /// Source-derived: independent GlobalData flags, original stage-1 quirk,
+    /// and RoadShaderPixelShader's separate default min/mag for extra blends.
+    #[test]
+    fn terrain_sampler_modes_follow_original_stage_rules() {
+        use wgpu::{AddressMode as A, FilterMode as F, MipmapFilterMode as M};
+        for (bilinear, trilinear, min_mag, mip) in [
+            (false, false, F::Nearest, M::Nearest),
+            (true, false, F::Linear, M::Nearest),
+            (false, true, F::Linear, M::Linear),
+            (true, true, F::Linear, M::Linear),
+        ] {
+            let [base, primary, extra] = atlas_samplers(rsage_assets::map::tiles::Filtering {
+                bilinear,
+                trilinear,
+            });
+            for sampler in [&base, &primary] {
+                assert_eq!((sampler.min_filter, sampler.mag_filter), (min_mag, min_mag));
+                assert_eq!(
+                    (sampler.address_mode_u, sampler.address_mode_v),
+                    (A::ClampToEdge, A::ClampToEdge)
+                );
+            }
+            assert_eq!(base.mipmap_filter, mip);
+            assert_eq!(primary.mipmap_filter, M::Linear);
+            assert_eq!((extra.min_filter, extra.mag_filter), (F::Linear, F::Linear));
+            assert_eq!(extra.mipmap_filter, mip);
+            assert_eq!(
+                (extra.address_mode_u, extra.address_mode_v),
+                (A::Repeat, A::Repeat)
+            );
+        }
+    }
+    /// Local integration: original atlas levels retain packed color precision
+    /// and a wrapped class border through the smallest level, without a GPU.
+    #[test]
+    fn stock_atlas_mips_keep_packed_precision_and_wrapped_borders() {
+        let profile = rsage_assets::profile::local().expect("requires artifacts/stock.json");
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let map =
+            rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
+        let atlas = map.terrain_texture.as_ref().unwrap();
+        assert_eq!(
+            atlas.filtering,
+            rsage_assets::map::tiles::Filtering {
+                bilinear: true,
+                trilinear: true
+            }
+        );
+        let mips = atlas_mips(atlas.width as u32, atlas.height as u32, &atlas.rgba);
+        assert_eq!(
+            mips.iter().map(|m| (m.0, m.1)).collect::<Vec<_>>(),
+            [(2048, 1024), (1024, 512), (512, 256)]
+        );
+        let classes = &map.terrain.blend.as_ref().unwrap().classes;
+        assert!(!classes.is_empty());
+        for (level, (width, _, rgba)) in mips.iter().enumerate() {
+            for p in rgba.chunks_exact(4) {
+                for &v in &p[..3] {
+                    assert_eq!(v, ((v >> 3) << 3) | ((v >> 3) >> 2));
+                }
+                assert!(p[3] == 0 || p[3] == 255);
+            }
+            let pixel = |x: usize, y: usize| &rgba[(y * *width as usize + x) * 4..][..4];
+            for class in classes {
+                let [x, y] = class.origin.map(|v| v >> level);
+                let side = class.width * 64 >> level;
+                let border = 4 >> level;
+                for d in 0..border {
+                    for offset in 0..side {
+                        assert_eq!(
+                            pixel(x - border + d, y + offset),
+                            pixel(x + side - border + d, y + offset)
+                        );
+                        assert_eq!(pixel(x + side + d, y + offset), pixel(x + d, y + offset));
+                    }
+                    for offset in 0..side + 2 * border {
+                        assert_eq!(
+                            pixel(x - border + offset, y - border + d),
+                            pixel(x - border + offset, y + side - border + d)
+                        );
+                        assert_eq!(
+                            pixel(x - border + offset, y + side + d),
+                            pixel(x - border + offset, y + d)
+                        );
+                    }
+                }
+            }
+        }
     }
     #[test]
     fn camera_a_d_pan_left_right_at_any_yaw() {
@@ -2370,6 +2559,6 @@ mod tests {
             .collect::<Vec<_>>();
         let mut bindings = bindings;
         bindings.sort();
-        assert_eq!(bindings, [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(bindings, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
     }
 }

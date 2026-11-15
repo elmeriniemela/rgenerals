@@ -118,13 +118,16 @@ struct Material { diffuse: vec4<f32>, emissive: vec4<f32>, effect: vec4<f32>, };
 @group(2) @binding(6) var cloud_texture: texture_2d<f32>;
 @group(2) @binding(7) var cloud_sampler: sampler;
 @group(2) @binding(8) var<uniform> cloud_offset: vec4<f32>;
+@group(2) @binding(9) var primary_sampler: sampler;
+@group(2) @binding(10) var extra_sampler: sampler;
+@group(2) @binding(11) var fog_sampler: sampler;
 @fragment fn fs_terrain(in:Out)->@location(0) vec4<f32>{
     let light=0.3+0.7*max(0.0,dot(normalize(in.normal),normalize(vec3<f32>(-0.4,0.9,-0.5))));
     if in.classification >= 0.0 { return vec4<f32>(classification_color(in.classification)*light,1.0); }
     let base=textureSample(terrain_texture,terrain_sampler,in.uv);
-    let blend=textureSample(terrain_texture,terrain_sampler,in.blend_uv);
+    let blend=textureSample(terrain_texture,primary_sampler,in.blend_uv);
     // One draw of the original two-pass SRCALPHA/INVSRCALPHA mix. Alpha 0 is base only.
-    let fog=textureSample(fog_texture,terrain_sampler,in.fog_uv).r;
+    let fog=textureSample(fog_texture,fog_sampler,in.fog_uv).r;
     let noise=textureSample(macro_texture,macro_sampler,in.macro_uv).rgb;
     // updateNoise1 shares the world / 315 mapping and adds the scrolling offset.
     let cloud=textureSample(cloud_texture,cloud_sampler,in.macro_uv+cloud_offset.xy).rgb;
@@ -133,8 +136,8 @@ struct Material { diffuse: vec4<f32>, emissive: vec4<f32>, effect: vec4<f32>, };
 @fragment fn fs_extra_blend(in: Out) -> @location(0) vec4<f32> {
     // renderExtraBlendTiles/RoadShader2Stage: third texture times static vertex
     // light, with its own alpha and triangulation over the primary terrain.
-    let texel = textureSample(terrain_texture, terrain_sampler, in.uv);
-    let fog = textureSample(fog_texture, terrain_sampler, in.fog_uv).r;
+    let texel = textureSample(terrain_texture, extra_sampler, in.uv);
+    let fog = textureSample(fog_texture, fog_sampler, in.fog_uv).r;
     let noise = textureSample(macro_texture, macro_sampler, in.macro_uv).rgb;
     let cloud = textureSample(cloud_texture, cloud_sampler, in.macro_uv + cloud_offset.xy).rgb;
     return vec4<f32>(texel.rgb * in.color * cloud * noise * fog, texel.a * in.blend_alpha);

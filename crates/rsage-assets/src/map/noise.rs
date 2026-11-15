@@ -21,9 +21,17 @@ fn clouds_enabled(catalog: &Catalog, time_of_day: Option<i32>) -> bool {
     enabled(catalog, "UseCloudMap") && time_of_day != Some(4)
 }
 
+fn filtering(catalog: &Catalog) -> super::tiles::Filtering {
+    super::tiles::Filtering {
+        bilinear: enabled(catalog, "BilinearTerrainTex"),
+        trilinear: enabled(catalog, "TrilinearTerrainTex"),
+    }
+}
+
 pub(super) struct Layers {
     pub macro_noise: Option<Texture>,
     pub clouds: Option<Texture>,
+    pub filtering: super::tiles::Filtering,
 }
 
 pub(super) fn load(vfs: &VirtualFileSystem, time_of_day: Option<i32>) -> Result<Layers> {
@@ -49,12 +57,59 @@ pub(super) fn load(vfs: &VirtualFileSystem, time_of_day: Option<i32>) -> Result<
     Ok(Layers {
         macro_noise,
         clouds,
+        filtering: filtering(&catalog),
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Synthetic INIs: GlobalData initializes both switches false and applies
+    /// later field overrides independently, including partial GameData blocks.
+    #[test]
+    fn terrain_filters_follow_independent_gamedata_overrides() {
+        use super::super::tiles::Filtering;
+        let mut catalog = Catalog::empty();
+        assert_eq!(filtering(&catalog), Filtering::default());
+        catalog
+            .load_file(b"GameData\n BilinearTerrainTex = Yes\nEnd\n", "default.ini")
+            .unwrap();
+        assert_eq!(
+            filtering(&catalog),
+            Filtering {
+                bilinear: true,
+                trilinear: false
+            }
+        );
+        catalog
+            .load_file(b"GameData\n TrilinearTerrainTex = Yes\nEnd\n", "stock.ini")
+            .unwrap();
+        assert_eq!(
+            filtering(&catalog),
+            Filtering {
+                bilinear: true,
+                trilinear: true
+            }
+        );
+        catalog
+            .load_file(
+                b"GameData\n BilinearTerrainTex = No\n UseCloudMap = Yes\nEnd\n",
+                "override.ini",
+            )
+            .unwrap();
+        assert_eq!(
+            filtering(&catalog),
+            Filtering {
+                bilinear: false,
+                trilinear: true
+            }
+        );
+        catalog
+            .load_file(b"GameData\n TrilinearTerrainTex = No\nEnd\n", "last.ini")
+            .unwrap();
+        assert_eq!(filtering(&catalog), Filtering::default());
+    }
 
     /// Synthetic definitions, source-derived GlobalData default/overwrite rules.
     #[test]
