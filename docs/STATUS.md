@@ -1,7 +1,7 @@
 # Status: capabilities and coverage
 
 Milestones 1, 2, 4 and 5 of [PLAN](PLAN.md#milestones) are done (4 and 5 for USA);
-3 is a [preview](TERRAIN.md#remaining-scope). Milestone 6 awaits fog acceptance and [turret lifecycle work](TRANSPORT.md#portable-turrets).
+3 is a [preview](TERRAIN.md#remaining-scope). Milestone 6 awaits [turret lifecycle work](TRANSPORT.md#portable-turrets).
 Acceptance: stock AI under opposition on Tournament Desert without unported paths, skirmish victory/defeat,
 and headless fog checks. Next: [NEXT](NEXT.md); checks: [WORKFLOW](WORKFLOW.md).
 

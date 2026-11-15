@@ -165,8 +165,10 @@ impl World {
                 players,
             });
         }
-        // Stealth is not ported, so nothing is stealthed and undetected.
-        if reveal_all > 0.0 && !constructing {
+        // Not while stealthed and undetected (a disguise still reveals). The stealth
+        // status edges that relook in Object::setStatus are not ported.
+        let hidden = self.stealthed_undetected(id) && self.disguised_as(id).is_none();
+        if reveal_all > 0.0 && !constructing && !hidden {
             let players: Vec<u32> = all.into_iter().filter(|&p| p != player).collect();
             self.shroud
                 .as_mut()

@@ -8,6 +8,7 @@ mod combat;
 #[path = "../common/mod.rs"]
 mod common;
 mod content;
+mod fog;
 mod movement;
 mod skirmish;
 mod stock;

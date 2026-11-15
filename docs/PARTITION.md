@@ -85,6 +85,13 @@ FinalVision. Both powers run through the Command
 Center's command buttons in `aircraft::command_center_support_powers` (source-derived
 and local integration evidence). Grid decals and their animation are not ported.
 
+The ShroudRevealToAllRange look is skipped while the object is stealthed and
+undetected; the relook that `Object::setStatus` runs on stealth status edges is not
+ported. The stock-data `fog::` tests cover the lifecycle: a mover's and a dead
+object's sight fading after the unlook persistence, transport riders not looking until
+they leave, and a captured structure looking for its new owner while the former
+owner's sight fades.
+
 Not ported: shrouders (GPS scrambler,
 `doShroudCover`), the self-powered and upgrade-driven spy vision (China), disabled
 edges and capture of a spying building ([stealth](ATTACK.md#stealth) is ported). Ghost
