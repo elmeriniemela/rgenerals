@@ -1559,6 +1559,21 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
 }
 
 impl Ai {
+    /// `AIGuardMachine::getStdGuardRange`: getAdjustedVisionRangeForObject with
+    /// OWNERTYPE | MOOD | GUARDINNER (InGameUI's GUARD_AREA radius cursor).
+    pub fn std_guard_range(&self, ai_controlled: bool, sight_scalar: f32) -> f32 {
+        let Some(m) = self.s.mood else { return 0.0 };
+        if !ai_controlled {
+            return sight_scalar * m.guard.inner_range;
+        }
+        let range = sight_scalar * m.guard.ai_inner_range;
+        match self.s.attitude {
+            AI_SLEEP => 0.0,
+            AI_ALERT => range * m.alert,
+            AI_AGGRESSIVE => range * m.aggressive,
+            _ => range,
+        }
+    }
     pub fn new(force_idle_frames: u32) -> Self {
         // Every state transitions to AI_IDLE on success or failure.
         let state = |id| Definition {

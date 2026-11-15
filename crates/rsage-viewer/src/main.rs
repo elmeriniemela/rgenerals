@@ -657,6 +657,38 @@ impl ApplicationHandler for App<'_> {
                         .map_or_else(Default::default, |p| {
                             particles::geometry(p, eye, right, up, terrain::FOOT)
                         });
+                    // A pending GUARD command's GUARD_AREA radius cursor follows the
+                    // mouse (InGameUI::setRadiusCursor / handleRadiusCursor).
+                    if matches!(self.mode, input::Mode::Guard(_))
+                        && let Some(&first) = input::selection(&self.player).first()
+                        && let Some(radius) = self
+                            .player
+                            .world
+                            .core()
+                            .std_guard_range(first)
+                            .filter(|r| *r > 0.0)
+                        && let Some(at) = input::ground(&self.terrain, &self.player, self.cursor)
+                    {
+                        // GuardAreaRadiusCursor: 50%..100% over 1000 ms, R:240 G:240 B:240.
+                        let core = self.player.world.core();
+                        let alpha = particles::throb(core.tick(), 0.5, 1.0, 30);
+                        let height = |x: f32, y: f32| {
+                            core.terrain()
+                                .and_then(|t| t.sample(x, y).ok())
+                                .map_or(at[2], |s| s.height)
+                        };
+                        let grey = 240.0 / 255.0;
+                        particles::radius_decal(
+                            particles::GUARD_DECAL_TEXTURE,
+                            at,
+                            radius,
+                            [grey, grey, grey, alpha],
+                            height,
+                            terrain::FOOT + 0.5,
+                            &mut vertices,
+                            &mut batches,
+                        );
+                    }
                     // W3DWaypointBuffer::setDefaultLineStyle: width 1.5, (0.25, 0.5, 1.0).
                     for id in input::selection(&self.player) {
                         if let Some((points, _)) = terrain::rally_path(&self.player, id) {

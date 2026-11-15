@@ -1368,6 +1368,10 @@ impl Object {
     pub fn ai(&self) -> Option<&Ai> {
         self.ai.as_ref()
     }
+    /// The object's sight scalar (veterancy and upgrades scale its vision).
+    pub fn sight(&self) -> f32 {
+        self.sight_scalar
+    }
     /// The model a debris object (OCL `CreateDebris`) draws.
     pub fn debris_model(&self) -> Option<&str> {
         self.debris_model.as_deref()
@@ -2676,6 +2680,11 @@ impl World {
     }
     pub fn random(&self) -> &RandomStreams {
         &self.random
+    }
+    /// `AIGuardMachine::getStdGuardRange` of an object with an AI.
+    pub fn std_guard_range(&self, id: u32) -> Option<f32> {
+        let o = self.object(id)?;
+        Some(o.ai()?.std_guard_range(self.ai_controlled(id), o.sight()))
     }
     /// Whether a non-human player controls the object (no registry: human).
     fn ai_controlled(&self, id: u32) -> bool {

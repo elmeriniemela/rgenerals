@@ -1514,6 +1514,64 @@ pub struct Batch {
     pub range: std::ops::Range<u32>,
 }
 
+/// InGameUI GuardAreaRadiusCursor's Texture.
+pub const GUARD_DECAL_TEXTURE: &str = "sccguard_generic.tga";
+
+/// A `RadiusDecal` (SHADOW_ALPHA_DECAL): the texture spans `radius * 2` around the
+/// center, wrapped over the terrain as a grid of cells, alpha blended in `color` with
+/// `RadiusDecal::update`'s opacity.
+#[allow(clippy::too_many_arguments)]
+pub fn radius_decal(
+    texture: &str,
+    center: [f32; 3],
+    radius: f32,
+    color: [f32; 4],
+    height: impl Fn(f32, f32) -> f32,
+    lift: f32,
+    vertices: &mut Vec<Vertex>,
+    batches: &mut Vec<Batch>,
+) {
+    const CELLS: usize = 16;
+    let start = vertices.len() as u32;
+    let point = |i: usize, j: usize| {
+        let (u, v) = (i as f32 / CELLS as f32, j as f32 / CELLS as f32);
+        let (x, y) = (
+            center[0] + (u * 2.0 - 1.0) * radius,
+            center[1] + (1.0 - v * 2.0) * radius,
+        );
+        Vertex {
+            position: [x, height(x, y) + lift, y],
+            uv: [u, v],
+            color,
+        }
+    };
+    for i in 0..CELLS {
+        for j in 0..CELLS {
+            let (a, b, c, d) = (
+                point(i, j),
+                point(i + 1, j),
+                point(i + 1, j + 1),
+                point(i, j + 1),
+            );
+            vertices.extend([a, b, c, a, c, d]);
+        }
+    }
+    batches.push(Batch {
+        texture: texture.to_ascii_lowercase(),
+        shader: Shader::Alpha,
+        always: false,
+        range: start..vertices.len() as u32,
+    });
+}
+/// `RadiusDecal::update`: the opacity throbs between OpacityMin and OpacityMax over
+/// OpacityThrobTime frames of the logic clock.
+pub fn throb(frame: u32, min: f32, max: f32, period: u32) -> f32 {
+    let period = period.max(1);
+    let theta = TAU * (frame % period) as f32 / period as f32;
+    let percent = 0.5 * (theta.sin() + 1.0);
+    ((min + percent * (max - min)) * 255.0) as i32 as f32 / 255.0
+}
+
 /// `W3DWaypointBuffer`'s line: EXLaser.tga on a SegmentedLineClass.
 pub const WAYPOINT_LINE_TEXTURE: &str = "exlaser.tga";
 
@@ -1686,6 +1744,7 @@ pub struct Image {
 pub fn load_textures(lib: &Library, vfs: &rsage_assets::vfs::VirtualFileSystem) -> Vec<Image> {
     let mut names = lib.textures();
     names.push(WAYPOINT_LINE_TEXTURE.into());
+    names.push(GUARD_DECAL_TEXTURE.into());
     names
         .into_iter()
         .filter_map(|name| {
@@ -1983,7 +2042,14 @@ mod tests {
             images.iter().any(|i| i.name == WAYPOINT_LINE_TEXTURE),
             "W3DWaypointBuffer's EXLaser.tga"
         );
+        assert!(
+            images.iter().any(|i| i.name == GUARD_DECAL_TEXTURE),
+            "GuardAreaRadiusCursor's SCCGuard_Generic"
+        );
         let mut player = crate::playback::Playback::new(prepared, false);
+        // getStdGuardRange: VisionRange 150 x GuardInnerModifierHuman 1.8.
+        let guard = player.world.core().std_guard_range(2).unwrap();
+        assert!((guard - 270.0).abs() < 1e-3, "{guard}");
         player.particles = Some(Particles::new(Arc::new(lib)));
         let (mut trailed, mut exploded) = (false, false);
         for _ in 0..300 {
@@ -2120,5 +2186,30 @@ mod tests {
             .sum::<f32>()
             .sqrt();
         assert!((width - 1.5).abs() < 1e-5);
+    }
+
+    /// Synthetic: RadiusDecal::update's throb starts halfway, peaks a quarter period
+    /// in, and the decal covers twice the radius.
+    #[test]
+    fn radius_decal_throbs_and_spans_its_diameter() {
+        assert!((throb(0, 0.5, 1.0, 30) - 0.749).abs() < 0.01);
+        assert!((throb(7, 0.5, 1.0, 30) - 0.99).abs() < 0.02);
+        let (mut vertices, mut batches) = (vec![], vec![]);
+        radius_decal(
+            "A.tga",
+            [100.0, 100.0, 0.0],
+            50.0,
+            [1.0; 4],
+            |_, _| 7.0,
+            0.5,
+            &mut vertices,
+            &mut batches,
+        );
+        let xs: Vec<f32> = vertices.iter().map(|v| v.position[0]).collect();
+        let lo = xs.iter().cloned().fold(f32::MAX, f32::min);
+        let hi = xs.iter().cloned().fold(f32::MIN, f32::max);
+        assert_eq!((lo, hi), (50.0, 150.0));
+        assert!(vertices.iter().all(|v| v.position[1] == 7.5));
+        assert_eq!(batches[0].texture, "a.tga");
     }
 }
