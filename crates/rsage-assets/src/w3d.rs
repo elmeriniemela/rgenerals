@@ -352,7 +352,7 @@ fn material(
         if shader[0] != 3
             || shader[1] > 1
             || !matches!((shader[7], shader[3]), (1, 0 | 1) | (2, 5))
-            // PriGradient DISABLE (unlit) draws as MODULATE.
+            // PriGradient DISABLE (unlit, drawn full bright) or MODULATE.
             || shader[5] > 1
             || shader[6] != 0
             || shader[8] > 1

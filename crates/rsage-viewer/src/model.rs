@@ -120,6 +120,12 @@ pub fn prepare(model: &LoadedModel) -> Plan {
                     emissive[i] = f32::from(style.map_or(m.emissive[i], |s| s.emissive[i])) / 255.0;
                 }
                 diffuse[3] = style.map_or(m.opacity, |s| s.opacity);
+                // PriGradient DISABLE: the texture is not modulated by the lighting
+                // (ShaderClass PRIMARY_GRADIENT_DISABLE), so glow faces stay full bright.
+                if shader.is_some_and(|s| s[5] == 0) {
+                    diffuse[..3].copy_from_slice(&[0.0; 3]);
+                    emissive[..3].copy_from_slice(&[1.0; 3]);
+                }
             }
             out.batches.push(Batch {
                 indices: start..out.indices.len() as u32,
@@ -430,6 +436,23 @@ impl Gpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn unlit_control_rod_glow_draws_full_bright() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let model = rsage_assets::w3d::load(vfs, "art/w3d/abpwrplant_a1.w3d").unwrap();
+        let plan = super::prepare(&model);
+        // POWER GLOW01's opaque ATPwrGlow faces use PriGradient DISABLE.
+        assert!(
+            plan.batches
+                .iter()
+                .any(|b| !b.additive && b.emissive[..3] == [1.0; 3] && b.diffuse[..3] == [0.0; 3])
+        );
+    }
+
     #[test]
     fn pipeline_buffer_layouts_fit_uploaded_vertices_and_instances() {
         for layout in &BUFFER_LAYOUTS {

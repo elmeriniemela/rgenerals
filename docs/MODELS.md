@@ -111,7 +111,8 @@ writes. The muzzle uses zero diffuse, white emissive, opacity zero, ONE/ONE blen
 and no depth writes. Both use LEQUAL. Opacity zero does not hide additive RGB.
 Alpha test retains the original 0x60 GREATEREQUAL reference. A pass's per-vertex
 DCG/DIG/SCG color arrays are read past (the vertex material's colors draw), and an unlit
-PriGradient DISABLE shader draws as MODULATE. Other
+PriGradient DISABLE shader draws the texture full bright, without lighting (the power
+plant's control rod glow). Other
 shader/mapping/detail/prelit branches reject, as does per-face UV remapping;
 a texture's info chunk (mip levels, colormap/bumpmap type, as on the stock airfield) is
 read past. Geometry-only synthetic
