@@ -180,8 +180,11 @@ impl World {
             .map_or(0.0, |s| s.height)
     }
     /// The victim's `getCenterPosition`.
-    fn center_position(&self, o: &Object) -> [f32; 3] {
-        let delta = self.projectiles.as_ref().unwrap().bounds[o.template].center;
+    pub(super) fn center_position(&self, o: &Object) -> [f32; 3] {
+        let delta = self
+            .projectiles
+            .as_ref()
+            .map_or(0.0, |p| p.bounds[o.template].center);
         [o.position[0], o.position[1], o.position[2] + delta]
     }
     /// `estimateTerrainExtremesAlongLine`'s highest ground height.

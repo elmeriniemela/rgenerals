@@ -299,11 +299,12 @@ device.
 
 Weapons start the stock client particle systems: a missile trails its
 `ProjectileExhaust` (MissileExhaust's contrail streak and lens flare for the Patriot),
-and a projectile's `ProjectileDetonationFX` and `FireFX` play their `ParticleSystem`
-nuggets, and so do the FX lists of dying objects (SlowDeathBehavior phases,
-InstantDeathBehavior, FXListDie) and of objects whose damage state worsens
-(TransitionDamageFX smoke, fire and explosions). Particles are presentation only; they step once per logic frame after the
-world and never feed back into it.
+and a projectile's `ProjectileDetonationFX` and every shot's `FireFX` (muzzle flashes
+and tracers, instant weapons included) play their `ParticleSystem` nuggets. So do the
+FX lists of dying objects (SlowDeathBehavior phases, InstantDeathBehavior, FXListDie)
+and of objects whose damage state worsens (TransitionDamageFX smoke, fire and
+explosions). Particles are presentation only; they step once per logic frame after
+the world and never feed back into it.
 
 | Step | Original source | Rust |
 |---|---|---|
@@ -312,7 +313,7 @@ world and never feed back into it.
 | Systems | `ParticleSystem::update`: initial delay, wind motion, attached-object transform with inter-frame emission adjustment, control particle, bursts, slave particles (`mergeRelatedParticleSystems` with SlavePosOffset), PerParticleAttachedSystem, gravity, system lifetime, destroy-after-particles | `Particles::update_system` |
 | Particles | `Particle::update` (drift, damping, wind, up-towards-emitter, size, alpha keys except ADDITIVE, color keys with ColorScale, the green clamp quirk) and `isInvisible`; `computeParticleVelocity`/`Position` including the hollow BOX fall-through into LINE | `Particle::update`, `Emitter::info` |
 | Limits | `createParticle` against the High StaticGameLOD MaxParticleCount (3000): past it the oldest lower-priority particles are removed and nothing is created; VeryHigh DynamicGameLOD skips nothing | `Particles::make_room` |
-| Hooks | `MissileAIUpdate::doIgnitionState` IgnitionFX and exhaust (per launcher veterancy), `tossExhaust` when the fuel runs out; `fireWeaponTemplate` detonation FX at the projectile; the World's per-step `detonations`; death modules' `doFXObj`/`doFXPos` from the World's per-step `effects` | `Particles::hooks` |
+| Hooks | `MissileAIUpdate::doIgnitionState` IgnitionFX and exhaust (per launcher veterancy), `tossExhaust` when the fuel runs out; `fireWeaponTemplate` FireFX for each of the World's per-step `shots` via `handleWeaponFireFX` at the slot's pristine `WeaponFireFXBone` (first numbered barrel, else the bone), else `doFXPos` at the target for `isContactWeapon` or at the shooter, and its detonation FX at the projectile; the World's per-step `detonations`; death modules' `doFXObj`/`doFXPos` from the World's per-step `effects` | `Particles::hooks` |
 | Damage | `TransitionDamageFX::onBodyDamageStateChange`: the old state's systems are destroyed; a worse state plays its FXList slots at `getLocalEffectPos` (bone, numbered RandomBone up to 32, else Loc) converted to world space, and attaches its PSys slots there, in module and slot order | `Transition::parse`, `Particles::damage_transitions` |
 | Drawing | `W3DParticleSystemManager::doParticles`: PointGroupClass QUADS (full width = size, uint8 angle; flat when IsGroundAligned) and StreakLineClass through the particles (u across the width); additive, alpha, alpha-test and multiplicative sprite shaders, depth tested without writes | `particles::geometry`, `particles::Gpu` |
 
@@ -320,17 +321,17 @@ Approximations: damage transitions are seen once per frame from the World's body
 damage state (several in one frame collapse into one, objects removed on the frame
 they die never reach RUBBLE), ignore DamageFXTypes/DamageParticleTypes, read bones
 from the default model rather than the current condition state's, and pick random
-bones with the viewer-local generator rather than GameLogicRandomValue. FireFX plays where the projectile appears, oriented as it leaves,
-since `handleWeaponFireFX` bone positions are not exposed; only projectile weapons
-play it. Random draws use a viewer-local generator. Streaks are camera-facing ribbons
+bones with the viewer-local generator rather than GameLogicRandomValue. FireFX bones come from the default model's pristine pose with the
+hull's transform (the viewer does not turn turrets), always from the first barrel, and
+FireFX plays for stealthed shooters and during SuspendFXDelay. Random draws use a viewer-local generator. Streaks are camera-facing ribbons
 without the StreakRenderer's intersection merging.
 
 Not ported: DRAWABLE and SMUDGE (heat haze) particles, volume particles' depth layers,
-particle priorities' LOD skipping, BoneFX/ParticleSysBone, crate and special power FX, gun muzzle FireFX, Ricochet and UseCallersRadius, the remaining FX
+particle priorities' LOD skipping, BoneFX/ParticleSysBone, crate and special power FX, WeaponMuzzleFlash sub-objects and recoil, Ricochet and UseCallersRadius, the remaining FX
 nuggets (sound aside) and the stock textures missing from the install.
 
 Evidence: synthetic `particles::tests` (parse table, keyframes, invisibility) and local
-integration `stock_patriot_missiles_trail_explode_damage_and_kill`, in which a powered
+integration `stock_patriot_and_crusader_fire_explode_damage_and_kill`, in which a powered
 Patriot's missiles trail MissileExhaust with MissileLenzflare and explode with
-BuggyMissileExplosion at the Crusader, which smokes from a random bone while really
+BuggyMissileExplosion at the Crusader, whose gun flashes its FireFX at TurretMS and which smokes from a random bone while really
 damaged and then plays one SlowDeathBehavior's INITIAL and FINAL FX lists.

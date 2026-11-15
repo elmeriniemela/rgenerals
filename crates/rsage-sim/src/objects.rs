@@ -1396,6 +1396,13 @@ pub struct Effect {
     /// The object's facing for `doFXObj`; `None` for `doFXPos`.
     pub angle: Option<f32>,
 }
+/// One `fireWeaponTemplate` call: who fired which slot at where.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shot {
+    pub source: u32,
+    pub slot: usize,
+    pub target: [f32; 3],
+}
 #[derive(Debug, Clone)]
 pub struct World {
     /// Host-derived players and teams (skirmish worlds).
@@ -1446,6 +1453,8 @@ pub struct World {
     projectiles: Option<projectile::System>,
     /// This frame's `FXList::doFXObj`/`doFXPos` calls from death modules.
     effects: Vec<Effect>,
+    /// This frame's weapon shots, for the client's FireFX.
+    shots: Vec<Shot>,
     veterancy: Option<crate::veterancy::Rules>,
     pending_destroy: Vec<u32>,
     /// `DeliverPayloadAIUpdate`s and `ParachuteContain`s in flight.
@@ -2205,6 +2214,7 @@ impl World {
             supply_enabled: false,
             projectiles: None,
             effects: vec![],
+            shots: vec![],
             veterancy: None,
             pending_destroy: vec![],
             flights: BTreeMap::new(),
@@ -5063,6 +5073,7 @@ impl World {
             p.detonations.clear();
         }
         self.effects.clear();
+        self.shots.clear();
         // GameLogic::update: TheScriptEngine->UPDATE() before the command list.
         self.update_scripts();
         while let Some(record) = self
@@ -6426,6 +6437,10 @@ impl World {
             angle: angle.filter(|_| orient),
         });
     }
+    /// The weapon shots fired this frame.
+    pub fn shots(&self) -> &[Shot] {
+        &self.shots
+    }
     /// The FX lists the logic played this frame.
     pub fn effects(&self) -> &[Effect] {
         &self.effects
@@ -6823,6 +6838,16 @@ impl World {
                 [p[0] + offset[0], p[1] + offset[1], p[2]]
             })
         });
+        // fireWeaponTemplate's handleWeaponFireFX at the victim's center.
+        if let Some(at) =
+            aim.or_else(|| j.map(|j| self.center_position(self.objects[j].as_ref().unwrap())))
+        {
+            self.shots.push(Shot {
+                source: id,
+                slot,
+                target: at,
+            });
+        }
         // A projectile weapon deals no damage until its shell detonates; an instant
         // shot at a position without a radius hits nothing.
         let hit = if projectile || blast.is_some() || aim.is_some() {

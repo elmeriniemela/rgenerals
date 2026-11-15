@@ -305,6 +305,8 @@ pub struct WeaponFx {
     pub exhaust: [Option<String>; 4],
     pub detonation: [Option<String>; 4],
     pub fire: [Option<String>; 4],
+    /// `isContactWeapon`: AttackRange less a quarter cell under one cell.
+    pub contact: bool,
 }
 
 /// One TransitionDamageFX slot (`FXDamageFXListInfo` or `FXDamageParticleSystemInfo`).
@@ -383,6 +385,9 @@ pub struct Library {
     pub weapons: HashMap<String, WeaponFx>,
     /// Per ThingTemplate index: the weapon of each slot.
     pub slots: Vec<[Option<String>; 3]>,
+    /// Per ThingTemplate index and slot: the pristine `WeaponFireFXBone` (its first
+    /// numbered barrel, else the unadorned bone) of the default condition state.
+    pub fire_bones: Vec<[Option<[f32; 3]>; 3]>,
     /// Per ThingTemplate index: MissileAIUpdate's IgnitionFX.
     pub ignition: Vec<Option<String>>,
     /// Per ThingTemplate index: its TransitionDamageFX slots in module, slot and
@@ -445,6 +450,9 @@ impl Library {
                     "VeterancyProjectileDetonationFX" => per(&mut fx.detonation),
                     "FireFX" => all(&mut fx.fire),
                     "VeterancyFireFX" => per(&mut fx.fire),
+                    "AttackRange" => {
+                        fx.contact = reals(&e.value).first().is_some_and(|r| r - 2.5 < 10.0)
+                    }
                     _ => {}
                 }
             }
@@ -462,6 +470,56 @@ impl Library {
                 last(&module.module.fields, "IgnitionFX")
                     .and_then(text)
                     .map(str::to_owned)
+            })
+            .collect();
+        lib.fire_bones = templates
+            .iter()
+            .map(|t| {
+                let mut out = [None; 3];
+                let Some(thing) = things.as_ref().and_then(|th| th.get(&t.name)) else {
+                    return out;
+                };
+                let entries: Vec<&Entry> = thing
+                    .draws
+                    .iter()
+                    .flat_map(|d| {
+                        d.module.fields.iter().flat_map(|e| match &e.value {
+                            Value::Block { fields, .. }
+                                if e.token.eq_ignore_ascii_case("DefaultConditionState") =>
+                            {
+                                fields.iter().collect::<Vec<_>>()
+                            }
+                            _ => vec![e],
+                        })
+                    })
+                    .filter(|e| e.token == "WeaponFireFXBone")
+                    .collect();
+                if entries.is_empty() {
+                    return out;
+                }
+                let bones = t
+                    .draw
+                    .as_ref()
+                    .and_then(|d| {
+                        rsage_assets::w3d::pristine_bones(
+                            vfs,
+                            &format!("art/w3d/{}.w3d", d.model.to_ascii_lowercase()),
+                        )
+                        .ok()
+                    })
+                    .unwrap_or_default();
+                let find = |n: &str| bones.iter().find(|(b, _)| b == n).map(|(_, p)| *p);
+                for e in entries {
+                    let t = tokens(&e.value);
+                    let slot = ["PRIMARY", "SECONDARY", "TERTIARY"]
+                        .iter()
+                        .position(|s| t.first().is_some_and(|f| f.eq_ignore_ascii_case(s)));
+                    if let (Some(slot), Some(bone)) = (slot, t.get(1)) {
+                        let bone = bone.to_ascii_lowercase();
+                        out[slot] = find(&format!("{bone}01")).or_else(|| find(&bone));
+                    }
+                }
+                out
             })
             .collect();
         lib.transitions = templates
@@ -1273,7 +1331,6 @@ impl Particles {
     fn hooks(&mut self, scene: &Scene) {
         let core = scene.core;
         let lib = self.lib.clone();
-        let mut fresh = vec![];
         for o in core.objects() {
             let id = o.actor.id;
             if self.tracked.contains_key(&id) {
@@ -1287,7 +1344,6 @@ impl Particles {
             let level = core
                 .veterancy_of(launcher)
                 .map_or(0, |(_, l)| usize::from(l).min(3));
-            fresh.push((id, weapon.clone(), level));
             self.tracked.insert(
                 id,
                 Tracked {
@@ -1298,13 +1354,41 @@ impl Particles {
                 },
             );
         }
-        // fireWeaponTemplate's FireFX: handleWeaponFireFX finds no bone, so the
-        // nuggets play where the shell leaves, oriented as it leaves.
-        for (id, weapon, level) in fresh {
-            let fx = weapon.and_then(|w| lib.weapons.get(&w)?.fire[level].clone());
-            if let (Some(fx), Some((m, at))) = (fx, scene.object(id)) {
-                self.fx_at(&fx, at, &m, scene);
-            }
+        // fireWeaponTemplate's FireFX: handleWeaponFireFX at the slot's fire bone,
+        // else doFXPos at the target (contact weapons) or the shooter.
+        for shot in core.shots() {
+            let Some(o) = core.object(shot.source) else {
+                continue;
+            };
+            let Some(weapon) = lib
+                .slots
+                .get(o.template)
+                .and_then(|s| s[shot.slot].as_ref())
+            else {
+                continue;
+            };
+            let Some(fx) = lib.weapons.get(weapon) else {
+                continue;
+            };
+            let level = core
+                .veterancy_of(shot.source)
+                .map_or(0, |(_, l)| usize::from(l).min(3));
+            let (Some(name), Some((m, at))) = (fx.fire[level].as_ref(), scene.object(shot.source))
+            else {
+                continue;
+            };
+            let bone = lib.fire_bones.get(o.template).and_then(|b| b[shot.slot]);
+            let pos = match bone {
+                Some(local) => {
+                    let r = m.rotate_vector(local);
+                    [at[0] + r[0], at[1] + r[1], at[2] + r[2]]
+                }
+                None if fx.contact => shot.target,
+                None => at,
+            };
+            let mut m = m;
+            set_translation(&mut m, pos);
+            self.fx_at(name, pos, &m, scene);
         }
         for &(id, at) in core.detonations() {
             let Some(t) = self.tracked.get(&id) else {
@@ -2187,7 +2271,7 @@ mod tests {
     /// slave) while they fly and leave WeaponFX_RocketBuggyMissileDetonation's
     /// explosion systems where they hit the Crusader.
     #[test]
-    fn stock_patriot_missiles_trail_explode_damage_and_kill() {
+    fn stock_patriot_and_crusader_fire_explode_damage_and_kill() {
         let Some(profile) = rsage_assets::profile::local() else {
             return;
         };
@@ -2203,7 +2287,7 @@ mod tests {
             "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 900,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, 1, "AmericaPatriotBattery", [500.0, 500.0]),
-                object(2, 2, "AmericaTankCrusader", [700.0, 500.0]),
+                object(2, 2, "AmericaTankCrusader", [640.0, 500.0]),
                 object(3, 1, "AmericaPowerPlant", [500.0, 750.0])],
             "messages": [],
             "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}],
@@ -2243,6 +2327,21 @@ mod tests {
             lib.transitions[i].clone()
         };
         // Bone:None RandomBone:No falls back to the Loc; ReallyDamaged slots 1..3.
+        // WeaponFireFXBone PRIMARY TurretMS: the Crusader's muzzle, ahead of the hull.
+        let crusader = prepared
+            .templates
+            .iter()
+            .position(|t| t.name == "AmericaTankCrusader")
+            .unwrap();
+        let muzzle = lib.fire_bones[crusader][0].unwrap();
+        assert!(muzzle[0] > 25.0 && muzzle[2] > 5.0, "{muzzle:?}");
+        let gun = &lib.weapons[lib.slots[crusader][0].as_ref().unwrap()];
+        assert!(!gun.contact);
+        let flash: Vec<String> = lib.fx[gun.fire[0].as_ref().unwrap()]
+            .iter()
+            .map(|n| n.name.clone())
+            .collect();
+        assert!(!flash.is_empty());
         let plant = transitions("AmericaPowerPlant");
         assert_eq!(plant.len(), 4);
         assert!(plant.iter().all(|t| t.system && t.at == [[0.0; 3]]));
@@ -2266,6 +2365,7 @@ mod tests {
         let (mut trailed, mut exploded) = (false, false);
         let mut deaths = vec![];
         let mut smoked = false;
+        let mut flashed = false;
         for _ in 0..900 {
             player.single_step();
             let core = player.world.core();
@@ -2282,12 +2382,14 @@ mod tests {
                     .any(|s| s.template.name == name && !s.particles.is_empty())
             };
             trailed |= live("MissileExhaust") && live("MissileLenzflare");
+            flashed |= flash.iter().any(|n| live(n));
             exploded |= live("BuggyMissileExplosion");
             assert!(ps.systems.iter().map(|s| s.particles.len()).sum::<usize>() <= 3000);
         }
         assert!(trailed, "a flying missile trails its exhaust");
         assert!(exploded, "a detonation plays its explosion");
         assert!(smoked, "a really damaged Crusader smokes");
+        assert!(flashed, "the Crusader's gun plays its FireFX");
         // One of the Crusader's two SlowDeathBehaviors: INITIAL then FINAL FX.
         let names: Vec<&str> = deaths.iter().map(|(_, n)| n.as_str()).collect();
         assert!(
