@@ -42,8 +42,15 @@ carrier death kills and removes the turret. Source-derived and local integration
 evidence: `combat::avenger_turret_shoots_down_aircraft` checks firing, movement,
 experience and destruction through stock definitions and attack orders.
 
-Not ported: creation during `onObjectCreated` rather than the first update,
-propagating carrier EMP, ownership changes and stealth to the turret. The China
+`OverlordContain::onCapture` gives the turret its carrier's new owner. The original
+does not pass the carrier's disabled states on: area EMP and Leaflet Drop (INFANTRY
+or VEHICLE only) reach the turret only by their own scans, and a turret hacked or
+EMP'd itself cannot attack (`Object::isAbleToAttack`; `combat::subdued_patriot_stops_firing`
+covers the SUBDUED part of that check).
+
+Not ported: creation during `onObjectCreated` rather than the first update, the
+carrier's body damage state copied to the turret (`onBodyDamageStateChange`) and the
+stealth grant to the turret of a stealthed carrier. The China
 Battle Bunker's nested container requires command redirection and reports
 `contain: OverlordContain redirection is not ported` when reached. Point-defense
 lasers and the target designator are covered in [ATTACK](ATTACK.md#point-defense-lasers).

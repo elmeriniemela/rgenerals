@@ -69,14 +69,24 @@ impl World {
     }
     /// `Object::isAbleToAttack` for the statuses the world models.
     pub(super) fn is_able_to_attack(&self, o: &Object) -> bool {
-        self.templates[o.template]
-            .definitions
-            .as_ref()
-            .is_some_and(|d| d.range.is_some())
-            && !self.under_construction_site(o.actor.id)
-            && !o.sold
+        let t = &self.templates[o.template];
+        // A portable structure (the Avenger's turret) or the weapon spawns are
+        // disabled by hacking or EMP; an infantry one also by its subdued slaver.
+        let portable = t.is_kind_of("PORTABLE_STRUCTURE") || t.is_kind_of("SPAWNS_ARE_THE_WEAPONS");
+        let portable_disabled = portable
+            && (o.hacked
+                || o.emp_until > self.tick
+                || (t.is_kind_of("INFANTRY")
+                    && o.slaver
+                        .and_then(|s| self.object(s))
+                        .is_some_and(|s| s.subdued)));
+        t.definitions.as_ref().is_some_and(|d| d.range.is_some())
             // A rider fires only where isPassengerAllowedToFire.
             && self.passenger_may_fire(o.actor.id)
+            && !self.under_construction_site(o.actor.id)
+            && !o.sold
+            && !o.subdued
+            && !portable_disabled
     }
     /// `WeaponSet::getAbleToAttackSpecificObject` (a new target, no container,
     /// stealth detection or special-power cases).

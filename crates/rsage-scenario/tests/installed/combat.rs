@@ -1043,3 +1043,29 @@ fn avenger_turret_shoots_down_aircraft() {
         ],
     }));
 }
+
+/// Two Microwave Tanks subdue an enemy Patriot Battery (SUBDUAL_BUILDING): a subdued
+/// object is disabled and not able to attack (Object::isAbleToAttack), so the Patriot
+/// stops firing at them; once they drive off, the subdual damage heals and it fires again.
+#[test]
+fn subdued_patriot_stops_firing() {
+    play(json!({
+        "money": [[1, 0], [2, 0]],
+        "objects": [
+            [1, 2, "AmericaPowerPlant", [1000.0, 750.0, 40.0]],
+            [2, 2, "AmericaPatriotBattery", [800.0, 450.0, 40.0]],
+            [3, 1, "AmericaTankMicrowave", [500.0, 430.0, 40.0]],
+            [4, 1, "AmericaTankMicrowave", [500.0, 470.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [3, 4]}],
+            [1, 1, {"type": "do_attack_object", "target": 2}],
+            [900, 1, {"type": "do_move_to", "position": [150.0, 450.0, 0.0]}],
+        ],
+        "expect": [
+            {"tick": 300, "object": 2, "see": "The Patriot fired four missiles before it was subdued", "subdued": true, "shots": 4},
+            {"tick": 890, "object": 2, "see": "Subdued, it has not fired since", "subdued": true, "shots": 4},
+            {"tick": 1800, "object": 2, "see": "Recovered, it fires again", "subdued": false, "min_shots": 5},
+        ],
+    }));
+}

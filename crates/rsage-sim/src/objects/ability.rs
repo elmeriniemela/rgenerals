@@ -1062,6 +1062,15 @@ impl World {
         }
         self.award_capture_bonus(index, player);
         self.handle_shroud(target);
+        // OverlordContain::onCapture: the carried portable structure changes sides too.
+        if old != player
+            && self
+                .transport_data(index)
+                .is_some_and(|d| d.overlord.is_some())
+            && let Some(&rider) = self.riders(target).first()
+        {
+            self.set_object_team(rider, player);
+        }
         true
     }
     /// `Object::setDisabledUntil(DISABLED_HACKED)`; the first disabling edge takes a
