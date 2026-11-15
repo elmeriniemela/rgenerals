@@ -206,8 +206,11 @@ The MotionChannel loader/vector/quaternion readers, raw HTree update and the sel
 LOOP branch are ported from the source; capture, scale changes and visibility
 channels are inactive. Synthetic tests cover embedded clips, malformed channels and
 retained exporter excess; the viewer test checks the upload layout. Clock tests cover
-pause, batched redraws, speed-independent ticks and restart; shaders and upload
-layout are checked without a GPU. These are source-derived CPU and headless
+pause, batched redraws, speed-independent ticks and restart. Synthetic checks use
+the model pipeline's actual buffer descriptors to verify that every attribute fits
+within its stride and that vertex/instance strides match the uploaded Rust types;
+the pipeline derives both strides from those types. Shaders and upload layout are
+checked without a GPU. These are source-derived CPU and headless
 presentation checks, not GPU/stock executable or full original animation system
 compatibility.
 

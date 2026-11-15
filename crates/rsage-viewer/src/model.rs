@@ -11,6 +11,18 @@ pub struct Vertex {
     normal: [f32; 3],
     uv: [f32; 2],
 }
+const BUFFER_LAYOUTS: [wgpu::VertexBufferLayout<'static>; 2] = [
+    wgpu::VertexBufferLayout {
+        array_stride: size_of::<Vertex>() as wgpu::BufferAddress,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &VERTEX_ATTRIBUTES,
+    },
+    wgpu::VertexBufferLayout {
+        array_stride: size_of::<crate::terrain::Instance>() as wgpu::BufferAddress,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes: &INSTANCE_ATTRIBUTES,
+    },
+];
 #[derive(Debug, PartialEq, serde::Serialize)]
 pub struct Batch {
     pub indices: std::ops::Range<u32>,
@@ -214,18 +226,7 @@ impl Gpu {
                             module: shader,
                             entry_point: Some("vs_model"),
                             compilation_options: Default::default(),
-                            buffers: &[
-                                wgpu::VertexBufferLayout {
-                                    array_stride: 32,
-                                    step_mode: wgpu::VertexStepMode::Vertex,
-                                    attributes: &VERTEX_ATTRIBUTES,
-                                },
-                                wgpu::VertexBufferLayout {
-                                    array_stride: 44,
-                                    step_mode: wgpu::VertexStepMode::Instance,
-                                    attributes: &INSTANCE_ATTRIBUTES,
-                                },
-                            ],
+                            buffers: &BUFFER_LAYOUTS,
                         },
                         primitive: Default::default(),
                         depth_stencil: Some(wgpu::DepthStencilState {
@@ -429,6 +430,28 @@ impl Gpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pipeline_buffer_layouts_fit_uploaded_vertices_and_instances() {
+        for layout in &BUFFER_LAYOUTS {
+            for attribute in layout.attributes {
+                let end = attribute.offset + attribute.format.size();
+                assert!(
+                    end <= layout.array_stride,
+                    "location {} ends at {end}, beyond {:?} stride {}",
+                    attribute.shader_location,
+                    layout.step_mode,
+                    layout.array_stride,
+                );
+            }
+        }
+        assert_eq!(BUFFER_LAYOUTS[0].array_stride, size_of::<Vertex>() as u64);
+        assert_eq!(BUFFER_LAYOUTS[0].step_mode, wgpu::VertexStepMode::Vertex);
+        assert_eq!(
+            BUFFER_LAYOUTS[1].array_stride,
+            size_of::<crate::terrain::Instance>() as u64
+        );
+        assert_eq!(BUFFER_LAYOUTS[1].step_mode, wgpu::VertexStepMode::Instance);
+    }
     #[test]
     fn posed_vertex_bits_reach_the_upload_layout_with_uvs_retained() {
         let values = [1.5f32, -2.25, 3.0, 0.0, 0.6, -0.8];

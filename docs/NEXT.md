@@ -5,11 +5,11 @@ Every commit rewrites this file for the following task.
 
 ## Outcome
 
-Fog follows the player's actual sight during construction, movement, combat,
-transport entry and exit, capture and destruction. Visibility governs automatic
-target acquisition and the information exposed to the graphical client through the
-same authoritative core. Close the remaining fog lifecycle acceptance gaps before
-the portable-turret lifecycle task in [TRANSPORT](TRANSPORT.md#portable-turrets).
+Complete the stock-data fog lifecycle acceptance matrix: construction, movement,
+combat, transport entry and exit, capture and destruction. Visibility must govern
+automatic target acquisition and the information exposed to the graphical client
+through the same authoritative core. Address reached lifecycle gaps before the
+portable-turret lifecycle task in [TRANSPORT](TRANSPORT.md#portable-turrets).
 
 ## First reads
 
@@ -21,7 +21,8 @@ the portable-turret lifecycle task in [TRANSPORT](TRANSPORT.md#portable-turrets)
 
 ## Acceptance
 
-- Stock-data `play` tests cover gaining and losing sight during construction,
+- Identify missing lifecycle cases in the existing stock-data `play` tests, then
+  cover gaining and losing sight during construction,
   movement, combat and destruction, including delayed unlook and automatic
   acquisition during active opposition.
 - Exercise transport entry/exit and capture through command buttons, checking both
