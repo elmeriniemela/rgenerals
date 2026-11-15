@@ -147,7 +147,7 @@ fn usa_ai_fights_the_usa_ai() {
             {"tick": 18000, "object": 115, "see": "Player 2's capture team took an oil derrick", "unit": "TechOilDerrick", "player": 2},
             {"tick": 24000, "object": 1648, "see": "Player 1 lost its first Strategy Center site", "removed": true},
             {"tick": 36000, "object": 144, "see": "Player 1 lost its starting dozer", "removed": true},
-            {"tick": 36000, "object": 6554, "see": "Its Command Center trained another dozer", "unit": "AmericaVehicleDozer", "player": 1},
+            {"tick": 36000, "object": 5244, "see": "Its Command Center trained another dozer", "unit": "AmericaVehicleDozer", "player": 1},
         ],
     }));
 }

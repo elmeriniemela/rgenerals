@@ -108,7 +108,10 @@ pub fn actors(player: &Playback) -> Vec<ActorView> {
                 } else {
                     "WEAPON PROBE"
                 },
-                shot_flash: recent(true),
+                shot_flash: core
+                    .object(a.id)
+                    .and_then(|o| o.last_shot())
+                    .is_some_and(|tick| Some(tick) == player.world.tick().checked_sub(1)),
                 hit_flash: recent(false),
             }
         })

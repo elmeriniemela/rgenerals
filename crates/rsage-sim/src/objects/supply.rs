@@ -294,7 +294,7 @@ impl World {
             position: o.position,
             player: o.actor.player,
             dead: World::effectively_dead(o),
-            constructing: o.conditions.constructing,
+            constructing: self.under_construction_site(id),
             bounding_radius: radius,
             health: o.actor.health,
             max_health: o.max_health,

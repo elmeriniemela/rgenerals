@@ -3,8 +3,7 @@ use rsage_assets::w3d::LoadedModel;
 use wgpu::util::DeviceExt;
 pub const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 3] =
     wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,6=>Float32x2];
-pub const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 5] =
-    wgpu::vertex_attr_array![2=>Float32x3,3=>Float32,4=>Float32x3,5=>Float32,7=>Float32x3];
+pub const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![2=>Float32x3,3=>Float32x3,8=>Float32x3,9=>Float32x3,4=>Float32x3,5=>Float32,7=>Float32x3];
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Vertex {
@@ -519,7 +518,7 @@ mod tests {
         attributes.sort_by_key(|v| v.0);
         assert_eq!(inputs, attributes);
         assert_eq!(size_of::<Vertex>(), 32);
-        assert_eq!(size_of::<crate::terrain::Instance>(), 44);
+        assert_eq!(size_of::<crate::terrain::Instance>(), 76);
         assert_eq!(
             VERTEX_ATTRIBUTES.map(|a| a.offset),
             [

@@ -131,12 +131,13 @@ The viewer uploads the top mip once per texture and shares it across both actors
 It uses repeat U/V defaults, linear filtering, original diffuse/emissive/opacity,
 and the supported depth/blend flags. The immutable draw plan is prepared on both
 headless and graphical paths; opaque batches precede additive batches and preserve
-original face order within each run. Body color is neutral except diagnostic gold
-hits and gray health zero; actor identity stays in colored HUD bars. Original
-ambient lighting, specular, fog, anisotropy/mip filtering, team-color replacement,
-culling and complete draw-state visibility are not claimed. Original muzzle
-hide/recoil code is traced, but the host's existing four-tick event indicator
-controls muzzle visibility pending draw-module integration.
+original face order within each run. Health zero tints the model gray; house-color
+meshes use the player's color ([VIEWER](VIEWER.md#stock-interface)). Original ambient
+lighting, specular, anisotropy/mip filtering, palette texture remapping, culling and
+complete draw-state visibility remain outside this subset. The muzzle mesh appears
+on the observed shot frame, including projectile launches and misses, following
+`W3DModelDraw::doWeaponFireFX`'s one-client-frame visibility. Recoil and weapon FX
+remain unported; no substitute shot lines or hit-color flashes are drawn.
 
 The UV reader, RGB565/Combine_Colors helpers and the DXT1 branch of `Get_Pixel` are
 ported from the source. Synthetic Rust tests cover TGA channels/alpha/all origins,
@@ -218,25 +219,24 @@ The installed Ranger's first W3DModelDraw selects `AIRngr_SKL.AIRngr_ATA` with
 `AnimationMode = LOOP` for plain `USING_WEAPON_A`. Its raw clip has six frames at
 30 fps and 50 channels.
 The shared typed template loader resolves this reference and mode from VFS INI
-data; the viewer consumes its draw data and rejects another model/mode. It does not implement
-condition matching/inheritance. No new animation format is required.
+data. Other models with an unambiguous default and plain idle, firing, moving or
+dying clip use the same per-object animation tracks. Full condition matching and
+inheritance remain unported.
 
-Source boundary: `Object::adjustModelConditionForWeaponStatus` combines weapon
-slot, last-shot frame, weapon status, and IS_ATTACKING/AIMING/FIRING object flags.
-`WeaponSet::getModelConditionForWeaponSlot` sets USING_WEAPON_A for every non-NONE
-primary condition, including reload/between shots. Ranger ignores the individual
-primary preattack/firing/between/reload flags. `W3DModelDraw::adjustAnimation`
-selects the matching animation/start frame and client random speed multiplier.
-Original stand/fire transition clips, condition lifecycle, injured variants,
-random draws/speed selection, recoil and death callbacks remain unported.
+`Object::adjustModelConditionForWeaponStatus` projects primary weapon use from the
+last-shot frame, attack state, reload and delay. Ranger's `USING_WEAPON_A` loop
+continues through reload and between shots and stops when the attack ends. The
+Missile Defender's more specific `FIRING_A` selects `NITHNT_SKL.NITHNT_ATA` in ONCE
+mode on the shot frame. Its `BETWEEN_FIRING_SHOTS_A` state waits for that clip when
+`WaitForStateToFinishIfPossible` matches the firing state's `TransitionKey`, then
+returns to idle; stopping or moving interrupts the wait. This ports the corresponding
+`W3DModelDraw` wait rule for these plain states, not its whole state machine.
 
-The **synthetic presentation binding** starts fire at frame zero on an observed
-shot (event tick + 1). Subsequent bullets retain loop phase. It holds fire for one
-clip-length interval after the last shot (six simulation ticks here), then starts
-idle at zero; health zero forces idle/gray. This timeout is a preview choice,
-not the source's reload/condition behavior. Each simulation tick updates each
-actor's track outside World, even without redraws; pause/step/speed/restart preserve
-poses and checksums. It never consumes simulation RNG.
+Each simulation tick advances client tracks outside World, even without redraws;
+pause/step/speed/restart preserve poses and checksums. The first explicit idle and
+dying clips are selected without client randomness. Stand/fire transition clips,
+compound and injured states, random clip/speed selection, recoil, particle trails,
+impact FX and death callbacks remain unported.
 
 ## Run animation
 
@@ -253,13 +253,13 @@ clips, stand/run transition clips and client random speed remain unported.
 
 Decoded clips, textures, indices and material bindings are shared. CPU poses feed
 separate contiguous vertex regions for each actor, with shared indexed draws and
-matching instance indices. Opaque/additive ordering and diagnostic muzzle/hit
-indicators retain their previous behavior. Existing top-level animation reports
+matching instance indices. Opaque/additive ordering is shared across actors. Existing top-level animation reports
 still describe the explicit idle reference; `rifle_clip`, `actor_poses` and
 `actor_animation_trace` describe the actual per-actor preview.
 
-Evidence: synthetic tests cover independent IDs, repeated shots, idle return, health
-zero, pause, sparse redraws/speed/restart and draw offsets. This is source-derived
+Evidence: synthetic tests cover independent IDs, repeated shots, firing-clip completion
+between shots, interruption, idle return, health zero, pause, sparse redraws/speed/restart
+and draw offsets. Local integration checks the stock Missile Defender clip and wait key. This is source-derived
 CPU sampling and a synthetic binding; it is not GPU, original draw-state or
 stock-executable verification.
 

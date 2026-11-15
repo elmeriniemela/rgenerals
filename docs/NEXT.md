@@ -1,4 +1,4 @@
-# Next: fog of war in an active USA skirmish
+# Next: complete fog lifecycle acceptance for milestone 6
 
 Milestone 6 ([STATUS](STATUS.md)): USA against the stock USA AI on Tournament Desert.
 Every commit rewrites this file for the following task.
@@ -8,7 +8,8 @@ Every commit rewrites this file for the following task.
 Fog follows the player's actual sight during construction, movement, combat,
 transport entry and exit, capture and destruction. Visibility governs automatic
 target acquisition and the information exposed to the graphical client through the
-same authoritative core. Close the remaining fog lifecycle acceptance gaps.
+same authoritative core. Close the remaining fog lifecycle acceptance gaps before
+the portable-turret lifecycle task in [TRANSPORT](TRANSPORT.md#portable-turrets).
 
 ## First reads
 

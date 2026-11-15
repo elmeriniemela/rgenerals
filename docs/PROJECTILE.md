@@ -112,6 +112,12 @@ THRUST, so the generator state matches). Damage uses the weapon's `DeathType`, w
 die modules now receive (`InstantDeathBehavior` is ported: FX/OCL/weapon choice draws,
 OCL creation, destroy). The Tomahawk's own blast skips the missile (NOT_SIMILAR).
 
+The read-only object transform exposes the thrust heading using the yaw/pitch
+basis from `Locomotor::tryToOrient3D` / `Matrix3D::buildTransformMatrix`. The viewer
+keeps that basis through the game-to-view coordinate conversion, so a climbing or
+diving missile pitches with its flight rather than drawing level. Synthetic basis
+checks and local model preparation exercise this presentation path.
+
 Countermeasure diversion is in [AIRCRAFT](AIRCRAFT.md#countermeasures).
 
 ### Not ported
@@ -119,7 +125,7 @@ Countermeasure diversion is in [AIRCRAFT](AIRCRAFT.md#countermeasures).
 Jamming scatter,
 bridge layers, water surface
 heights, `MissileCallsOnDie`, PER_ATTACK
-pre-attack, ignition/exhaust/detonation FX, missile pitch and turret drawing. The
+pre-attack, ignition/exhaust/detonation FX and turret drawing. The
 thrust and missile arithmetic follows the source; the moving-target lead uses the target's yaw (ground units).
 
 ## Base defenses: Patriot battery
@@ -131,6 +137,12 @@ been used as an oracle. In it a powered Patriot destroys an attack-moving Crusad
 its power plant is sold it goes dark and a second Crusader destroys it.
 In `combat::patriot_assists_a_neighbor` a rear Patriot outside its own range fires
 three assisting four-missile clips at a Crusader its neighbor engages.
+`combat::patriot_waits_for_construction` checks an unfinished and interrupted Patriot
+through explicit attack orders, then resumes construction and checks firing after
+completion. `Object::isAbleToAttack` tests UNDER_CONSTRUCTION from the structure's
+construction site, independently of the dozer's CONSTRUCTING model condition;
+idle acquisition and assistance share that eligibility gate. `AIAttackState::onEnter`
+also rejects unfinished construction before weapon selection.
 
 ### Implemented
 

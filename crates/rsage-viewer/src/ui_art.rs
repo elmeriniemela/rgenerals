@@ -100,7 +100,15 @@ impl Art {
             ));
         }
         for name in names {
-            let Some(fields) = bar.images.get(name) else {
+            // ImageCollection::findImageByName uses a lower-case name key.
+            // Stock Command_UpgradeAmericaChemicalSuits references SAChemsuit,
+            // while its MappedImage is named SAchemsuit.
+            let Some(fields) = bar.images.get(name).or_else(|| {
+                bar.images
+                    .iter()
+                    .find(|(key, _)| key.eq_ignore_ascii_case(name))
+                    .map(|(_, fields)| fields)
+            }) else {
                 continue;
             };
             let value = |key| {

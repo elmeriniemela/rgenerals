@@ -194,7 +194,11 @@ impl World {
             .iter()
             .copied()
             .filter(|&id| {
-                !self.jet_gate(id, source, JetCommand::MoveTo(position))
+                // AIGroup excludes held riders. ChinookAIUpdate must still see
+                // commands while held for a combat drop so it can defer them.
+                self.object(id)
+                    .is_some_and(|o| !o.held || o.ai().is_some_and(Ai::defers_chinook_command))
+                    && !self.jet_gate(id, source, JetCommand::MoveTo(position))
                     && !self.hack_gate(id, source, JetCommand::MoveTo(position))
             })
             .collect();

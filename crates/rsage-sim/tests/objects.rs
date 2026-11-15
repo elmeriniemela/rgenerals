@@ -324,11 +324,18 @@ fn condition_projection_keeps_primary_loop_through_reload() {
     let (s, t) = setup();
     let mut w = World::new(&s, t, "synthetic").unwrap();
     let mut saw_reload = false;
+    let mut shots = 0;
     for _ in 0..100 {
         w.step(|_| {});
         let o = w.object(91).unwrap();
+        assert_eq!(o.conditions.primary_shot, o.actor.shots > shots);
+        if o.conditions.primary_shot {
+            assert!(!o.conditions.between_primary);
+        }
+        shots = o.actor.shots;
         if o.actor.shots == 3 && o.actor.ready_at > w.tick() + 6 {
             assert!(o.conditions.using_primary);
+            assert!(!o.conditions.between_primary);
             saw_reload = true;
         }
         assert!(!w.object(42).unwrap().conditions.using_primary);
@@ -346,6 +353,8 @@ fn draw_data_does_not_change_simulation_identity() {
         model: "presentation".into(),
         primary_animation: None,
         primary_mode: None,
+        primary_firing_only: false,
+        primary_finish_between: false,
         moving_animation: None,
         dying_animation: None,
     });

@@ -8,6 +8,9 @@ pub struct Config {
     pub idle_frames: u32,
     pub fire_fps: u32,
     pub fire_frames: u32,
+    pub fire_on_shot: bool,
+    pub fire_once: bool,
+    pub finish_between: bool,
     /// ConditionState MOVING clip: frame rate, frame count, DistanceCovered.
     pub run: Option<(u32, u32, f32)>,
     pub dying: Option<(u32, u32)>,
@@ -120,7 +123,16 @@ impl Binding {
                 .find(|t| t.id == actor.id)
                 .expect("track exists");
             let dying = condition.dying && self.config.dying.is_some();
-            let firing = !dying && condition.using_primary;
+            let firing = !dying
+                && if self.config.fire_on_shot {
+                    condition.primary_shot
+                        || (self.config.finish_between
+                            && condition.between_primary
+                            && track.firing
+                            && track.frame < self.config.fire_frames.saturating_sub(1) as f32)
+                } else {
+                    condition.using_primary
+                };
             let moving = !dying && !firing && moving && self.config.run.is_some();
             if dying != track.dying || firing != track.firing || moving != track.moving {
                 track.frame = 0.0;
@@ -146,7 +158,11 @@ impl Binding {
                 } else {
                     (self.config.idle_fps, self.config.idle_frames)
                 };
-                track.frame = advance_loop(track.frame, fps as f32 / 30.0, frames);
+                track.frame = if firing && self.config.fire_once {
+                    (track.frame + fps as f32 / 30.0).min(frames.saturating_sub(1) as f32)
+                } else {
+                    advance_loop(track.frame, fps as f32 / 30.0, frames)
+                };
             }
             track.dying = dying;
             track.firing = firing;
@@ -211,6 +227,9 @@ mod tests {
                 idle_frames: 168,
                 fire_fps: 30,
                 fire_frames: 6,
+                fire_on_shot: false,
+                fire_once: false,
+                finish_between: false,
             },
         );
         let idle = rsage_sim::objects::Conditions::default();
@@ -257,6 +276,9 @@ mod tests {
             idle_frames: 168,
             fire_fps: 30,
             fire_frames: 6,
+            fire_on_shot: false,
+            fire_once: false,
+            finish_between: false,
             run: Some((30, 56, 30.0)),
             dying: Some((30, 4)),
         };
@@ -284,6 +306,57 @@ mod tests {
         binding.step_conditions(&actors, &[idle.clone(), idle], &[(false, 0.0); 2]);
         assert!(binding.tracks.iter().all(|t| !t.dying && t.frame == 1.0));
     }
+    /// Synthetic: FIRING_A finishes only across a matching BETWEEN state.
+    #[test]
+    fn shot_clip_finishes_between_shots_and_stop_interrupts() {
+        let mut actors = crate::playback::tests::playback().world.actors().to_vec();
+        actors.truncate(1);
+        let mut binding = Binding::new(
+            actors.iter().map(|a| a.id),
+            Config {
+                idle_fps: 30,
+                idle_frames: 20,
+                fire_fps: 30,
+                fire_frames: 4,
+                fire_on_shot: true,
+                fire_once: true,
+                finish_between: true,
+                run: None,
+                dying: None,
+            },
+        );
+        let shot = rsage_sim::objects::Conditions {
+            primary_shot: true,
+            ..Default::default()
+        };
+        let between = rsage_sim::objects::Conditions {
+            between_primary: true,
+            ..Default::default()
+        };
+        let idle = rsage_sim::objects::Conditions::default();
+        let step = |binding: &mut Binding, c: &rsage_sim::objects::Conditions| {
+            binding.step_conditions(&actors, std::slice::from_ref(c), &[(false, 0.0)]);
+        };
+        step(&mut binding, &shot);
+        assert!(binding.tracks[0].firing);
+        assert_eq!(binding.tracks[0].frame, 0.0);
+        for frame in 1..=3 {
+            step(&mut binding, &between);
+            assert!(binding.tracks[0].firing);
+            assert_eq!(binding.tracks[0].frame, frame as f32);
+        }
+        step(&mut binding, &between);
+        assert!(!binding.tracks[0].firing);
+        step(&mut binding, &shot);
+        step(&mut binding, &idle);
+        assert!(!binding.tracks[0].firing);
+        assert_eq!(binding.tracks[0].frame, 0.0);
+        // Without the matching transition key, BETWEEN does not retain FIRING.
+        binding.config.finish_between = false;
+        step(&mut binding, &shot);
+        step(&mut binding, &between);
+        assert!(!binding.tracks[0].firing);
+    }
     #[test]
     fn shared_draw_data_resolves_and_rejects_other_modes_and_models() {
         let mut draw = rsage_sim::objects::DrawData {
@@ -293,6 +366,8 @@ mod tests {
             model: "AIRngr_SKN".into(),
             primary_animation: Some("AIRngr_SKL.AIRngr_ATA".into()),
             primary_mode: Some("LOOP".into()),
+            primary_firing_only: false,
+            primary_finish_between: false,
             moving_animation: None,
             dying_animation: None,
         };

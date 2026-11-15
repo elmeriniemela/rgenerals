@@ -1117,7 +1117,6 @@ fn world_markers(c: &mut Canvas, hud: &Hud, view: &View) {
             group_number(c, player, view, id, digit);
         }
     }
-    shot_lines(c, player, view);
     for at in player.world.core().beams() {
         let (top, bottom) = (
             view.camera.project([at[0], at[2] + 400.0, at[1]]),
@@ -1244,50 +1243,6 @@ fn health_bar(c: &mut Canvas, player: &Playback, view: &View, id: u32) {
         rect(1.0, 1.0, (width - 2.0) * ratio, 1.0),
         [color[0], color[1], color[2], 1.0],
     );
-}
-/// A dotted line along each recent shot, in the shooter's side color. No original
-/// weapon FX is ported; this only makes fights readable.
-fn shot_lines(c: &mut Canvas, player: &Playback, view: &View) {
-    let core = player.world.core();
-    let tick = player.world.tick();
-    for e in &player.recent {
-        if tick.saturating_sub(e.tick) > 3 {
-            continue;
-        }
-        let (Some(a), Some(b)) = (core.object(e.source), core.object(e.target)) else {
-            continue;
-        };
-        if !crate::presentation::visible(player, view, a)
-            && !crate::presentation::visible(player, view, b)
-        {
-            continue;
-        }
-        let at = |o: &rsage_sim::objects::Object| {
-            view.camera
-                .project([o.position[0], o.position[2] + 6.0, o.position[1]])
-        };
-        let (Some(from), Some(to)) = (at(a), at(b)) else {
-            continue;
-        };
-        let color = if Some(a.actor.player) == player.local {
-            [0.6, 0.9, 1.0]
-        } else {
-            [1.0, 0.7, 0.3]
-        };
-        let length = (to[0] - from[0]).hypot(to[1] - from[1]);
-        let dots = ((length / 4.0) as usize).clamp(1, 160);
-        for i in 0..=dots {
-            let f = i as f32 / dots as f32;
-            c.rect(
-                from[0] + (to[0] - from[0]) * f - 0.5,
-                from[1] + (to[1] - from[1]) * f - 0.5,
-                1.0,
-                1.0,
-                color,
-            );
-        }
-        c.rect(to[0] - 2.0, to[1] - 2.0, 4.0, 4.0, [1.0, 0.85, 0.3]);
-    }
 }
 /// `W3DLeftHUDDraw` and `W3DRadar::draw` inside LeftHUD's one-pixel frame while the
 /// player has a radar (`Player::hasRadar`): map-aspect bars, the terrain image, object

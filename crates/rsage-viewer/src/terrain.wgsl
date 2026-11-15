@@ -76,10 +76,11 @@ fn classification_color(code: f32) -> vec3<f32> {
 }
 
 @vertex fn vs_model(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>,
-    @location(2) offset: vec3<f32>, @location(3) yaw: f32,
+    @location(2) offset: vec3<f32>, @location(3) axis_x: vec3<f32>,
+    @location(8) axis_y: vec3<f32>, @location(9) axis_z: vec3<f32>,
     @location(4) color: vec3<f32>, @location(5) effect_visible: f32,
     @location(6) uv: vec2<f32>, @location(7) house: vec3<f32>) -> Out {
-    let rot = mat3x3<f32>(vec3<f32>(cos(yaw),0,-sin(yaw)), vec3<f32>(0,1,0), vec3<f32>(sin(yaw),0,cos(yaw)));
+    let rot = mat3x3<f32>(axis_x, axis_y, axis_z);
     var out = project(rot*p+offset, rot*n);
     out.color = color;
     out.uv = uv;

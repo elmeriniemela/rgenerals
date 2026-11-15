@@ -330,6 +330,38 @@ fn missile_defender_squad() {
     }));
 }
 
+/// A Patriot cannot acquire or obey attack orders until its paused construction completes.
+#[test]
+fn patriot_waits_for_construction() {
+    play(json!({
+        "allowed_boundaries": [],
+        "money": [[1, 10000]],
+        "objects": [
+            [1, "AmericaVehicleDozer", [450, 450, 40]],
+            [1, "AmericaPowerPlant", [450, 750, 41.25]],
+            [2, "AmericaPowerPlant", [880, 450, 40]],
+        ],
+        "messages": [
+            [0, 1, {"type":"create_selected_group", "new_group":true, "objects":[1]}],
+            [1, 1, {"type":"dozer_construct", "unit":"AmericaPatriotBattery", "position":[650,450,0], "angle":0}],
+            [200, 1, {"type":"do_stop"}],
+            [400, 1, {"type":"create_selected_group", "new_group":true, "objects":[4]}],
+            [401, 1, {"type":"do_attack_object", "target":3}],
+            [600, 1, {"type":"create_selected_group", "new_group":true, "objects":[1]}],
+            [601, 1, {"type":"resume_construction", "target":4}],
+            [1700, 1, {"type":"create_selected_group", "new_group":true, "objects":[4]}],
+            [1701, 1, {"type":"do_attack_object", "target":3}],
+        ],
+        "expect": [
+            {"tick":199, "object":4, "see":"Building Patriot cannot acquire or fire", "shots":0},
+            {"tick":600, "object":4, "see":"Stopped site cannot fire even when ordered", "shots":0},
+            {"tick":1600, "object":4, "see":"Dozer finishes the stopped battery", "construction":-1},
+            {"tick":1900, "object":4, "see":"Completed Patriot accepts an attack order", "min_shots":1},
+            {"tick":2600, "object":3, "see":"Completed battery destroys its target", "removed":true},
+        ]
+    }));
+}
+
 /// A powered Patriot battery acquires an enemy Crusader on its own and kills it with
 /// clips of four missiles.
 #[test]
@@ -981,7 +1013,8 @@ fn pathfinder_snipes_and_garrisoned_fire_base_shells_a_tank() {
 /// enclosed: it stays in the world on the tank's fire point, follows it, and fires
 /// (portable structures may) at a Comanche the tank itself cannot hit. The turret's
 /// kill experience goes to the Avenger (ExperienceSinkForRider), and DamagePercentToUnits
-/// 100% kills the turret with its carrier.
+/// 100% kills the turret with its carrier. AIGroup ignores the held turret in a
+/// mixed group rather than treating it as a unit without a ground locomotor.
 #[test]
 fn avenger_turret_shoots_down_aircraft() {
     play(json!({
@@ -994,7 +1027,7 @@ fn avenger_turret_shoots_down_aircraft() {
         ],
         "initial_health": [[4, 10]],
         "messages": [
-            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [6, 1]}],
             [2, 1, {"type": "do_move_to", "position": [700.0, 700.0, 40.0]}],
         ],
         "expect": [

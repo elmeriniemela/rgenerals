@@ -187,10 +187,20 @@ impl Camera {
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable, serde::Serialize)]
 pub struct Instance {
     pub position: [f32; 3],
-    pub yaw: f32,
+    /// View-space matrix columns (game XY/Z mapped to view XZ/Y).
+    pub rotation: [[f32; 3]; 3],
     color: [f32; 3],
     effect_visible: f32,
     house: [f32; 3],
+}
+/// Convert both basis axes: B * game_rotation * B (B swaps game Y and Z).
+fn view_rotation(m: rsage_sim::matrix::Matrix) -> [[f32; 3]; 3] {
+    let m = m.0;
+    [
+        [m[0][0], m[2][0], m[1][0]],
+        [m[0][2], m[2][2], m[1][2]],
+        [m[0][1], m[2][1], m[1][1]],
+    ]
 }
 #[derive(serde::Serialize)]
 pub struct Plan {
@@ -573,7 +583,7 @@ impl View {
                 .unwrap_or_else(|| crate::ghost::Snapshot {
                     key: model_key(player, o),
                     position: o.position,
-                    angle: 0.0,
+                    transform: rsage_sim::matrix::IDENTITY,
                     health: o.actor.health,
                     max_health: 1.0,
                     sink: 0.0,
@@ -601,7 +611,7 @@ impl View {
             let height = core.object_height(actor.id).unwrap_or(0.0).max(1.0);
             (1.0 - s.percent / 100.0) * height
         });
-        let color = if actor.health == 0.0 || actor.hit_flash {
+        let color = if actor.health == 0.0 {
             crate::presentation::color(actor, i)
         } else {
             crate::presentation::tint(player, actor)
@@ -609,10 +619,9 @@ impl View {
         Some(crate::ghost::Snapshot {
             key: model_key(player, o),
             position: p,
-            angle: core
-                .partition()
-                .and_then(|p| p.entry(actor.id))
-                .map_or(0.0, |e| e.angle),
+            transform: core
+                .object_transform(actor.id)
+                .unwrap_or(rsage_sim::matrix::IDENTITY),
             health: actor.health,
             max_health: player.world.max_health(actor.id),
             sink,
@@ -935,23 +944,17 @@ impl View {
             {
                 extra[scaffold].push(Instance {
                     position: [p[0], FOOT + p[2], p[1]],
-                    yaw: -s.angle,
+                    rotation: view_rotation(s.transform),
                     color,
-                    effect_visible: 1.0,
+                    effect_visible: 0.0,
                     house: s.house,
                 });
             }
             let instance = Instance {
                 position: [p[0], FOOT + p[2] - sink, p[1]],
-                // Swap game XY/Z into view XZ/Y: positive game Z rotation
-                // becomes negative view Y rotation.
-                yaw: -s.angle,
+                rotation: view_rotation(s.transform),
                 color,
-                effect_visible: if actor.shot_flash || !animated {
-                    1.0
-                } else {
-                    0.0
-                },
+                effect_visible: if actor.shot_flash { 1.0 } else { 0.0 },
                 house: s.house,
             };
             if animated {
@@ -990,17 +993,17 @@ impl View {
                     {
                         extra[scaffold].push(Instance {
                             position: [p[0], FOOT + p[2], p[1]],
-                            yaw: -s.angle,
+                            rotation: view_rotation(s.transform),
                             color: s.color.map(|c| c * f32::from(FOG_FOGGED) / 255.0),
-                            effect_visible: 1.0,
+                            effect_visible: 0.0,
                             house: s.house,
                         });
                     }
                     extra[slot].push(Instance {
                         position: [p[0], FOOT + p[2] - s.sink, p[1]],
-                        yaw: -s.angle,
+                        rotation: view_rotation(s.transform),
                         color: s.color.map(|c| c * f32::from(FOG_FOGGED) / 255.0),
-                        effect_visible: 1.0,
+                        effect_visible: 0.0,
                         house: s.house,
                     });
                 }
@@ -1012,13 +1015,16 @@ impl View {
             let p = ghost.position;
             extra[slot].push(Instance {
                 position: [p[0], FOOT + p[2], p[1]],
-                yaw: -ghost.angle,
+                rotation: view_rotation(rsage_sim::matrix::Matrix::from_yaw(
+                    ghost.position,
+                    ghost.angle,
+                )),
                 color: if ghost.legal {
                     [0.5, 1.4, 0.5]
                 } else {
                     [1.4, 0.4, 0.4]
                 },
-                effect_visible: 1.0,
+                effect_visible: 0.0,
                 house: player.local.map_or(crate::ghost::NO_HOUSE, |p| {
                     crate::presentation::house(player, p)
                 }),
@@ -1490,6 +1496,35 @@ impl Gpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Synthetic: yaw, pitch and roll preserve the game-to-view basis change.
+    #[test]
+    fn model_rotation_keeps_pitch_and_roll() {
+        let mut transform = rsage_sim::matrix::Matrix::from_yaw([100.0, 200.0, 300.0], 0.7);
+        transform.in_place_pre_rotate_y(-0.6);
+        let columns = view_rotation(transform);
+        for game in [
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [2.0, -3.0, 4.0],
+        ] {
+            let input = [game[0], game[2], game[1]];
+            let output: [f32; 3] =
+                std::array::from_fn(|i| (0..3).map(|j| columns[j][i] * input[j]).sum());
+            let expected = transform.rotate_vector(game);
+            for (actual, expected) in
+                output
+                    .into_iter()
+                    .zip([expected[0], expected[2], expected[1]])
+            {
+                assert!((actual - expected).abs() < 1e-5);
+            }
+        }
+        assert!(
+            columns[0][1].abs() > 0.1,
+            "the missile nose must pitch vertically"
+        );
+    }
     /// Synthetic: two box-filtered levels below the atlas, rounding to nearest.
     #[test]
     fn atlas_mips_halve_twice() {

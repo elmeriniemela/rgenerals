@@ -20,7 +20,7 @@ pub const NO_HOUSE: [f32; 3] = [-1.0; 3];
 pub struct Snapshot {
     pub key: String,
     pub position: [f32; 3],
-    pub angle: f32,
+    pub transform: rsage_sim::matrix::Matrix,
     pub health: f32,
     pub max_health: f32,
     /// How far a rising construction site is sunk.
@@ -180,7 +180,7 @@ mod tests {
         Snapshot {
             key: "AmericaPowerPlant".into(),
             position: [0.0; 3],
-            angle: 0.0,
+            transform: rsage_sim::matrix::IDENTITY,
             health,
             max_health: 800.0,
             sink: 0.0,

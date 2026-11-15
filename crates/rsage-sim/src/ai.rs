@@ -916,19 +916,18 @@ impl<'c, W: World> Bound<'_, 'c, W> {
         self.ai.attack_move.st = st;
         ret
     }
-    /// `AIAttackState::onEnter` (mood matrix, construction and ammo checks pass for
-    /// the ported subset); `exit` are the guard machine's attack parameters.
+    /// `AIAttackState::onEnter`; `exit` are the guard machine's attack parameters.
     fn attack_enter(&mut self, exit: Option<&guard::Exit>, follow: bool) -> i32 {
         self.attack.set_follow(follow);
         let now = self.world.now();
         if exit.is_some_and(|e| e.should_exit(self.world.now(), self.attack_goal_position())) {
             return sm::SUCCESS;
         }
-        if self.world.out_of_ammo(self.id) {
+        if self.world.facts(self.id).is_some_and(|f| f.constructing)
+            || self.world.out_of_ammo(self.id)
+        {
             return sm::FAILURE;
         }
-        // AIAttackState::onEnter (mood matrix, construction and ammo checks
-        // pass for the ported subset).
         let victim = self.ai.goal_object.unwrap_or(0);
         if !self.ai.position_attack
             && (!self.world.exists(victim) || self.world.effectively_dead(victim))

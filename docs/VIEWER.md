@@ -92,7 +92,7 @@ Hovering a visible object shows its stock mouse-over tooltip; a supply warehouse
 its remaining cash. Boundaries: special powers, sciences and other unported commands
 stay gray, a rising model stands in
 for the construction clip plane inside the stock scaffold, and the fog is multiplied into terrain. Models follow the body's
-REALLYDAMAGED and RUBBLE states; dotted lines mark recent shots until weapon FX are ported. Fog draws only the local
+REALLYDAMAGED and RUBBLE states. Fog draws only the local
 player's view (`getShroudedStatus`): other players' objects draw and pick while a cell they
 touch is clear. Ghost objects (`W3DGhostObject`): an immobile drawn object that fogs keeps
 drawing, dimmed and unpickable, as it was when it fogged (position, damage state,
@@ -100,13 +100,11 @@ construction height, color), and after it is destroyed until its cells clear or 
 enemy structure the player never saw stays hidden in fog, a neutral one shows, a mine never
 does. Synthetic evidence: `ghost::tests`.
 
-Units are the scenario templates' W3D model at authoritative positions and facing.
-Each unit's clip follows its object conditions: rifle fire while using its primary
-weapon, the run clip while MOVING (speed-matched), otherwise the explicit raw idle
-clip `airngr_sta` (D16; original idle selection is not ported). Gray means health
-zero, gold a hit; the muzzle mesh shows on shots. Only the Ranger skin
-(`AIRngr_SKN`) animates: every loaded template with the Ranger's draw data, including
-units first produced during play. Other templates draw as static bind poses. Presented templates without a supported
+Units use the scenario templates' W3D models at authoritative positions and full
+body orientation, including missile pitch. Per-object firing, movement and death
+clips follow the supported plain conditions described in [MODELS](MODELS.md#run-animation);
+full animation-state selection and weapon particle FX remain unported. The muzzle
+mesh appears on shots and health zero tints gray. Presented templates without a supported
 draw module, and loaded templates whose model fails to load, stop preparation with
 an error naming the template (and model for load failures). Supply piles use
 W3DSupplyDraw as a static full pile; depletion box hiding is not ported. Map ObjectsList objects with
@@ -189,8 +187,8 @@ width, -10 pixels, white with a black drop shadow); assigning a group moves memb
 of their old one (`processCreateTeamGameMessage`). Models recolor their `HOUSECOLOR`
 meshes (`Recolor_Asset`, `Recolor_Vertex_Material`) with the stock `ColorBlue` for you and
 `ColorRed` for other skirmish players; map players keep their materials, `ZHC` palette
-textures are not remapped, and selection still brightens the whole model. Recent shots draw dotted lines and
-Particle Cannon beams a column until weapon FX are ported. `GUI:Victory`/`GUI:Defeat`
+textures are not remapped, and selection still brightens the whole model.
+Particle Cannon beams use a column until their weapon FX are ported. `GUI:Victory`/`GUI:Defeat`
 shows once the local player's match is decided.
 
 The radar follows `W3DRadar`. Its 128x128 terrain image is built once per map
@@ -219,8 +217,19 @@ Clicks follow `localPixelToRadar`. Radar boundaries:
 - Contained objects never show.
 - The terrain image is built once, so later terrain changes do not reach it.
 
-Boundaries: the viewer's 5x7 font replaces Arial/Times; no cursor shapes (an armed
-command has no cursor), tooltip delay or window animation; options, beacon,
+MappedImage names follow `ImageCollection`'s case-insensitive lookup, including the
+Chem Suit command and upgrade portrait. The cursor loads `MouseCursor.Texture` from
+`data/cursors/*.ani`, as `Win32Mouse::initCursorResources` does. Native cursor frames
+retain the stock CUR palette, transparency, hotspot and ANI frame sequence/rates;
+client time advances them during pause. Selection, context commands and armed
+commands choose a cursor through the same command evaluation used for clicks.
+Edge scrolling selects the matching clockwise directional resource. The original
+W3D/DX8 cursor modes remain unported.
+Local integration decodes the installed cursor bank and Chem Suit image headlessly;
+checks cover ANI bounds, transparency, hotspots, timing and cursor context selection.
+
+Boundaries: the viewer's 5x7 font replaces Arial/Times; no tooltip delay or window
+animation; options, beacon,
 communicator, minimize and idle-worker buttons only draw (idle worker always disabled);
 the general button does not flash; science buttons do not hide on missing root
 prerequisites and omit science costs; `InGameUI` messages, build-tooltip requirement and

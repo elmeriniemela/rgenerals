@@ -48,5 +48,6 @@ symbols the owning doc names. Rust paths are relative to `crates/rsage-`.
 | Victory | VictoryConditions, Player | objects/victory | [SCRIPTS](SCRIPTS.md#victory-conditions) |
 | W3D models, textures, clips | w3d_file.h, htree, hlod, meshmdlio, ddsfile, TARGA, hrawanim, motchan, W3DModelDraw | assets/w3d, texture, viewer/model, rifle | [MODELS](MODELS.md) |
 | Control bar interface | ControlBar, ControlBarScheme, ControlBarCommand, ControlBarPopupDescription, W3DControlBar, W3DPushButton, GameWindowManagerScript, Radar, W3DRadar | assets/wnd, assets/map/tiles, scenario/templates, viewer/scene, ui_art, radar | [VIEWER](VIEWER.md#stock-interface) |
+| Cursor resources | Mouse::CursorInfo, Win32Mouse::initCursorResources, CommandXlat | scenario/templates, viewer/cursor | [VIEWER](VIEWER.md#stock-interface) |
 | Viewer audio | INIAudioEventInfo, AudioEventRTS, GameAudio, GameSounds | viewer/audio | [VIEWER](VIEWER.md#audio) |
 | Viewer host (no original counterpart) | – | viewer/* | [VIEWER](VIEWER.md) |

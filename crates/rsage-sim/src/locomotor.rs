@@ -1141,6 +1141,9 @@ impl Locomotor {
             lift.max(0.0)
         }
     }
+    pub fn thrust_heading(&self) -> Option<[f32; 3]> {
+        self.thrust.as_ref().map(|s| s.heading)
+    }
     pub fn thrust_state_mut(&mut self) -> Option<&mut ThrustState> {
         self.thrust.as_mut()
     }

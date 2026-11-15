@@ -741,6 +741,12 @@ pub struct DrawData {
     pub model: String,
     pub primary_animation: Option<String>,
     pub primary_mode: Option<String>,
+    /// Plain FIRING_A rather than the broader USING_WEAPON_A condition.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub primary_firing_only: bool,
+    /// BETWEEN_FIRING_SHOTS_A may finish this animation's TransitionKey.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub primary_finish_between: bool,
     /// ConditionState MOVING: clip and its DistanceCovered (W3DAnimationInfo).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moving_animation: Option<(String, f32)>,
@@ -1004,6 +1010,8 @@ pub struct Conditions {
     pub aiming: bool,
     pub firing: bool,
     pub using_primary: bool,
+    pub primary_shot: bool,
+    pub between_primary: bool,
     #[serde(default)]
     pub dying: bool,
     pub constructing: bool,
@@ -1306,6 +1314,13 @@ pub struct ModuleRef {
     pub slot: usize,
 }
 impl Object {
+    /// Weapon::m_lastShotFrame across all three slots (also projectile launches).
+    pub fn last_shot(&self) -> Option<u32> {
+        self.last_shot
+            .into_iter()
+            .chain(self.slots.iter().filter_map(|s| s.last_shot))
+            .max()
+    }
     /// WeaponSet::m_curWeapon, the slot fired last or chosen next.
     pub fn current_slot(&self) -> usize {
         self.current_slot.get()
@@ -1748,14 +1763,9 @@ impl ai::World for View<'_> {
         self.0.turret_enabled(id)
     }
     fn can_attack(&self, id: u32) -> bool {
-        // isAbleToAttack: riders fire only where isPassengerAllowedToFire.
-        self.0.object(id).is_some_and(|o| {
-            self.0.passenger_may_fire(o.actor.id)
-                && self.0.templates[o.template]
-                    .definitions
-                    .as_ref()
-                    .is_some_and(|d| d.range.is_some())
-        })
+        self.0
+            .object(id)
+            .is_some_and(|o| self.0.is_able_to_attack(o))
     }
     fn choose_weapon(&self, id: u32, victim: u32, from: ai::CommandSource) -> Option<usize> {
         self.0.choose_weapon(id, victim, from)
@@ -5319,6 +5329,17 @@ impl World {
                 && (o.last_shot == Some(self.tick)
                     || (o.conditions.attacking
                         && (self.tick < o.actor.ready_at || a.aiming || a.firing)));
+            o.conditions.primary_shot =
+                o.actor.health > 0.0 && o.current_slot() == 0 && o.last_shot == Some(self.tick);
+            // Object::adjustModelConditionForWeaponStatus: last shot wins; an
+            // idle/moving object clears weapon conditions, as does another slot.
+            o.conditions.between_primary = o.actor.health > 0.0
+                && self.tick >= o.pre_attack_until
+                && o.current_slot() == 0
+                && o.conditions.attacking
+                && !o.conditions.primary_shot
+                && ((self.tick < o.actor.ready_at && !o.reloading)
+                    || (self.tick >= o.actor.ready_at && (a.aiming || a.firing)));
         }
         self.tick += 1;
     }
@@ -6567,10 +6588,8 @@ impl World {
             // isFreeToAssist: able to attack and the current weapon READY_TO_FIRE.
             .filter(|o| {
                 o.actor.health > 0.0
-                    && !o.sold
-                    && !o.conditions.constructing
+                    && self.is_able_to_attack(o)
                     && !o.disabled(tick)
-                    && self.passenger_may_fire(o.actor.id)
                     && tick >= Self::ready_at(o)
                     && tick >= o.pre_attack_until
             })

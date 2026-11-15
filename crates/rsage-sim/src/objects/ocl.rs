@@ -47,6 +47,26 @@ impl World {
         m.0[2][3] = o.position[2];
         Some((m, angle))
     }
+    /// Read-only drawable transform, including THRUST's `buildTransformMatrix`
+    /// heading and PhysicsBehavior's pitch/roll. No client state enters World.
+    pub fn object_transform(&self, id: u32) -> Option<Matrix> {
+        let (mut transform, _) = self.transform_of(id)?;
+        if let Some(heading) = self.locomotors.get(&id).and_then(|l| l.thrust_heading()) {
+            // Matrix3D::buildTransformMatrix: Rotate_Z(siny, cosy), then
+            // Rotate_Y(-sinp, cosp). The controller already unitized the heading.
+            let xy = (heading[0] * heading[0] + heading[1] * heading[1]).sqrt();
+            let (siny, cosy) = if xy != 0.0 {
+                (heading[1] / xy, heading[0] / xy)
+            } else {
+                (0.0, 1.0)
+            };
+            let sinp = heading[2];
+            transform.0[0][..3].copy_from_slice(&[xy * cosy, -siny, -sinp * cosy]);
+            transform.0[1][..3].copy_from_slice(&[xy * siny, cosy, -sinp * siny]);
+            transform.0[2][..3].copy_from_slice(&[sinp, 0.0, xy]);
+        }
+        Some(transform)
+    }
     /// `ObjectCreationList::create(ocl, source, NULL)`.
     pub(super) fn create_ocl(&mut self, name: &str, source: u32) {
         self.create_nuggets(name, source, None);

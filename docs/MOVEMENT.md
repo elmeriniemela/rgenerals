@@ -29,6 +29,9 @@ each mover's position is registered in the pathfinder.
   columns or nearest-first individual destinations, click-to-gather, waypoint/goal
   clipping, destination adjustment and occupancy. Group search also runs for one
   member when its thresholds permit; column placement needs MinInfantryForGroup.
+  Held riders are excluded from the centroid, group path and move orders, including
+  the Avenger's attached laser turret (`combat::avenger_turret_shoots_down_aircraft`).
+  A held Chinook in a combat drop still receives orders for its deferred-command path.
 - AIMoveToState/AIInternalMoveToState: adjustment/snap and `updateGoal` on enter,
   `requestPath`, waiting, goal update on path arrival, MIN_REPATH_TIME/`isSamePosition`
   repaths, close-enough arrival with the four-cell guard, `friend_endingMove`.

@@ -1,4 +1,5 @@
 mod audio;
+mod cursor;
 mod font;
 mod ghost;
 mod input;
@@ -55,6 +56,7 @@ struct App<'a> {
     player: Playback,
     audio: audio::Audio<'a>,
     terrain: terrain::View,
+    cursors: cursor::Bank,
     /// Buttons held over the world (left, right, middle).
     dragging: [bool; 3],
     mode: input::Mode,
@@ -380,6 +382,8 @@ impl ApplicationHandler for App<'_> {
             Ok((window, renderer)) => {
                 eprintln!("Viewer adapter: {}", renderer.adapter);
                 self.terrain.camera.screen = renderer.size();
+                self.cursors.install(event_loop);
+                self.cursors.set(&window, "Arrow");
                 self.window = Some(window);
                 self.renderer = Some(renderer);
                 self.window_focus(self.window.as_ref().unwrap().has_focus());
@@ -583,6 +587,36 @@ impl ApplicationHandler for App<'_> {
                 if let Err(error) = t.update_actor_poses(&self.player) {
                     self.fail(event_loop, error);
                     return;
+                }
+                let scrolling =
+                    if self.focused && self.cursor_inside && !self.dragging[1] && !self.dragging[2]
+                    {
+                        cursor::scroll(self.cursor)
+                    } else {
+                        None
+                    };
+                let cursor_name = if let Some(scroll) = scrolling {
+                    scroll
+                } else if scene::hit_test(
+                    &self.player,
+                    self.terrain.radar.as_ref(),
+                    self.generals,
+                    self.cursor,
+                )
+                .is_some()
+                {
+                    "Arrow"
+                } else {
+                    cursor::name(
+                        &self.player,
+                        &self.mode,
+                        input::pick(&self.terrain, &self.player, self.cursor),
+                        self.ctrl,
+                        self.alt,
+                    )
+                };
+                if let Some(window) = &self.window {
+                    self.cursors.set(window, cursor_name);
                 }
                 self.last = now;
                 let drag = (self.dragging[0]
@@ -907,6 +941,9 @@ fn prepare(
             idle_frames: idle.frame_count,
             fire_fps: fire.clip.frame_rate,
             fire_frames: fire.clip.frame_count,
+            fire_on_shot: draw.primary_firing_only,
+            fire_once: draw.primary_mode.as_deref() == Some("ONCE"),
+            finish_between: draw.primary_finish_between,
             dying: dying
                 .as_ref()
                 .map(|d| (d.clip.frame_rate, d.clip.frame_count)),
@@ -967,6 +1004,9 @@ fn attach_static_animations(
                 idle_frames: idle.clip.frame_count,
                 fire_fps: fire.as_ref().unwrap_or(&idle).clip.frame_rate,
                 fire_frames: fire.as_ref().unwrap_or(&idle).clip.frame_count,
+                fire_on_shot: draw.primary_firing_only,
+                fire_once: draw.primary_mode.as_deref() == Some("ONCE"),
+                finish_between: draw.primary_finish_between,
                 dying: dying
                     .as_ref()
                     .map(|d| (d.clip.frame_rate, d.clip.frame_count)),
@@ -1042,11 +1082,13 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
     player.paused = args.paused;
     let catalog = rsage_assets::data::Catalog::load(vfs)?;
     let audio = audio::Audio::new(vfs, audio::Bank::load(&catalog, &player.templates)?, true);
+    let cursors = cursor::Bank::load(&player.control_bar, vfs)?;
     let name = path.display().to_string();
     let mut app = App {
         player,
         audio,
         terrain,
+        cursors,
         name,
         dragging: [false; 3],
         mode: input::Mode::Normal,
@@ -1085,6 +1127,8 @@ mod animated_tests {
             model: model.into(),
             primary_animation: animation.map(Into::into),
             primary_mode: Some("LOOP".into()),
+            primary_firing_only: false,
+            primary_finish_between: false,
             moving_animation: None,
             dying_animation: None,
             idle_animation: None,
@@ -1199,6 +1243,34 @@ mod installed_team_preparation {
             "Power Plant uses its localized stock icon"
         );
         assert!(view.art.regions.contains_key("InGameUIAmericaBase"));
+        let chem = &player.control_bar.button_images["Command_UpgradeAmericaChemicalSuits"];
+        assert_eq!(chem, "SAChemsuit");
+        assert_eq!(view.art.regions[chem].size, [60.0, 48.0]);
+        assert_eq!(
+            view.art.regions[&player.control_bar.upgrade_images["Upgrade_AmericaChemicalSuits"]]
+                .size,
+            [60.0, 48.0]
+        );
+        let cursors = crate::cursor::Bank::load(&player.control_bar, vfs).unwrap();
+        assert!(
+            cursors.contains("Arrow") && cursors.contains("AttackObj") && cursors.contains("Move")
+        );
+        let defender = player
+            .templates
+            .iter()
+            .find(|t| t.name == "AmericaInfantryMissileDefender")
+            .unwrap()
+            .draw
+            .as_ref()
+            .unwrap();
+        assert!(defender.primary_firing_only && defender.primary_finish_between);
+        assert_eq!(defender.primary_mode.as_deref(), Some("ONCE"));
+        let model = view
+            .static_models
+            .iter()
+            .find(|m| m.unit == "AmericaInfantryMissileDefender")
+            .unwrap();
+        assert!(model.anim.as_ref().unwrap().fire.is_some());
         for o in player.world.core().objects() {
             if let Some(cash) = player.world.core().warehouse_cash(o.actor.id) {
                 assert_eq!(

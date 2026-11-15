@@ -73,7 +73,8 @@ impl World {
             .definitions
             .as_ref()
             .is_some_and(|d| d.range.is_some())
-            && !o.conditions.constructing
+            && !self.under_construction_site(o.actor.id)
+            && !o.sold
             // A rider fires only where isPassengerAllowedToFire.
             && self.passenger_may_fire(o.actor.id)
     }

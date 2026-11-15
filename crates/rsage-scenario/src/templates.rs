@@ -23,6 +23,8 @@ pub struct ControlBar {
     pub button_images: BTreeMap<String, String>,
     /// Stock mapped image definitions, retained as presentation-only fields.
     pub images: BTreeMap<String, Vec<Entry>>,
+    /// Stock MouseCursor definitions, used only by the graphical host.
+    pub cursors: BTreeMap<String, Vec<Entry>>,
     /// Template name -> daytime PARTIALLY_CONSTRUCTED scaffold model and clip.
     pub scaffolds: BTreeMap<String, (String, Option<String>)>,
     /// Template name -> translated `DisplayName`.
@@ -952,6 +954,12 @@ impl Store {
                 .and_then(|e| text(&e.value))
         };
         let mut bar = ControlBar::default();
+        for block in self.catalog.of_kind("MouseCursor") {
+            bar.cursors
+                .entry(block.name().to_owned())
+                .or_default()
+                .extend(block.fields.iter().cloned());
+        }
         for label in INTERFACE_TEXT {
             if let Some(value) = translate(label) {
                 bar.text.insert(label.to_ascii_lowercase(), value);
@@ -2193,7 +2201,7 @@ fn token(value: &Value) -> Option<&str> {
         _ => None,
     }
 }
-/// Default model and the USING_WEAPON_A animation of the first W3DModelDraw (or
+/// Default model and plain primary-weapon animation of the first W3DModelDraw (or
 /// subclass: truck, tank, Overlord, supply pile; the pile's box hiding is not ported).
 pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData>> {
     let Some(module) = thing.draws.iter().find(|m| {
@@ -2216,6 +2224,9 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
     let mut model = None;
     let mut animation = None;
     let mut mode = None;
+    let mut firing_only = false;
+    let mut fire_key = None;
+    let mut finish_key = None;
     let mut moving = None;
     let mut dying = None;
     let (mut damaged_model, mut rubble_model) = (None, None);
@@ -2279,7 +2290,36 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
                 moving_count += 1;
                 moving = t.first().map(|name| (name.clone(), distance));
             }
-        } else if e.token == "ConditionState" && args.len() == 1 && args[0] == "USING_WEAPON_A" {
+        } else if e.token == "ConditionState" && args.as_slice() == ["BETWEEN_FIRING_SHOTS_A"] {
+            finish_key = state
+                .iter()
+                .find(|f| f.token == "WaitForStateToFinishIfPossible")
+                .and_then(|f| token(&f.value))
+                .map(str::to_owned);
+        } else if e.token == "ConditionState"
+            && args.len() == 1
+            && matches!(args[0].as_str(), "USING_WEAPON_A" | "FIRING_A")
+        {
+            // Random firing clip choice is outside the plain single-clip subset,
+            // just as multiple MOVING clips are. Do not reject the whole roster.
+            if args[0] == "FIRING_A" {
+                let clips: Vec<_> = state.iter().filter(|f| f.token == "Animation").collect();
+                if clips.len() != 1 || token(&clips[0].value).is_none() {
+                    continue;
+                }
+            }
+            // FIRING_A is more specific than USING_WEAPON_A in Drawable matching.
+            if firing_only && args[0] == "USING_WEAPON_A" {
+                continue;
+            }
+            firing_only = args[0] == "FIRING_A";
+            animation = None;
+            mode = None;
+            fire_key = state
+                .iter()
+                .find(|f| f.token == "TransitionKey")
+                .and_then(|f| token(&f.value))
+                .map(str::to_owned);
             for f in state {
                 match f.token.as_str() {
                     "Animation" => {
@@ -2307,6 +2347,10 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
         model,
         primary_animation: animation,
         primary_mode: mode,
+        primary_firing_only: firing_only,
+        primary_finish_between: fire_key
+            .zip(finish_key)
+            .is_some_and(|(a, b)| a.eq_ignore_ascii_case(&b)),
         moving_animation: moving.filter(|_| moving_count == 1),
         idle_animation,
         damaged_model,
