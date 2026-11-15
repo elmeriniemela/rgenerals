@@ -29,12 +29,11 @@ timing. The idle clip uses the original animation data below.
 
 ## CLI inspection
 
-The CLI reports both asset sources/hashes, recursive chunk inventory, mesh counts,
-geometry hashes, pivot metadata, HLOD attachments, omitted subobjects, posed bounds
-and a posed-geometry SHA-256. Texture metadata includes verified source/path,
-dimensions, stored/decoded mip counts and file/RGBA hashes. Material metadata
-includes original shader bytes, colors/opacity, per-triangle texture IDs and
-wire/UV hashes. Vertex/index/UV/pixel arrays are not serialized.
+The CLI reports both asset sources and file hashes, recursive chunk inventory, mesh
+counts, pivot metadata, HLOD attachments, omitted subobjects and posed bounds. Texture
+metadata includes verified source/path, dimensions, stored/decoded mip counts and the
+file hash. Material metadata includes original shader bytes, colors/opacity and
+per-triangle texture IDs. Vertex/index/UV/pixel arrays are not serialized.
 
 `HTreeClass::read_pivots`, `Base_Update`, `Build_Matrix3D`, `Matrix3D::Translate`,
 `Multiply`, `Transform_Vector` and `MeshGeometryClass::get_deformed_vertices` are
@@ -98,7 +97,7 @@ The installed body binds `ZHCA_AIRanger.tga`, a 64×64 32-bit truecolor TGA. The
 muzzle mesh binds `MuzzFlsh_front.tga` and `MuzzFlsh_side.tga`; the original loader's
 DDS preference resolves those to 64×64 DXT1 files with seven stored mips. All
 three texture dependencies stay in the original installation, accessed through
-VFS. Decoded pixels exist only in memory, and reports contain hashes/metadata.
+VFS. Decoded pixels exist only in memory, and reports contain metadata.
 
 The supported W3D path draws the first pass and UV stage per mesh (later passes are
 skipped; stage-0 environment mapping uses the stored UVs; a non-finite UV, as in the
@@ -193,7 +192,7 @@ remain subsequent host work, outside authoritative simulation.
 
 `assets animation` reports verified clip source/file hashes, names, frame rate,
 channel spans/types/pivots and exporter-excess lengths, plus requested/rounded
-sample frames, transform/geometry hashes and posed bounds. Samples contain no
+sample frames and posed bounds. Samples contain no
 serialized stock vertex/channel arrays. It supports at most 512 requested samples
 and four million total sampled vertices per batch. Raw files are limited to 32 MiB,
 65,536 frames, 240 fps and 16,384 channels. Only 4.1 raw X/Y/Z and quaternion
@@ -266,8 +265,7 @@ stock-executable verification.
 
 The schema-2 object scenario now consumes object condition inputs instead of the
 shot-event timeout. It shares the same raw clips/sampler and per-actor buffer
-layout. Normal redraws reuse pose buffers and omit hashes; inspection retains
-hashes for comparison. [OBJECTS](OBJECTS.md) owns that path's scope and evidence.
+layout. Redraws reuse pose buffers. [OBJECTS](OBJECTS.md) owns that path's scope and evidence.
 
 ## Static dozer
 

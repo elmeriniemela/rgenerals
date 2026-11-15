@@ -11,8 +11,7 @@ cargo build --release --locked
 ```
 
 The CLI reports archive provenance, profile fingerprint, compression, dimensions,
-border, boundaries, height range, top-level chunk inventory and SHA-256 identities
-of stored bytes, decoded bytes and height samples. It emits no proprietary sample
+border, boundaries, height range and top-level chunk inventory. It emits no proprietary sample
 bytes. `assets list --prefix maps/` lists other
 virtual paths; the same map arguments accept supported maps from that inventory.
 
@@ -64,7 +63,7 @@ packing branch, including its inner-loop break quirk. Tiles are 64 × 64 pixels;
 the atlas is 2048 pixels wide with eight-pixel class spacing and a power-of-two
 height. The atlas combines `readTiles` scan order, class tile-row reversal and
 per-tile scanline reversal, then wraps four-pixel class borders. It retains the
-original A1R5G5B5 quantization and exposes a packed-pixel hash. Presentation expands
+original A1R5G5B5 quantization. Presentation expands
 five-bit channels by bit replication into RGBA8 for upload; the original 16-bit
 hardware sampling remains unverified. The viewer adds two box-filtered mips with
 trilinear sampling; the four-pixel class borders keep one pixel at the last level, so
@@ -72,10 +71,9 @@ classes do not bleed. The original's exact mip generation is not ported.
 
 `getUVForNdx` selects quarter tiles with the original low two index bits and
 flipped V quadrant; the base `getUVForTileIndex` corner order is preserved.
-`terrain_texture` reports file provenance/hashes, atlas identities, UV identity and
-coverage without pixel arrays. Both hosts load the same atlas. The viewer's CPU
-draw plan uses four vertices per cell to retain UV discontinuities; its UV hash
-is computed from actual upload coordinates. Unflipped cells keep the accepted
+`terrain_texture` reports file provenance/hashes, atlas dimensions and coverage without
+pixel arrays. Both hosts load the same atlas. The viewer's CPU draw plan uses four
+vertices per cell to retain UV discontinuities. Unflipped cells keep the accepted
 diagonal, and flipped cells use the rotation in the next section. Normals are the
 original central differences; lighting is described in the next section. Geometry and textures upload once; neither enters
 simulation or its checksums. Maps without BlendTileData retain untextured preview.
@@ -116,7 +114,7 @@ per channel. The lights are the map's `GlobalLighting` chunk at its TimeOfDay
 map, pinned by `content::map_global_lighting_decodes`). Models use the chunk's object
 lights the same way, per pixel. Maps without the chunk keep the earlier diagnostic
 light. As in D3D8, texels times light reach a non-sRGB swapchain without gamma
-encoding. Point lights, water depth fade, clouds and the macro noise pass stay out. Upload hashes use
+encoding. Point lights, water depth fade, clouds and the macro noise pass stay out. Uploads use
 the rotated corner order. Scenario checksums do not include this mesh.
 
 `getAlphaUVData` covers horizontal, vertical, both diagonals, the long diagonal, the

@@ -148,7 +148,7 @@ fn model_resolves_verified_external_hierarchy_and_rejects_missing_bones() {
     );
     assert_eq!(model.bounds_min, [1.0, 0.0, 0.0]);
     assert_eq!(model.bounds_max, [1.0, 3.0, 3.0]);
-    // Synthetic model: the normal path must reuse geometry storage and omit hashes.
+    // Synthetic model: sampling reuses geometry storage and matches a fresh sample.
     let clip = w3d::animation::decode(&raw_animation(&[], 4)).unwrap();
     let mut workspace = w3d::animation::Workspace::default();
     let mut pose = w3d::animation::Pose::default();
@@ -158,14 +158,12 @@ fn model_resolves_verified_external_hierarchy_and_rejects_missing_bones() {
     let transforms = workspace.transforms.as_ptr();
     for frame in [1.0, 2.0, 3.0, 4.0, -1.0, 0.5, 1.5] {
         w3d::animation::sample_into(&model, &clip, frame, &mut workspace, &mut pose).unwrap();
-        assert!(pose.geometry_sha256.is_empty() && pose.transforms_sha256.is_empty());
         assert_eq!(pose.meshes[0].positions.as_ptr(), positions);
         assert_eq!(pose.meshes[0].normals.as_ptr(), normals);
         assert_eq!(workspace.transforms.as_ptr(), transforms);
-        w3d::animation::hash_pose(&model, &workspace, &mut pose);
         let inspected = w3d::animation::sample(&model, &clip, frame).unwrap();
-        assert_eq!(pose.geometry_sha256, inspected.geometry_sha256);
-        assert_eq!(pose.transforms_sha256, inspected.transforms_sha256);
+        assert_eq!(pose.meshes[0].positions, inspected.meshes[0].positions);
+        assert_eq!(pose.meshes[0].normals, inspected.meshes[0].normals);
     }
     fs::write(
         &path,
@@ -288,9 +286,10 @@ fn material_binding_indices_counts_and_unsupported_branches() {
     let original = w3d::decode(&model(1, 2)).unwrap();
     let decoded = w3d::decode(&textured_model(&[1], &uv, shader)).unwrap();
     assert_eq!(
-        decoded.meshes[0].geometry_sha256,
-        original.meshes[0].geometry_sha256
+        (&decoded.meshes[0].positions, &decoded.meshes[0].normals),
+        (&original.meshes[0].positions, &original.meshes[0].normals)
     );
+    assert_eq!(decoded.meshes[0].triangles, original.meshes[0].triangles);
     let mat = decoded.meshes[0].material.as_ref().unwrap();
     assert_eq!(mat.texture_names, ["a.tga", "b.tga"]);
     assert_eq!(mat.triangle_texture_ids, [1]);

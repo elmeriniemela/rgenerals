@@ -113,8 +113,7 @@ Client tracks consume those inputs;
 no animation clock, skinning, graphics, asset I/O or timing enters the core.
 
 Normal skinning reuses transform, channel-index, position, normal and actor upload
-buffers, skips unchanged samples, and omits hashes/expanded byte arrays. Inspection
-adds incremental hashes to the same sampled data. Decoded source geometry,
+buffers, skips unchanged samples and serializes no expanded byte arrays. Decoded source geometry,
 mutable pose workspaces and GPU upload layouts remain distinct representations;
 this is not a claim of one physical copy of all mesh data.
 
@@ -126,7 +125,7 @@ inputs, invalid templates and condition continuity during reload. Command tests
 cover creation draws, selections/ownership, move/stop, idle after a kill,
 SlowDeath marking/locking and dead-unit order refusal. Template tests
 load two named objects through one catalog and reject the unknown `ChildObject` block.
-Reusable sampling retains buffer addresses and inspection hashes. Concurrent BIG
+Reusable sampling retains buffer addresses and matches a fresh sample. Concurrent BIG
 reads exercise retained archive handles with synchronized seek/read cursors.
 
 Evidence is synthetic/source-derived/local integration,

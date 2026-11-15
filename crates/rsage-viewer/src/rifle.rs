@@ -184,7 +184,6 @@ pub struct PoseReport {
     pub firing: bool,
     pub requested_frame: f32,
     pub sampled_frame: i32,
-    pub geometry_sha256: String,
     pub vertex_offset: u32,
 }
 

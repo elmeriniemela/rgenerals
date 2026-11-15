@@ -87,7 +87,6 @@ impl Art {
                     height: cells,
                     stored_mip_count: 1,
                     decoded_mip_count: 1,
-                    rgba_sha256: String::new(),
                     rgba: rgba.to_vec(),
                 },
             );

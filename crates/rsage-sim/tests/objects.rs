@@ -1141,10 +1141,7 @@ fn unreachable_move_follows_the_closest_path_to_the_wall_and_idles() {
         (p[0] - 569.8).abs() < 0.001 && (p[1] - 300.5).abs() < 0.001,
         "{p:?}"
     );
-    // The group adjustment's tightenPath crosses into the other zone, where the
-    // original reads an uninitialized position.
-    let notes: Vec<_> = w.boundaries().iter().map(|b| b.note.as_ref()).collect();
-    assert_eq!(notes, ["move: tightenPath uninitialized position read"]);
+    assert!(w.boundaries().is_empty());
 }
 
 #[test]

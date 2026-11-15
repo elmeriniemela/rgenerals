@@ -38,7 +38,7 @@ fn usa_ai_destroys_an_idle_player() {
     play(json!({
         "map_objects": true,
         "victory": true,
-        "allowed_boundaries": ["move: findGroundPath uninitialized neighbor cost read", "move: tightenPath uninitialized position read", "module: DynamicShroudClearingRangeUpdate is not ported", "module: OverlordContain is not ported"],
+        "allowed_boundaries": ["module: DynamicShroudClearingRangeUpdate is not ported", "module: OverlordContain is not ported"],
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
         "expect": [
             {"tick": 9000, "object": 152, "see": "The AI's barracks is finished", "unit": "AmericaBarracks", "player": 2, "construction": -1.0},
@@ -68,7 +68,7 @@ fn player_defeats_the_usa_ai() {
         "map_objects": true,
         "victory": true,
         // Defeat also kills the AI's Chinooks; their smoke and sound are deferred.
-        "allowed_boundaries": ["move: findGroundPath uninitialized neighbor cost read", "move: tightenPath uninitialized position read", "module: DynamicShroudClearingRangeUpdate is not ported"],
+        "allowed_boundaries": ["module: DynamicShroudClearingRangeUpdate is not ported"],
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
         "objects": [
             [900, 1, "AmericaTankCrusader", [900.0, 1800.0, 0.0]],
@@ -142,7 +142,7 @@ fn usa_ai_fights_the_usa_ai() {
     play(json!({
         "map_objects": true,
         "victory": true,
-        "allowed_boundaries": ["move: findGroundPath uninitialized neighbor cost read", "move: tightenPath uninitialized position read", "module: DynamicShroudClearingRangeUpdate is not ported", "module: OverlordContain is not ported"],
+        "allowed_boundaries": ["module: DynamicShroudClearingRangeUpdate is not ported", "module: OverlordContain is not ported"],
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1, "ai": true}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
         "expect": [
             {"tick": 18000, "object": 115, "see": "Player 2's capture team took an oil derrick", "unit": "TechOilDerrick", "player": 2},
@@ -158,7 +158,7 @@ fn usa_ai_fights_the_usa_ai() {
 fn usa_ai_replaces_supply_and_production() {
     play(json!({
         "map_objects": true,
-        "allowed_boundaries": ["move: findGroundPath uninitialized neighbor cost read", "move: tightenPath uninitialized position read", "module: DynamicShroudClearingRangeUpdate is not ported"],
+        "allowed_boundaries": ["module: DynamicShroudClearingRangeUpdate is not ported"],
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
         "messages": [
             [9000, 2, {"type": "create_selected_group", "new_group": true, "objects": [151]}],

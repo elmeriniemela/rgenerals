@@ -60,8 +60,9 @@ HOVER/WINGS destinations use separate aircraft goal cells (`updateAircraftGoal`)
 aircraft's goal. Moving or removing an aircraft frees its old reservation.
 Evidence: source-derived `aircraft_destinations_reserve_separately_from_ground_units`
 and the stock [drone](UPGRADES.md#drones) command paths. `tightenPath`
-passes an uninitialized position into `checkForAdjust`; where the original would read
-it, the port rejects the cell and counts the read as an explicit boundary.
+passes an uninitialized local position into `checkForAdjust`; as compiled it holds the
+last destination a call wrote, so the port passes that and rejects cells before the
+first success.
 
 `findAttackPath` is ported for ground attackers: the half-cell direct probe toward the
 victim, the closest-hierarchical pass, the attack-distance A* cost branch, the

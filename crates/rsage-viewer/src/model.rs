@@ -437,8 +437,6 @@ mod tests {
         let pose = rsage_assets::w3d::animation::Pose {
             requested_frame: 0.0,
             sampled_frame: 0,
-            transforms_sha256: String::new(),
-            geometry_sha256: String::new(),
             bounds_min: [0.0; 3],
             bounds_max: [0.0; 3],
             meshes: vec![rsage_assets::w3d::animation::PoseMesh {

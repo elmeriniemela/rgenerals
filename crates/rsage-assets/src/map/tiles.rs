@@ -5,7 +5,6 @@ use crate::{
     vfs::{Source, VirtualFileSystem},
 };
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 
 pub const ATLAS_WIDTH: usize = 2048;
 const TILE: usize = 64;
@@ -46,8 +45,6 @@ pub struct Blend {
     pub blended_cells: usize,
     pub extra_blended_cells: usize,
     pub cliff_cells: usize,
-    pub tile_indices_sha256: String,
-    pub blend_indices_sha256: String,
     #[serde(skip)]
     pub indices: Vec<i16>,
     #[serde(skip)]
@@ -216,13 +213,6 @@ pub fn decode(data: &[u8], version: u16, map: &HeightMap) -> Result<Blend> {
         blended_cells: blend.iter().filter(|&&i| i != 0).count(),
         extra_blended_cells: extra.iter().filter(|&&i| i != 0).count(),
         cliff_cells: cliff.iter().filter(|&&i| i != 0).count(),
-        tile_indices_sha256: hash(index_bytes),
-        blend_indices_sha256: hash(
-            &blend
-                .iter()
-                .flat_map(|v| v.to_le_bytes())
-                .collect::<Vec<_>>(),
-        ),
         indices,
         blend_indices: blend,
         records,
@@ -430,11 +420,6 @@ pub struct TerrainTexture {
 pub struct Atlas {
     pub width: usize,
     pub height: usize,
-    pub packed_a1r5g5b5_sha256: String,
-    pub rgba_sha256: String,
-    pub cell_uv_sha256: String,
-    pub blend_uv_sha256: String,
-    pub blend_alpha_sha256: String,
     pub flipped_cells: usize,
     pub custom_edge_cells: usize,
     pub textures: Vec<TerrainTexture>,
@@ -657,42 +642,9 @@ pub fn load(vfs: &VirtualFileSystem, map: &HeightMap, blend: &Blend) -> Result<A
             cell_flips.push(overlay.flip);
         }
     }
-    let (cell_uv_sha256, blend_uv_sha256, blend_alpha_sha256) = {
-        let upload_uv = |cells: &[[[f32; 2]; 4]]| {
-            uv_sha256(cells.iter().zip(&cell_flips).flat_map(|(uv, flip)| {
-                upload_order(*flip)
-                    .into_iter()
-                    .map(move |corner| uv[corner])
-            }))
-        };
-        (
-            upload_uv(&cell_uvs),
-            upload_uv(&cell_blend_uvs),
-            alpha_sha256(
-                cell_blend_alpha
-                    .iter()
-                    .zip(&cell_flips)
-                    .flat_map(|(alpha, flip)| {
-                        upload_order(*flip)
-                            .into_iter()
-                            .map(move |corner| alpha[corner])
-                    }),
-            ),
-        )
-    };
     Ok(Atlas {
         width: ATLAS_WIDTH,
         height: blend.atlas_height,
-        packed_a1r5g5b5_sha256: hash(
-            &packed
-                .iter()
-                .flat_map(|v| v.to_le_bytes())
-                .collect::<Vec<_>>(),
-        ),
-        rgba_sha256: hash(&rgba),
-        cell_uv_sha256,
-        blend_uv_sha256,
-        blend_alpha_sha256,
         flipped_cells,
         custom_edge_cells,
         textures,
@@ -704,19 +656,4 @@ pub fn load(vfs: &VirtualFileSystem, map: &HeightMap, blend: &Blend) -> Result<A
         cell_blend_alpha,
         cell_flips,
     })
-}
-
-/// Identity of actual upload coordinates, in cell order after the vertex flip.
-pub fn uv_sha256(coords: impl Iterator<Item = [f32; 2]>) -> String {
-    f32_sha256(coords.flatten())
-}
-pub fn alpha_sha256(values: impl Iterator<Item = f32>) -> String {
-    f32_sha256(values)
-}
-fn f32_sha256(values: impl Iterator<Item = f32>) -> String {
-    let mut hash = Sha256::new();
-    for value in values {
-        hash.update(value.to_le_bytes());
-    }
-    hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }

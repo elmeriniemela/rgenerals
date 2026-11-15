@@ -122,14 +122,9 @@ impl World {
         group: Option<[f32; 3]>,
     ) {
         let mut finder = self.pathfinder.take().unwrap();
-        let before = finder.uninitialized_reads();
         finder.adjust_destination(&m.mover, &UnitsView(self), m.pos, dest, group);
         finder.update_goal(&m.mover, *dest, crate::route::LAYER_GROUND);
-        let reads = finder.uninitialized_reads() - before;
         self.pathfinder = Some(finder);
-        if reads > 0 {
-            self.boundary(m.mover.id, "move: tightenPath uninitialized position read");
-        }
     }
     /// friend_computeGroundPath, including goal removal even below the group threshold;
     /// the path starts at the counted member closest to the group center.
@@ -179,16 +174,7 @@ impl World {
             if !close {
                 return None;
             }
-            let before = finder.uninitialized_reads();
-            let path = finder.find_ground_path(start, pos, 6);
-            let reads = finder.uninitialized_reads() - before;
-            if reads > 0 {
-                self.boundary(
-                    members[0].mover.id,
-                    "move: findGroundPath uninitialized neighbor cost read",
-                );
-            }
-            path
+            finder.find_ground_path(start, pos, 6)
         })();
         self.pathfinder = Some(finder);
         result

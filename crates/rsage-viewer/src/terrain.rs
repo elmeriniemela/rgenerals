@@ -196,15 +196,10 @@ pub struct Instance {
 pub struct Plan {
     pub vertex_count: usize,
     pub triangle_count: usize,
-    pub cell_uv_sha256: Option<String>,
-    pub blend_uv_sha256: Option<String>,
-    pub blend_alpha_sha256: Option<String>,
     pub flipped_cells: Option<usize>,
     pub custom_edge_cells: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pathfind_grid: Option<rsage_sim::pathfinding::Summary>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub classification_sha256: Option<String>,
     pub coverage: &'static str,
     #[serde(skip)]
     vertices: Vec<Vertex>,
@@ -265,15 +260,7 @@ fn prepare(map: &LoadedMap) -> Plan {
     Plan {
         vertex_count: vertices.len(),
         triangle_count: indices.len() / 3,
-        cell_uv_sha256: texture
-            .map(|_| rsage_assets::map::tiles::uv_sha256(vertices.iter().map(|v| v.uv))),
-        blend_uv_sha256: texture
-            .map(|_| rsage_assets::map::tiles::uv_sha256(vertices.iter().map(|v| v.blend_uv))),
-        blend_alpha_sha256: texture.map(|_| {
-            rsage_assets::map::tiles::alpha_sha256(vertices.iter().map(|v| v.blend_alpha))
-        }),
         pathfind_grid: None,
-        classification_sha256: None,
         flipped_cells: texture.map(|a| a.flipped_cells),
         custom_edge_cells: texture.map(|a| a.custom_edge_cells),
         coverage: "primary blends; unflipped cells keep the current diagonal; diagnostic normals/lighting; custom edges, extra blends and cliff UV/stretch excluded",
@@ -516,9 +503,6 @@ impl View {
                 }
             }
         }
-        self.plan.classification_sha256 = Some(rsage_assets::map::tiles::alpha_sha256(
-            self.plan.vertices.iter().map(|v| v.classification),
-        ));
         self.plan.pathfind_grid = Some(grid.summary());
         Ok(())
     }
@@ -536,9 +520,6 @@ impl View {
                 vertex.classification = f32::from(state);
             }
         }
-        self.plan.classification_sha256 = Some(rsage_assets::map::tiles::alpha_sha256(
-            self.plan.vertices.iter().map(|v| v.classification),
-        ));
     }
     /// Refresh the fog texture from the core's shroud (every few ticks: looks persist
     /// for many frames and the whole cell grid is uploaded).
@@ -769,7 +750,6 @@ impl View {
                     firing: false,
                     requested_frame: 0.0,
                     sampled_frame: 0,
-                    geometry_sha256: String::new(),
                     vertex_offset: 0,
                 });
         }
@@ -800,9 +780,6 @@ impl View {
                 workspace,
                 pose,
             )?;
-            if self.inspect {
-                rsage_assets::w3d::animation::hash_pose(model, workspace, pose);
-            }
             crate::model::write_pose(
                 &mut self.actor_vertices[index * vertices..(index + 1) * vertices],
                 pose,
@@ -815,7 +792,6 @@ impl View {
             report.firing = track.firing;
             report.requested_frame = track.frame;
             report.sampled_frame = pose.sampled_frame;
-            report.geometry_sha256.clone_from(&pose.geometry_sha256);
             report.vertex_offset = (index * vertices) as u32;
             self.actor_keys[index] = key;
         }

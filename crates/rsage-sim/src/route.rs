@@ -1093,8 +1093,6 @@ pub struct Pathfinder {
     zones: ZoneManager,
     units: std::collections::BTreeMap<u32, UnitCells>,
     aircraft_goals: std::collections::BTreeMap<usize, u32>,
-    /// Undefined source reads rejected in tightenPath (position) or findGroundPath (neighbor cost).
-    uninitialized_reads: u32,
     /// m_ignoreObstacleID (setIgnoreObstacleID around searches).
     ignore_obstacle: u32,
     /// The static classification (type | pinched << 4) before object footprints.
@@ -1107,16 +1105,6 @@ pub struct Pathfinder {
 const PATHFIND_QUEUE_LEN: usize = 512;
 /// PATHFIND_CELLS_PER_FRAME.
 pub const PATHFIND_CELLS_PER_FRAME: i32 = 5000;
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct ZoneReport {
-    pub max_zone: u16,
-    pub cell_zones: Vec<u16>,
-    /// ground-cliff, ground-water, ground-rubble, terrain, crusher, hierarchical
-    pub zones: Vec<[u16; 6]>,
-    /// first zone, zone count, then per-zone [cliff, water, rubble, crusher]
-    pub blocks: Vec<(u16, u16, Vec<[u16; 4]>)>,
-}
 
 /// Cell occupancy as the original records it: flags, goal unit, position unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1206,7 +1194,6 @@ impl Pathfinder {
             zones,
             units: Default::default(),
             aircraft_goals: Default::default(),
-            uninitialized_reads: 0,
             ignore_obstacle: 0,
             static_cells: grid.cells().into(),
             queue: vec![0; PATHFIND_QUEUE_LEN],
@@ -1215,58 +1202,6 @@ impl Pathfinder {
         })
     }
 
-    pub fn zone_report(&self) -> ZoneReport {
-        let z = &self.zones;
-        ZoneReport {
-            max_zone: z.max_zone,
-            cell_zones: self.cells.iter().map(|c| c.zone).collect(),
-            zones: (0..z.max_zone as usize)
-                .map(|i| {
-                    [
-                        z.ground_cliff[i],
-                        z.ground_water[i],
-                        z.ground_rubble[i],
-                        z.terrain[i],
-                        z.crusher[i],
-                        z.hierarchical[i],
-                    ]
-                })
-                .collect(),
-            blocks: z
-                .blocks
-                .iter()
-                .map(|b| {
-                    let n = if b.num_zones > 1 {
-                        b.num_zones as usize
-                    } else {
-                        0
-                    };
-                    (
-                        b.first_zone,
-                        b.num_zones,
-                        (0..n)
-                            .map(|i| {
-                                [
-                                    b.ground_cliff[i],
-                                    b.ground_water[i],
-                                    b.ground_rubble[i],
-                                    b.crusher[i],
-                                ]
-                            })
-                            .collect(),
-                    )
-                })
-                .collect(),
-        }
-    }
-    /// Zone-block passable flags left by the last search (x-major).
-    pub fn passable_blocks(&self) -> Vec<bool> {
-        self.zones
-            .blocks
-            .iter()
-            .map(|b| b.marked_passable)
-            .collect()
-    }
     pub fn free_cell_infos(&self) -> usize {
         let mut n = 0;
         let mut i = self.first_free;
@@ -1313,9 +1248,6 @@ impl Pathfinder {
     pub fn finish_queued(&mut self) {
         self.queue_head = (self.queue_head + 1) % PATHFIND_QUEUE_LEN;
     }
-    pub fn uninitialized_reads(&self) -> u32 {
-        self.uninitialized_reads
-    }
     pub fn unit_cells(&self, id: u32) -> UnitCells {
         self.units.get(&id).copied().unwrap_or_default()
     }
@@ -1330,11 +1262,6 @@ impl Pathfinder {
                 pos_unit: self.pos_unit(c),
             })
             .collect()
-    }
-    /// The open/closed lists after a search (nonempty only after the original's
-    /// cell-info exhaustion early return in checkPathCost).
-    pub fn lists_dangling(&self) -> bool {
-        self.open != NONE || self.closed != NONE
     }
     pub fn hash_state(&self, crc: &mut rsage_compat::checksum::Crc) {
         crc.update(&(self.free_cell_infos() as u32).to_le_bytes());
@@ -2593,8 +2520,8 @@ impl Pathfinder {
     }
 
     // ---- destination adjustment and path cost -----------------------------
-    /// Pathfinder::checkForAdjust. `dest` is None for tightenPath's
-    /// uninitialized position.
+    /// Pathfinder::checkForAdjust. `dest` is None for tightenPath's first,
+    /// never-written position.
     #[allow(clippy::too_many_arguments)] // mirrors the original signature
     fn check_for_adjust(
         &mut self,
@@ -2624,11 +2551,7 @@ impl Pathfinder {
         let mut adjusted =
             ctx.mover.aircraft || self.quick_does_path_exist(surfaces, ctx.position, adjust);
         if !adjusted {
-            let Some(dest) = dest else {
-                // The original reads an uninitialized Coord3D here; reject the cell.
-                self.uninitialized_reads += 1;
-                return None;
-            };
+            let dest = dest?;
             if !self.quick_does_path_exist(surfaces, ctx.position, dest)
                 && self.quick_does_path_exist(surfaces, dest, adjust)
             {
@@ -2820,12 +2743,15 @@ impl Pathfinder {
         let (radius, center) = Self::radius_and_center(ctx.mover);
         let (s, _) = self.world_to_cell(*from);
         let (e, _) = self.world_to_cell(to);
+        // tightenPathCallback passes its uninitialized local `pos` as the destination;
+        // as compiled that slot holds the last destination a call wrote, so a cell
+        // before the first success is rejected.
         let mut found = None;
         self.iterate_cells_along_line(s, e, |pf, prev, _, x, y| {
             if prev.is_none() {
                 return 0;
             }
-            if let Some(p) = pf.check_for_adjust(ctx, true, [x, y], radius, center, None, None) {
+            if let Some(p) = pf.check_for_adjust(ctx, true, [x, y], radius, center, found, None) {
                 found = Some(p);
             }
             0
@@ -2833,21 +2759,6 @@ impl Pathfinder {
         if let Some(p) = found {
             *from = p;
         }
-    }
-    /// Pathfinder::checkPathCost for `mover` (as used by destination adjustment).
-    pub fn path_cost(
-        &mut self,
-        mover: &Mover,
-        units: &dyn Units,
-        from: [f32; 3],
-        to: [f32; 3],
-    ) -> i32 {
-        let ctx = Ctx {
-            mover,
-            units,
-            position: from,
-        };
-        self.check_path_cost(&ctx, from, to)
     }
     /// Pathfinder::checkPathCost.
     fn check_path_cost(&mut self, ctx: &Ctx, from: [f32; 3], raw_to: [f32; 3]) -> i32 {

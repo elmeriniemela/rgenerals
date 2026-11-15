@@ -153,10 +153,10 @@ adjusted current position) when the attack path ends out of range within three c
 of the unit, to unstack it; the stock USA skirmish reaches this once in 54,000 frames
 and no focused test isolates it. Collisions and stuck recovery remain outside this subset.
 
-The original findGroundPath reads an uninitialized neighbor cost when the goal is
-the first viable neighbor; otherwise it reuses the preceding neighbor's cost. The
-Rust port records the undefined read as a boundary and preserves the defined reuse.
-tightenPath's separate uninitialized position read remains a counted boundary.
+The original findGroundPath reuses the preceding neighbor's cost for the goal
+neighbor; when the goal is the first viable neighbor, the never-set variable holds the
+last cost computed for the previous parent cell (as compiled), which the port carries
+across parents (0 before any).
 
 Evidence: the infantry columns follow AIGroup's whole methods. Synthetic world scenarios march three infantry
 through a cliff gap and gather into distinct occupied cells, with clone checksums

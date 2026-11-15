@@ -68,9 +68,6 @@ impl System {
 }
 
 impl World {
-    pub fn projectile_system(&self) -> Option<&System> {
-        self.projectiles.as_ref()
-    }
     /// `Weapon::isWithinTargetPitch` for the weapon `source` would fire at `target`.
     pub(super) fn within_target_pitch(&self, source: &Object, target: &Object) -> bool {
         let Some(system) = &self.projectiles else {

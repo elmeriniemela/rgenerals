@@ -21,7 +21,6 @@ pub struct Image {
     pub height: u32,
     pub stored_mip_count: u32,
     pub decoded_mip_count: u32,
-    pub rgba_sha256: String,
     #[serde(skip)]
     pub rgba: Vec<u8>,
 }
@@ -47,7 +46,6 @@ fn image(format: &'static str, width: u32, height: u32, mips: u32, rgba: Vec<u8>
         height,
         stored_mip_count: mips,
         decoded_mip_count: 1,
-        rgba_sha256: hash(&rgba),
         rgba,
     }
 }

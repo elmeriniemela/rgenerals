@@ -161,16 +161,6 @@ impl Scheduler {
         self.modules[id].set_frame(now.wrapping_add(sleep.max(SLEEP_NONE as i32) as u32));
         self.rebalance(0);
     }
-    pub fn remake(&mut self) {
-        assert!(self.current.is_none());
-        // The original assumes a nonempty heap here; empty is a safe no-op.
-        if self.heap.is_empty() {
-            return;
-        }
-        for index in (0..=self.heap.len() / 2).rev() {
-            self.child(index);
-        }
-    }
     fn lower(&self, a: usize, b: usize) -> bool {
         self.modules[self.heap[a]].priority > self.modules[self.heap[b]].priority
     }

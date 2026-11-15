@@ -221,8 +221,6 @@ pub struct Material {
     pub shader: [u8; 16],
     pub texture_names: Vec<String>,
     pub triangle_texture_ids: Vec<usize>,
-    pub uv_sha256: String,
-    pub wire_sha256: String,
     #[serde(skip)]
     pub uvs: Vec<[f32; 2]>,
 }
@@ -479,12 +477,6 @@ fn material(
         };
         (triangle_texture_ids, uvs)
     };
-    let uv_bytes: Vec<u8> = uvs.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
-    let wire: Vec<u8> = [0x28, 0x29, 0x2a, 0x30, 0x38]
-        .iter()
-        .filter_map(|id| chunk.children.iter().find(|c| c.id == *id))
-        .flat_map(|chunk| chunk.data.iter().copied())
-        .collect();
     Ok(Some(Material {
         vertex_material_ids: if styles.len() > 1 {
             vertex_material_ids
@@ -514,8 +506,6 @@ fn material(
         shader,
         texture_names,
         triangle_texture_ids,
-        uv_sha256: hash(&uv_bytes),
-        wire_sha256: hash(&wire),
         uvs,
     }))
 }
@@ -529,7 +519,6 @@ pub struct Mesh {
     pub triangle_count: usize,
     pub min: [f32; 3],
     pub max: [f32; 3],
-    pub geometry_sha256: String,
     #[serde(skip)]
     pub positions: Vec<[f32; 3]>,
     #[serde(skip)]
@@ -673,12 +662,6 @@ fn mesh(chunk: &Chunk<'_>) -> Result<Mesh> {
         }
         None
     };
-    let mut bytes = vec![];
-    for id in [2, 3, 0x20, 0xe] {
-        if let Some(c) = chunk.children.iter().find(|c| c.id == id) {
-            bytes.extend(c.data);
-        }
-    }
     Ok(Mesh {
         material: material(chunk, nv, nt, &triangles)?,
         name: format!("{container}.{name}"),
@@ -688,7 +671,6 @@ fn mesh(chunk: &Chunk<'_>) -> Result<Mesh> {
         triangle_count: nt,
         min,
         max,
-        geometry_sha256: hash(&bytes),
         positions,
         normals,
         triangles,
@@ -887,7 +869,6 @@ pub struct LoadedModel {
     pub omitted_subobjects: Vec<String>,
     pub bounds_min: [f32; 3],
     pub bounds_max: [f32; 3],
-    pub posed_geometry_sha256: String,
 }
 /// The HLOD's referenced hierarchy name and its base-pose transforms; an external
 /// skeleton file is appended to `files`.
@@ -1097,7 +1078,6 @@ pub fn load(vfs: &VirtualFileSystem, path: &str) -> Result<LoadedModel> {
         omitted_subobjects,
         bounds_min,
         bounds_max,
-        posed_geometry_sha256: hash(&geometry),
         files,
     })
 }

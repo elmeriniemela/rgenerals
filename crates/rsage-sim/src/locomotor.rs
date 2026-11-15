@@ -1141,9 +1141,6 @@ impl Locomotor {
             lift.max(0.0)
         }
     }
-    pub fn thrust_state(&self) -> Option<&ThrustState> {
-        self.thrust.as_ref()
-    }
     pub fn thrust_state_mut(&mut self) -> Option<&mut ThrustState> {
         self.thrust.as_mut()
     }

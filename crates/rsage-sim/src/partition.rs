@@ -216,9 +216,6 @@ impl Partition {
         }
         valid.then_some(extremes)
     }
-    pub fn radius_buckets(&self) -> &[Vec<[i32; 2]>] {
-        &self.radius_vec
-    }
     /// worldToCellDist (REAL_TO_INT_CEIL).
     /// A fresh per-player shroud over these cells.
     pub fn shroud(&self, persist: u32) -> crate::shroud::Shroud {

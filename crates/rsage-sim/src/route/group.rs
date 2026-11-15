@@ -205,6 +205,10 @@ impl Pathfinder {
         self.start_pathfind(parent, goal);
         self.open = parent as u32;
         self.closed = NONE;
+        // newCostSoFar is declared per parent but never initialized, so a goal met as
+        // the first neighbor reads its stack slot: the last cost computed for the
+        // previous parent, as compiled; 0 before any.
+        let mut previous_cost = 0;
         while self.open != NONE {
             parent = self.open as usize;
             self.open = self.remove_from_open_list(parent, self.open);
@@ -240,9 +244,6 @@ impl Pathfinder {
                 0
             });
             let mut flags = [false; 8];
-            // Original newCostSoFar is uninitialized for a goal neighbor. The
-            // line shortcut normally discovers it first; reject that read explicitly.
-            let mut previous_cost = None;
             for i in 0..8 {
                 let coord = [s[0] + DELTA[i][0], s[1] + DELTA[i][1]];
                 let Some(new) = self.get_cell(coord[0], coord[1]) else {
@@ -257,10 +258,7 @@ impl Pathfinder {
                 }
                 let on_list = self.on_list(new);
                 if new == goal {
-                    let Some(cost) = previous_cost else {
-                        self.uninitialized_reads += 1;
-                        continue;
-                    };
+                    let cost = previous_cost;
                     let remaining = self.cost_to_goal(new, goal);
                     if on_list && self.cost_so_far_value(new) <= cost {
                         continue;
@@ -293,7 +291,7 @@ impl Pathfinder {
                     cost =
                         (cost as f32 + 0.6 * ((diameter - clear) * COST_ORTHOGONAL) as f32) as u32;
                 }
-                previous_cost = Some(cost);
+                previous_cost = cost;
                 self.info_mut(new).blocked_by_ally = false;
                 let remaining = self.cost_to_goal(new, goal);
                 if on_list && self.cost_so_far_value(new) <= cost {

@@ -229,9 +229,6 @@ impl Dock {
     pub fn is_open(&self) -> bool {
         self.open
     }
-    pub fn active_docker(&self) -> u32 {
-        self.active
-    }
     fn to_world(&self, v: [f32; 3]) -> [f32; 3] {
         to_world(self.position, self.angle, v)
     }

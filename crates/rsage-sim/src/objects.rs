@@ -2672,10 +2672,6 @@ impl World {
         self.messages.insert(at, record);
         Ok(())
     }
-    /// Messages executed so far (the command list up to the current tick).
-    pub fn executed_messages(&self) -> &[MessageRecord] {
-        &self.messages[..self.next_message]
-    }
     pub fn selection(&self, player: u32) -> &[u32] {
         self.selections.get(&player).map_or(&[], Vec::as_slice)
     }
@@ -2816,9 +2812,6 @@ impl World {
                     .collect(),
             }),
         })
-    }
-    pub fn has_physics(&self) -> bool {
-        self.physics_enabled
     }
     /// Ground movement for every AI object whose template has a spec: legs
     /// locomotor (three constructor draws, object-ID order, after creation),

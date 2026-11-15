@@ -281,8 +281,11 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                     } else {
                         for pose in poses {
                             println!(
-                                "{} / frame {} / SHA256 {}",
-                                animation.clip.name, pose.sampled_frame, pose.geometry_sha256
+                                "{} / frame {} / bounds {:?}..{:?}",
+                                animation.clip.name,
+                                pose.sampled_frame,
+                                pose.bounds_min,
+                                pose.bounds_max
                             );
                         }
                     }
@@ -343,11 +346,10 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                         json(&model)?;
                     } else {
                         println!(
-                            "{} / {} / {} posed meshes / SHA256 {}",
+                            "{} / {} / {} posed meshes",
                             model.name,
                             model.hierarchy,
-                            model.meshes.len(),
-                            model.posed_geometry_sha256
+                            model.meshes.len()
                         );
                     }
                 }
@@ -396,10 +398,8 @@ fn run(cli: Cli, session: &mut rsage_scenario::Session) -> Result<bool> {
                             loaded.summary.compression
                         );
                         println!(
-                            "Heights {}..{}; SHA-256 {}",
-                            loaded.summary.min_height_sample,
-                            loaded.summary.max_height_sample,
-                            loaded.summary.heights_sha256
+                            "Heights {}..{}",
+                            loaded.summary.min_height_sample, loaded.summary.max_height_sample
                         );
                         println!(
                             "{} top-level chunks. Height samples decoded; other map systems remain unsupported.",

@@ -168,8 +168,6 @@ pub struct PoseMesh {
 pub struct Pose {
     pub requested_frame: f32,
     pub sampled_frame: i32,
-    pub transforms_sha256: String,
-    pub geometry_sha256: String,
     pub bounds_min: [f32; 3],
     pub bounds_max: [f32; 3],
     pub meshes: Vec<PoseMesh>,
@@ -298,49 +296,12 @@ pub fn sample_into(
     pose.sampled_frame = sampled_frame;
     pose.bounds_min = bounds_min;
     pose.bounds_max = bounds_max;
-    pose.transforms_sha256.clear();
-    pose.geometry_sha256.clear();
     Ok(())
-}
-/// Inspection wrapper. Hash incrementally, without expanded geometry byte arrays.
-pub fn hash_pose(model: &LoadedModel, workspace: &Workspace, pose: &mut Pose) {
-    let mut transforms = Sha256::new();
-    for v in workspace.transforms.iter().flatten().flatten() {
-        transforms.update(v.to_le_bytes());
-    }
-    let mut geometry = Sha256::new();
-    for mesh in &pose.meshes {
-        for (p, n) in mesh.positions.iter().zip(&mesh.normals) {
-            for v in p.iter().chain(n) {
-                geometry.update(v.to_le_bytes());
-            }
-        }
-        let source = model.files[0]
-            .document
-            .meshes
-            .iter()
-            .find(|m| m.name == mesh.name)
-            .unwrap();
-        for v in source.triangles.iter().flatten() {
-            geometry.update(v.to_le_bytes());
-        }
-    }
-    pose.transforms_sha256 = transforms
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    pose.geometry_sha256 = geometry
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
 }
 pub fn sample(model: &LoadedModel, clip: &Clip, frame: f32) -> Result<Pose> {
     let mut pose = Pose::default();
     let mut workspace = Workspace::default();
     sample_into(model, clip, frame, &mut workspace, &mut pose)?;
-    hash_pose(model, &workspace, &mut pose);
     Ok(pose)
 }
 /// Original ANIM_MODE_LOOP branch subtracts NumFrames-1 once, then resets if

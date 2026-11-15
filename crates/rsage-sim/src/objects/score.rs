@@ -22,9 +22,6 @@ pub struct ScoreKeeper {
 }
 
 impl World {
-    pub fn score_keeper(&self, player: u32) -> Option<&ScoreKeeper> {
-        self.scores.get(&player)
-    }
     /// `ScoreKeeper::calculateScore`: 100 a unit or building built or destroyed (other
     /// players' only), plus the money earned.
     pub fn calculate_score(&self, player: u32) -> i32 {

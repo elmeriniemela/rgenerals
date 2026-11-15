@@ -52,9 +52,8 @@ fn raw_refpack_and_zlib_containers_share_identical_height_samples_and_hashes() {
     for data in [ear, zl] {
         let (height, summary) = map::decode(&data).unwrap();
         assert_eq!(height.samples, [0, 16, 32, 64, 128, 255]);
-        assert_eq!(summary.heights_sha256, original.heights_sha256);
-        assert_eq!(summary.decoded_sha256, original.decoded_sha256);
-        assert_ne!(summary.stored_sha256, original.stored_sha256);
+        assert_eq!(summary.decoded_bytes, original.decoded_bytes);
+        assert_ne!(summary.stored_bytes, original.stored_bytes);
         for len in 0..data.len() {
             assert!(map::decode(&data[..len]).is_err());
         }
