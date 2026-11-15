@@ -377,6 +377,122 @@ impl Transition {
     }
 }
 
+/// One W3DModelDraw condition state's `ParticleSysBone` systems: the condition sets
+/// (its own and `AliasConditionState`s) and each system at its pristine bone.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BoneState {
+    pub yes: Vec<Vec<String>>,
+    /// System name, bone position and the bone's Z rotation.
+    pub systems: Vec<(String, [f32; 3], f32)>,
+}
+/// Pristine bone transforms (rows of a 3x4 matrix) by lowercase name.
+type Bones = Vec<(String, [[f32; 4]; 3])>;
+/// A condition state's model and its `ParticleSysBone` (bone, system) entries.
+type StateSpec = (Option<String>, Vec<(String, String)>);
+/// One draw module's condition states with `IgnoreConditionStates`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BoneDraw {
+    pub ignore: Vec<String>,
+    pub states: Vec<BoneState>,
+}
+impl BoneDraw {
+    /// `W3DModelDrawModuleData::parseConditionState`: a normal state starts as a copy
+    /// of the DefaultConditionState; bones come from the state's model.
+    fn parse(
+        fields: &[Entry],
+        bones: &mut dyn FnMut(&str) -> Bones,
+    ) -> Self {
+        let mut draw = BoneDraw::default();
+        let mut default: Option<StateSpec> = None;
+        let mut resolve = |model: &Option<String>, list: &[(String, String)]| {
+            let bones = model.as_deref().map(&mut *bones).unwrap_or_default();
+            list.iter()
+                .map(|(bone, name)| {
+                    let b = bone.to_ascii_lowercase();
+                    let (pos, rot) = bones
+                        .iter()
+                        .find(|(n, _)| *n == b)
+                        .map_or(([0.0; 3], 0.0), |(_, m)| {
+                            ([m[0][3], m[1][3], m[2][3]], m[1][0].atan2(m[0][0]))
+                        });
+                    (name.clone(), pos, rot)
+                })
+                .collect()
+        };
+        for e in fields {
+            let names = |args: &[String]| -> Vec<String> {
+                args.iter()
+                    .map(|a| a.to_ascii_uppercase())
+                    .filter(|a| a != "NONE")
+                    .collect()
+            };
+            match (e.token.as_str(), &e.value) {
+                ("IgnoreConditionStates", v) => draw.ignore = names(&tokens(v)),
+                ("AliasConditionState", v) => {
+                    if let Some(last) = draw.states.last_mut() {
+                        last.yes.push(names(&tokens(v)));
+                    }
+                }
+                (
+                    token @ ("DefaultConditionState" | "ConditionState"),
+                    Value::Block { args, fields },
+                ) => {
+                    let is_default = token == "DefaultConditionState";
+                    let (mut model, mut list) = match (&default, is_default) {
+                        (Some(d), false) => d.clone(),
+                        _ => (None, vec![]),
+                    };
+                    for f in fields {
+                        match f.token.as_str() {
+                            "Model" => model = text(&f.value).map(str::to_owned),
+                            "ParticleSysBone" => {
+                                let t = tokens(&f.value);
+                                if let (Some(bone), Some(name)) = (t.first(), t.get(1)) {
+                                    list.push((bone.clone(), name.clone()));
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    if is_default {
+                        default = Some((model.clone(), list.clone()));
+                    }
+                    let systems = resolve(&model, &list);
+                    draw.states.push(BoneState {
+                        yes: vec![if is_default { vec![] } else { names(args) }],
+                        systems,
+                    });
+                }
+                _ => {}
+            }
+        }
+        draw
+    }
+    /// `SparseMatchFinder::findBestInfoSlow`: most matching yes bits, then fewest
+    /// extraneous ones; the first state wins ties.
+    pub fn best(&self, flags: &[&str]) -> Option<usize> {
+        let flags: Vec<&str> = flags
+            .iter()
+            .copied()
+            .filter(|f| !self.ignore.iter().any(|i| i == f))
+            .collect();
+        let mut best = None;
+        let (mut best_yes, mut best_extra) = (0, 999);
+        for (i, state) in self.states.iter().enumerate() {
+            for yes in state.yes.iter().rev() {
+                let matched = yes.iter().filter(|y| flags.contains(&y.as_str())).count();
+                let extra = yes.len() - matched;
+                if matched > best_yes || (matched >= best_yes && extra < best_extra) {
+                    best = Some(i);
+                    best_yes = matched;
+                    best_extra = extra;
+                }
+            }
+        }
+        best
+    }
+}
+
 /// The stock particle templates, FX lists and weapon effects.
 #[derive(Debug, Default)]
 pub struct Library {
@@ -390,6 +506,10 @@ pub struct Library {
     pub fire_bones: Vec<[Option<[f32; 3]>; 3]>,
     /// Per ThingTemplate index: MissileAIUpdate's IgnitionFX.
     pub ignition: Vec<Option<String>>,
+    /// Per ThingTemplate index: the upgrade that sets POWER_PLANT_UPGRADED.
+    pub upgraded_by: Vec<Option<String>>,
+    /// Per ThingTemplate index: its draw modules with ParticleSysBone systems.
+    pub bone_draws: Vec<Vec<BoneDraw>>,
     /// Per ThingTemplate index: its TransitionDamageFX slots in module, slot and
     /// FX-before-PSys order.
     pub transitions: Vec<Vec<Transition>>,
@@ -470,6 +590,56 @@ impl Library {
                 last(&module.module.fields, "IgnitionFX")
                     .and_then(text)
                     .map(str::to_owned)
+            })
+            .collect();
+        let mut models: HashMap<String, Bones> = HashMap::new();
+        lib.bone_draws = templates
+            .iter()
+            .map(|t| {
+                let Some(thing) = things.as_ref().and_then(|th| th.get(&t.name)) else {
+                    return vec![];
+                };
+                thing
+                    .draws
+                    .iter()
+                    .filter(|d| {
+                        d.module.fields.iter().any(|e| match &e.value {
+                            Value::Block { fields, .. } => {
+                                fields.iter().any(|f| f.token == "ParticleSysBone")
+                            }
+                            _ => false,
+                        })
+                    })
+                    .map(|d| {
+                        BoneDraw::parse(&d.module.fields, &mut |model| {
+                            let key = model.to_ascii_lowercase();
+                            models
+                                .entry(key.clone())
+                                .or_insert_with(|| {
+                                    rsage_assets::w3d::pristine_bone_transforms(
+                                        vfs,
+                                        &format!("art/w3d/{key}.w3d"),
+                                    )
+                                    .map(|b| {
+                                        b.into_iter()
+                                            .map(|(n, m)| (n, [m[0], m[1], m[2]]))
+                                            .collect()
+                                    })
+                                    .unwrap_or_default()
+                                })
+                                .clone()
+                        })
+                    })
+                    .collect()
+            })
+            .collect();
+        lib.upgraded_by = templates
+            .iter()
+            .map(|t| {
+                t.draw
+                    .as_ref()
+                    .and_then(|d| d.attachments.iter().find_map(|a| a.upgraded.clone()))
+                    .map(|(_, upgrade)| upgrade)
             })
             .collect();
         lib.fire_bones = templates
@@ -1211,6 +1381,8 @@ pub struct Particles {
     /// Per object and body damage state: the TransitionDamageFX systems
     /// (`m_particleSystemID`) started on entering it.
     damage: HashMap<u32, [Vec<u32>; 4]>,
+    /// Per object and bone draw: the current condition state and its systems.
+    bone_systems: HashMap<(u32, usize), (usize, Vec<u32>)>,
 }
 impl Particles {
     pub fn new(lib: Arc<Library>) -> Self {
@@ -1223,12 +1395,14 @@ impl Particles {
             frame: 0,
             tracked: HashMap::new(),
             damage: HashMap::new(),
+            bone_systems: HashMap::new(),
         }
     }
     pub fn reset(&mut self) {
         self.systems.clear();
         self.tracked.clear();
         self.damage.clear();
+        self.bone_systems.clear();
     }
     fn index(&self, id: u32) -> Option<usize> {
         self.systems.iter().position(|s| s.id == id)
@@ -1404,6 +1578,7 @@ impl Particles {
             }
         }
         self.damage_transitions(scene);
+        self.bone_particles(scene);
         // Death modules' FXList::doFXObj (the object's facing) or doFXPos.
         for e in core.effects() {
             let mut m = IDENTITY;
@@ -1495,6 +1670,93 @@ impl Particles {
             }
         }
         self.damage.retain(|id, _| core.object(*id).is_some());
+    }
+    /// The object's model condition flags the viewer knows: body damage, construction
+    /// and POWER_PLANT_UPGRADED.
+    fn conditions(
+        &self,
+        core: &rsage_sim::objects::World,
+        o: &rsage_sim::objects::Object,
+    ) -> Vec<&'static str> {
+        use rsage_sim::objects::body::BodyDamage;
+        let id = o.actor.id;
+        let mut flags = vec![];
+        match core.body_damage(id) {
+            Some(BodyDamage::Damaged) => flags.push("DAMAGED"),
+            Some(BodyDamage::ReallyDamaged) => flags.push("REALLYDAMAGED"),
+            Some(BodyDamage::Rubble) => flags.push("RUBBLE"),
+            _ => {}
+        }
+        if let Some(site) = core
+            .construction_report()
+            .and_then(|r| r.sites.get(&id))
+            .filter(|s| s.under_construction)
+        {
+            flags.push("PARTIALLY_CONSTRUCTED");
+            flags.push(if site.percent > 0.0 {
+                "ACTIVELY_BEING_CONSTRUCTED"
+            } else {
+                "AWAITING_CONSTRUCTION"
+            });
+        }
+        if let Some(upgrade) = self
+            .lib
+            .upgraded_by
+            .get(o.template)
+            .and_then(Option::as_ref)
+            && (core.object_has_upgrade(id, upgrade)
+                || core
+                    .upgrades_of(o.actor.player)
+                    .is_some_and(|u| u.completed.contains(upgrade)))
+        {
+            flags.push("POWER_PLANT_UPGRADED");
+        }
+        flags
+    }
+    /// `W3DModelDraw::recalcBonesForClientParticleSystems` on each condition state
+    /// change: the old state's systems stop and the new state's ParticleSysBone
+    /// systems attach at their bones, turned like the bone.
+    fn bone_particles(&mut self, scene: &Scene) {
+        let core = scene.core;
+        let lib = self.lib.clone();
+        let mut alive = std::collections::HashSet::new();
+        for o in core.objects() {
+            let draws = match lib.bone_draws.get(o.template) {
+                Some(d) if !d.is_empty() => d,
+                _ => continue,
+            };
+            let id = o.actor.id;
+            let flags = self.conditions(core, o);
+            for (d, draw) in draws.iter().enumerate() {
+                alive.insert((id, d));
+                let Some(state) = draw.best(&flags) else {
+                    continue;
+                };
+                if self
+                    .bone_systems
+                    .get(&(id, d))
+                    .is_some_and(|(s, _)| *s == state)
+                {
+                    continue;
+                }
+                if let Some((_, old)) = self.bone_systems.remove(&(id, d)) {
+                    for system in old {
+                        self.destroy(system);
+                    }
+                }
+                let mut started = vec![];
+                for (name, pos, rot) in &draw.states[state].systems {
+                    if let Some(s) = self.attach(name, id) {
+                        let i = self.index(s).unwrap();
+                        self.systems[i].set_position(*pos);
+                        self.systems[i].local.rotate_z(*rot);
+                        started.push(s);
+                    }
+                }
+                self.bone_systems.insert((id, d), (state, started));
+            }
+        }
+        self.bone_systems.retain(|k, _| alive.contains(k));
     }
     /// `ParticleSystemManager::update`: each system in creation order.
     fn update(&mut self, scene: &Scene) {
@@ -2393,6 +2655,73 @@ mod tests {
             batches.last().map_or(0, |b| b.range.end) as usize,
             vertices.len()
         );
+    }
+
+    #[test]
+    fn power_plant_bones_steam_then_spark_after_the_upgrade() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 1000,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [{"id": 1, "player": 1, "unit": "AmericaPowerPlant",
+                "position": [600.0, 600.0, 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
+            "messages": [
+                {"tick": 0, "player": 1, "message": {"type": "create_selected_group",
+                    "new_group": true, "objects": [1]}},
+                {"tick": 1, "player": 1, "message": {"type": "queue_upgrade",
+                    "upgrade": "Upgrade_AmericaAdvancedControlRods"}}],
+            "construction": {"players": [{"player": 1, "money": 5000}], "shroud_disabled": true},
+        });
+        let prepared = rsage_scenario::load_value(vfs, scenario).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let lib = Library::load(&catalog, &prepared.templates, vfs);
+        let plant = prepared
+            .templates
+            .iter()
+            .position(|t| t.name == "AmericaPowerPlant")
+            .unwrap();
+        let draw = &lib.bone_draws[plant][0];
+        // ConditionState NONE, then the later states; the ignore list is empty.
+        assert_eq!(draw.best(&[]), Some(0));
+        let upgraded = draw.best(&["POWER_PLANT_UPGRADED"]).unwrap();
+        assert!(
+            draw.states[upgraded]
+                .systems
+                .iter()
+                .any(|(n, _, _)| n == "LiveWireSparks")
+        );
+        let damaged = draw.best(&["DAMAGED", "POWER_PLANT_UPGRADED"]).unwrap();
+        assert!(
+            draw.states[damaged].yes[0].len() == 2,
+            "{:?}",
+            draw.states[damaged].yes
+        );
+        let steam = &draw.states[0].systems[0];
+        assert_eq!(steam.0, "SteamVent");
+        assert_ne!(steam.1, [0.0; 3], "Smoke02 is a bone of ABPWRPLANT");
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.particles = Some(Particles::new(Arc::new(lib)));
+        let live = |player: &crate::playback::Playback, name: &str| {
+            player
+                .particles
+                .as_ref()
+                .unwrap()
+                .systems
+                .iter()
+                .any(|s| s.template.name == name)
+        };
+        player.single_step();
+        assert!(live(&player, "SteamVent") && !live(&player, "LiveWireSparks"));
+        for _ in 0..1000 {
+            player.single_step();
+        }
+        assert!(live(&player, "SteamVent") && live(&player, "LiveWireSparks"));
     }
 
     #[test]

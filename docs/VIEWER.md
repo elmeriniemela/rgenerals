@@ -303,7 +303,9 @@ and a projectile's `ProjectileDetonationFX` and every shot's `FireFX` (muzzle fl
 and tracers, instant weapons included) play their `ParticleSystem` nuggets. So do the
 FX lists of dying objects (SlowDeathBehavior phases, InstantDeathBehavior, FXListDie)
 and of objects whose damage state worsens (TransitionDamageFX smoke, fire and
-explosions). Particles are presentation only; they step once per logic frame after
+explosions), and each draw module's current condition state keeps its
+`ParticleSysBone` systems running (steam vents, sparks, smolder). Particles are
+presentation only; they step once per logic frame after
 the world and never feed back into it.
 
 | Step | Original source | Rust |
@@ -315,6 +317,7 @@ the world and never feed back into it.
 | Limits | `createParticle` against the High StaticGameLOD MaxParticleCount (3000): past it the oldest lower-priority particles are removed and nothing is created; VeryHigh DynamicGameLOD skips nothing | `Particles::make_room` |
 | Hooks | `MissileAIUpdate::doIgnitionState` IgnitionFX and exhaust (per launcher veterancy), `tossExhaust` when the fuel runs out; `fireWeaponTemplate` FireFX for each of the World's per-step `shots` via `handleWeaponFireFX` at the slot's pristine `WeaponFireFXBone` (first numbered barrel, else the bone), else `doFXPos` at the target for `isContactWeapon` or at the shooter, and its detonation FX at the projectile; the World's per-step `detonations`; death modules' `doFXObj`/`doFXPos` from the World's per-step `effects` | `Particles::hooks` |
 | Damage | `TransitionDamageFX::onBodyDamageStateChange` for the World's per-step `transitions` (recorded by attemptDamage/attemptHealing with the object's transform, so construction's `internalChangeHealth` plays nothing and an object removed that frame still plays its FX lists): the old state's systems are destroyed; a worse state plays its FXList slots at `getLocalEffectPos` (bone, numbered RandomBone up to 32, else Loc) converted to world space, and attaches its PSys slots there, in module and slot order | `Transition::parse`, `Particles::damage_transitions` |
+| Bones | `W3DModelDrawModuleData::parseConditionState` (normal states copy the DefaultConditionState, AliasConditionState, IgnoreConditionStates, ParticleSysBone at the state model's pristine bone with its Z rotation); `SparseMatchFinder::findBestInfoSlow` over the known flags (DAMAGED, REALLYDAMAGED, RUBBLE, AWAITING/PARTIALLY/ACTIVELY_BEING_CONSTRUCTED, POWER_PLANT_UPGRADED); `recalcBonesForClientParticleSystems` on each state change | `BoneDraw`, `Particles::bone_particles` |
 | Drawing | `W3DParticleSystemManager::doParticles`: PointGroupClass QUADS (full width = size, uint8 angle; flat when IsGroundAligned) and StreakLineClass through the particles (u across the width); additive, alpha, alpha-test and multiplicative sprite shaders, depth tested without writes | `particles::geometry`, `particles::Gpu` |
 
 Approximations: damage transitions ignore DamageFXTypes/DamageParticleTypes, read bones
@@ -325,7 +328,8 @@ FireFX plays for stealthed shooters and during SuspendFXDelay. Random draws use 
 without the StreakRenderer's intersection merging.
 
 Not ported: DRAWABLE and SMUDGE (heat haze) particles, volume particles' depth layers,
-particle priorities' LOD skipping, BoneFX/ParticleSysBone, crate and special power FX, WeaponMuzzleFlash sub-objects and recoil, Ricochet and UseCallersRadius, the remaining FX
+particle priorities' LOD skipping, BoneFX, condition flags other than those listed
+(NIGHT, SNOW, moving, firing and the rest select no ParticleSysBone state), crate and special power FX, WeaponMuzzleFlash sub-objects and recoil, Ricochet and UseCallersRadius, the remaining FX
 nuggets (sound aside) and the stock textures missing from the install.
 
 Evidence: synthetic `particles::tests` (parse table, keyframes, invisibility) and local
