@@ -46,8 +46,8 @@ Map inspection now also loads `BlendTileData` versions 7–8. This preserves sig
 16-bit tile/blend/cliff references, texture-class order, and version 7's short cliff
 bitmask row. Unsupported versions, malformed references, missing textures, class
 dimensions and atlas overflow fail explicitly. Blend/extra/cliff records are
-validated and counted. Primary records feed the overlay below. Extra-blend
-drawing and cliff UV replacement stay out of the base atlas.
+validated and counted. Primary and extra references feed the overlays below;
+cliff UV replacement stays out of the base atlas.
 
 Terrain names resolve through `Data/INI/Terrain.ini`. Original repeated Terrain
 blocks reuse the named type and later Texture fields overwrite earlier fields.
@@ -97,7 +97,7 @@ remains on the inverted byte. `getAlphaUVData` writes corner alpha and takes
 second-tile UVs from the base `getUVForTileIndex` branch. Stock
 `AdjustCliffTextures` is off, so cliff height stretch and cliff UV replacement
 do not run. A custom edge clears alpha and the flip; the cell still stores the
-blend-tile UVs and draws the base tile only. Extra-blend drawing is not ported.
+blend-tile UVs and draws the base tile only.
 
 When `FLIP_TRIANGLES` requests a flip, the four vertices rotate in the
 `HeightMap.cpp` order. Position, normal, base UV, blend UV and alpha stay
@@ -124,9 +124,32 @@ the rotated corner order. Scenario checksums do not include this mesh.
 flip bit and custom edges; Tournament Desert has 4,058 flipped cells and 0
 custom-edge cells.
 
+## Extra blend overlays
+
+`getExtraAlphaUVData` retains the map's independent extra references and applies
+the primary layer's corner-alpha rules to a third texture. Zero references omit
+the draw. Horizontal/vertical forced flips, inverted and long diagonals, and
+custom-edge suppression keep the original behavior. Each extra cell uses its own
+diagonal and UVs while retaining the original corner positions and static lighting.
+
+The existing terrain path draws these sparse cells after the primary terrain,
+following `HeightMapRenderObjClass::renderExtraBlendTiles` and
+`RoadShader2Stage::set`: source-alpha/inverse-source-alpha compositing, less-or-equal
+depth testing and no depth writes. Texture alpha multiplies the corner alpha;
+lighting and shroud modulate the color. The pathfinding overlay hides this extra
+pass so the classification remains readable.
+
+`extra_blend_keeps_independent_references_and_corner_rules` uses synthetic data
+with source-derived alpha expectations, distinct primary/extra references, custom
+edges and malformed references. The local-integration
+`stock_extra_blends_preserve_corner_geometry_and_alpha` checks all 463 rendered
+Tournament Desert extra cells, including their diagonal heights, corner positions,
+normals, UVs and alpha. Shader validation is headless; GPU and retail visual
+comparison remain unverified.
+
 ## Remaining scope
 
-Custom blend edges, extra-blend drawing, cliff UV adjustment/triangulation,
+Custom blend edges, cliff UV adjustment/triangulation,
 point lights, the macro noise texture, water,
 objects/props and complete map semantics remain open.
 The render mesh never feeds gameplay; gameplay uses the

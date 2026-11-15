@@ -6,26 +6,27 @@ this file for the following task.
 
 ## Outcome
 
-Render the map's extra blend layer so three-way texture transitions follow the
-original game. Continue toward a USA skirmish indistinguishable to a human player:
-terrain, functionality, AI, controls, visuals, effects, animation and audio (D32 in
-[DECISIONS](DECISIONS.md)).
+Port the terrain's stock macro-noise modulation, following the original shader
+selection and texture coordinates. Continue toward a USA skirmish indistinguishable
+to a human player: terrain, USA functionality, AI, controls, visuals, effects,
+animation and audio (D32 in [DECISIONS](DECISIONS.md)).
 
 ## First reads
 
-- [STATUS](STATUS.md), [TERRAIN](TERRAIN.md#primary-blend-overlays) and
+- [STATUS](STATUS.md), [TERRAIN](TERRAIN.md#remaining-scope) and
   [WORKFLOW](WORKFLOW.md#verification).
-- Original `WorldHeightMap::getExtraAlphaUVData` and
-  `HeightMapRenderObjClass::renderExtraBlendTiles`, via [SOURCE_INDEX](SOURCE_INDEX.md).
-- `assets/src/map/tiles.rs`, viewer terrain geometry and shaders; preserve primary
-  blend rules, independent extra-layer diagonals, lighting, fog and draw order.
+- Original `HeightMapRenderObjClass` terrain shader selection and
+  `TerrainShader2Stage`/`RoadShader2Stage` noise passes, via
+  [SOURCE_INDEX](SOURCE_INDEX.md).
+- The installed stock terrain settings and noise textures, the assets map loader,
+  and viewer terrain shaders. Keep source content read-only.
 
 ## Acceptance
 
-- Keep validated extra references and draw the stock third texture with the original
-  corner alpha, flip and alpha compositing in the existing viewer path.
-- Verify source-derived cases and Tournament Desert integration headlessly, with
+- Match the stock settings, texture sampling, world-coordinate mapping and
+  modulation order on base, primary and extra terrain blends in the existing path.
+- Verify source-derived cases and Tournament Desert integration headlessly with
   focused tests, formatting and Clippy; document remaining terrain boundaries.
-- Keep subsequent tasks within USA skirmish parity, including the remaining terrain
+- Keep subsequent tasks within USA skirmish parity, including remaining terrain
   and USA functionality. Defer other factions, additional map coverage and milestone
   7 until the user redirects the work. Never launch a graphical viewer as an agent.

@@ -118,3 +118,10 @@ struct Material { diffuse: vec4<f32>, emissive: vec4<f32>, effect: vec4<f32>, };
     let fog=textureSample(fog_texture,terrain_sampler,in.fog_uv).r;
     return vec4<f32>(mix(base.rgb,blend.rgb,in.blend_alpha)*in.color*fog,1.0);
 }
+@fragment fn fs_extra_blend(in: Out) -> @location(0) vec4<f32> {
+    // renderExtraBlendTiles/RoadShader2Stage: third texture times static vertex
+    // light, with its own alpha and triangulation over the primary terrain.
+    let texel = textureSample(terrain_texture, terrain_sampler, in.uv);
+    let fog = textureSample(fog_texture, terrain_sampler, in.fog_uv).r;
+    return vec4<f32>(texel.rgb * in.color * fog, texel.a * in.blend_alpha);
+}

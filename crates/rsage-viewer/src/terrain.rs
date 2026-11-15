@@ -213,6 +213,7 @@ pub struct Plan {
     pub triangle_count: usize,
     pub flipped_cells: Option<usize>,
     pub custom_edge_cells: Option<usize>,
+    pub extra_blend_cells: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pathfind_grid: Option<rsage_sim::pathfinding::Summary>,
     pub coverage: &'static str,
@@ -220,6 +221,8 @@ pub struct Plan {
     vertices: Vec<Vertex>,
     #[serde(skip)]
     indices: Vec<u32>,
+    #[serde(skip)]
+    base_index_count: usize,
 }
 fn prepare(heights: &HeightMap, texture: Option<&rsage_assets::map::tiles::Atlas>) -> Plan {
     let count = (heights.width as usize - 1) * (heights.height as usize - 1);
@@ -271,15 +274,40 @@ fn prepare(heights: &HeightMap, texture: Option<&rsage_assets::map::tiles::Atlas
             indices.extend([base, base + 2, base + 3, base, base + 1, base + 2]);
         }
     }
+    let base_index_count = indices.len();
+    if let Some(atlas) = texture {
+        for extra in &atlas.extra_blends {
+            let primary_order =
+                rsage_assets::map::tiles::upload_order(atlas.cell_flips[extra.cell]);
+            // Recover the original corners before applying the third layer's own
+            // diagonal. getStaticDiffuse uses the same normals as the base mesh.
+            let corners: [Vertex; 4] = std::array::from_fn(|corner| {
+                let slot = primary_order.iter().position(|&i| i == corner).unwrap();
+                vertices[extra.cell * 4 + slot]
+            });
+            let base = vertices.len() as u32;
+            for corner in rsage_assets::map::tiles::upload_order(extra.overlay.flip) {
+                vertices.push(Vertex {
+                    uv: extra.overlay.uv[corner],
+                    blend_uv: extra.overlay.uv[corner],
+                    blend_alpha: f32::from(extra.overlay.alpha[corner]) / 255.0,
+                    ..corners[corner]
+                });
+            }
+            indices.extend([base, base + 2, base + 3, base, base + 1, base + 2]);
+        }
+    }
     Plan {
         vertex_count: vertices.len(),
         triangle_count: indices.len() / 3,
         pathfind_grid: None,
         flipped_cells: texture.map(|a| a.flipped_cells),
         custom_edge_cells: texture.map(|a| a.custom_edge_cells),
-        coverage: "original cell diagonals, normals and map lighting; primary blends; custom edges, extra blends and cliff UV/stretch excluded",
+        extra_blend_cells: texture.map_or(0, |a| a.extra_blend_cells),
+        coverage: "original cell diagonals, normals and map lighting; primary and extra blends; custom edges and cliff UV/stretch excluded",
         vertices,
         indices,
+        base_index_count,
     }
 }
 
@@ -1358,12 +1386,15 @@ pub struct Gpu {
     terrain_identity: Option<(u32, bool)>,
     model: Option<crate::model::Gpu>,
     pipeline: wgpu::RenderPipeline,
+    extra_blend_pipeline: wgpu::RenderPipeline,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     uniform: wgpu::Buffer,
     lights: Lights,
     bind_group: wgpu::BindGroup,
     count: u32,
+    base_count: u32,
+    show_grid: bool,
     depth: wgpu::TextureView,
     texture_bind: wgpu::BindGroup,
     empty_bind: wgpu::BindGroup,
@@ -1599,7 +1630,7 @@ impl Gpu {
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &VERTEX_ATTRIBUTES,
         };
-        let make_pipeline = |entry| {
+        let make_pipeline = |entry, extra_blend: bool| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("terrain depth shaded"),
                 layout: Some(&pipeline_layout),
@@ -1612,8 +1643,12 @@ impl Gpu {
                 primitive: Default::default(),
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: wgpu::TextureFormat::Depth32Float,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    depth_write_enabled: Some(!extra_blend),
+                    depth_compare: Some(if extra_blend {
+                        wgpu::CompareFunction::LessEqual
+                    } else {
+                        wgpu::CompareFunction::Less
+                    }),
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),
@@ -1622,17 +1657,25 @@ impl Gpu {
                     module: &shader,
                     entry_point: Some(entry),
                     compilation_options: Default::default(),
-                    targets: &[Some(format.into())],
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: extra_blend.then_some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
                 }),
                 multiview_mask: None,
                 cache: None,
             })
         };
-        let pipeline = make_pipeline(if view.map.terrain_texture.is_some() {
-            "fs_terrain"
-        } else {
-            "fs_main"
-        });
+        let pipeline = make_pipeline(
+            if view.map.terrain_texture.is_some() {
+                "fs_terrain"
+            } else {
+                "fs_main"
+            },
+            false,
+        );
+        let extra_blend_pipeline = make_pipeline("fs_extra_blend", true);
         let model = model.map(|(m, plan)| {
             crate::model::Gpu::new(device, queue, format, &layout, &shader, m, plan)
         });
@@ -1661,12 +1704,15 @@ impl Gpu {
             texture_bind,
             empty_bind,
             pipeline,
+            extra_blend_pipeline,
             vertices: vertex_buffer,
             indices: index_buffer,
             uniform,
             lights: lights(&view.map.terrain),
             bind_group,
             count: indices.len() as u32,
+            base_count: view.plan.base_index_count as u32,
+            show_grid: view.show_grid,
             depth: Self::depth(device, width, height),
         }
     }
@@ -1721,6 +1767,7 @@ impl Gpu {
                 .collect();
             queue.write_buffer(&self.vertices, 0, bytemuck::cast_slice(&vertices));
             self.terrain_identity = Some((id, grid));
+            self.show_grid = grid;
         }
         if fog.revision != self.fog_revision && fog.counts == self.fog_counts {
             write_fog(queue, &self.fog_texture, fog);
@@ -1775,7 +1822,13 @@ impl Gpu {
         pass.set_bind_group(0, &self.bind_group, &[]);
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed(0..self.count, 0, 0..1);
+        pass.draw_indexed(0..self.base_count, 0, 0..1);
+        if !self.show_grid && self.count > self.base_count {
+            // renderExtraBlendTiles follows the primary terrain passes, with
+            // SRCALPHA/INVSRCALPHA, LESSEQUAL and depth writes disabled.
+            pass.set_pipeline(&self.extra_blend_pipeline);
+            pass.draw_indexed(self.base_count..self.count, 0, 0..1);
+        }
         for ((m, instances), vertices) in self.static_models.iter().zip(extra).zip(&extra_vertices)
         {
             // Never index past the pose regions uploaded this frame.
@@ -1872,6 +1925,54 @@ mod tests {
             nonplanar.into_iter().all(|n| n > 0),
             "both diagonals must affect real slopes"
         );
+    }
+    /// Source-derived/local integration: renderExtraBlendTiles retains sparse
+    /// cells, original corner geometry/lighting and each layer's own rotation.
+    #[test]
+    fn stock_extra_blends_preserve_corner_geometry_and_alpha() {
+        let profile = rsage_assets::profile::local().expect("requires artifacts/stock.json");
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let map =
+            rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
+        let atlas = map.terrain_texture.as_ref().unwrap();
+        let plan = prepare(&map.terrain, Some(atlas));
+        let base_cells = atlas.cell_flips.len();
+        assert_eq!(atlas.extra_blend_cells, 463);
+        assert_eq!(atlas.extra_blends.len(), 463);
+        assert_eq!(plan.extra_blend_cells, 463);
+        assert_eq!(plan.base_index_count, base_cells * 6);
+        assert_eq!(plan.indices.len(), (base_cells + 463) * 6);
+        assert_eq!(plan.vertices.len(), (base_cells + 463) * 4);
+        for (i, extra) in atlas.extra_blends.iter().enumerate() {
+            let primary_order =
+                rsage_assets::map::tiles::upload_order(atlas.cell_flips[extra.cell]);
+            let extra_order = rsage_assets::map::tiles::upload_order(extra.overlay.flip);
+            for (slot, corner) in extra_order.into_iter().enumerate() {
+                let primary_slot = primary_order.iter().position(|&c| c == corner).unwrap();
+                let original = &plan.vertices[extra.cell * 4 + primary_slot];
+                let overlay = &plan.vertices[(base_cells + i) * 4 + slot];
+                assert_eq!(overlay.position, original.position);
+                assert_eq!(overlay.normal, original.normal);
+                assert_eq!(overlay.uv, extra.overlay.uv[corner]);
+                assert_eq!(
+                    overlay.blend_alpha,
+                    f32::from(extra.overlay.alpha[corner]) / 255.0
+                );
+            }
+            let width = map.terrain.width as usize;
+            let sample = extra.cell / (width - 1) * width + extra.cell % (width - 1);
+            let h = &map.terrain.samples;
+            let pair = if extra.overlay.flip {
+                [h[sample + 1], h[sample + width]]
+            } else {
+                [h[sample], h[sample + width + 1]]
+            };
+            assert_eq!(
+                center_height(&plan, base_cells + i),
+                f32::from(u16::from(pair[0]) + u16::from(pair[1])) * HEIGHT_SCALE * 0.5
+            );
+        }
     }
     /// Synthetic: yaw, pitch and roll preserve the game-to-view basis change.
     #[test]

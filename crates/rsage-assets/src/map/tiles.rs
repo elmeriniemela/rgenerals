@@ -50,6 +50,8 @@ pub struct Blend {
     #[serde(skip)]
     pub blend_indices: Vec<i16>,
     #[serde(skip)]
+    pub extra_blend_indices: Vec<i16>,
+    #[serde(skip)]
     pub records: Vec<BlendTile>,
     #[serde(skip)]
     pub positions: Vec<[usize; 2]>,
@@ -215,6 +217,7 @@ pub fn decode(data: &[u8], version: u16, map: &HeightMap) -> Result<Blend> {
         cliff_cells: cliff.iter().filter(|&&i| i != 0).count(),
         indices,
         blend_indices: blend,
+        extra_blend_indices: extra,
         records,
         positions,
         atlas_height,
@@ -339,6 +342,15 @@ pub fn primary_blend(blend: &Blend, sample: usize, full: bool) -> Overlay {
             custom_edge: false,
         };
     }
+    record_overlay(blend, blend_index, full)
+}
+/// getExtraAlphaUVData uses independent references and the same corner-alpha
+/// rules as getAlphaUVData. A zero reference omits the third-layer draw entirely.
+pub fn extra_blend(blend: &Blend, sample: usize) -> Option<Overlay> {
+    let index = blend.extra_blend_indices[sample];
+    (index != 0).then(|| record_overlay(blend, index, false))
+}
+fn record_overlay(blend: &Blend, blend_index: i16, full: bool) -> Overlay {
     let record = &blend.records[blend_index as usize];
     let mut alpha = [0; 4];
     let mut flip = false;
@@ -401,11 +413,22 @@ pub fn primary_blend(blend: &Blend, sample: usize, full: bool) -> Overlay {
         flip = false;
     }
     Overlay {
-        uv: corners(record.tile as i16),
+        uv: uv(
+            record.tile as i16,
+            blend.positions[record.tile as usize >> 2],
+            blend.atlas_height,
+            full,
+        ),
         alpha,
         flip,
         custom_edge,
     }
+}
+#[derive(Debug)]
+pub struct ExtraBlend {
+    /// Index in the rendered cell grid, whose row is one shorter than the samples.
+    pub cell: usize,
+    pub overlay: Overlay,
 }
 #[derive(Debug, Serialize)]
 pub struct TerrainTexture {
@@ -422,6 +445,7 @@ pub struct Atlas {
     pub height: usize,
     pub flipped_cells: usize,
     pub custom_edge_cells: usize,
+    pub extra_blend_cells: usize,
     pub textures: Vec<TerrainTexture>,
     pub coverage: &'static str,
     #[serde(skip)]
@@ -437,6 +461,8 @@ pub struct Atlas {
     pub cell_blend_alpha: Vec<[f32; 4]>,
     #[serde(skip)]
     pub cell_flips: Vec<bool>,
+    #[serde(skip)]
+    pub extra_blends: Vec<ExtraBlend>,
 }
 /// readTiles reads stored rows verbatim, unlike the model TGA loader. No DDS
 /// replacement, descriptor-driven flips or image-ID offsets occur on this path.
@@ -612,6 +638,7 @@ pub fn load(vfs: &VirtualFileSystem, map: &HeightMap, blend: &Blend) -> Result<A
     let mut cell_blend_uvs = vec![];
     let mut cell_blend_alpha = vec![];
     let mut cell_flips = vec![];
+    let mut extra_blends = vec![];
     let mut flipped_cells = 0;
     let mut custom_edge_cells = 0;
     for y in 0..map.height - 1 {
@@ -622,8 +649,13 @@ pub fn load(vfs: &VirtualFileSystem, map: &HeightMap, blend: &Blend) -> Result<A
             if position == [0, 0] {
                 return Err(Error("terrain cell references missing base tile".into()));
             }
-            let blend_index = blend.blend_indices[sample];
-            if blend_index != 0 {
+            for blend_index in [
+                blend.blend_indices[sample],
+                blend.extra_blend_indices[sample],
+            ] {
+                if blend_index == 0 {
+                    continue;
+                }
                 let tile = blend.records[blend_index as usize].tile as usize;
                 if blend.positions[tile >> 2] == [0, 0] {
                     return Err(Error("terrain cell references missing blend tile".into()));
@@ -640,6 +672,12 @@ pub fn load(vfs: &VirtualFileSystem, map: &HeightMap, blend: &Blend) -> Result<A
             cell_blend_uvs.push(overlay.uv);
             cell_blend_alpha.push(overlay.alpha.map(|a| f32::from(a) / 255.0));
             cell_flips.push(overlay.flip);
+            if let Some(overlay) = extra_blend(blend, sample) {
+                extra_blends.push(ExtraBlend {
+                    cell: (y * (map.width - 1) + x) as usize,
+                    overlay,
+                });
+            }
         }
     }
     Ok(Atlas {
@@ -647,13 +685,94 @@ pub fn load(vfs: &VirtualFileSystem, map: &HeightMap, blend: &Blend) -> Result<A
         height: blend.atlas_height,
         flipped_cells,
         custom_edge_cells,
+        extra_blend_cells: extra_blends.len(),
         textures,
-        coverage: "primary blend overlays on base tiles; custom edges, extra blends, cliff UV/stretch and mipmaps excluded",
+        coverage: "primary and extra blend overlays on base tiles; custom edges, cliff UV/stretch and mipmaps excluded",
         rgba,
         tile_colors,
         cell_uvs,
         cell_blend_uvs,
         cell_blend_alpha,
         cell_flips,
+        extra_blends,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Synthetic BlendTileData v8: independent primary/extra references, with
+    /// corner expectations from getAlphaUVData and getExtraAlphaUVData.
+    #[test]
+    fn extra_blend_keeps_independent_references_and_corner_rules() {
+        let map = HeightMap {
+            width: 2,
+            height: 2,
+            border: 0,
+            boundaries: vec![],
+            samples: vec![0; 4],
+            blend: None,
+            polygons: None,
+            world: Default::default(),
+        };
+        let mut bytes = 4i32.to_le_bytes().to_vec();
+        for values in [[0i16; 4], [1, 0, 0, 0], [2, 0, 0, 0], [0; 4]] {
+            for value in values {
+                bytes.extend(value.to_le_bytes());
+            }
+        }
+        bytes.extend([0; 2]); // packed cliff bits
+        for value in [1i32, 3, 1, 1, 0, 1, 1, 0] {
+            bytes.extend(value.to_le_bytes());
+        }
+        bytes.extend(4u16.to_le_bytes());
+        bytes.extend(b"Sand");
+        bytes.extend([0; 8]); // no edge tiles/classes
+        for (tile, flags) in [(0i32, [1, 0, 0, 0, 0, 0]), (3, [0, 0, 1, 0, 0, 0])] {
+            bytes.extend(tile.to_le_bytes());
+            bytes.extend(flags);
+            bytes.extend((-1i32).to_le_bytes());
+            bytes.extend(0x7ada0000u32.to_le_bytes());
+        }
+        let mut blend = decode(&bytes, 8, &map).unwrap();
+        assert_eq!(blend.extra_blend_indices, [2, 0, 0, 0]);
+        assert_eq!(blend.extra_blended_cells, 1);
+        let primary = primary_blend(&blend, 0, false);
+        let extra = extra_blend(&blend, 0).unwrap();
+        assert_eq!(primary.alpha, [0, 255, 255, 0]);
+        assert!(!primary.flip);
+        assert_eq!(extra.alpha, [0, 0, 255, 0]);
+        assert!(extra.flip);
+        assert_ne!(extra.uv, primary.uv);
+        assert!(extra_blend(&blend, 1).is_none());
+        assert_eq!(primary_blend(&blend, 0, true).alpha, [0; 4]);
+        assert_eq!(extra_blend(&blend, 0), Some(extra));
+
+        // Inverted long diagonals and forced horizontal flips are independent
+        // of the primary layer; custom edges suppress their alpha and flip.
+        blend.records[2].long_diagonal = 1;
+        blend.records[2].inverted = 1;
+        let extra = extra_blend(&blend, 0).unwrap();
+        assert_eq!(extra.alpha, [255, 255, 255, 0]);
+        assert!(!extra.flip);
+        blend.records[2].right_diagonal = 0;
+        blend.records[2].left_diagonal = 1;
+        let extra = extra_blend(&blend, 0).unwrap();
+        assert_eq!(extra.alpha, [255, 255, 0, 255]);
+        assert!(extra.flip);
+        blend.records[2].left_diagonal = 0;
+        blend.records[2].horiz = 1;
+        blend.records[2].inverted = 3;
+        let extra = extra_blend(&blend, 0).unwrap();
+        assert_eq!(extra.alpha, [255, 0, 0, 255]);
+        assert!(extra.flip);
+        blend.records[2].custom_edge = 0;
+        let extra = extra_blend(&blend, 0).unwrap();
+        assert_eq!(extra.alpha, [0; 4]);
+        assert!(!extra.flip);
+
+        bytes[20..22].copy_from_slice(&3i16.to_le_bytes());
+        assert!(decode(&bytes, 8, &map).is_err());
+    }
 }
