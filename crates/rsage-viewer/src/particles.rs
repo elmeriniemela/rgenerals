@@ -398,10 +398,7 @@ pub struct BoneDraw {
 impl BoneDraw {
     /// `W3DModelDrawModuleData::parseConditionState`: a normal state starts as a copy
     /// of the DefaultConditionState; bones come from the state's model.
-    fn parse(
-        fields: &[Entry],
-        bones: &mut dyn FnMut(&str) -> Bones,
-    ) -> Self {
+    fn parse(fields: &[Entry], bones: &mut dyn FnMut(&str) -> Bones) -> Self {
         let mut draw = BoneDraw::default();
         let mut default: Option<StateSpec> = None;
         let mut resolve = |model: &Option<String>, list: &[(String, String)]| {
@@ -493,6 +490,40 @@ impl BoneDraw {
     }
 }
 
+/// A turret's pristine pivot transforms (rows of 3x4) and art angles.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TurretPivots {
+    pub angle: Option<[[f32; 4]; 3]>,
+    pub pitch: Option<[[f32; 4]; 3]>,
+    pub art_angle: f32,
+    pub art_pitch: f32,
+}
+impl TurretPivots {
+    /// A model-space point on the turret after `Control_Bone`: the pitch pivot's
+    /// Rotate_Y(-(pitch + art)), then the turret's Rotate_Z(angle + art), each about
+    /// its pivot (P * R * P^-1).
+    pub fn apply(&self, p: [f32; 3], angle: f32, pitch: f32) -> [f32; 3] {
+        let about = |m: &[[f32; 4]; 3], p: [f32; 3], r: &dyn Fn([f32; 3]) -> [f32; 3]| {
+            let d = [p[0] - m[0][3], p[1] - m[1][3], p[2] - m[2][3]];
+            // Into the pivot frame (R^T d), rotate, and back (R x + t).
+            let local: [f32; 3] =
+                std::array::from_fn(|j| m[0][j] * d[0] + m[1][j] * d[1] + m[2][j] * d[2]);
+            let q = r(local);
+            std::array::from_fn(|i| m[i][0] * q[0] + m[i][1] * q[1] + m[i][2] * q[2] + m[i][3])
+        };
+        let mut p = p;
+        if let Some(m) = &self.pitch {
+            let (s, c) = (-(pitch + self.art_pitch)).sin_cos();
+            p = about(m, p, &|v| [c * v[0] + s * v[2], v[1], -s * v[0] + c * v[2]]);
+        }
+        if let Some(m) = &self.angle {
+            let (s, c) = (angle + self.art_angle).sin_cos();
+            p = about(m, p, &|v| [c * v[0] - s * v[1], s * v[0] + c * v[1], v[2]]);
+        }
+        p
+    }
+}
+
 /// The stock particle templates, FX lists and weapon effects.
 #[derive(Debug, Default)]
 pub struct Library {
@@ -501,9 +532,13 @@ pub struct Library {
     pub weapons: HashMap<String, WeaponFx>,
     /// Per ThingTemplate index: the weapon of each slot.
     pub slots: Vec<[Option<String>; 3]>,
-    /// Per ThingTemplate index and slot: the pristine `WeaponFireFXBone` (its first
-    /// numbered barrel, else the unadorned bone) of the default condition state.
-    pub fire_bones: Vec<[Option<[f32; 3]>; 3]>,
+    /// Per ThingTemplate index and slot: the pristine `WeaponFireFXBone` of each barrel
+    /// (`validateWeaponBarrelInfo`: numbered bones 01.., a barrel without its own
+    /// keeping the previous one, else the unadorned bone) of the default state.
+    pub fire_bones: Vec<[Vec<[f32; 3]>; 3]>,
+    /// Per ThingTemplate index: the pristine turret and turret pitch pivots with
+    /// the art angles, which the drawn turret turns about.
+    pub turrets: Vec<Option<TurretPivots>>,
     /// Per ThingTemplate index: MissileAIUpdate's IgnitionFX.
     pub ignition: Vec<Option<String>>,
     /// Per ThingTemplate index: the upgrade that sets POWER_PLANT_UPGRADED.
@@ -645,7 +680,7 @@ impl Library {
         lib.fire_bones = templates
             .iter()
             .map(|t| {
-                let mut out = [None; 3];
+                let mut out: [Vec<[f32; 3]>; 3] = Default::default();
                 let Some(thing) = things.as_ref().and_then(|th| th.get(&t.name)) else {
                     return out;
                 };
@@ -686,10 +721,41 @@ impl Library {
                         .position(|s| t.first().is_some_and(|f| f.eq_ignore_ascii_case(s)));
                     if let (Some(slot), Some(bone)) = (slot, t.get(1)) {
                         let bone = bone.to_ascii_lowercase();
-                        out[slot] = find(&format!("{bone}01")).or_else(|| find(&bone));
+                        let mut list: Vec<[f32; 3]> = (1..=99)
+                            .map_while(|i| find(&format!("{bone}{i:02}")))
+                            .collect();
+                        if list.is_empty() {
+                            list.extend(find(&bone));
+                        }
+                        out[slot] = list;
                     }
                 }
                 out
+            })
+            .collect();
+        lib.turrets = templates
+            .iter()
+            .map(|t| {
+                let draw = t.draw.as_ref()?;
+                let turret = draw.turret.as_ref()?;
+                let bones = rsage_assets::w3d::pristine_bone_transforms(
+                    vfs,
+                    &format!("art/w3d/{}.w3d", draw.model.to_ascii_lowercase()),
+                )
+                .ok()?;
+                let find = |b: &Option<String>| {
+                    let b = b.as_ref()?.to_ascii_lowercase();
+                    bones
+                        .iter()
+                        .find(|(n, _)| *n == b)
+                        .map(|(_, m)| [m[0], m[1], m[2]])
+                };
+                Some(TurretPivots {
+                    angle: find(&turret.angle_bone),
+                    pitch: find(&turret.pitch_bone),
+                    art_angle: turret.art_angle,
+                    art_pitch: turret.art_pitch,
+                })
             })
             .collect();
         lib.transitions = templates
@@ -1551,7 +1617,20 @@ impl Particles {
             else {
                 continue;
             };
-            let bone = lib.fire_bones.get(o.template).and_then(|b| b[shot.slot]);
+            // The fired barrel's bone, carried by the turned turret.
+            let bone = lib.fire_bones.get(o.template).and_then(|b| {
+                let list = &b[shot.slot];
+                list.get(shot.barrel as usize).or(list.first()).copied()
+            });
+            let bone = bone.map(|p| match lib.turrets.get(o.template).copied().flatten() {
+                Some(t) => {
+                    let ai = o.ai();
+                    let angle = ai.and_then(|a| a.turret_angle()).unwrap_or(0.0);
+                    let pitch = ai.and_then(|a| a.turret_pitch()).unwrap_or(0.0);
+                    t.apply(p, angle, pitch)
+                }
+                None => p,
+            });
             let pos = match bone {
                 Some(local) => {
                     let r = m.rotate_vector(local);
@@ -2583,7 +2662,11 @@ mod tests {
             .iter()
             .position(|t| t.name == "AmericaTankCrusader")
             .unwrap();
-        let muzzle = lib.fire_bones[crusader][0].unwrap();
+        let muzzle = lib.fire_bones[crusader][0][0];
+        let turret = lib.turrets[crusader].unwrap();
+        // A quarter turn of the turret carries the muzzle off the hull's axis.
+        let turned = turret.apply(muzzle, std::f32::consts::FRAC_PI_2, 0.0);
+        assert!(turned[1].abs() > 15.0, "{turned:?}");
         assert!(muzzle[0] > 25.0 && muzzle[2] > 5.0, "{muzzle:?}");
         let gun = &lib.weapons[lib.slots[crusader][0].as_ref().unwrap()];
         assert!(!gun.contact);

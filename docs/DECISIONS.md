@@ -31,9 +31,10 @@
   base/translation/quaternion composition. The viewer plays one explicit stock idle clip
   with the original LOOP wrap; original ONCE/random idle reselection is not ported.
 
-- **D22 — Gameplay breadth before presentation fidelity.** New tasks follow PLAN's
-  milestone sequence, gameplay first. Park the terrain index order, custom blend
-  edges, extra blends, cliff UV, water rendering, props and further
+- **D22 — Follow the active milestone priority.** New tasks follow
+  [PLAN](PLAN.md#milestones), whose USA skirmish parity priority includes presentation
+  before expanding the roster. Outside that priority, park the terrain index order,
+  custom blend edges, extra blends, cliff UV, water rendering, props and further
   animation/material work until milestone 7c, a gameplay task that needs them, or the
   user asks. Bridges, grid water and railroads are gameplay (pathfinding layers, map
   objects) and belong to milestone 7b. Stock-data loading and spot values are enough

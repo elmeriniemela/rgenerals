@@ -511,7 +511,11 @@ pub struct StaticModel {
 }
 /// The clips and per-actor pose state of an animated non-primary template.
 pub struct ModelAnim {
-    pub idle: rsage_assets::w3d::animation::LoadedClip,
+    /// None: a turreted model without clips poses from its base pose (`bind`).
+    pub idle: Option<rsage_assets::w3d::animation::LoadedClip>,
+    pub bind: rsage_assets::w3d::animation::Clip,
+    /// handleClientTurretPositioning's angle and pitch pivots and art angles.
+    pub turret: Option<TurretPose>,
     pub fire: Option<rsage_assets::w3d::animation::LoadedClip>,
     pub run: Option<rsage_assets::w3d::animation::LoadedClip>,
     pub dying: Option<rsage_assets::w3d::animation::LoadedClip>,
@@ -520,17 +524,51 @@ pub struct ModelAnim {
         rsage_assets::w3d::animation::Workspace,
         rsage_assets::w3d::animation::Pose,
     )>,
-    keys: Vec<(bool, bool, bool, u32)>,
+    keys: Vec<(bool, bool, bool, u32, u32, u32)>,
+}
+/// A turret's pivots in the model hierarchy (0: none) and its art angles.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TurretPose {
+    pub angle_pivot: usize,
+    pub pitch_pivot: usize,
+    pub art_angle: f32,
+    pub art_pitch: f32,
+}
+impl TurretPose {
+    /// `Control_Bone` transforms: Rotate_Z(angle + art) on the turret and
+    /// Rotate_Y(-(pitch + art)) on its pitch bone.
+    pub fn controls(&self, angle: f32, pitch: f32) -> Vec<(usize, rsage_assets::w3d::Matrix)> {
+        let mut out = vec![];
+        if self.angle_pivot != 0 {
+            let (s, c) = (angle + self.art_angle).sin_cos();
+            out.push((
+                self.angle_pivot,
+                [[c, -s, 0.0, 0.0], [s, c, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]],
+            ));
+        }
+        if self.pitch_pivot != 0 {
+            let (s, c) = (-(pitch + self.art_pitch)).sin_cos();
+            out.push((
+                self.pitch_pivot,
+                [[c, 0.0, s, 0.0], [0.0, 1.0, 0.0, 0.0], [-s, 0.0, c, 0.0]],
+            ));
+        }
+        out
+    }
 }
 impl ModelAnim {
     pub fn new(
-        idle: rsage_assets::w3d::animation::LoadedClip,
+        idle: Option<rsage_assets::w3d::animation::LoadedClip>,
+        bind: rsage_assets::w3d::animation::Clip,
+        turret: Option<TurretPose>,
         fire: Option<rsage_assets::w3d::animation::LoadedClip>,
         run: Option<rsage_assets::w3d::animation::LoadedClip>,
         dying: Option<rsage_assets::w3d::animation::LoadedClip>,
     ) -> Self {
         Self {
             idle,
+            bind,
+            turret,
             fire,
             run,
             dying,
@@ -881,32 +919,47 @@ impl View {
                     .flat_map(|_| m.plan.vertices.iter().copied())
                     .collect();
                 anim.samples.resize_with(count, Default::default);
-                anim.keys = vec![(false, false, false, u32::MAX); count];
+                anim.keys = vec![(false, false, false, u32::MAX, 0, 0); count];
             }
+            let core = player.world.core();
             for (index, track) in binding.tracks.iter().enumerate() {
+                // AIUpdateInterface::getTurretRotAndPitch.
+                let ai = core.object(track.id).and_then(|o| o.ai());
+                let angle = ai.and_then(|a| a.turret_angle()).unwrap_or(0.0);
+                let pitch = ai.and_then(|a| a.turret_pitch()).unwrap_or(0.0);
                 let key = (
                     track.dying,
                     track.firing,
                     track.moving,
                     track.frame.to_bits(),
+                    angle.to_bits(),
+                    pitch.to_bits(),
                 );
                 if anim.keys[index] == key {
                     continue;
                 }
-                let clip = if track.dying {
-                    anim.dying.as_ref().unwrap_or(&anim.idle)
+                let chosen = if track.dying {
+                    anim.dying.as_ref()
                 } else if track.firing {
-                    anim.fire.as_ref().unwrap_or(&anim.idle)
+                    anim.fire.as_ref()
                 } else if track.moving {
-                    anim.run.as_ref().unwrap_or(&anim.idle)
+                    anim.run.as_ref()
                 } else {
-                    &anim.idle
+                    None
                 };
+                let clip = chosen
+                    .or(anim.idle.as_ref())
+                    .map_or(&anim.bind, |c| &c.clip);
+                let controls = anim
+                    .turret
+                    .map(|t| t.controls(angle, pitch))
+                    .unwrap_or_default();
                 let (workspace, pose) = &mut anim.samples[index];
-                rsage_assets::w3d::animation::sample_into(
+                rsage_assets::w3d::animation::sample_controlled_into(
                     &m.model,
-                    &clip.clip,
+                    clip,
                     track.frame,
+                    &controls,
                     workspace,
                     pose,
                 )?;

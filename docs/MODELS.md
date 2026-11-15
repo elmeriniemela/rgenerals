@@ -204,8 +204,13 @@ handling, not original malformed-file recovery parity. Original visibility is
 implicitly true for this clip, which has no visibility channels.
 
 The MotionChannel loader/vector/quaternion readers, raw HTree update and the selected
-LOOP branch are ported from the source; capture, scale changes and visibility
-channels are inactive. Synthetic tests cover embedded clips, malformed channels and
+LOOP branch are ported from the source. The main turret's default-state `Turret` and
+`TurretPitch` bones use `handleClientTurretPositioning`'s `Control_Bone` rotations:
+Z by the AI angle plus `TurretArtAngle`, Y by `-(pitch + TurretArtPitch)`.
+Controls postmultiply each pivot and carry its children, including
+on models without clips via a bind pose. Alternate turrets, condition-specific
+turret bones, recoil, scale changes and visibility channels remain unported.
+Synthetic tests cover embedded clips, malformed channels and
 retained exporter excess; the viewer test checks the upload layout. Clock tests cover
 pause, batched redraws, speed-independent ticks and restart. Synthetic checks use
 the model pipeline's actual buffer descriptors to verify that every attribute fits

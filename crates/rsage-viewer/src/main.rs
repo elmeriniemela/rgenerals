@@ -1098,9 +1098,27 @@ fn attach_static_animations(
             let path = rifle::clip_path(name.as_deref()?).ok()?;
             rsage_assets::w3d::animation::load(vfs, &path, &m.model).ok()
         };
-        let Some(idle) = clip(&draw.idle_animation) else {
+        let idle = clip(&draw.idle_animation);
+        // A turret turns per actor even without clips.
+        let turret = draw.turret.as_ref().map(|t| {
+            let pivot = |b: &Option<String>| {
+                b.as_deref()
+                    .map_or(0, |b| rsage_assets::w3d::animation::bone_index(&m.model, b))
+            };
+            terrain::TurretPose {
+                angle_pivot: pivot(&t.angle_bone),
+                pitch_pivot: pivot(&t.pitch_bone),
+                art_angle: t.art_angle,
+                art_pitch: t.art_pitch,
+            }
+        });
+        let turret = turret.filter(|t| t.angle_pivot != 0 || t.pitch_pivot != 0);
+        let Ok(bind) = rsage_assets::w3d::animation::bind_clip(&m.model) else {
             continue;
         };
+        if idle.is_none() && turret.is_none() {
+            continue;
+        }
         let fire = clip(&draw.primary_animation);
         let run = draw
             .moving_animation
@@ -1117,10 +1135,18 @@ fn attach_static_animations(
         let mut binding = rifle::Binding::new(
             actors.into_iter(),
             rifle::Config {
-                idle_fps: idle.clip.frame_rate,
-                idle_frames: idle.clip.frame_count,
-                fire_fps: fire.as_ref().unwrap_or(&idle).clip.frame_rate,
-                fire_frames: fire.as_ref().unwrap_or(&idle).clip.frame_count,
+                idle_fps: idle.as_ref().map_or(bind.frame_rate, |c| c.clip.frame_rate),
+                idle_frames: idle
+                    .as_ref()
+                    .map_or(bind.frame_count, |c| c.clip.frame_count),
+                fire_fps: fire
+                    .as_ref()
+                    .or(idle.as_ref())
+                    .map_or(bind.frame_rate, |c| c.clip.frame_rate),
+                fire_frames: fire
+                    .as_ref()
+                    .or(idle.as_ref())
+                    .map_or(bind.frame_count, |c| c.clip.frame_count),
                 fire_on_shot: draw.primary_firing_only,
                 fire_once: draw.primary_mode.as_deref() == Some("ONCE"),
                 finish_between: draw.primary_finish_between,
@@ -1138,6 +1164,8 @@ fn attach_static_animations(
         player.static_anim.push((m.unit.clone(), binding));
         m.anim = Some(terrain::ModelAnim::new(
             idle,
+            bind,
+            turret,
             fire,
             run.map(|(r, _)| r),
             dying,
@@ -1252,6 +1280,7 @@ mod animated_tests {
             moving_animation: None,
             dying_animation: None,
             attachments: vec![],
+            turret: None,
             idle_animation: None,
             damaged_model: None,
             rubble_model: None,

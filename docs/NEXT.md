@@ -1,31 +1,33 @@
-# Next: China horde bonuses for milestone 7a
+# Next: USA skirmish parity with the original game
 
-Milestone 7a ([STATUS](STATUS.md)): all factions with their stock AI on Tournament
-Desert, China first. Every commit rewrites this file for the following task.
+Stay on the USA skirmish in milestone 6 ([PLAN](PLAN.md#milestones)); milestone 7
+is deferred. Every commit rewrites this file for the following task.
 
 ## Outcome
 
-Red Guard, Battlemaster and Gattling hordes gain the horde weapon bonus
-(`HordeUpdate`: Count others within Radius by bounding sphere, RubOffRadius from a
-true member, infantry rescanning every UpdateRate), and `evaluateMoraleBonus` sets
-HORDE, NATIONALISM (Upgrade_Nationalism, unless AllowedNationalism is off) and
-FANATICISM (bits 1, 4 and 23 of TheWeaponBonusNames) for the weapon bonus flags.
+Make USA versus the stock USA AI on Tournament Desert indistinguishable to a human
+player from the original Zero Hour game: rules, timings, movement, combat, economy,
+construction, production, upgrades, powers, AI decisions, fog, victory, controls,
+visuals, effects, animation and audio. Follow D32 in [DECISIONS](DECISIONS.md):
+source-faithful player-visible behavior, without executable-level matching.
 
 ## First reads
 
-- [UPGRADES](UPGRADES.md) and [ATTACK](ATTACK.md#weapons-armor-and-damage) for weapon
-  bonus conditions.
-- Original `HordeUpdate`, `AIUpdateInterface::evaluateMoraleBonus`, `Object::setWeaponBonusCondition`
-  and China's `FactionBuilding.ini`/`ChinaInfantry.ini` entries.
-- `skirmish::usa_tech_tree_unported_modules`: the same inventory for FactionChina
-  lists the remaining China stubs (EMPUpdate, OverchargeBehavior, PropagandaTower,
-  WeaponBonusUpdate, NeutronBlast, MissileLauncherBuildingUpdate, minefields, cash
-  hack, HelixContain, SpyVisionUpdate, model-condition upgrades).
+- [STATUS](STATUS.md), milestone 6 in [PLAN](PLAN.md#milestones), and the current
+  boundaries in the owning feature docs, especially [VIEWER](VIEWER.md),
+  [MODELS](MODELS.md), [TERRAIN](TERRAIN.md) and [SCRIPTS](SCRIPTS.md).
+- `skirmish::usa_tech_tree_unported_modules` and the USA stock-data gameplay tests;
+  an empty reachable-module inventory alone does not establish gameplay parity.
+- The original source named by [SOURCE_INDEX](SOURCE_INDEX.md) for the next
+  player-visible discrepancy; port its rules and update order before redesigning.
 
 ## Acceptance
 
-- Port the module with a stock-data `play` test: a Red Guard horde gaining and
-  losing its bonus, and Nationalism adding to it.
-- Run individual USA regression tests relevant to the changed behavior.
-- Verify headlessly with [WORKFLOW](WORKFLOW.md). Give the user the viewer command
-  for play-testing; agents never launch it.
+- Pick a concrete USA skirmish discrepancy from the feature boundaries or user
+  play-testing, trace its original behavior, and resolve it in the active path.
+- Cover gameplay changes with focused stock-data `play` tests and tick-anchored
+  expectations; label evidence as synthetic, source-derived or local integration.
+- Verify headlessly with [WORKFLOW](WORKFLOW.md); give the user the existing USA
+  viewer command for play-testing. Agents never launch it.
+- Keep subsequent tasks within USA skirmish parity. Defer China, GLA, generals,
+  additional map coverage and milestone 7 until the user redirects the work.

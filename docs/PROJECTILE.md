@@ -5,9 +5,17 @@ ported turret, attack and production paths. Evidence is source-derived plus stoc
 gameplay tests; no stock executable has been used as an oracle.
 `combat::crusader_duel` pits a produced Crusader against an enemy Crusader that
 shoots back; `combat::crusader_victory` has it shell the enemy's power plant. Shells
-are drawn as the static `AVTankShel` model (yaw only, no turret animation).
+are drawn as the static `AVTankShel` model (yaw only).
 
 ## Original path and implemented subset
+
+`Weapon::privateFireWeapon` advances each weapon slot's barrel after
+`ShotsPerBarrel` shots and wraps at its default draw state's barrel count.
+`ModelConditionInfo::validateWeaponBarrelInfo` supplies that count from consecutive
+numbered fire FX, recoil, muzzle-flash or launch bones, falling back to an
+unnumbered bone. Shot records carry the fired barrel for client effects; projectile
+launch positions still use their existing launch offset. Condition-specific barrel
+layouts remain unported.
 
 | Step | Source | Rust |
 |---|---|---|
@@ -69,9 +77,10 @@ The Ranger flash-bang (10 kills) clears a building in one hit:
 Veterancy, weapon bonuses, `Locomotor` pitch/roll,
 tumbling shells, the garrison hit FX, countermeasures, projectile
 streams, lasers, the damaged `AVLeopard_D` model's bones, other tanks' conditional
-weapon sets and their upgrade switches, draw-side recoil and the turret pitch bone, airfield parking
-reservations and sneaky-target offsets in `shouldProjectileCollideWith`. Shell and
-turret animation and shell pitch are not presented.
+weapon sets and their upgrade switches, draw-side recoil, airfield parking
+reservations and sneaky-target offsets in `shouldProjectileCollideWith`. Shell
+animation and shell pitch are not presented. Main turret drawing is described in
+[MODELS](MODELS.md#original-raw-idle-animation-subset).
 
 ## Guided missiles: Tomahawk
 
@@ -125,7 +134,7 @@ Countermeasure diversion is in [AIRCRAFT](AIRCRAFT.md#countermeasures).
 Jamming scatter,
 bridge layers, water surface
 heights, `MissileCallsOnDie`, PER_ATTACK
-pre-attack and turret drawing. The World records each step's weapon detonations for
+pre-attack. The World records each step's weapon detonations for
 the viewer's ignition, exhaust and detonation FX ([VIEWER](VIEWER.md#particles)). The
 thrust and missile arithmetic follows the source; the moving-target lead uses the target's yaw (ground units).
 

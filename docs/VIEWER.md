@@ -169,8 +169,9 @@ stock-executable compatibility.
 ## Animation
 
 Each template with `SKL.ANIM` clips animates per actor from its conditions (DYING, then
-USING_WEAPON_A, then MOVING, else the first default idle clip); other models stay static. Random
-idle selection, transitions and vehicle turrets are not ported.
+USING_WEAPON_A, then MOVING, else the first default idle clip). Main turret angle
+and pitch also pose models without clips; [MODELS](MODELS.md#original-raw-idle-animation-subset)
+owns the bone controls and limits. Random idle selection and transitions are not ported.
 
 ## Stock interface
 
@@ -315,16 +316,17 @@ the world and never feed back into it.
 | Systems | `ParticleSystem::update`: initial delay, wind motion, attached-object transform with inter-frame emission adjustment, control particle, bursts, slave particles (`mergeRelatedParticleSystems` with SlavePosOffset), PerParticleAttachedSystem, gravity, system lifetime, destroy-after-particles | `Particles::update_system` |
 | Particles | `Particle::update` (drift, damping, wind, up-towards-emitter, size, alpha keys except ADDITIVE, color keys with ColorScale, the green clamp quirk) and `isInvisible`; `computeParticleVelocity`/`Position` including the hollow BOX fall-through into LINE | `Particle::update`, `Emitter::info` |
 | Limits | `createParticle` against the High StaticGameLOD MaxParticleCount (3000): past it the oldest lower-priority particles are removed and nothing is created; VeryHigh DynamicGameLOD skips nothing | `Particles::make_room` |
-| Hooks | `MissileAIUpdate::doIgnitionState` IgnitionFX and exhaust (per launcher veterancy), `tossExhaust` when the fuel runs out; `fireWeaponTemplate` FireFX for each of the World's per-step `shots` via `handleWeaponFireFX` at the slot's pristine `WeaponFireFXBone` (first numbered barrel, else the bone), else `doFXPos` at the target for `isContactWeapon` or at the shooter, and its detonation FX at the projectile; the World's per-step `detonations`; death modules' `doFXObj`/`doFXPos` from the World's per-step `effects` | `Particles::hooks` |
+| Hooks | `MissileAIUpdate::doIgnitionState` IgnitionFX and exhaust (per launcher veterancy), `tossExhaust` when the fuel runs out; `fireWeaponTemplate` FireFX for each of the World's per-step `shots` via `handleWeaponFireFX` at the fired barrel's `WeaponFireFXBone`, transformed by main turret angle and pitch, else `doFXPos` at the target for `isContactWeapon` or at the shooter, and its detonation FX at the projectile; the World's per-step `detonations`; death modules' `doFXObj`/`doFXPos` from the World's per-step `effects` | `Particles::hooks` |
 | Damage | `TransitionDamageFX::onBodyDamageStateChange` for the World's per-step `transitions` (recorded by attemptDamage/attemptHealing with the object's transform, so construction's `internalChangeHealth` plays nothing and an object removed that frame still plays its FX lists): the old state's systems are destroyed; a worse state plays its FXList slots at `getLocalEffectPos` (bone, numbered RandomBone up to 32, else Loc) converted to world space, and attaches its PSys slots there, in module and slot order | `Transition::parse`, `Particles::damage_transitions` |
 | Bones | `W3DModelDrawModuleData::parseConditionState` (normal states copy the DefaultConditionState, AliasConditionState, IgnoreConditionStates, ParticleSysBone at the state model's pristine bone with its Z rotation); `SparseMatchFinder::findBestInfoSlow` over the known flags (DAMAGED, REALLYDAMAGED, RUBBLE, AWAITING/PARTIALLY/ACTIVELY_BEING_CONSTRUCTED, POWER_PLANT_UPGRADED); `recalcBonesForClientParticleSystems` on each state change | `BoneDraw`, `Particles::bone_particles` |
 | Drawing | `W3DParticleSystemManager::doParticles`: PointGroupClass QUADS (full width = size, uint8 angle; flat when IsGroundAligned) and StreakLineClass through the particles (u across the width); additive, alpha, alpha-test and multiplicative sprite shaders, depth tested without writes | `particles::geometry`, `particles::Gpu` |
 
 Approximations: damage transitions ignore DamageFXTypes/DamageParticleTypes, read bones
 from the default model rather than the current condition state's, and pick random
-bones with the viewer-local generator rather than GameLogicRandomValue. FireFX bones come from the default model's pristine pose with the
-hull's transform (the viewer does not turn turrets), always from the first barrel, and
-FireFX plays for stealthed shooters and during SuspendFXDelay. Random draws use a viewer-local generator. Streaks are camera-facing ribbons
+bones with the viewer-local generator rather than GameLogicRandomValue. FireFX bones
+come from the default model's pristine pose with main turret controls and the hull's
+transform; a missing barrel bone falls back to the first. FireFX plays for stealthed
+shooters and during SuspendFXDelay. Random draws use a viewer-local generator. Streaks are camera-facing ribbons
 without the StreakRenderer's intersection merging.
 
 Not ported: DRAWABLE and SMUDGE (heat haze) particles, volume particles' depth layers,

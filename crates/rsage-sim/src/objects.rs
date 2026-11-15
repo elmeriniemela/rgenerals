@@ -71,7 +71,7 @@ mod veterancy;
 mod victory;
 pub use collide::CollideConfig;
 pub use group::GroupConfig;
-pub use projectile::{ProjectileSpec, System as ProjectileSystem};
+pub use projectile::{Barrels, ProjectileSpec, System as ProjectileSystem};
 pub use shroud::DynamicShroudData;
 pub use start::Start;
 
@@ -775,6 +775,19 @@ pub struct DrawData {
     /// Further W3DModelDraw modules drawn with the object at its transform.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<Attachment>,
+    /// The default condition state's Turret and TurretPitch bones with
+    /// TurretArtAngle and TurretArtPitch (radians).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turret: Option<DrawTurret>,
+}
+/// `ModelConditionInfo::TurretInfo` of the main turret.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DrawTurret {
+    pub angle_bone: Option<String>,
+    pub pitch_bone: Option<String>,
+    pub art_angle: f32,
+    pub art_pitch: f32,
 }
 /// A further W3DModelDraw module's default model, and the POWER_PLANT_UPGRADED clip
 /// with the upgrade that sets that condition (PowerPlantUpgrade's TriggeredBy).
@@ -1194,6 +1207,8 @@ pub struct Object {
     weapon_lock: Option<(usize, bool)>,
     /// Weapon::m_maxShotCount (None is NO_MAX_SHOTS_LIMIT), separately per slot.
     max_shots: [Option<i32>; 3],
+    /// Weapon::m_curBarrel and m_numShotsForCurBarrel per slot (0 shots: not yet set).
+    barrel: [(u32, u32); 3],
     /// StickyBombUpdate `m_targetID`, and OBJECT_STATUS_BOOBY_TRAPPED.
     sticky_target: Option<u32>,
     booby_trapped: bool,
@@ -1410,6 +1425,8 @@ pub struct Transition {
 pub struct Shot {
     pub source: u32,
     pub slot: usize,
+    /// `m_curBarrel`, the barrel fired.
+    pub barrel: u32,
     pub target: [f32; 3],
 }
 #[derive(Debug, Clone)]
@@ -2530,6 +2547,7 @@ impl World {
                 .any(|m| matches!(m.data, ModuleData::BattlePlan { .. }))
                 .then_some((0, false)),
             max_shots: [None; 3],
+            barrel: [(0, 0); 3],
             deploy: (deploy::State::ReadyToMove, 0),
             assault: Default::default(),
             payload_created: false,
@@ -6851,6 +6869,20 @@ impl World {
                 [p[0] + offset[0], p[1] + offset[1], p[2]]
             })
         });
+        // Weapon::privateFireWeapon: past the drawable's barrel count, back to the first.
+        let barrels = self
+            .projectiles
+            .as_ref()
+            .map_or(Default::default(), |p| p.specs[template].barrels[slot]);
+        {
+            let b = &mut self.objects[index].as_mut().unwrap().barrel[slot];
+            if b.0 >= barrels.count {
+                *b = (0, barrels.shots);
+            } else if b.1 == 0 {
+                b.1 = barrels.shots;
+            }
+        }
+        let barrel = self.objects[index].as_ref().unwrap().barrel[slot].0;
         // fireWeaponTemplate's handleWeaponFireFX at the victim's center.
         if let Some(at) =
             aim.or_else(|| j.map(|j| self.center_position(self.objects[j].as_ref().unwrap())))
@@ -6858,6 +6890,7 @@ impl World {
             self.shots.push(Shot {
                 source: id,
                 slot,
+                barrel,
                 target: at,
             });
         }
@@ -6959,6 +6992,14 @@ impl World {
             ),
             (None, None) if projectile => self.launch_projectile(index, target, slot, aim),
             (None, None) => {}
+        }
+        // --m_numShotsForCurBarrel; at zero the next barrel.
+        if let Some(o) = self.objects[index].as_mut() {
+            let b = &mut o.barrel[slot];
+            b.1 = b.1.saturating_sub(1);
+            if b.1 == 0 {
+                *b = (b.0 + 1, barrels.shots);
+            }
         }
     }
     /// FiringTracker::shotFired's `setWakeFrame(calcTimeToSleep())` for the forced

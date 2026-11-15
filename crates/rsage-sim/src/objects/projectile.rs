@@ -17,6 +17,10 @@ pub struct ProjectileSpec {
     pub extra_launch: [Option<LaunchSpec>; 2],
     /// GeometryHeight (bounding sphere and center for radius damage).
     pub height: f32,
+    /// Per slot: `getBarrelCount` of the default condition state and the weapon's
+    /// ShotsPerBarrel.
+    #[serde(default)]
+    pub barrels: [Barrels; 3],
     /// A MissileAIUpdate template's SET_NORMAL THRUST locomotor.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub missile_locomotor: Option<crate::locomotor::Definition>,
@@ -29,13 +33,19 @@ fn no_extra_launch(v: &[Option<LaunchSpec>; 2]) -> bool {
 /// Projectile weapons enabled on a world: specs and the shells in flight.
 #[derive(Debug, Clone, Default)]
 pub struct System {
-    specs: Vec<ProjectileSpec>,
+    pub(super) specs: Vec<ProjectileSpec>,
     pub(super) bounds: Vec<proj::Bounds>,
     pub(super) flights: BTreeMap<u32, Flight>,
     pub(super) missiles: BTreeMap<u32, crate::missile::Missile>,
     /// The projectiles that detonated with a weapon during the last step, and where:
     /// the client's ProjectileDetonationFX (fireWeaponTemplate). Not world state.
     pub(super) detonations: Vec<(u32, [f32; 3])>,
+}
+/// A weapon slot's barrels (`validateWeaponBarrelInfo`) and `ShotsPerBarrel`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct Barrels {
+    pub count: u32,
+    pub shots: u32,
 }
 impl System {
     pub fn missiles(&self) -> &BTreeMap<u32, crate::missile::Missile> {

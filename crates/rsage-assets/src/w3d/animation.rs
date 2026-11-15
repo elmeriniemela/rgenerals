@@ -181,13 +181,14 @@ pub struct Workspace {
 }
 pub fn transforms(clip: &Clip, tree: &Hierarchy, frame: f32) -> Result<(i32, Vec<Matrix>)> {
     let mut workspace = Workspace::default();
-    let sampled = transforms_into(clip, tree, frame, &mut workspace)?;
+    let sampled = transforms_into(clip, tree, frame, &[], &mut workspace)?;
     Ok((sampled, workspace.transforms))
 }
 fn transforms_into(
     clip: &Clip,
     tree: &Hierarchy,
     frame: f32,
+    controls: &[(usize, Matrix)],
     workspace: &mut Workspace,
 ) -> Result<i32> {
     if !frame.is_finite() || frame.abs() > 1_000_000.0 {
@@ -227,6 +228,9 @@ fn transforms_into(
         if let Some(q) = nodes[i][3] {
             tm = multiply(tm, rotation(clip.channels[q].value(sampled), [0.0; 3]));
         }
+        for (_, control) in controls.iter().filter(|(pivot, _)| *pivot == i) {
+            tm = multiply(tm, *control);
+        }
         if tm.iter().flatten().any(|v| !v.is_finite()) {
             return Err(Error("animation transform overflow".into()));
         }
@@ -242,7 +246,40 @@ pub fn sample_into(
     workspace: &mut Workspace,
     pose: &mut Pose,
 ) -> Result<()> {
-    let sampled_frame = transforms_into(clip, hierarchy(model)?, frame, workspace)?;
+    sample_controlled_into(model, clip, frame, &[], workspace, pose)
+}
+/// A clip of no channels for the hierarchy: sampling it gives the base pose.
+pub fn bind_clip(model: &LoadedModel) -> Result<Clip> {
+    let tree = hierarchy(model)?;
+    Ok(Clip {
+        version: 0,
+        name: format!("{}.bind", tree.name),
+        hierarchy: tree.name.clone(),
+        frame_count: 1,
+        frame_rate: 30,
+        channels: vec![],
+    })
+}
+/// The pivot index of a bone by name (`HTreeClass::Get_Bone_Index`; 0 when absent).
+pub fn bone_index(model: &LoadedModel, name: &str) -> usize {
+    hierarchy(model).map_or(0, |tree| {
+        tree.pivots
+            .iter()
+            .position(|p| p.name.eq_ignore_ascii_case(name))
+            .unwrap_or(0)
+    })
+}
+/// `sample_into` with `Capture_Bone`/`Control_Bone` overrides: each controlled pivot's
+/// transform is post-multiplied by its control, so its children follow.
+pub fn sample_controlled_into(
+    model: &LoadedModel,
+    clip: &Clip,
+    frame: f32,
+    controls: &[(usize, Matrix)],
+    workspace: &mut Workspace,
+    pose: &mut Pose,
+) -> Result<()> {
+    let sampled_frame = transforms_into(clip, hierarchy(model)?, frame, controls, workspace)?;
     let mut bounds_min = [f32::INFINITY; 3];
     let mut bounds_max = [f32::NEG_INFINITY; 3];
     let doc = &model.files[0].document;

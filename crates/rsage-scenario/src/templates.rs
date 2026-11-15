@@ -2013,11 +2013,13 @@ impl Store {
         } else {
             None
         };
+        let barrels = self.barrels(vfs, template);
         if !launches.contains(&true) {
             return Ok(rsage_sim::objects::ProjectileSpec {
                 launch: None,
                 extra_launch: [None, None],
                 height,
+                barrels,
                 missile_locomotor,
             });
         }
@@ -2126,8 +2128,92 @@ impl Store {
             launch: launch(0)?,
             extra_launch: [launch(1)?, launch(2)?],
             height,
+            barrels,
             missile_locomotor,
         })
+    }
+    /// `ModelConditionInfo::validateWeaponBarrelInfo` for the first model draw's
+    /// default condition state: barrels 01.. while any of the numbered fire FX,
+    /// recoil, muzzle flash or launch bones exists, else one barrel for an
+    /// unadorned bone. Each slot also carries its weapon's ShotsPerBarrel.
+    fn barrels(
+        &self,
+        vfs: &VirtualFileSystem,
+        template: &ThingTemplate,
+    ) -> [rsage_sim::objects::Barrels; 3] {
+        use rsage_sim::objects::Barrels;
+        let mut out = [Barrels::default(); 3];
+        let Some(thing) = self.thing(&template.name).ok() else {
+            return out;
+        };
+        let Some(model) = template.draw.as_ref().map(|d| d.model.to_ascii_lowercase()) else {
+            return out;
+        };
+        let state: Vec<&Entry> = thing
+            .draws
+            .iter()
+            .take(1)
+            .flat_map(|d| d.module.fields.iter())
+            .flat_map(|e| match (&e.token[..], &e.value) {
+                ("DefaultConditionState", Value::Block { fields, .. }) => fields.iter().collect(),
+                ("ConditionState", Value::Block { args, fields })
+                    if args.as_slice() == ["NONE"] =>
+                {
+                    fields.iter().collect()
+                }
+                _ => vec![],
+            })
+            .collect();
+        let bones = rsage_assets::w3d::pristine_bones(vfs, &format!("art/w3d/{model}.w3d"))
+            .unwrap_or_default();
+        let has = |n: &str| bones.iter().any(|(b, _)| b == n);
+        for (slot, barrels) in out.iter_mut().enumerate() {
+            let slot_name = ["PRIMARY", "SECONDARY", "TERTIARY"][slot];
+            let names: Vec<String> = [
+                "WeaponFireFXBone",
+                "WeaponRecoilBone",
+                "WeaponMuzzleFlash",
+                "WeaponLaunchBone",
+            ]
+            .iter()
+            .filter_map(|token| {
+                state.iter().rev().find_map(|e| match &e.value {
+                    Value::Tokens(t) if e.token == *token && t.len() == 2 && t[0] == slot_name => {
+                        Some(t[1].to_ascii_lowercase())
+                    }
+                    _ => None,
+                })
+            })
+            .collect();
+            let numbered = (1..=99)
+                .take_while(|i| names.iter().any(|n| has(&format!("{n}{i:02}"))))
+                .count() as u32;
+            barrels.count = if numbered > 0 {
+                numbered
+            } else {
+                u32::from(names.iter().any(|n| has(n)))
+            };
+            let weapon = template
+                .definitions
+                .as_ref()
+                .and_then(|d| d.slot(slot))
+                .map(|w| w.weapon.clone());
+            barrels.shots = weapon
+                .and_then(|w| self.catalog.definitions("Weapon", &w).last().cloned())
+                .and_then(|b| {
+                    b.fields
+                        .iter()
+                        .rev()
+                        .find(|e| e.token == "ShotsPerBarrel")
+                        .and_then(|e| match e.value {
+                            Value::Int(n) => Some(n.max(0) as u32),
+                            Value::UInt(n) => Some(n),
+                            _ => None,
+                        })
+                })
+                .unwrap_or(1);
+        }
+        out
     }
     pub fn physics(&self, name: &str) -> Result<Option<rsage_sim::physics::Definition>> {
         let thing = self.thing(name)?;
@@ -2370,7 +2456,45 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
     // `Model = None` draws nothing (invisible markers).
     let model = model.filter(|m| !m.eq_ignore_ascii_case("None"));
     let attachments = attachments(thing, module);
+    // validateTurretInfo's bones of the default state (TURRET slot one).
+    let default_state = module
+        .module
+        .fields
+        .iter()
+        .find_map(|e| match (&e.token[..], &e.value) {
+            ("DefaultConditionState", Value::Block { fields, .. }) => Some(fields),
+            ("ConditionState", Value::Block { args, fields }) if args.as_slice() == ["NONE"] => {
+                Some(fields)
+            }
+            _ => None,
+        });
+    let turret = default_state.and_then(|state| {
+        let bone = |name: &str| {
+            state
+                .iter()
+                .rev()
+                .find(|f| f.token == name)
+                .and_then(|f| token(&f.value))
+                .map(str::to_owned)
+        };
+        let angle = |name: &str| {
+            state
+                .iter()
+                .rev()
+                .find(|f| f.token == name)
+                .and_then(|f| f.value.real())
+                .unwrap_or(0.0)
+        };
+        let (angle_bone, pitch_bone) = (bone("Turret"), bone("TurretPitch"));
+        (angle_bone.is_some() || pitch_bone.is_some()).then(|| rsage_sim::objects::DrawTurret {
+            angle_bone,
+            pitch_bone,
+            art_angle: angle("TurretArtAngle"),
+            art_pitch: angle("TurretArtPitch"),
+        })
+    });
     Ok(model.map(|model| DrawData {
+        turret,
         model,
         primary_animation: animation,
         primary_mode: mode,
