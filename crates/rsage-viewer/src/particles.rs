@@ -307,6 +307,74 @@ pub struct WeaponFx {
     pub fire: [Option<String>; 4],
 }
 
+/// One TransitionDamageFX slot (`FXDamageFXListInfo` or `FXDamageParticleSystemInfo`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Transition {
+    /// The BodyDamageType it plays on entering (1 DAMAGED .. 3 RUBBLE).
+    pub state: u8,
+    /// A `PSys:` particle system kept attached while in the state, else an `FXList:`.
+    pub system: bool,
+    pub name: String,
+    /// `getLocalEffectPos` candidates: the bone, the numbered random bones, or the Loc.
+    pub at: Vec<[f32; 3]>,
+}
+impl Transition {
+    /// `parseFXLocInfo` and the `FXList:`/`PSys:` name, against the model's pristine
+    /// bones (a missing bone falls back to the Loc, 0 0 0).
+    fn parse(
+        slot: &str,
+        value: &Value,
+        bones: &mut dyn FnMut() -> Vec<(String, [f32; 3])>,
+    ) -> Option<Self> {
+        let (state, rest) = [("Damaged", 1), ("ReallyDamaged", 2), ("Rubble", 3)]
+            .iter()
+            .find_map(|(p, n)| Some((*n, slot.strip_prefix(p)?)))?;
+        let system = if rest.starts_with("ParticleSystem") {
+            true
+        } else if rest.starts_with("FXList") {
+            false
+        } else {
+            return None;
+        };
+        let joined = tokens(value).join(" ");
+        let t: Vec<&str> = joined
+            .split([' ', ':', '=', '\t'])
+            .filter(|t| !t.is_empty())
+            .collect();
+        let mut at = vec![[0.0; 3]];
+        let mut i = 0;
+        if t.first()?.eq_ignore_ascii_case("bone") {
+            let bone = t.get(1)?.to_ascii_lowercase();
+            let random = t.get(3).is_some_and(|v| v.eq_ignore_ascii_case("yes"));
+            let bones = bones();
+            let find = |n: &str| bones.iter().find(|(b, _)| b == n).map(|(_, p)| *p);
+            let found: Vec<[f32; 3]> = if random {
+                (1..=99)
+                    .map_while(|n| find(&format!("{bone}{n:02}")))
+                    .take(32)
+                    .collect()
+            } else {
+                find(&bone).into_iter().collect()
+            };
+            if !found.is_empty() {
+                at = found;
+            }
+            i = 4;
+        } else if t.first()?.eq_ignore_ascii_case("loc") {
+            let real = |n: usize| t.get(n).and_then(|v| v.parse().ok()).unwrap_or(0.0);
+            at = vec![[real(2), real(4), real(6)]];
+            i = 7;
+        }
+        let name = t.get(i + 1)?.to_string();
+        Some(Transition {
+            state,
+            system,
+            name,
+            at,
+        })
+    }
+}
+
 /// The stock particle templates, FX lists and weapon effects.
 #[derive(Debug, Default)]
 pub struct Library {
@@ -317,10 +385,17 @@ pub struct Library {
     pub slots: Vec<[Option<String>; 3]>,
     /// Per ThingTemplate index: MissileAIUpdate's IgnitionFX.
     pub ignition: Vec<Option<String>>,
+    /// Per ThingTemplate index: its TransitionDamageFX slots in module, slot and
+    /// FX-before-PSys order.
+    pub transitions: Vec<Vec<Transition>>,
     max_particles: usize,
 }
 impl Library {
-    pub fn load(catalog: &Catalog, templates: &[rsage_sim::objects::ThingTemplate]) -> Self {
+    pub fn load(
+        catalog: &Catalog,
+        templates: &[rsage_sim::objects::ThingTemplate],
+        vfs: &rsage_assets::vfs::VirtualFileSystem,
+    ) -> Self {
         let mut lib = Library {
             max_particles: catalog
                 .definitions("StaticGameLOD", "High")
@@ -387,6 +462,50 @@ impl Library {
                 last(&module.module.fields, "IgnitionFX")
                     .and_then(text)
                     .map(str::to_owned)
+            })
+            .collect();
+        lib.transitions = templates
+            .iter()
+            .map(|t| {
+                let Some(thing) = things.as_ref().and_then(|th| th.get(&t.name)) else {
+                    return vec![];
+                };
+                let mut cache = None;
+                let mut bones = || {
+                    cache
+                        .get_or_insert_with(|| {
+                            t.draw
+                                .as_ref()
+                                .and_then(|d| {
+                                    rsage_assets::w3d::pristine_bones(
+                                        vfs,
+                                        &format!("art/w3d/{}.w3d", d.model.to_ascii_lowercase()),
+                                    )
+                                    .ok()
+                                })
+                                .unwrap_or_default()
+                        })
+                        .clone()
+                };
+                let mut slots = vec![];
+                for (m, module) in thing
+                    .behaviors
+                    .iter()
+                    .filter(|m| m.module.name == "TransitionDamageFX")
+                    .enumerate()
+                {
+                    for e in &module.module.fields {
+                        let digits = e.token.trim_start_matches(|c: char| !c.is_ascii_digit());
+                        let Ok(n) = digits.parse::<usize>() else {
+                            continue;
+                        };
+                        if let Some(tr) = Transition::parse(&e.token, &e.value, &mut bones) {
+                            slots.push(((m, n, tr.system), tr));
+                        }
+                    }
+                }
+                slots.sort_by_key(|(k, _)| *k);
+                slots.into_iter().map(|(_, t)| t).collect()
             })
             .collect();
         lib.slots = templates
@@ -1031,6 +1150,9 @@ pub struct Particles {
     serial: u64,
     frame: u32,
     tracked: HashMap<u32, Tracked>,
+    /// Per object: its last body damage state and the TransitionDamageFX systems
+    /// (`m_particleSystemID`) started on entering it.
+    damage: HashMap<u32, (u8, Vec<u32>)>,
 }
 impl Particles {
     pub fn new(lib: Arc<Library>) -> Self {
@@ -1042,11 +1164,13 @@ impl Particles {
             serial: 0,
             frame: 0,
             tracked: HashMap::new(),
+            damage: HashMap::new(),
         }
     }
     pub fn reset(&mut self) {
         self.systems.clear();
         self.tracked.clear();
+        self.damage.clear();
     }
     fn index(&self, id: u32) -> Option<usize> {
         self.systems.iter().position(|s| s.id == id)
@@ -1195,6 +1319,7 @@ impl Particles {
                 self.fx_at(&fx, at, &m, scene);
             }
         }
+        self.damage_transitions(scene);
         // Death modules' FXList::doFXObj (the object's facing) or doFXPos.
         for e in core.effects() {
             let mut m = IDENTITY;
@@ -1243,6 +1368,61 @@ impl Particles {
                 self.destroy(exhaust);
             }
         }
+    }
+    /// `TransitionDamageFX::onBodyDamageStateChange` for each object whose body
+    /// damage state changed this frame: the old state's systems go, and a worse
+    /// state plays its FX lists at the local effect positions and attaches its
+    /// particle systems there.
+    fn damage_transitions(&mut self, scene: &Scene) {
+        let core = scene.core;
+        let lib = self.lib.clone();
+        let mut damage = std::mem::take(&mut self.damage);
+        for o in core.objects() {
+            let id = o.actor.id;
+            let Some(now) = core.body_damage(id).map(|d| d as u8) else {
+                continue;
+            };
+            let (old, systems) = damage.entry(id).or_insert((0, vec![]));
+            if *old == now {
+                continue;
+            }
+            let worse = now > *old;
+            *old = now;
+            for system in std::mem::take(systems) {
+                self.destroy(system);
+            }
+            if !worse {
+                continue;
+            }
+            let Some((m, at)) = scene.object(id) else {
+                continue;
+            };
+            for t in lib.transitions.get(o.template).into_iter().flatten() {
+                if t.state != now {
+                    continue;
+                }
+                // GameLogicRandomValue(0, boneCount - 1) for a random bone.
+                let pick = if t.at.len() > 1 {
+                    (self.rng.real(0.0, t.at.len() as f32) as usize).min(t.at.len() - 1)
+                } else {
+                    0
+                };
+                let local = t.at[pick];
+                if t.system {
+                    if let Some(s) = self.attach(&t.name, id) {
+                        let i = self.index(s).unwrap();
+                        self.systems[i].set_position(local);
+                        systems.push(s);
+                    }
+                } else {
+                    let r = m.rotate_vector(local);
+                    let pos = [at[0] + r[0], at[1] + r[1], at[2] + r[2]];
+                    self.fx_at(&t.name, pos, &IDENTITY, scene);
+                }
+            }
+        }
+        damage.retain(|id, _| core.object(*id).is_some());
+        self.damage = damage;
     }
     /// `ParticleSystemManager::update`: each system in creation order.
     fn update(&mut self, scene: &Scene) {
@@ -2007,7 +2187,7 @@ mod tests {
     /// slave) while they fly and leave WeaponFX_RocketBuggyMissileDetonation's
     /// explosion systems where they hit the Crusader.
     #[test]
-    fn stock_patriot_missiles_trail_exhaust_explode_and_kill() {
+    fn stock_patriot_missiles_trail_explode_damage_and_kill() {
         let Some(profile) = rsage_assets::profile::local() else {
             return;
         };
@@ -2031,7 +2211,7 @@ mod tests {
         });
         let prepared = rsage_scenario::load_value(vfs, scenario).unwrap();
         let catalog = Catalog::load(vfs).unwrap();
-        let lib = Library::load(&catalog, &prepared.templates);
+        let lib = Library::load(&catalog, &prepared.templates, vfs);
         let patriot = prepared
             .templates
             .iter()
@@ -2054,6 +2234,30 @@ mod tests {
             images.iter().any(|i| i.name == GUARD_DECAL_TEXTURE),
             "GuardAreaRadiusCursor's SCCGuard_Generic"
         );
+        let transitions = |name: &str| {
+            let i = prepared
+                .templates
+                .iter()
+                .position(|t| t.name == name)
+                .unwrap();
+            lib.transitions[i].clone()
+        };
+        // Bone:None RandomBone:No falls back to the Loc; ReallyDamaged slots 1..3.
+        let plant = transitions("AmericaPowerPlant");
+        assert_eq!(plant.len(), 4);
+        assert!(plant.iter().all(|t| t.system && t.at == [[0.0; 3]]));
+        assert_eq!(plant[3].name, "StructureTransitionSmallShockwave");
+        // A Loc FX list, then a PSys on one of the numbered random bones.
+        let crusader = transitions("AmericaTankCrusader");
+        assert_eq!(
+            (
+                crusader[0].state,
+                crusader[0].system,
+                crusader[0].name.as_str()
+            ),
+            (2, false, "FX_BattleMasterDamageTransition")
+        );
+        assert!(crusader[1].system && crusader[1].at.len() > 1);
         let mut player = crate::playback::Playback::new(prepared, false);
         // getStdGuardRange: VisionRange 150 x GuardInnerModifierHuman 1.8.
         let guard = player.world.core().std_guard_range(2).unwrap();
@@ -2061,9 +2265,15 @@ mod tests {
         player.particles = Some(Particles::new(Arc::new(lib)));
         let (mut trailed, mut exploded) = (false, false);
         let mut deaths = vec![];
+        let mut smoked = false;
         for _ in 0..900 {
             player.single_step();
             let core = player.world.core();
+            if let Some((state, systems)) = player.particles.as_ref().unwrap().damage.get(&2) {
+                // The REALLY_DAMAGED smoke column stays attached until the RUBBLE change.
+                smoked |= *state == 2 && systems.len() == 1;
+                assert!(*state != 3 || systems.is_empty());
+            }
             deaths.extend(core.effects().iter().map(|e| (core.tick(), e.fx.clone())));
             let ps = player.particles.as_ref().unwrap();
             let live = |name: &str| {
@@ -2077,6 +2287,7 @@ mod tests {
         }
         assert!(trailed, "a flying missile trails its exhaust");
         assert!(exploded, "a detonation plays its explosion");
+        assert!(smoked, "a really damaged Crusader smokes");
         // One of the Crusader's two SlowDeathBehaviors: INITIAL then FINAL FX.
         let names: Vec<&str> = deaths.iter().map(|(_, n)| n.as_str()).collect();
         assert!(

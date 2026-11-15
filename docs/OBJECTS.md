@@ -421,7 +421,7 @@ that reaches 0 health is re-added to the pathfinder as rubble cells; its rubble 
 and NO_COLLISIONS status are not ported. TransitionDamageFX only plays FX lists and
 particle systems (no stock TransitionDamageFX creates an OCL; one that does stays a
 stub), and KeepObjectDie does nothing, so the factory counts them as ported
-client-only modules; the viewer does not present TransitionDamageFX yet. An object no die module destroys stays dead in place, as in the original;
+client-only modules; the viewer presents TransitionDamageFX ([VIEWER](VIEWER.md#particles)). An object no die module destroys stays dead in place, as in the original;
 a death records a boundary only when the object carries an unported die module.
 TechBuildingBehavior's death hands the wreck to the neutral player (`setTeam`, then the
 new owner's capture score); its CAPTURED condition and pulse FX are client side

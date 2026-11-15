@@ -1198,7 +1198,7 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
     let (mut player, mut terrain) = prepare(vfs, &path, false)?;
     player.paused = args.paused;
     let catalog = rsage_assets::data::Catalog::load(vfs)?;
-    let library = particles::Library::load(&catalog, &player.templates);
+    let library = particles::Library::load(&catalog, &player.templates, vfs);
     terrain.particle_images = particles::load_textures(&library, vfs);
     player.particles = Some(particles::Particles::new(Arc::new(library)));
     let audio = audio::Audio::new(vfs, audio::Bank::load(&catalog, &player.templates)?, true);
