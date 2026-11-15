@@ -2190,9 +2190,9 @@ impl Store {
     pub fn upgraded_template(&self, name: &str, bits: usize) -> Option<ThingTemplate> {
         factory::upgraded_template(&self.catalog, &self.globals, self.thing(name).ok()?, bits)
     }
-    /// The frozen schema-1 probe projection (unpositioned scopes omit range data).
-    pub fn probe_definitions(&self, name: &str, positioned: bool) -> Result<Definitions> {
-        definitions::load_named(&self.catalog, self.thing(name)?, positioned)
+    /// The template's weapon, armor and range definitions (`definitions::load_named`).
+    pub fn definitions(&self, name: &str) -> Result<Definitions> {
+        definitions::load_named(&self.catalog, self.thing(name)?)
     }
 }
 fn token(value: &Value) -> Option<&str> {

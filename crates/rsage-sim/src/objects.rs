@@ -7,7 +7,7 @@
 use crate::ai::{self, Ai, CommandSource};
 use crate::motion::{self, LocoCommand, Motion};
 use crate::route::{Footprint, Mover, Pathfinder, Units};
-use crate::{Actor, Assertion, Definitions, Event, RULES, attack, geometry, scheduler};
+use crate::{Actor, Definitions, Event, RULES, attack, geometry, scheduler};
 use rsage_compat::numeric::real_to_int_floor;
 use rsage_compat::{checksum::Crc, random::RandomStreams};
 use scheduler::{Handle, Phase, SLEEP_FOREVER, SLEEP_NONE};
@@ -998,8 +998,6 @@ pub struct Scenario {
     pub map_objects: bool,
     pub objects: Vec<Setup>,
     pub messages: Vec<MessageRecord>,
-    #[serde(default)]
-    pub assertions: Vec<Assertion>,
     /// Players and teams the host derived for a skirmish (never read from JSON).
     #[serde(skip)]
     pub players: Option<crate::players::Registry>,
@@ -2226,26 +2224,6 @@ impl World {
                 return Err("MSG_DO_STOP with innate-stealth objects is not ported".into());
             }
             previous = m.tick;
-        }
-        for a in &s.assertions {
-            let id = match a {
-                Assertion::Health { actor, value } => {
-                    if !value.is_finite() || *value < 0.0 {
-                        return Err("invalid health assertion".into());
-                    }
-                    *actor
-                }
-                Assertion::DeathTick { actor, tick } => {
-                    if *tick >= s.tick_limit {
-                        return Err("invalid death assertion".into());
-                    }
-                    *actor
-                }
-                Assertion::Shots { actor, .. } => *actor,
-            };
-            if world.object(id).is_none() {
-                return Err("missing assertion object".into());
-            }
         }
         Ok(world)
     }
@@ -7431,19 +7409,6 @@ impl World {
             }
         }
         crc.value()
-    }
-    pub fn check_assertion(&self, a: &Assertion) -> bool {
-        match *a {
-            Assertion::Health { actor, value } => self
-                .object(actor)
-                .is_some_and(|o| o.actor.health.to_bits() == value.to_bits()),
-            Assertion::DeathTick { actor, tick } => self
-                .object(actor)
-                .is_some_and(|o| o.actor.death_tick == Some(tick)),
-            Assertion::Shots { actor, count } => {
-                self.object(actor).is_some_and(|o| o.actor.shots == count)
-            }
-        }
     }
 }
 

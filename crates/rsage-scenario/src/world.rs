@@ -1,6 +1,6 @@
 //! Host facade over the object world: clients share it, never simulation logic.
 use rsage_compat::random::RandomStreams;
-use rsage_sim::{Actor, Assertion, Definitions, Event, attack, geometry, objects, scheduler};
+use rsage_sim::{Actor, Definitions, Event, attack, geometry, objects, scheduler};
 #[derive(Clone)]
 pub struct World {
     core: Box<objects::World>,
@@ -197,9 +197,6 @@ impl World {
     pub fn conditions(&self) -> Option<Vec<objects::Conditions>> {
         let core = &self.core;
         Some(core.objects().map(|o| o.conditions.clone()).collect())
-    }
-    pub fn check_assertion(&self, a: &Assertion) -> bool {
-        self.core.check_assertion(a)
     }
     pub fn step(&mut self, emit: impl FnMut(Event)) {
         let Self {

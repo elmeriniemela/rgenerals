@@ -39,19 +39,16 @@ play the other factions and map. Space pauses, WASD pans and the mouse wheel zoo
 
 ## Test
 
-The table generators' staleness tests read the original source:
+```bash
+cargo test --profile checked --locked --workspace
+```
+
+Without `artifacts/stock.json`, the game-data tests warn and skip. Per-crate checks:
+[WORKFLOW](WORKFLOW.md#verification). Porting reads the original source, a pinned
+submodule:
 
 ```bash
 git submodule update --init --depth 1 -- assets/CnC_Generals_Zero_Hour
 ```
-
-Test one crate, or all of them:
-
-```bash
-cargo test --profile checked --locked -p rsage-sim
-cargo test --profile checked --locked -p rsage-compat -p rsage-assets -p rsage-sim -p rsage-scenario -p rsage-cli -p rsage-viewer
-```
-
-Without `artifacts/stock.json`, the game-data tests warn and skip.
 
 Every command-line tool: [CLI](CLI.md). Source and licensing: [NOTICE](NOTICE.md), [LICENSE](LICENSE.md).

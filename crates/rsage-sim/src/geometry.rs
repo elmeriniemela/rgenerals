@@ -20,12 +20,6 @@ impl RangeDefinition {
             && self.attack_range >= self.minimum_range
     }
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Placement {
-    pub actor: u32,
-    pub position: [f32; 3],
-}
 #[derive(Debug, Clone, Serialize)]
 pub struct Query {
     pub source: u32,

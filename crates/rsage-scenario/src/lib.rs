@@ -13,7 +13,6 @@ pub mod templates;
 pub mod terrain;
 
 use rsage_assets::{Error, Result, profile::Profile, vfs::VirtualFileSystem};
-use rsage_sim::Scenario;
 mod world;
 use std::sync::Arc;
 use std::{
@@ -49,7 +48,7 @@ pub struct Presented {
 }
 
 pub struct Prepared {
-    pub scenario: Scenario,
+    pub tick_limit: u32,
     pub initial: World,
     pub fingerprint: String,
     pub templates: Arc<[rsage_sim::objects::ThingTemplate]>,
@@ -825,48 +824,16 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 .enable_production(specs, store.rally_surfaces()?)
                 .map_err(Error)?;
         }
-        // Common host report/playback configuration; production core has no scope flags.
-        let scenario = Scenario {
-            schema_version: 2,
-            scope: "object_world_v1".into(),
-            rules: source.rules,
-            content_fingerprint: source.content_fingerprint,
-            seed: source.seed,
-            tick_limit: source.tick_limit,
-            // Identities come from the created world (setup or allocateObjectID).
-            actors: initial
-                .objects()
-                .enumerate()
-                .map(|(i, o)| rsage_sim::ActorSetup {
-                    id: o.actor.id,
-                    player: o.actor.player,
-                    // Placed starting objects follow the scenario's own.
-                    unit: source
-                        .objects
-                        .get(i)
-                        .map_or_else(|| templates[o.template].name.clone(), |s| s.unit.clone()),
-                })
-                .collect(),
-            positions: Some(
-                initial
-                    .objects()
-                    .map(|o| rsage_sim::geometry::Placement {
-                        actor: o.actor.id,
-                        position: o.position,
-                    })
-                    .collect(),
-            ),
-            assertions: source.assertions,
-        };
+        let tick_limit = source.tick_limit;
         let initial: World = initial.into();
-        expect::validate(&expectations, &initial, scenario.tick_limit)?;
+        expect::validate(&expectations, &initial, tick_limit)?;
         let player_templates = skirmish
             .iter()
             .flat_map(|s| &s.players)
             .map(|slot| (slot.player, slot.template.clone()))
             .collect();
         Ok(Prepared {
-            scenario,
+            tick_limit,
             initial,
             fingerprint: vfs.fingerprint.clone(),
             templates,
@@ -904,7 +871,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
     let mut failures = vec![];
     let mut definition_failures: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for name in &names {
-        if let Err(e) = store.probe_definitions(name, true) {
+        if let Err(e) = store.definitions(name) {
             definition_failures
                 .entry(e.0)
                 .or_default()

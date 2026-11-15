@@ -1,23 +1,24 @@
 # Continuous integration
 
-CI runs on a self-hosted GitHub Actions runner on a spare Linux x86_64 server that holds
-a read-only copy of the game data, so the game-data tests run instead of skipping. No
-game data is uploaded to GitHub. Keep the repository private: on a public repository
-any pull request could run code on the server.
+`.github/workflows/check.yml` runs format, lint and the workspace tests on GitHub's
+`ubuntu-latest` for every push and pull request. It has no game data, so the
+game-data tests skip.
 
-Runs start on pushes to `master`, on a pull request only when the `run-ci` label is
-added, and by hand from the Actions tab (**Run workflow**).
+A self-hosted runner on a spare Linux x86_64 server with a read-only copy of the game
+data runs them instead; no game data is uploaded to GitHub. Keep the repository
+private then: on a public repository any pull request could run code on the server.
+The sections below set it up.
 
 ## Server setup
 
 Commands below are for Arch Linux; on Debian/Ubuntu install
-`build-essential git python3 libasound2-dev pkg-config` and rustup from rustup.rs. No
+`build-essential git libasound2-dev pkg-config` and rustup from rustup.rs. No
 GPU or Vulkan is needed: the viewer's tests run without a device.
 
 1. As root, install the build dependencies and create an unprivileged user (no sudo):
 
    ```bash
-   pacman -Syu --needed base-devel git rustup python alsa-lib pkgconf
+   pacman -Syu --needed base-devel git rustup alsa-lib pkgconf
    useradd -m runner
    ```
 
@@ -70,42 +71,15 @@ GPU or Vulkan is needed: the viewer's tests run without a device.
 
 ## Workflow
 
-`.github/workflows/check.yml`:
+To move `check.yml` to the runner:
 
-```yaml
-name: Check
-on:
-  push:
-    branches: [master]
-  pull_request:
-    types: [labeled]
-  workflow_dispatch:
-permissions:
-  contents: read
-jobs:
-  check:
-    if: >
-      github.event_name != 'pull_request' ||
-      github.event.label.name == 'run-ci'
-    runs-on: [self-hosted, rsage]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          clean: false          # keep target/: incremental builds
-          submodules: false
-      - name: Check out original source reference
-        run: git submodule update --init --depth 1 -- assets/CnC_Generals_Zero_Hour
-      - name: Format
-        run: cargo fmt --all --check
-      - name: Lint
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Tests of every crate, with game data
-        run: cargo test --workspace --profile checked --locked
-```
-
-`rust-toolchain.toml` makes rustup install the pinned toolchain itself, and the kept
-`target/` replaces a dependency cache.
+- Trigger on pushes to `master`, on `pull_request` with `types: [labeled]`, and on
+  `workflow_dispatch` (the Actions tab's **Run workflow**).
+- Give the job `if: github.event_name != 'pull_request' || github.event.label.name == 'run-ci'`
+  and `runs-on: [self-hosted, rsage]`.
+- Add `clean: false` to the checkout, so the kept `target/` gives incremental builds,
+  and drop the ALSA install and dependency-cache steps. `rust-toolchain.toml` makes
+  rustup install the pinned toolchain itself.
 
 ## Approving a pull request
 

@@ -11,8 +11,6 @@ jobs:
           persist-credentials: false
           lfs: false
           submodules: false
-      - name: Check out original source reference
-        run: git submodule update --init --depth 1 -- assets/CnC_Generals_Zero_Hour
       # The viewer's audio links ALSA (alsa-sys needs its pkg-config file).
       - name: Install system libraries
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config

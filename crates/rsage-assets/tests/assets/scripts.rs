@@ -1,35 +1,9 @@
-//! Stock script decoding: SkirmishScripts.scb through the original readers, and the
-//! generated templates against the reference source. Skips without the local profile or
-//! the reference source.
+//! Stock script decoding: SkirmishScripts.scb through the original readers. Skips
+//! without the local profile.
 use rsage_assets::map::scripts::{self, ACTIONS, CONDITIONS};
 use rsage_assets::{profile::Profile, vfs::VirtualFileSystem};
-use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
 #[test]
-fn generated_templates_match_the_reference_source() {
-    let engine = root().join("assets/CnC_Generals_Zero_Hour/GeneralsMD/Code/GameEngine");
-    let (Ok(header), Ok(init)) = (
-        std::fs::read(engine.join("Include/GameLogic/Scripts.h")),
-        std::fs::read(engine.join("Source/GameLogic/ScriptEngine/ScriptEngine.cpp")),
-    ) else {
-        eprintln!("skipped: reference source not present");
-        return;
-    };
-    let digest = Sha256::new()
-        .chain_update(header)
-        .chain_update(init)
-        .finalize();
-    let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-    assert_eq!(
-        hex,
-        scripts::SOURCE_SHA256,
-        "run python3 tools/script_tables.py"
-    );
+fn generated_templates_cover_every_original_condition_and_action() {
     assert_eq!((CONDITIONS.len(), ACTIONS.len()), (109, 344));
 }
 

@@ -112,10 +112,6 @@ impl Log {
                 self.line(player, &format!("{result} for player {local}"));
             }
         }
-        if player.finished() {
-            let verdict = if player.passed() { "pass" } else { "fail" };
-            self.line(player, &format!("Tick limit: assertions {verdict}"));
-        }
     }
 }
 

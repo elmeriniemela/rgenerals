@@ -1,13 +1,13 @@
 //! Host-only pacing/controls. Every accepted tick calls the authoritative World.
 use rsage_scenario::{Prepared, World};
-use rsage_sim::{Event, Scenario};
+use rsage_sim::Event;
 use std::time::Duration;
 
 const SPEEDS: [(u32, u32); 6] = [(1, 4), (1, 2), (1, 1), (2, 1), (4, 1), (8, 1)];
 
 pub struct Playback {
     pub world: World,
-    pub scenario: Scenario,
+    pub tick_limit: u32,
     pub paused: bool,
     pub recent: Vec<Event>,
     pub rifle: Option<crate::rifle::Binding>,
@@ -44,7 +44,7 @@ impl Playback {
             control_bar: prepared.control_bar,
             world: prepared.initial.clone(),
             initial: prepared.initial,
-            scenario: prepared.scenario,
+            tick_limit: prepared.tick_limit,
             paused: false,
             recent: vec![],
             cues: vec![],
@@ -57,15 +57,7 @@ impl Playback {
         }
     }
     pub fn finished(&self) -> bool {
-        self.world.tick() >= self.scenario.tick_limit
-    }
-    pub fn passed(&self) -> bool {
-        self.finished()
-            && self
-                .scenario
-                .assertions
-                .iter()
-                .all(|a| self.world.check_assertion(a))
+        self.world.tick() >= self.tick_limit
     }
     pub fn speed_label(&self) -> &'static str {
         ["0.25X", "0.5X", "1X", "2X", "4X", "8X"][self.speed]
@@ -129,11 +121,6 @@ impl Playback {
                 .into_iter()
                 .filter(|c| start > 0 || !matches!(c, crate::audio::Cue::Create(_))),
         );
-        // No stock window shows the scenario's limit; the terminal reports it.
-        if self.finished() {
-            let verdict = if self.passed() { "pass" } else { "fail" };
-            eprintln!("Tick limit {}: assertions {verdict}", self.world.tick());
-        }
         if let Some(rifle) = &mut self.rifle
             && let Some(conditions) = self.world.conditions()
         {
@@ -298,20 +285,9 @@ pub(crate) mod tests {
         }]
         .into();
         let core = objects::World::new(&source, templates.clone(), "synthetic").unwrap();
-        let scenario = Scenario {
-            schema_version: 2,
-            scope: "object_world_v1".into(),
-            rules: source.rules.clone(),
-            content_fingerprint: source.content_fingerprint.clone(),
-            seed: source.seed,
-            tick_limit: source.tick_limit,
-            actors: vec![],
-            assertions: vec![],
-            positions: None,
-        };
         Playback::new(
             Prepared {
-                scenario,
+                tick_limit: source.tick_limit,
                 initial: core.into(),
                 templates,
                 fingerprint: "synthetic".into(),
@@ -378,7 +354,7 @@ pub(crate) mod tests {
         let mut player = playback();
         let mut headless = player.world.clone();
         let mut expected = vec![];
-        for _ in 0..player.scenario.tick_limit {
+        for _ in 0..player.tick_limit {
             headless.step(|_| {});
             expected.push(headless.checksum());
         }
@@ -400,7 +376,7 @@ pub(crate) mod tests {
             let _ = player.world.scheduler().unwrap().heap();
             frame += 1;
         }
-        assert!(player.passed());
+        assert!(player.finished());
         assert_eq!(player.checksums.as_ref().unwrap(), &expected);
         player.single_step();
         assert_eq!(player.checksums.as_ref().unwrap().len(), 400);

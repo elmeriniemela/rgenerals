@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 #[rustfmt::skip]
 mod tables;
-pub use tables::{ACTIONS, CONDITIONS, PARAMETER_TYPES, SOURCE_SHA256};
+pub use tables::{ACTIONS, CONDITIONS, PARAMETER_TYPES};
 
 /// Parameter::ParameterType, an index into PARAMETER_TYPES.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -7,9 +7,7 @@ fn stock_default_armor_and_humvee_weapon_slots_project_from_the_catalog() {
     use rsage_sim::damage_types::DamageType as D;
     let Some(vfs) = vfs() else { return };
     let mut store = rsage_scenario::templates::Store::new(vfs).unwrap();
-    let ranger = store
-        .probe_definitions("AmericaInfantryRanger", true)
-        .unwrap();
+    let ranger = store.definitions("AmericaInfantryRanger").unwrap();
     assert_eq!(ranger.damage_type, D::SmallArms);
     assert_eq!(ranger.armor_table.0.len(), D::ALL.len());
     assert_eq!(ranger.armor_table.0[D::SmallArms as usize], 1.0);
@@ -79,7 +77,7 @@ fn stock_default_armor_and_humvee_weapon_slots_project_from_the_catalog() {
     // the independent normal definition projection.
     catalog.load_file(b"Object ArmorTest\nBody = ActiveBody body\nMaxHealth = 250\nInitialHealth = 250\nEnd\nWeaponSet\nConditions = None\nWeapon = PRIMARY HumveeGun\nEnd\nArmorSet\nConditions = None\nArmor = DozerArmor\nEnd\nGeometry = CYLINDER\nGeometryMajorRadius = 7\nEnd\n", "synthetic-armor.ini").unwrap();
     let store = rsage_scenario::templates::Store::from_catalog(catalog).unwrap();
-    let d = store.probe_definitions("ArmorTest", true).unwrap();
+    let d = store.definitions("ArmorTest").unwrap();
     assert_eq!(d.damage_type, D::ComancheVulcan);
     assert_eq!(d.armor_table.adjust_damage(d.damage_type, d.damage), 2.5);
 }

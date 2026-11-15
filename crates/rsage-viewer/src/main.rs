@@ -1209,7 +1209,7 @@ mod installed_team_preparation {
         ));
         let fixture = serde_json::json!({
             "schema_version":2,"rules":rsage_sim::RULES,"content_fingerprint":vfs.fingerprint,
-            "seed":7,"tick_limit":30,"objects":[],"messages":[],"assertions":[],"map_objects":true,
+            "seed":7,"tick_limit":30,"objects":[],"messages":[],"map_objects":true,
             "terrain":{"map":"maps/tournament desert/tournament desert.map","active_boundary":0},
             "skirmish":{"money":10000,"players":[{"player":1,"template":"FactionAmerica","start":1},{"player":2,"template":"FactionAmerica","start":2,"ai":true}]},
             "review":"Synthetic installed-data team preparation contract","expect":[]

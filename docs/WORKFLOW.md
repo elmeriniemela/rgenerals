@@ -5,14 +5,13 @@ game files. The toolchain is pinned in `rust-toolchain.toml`.
 
 ## Verification
 
-`cargo test` is the only verification harness. Agents select the crates a change
-affects with `-p` (CI alone runs the whole workspace, without game data) and use the
-`checked` profile: release optimization with debug assertions and integer-overflow
-panics on. Tests that need game data use `artifacts/stock.json`, found from the current
-directory upwards; without it they warn, print `skipped` and pass, and such a run is
-not pre-commit acceptance. Gameplay is checked
-by installed tests (D35). All verification is headless: no window, GPU, screenshots
-or visual interaction.
+Select the crates a change affects with `-p` (CI runs the whole workspace, without
+game data) and use the `checked` profile: release optimization with debug assertions
+and integer-overflow panics on. Tests that need game data use `artifacts/stock.json`,
+found from the current directory upwards; without it they warn, print `skipped` and
+pass, and such a run is not pre-commit acceptance. Each crate has one integration-test
+binary (`--test installed` in `rsage-scenario`, `--test sim`, `--test assets`), so
+filter by module path.
 
 ```bash
 cargo test --profile checked --locked -p rsage-sim      # iterate on the crate you change
@@ -21,12 +20,12 @@ cargo fmt --all --check
 cargo clippy --locked -p rsage-sim -p rsage-scenario --all-targets -- -D warnings
 cargo test --profile checked --locked -p rsage-sim -p rsage-scenario
 cargo test --profile checked -p rsage-scenario --test installed combat::  # one module
+cargo test --profile checked -p rsage-sim --test sim objects::
 cargo test -p rsage-compat --test docs   # documentation-only edits
 ```
 
 Determinism is rsage's own (D37): `rsage-compat`'s pinned primitive values and the
-stock skirmish run/clone checksum test. There are no C++ oracles; `tools/*.py` only
-regenerate the committed Rust tables.
+stock skirmish run/clone checksum test.
 
 ## Compact diagnostics and gameplay tests
 
@@ -87,17 +86,16 @@ cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json
    state transitions, callbacks, accounting and cleanup. When ordering matters, keep a
    short lifecycle table with source references in the owning feature document.
 2. Check affected interface/schema/vertex-layout contracts first, then iterate with
-   `cargo test --profile checked -p <crate>` or one test module. New behaviour gets a
-   Rust test (a gameplay test for stock-data behavior), never a separate script. Scratch
-   logs go under `target/`; `artifacts/` holds profiles and sessions.
+   `cargo test --profile checked -p <crate>` or one test module. New stock-data
+   behavior gets a gameplay test. Scratch logs go under `target/`; `artifacts/` holds
+   profiles and sessions.
 3. Acceptance matrix: cover success, invalid commands/targets, interruption,
    competing orders, removal and accounting where they apply. Then run the pre-commit
    check once (see Verification); repeat only checks a later change or failure affects.
 4. Update the documents as the ownership table below says, and rewrite NEXT for the
    following task. Do not restate values the checks already assert (checksums, shot
    counts, ticks) in prose.
-5. Commit. The message is the change log: what now plays differently, the ported
-   source and the boundaries left.
+5. Commit with the message AGENTS.md describes.
 
 ## Documentation ownership
 

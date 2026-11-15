@@ -1,6 +1,6 @@
-//! Narrow probe projection of the shared stock-definition catalog.
-//! Values come from the original FieldParse port; this module only selects the
-//! Ranger probe subset and rejects anything the probe cannot represent.
+//! Weapon, armor and range definitions of a stock template for the object world.
+//! Values come from the original FieldParse port; this module selects the ported
+//! weapon subset and rejects anything the object world cannot represent.
 use rsage_assets::data::{Catalog, Entry, ThingTemplate, Value, table};
 use rsage_assets::{Error, Result};
 use rsage_sim::{Definitions, armor::ArmorTable, damage_types::DamageType};
@@ -111,21 +111,15 @@ pub(crate) fn single_gun_turret(template: &ThingTemplate) -> bool {
             .is_ok_and(|set| set.iter().any(|e| matches!(&e.value, Value::Slot(0, _))))
 }
 
-pub fn load_named(
-    catalog: &Catalog,
-    template: &ThingTemplate,
-    positioned: bool,
-) -> Result<Definitions> {
+pub fn load_named(catalog: &Catalog, template: &ThingTemplate) -> Result<Definitions> {
     let unit = template.name.as_str();
     let default_humvee = unit == "AmericaVehicleHumvee";
-    if positioned
-        && template.behaviors.iter().any(|m| {
-            m.module
-                .fields
-                .iter()
-                .any(|e| matches!(e.token.as_str(), "Turret" | "AltTurret"))
-        })
-        && !default_humvee
+    if template.behaviors.iter().any(|m| {
+        m.module
+            .fields
+            .iter()
+            .any(|e| matches!(e.token.as_str(), "Turret" | "AltTurret"))
+    }) && !default_humvee
         && !single_gun_turret(template)
     {
         return Err(Error("turret aiming/weapon selection unsupported".into()));
@@ -148,7 +142,7 @@ pub fn load_named(
                 | "UndeadBody"
         )
     {
-        return Err(Error("probe requires one ActiveBody".into()));
+        return Err(Error("unsupported: not one ActiveBody".into()));
     }
     let mut max_health = None;
     let mut initial_health = None;
@@ -196,7 +190,7 @@ pub fn load_named(
             Value::Slot(0, name) => Some(name.clone()),
             _ => None,
         })
-        .ok_or_else(|| Error("probe needs a primary weapon".into()))?;
+        .ok_or_else(|| Error("unsupported: no primary weapon".into()))?;
     let others: Vec<(usize, String)> = weapons
         .iter()
         .filter_map(|e| match &e.value {
@@ -221,7 +215,7 @@ pub fn load_named(
                 ..
             },
         ] => name.clone(),
-        _ => return Err(Error("probe requires one armor".into())),
+        _ => return Err(Error("unsupported: not one default armor".into())),
     };
     let one = |kind: &str, name: &str| -> Result<Vec<Entry>> {
         match catalog.definitions(kind, name).as_slice() {
@@ -272,7 +266,7 @@ pub fn load_named(
         attack_garrisoned: false,
         excluded_modules: declared_behaviors(catalog, unit),
     };
-    apply_weapon(template, &one("Weapon", &weapon)?, positioned, &mut d)?;
+    apply_weapon(template, &one("Weapon", &weapon)?, &mut d)?;
     // Other slots fire too when their whole weapon is in the ported subset; otherwise
     // they only take part in weapon choice.
     for (slot, name) in &others {
@@ -300,7 +294,7 @@ pub fn load_named(
         w.damage_status = None;
         w.attack_garrisoned = false;
         w.weapon = name.clone();
-        if apply_weapon(template, &one("Weapon", name)?, positioned, &mut w).is_ok()
+        if apply_weapon(template, &one("Weapon", name)?, &mut w).is_ok()
             && w.damage_type.supported_health_damage()
             && w.damage > 0.0
         {
@@ -398,37 +392,39 @@ pub fn load_named(
             d.damage_type
         )));
     }
-    if positioned {
-        let geometry = index_name(
-            "GeometryNames",
-            template.field("Geometry").unwrap_or(&Value::Int(-1)),
-        );
-        let major = finite(
-            "GeometryMajorRadius",
-            template.field("GeometryMajorRadius").and_then(Value::real),
-        )?;
-        let radius = match geometry {
-            Some("CYLINDER") => major,
-            Some("BOX") => {
-                let minor = finite(
-                    "GeometryMinorRadius",
-                    template.field("GeometryMinorRadius").and_then(Value::real),
-                )?;
-                (major * major + minor * minor).sqrt()
-            }
-            _ => return Err(Error("range probe supports stock cylinder/box only".into())),
-        };
-        d.range
-            .as_mut()
-            .ok_or_else(|| Error("missing AttackRange".into()))?
-            .bounding_circle_radius = radius;
-        for w in d.extra_weapons.iter_mut().flatten() {
-            if let Some(r) = &mut w.range {
-                r.bounding_circle_radius = radius;
-            }
+    let geometry = index_name(
+        "GeometryNames",
+        template.field("Geometry").unwrap_or(&Value::Int(-1)),
+    );
+    let major = finite(
+        "GeometryMajorRadius",
+        template.field("GeometryMajorRadius").and_then(Value::real),
+    )?;
+    let radius = match geometry {
+        Some("CYLINDER") => major,
+        Some("BOX") => {
+            let minor = finite(
+                "GeometryMinorRadius",
+                template.field("GeometryMinorRadius").and_then(Value::real),
+            )?;
+            (major * major + minor * minor).sqrt()
         }
-        // Original WeaponTemplate constructor default minimum range is zero.
+        _ => {
+            return Err(Error(
+                "weapon range supports stock cylinder/box geometry only".into(),
+            ));
+        }
+    };
+    d.range
+        .as_mut()
+        .ok_or_else(|| Error("missing AttackRange".into()))?
+        .bounding_circle_radius = radius;
+    for w in d.extra_weapons.iter_mut().flatten() {
+        if let Some(r) = &mut w.range {
+            r.bounding_circle_radius = radius;
+        }
     }
+    // Original WeaponTemplate constructor default minimum range is zero.
     d.validate().map_err(Error)?;
     Ok(d)
 }
@@ -465,12 +461,7 @@ pub fn second_life_armor(catalog: &Catalog, template: &ThingTemplate) -> Option<
 }
 /// One weapon template's fields into the flattened weapon part of `d` (the primary
 /// weapon, or a scratch copy for another slot).
-fn apply_weapon(
-    template: &ThingTemplate,
-    fields: &[Entry],
-    positioned: bool,
-    d: &mut Definitions,
-) -> Result<()> {
+fn apply_weapon(template: &ThingTemplate, fields: &[Entry], d: &mut Definitions) -> Result<()> {
     // Projectile weapons: the shell and its detonation parameters.
     let mut projectile_name = None;
     let (mut primary_radius, mut secondary_radius, mut secondary_damage) = (0.0, 0.0, 0.0);
@@ -609,30 +600,26 @@ fn apply_weapon(
                 if value <= 0.0 {
                     return Err(Error("invalid attack range".into()));
                 }
-                if positioned {
-                    d.range
-                        .get_or_insert(rsage_sim::geometry::RangeDefinition {
-                            attack_range: value,
-                            minimum_range: 0.0,
-                            bounding_circle_radius: 0.0,
-                        })
-                        .attack_range = value;
-                }
+                d.range
+                    .get_or_insert(rsage_sim::geometry::RangeDefinition {
+                        attack_range: value,
+                        minimum_range: 0.0,
+                        bounding_circle_radius: 0.0,
+                    })
+                    .attack_range = value;
             }
             "MinimumAttackRange" => {
                 let value = finite(&e.token, v.real())?;
                 if value < 0.0 {
                     return Err(Error("invalid minimum attack range".into()));
                 }
-                if positioned {
-                    d.range
-                        .get_or_insert(rsage_sim::geometry::RangeDefinition {
-                            attack_range: 0.0,
-                            minimum_range: 0.0,
-                            bounding_circle_radius: 0.0,
-                        })
-                        .minimum_range = value;
-                }
+                d.range
+                    .get_or_insert(rsage_sim::geometry::RangeDefinition {
+                        attack_range: 0.0,
+                        minimum_range: 0.0,
+                        bounding_circle_radius: 0.0,
+                    })
+                    .minimum_range = value;
             }
             "WeaponSpeed" => {
                 let value = finite(&e.token, v.real())?;
@@ -901,7 +888,7 @@ mod tests {
             "Armor = SMALL_ARMS 25%\nArmor = Default 50%\nArmor = COMANCHE_VULCAN 200%",
             "",
         );
-        let d = load_named(&c, &t, true).unwrap();
+        let d = load_named(&c, &t).unwrap();
         assert_eq!(d.damage_type, DamageType::Explosion);
         assert_eq!(d.armor_table.adjust_damage(DamageType::SmallArms, 8.0), 4.0);
         assert_eq!(
@@ -909,7 +896,7 @@ mod tests {
             16.0
         );
         let (c, t) = catalog(Some("COMANCHE_VULCAN"), "Armor = Default 25%", "");
-        let d = load_named(&c, &t, true).unwrap();
+        let d = load_named(&c, &t).unwrap();
         assert_eq!(d.damage_type, DamageType::ComancheVulcan);
     }
     #[test]
@@ -920,7 +907,7 @@ mod tests {
         {
             let (c, t) = catalog(Some(DamageType::NAMES[d as usize]), "", "");
             assert!(
-                load_named(&c, &t, true)
+                load_named(&c, &t)
                     .unwrap_err()
                     .0
                     .contains("ActiveBody damage type")
@@ -931,6 +918,6 @@ mod tests {
             "",
             "Turret\nTurretTurnRate = 180\nEnd",
         );
-        assert!(load_named(&c, &t, true).unwrap_err().0.contains("turret"));
+        assert!(load_named(&c, &t).unwrap_err().0.contains("turret"));
     }
 }

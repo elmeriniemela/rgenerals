@@ -20,8 +20,8 @@ driver are needed for viewing; automated verification needs neither. Packages:
 
 The screen shows only the stock in-game interface ([Stock interface](#stock-interface)).
 Developer controls without a stock window (pause, step, restart, speed, spectate, the
-pathfinder overlay, session save) are keys only; the terminal reports speed changes,
-issued commands and the tick limit's assertion result.
+pathfinder overlay, session save) are keys only; the terminal reports speed changes
+and issued commands.
 
 The debug log `viewer.log`, written beside the session export (default
 `artifacts/sessions/viewer.log`, truncated at start), records each line with its tick:
@@ -32,7 +32,6 @@ The debug log `viewer.log`, written beside the session export (default
   its object
 - AI state changes of the local player's selection
 - victory or defeat
-- the tick limit's assertion result
 
 It is presentation only and never enters the world. Synthetic evidence: `log::tests`.
 

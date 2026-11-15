@@ -1,5 +1,5 @@
 //! Stock game definitions: the original INI block/FieldParse machinery driven by
-//! tables generated from the source (tools/ini_tables.py).
+//! tables generated from the original source.
 pub mod catalog;
 pub mod objects;
 pub mod parse;

@@ -33,25 +33,25 @@ pub fn run(
         }
         Sim::Run { scenario, notes } => {
             let rsage_scenario::Prepared {
-                scenario, initial, ..
+                tick_limit,
+                initial,
+                ..
             } = rsage_scenario::load_with_vfs(session.mount(profile)?, &scenario)?;
             let mut world = initial;
             let mut shots = 0_u32;
-            for _ in 0..scenario.tick_limit {
+            for _ in 0..tick_limit {
                 world.step(|_| shots += 1);
             }
-            let passed = scenario.assertions.iter().all(|a| world.check_assertion(a));
             if as_json {
                 json(&serde_json::json!({
                     "ticks": world.tick(), "checksum": world.checksum(), "shots": shots,
                     "actors": world.actors(), "random": world.random(),
                     "messages": world.core().messages(),
-                    "boundaries": world.core().boundaries(), "passed": passed,
+                    "boundaries": world.core().boundaries(),
                 }))?;
             } else {
                 println!(
-                    "{}: {} ticks, {shots} shots, checksum {:08x}",
-                    scenario.scope,
+                    "{} ticks, {shots} shots, checksum {:08x}",
                     world.tick(),
                     world.checksum()
                 );
@@ -66,9 +66,8 @@ pub fn run(
                         println!("NOTE tick {} object {}: {}", b.tick, b.object, b.note);
                     }
                 }
-                println!("Assertions: {}", if passed { "PASS" } else { "FAIL" });
             }
-            Ok(passed)
+            Ok(true)
         }
     }
 }

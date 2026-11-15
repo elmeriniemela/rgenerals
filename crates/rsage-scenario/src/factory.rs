@@ -1106,7 +1106,7 @@ pub fn upgraded_template(
 }
 
 pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<ThingTemplate> {
-    let definitions = definitions::load_named(catalog, thing, true).ok();
+    let definitions = definitions::load_named(catalog, thing).ok();
     let default_armor = if definitions.is_none() {
         definitions::default_armor(catalog, thing).ok()
     } else {

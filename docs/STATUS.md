@@ -56,5 +56,3 @@ Evidence: **S** synthetic, **D** source-derived (ported by reading the original 
 | Other factions' full rosters and AI | Partial | L | [PLAN](PLAN.md) |
 | Campaigns, Generals Challenge | Not started | – | [PLAN](PLAN.md) |
 | rsage saves/replays, LAN/direct IP | Not started | – | [PLAN](PLAN.md) |
-
-Remaining gameplay dependencies: sequential script waits, grid water, full targeting/outer AI, module lifecycle/sleep calculation, death/experience callbacks.

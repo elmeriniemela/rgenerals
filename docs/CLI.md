@@ -18,6 +18,5 @@ machine-readable report.
 | `rsage sim factory [--frames N]` | Create every stock template in one world; ported and stub counts per module type |
 | `rsage sim run <scenario> [--notes]` | Run a scenario (an exported viewer session) to its tick limit; `--notes` lists reached unported boundaries |
 | `rsage-viewer <scenario> [--paused] [--export <file>]` | Play a scenario (`scenarios/skirmish-play*.json`); P exports the session. User only; controls in [VIEWER](VIEWER.md) |
-| `python3 tools/ini_tables.py`, `script_tables.py`, `damage_types.py` | Regenerate the committed Rust tables from the original source (`--check` on the first two fails if stale) |
 
 `cargo build --profile profiling` keeps symbols for external profilers such as `perf`.

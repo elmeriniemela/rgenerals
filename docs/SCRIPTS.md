@@ -27,8 +27,7 @@ invalidates are flagged (`Call::invalid`).
 
 ## Templates
 
-`tools/script_tables.py` generates `crates/rsage-assets/src/map/scripts/tables.rs`
-from `Scripts.h` (`ParameterType`, `ScriptActionType`, `ConditionType`) and the
+`crates/rsage-assets/src/map/scripts/tables.rs` was generated (D23) from `Scripts.h` (`ParameterType`, `ScriptActionType`, `ConditionType`) and the
 `ScriptEngine::init` template blocks: 109 conditions and 344 actions with internal names
 and parameter types. A later block for the same template assigns only its own fields.
 Source quirks are kept: `CAMERA_BW_MODE_END` declares a parameter it never types (`None`),

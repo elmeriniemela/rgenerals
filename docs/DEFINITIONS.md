@@ -5,14 +5,14 @@ original INI machinery, driven by tables generated from the original source.
 
 ## Implemented boundary
 
-- **Generated tables.** `tools/ini_tables.py` produces
-  `crates/rsage-assets/src/data/tables.rs` from the retail preprocessor view of
+- **Generated tables.** `crates/rsage-assets/src/data/tables.rs` was generated from
+  the pinned original source's retail preprocessor view of
   `GameEngine` and `GameEngineDevice`. It contains 280 `FieldParse` tables, the
   `theTypeTable` block dispatch, 218 `ModuleFactory`/`W3DModuleFactory` modules
   (type, interface mask, AI-data flag and `buildFieldParse` chain), 111 name lists,
-  and the 40 field parsers that read further lines, with their sub-tables. A few
-  pointer-selected sub-tables are listed in its `MANUAL` map with source
-  comments. `--check` fails if the source or the generated file changes.
+  and the 40 field parsers that read further lines, with their sub-tables. The
+  generator is not kept (D23): the source is pinned, so the table only changes by a
+  hand edit that follows the source.
 - **Reader and fields.** `INI::readLine`, `strtok` cursors and
   `initFromINIMulti` are ported literally: case-sensitive block and field names,
   a case-insensitive `END`, catch-all entries, table order, and errors for unknown
@@ -62,7 +62,7 @@ byte-identical to those from the previous hand-written reader.
   across USA, China and GLA (body health, primary weapon, damage, range, frame
   delay, armor and locomotor speed) match the original conversions of the
   installed text.
-- **Synthetic tests.** `crates/rsage-assets/tests/definitions.rs` covers the
+- **Synthetic tests.** `crates/rsage-assets/tests/assets/definitions.rs` covers the
   parse errors, default copies, module override and replace rules, reskins and
   nested blocks.
 - **No stock-executable comparison.**
@@ -70,7 +70,6 @@ byte-identical to those from the previous hand-written reader.
 ```bash
 target/release/rsage assets definitions
 target/release/rsage --json assets definitions --object AmericaTankCrusader
-python3 tools/ini_tables.py --check
 ```
 
 ## Compatibility foundation evidence

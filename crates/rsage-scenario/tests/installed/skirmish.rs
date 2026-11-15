@@ -197,7 +197,7 @@ fn usa_tech_tree_unported_modules() {
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1}]},
         "objects": [{"player": 1, "unit": "AmericaVehicleDozer", "position": [600.0, 500.0, 0.0], "module_tags": null,
             "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
-        "messages": [], "assertions": [],
+        "messages": [],
     });
     let world = rsage_scenario::load_value(vfs, scenario).unwrap().initial;
     // Stub modules, unported upgrade effects and die modules, and unported special
@@ -246,7 +246,7 @@ fn skirmish_is_deterministic_across_runs_and_clones() {
         "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
         "map_objects": true, "victory": true,
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1, "ai": true}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
-        "objects": [], "messages": [], "assertions": [],
+        "objects": [], "messages": [],
     });
     let run = |world: &mut rsage_scenario::World, until: u32| {
         let mut sums = vec![];

@@ -213,35 +213,6 @@ impl Definitions {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Scenario {
-    pub schema_version: u32,
-    pub scope: String,
-    pub rules: String,
-    pub content_fingerprint: String,
-    pub seed: u32,
-    pub tick_limit: u32,
-    pub actors: Vec<ActorSetup>,
-    #[serde(default)]
-    pub assertions: Vec<Assertion>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub positions: Option<Vec<geometry::Placement>>,
-}
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ActorSetup {
-    pub id: u32,
-    pub player: u32,
-    pub unit: String,
-}
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum Assertion {
-    Health { actor: u32, value: f32 },
-    DeathTick { actor: u32, tick: u32 },
-    Shots { actor: u32, count: u32 },
-}
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Actor {
     pub id: u32,
