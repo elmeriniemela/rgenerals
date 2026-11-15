@@ -155,6 +155,11 @@ impl Camera {
         out[5..].copy_from_slice(lights);
         out
     }
+    /// The eye, right and up vectors in view space (particle billboards).
+    pub fn basis(&self) -> [[f32; 3]; 3] {
+        let v = self.vectors();
+        [0, 1, 2].map(|i| [v[i][0], v[i][1], v[i][2]])
+    }
     fn vectors(&self) -> [[f32; 4]; 5] {
         let eye = [
             self.target[0] + self.distance * self.yaw.cos() * self.elevation.cos(),
@@ -560,6 +565,8 @@ pub struct Ghost<'a> {
 }
 pub struct View {
     pub fog: Fog,
+    /// Decoded textures of the particle templates (uploaded with the GPU view).
+    pub particle_images: Vec<crate::particles::Image>,
     /// The local player's ghost objects.
     pub ghosts: crate::ghost::Memory,
     /// Spectate: draw everything, whatever the local player sees (F toggles).
@@ -602,6 +609,7 @@ impl View {
         let plan = prepare(&map);
         let mut view = Self {
             fog: Fog::default(),
+            particle_images: vec![],
             ghosts: Default::default(),
             reveal: false,
             static_models: vec![],
@@ -980,6 +988,7 @@ impl View {
         extra: &'a [Vec<Instance>],
     ) -> ModelFrame<'a> {
         ModelFrame {
+            particles: (&[], &[]),
             instances,
             vertices: self.animated_vertices(),
             extra,
@@ -1228,6 +1237,11 @@ fn write_fog(queue: &wgpu::Queue, texture: &wgpu::Texture, fog: &Fog) {
 
 pub struct ModelFrame<'a> {
     pub fog: &'a Fog,
+    /// This frame's particle vertices and their batches.
+    pub particles: (
+        &'a [crate::particles::Vertex],
+        &'a [crate::particles::Batch],
+    ),
     /// Per static model: its per-actor pose vertices, when animated.
     pub extra_vertices: Vec<Option<&'a [crate::model::Vertex]>>,
     pub extra: &'a [Vec<Instance>],
@@ -1236,6 +1250,7 @@ pub struct ModelFrame<'a> {
     pub vertices: Option<&'a [crate::model::Vertex]>,
 }
 pub struct Gpu {
+    particles: crate::particles::Gpu,
     fog_texture: wgpu::Texture,
     fog_counts: [u32; 2],
     fog_revision: u32,
@@ -1522,6 +1537,13 @@ impl Gpu {
             crate::model::Gpu::new(device, queue, format, &layout, &shader, m, plan)
         });
         Self {
+            particles: crate::particles::Gpu::new(
+                device,
+                queue,
+                format,
+                &layout,
+                &view.particle_images,
+            ),
             fog_counts: view.fog.counts,
             fog_revision: view.fog.revision,
             fog_texture,
@@ -1579,6 +1601,7 @@ impl Gpu {
     ) {
         let (device, queue) = context;
         let ModelFrame {
+            particles: (particle_vertices, particle_batches),
             extra_vertices,
             fog,
             instances,
@@ -1624,6 +1647,7 @@ impl Gpu {
                 model.update_pose(device, queue, vertices);
             }
         }
+        self.particles.upload(device, queue, particle_vertices);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("stock height terrain"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1669,6 +1693,9 @@ impl Gpu {
                     .is_some_and(|v| v.len() > self.model.as_ref().unwrap().vertex_count()),
             );
         }
+        // W3DParticleSystemManager renders after the scene's objects.
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        self.particles.draw(&mut pass, particle_batches);
     }
 }
 

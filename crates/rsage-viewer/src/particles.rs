@@ -1,0 +1,2000 @@
+//! Client particle systems for weapons (presentation only, docs/VIEWER.md#particles):
+//! `ParticleSystemManager`, `ParticleSystem` and `Particle` (ParticleSys.cpp), the FXList
+//! `ParticleSystem` nugget, and the weapon hooks that start them: a missile's
+//! ProjectileExhaust from MissileAIUpdate::doIgnitionState until tossExhaust, the
+//! weapon's ProjectileDetonationFX where a projectile detonates, and its FireFX where a
+//! projectile leaves the launcher. Nothing here feeds back into the world.
+use rsage_assets::data::{Catalog, Entry, Value};
+use rsage_sim::matrix::{IDENTITY, Matrix};
+use std::collections::HashMap;
+use std::f32::consts::{PI, TAU};
+use std::sync::Arc;
+
+const MAX_KEYFRAMES: usize = 8;
+/// ParticleSys.h MAX_SIZE_BONUS.
+const MAX_SIZE_BONUS: f32 = 50.0;
+/// The stock High StaticGameLOD's MaxParticleCount when the catalog has none.
+const MAX_PARTICLES: usize = 3000;
+
+/// `ParticleShaderType`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Shader {
+    Invalid,
+    Additive,
+    Alpha,
+    AlphaTest,
+    Multiply,
+}
+/// `ParticleType`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Invalid,
+    Particle,
+    Drawable,
+    Streak,
+    VolumeParticle,
+    Smudge,
+}
+
+/// A `GameClientRandomVariable`: every stock distribution draws uniformly.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Range(pub f32, pub f32);
+
+/// A `ParticleSystemTemplate` (ParticleSystemInfo fields in INI order).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Template {
+    pub name: String,
+    pub priority: u8,
+    pub shader: Shader,
+    pub kind: Kind,
+    pub texture: String,
+    angle_z: Range,
+    angular_rate_z: Range,
+    angular_damping: Range,
+    vel_damping: Range,
+    gravity: f32,
+    pub slave: Option<String>,
+    slave_offset: [f32; 3],
+    pub attached: Option<String>,
+    lifetime: Range,
+    system_lifetime: u32,
+    size: Range,
+    start_size_rate: Range,
+    size_rate: Range,
+    size_rate_damping: Range,
+    alpha: [(Range, u32); MAX_KEYFRAMES],
+    color: [([f32; 3], u32); MAX_KEYFRAMES],
+    color_scale: Range,
+    burst_delay: Range,
+    burst_count: Range,
+    initial_delay: Range,
+    drift: [f32; 3],
+    /// EmissionVelocityType (NONE, ORTHO, SPHERICAL, HEMISPHERICAL, CYLINDRICAL, OUTWARD).
+    velocity_type: u8,
+    /// The m_emissionVelocity union: ortho x/spherical/hemispherical/radial/outward,
+    /// then ortho y/cylindrical normal/outward other, then ortho z.
+    velocity: [Range; 3],
+    /// EmissionVolumeType (NONE, POINT, LINE, BOX, SPHERE, CYLINDER).
+    volume_type: u8,
+    /// The m_emissionVolume union: line start (box half size; sphere or cylinder
+    /// radius, cylinder length) then line end.
+    volume: [f32; 6],
+    hollow: bool,
+    ground_aligned: bool,
+    above_ground_only: bool,
+    up_towards_emitter: bool,
+    /// WindMotion (NONE, Unused, PingPong, Circular).
+    wind: u8,
+    wind_change: [f32; 2],
+    wind_start: [f32; 2],
+    wind_end: [f32; 2],
+}
+impl Template {
+    fn new(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            priority: 1,
+            shader: Shader::Invalid,
+            kind: Kind::Invalid,
+            texture: String::new(),
+            angle_z: Range::default(),
+            angular_rate_z: Range::default(),
+            angular_damping: Range::default(),
+            vel_damping: Range::default(),
+            gravity: 0.0,
+            slave: None,
+            slave_offset: [0.0; 3],
+            attached: None,
+            lifetime: Range::default(),
+            system_lifetime: 0,
+            size: Range::default(),
+            start_size_rate: Range::default(),
+            size_rate: Range::default(),
+            size_rate_damping: Range::default(),
+            alpha: [(Range::default(), 0); MAX_KEYFRAMES],
+            color: [([0.0; 3], 0); MAX_KEYFRAMES],
+            color_scale: Range::default(),
+            burst_delay: Range::default(),
+            burst_count: Range::default(),
+            initial_delay: Range::default(),
+            drift: [0.0; 3],
+            velocity_type: 0,
+            velocity: [Range::default(); 3],
+            volume_type: 0,
+            volume: [0.0; 6],
+            hollow: false,
+            ground_aligned: false,
+            above_ground_only: false,
+            up_towards_emitter: false,
+            wind: 1,
+            wind_change: [0.15, 0.45],
+            wind_start: [0.0, PI / 4.0],
+            wind_end: [TAU - PI / 4.0, TAU],
+        }
+    }
+    /// `ParticleSystemTemplate::m_fieldParseTable`, applied in field order so the
+    /// emission unions keep the last write.
+    fn parse(name: &str, fields: &[Entry]) -> Self {
+        let mut t = Self::new(name);
+        for e in fields {
+            let v = &e.value;
+            let range = || {
+                let r = reals(v);
+                Range(
+                    r.first().copied().unwrap_or(0.0),
+                    r.get(1).copied().unwrap_or(0.0),
+                )
+            };
+            let real = || reals(v).first().copied().unwrap_or(0.0);
+            let coord = || {
+                let r = reals(v);
+                [0, 1, 2].map(|i| r.get(i).copied().unwrap_or(0.0))
+            };
+            let flag = || matches!(v, Value::Bool(true));
+            let index = || match v {
+                Value::Index(i) => *i as u8,
+                _ => 0,
+            };
+            let string = || text(v).filter(|s| !s.is_empty()).map(str::to_owned);
+            match e.token.as_str() {
+                "Priority" => t.priority = index(),
+                "Shader" => {
+                    t.shader = match index() {
+                        1 => Shader::Additive,
+                        2 => Shader::Alpha,
+                        3 => Shader::AlphaTest,
+                        4 => Shader::Multiply,
+                        _ => Shader::Invalid,
+                    }
+                }
+                "Type" => {
+                    t.kind = match index() {
+                        1 => Kind::Particle,
+                        2 => Kind::Drawable,
+                        3 => Kind::Streak,
+                        4 => Kind::VolumeParticle,
+                        5 => Kind::Smudge,
+                        _ => Kind::Invalid,
+                    }
+                }
+                "ParticleName" => t.texture = string().unwrap_or_default(),
+                "AngleZ" => t.angle_z = range(),
+                "AngularRateZ" => t.angular_rate_z = range(),
+                "AngularDamping" => t.angular_damping = range(),
+                "VelocityDamping" => t.vel_damping = range(),
+                "Gravity" => t.gravity = real(),
+                "SlaveSystem" => t.slave = string(),
+                "SlavePosOffset" => t.slave_offset = coord(),
+                "PerParticleAttachedSystem" => t.attached = string(),
+                "Lifetime" => t.lifetime = range(),
+                "SystemLifetime" => t.system_lifetime = real() as u32,
+                "Size" => t.size = range(),
+                "StartSizeRate" => t.start_size_rate = range(),
+                "SizeRate" => t.size_rate = range(),
+                "SizeRateDamping" => t.size_rate_damping = range(),
+                token if keyframe(token, "Alpha").is_some() => {
+                    let i = keyframe(token, "Alpha").unwrap();
+                    {
+                        let r = reals(v);
+                        let at = |k: usize| r.get(k).copied().unwrap_or(0.0);
+                        t.alpha[i - 1] = (Range(at(0), at(1)), at(2) as u32);
+                    }
+                }
+                token if keyframe(token, "Color").is_some() => {
+                    let i = keyframe(token, "Color").unwrap();
+                    {
+                        let r = reals(v);
+                        let at = |k: usize| r.get(k).copied().unwrap_or(0.0);
+                        t.color[i - 1] =
+                            ([at(0) / 255.0, at(1) / 255.0, at(2) / 255.0], at(3) as u32);
+                    }
+                }
+                "ColorScale" => t.color_scale = range(),
+                "BurstDelay" => t.burst_delay = range(),
+                "BurstCount" => t.burst_count = range(),
+                "InitialDelay" => t.initial_delay = range(),
+                "DriftVelocity" => t.drift = coord(),
+                "VelocityType" => t.velocity_type = index(),
+                "VelOrthoX"
+                | "VelSpherical"
+                | "VelHemispherical"
+                | "VelCylindricalRadial"
+                | "VelOutward" => t.velocity[0] = range(),
+                "VelOrthoY" | "VelCylindricalNormal" | "VelOutwardOther" => t.velocity[1] = range(),
+                "VelOrthoZ" => t.velocity[2] = range(),
+                "VolumeType" => t.volume_type = index(),
+                "VolLineStart" | "VolBoxHalfSize" => t.volume[..3].copy_from_slice(&coord()),
+                "VolLineEnd" => t.volume[3..].copy_from_slice(&coord()),
+                "VolSphereRadius" | "VolCylinderRadius" => t.volume[0] = real(),
+                "VolCylinderLength" => t.volume[1] = real(),
+                "IsHollow" => t.hollow = flag(),
+                "IsGroundAligned" => t.ground_aligned = flag(),
+                "IsEmitAboveGroundOnly" => t.above_ground_only = flag(),
+                "IsParticleUpTowardsEmitter" => t.up_towards_emitter = flag(),
+                "WindMotion" => t.wind = index(),
+                "WindAngleChangeMin" => t.wind_change[0] = real(),
+                "WindAngleChangeMax" => t.wind_change[1] = real(),
+                "WindPingPongStartAngleMin" => t.wind_start[0] = real(),
+                "WindPingPongStartAngleMax" => t.wind_start[1] = real(),
+                "WindPingPongEndAngleMin" => t.wind_end[0] = real(),
+                "WindPingPongEndAngleMax" => t.wind_end[1] = real(),
+                _ => {}
+            }
+        }
+        t
+    }
+}
+
+/// `ParticleSystemFXNugget`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Nugget {
+    pub name: String,
+    count: i32,
+    offset: [f32; 3],
+    radius: Range,
+    height: Range,
+    /// InitialDelay in msec (-1: keep the system's own).
+    delay: Range,
+    rotate: [f32; 3],
+    orient: bool,
+    attach: bool,
+    ground: bool,
+}
+impl Nugget {
+    fn parse(fields: &[Entry]) -> Option<Self> {
+        let mut n = Nugget {
+            name: String::new(),
+            count: 1,
+            offset: [0.0; 3],
+            radius: Range::default(),
+            height: Range::default(),
+            delay: Range(-1.0, -1.0),
+            rotate: [0.0; 3],
+            orient: false,
+            attach: false,
+            ground: false,
+        };
+        for e in fields {
+            let r = reals(&e.value);
+            let at = |k: usize| r.get(k).copied().unwrap_or(0.0);
+            let flag = matches!(e.value, Value::Bool(true));
+            match e.token.as_str() {
+                "Name" => n.name = text(&e.value).unwrap_or_default().to_owned(),
+                "Count" => n.count = at(0) as i32,
+                "Offset" => n.offset = [at(0), at(1), at(2)],
+                "Radius" => n.radius = Range(at(0), at(1)),
+                "Height" => n.height = Range(at(0), at(1)),
+                "InitialDelay" => n.delay = Range(at(0), at(1)),
+                // INI::parseAngleReal: degrees in the file.
+                "RotateX" => n.rotate[0] = at(0).to_radians(),
+                "RotateY" => n.rotate[1] = at(0).to_radians(),
+                "RotateZ" => n.rotate[2] = at(0).to_radians(),
+                "OrientToObject" => n.orient = flag,
+                "AttachToObject" => n.attach = flag,
+                "CreateAtGroundHeight" => n.ground = flag,
+                _ => {}
+            }
+        }
+        (!n.name.is_empty()).then_some(n)
+    }
+}
+
+/// A weapon's client effects per veterancy level (parseAllVetLevels / parsePerVetLevel).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct WeaponFx {
+    pub exhaust: [Option<String>; 4],
+    pub detonation: [Option<String>; 4],
+    pub fire: [Option<String>; 4],
+}
+
+/// The stock particle templates, FX lists and weapon effects.
+#[derive(Debug, Default)]
+pub struct Library {
+    pub templates: HashMap<String, Arc<Template>>,
+    pub fx: HashMap<String, Vec<Nugget>>,
+    pub weapons: HashMap<String, WeaponFx>,
+    /// Per ThingTemplate index: the weapon of each slot.
+    pub slots: Vec<[Option<String>; 3]>,
+    /// Per ThingTemplate index: MissileAIUpdate's IgnitionFX.
+    pub ignition: Vec<Option<String>>,
+    max_particles: usize,
+}
+impl Library {
+    pub fn load(catalog: &Catalog, templates: &[rsage_sim::objects::ThingTemplate]) -> Self {
+        let mut lib = Library {
+            max_particles: catalog
+                .definitions("StaticGameLOD", "High")
+                .last()
+                .and_then(|b| last(&b.fields, "MaxParticleCount"))
+                .and_then(|v| reals(v).first().copied())
+                .map_or(MAX_PARTICLES, |n| n as usize),
+            ..Default::default()
+        };
+        for block in catalog.of_kind("ParticleSystem") {
+            let t = Template::parse(block.name(), &block.fields);
+            lib.templates.insert(block.name().to_owned(), Arc::new(t));
+        }
+        for block in catalog.of_kind("FXList") {
+            let nuggets = block
+                .fields
+                .iter()
+                .filter(|e| e.token == "ParticleSystem")
+                .filter_map(|e| match &e.value {
+                    Value::Block { fields, .. } => Nugget::parse(fields),
+                    _ => None,
+                })
+                .collect();
+            lib.fx.insert(block.name().to_owned(), nuggets);
+        }
+        for block in catalog.of_kind("Weapon") {
+            let mut fx = WeaponFx::default();
+            for e in &block.fields {
+                let all = |slot: &mut [Option<String>; 4]| {
+                    let name = text(&e.value).filter(|s| !s.eq_ignore_ascii_case("None"));
+                    *slot = [0; 4].map(|_| name.map(str::to_owned));
+                };
+                let per = |slot: &mut [Option<String>; 4]| {
+                    let t = tokens(&e.value);
+                    let level = ["REGULAR", "VETERAN", "ELITE", "HEROIC"]
+                        .iter()
+                        .position(|l| t.first().is_some_and(|f| f.eq_ignore_ascii_case(l)));
+                    if let (Some(level), Some(name)) = (level, t.get(1)) {
+                        slot[level] =
+                            Some(name.clone()).filter(|s| !s.eq_ignore_ascii_case("None"));
+                    }
+                };
+                match e.token.as_str() {
+                    "ProjectileExhaust" => all(&mut fx.exhaust),
+                    "VeterancyProjectileExhaust" => per(&mut fx.exhaust),
+                    "ProjectileDetonationFX" => all(&mut fx.detonation),
+                    "VeterancyProjectileDetonationFX" => per(&mut fx.detonation),
+                    "FireFX" => all(&mut fx.fire),
+                    "VeterancyFireFX" => per(&mut fx.fire),
+                    _ => {}
+                }
+            }
+            lib.weapons.insert(block.name().to_owned(), fx);
+        }
+        let things = rsage_assets::data::Things::build(catalog).ok();
+        lib.ignition = templates
+            .iter()
+            .map(|t| {
+                let thing = things.as_ref()?.get(&t.name)?;
+                let module = thing
+                    .behaviors
+                    .iter()
+                    .find(|m| m.module.name == "MissileAIUpdate")?;
+                last(&module.module.fields, "IgnitionFX")
+                    .and_then(text)
+                    .map(str::to_owned)
+            })
+            .collect();
+        lib.slots = templates
+            .iter()
+            .map(|t| {
+                [0, 1, 2].map(|slot| {
+                    t.definitions
+                        .as_ref()
+                        .and_then(|d| d.slot(slot))
+                        .map(|w| w.weapon.clone())
+                })
+            })
+            .collect();
+        lib
+    }
+    /// The textures any system a weapon can start draws with.
+    pub fn textures(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .templates
+            .values()
+            .filter(|t| matches!(t.kind, Kind::Particle | Kind::Streak | Kind::VolumeParticle))
+            .map(|t| t.texture.to_ascii_lowercase())
+            .filter(|t| !t.is_empty())
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+}
+
+/// `Alpha1`..`Alpha8`, `Color1`..`Color8`.
+fn keyframe(token: &str, prefix: &str) -> Option<usize> {
+    let i: usize = token.strip_prefix(prefix)?.parse().ok()?;
+    (1..=MAX_KEYFRAMES).contains(&i).then_some(i)
+}
+fn text(value: &Value) -> Option<&str> {
+    match value {
+        Value::Str(s) => Some(s),
+        Value::Tokens(t) | Value::Strings(t) => t.first().map(String::as_str),
+        _ => None,
+    }
+}
+fn tokens(value: &Value) -> Vec<String> {
+    match value {
+        Value::Str(s) => s.split_whitespace().map(str::to_owned).collect(),
+        Value::Tokens(t) | Value::Strings(t) | Value::Flags(t) => t.clone(),
+        _ => vec![],
+    }
+}
+/// Numbers of a field, tolerating `R:`/`X:` labels (INI::parseRGBColor, parseCoord3D).
+fn reals(value: &Value) -> Vec<f32> {
+    match value {
+        Value::Real(r) => vec![*r],
+        Value::Int(i) | Value::Index(i) => vec![*i as f32],
+        Value::UInt(u) => vec![*u as f32],
+        Value::Reals(r) => r.clone(),
+        Value::Ints(i) => i.iter().map(|&i| i as f32).collect(),
+        _ => tokens(value)
+            .iter()
+            .filter_map(|t| t.rsplit(':').next()?.parse().ok())
+            .collect(),
+    }
+}
+fn last<'a>(fields: &'a [Entry], token: &str) -> Option<&'a Value> {
+    fields
+        .iter()
+        .rev()
+        .find(|e| e.token == token)
+        .map(|e| &e.value)
+}
+
+/// `GameClientRandomValueReal` from a client-only generator.
+struct Random(u64);
+impl Random {
+    fn real(&mut self, low: f32, high: f32) -> f32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        let unit = (self.0 >> 40) as f32 / (1u64 << 24) as f32;
+        low + (high - low) * unit
+    }
+    fn value(&mut self, r: Range) -> f32 {
+        if r.0 == r.1 { r.0 } else { self.real(r.0, r.1) }
+    }
+}
+
+fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+fn scale(a: [f32; 3], s: f32) -> [f32; 3] {
+    a.map(|v| v * s)
+}
+fn length(a: [f32; 3]) -> f32 {
+    (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
+}
+fn normalize(a: [f32; 3]) -> [f32; 3] {
+    let l = length(a);
+    if l > 0.0 { scale(a, 1.0 / l) } else { a }
+}
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+fn transform_point(m: &Matrix, p: [f32; 3]) -> [f32; 3] {
+    let r = m.rotate_vector(p);
+    let t = m.translation();
+    add(r, t)
+}
+fn set_translation(m: &mut Matrix, p: [f32; 3]) {
+    for (row, v) in m.0.iter_mut().zip(p) {
+        row[3] = v;
+    }
+}
+/// ParticleSys.cpp angleBetween.
+fn angle_between(a: [f32; 2], b: [f32; 2]) -> f32 {
+    let (la, lb) = (a[0].hypot(a[1]), b[0].hypot(b[1]));
+    if la == 0.0 || lb == 0.0 {
+        return 0.0;
+    }
+    let dot = a[0] * b[0] + a[1] * b[1];
+    if dot == 0.0 {
+        return if b[0] > 0.0 { PI } else { 0.0 };
+    }
+    let theta = (dot / (la * lb)).clamp(-1.0, 1.0).acos();
+    if b[0] > 0.0 { theta } else { -theta }
+}
+
+/// `ParticleInfo`: one particle's starting attributes.
+#[derive(Clone)]
+struct Info {
+    pos: [f32; 3],
+    vel: [f32; 3],
+    vel_damping: f32,
+    angular_damping: f32,
+    angle_z: f32,
+    angular_rate_z: f32,
+    lifetime: u32,
+    size: f32,
+    size_rate: f32,
+    size_rate_damping: f32,
+    alpha: [(f32, u32); MAX_KEYFRAMES],
+    color: [([f32; 3], u32); MAX_KEYFRAMES],
+    color_scale: f32,
+    emitter: [f32; 3],
+    up_towards_emitter: bool,
+    wind_randomness: f32,
+}
+
+/// `Particle`.
+#[derive(Clone)]
+pub struct Particle {
+    pub pos: [f32; 3],
+    vel: [f32; 3],
+    accel: [f32; 3],
+    pub angle: f32,
+    angular_rate: f32,
+    angular_damping: f32,
+    vel_damping: f32,
+    lifetime_left: u32,
+    created: u32,
+    pub size: f32,
+    size_rate: f32,
+    size_rate_damping: f32,
+    pub alpha: f32,
+    alpha_rate: f32,
+    alpha_target: usize,
+    alpha_keys: [(f32, u32); MAX_KEYFRAMES],
+    pub color: [f32; 3],
+    color_rate: [f32; 3],
+    color_target: usize,
+    color_keys: [([f32; 3], u32); MAX_KEYFRAMES],
+    color_scale: f32,
+    emitter: [f32; 3],
+    up_towards_emitter: bool,
+    wind_randomness: f32,
+    /// Creation order across all systems (the manager's per-priority lists).
+    serial: u64,
+    /// The PerParticleAttachedSystem this particle controls.
+    controls: Option<u32>,
+}
+impl Particle {
+    fn new(info: &Info, now: u32, serial: u64) -> Self {
+        let mut p = Particle {
+            pos: info.pos,
+            vel: info.vel,
+            accel: [0.0; 3],
+            angle: info.angle_z,
+            angular_rate: info.angular_rate_z,
+            angular_damping: info.angular_damping,
+            vel_damping: info.vel_damping,
+            lifetime_left: info.lifetime,
+            created: now,
+            size: info.size,
+            size_rate: info.size_rate,
+            size_rate_damping: info.size_rate_damping,
+            alpha: info.alpha[0].0,
+            alpha_rate: 0.0,
+            alpha_target: 1,
+            alpha_keys: info.alpha,
+            color: info.color[0].0,
+            color_rate: [0.0; 3],
+            color_target: 1,
+            color_keys: info.color,
+            color_scale: info.color_scale,
+            emitter: info.emitter,
+            up_towards_emitter: info.up_towards_emitter,
+            wind_randomness: info.wind_randomness,
+            serial,
+            controls: None,
+        };
+        p.compute_alpha_rate();
+        p.compute_color_rate();
+        p
+    }
+    fn compute_alpha_rate(&mut self) {
+        let t = self.alpha_target;
+        if t >= MAX_KEYFRAMES || self.alpha_keys[t].1 == 0 {
+            self.alpha_rate = 0.0;
+            return;
+        }
+        let delta = self.alpha_keys[t].0 - self.alpha_keys[t - 1].0;
+        let time = self.alpha_keys[t].1.wrapping_sub(self.alpha_keys[t - 1].1);
+        self.alpha_rate = delta / time as f32;
+    }
+    fn compute_color_rate(&mut self) {
+        let t = self.color_target;
+        if t >= MAX_KEYFRAMES || self.color_keys[t].1 == 0 {
+            self.color_rate = [0.0; 3];
+            return;
+        }
+        let time = self.color_keys[t].1.wrapping_sub(self.color_keys[t - 1].1) as f32;
+        self.color_rate =
+            [0, 1, 2].map(|i| (self.color_keys[t].0[i] - self.color_keys[t - 1].0[i]) / time);
+    }
+    fn target_frame(keys: &[impl Copy], target: usize, frame: impl Fn(usize) -> u32) -> u32 {
+        if target < keys.len() {
+            frame(target)
+        } else {
+            0
+        }
+    }
+    /// `Particle::update`: false once the particle dies.
+    fn update(&mut self, sys: &Emitter, wind_center: [f32; 3], now: u32) -> bool {
+        self.vel = add(self.vel, self.accel);
+        self.vel = scale(self.vel, self.vel_damping);
+        self.pos = add(self.pos, add(self.vel, sys.drift));
+        if sys.template.wind != 1 {
+            self.wind_motion(sys.wind_angle, wind_center);
+        }
+        self.angle += self.angular_rate;
+        self.angular_rate *= self.angular_damping;
+        if self.up_towards_emitter {
+            let dir = [self.pos[0] - self.emitter[0], self.pos[1] - self.emitter[1]];
+            self.angle = angle_between([0.0, 1.0], dir) + PI;
+        }
+        self.size += self.size_rate;
+        self.size_rate *= self.size_rate_damping;
+        let shader = sys.template.shader;
+        if shader != Shader::Additive {
+            self.alpha += self.alpha_rate;
+            let target = self.alpha_target;
+            let frame = Self::target_frame(&self.alpha_keys, target, |t| self.alpha_keys[t].1);
+            if frame != 0 {
+                if now.wrapping_sub(self.created) >= frame {
+                    self.alpha = self.alpha_keys[target].0;
+                    self.alpha_target += 1;
+                    self.compute_alpha_rate();
+                }
+            } else {
+                self.alpha_rate = 0.0;
+            }
+            self.alpha = self.alpha.clamp(0.0, 1.0);
+        }
+        self.color = add(self.color, self.color_rate);
+        let target = self.color_target;
+        let frame = Self::target_frame(&self.color_keys, target, |t| self.color_keys[t].1);
+        if frame != 0 {
+            if now.wrapping_sub(self.created) >= frame {
+                // can't set, because of colorscale
+                self.color_target += 1;
+                self.compute_color_rate();
+            }
+        } else {
+            self.color_rate = [0.0; 3];
+        }
+        self.color = self.color.map(|c| c + self.color_scale);
+        // The original clamps green below zero only when red is below zero.
+        let [r, g, b] = self.color;
+        self.color = [
+            r.clamp(0.0, 1.0),
+            if r < 0.0 { 0.0 } else { g.min(1.0) },
+            b.clamp(0.0, 1.0),
+        ];
+        self.accel = [0.0; 3];
+        if self.lifetime_left != 0 {
+            self.lifetime_left -= 1;
+            if self.lifetime_left == 0 {
+                return false;
+            }
+        }
+        !self.invisible(shader)
+    }
+    /// `Particle::doWindMotion`.
+    fn wind_motion(&mut self, angle: f32, center: [f32; 3]) {
+        let v = [
+            self.pos[0] - center[0],
+            self.pos[1] - center[1],
+            self.pos[2] - center[2],
+        ];
+        let (full, none) = (75.0, 200.0);
+        let distance = length(v);
+        if distance < none {
+            let mut strength = 2.0 * self.wind_randomness;
+            if distance > full {
+                strength *= 1.0 - (distance - full) / (none - full);
+            }
+            self.pos[0] += angle.cos() * strength;
+            self.pos[1] += angle.sin() * strength;
+        }
+    }
+    /// `Particle::isInvisible`.
+    fn invisible(&self, shader: Shader) -> bool {
+        let settled = Self::target_frame(&self.color_keys, self.color_target, |t| {
+            self.color_keys[t].1
+        }) == 0;
+        let [r, g, b] = self.color;
+        match shader {
+            Shader::Additive => settled && r + g + b <= 0.06,
+            Shader::Alpha => self.alpha < 0.02,
+            Shader::AlphaTest => false,
+            Shader::Multiply => settled && r * g * b > 0.95,
+            Shader::Invalid => true,
+        }
+    }
+}
+
+/// `ParticleSystem`.
+pub struct Emitter {
+    pub id: u32,
+    pub template: Arc<Template>,
+    pub particles: Vec<Particle>,
+    transform: Matrix,
+    is_identity: bool,
+    local: Matrix,
+    local_identity: bool,
+    pos: [f32; 3],
+    last_pos: [f32; 3],
+    first_pos: bool,
+    attached: Option<u32>,
+    /// Controlled by a particle of another system (PerParticleAttachedSystem).
+    controlled: bool,
+    stopped: bool,
+    destroyed: bool,
+    master: Option<u32>,
+    slave: Option<u32>,
+    delay_left: u32,
+    burst_delay_left: u32,
+    lifetime_left: u32,
+    forever: bool,
+    size_bonus: f32,
+    volume: [f32; 6],
+    wind_angle: f32,
+    wind_change: f32,
+    wind_start: f32,
+    wind_end: f32,
+    wind_to_end: bool,
+    drift: [f32; 3],
+}
+impl Emitter {
+    fn new(id: u32, template: Arc<Template>, rng: &mut Random) -> Self {
+        let t = &template;
+        let wind_start = rng.real(t.wind_start[0], t.wind_start[1]);
+        let wind_end = rng.real(t.wind_end[0], t.wind_end[1]);
+        Emitter {
+            id,
+            particles: vec![],
+            transform: IDENTITY,
+            is_identity: true,
+            local: IDENTITY,
+            local_identity: true,
+            pos: [0.0; 3],
+            last_pos: [0.0; 3],
+            first_pos: true,
+            attached: None,
+            controlled: false,
+            stopped: false,
+            destroyed: false,
+            master: None,
+            slave: None,
+            delay_left: rng.value(t.initial_delay) as u32,
+            burst_delay_left: 0,
+            lifetime_left: t.system_lifetime,
+            forever: t.system_lifetime == 0,
+            size_bonus: 0.0,
+            volume: t.volume,
+            wind_angle: rng.real(wind_start, wind_end),
+            wind_change: 0.15,
+            wind_start,
+            wind_end,
+            wind_to_end: true,
+            drift: t.drift,
+            template,
+        }
+    }
+    /// `ParticleSystem::destroy` (the slave is destroyed by the manager).
+    fn destroy(&mut self) {
+        self.destroyed = true;
+    }
+    fn set_position(&mut self, p: [f32; 3]) {
+        set_translation(&mut self.local, p);
+        self.local_identity = false;
+    }
+    fn unit_sphere(rng: &mut Random) -> [f32; 3] {
+        loop {
+            let p = [
+                rng.real(-1.0, 1.0),
+                rng.real(-1.0, 1.0),
+                rng.real(-1.0, 1.0),
+            ];
+            if p != [0.0; 3] {
+                return normalize(p);
+            }
+        }
+    }
+    /// `computeParticleVelocity` (ParticleScale 1).
+    fn velocity(&self, pos: [f32; 3], rng: &mut Random) -> [f32; 3] {
+        let v = &self.template.velocity;
+        match self.template.velocity_type {
+            1 => [rng.value(v[0]), rng.value(v[1]), rng.value(v[2])],
+            2 => scale(Self::unit_sphere(rng), rng.value(v[0])),
+            3 => {
+                let speed = rng.value(v[0]);
+                let dir = loop {
+                    let d = [rng.real(-1.0, 1.0), rng.real(-1.0, 1.0), rng.real(0.0, 1.0)];
+                    if d != [0.0; 3] {
+                        break normalize(d);
+                    }
+                };
+                scale(dir, speed)
+            }
+            4 => {
+                let radial = rng.value(v[0]);
+                let angle = rng.real(0.0, TAU);
+                [radial * angle.cos(), radial * angle.sin(), rng.value(v[1])]
+            }
+            5 => {
+                let (speed, other) = (rng.value(v[0]), rng.value(v[1]));
+                match self.template.volume_type {
+                    5 => {
+                        let [x, y] = {
+                            let l = pos[0].hypot(pos[1]);
+                            if l > 0.0 {
+                                [pos[0] / l, pos[1] / l]
+                            } else {
+                                [pos[0], pos[1]]
+                            }
+                        };
+                        [speed * x, speed * y, other]
+                    }
+                    3 | 4 => scale(normalize(pos), speed),
+                    2 => {
+                        let along = normalize([
+                            self.volume[3] - self.volume[0],
+                            self.volume[4] - self.volume[1],
+                            self.volume[5] - self.volume[2],
+                        ]);
+                        let perp = cross([0.0, 0.0, 1.0], along);
+                        let up = cross(along, perp);
+                        add(scale(perp, speed), scale(up, other))
+                    }
+                    1 => scale(Self::unit_sphere(rng), speed),
+                    _ => [0.0; 3],
+                }
+            }
+            _ => [0.0; 3],
+        }
+    }
+    /// `computeParticlePosition` (ParticleScale 1).
+    fn position(&self, rng: &mut Random) -> [f32; 3] {
+        let v = &self.volume;
+        let hollow = self.template.hollow;
+        let line = |rng: &mut Random| {
+            let t = rng.real(0.0, 1.0);
+            [0, 1, 2].map(|i| v[i] + t * (v[i + 3] - v[i]))
+        };
+        match self.template.volume_type {
+            5 => {
+                let angle = rng.real(0.0, TAU);
+                let radius = if hollow { v[0] } else { rng.real(0.0, v[0]) };
+                let half = v[1] / 2.0;
+                [
+                    radius * angle.cos(),
+                    radius * angle.sin(),
+                    rng.real(-half, half),
+                ]
+            }
+            4 => {
+                let radius = if hollow { v[0] } else { rng.real(0.0, v[0]) };
+                scale(Self::unit_sphere(rng), radius)
+            }
+            // A hollow box falls through into LINE in the original.
+            3 if hollow => line(rng),
+            3 => [
+                rng.real(-v[0], v[0]),
+                rng.real(-v[1], v[1]),
+                rng.real(-v[2], v[2]),
+            ],
+            2 => line(rng),
+            _ => [0.0; 3],
+        }
+    }
+    /// `generateParticleInfo`.
+    fn info(&mut self, num: i32, count: i32, rng: &mut Random) -> Info {
+        let mut pos = self.position(rng);
+        let mut vel = self.velocity(pos, rng);
+        if !self.is_identity {
+            if self.first_pos {
+                self.last_pos = self.pos;
+                self.first_pos = false;
+            }
+            let f = 1.0 - num as f32 / count as f32;
+            let adjust = [0, 1, 2].map(|i| f * (self.pos[i] - self.last_pos[i]));
+            let p = transform_point(&self.transform, pos);
+            pos = [p[0] - adjust[0], p[1] - adjust[1], p[2] - adjust[2]];
+            vel = self.transform.rotate_vector(vel);
+        }
+        let t = self.template.clone();
+        let size = rng.value(t.size) + self.size_bonus;
+        let size_rate = rng.value(t.size_rate);
+        self.size_bonus += rng.value(t.start_size_rate);
+        if self.size_bonus != 0.0 {
+            self.size_bonus = self.size_bonus.min(MAX_SIZE_BONUS);
+        }
+        Info {
+            pos,
+            vel,
+            vel_damping: rng.value(t.vel_damping),
+            angular_damping: rng.value(t.angular_damping),
+            angle_z: rng.value(t.angle_z),
+            angular_rate_z: rng.value(t.angular_rate_z),
+            lifetime: rng.value(t.lifetime) as u32,
+            size,
+            size_rate,
+            size_rate_damping: rng.value(t.size_rate_damping),
+            alpha: t.alpha.map(|(r, f)| (rng.value(r), f)),
+            color: t.color,
+            color_scale: rng.value(Range(t.color_scale.0 / 255.0, t.color_scale.1 / 255.0)),
+            emitter: if self.is_identity {
+                [0.0; 3]
+            } else {
+                self.transform.translation()
+            },
+            up_towards_emitter: t.up_towards_emitter,
+            wind_randomness: rng.real(0.7, 1.3),
+        }
+    }
+    /// `updateWindMotion`.
+    fn update_wind(&mut self, rng: &mut Random) {
+        let t = self.template.clone();
+        match t.wind {
+            2 => {
+                let (start, end) = (self.wind_start, self.wind_end);
+                let half = (end - start) / 2.0;
+                let off_center = (half - self.wind_angle + start).abs();
+                let change = ((1.0 - off_center / half) * self.wind_change).max(0.005);
+                let flip = if self.wind_to_end {
+                    self.wind_angle += change;
+                    self.wind_angle >= end
+                } else {
+                    self.wind_angle -= change;
+                    self.wind_angle <= start
+                };
+                if flip {
+                    self.wind_to_end = !self.wind_to_end;
+                    self.wind_change = rng.real(t.wind_change[0], t.wind_change[1]);
+                    self.wind_start = rng.real(t.wind_start[0], t.wind_start[1]);
+                    self.wind_end = rng.real(t.wind_end[0], t.wind_end[1]);
+                }
+            }
+            3 => {
+                if self.wind_change == 0.0 {
+                    self.wind_change = rng.real(t.wind_change[0], t.wind_change[1]);
+                }
+                self.wind_angle += self.wind_change;
+                if self.wind_angle > TAU {
+                    self.wind_angle -= TAU;
+                } else if self.wind_angle < 0.0 {
+                    self.wind_angle += TAU;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// What the client needs from the world for one particle update.
+pub struct Scene<'a> {
+    pub core: &'a rsage_sim::objects::World,
+    pub local: Option<u32>,
+    pub reveal: bool,
+}
+impl Scene<'_> {
+    fn object(&self, id: u32) -> Option<(Matrix, [f32; 3])> {
+        let o = self.core.object(id)?;
+        let mut m = self.core.object_transform(id).unwrap_or(IDENTITY);
+        set_translation(&mut m, o.position);
+        Some((m, o.position))
+    }
+    /// `getShroudedStatus(local) >= OBJECTSHROUD_FOGGED` for an attached object.
+    fn object_fogged(&self, at: [f32; 3]) -> bool {
+        self.local.filter(|_| !self.reveal).is_some_and(|p| {
+            self.core
+                .shroud_status(p, [at[0], at[1]])
+                .is_some_and(|s| s != rsage_sim::shroud::Status::Clear)
+        })
+    }
+    fn ground(&self, x: f32, y: f32) -> f32 {
+        self.core
+            .terrain()
+            .and_then(|t| t.sample(x, y).ok())
+            .map_or(0.0, |s| s.height)
+    }
+}
+
+/// One tracked projectile: its weapon and the exhaust system attached to it.
+struct Tracked {
+    weapon: Option<String>,
+    level: usize,
+    exhaust: Option<u32>,
+    ignited: bool,
+}
+
+/// `ParticleSystemManager` plus the projectile hooks.
+pub struct Particles {
+    pub lib: Arc<Library>,
+    pub systems: Vec<Emitter>,
+    rng: Random,
+    next_id: u32,
+    serial: u64,
+    frame: u32,
+    tracked: HashMap<u32, Tracked>,
+}
+impl Particles {
+    pub fn new(lib: Arc<Library>) -> Self {
+        Particles {
+            lib,
+            systems: vec![],
+            rng: Random(0x9E37_79B9_7F4A_7C15),
+            next_id: 0,
+            serial: 0,
+            frame: 0,
+            tracked: HashMap::new(),
+        }
+    }
+    pub fn reset(&mut self) {
+        self.systems.clear();
+        self.tracked.clear();
+    }
+    fn index(&self, id: u32) -> Option<usize> {
+        self.systems.iter().position(|s| s.id == id)
+    }
+    /// `createParticleSystem` (with its slave, `createSlaveSystem`).
+    pub fn create(&mut self, name: &str, slaves: bool) -> Option<u32> {
+        let template = self.lib.templates.get(name)?.clone();
+        self.next_id += 1;
+        let id = self.next_id;
+        let slave_name = template.slave.clone();
+        self.systems.push(Emitter::new(id, template, &mut self.rng));
+        if slaves && let Some(slave) = slave_name.and_then(|n| self.create(&n, true)) {
+            let s = self.index(slave).unwrap();
+            self.systems[s].master = Some(id);
+            let m = self.index(id).unwrap();
+            self.systems[m].slave = Some(slave);
+        }
+        Some(id)
+    }
+    fn destroy(&mut self, id: u32) {
+        let mut next = Some(id);
+        while let Some(id) = next {
+            next = None;
+            if let Some(i) = self.index(id) {
+                self.systems[i].destroy();
+                next = self.systems[i].slave;
+            }
+        }
+    }
+    /// `FXList::doFXPos` for the ParticleSystem nuggets.
+    pub fn fx_at(&mut self, fx: &str, at: [f32; 3], mtx: &Matrix, scene: &Scene) {
+        let lib = self.lib.clone();
+        let Some(nuggets) = lib.fx.get(fx) else {
+            return;
+        };
+        if let Some(p) = scene.local.filter(|_| !scene.reveal)
+            && scene
+                .core
+                .shroud_status(p, [at[0], at[1]])
+                .is_some_and(|s| s != rsage_sim::shroud::Status::Clear)
+        {
+            return;
+        }
+        for n in nuggets {
+            let offset = mtx.rotate_vector(n.offset);
+            for _ in 0..n.count {
+                let Some(id) = self.create(&n.name, true) else {
+                    break;
+                };
+                let radius = self.rng.value(n.radius);
+                let angle = self.rng.real(0.0, TAU);
+                let mut pos = [
+                    at[0] + offset[0] + radius * angle.cos(),
+                    at[1] + offset[1] + radius * angle.sin(),
+                    0.0,
+                ];
+                pos[2] = if n.ground {
+                    scene.ground(pos[0], pos[1])
+                } else {
+                    at[2] + offset[2] + self.rng.value(n.height)
+                };
+                let delay = self.rng.value(n.delay);
+                let i = self.index(id).unwrap();
+                let s = &mut self.systems[i];
+                if n.orient {
+                    s.local = *mtx;
+                    s.local_identity = false;
+                }
+                for (axis, &theta) in n.rotate.iter().enumerate() {
+                    if theta != 0.0 {
+                        match axis {
+                            0 => s.local.rotate_x(theta),
+                            1 => s.local.rotate_y(theta),
+                            _ => s.local.rotate_z(theta),
+                        }
+                        s.local_identity = false;
+                    }
+                }
+                s.set_position(pos);
+                if delay >= 0.0 {
+                    // REAL_TO_INT_CEIL(ConvertDurationFromMsecsToFrames).
+                    s.delay_left = (delay * 30.0 / 1000.0).ceil() as u32;
+                }
+            }
+        }
+    }
+    /// `createAttachedParticleSystemID`.
+    fn attach(&mut self, name: &str, object: u32) -> Option<u32> {
+        let id = self.create(name, true)?;
+        let i = self.index(id)?;
+        self.systems[i].attached = Some(object);
+        Some(id)
+    }
+    /// One logic frame: the projectile hooks, then `ParticleSystemManager::update`.
+    pub fn step(&mut self, scene: &Scene) {
+        self.frame = scene.core.tick();
+        self.hooks(scene);
+        self.update(scene);
+    }
+    fn hooks(&mut self, scene: &Scene) {
+        let core = scene.core;
+        let lib = self.lib.clone();
+        let mut fresh = vec![];
+        for o in core.objects() {
+            let id = o.actor.id;
+            if self.tracked.contains_key(&id) {
+                continue;
+            }
+            let Some(launcher) = core.projectile_launcher(id) else {
+                continue;
+            };
+            let source = core.object(launcher);
+            let weapon = source.and_then(|s| lib.slots.get(s.template)?[s.current_slot()].clone());
+            let level = core
+                .veterancy_of(launcher)
+                .map_or(0, |(_, l)| usize::from(l).min(3));
+            fresh.push((id, weapon.clone(), level));
+            self.tracked.insert(
+                id,
+                Tracked {
+                    weapon,
+                    level,
+                    exhaust: None,
+                    ignited: false,
+                },
+            );
+        }
+        // fireWeaponTemplate's FireFX: handleWeaponFireFX finds no bone, so the
+        // nuggets play where the shell leaves, oriented as it leaves.
+        for (id, weapon, level) in fresh {
+            let fx = weapon.and_then(|w| lib.weapons.get(&w)?.fire[level].clone());
+            if let (Some(fx), Some((m, at))) = (fx, scene.object(id)) {
+                self.fx_at(&fx, at, &m, scene);
+            }
+        }
+        for &(id, at) in core.detonations() {
+            let Some(t) = self.tracked.get(&id) else {
+                continue;
+            };
+            let fx = t
+                .weapon
+                .as_ref()
+                .and_then(|w| lib.weapons.get(w)?.detonation[t.level].clone());
+            let m = scene.object(id).map_or(IDENTITY, |(m, _)| m);
+            if let Some(fx) = fx {
+                self.fx_at(&fx, at, &m, scene);
+            }
+        }
+        let now = core.tick();
+        let ids: Vec<u32> = self.tracked.keys().copied().collect();
+        for id in ids {
+            if core.object(id).is_none() {
+                self.tracked.remove(&id);
+                continue;
+            }
+            let Some(m) = core.missile(id) else {
+                continue;
+            };
+            use rsage_sim::missile::State;
+            let t = self.tracked.get_mut(&id).unwrap();
+            if !t.ignited && m.state >= State::Ignition {
+                // doIgnitionState: FXList::doFXObj(IgnitionFX), then the exhaust
+                // follows the missile.
+                t.ignited = true;
+                let fx = core
+                    .object(id)
+                    .and_then(|o| lib.ignition.get(o.template)?.clone());
+                if let (Some(fx), Some((m, at))) = (fx, scene.object(id)) {
+                    self.fx_at(&fx, at, &m, scene);
+                }
+                let t = self.tracked.get_mut(&id).unwrap();
+                let name = t
+                    .weapon
+                    .as_ref()
+                    .and_then(|w| lib.weapons.get(w)?.exhaust[t.level].clone());
+                if let Some(name) = name {
+                    let exhaust = self.attach(&name, id);
+                    self.tracked.get_mut(&id).unwrap().exhaust = exhaust;
+                }
+            } else if t.exhaust.is_some()
+                && matches!(m.state, State::AttackNoTurn | State::Attack)
+                && now >= m.fuel_expiration
+            {
+                // doAttackState's tossExhaust once the fuel runs out.
+                let exhaust = t.exhaust.take().unwrap();
+                self.destroy(exhaust);
+            }
+        }
+    }
+    /// `ParticleSystemManager::update`: each system in creation order.
+    fn update(&mut self, scene: &Scene) {
+        let mut control: HashMap<u32, [f32; 3]> = HashMap::new();
+        let mut dead = vec![];
+        let mut i = 0;
+        while i < self.systems.len() {
+            if !self.update_system(i, scene, &mut control) {
+                dead.push(self.systems[i].id);
+            }
+            i += 1;
+        }
+        for id in dead {
+            let Some(i) = self.index(id) else { continue };
+            let s = self.systems.remove(i);
+            // ~ParticleSystem: detach from the master/slave and the control particle.
+            for other in &mut self.systems {
+                if other.slave == Some(id) {
+                    other.slave = None;
+                }
+                if other.master == Some(id) {
+                    other.master = None;
+                }
+                for p in &mut other.particles {
+                    if p.controls == Some(id) {
+                        p.controls = None;
+                    }
+                }
+            }
+            for p in s.particles.iter().filter_map(|p| p.controls) {
+                self.destroy(p);
+            }
+        }
+    }
+    /// `ParticleSystem::update`: false when the system is done.
+    fn update_system(
+        &mut self,
+        i: usize,
+        scene: &Scene,
+        control: &mut HashMap<u32, [f32; 3]>,
+    ) -> bool {
+        let now = self.frame;
+        let rng = &mut self.rng;
+        let s = &mut self.systems[i];
+        if s.delay_left > 0 {
+            s.delay_left -= 1;
+            return true;
+        }
+        if s.template.wind != 1 {
+            s.update_wind(rng);
+        }
+        let mut parent = None;
+        let mut shrouded = false;
+        if let Some(object) = s.attached {
+            match scene.object(object) {
+                Some((m, at)) => {
+                    shrouded = scene.object_fogged(at);
+                    parent = Some(m);
+                    s.last_pos = s.pos;
+                    s.pos = at;
+                }
+                None => {
+                    s.attached = None;
+                    let id = s.id;
+                    self.destroy(id);
+                }
+            }
+        }
+        let s = &mut self.systems[i];
+        if let Some(parent) = parent {
+            s.transform = if s.local_identity {
+                parent
+            } else {
+                Matrix::mul(&parent, &s.local)
+            };
+            s.is_identity = false;
+        } else if !s.local_identity {
+            s.transform = s.local;
+            s.is_identity = false;
+        } else {
+            s.is_identity = true;
+        }
+        if s.controlled {
+            if let Some(&at) = control.get(&s.id) {
+                set_translation(&mut s.transform, at);
+                s.is_identity = false;
+                s.last_pos = s.pos;
+                s.pos = at;
+            } else {
+                s.controlled = false;
+            }
+        }
+        let mut emitted: Vec<(Info, Option<Info>)> = vec![];
+        let total: usize = self.systems.iter().map(|s| s.particles.len()).sum();
+        let max = self.lib.max_particles;
+        let rng = &mut self.rng;
+        let s = &mut self.systems[i];
+        let has_slave = s.slave.is_some();
+        if !s.destroyed
+            && (s.forever || s.lifetime_left > 0)
+            && !shrouded
+            && !s.stopped
+            && s.master.is_none()
+        {
+            if s.burst_delay_left == 0 {
+                let count = rng.value(s.template.burst_count) as i32;
+                for n in 0..count {
+                    let info = s.info(n, count, rng);
+                    if s.template.above_ground_only
+                        && info.pos[2] < scene.ground(info.pos[0], info.pos[1])
+                    {
+                        continue;
+                    }
+                    // mergeRelatedParticleSystems draws a fresh master info.
+                    let merge = has_slave.then(|| s.info(1, 1, rng));
+                    emitted.push((info, merge));
+                }
+                s.burst_delay_left = rng.value(s.template.burst_delay) as u32;
+            } else {
+                s.burst_delay_left -= 1;
+            }
+        }
+        let (id, slave, priority, attached) = {
+            let s = &self.systems[i];
+            (
+                s.id,
+                s.slave,
+                s.template.priority,
+                s.template.attached.clone(),
+            )
+        };
+        let mut total = total;
+        for (info, merge) in emitted {
+            if !self.make_room(&mut total, max, priority) {
+                continue;
+            }
+            self.serial += 1;
+            let mut p = Particle::new(&info, now, self.serial);
+            total += 1;
+            if let Some(name) = &attached
+                && let Some(controlled) = self.create(name, true)
+            {
+                let c = self.index(controlled).unwrap();
+                self.systems[c].controlled = true;
+                control.insert(controlled, info.pos);
+                p.controls = Some(controlled);
+            }
+            let me = self.index(id).unwrap();
+            self.systems[me].particles.push(p);
+            if let (Some(slave), Some(mut merged)) = (slave, merge)
+                && let Some(si) = self.index(slave)
+            {
+                let rng = &mut self.rng;
+                let slave_info = self.systems[si].info(1, 1, rng);
+                let offset = self.systems[si].template.slave_offset;
+                merged.lifetime = slave_info.lifetime;
+                merged.size *= slave_info.size;
+                merged.size_rate *= slave_info.size_rate;
+                merged.size_rate_damping *= slave_info.size_rate_damping;
+                merged.angle_z = slave_info.angle_z;
+                merged.angular_rate_z = slave_info.angular_rate_z;
+                merged.angular_damping = slave_info.angular_damping;
+                merged.alpha = slave_info.alpha;
+                merged.color = slave_info.color;
+                merged.color_scale = slave_info.color_scale;
+                merged.pos = add(merged.pos, offset);
+                if self.make_room(&mut total, max, self.systems[si].template.priority) {
+                    self.serial += 1;
+                    let p = Particle::new(&merged, now, self.serial);
+                    total += 1;
+                    let si = self.index(slave).unwrap();
+                    self.systems[si].particles.push(p);
+                }
+            }
+        }
+        let i = self.index(id).unwrap();
+        let mut gone = vec![];
+        {
+            let s = &mut self.systems[i];
+            let gravity = s.template.gravity;
+            let mut center = s.local.translation();
+            if let Some(attached) = s.attached
+                && let Some((_, at)) = scene.object(attached)
+            {
+                center = add(center, at);
+            }
+            let mut particles = std::mem::take(&mut s.particles);
+            particles.retain_mut(|p| {
+                if gravity != 0.0 {
+                    p.accel[2] += gravity;
+                }
+                let alive = p.update(s, center, now);
+                if let Some(c) = p.controls {
+                    if alive {
+                        control.insert(c, p.pos);
+                    } else {
+                        gone.push(c);
+                    }
+                }
+                alive
+            });
+            s.particles = particles;
+        }
+        for c in gone {
+            control.remove(&c);
+            self.destroy(c);
+        }
+        let s = &mut self.systems[i];
+        if s.destroyed && s.particles.is_empty() {
+            return false;
+        }
+        if !s.forever {
+            s.lifetime_left = s.lifetime_left.saturating_sub(1);
+            if !s.particles.is_empty() {
+                return true;
+            }
+            if s.lifetime_left == 0 {
+                return false;
+            }
+        }
+        true
+    }
+    /// `createParticle`'s MaxParticleCount check: past the limit the original removes
+    /// that many of the oldest lower-priority particles and still creates nothing.
+    fn make_room(&mut self, total: &mut usize, max: usize, priority: u8) -> bool {
+        if priority >= 13 {
+            return true;
+        }
+        if max == 0 {
+            return false;
+        }
+        let excess = total.saturating_sub(max);
+        if excess == 0 {
+            return true;
+        }
+        for _ in 0..excess {
+            let oldest = (1..priority).find_map(|level| {
+                self.systems
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, s)| s.template.priority == level)
+                    .flat_map(|(i, s)| {
+                        s.particles
+                            .iter()
+                            .enumerate()
+                            .map(move |(k, p)| (p.serial, i, k))
+                    })
+                    .min()
+            });
+            if let Some((_, i, k)) = oldest {
+                let p = self.systems[i].particles.remove(k);
+                if let Some(c) = p.controls {
+                    self.destroy(c);
+                }
+                *total -= 1;
+            }
+        }
+        false
+    }
+}
+
+/// One vertex of the particle pass, in view space (game x, z, y).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Vertex {
+    pub position: [f32; 3],
+    pub uv: [f32; 2],
+    pub color: [f32; 4],
+}
+/// A run of triangles sharing a texture and a shader.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Batch {
+    pub texture: String,
+    pub shader: Shader,
+    pub range: std::ops::Range<u32>,
+}
+
+/// `W3DParticleSystemManager::doParticles`: each system's particles as camera-facing
+/// quads (PointGroupClass QUADS, rotated by the quantized angle; flat on the ground
+/// when IsGroundAligned) or a STREAK line through them (StreakLineClass, u across the
+/// width). DRAWABLE and SMUDGE systems are not drawn.
+pub fn geometry(
+    particles: &Particles,
+    eye: [f32; 3],
+    right: [f32; 3],
+    up: [f32; 3],
+    lift: f32,
+) -> (Vec<Vertex>, Vec<Batch>) {
+    let view = |p: [f32; 3]| [p[0], p[2] + lift, p[1]];
+    let mut vertices: Vec<Vertex> = vec![];
+    let mut batches: Vec<Batch> = vec![];
+    for s in &particles.systems {
+        let t = &s.template;
+        if s.particles.is_empty()
+            || t.shader == Shader::Invalid
+            || !matches!(t.kind, Kind::Particle | Kind::Streak | Kind::VolumeParticle)
+        {
+            continue;
+        }
+        let start = vertices.len() as u32;
+        let rgba = |p: &Particle| [p.color[0], p.color[1], p.color[2], p.alpha];
+        if t.kind == Kind::Streak && s.particles.len() >= 2 {
+            let points: Vec<[f32; 3]> = s.particles.iter().map(|p| view(p.pos)).collect();
+            let n = points.len();
+            let edge = |k: usize| {
+                let (a, b) = (points[k.saturating_sub(1)], points[(k + 1).min(n - 1)]);
+                let along = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+                let to_eye = [
+                    eye[0] - points[k][0],
+                    eye[1] - points[k][1],
+                    eye[2] - points[k][2],
+                ];
+                let side = normalize(cross(along, to_eye));
+                scale(side, s.particles[k].size / 2.0)
+            };
+            for k in 0..n - 1 {
+                let (sa, sb) = (edge(k), edge(k + 1));
+                let (a, b) = (points[k], points[k + 1]);
+                let (ca, cb) = (rgba(&s.particles[k]), rgba(&s.particles[k + 1]));
+                let v = |p: [f32; 3], u: f32, color: [f32; 4]| Vertex {
+                    position: p,
+                    uv: [u, 0.0],
+                    color,
+                };
+                let (a0, a1) = (v(add(a, sa), 0.0, ca), v(add(a, scale(sa, -1.0)), 1.0, ca));
+                let (b0, b1) = (v(add(b, sb), 0.0, cb), v(add(b, scale(sb, -1.0)), 1.0, cb));
+                vertices.extend([a0, a1, b1, a0, b1, b0]);
+            }
+        } else {
+            for p in &s.particles {
+                let c = view(p.pos);
+                // The uint8 angle of the point group's orientation table.
+                let q = ((p.angle * 255.0 / TAU) as i32 as u8) as f32 * TAU / 256.0;
+                let (sin, cos) = q.sin_cos();
+                let (x_axis, y_axis) = if t.ground_aligned {
+                    ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0])
+                } else {
+                    (right, up)
+                };
+                let corner = |x: f32, y: f32, uv: [f32; 2]| {
+                    let (rx, ry) = (x * cos - y * sin, x * sin + y * cos);
+                    Vertex {
+                        position: add(
+                            c,
+                            add(scale(x_axis, rx * p.size), scale(y_axis, ry * p.size)),
+                        ),
+                        uv,
+                        color: rgba(p),
+                    }
+                };
+                let q0 = corner(-0.5, 0.5, [0.0, 0.0]);
+                let q1 = corner(-0.5, -0.5, [0.0, 1.0]);
+                let q2 = corner(0.5, -0.5, [1.0, 1.0]);
+                let q3 = corner(0.5, 0.5, [1.0, 0.0]);
+                vertices.extend([q0, q1, q2, q0, q2, q3]);
+            }
+        }
+        let end = vertices.len() as u32;
+        if end == start {
+            continue;
+        }
+        let texture = t.texture.to_ascii_lowercase();
+        match batches.last_mut() {
+            Some(b) if b.texture == texture && b.shader == t.shader && b.range.end == start => {
+                b.range.end = end;
+            }
+            _ => batches.push(Batch {
+                texture,
+                shader: t.shader,
+                range: start..end,
+            }),
+        }
+    }
+    (vertices, batches)
+}
+
+/// A decoded particle texture (top mip, RGBA8).
+pub struct Image {
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+/// The stock textures of every drawn particle template.
+pub fn load_textures(lib: &Library, vfs: &rsage_assets::vfs::VirtualFileSystem) -> Vec<Image> {
+    lib.textures()
+        .into_iter()
+        .filter_map(|name| {
+            let t = rsage_assets::texture::load(vfs, &name).ok()?;
+            Some(Image {
+                name,
+                width: t.image.width,
+                height: t.image.height,
+                rgba: t.image.rgba,
+            })
+        })
+        .collect()
+}
+
+const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 3] =
+    wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x4];
+
+/// The particle pass: one pipeline per sprite shader, depth tested without writes.
+pub struct Gpu {
+    pipelines: Vec<(Shader, wgpu::RenderPipeline)>,
+    textures: HashMap<String, wgpu::BindGroup>,
+    buffer: wgpu::Buffer,
+    capacity: u64,
+}
+impl Gpu {
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        camera: &wgpu::BindGroupLayout,
+        images: &[Image],
+    ) -> Self {
+        use wgpu::util::DeviceExt;
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("particle sprite layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("particle sprite clamp"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let bind = |width, height, rgba: &[u8]| {
+            let view = device
+                .create_texture_with_data(
+                    queue,
+                    &wgpu::TextureDescriptor {
+                        label: Some("particle sprite"),
+                        size: wgpu::Extent3d {
+                            width,
+                            height,
+                            depth_or_array_layers: 1,
+                        },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                        view_formats: &[],
+                    },
+                    wgpu::util::TextureDataOrder::LayerMajor,
+                    rgba,
+                )
+                .create_view(&Default::default());
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("particle sprite"),
+                layout: &layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&sampler),
+                    },
+                ],
+            })
+        };
+        let textures = images
+            .iter()
+            .map(|i| (i.name.clone(), bind(i.width, i.height, &i.rgba)))
+            .collect();
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("particle pipeline layout"),
+            bind_group_layouts: &[Some(camera), Some(&layout)],
+            immediate_size: 0,
+        });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("particles"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("particle.wgsl").into()),
+        });
+        let vertex_layout = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<Vertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &VERTEX_ATTRIBUTES,
+        };
+        let component = |src, dst| wgpu::BlendComponent {
+            src_factor: src,
+            dst_factor: dst,
+            operation: wgpu::BlendOperation::Add,
+        };
+        use wgpu::BlendFactor as F;
+        let pipelines = [
+            (Shader::Additive, component(F::One, F::One), "fs_main"),
+            (
+                Shader::Alpha,
+                component(F::SrcAlpha, F::OneMinusSrcAlpha),
+                "fs_main",
+            ),
+            (
+                Shader::AlphaTest,
+                component(F::SrcAlpha, F::OneMinusSrcAlpha),
+                "fs_test",
+            ),
+            (Shader::Multiply, component(F::Zero, F::Src), "fs_main"),
+        ]
+        .map(|(kind, color, entry)| {
+            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("particle sprites"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: Default::default(),
+                    buffers: std::slice::from_ref(&vertex_layout),
+                },
+                primitive: Default::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(wgpu::BlendState {
+                            color,
+                            alpha: component(F::Zero, F::One),
+                        }),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            });
+            (kind, pipeline)
+        })
+        .into();
+        let capacity = 4096 * std::mem::size_of::<Vertex>() as u64;
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("particle vertices"),
+            contents: &vec![0; capacity as usize],
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        });
+        Gpu {
+            pipelines,
+            textures,
+            buffer,
+            capacity,
+        }
+    }
+    /// Upload this frame's particle vertices (before the pass begins).
+    pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, vertices: &[Vertex]) {
+        let bytes: &[u8] = bytemuck::cast_slice(vertices);
+        if bytes.len() as u64 > self.capacity {
+            self.capacity = (bytes.len() as u64).next_power_of_two();
+            self.buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("particle vertices"),
+                size: self.capacity,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+        }
+        if !bytes.is_empty() {
+            queue.write_buffer(&self.buffer, 0, bytes);
+        }
+    }
+    /// Draw the uploaded batches; the camera is bound at group 0.
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, batches: &[Batch]) {
+        if batches.is_empty() {
+            return;
+        }
+        pass.set_vertex_buffer(0, self.buffer.slice(..));
+        for b in batches {
+            let Some((_, pipeline)) = self.pipelines.iter().find(|(s, _)| *s == b.shader) else {
+                continue;
+            };
+            pass.set_pipeline(pipeline);
+            // A texture missing from the install draws nothing.
+            let Some(texture) = self.textures.get(&b.texture) else {
+                continue;
+            };
+            pass.set_bind_group(1, texture, &[]);
+            pass.draw(b.range.clone(), 0..1);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Stock data: a powered Patriot's missiles trail MissileExhaust (with its MissileLenzflare
+    /// slave) while they fly and leave WeaponFX_RocketBuggyMissileDetonation's
+    /// explosion systems where they hit the Crusader.
+    #[test]
+    fn stock_patriot_missiles_trail_exhaust_and_explode() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id: u32, player: u32, unit: &str, at: [f32; 2]| {
+            serde_json::json!({"id": id, "player": player, "unit": unit,
+                "position": [at[0], at[1], 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+        };
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 300,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 1, "AmericaPatriotBattery", [500.0, 500.0]),
+                object(2, 2, "AmericaTankCrusader", [700.0, 500.0]),
+                object(3, 1, "AmericaPowerPlant", [500.0, 750.0])],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}],
+                "shroud_disabled": true},
+        });
+        let prepared = rsage_scenario::load_value(vfs, scenario).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let lib = Library::load(&catalog, &prepared.templates);
+        let patriot = prepared
+            .templates
+            .iter()
+            .position(|t| t.name == "AmericaPatriotBattery")
+            .unwrap();
+        let weapon = lib.slots[patriot][0].clone().unwrap();
+        let fx = &lib.weapons[&weapon];
+        assert_eq!(fx.exhaust[0].as_deref(), Some("MissileExhaust"));
+        assert_eq!(
+            fx.detonation[0].as_deref(),
+            Some("WeaponFX_RocketBuggyMissileDetonation")
+        );
+        assert!(lib.textures().contains(&"excontrail.tga".to_owned()));
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.particles = Some(Particles::new(Arc::new(lib)));
+        let (mut trailed, mut exploded) = (false, false);
+        for _ in 0..300 {
+            player.single_step();
+            let ps = player.particles.as_ref().unwrap();
+            let live = |name: &str| {
+                ps.systems
+                    .iter()
+                    .any(|s| s.template.name == name && !s.particles.is_empty())
+            };
+            trailed |= live("MissileExhaust") && live("MissileLenzflare");
+            exploded |= live("BuggyMissileExplosion");
+            assert!(ps.systems.iter().map(|s| s.particles.len()).sum::<usize>() <= 3000);
+        }
+        assert!(trailed, "a flying missile trails its exhaust");
+        assert!(exploded, "a detonation plays its explosion");
+        let ps = player.particles.as_ref().unwrap();
+        let [eye, right, up] = [[500.0, 300.0, 300.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+        let (vertices, batches) = geometry(ps, eye, right, up, 0.5);
+        assert_eq!(
+            batches.last().map_or(0, |b| b.range.end) as usize,
+            vertices.len()
+        );
+    }
+
+    fn template(fields: &[(&str, Value)]) -> Template {
+        let entries: Vec<Entry> = fields
+            .iter()
+            .map(|(t, v)| Entry {
+                token: (*t).to_owned(),
+                line: 0,
+                value: v.clone(),
+            })
+            .collect();
+        Template::parse("Test", &entries)
+    }
+    fn toks(s: &str) -> Value {
+        Value::Tokens(s.split_whitespace().map(str::to_owned).collect())
+    }
+
+    /// Synthetic: keyframes, the velocity union and a hollow box that falls into LINE.
+    #[test]
+    fn template_fields_follow_the_parse_table() {
+        let t = template(&[
+            ("Shader", Value::Index(2)),
+            ("Type", Value::Index(3)),
+            ("Alpha2", toks("0.5 1.0 12")),
+            ("Color2", toks("R:255 G:0 B:51 30")),
+            ("VelOrthoX", toks("1 2")),
+            ("VelOutward", toks("5 6")),
+            ("VolBoxHalfSize", Value::Reals(vec![1.0, 2.0, 3.0])),
+            ("VolCylinderLength", Value::Real(9.0)),
+        ]);
+        assert_eq!(t.shader, Shader::Alpha);
+        assert_eq!(t.kind, Kind::Streak);
+        assert_eq!(t.alpha[1], (Range(0.5, 1.0), 12));
+        assert_eq!(t.color[1], ([1.0, 0.0, 0.2], 30));
+        assert_eq!(t.velocity[0], Range(5.0, 6.0));
+        assert_eq!(t.volume[..3], [1.0, 9.0, 3.0]);
+    }
+
+    /// Synthetic: an additive particle fades along its color keys and dies once black;
+    /// alpha keys only apply to the other shaders.
+    #[test]
+    fn particles_follow_color_keys_and_die_when_invisible() {
+        let t = Arc::new(template(&[
+            ("Shader", Value::Index(1)),
+            ("Type", Value::Index(1)),
+            ("Lifetime", toks("100 100")),
+            ("Size", toks("2 2")),
+            ("SizeRate", toks("1 1")),
+            ("SizeRateDamping", toks("1 1")),
+            ("VelocityDamping", toks("1 1")),
+            ("AngularDamping", toks("1 1")),
+            ("BurstCount", toks("1 1")),
+            ("BurstDelay", toks("100 100")),
+            ("SystemLifetime", Value::UInt(1)),
+            ("Color1", toks("R:255 G:255 B:255 0")),
+            ("Color2", toks("R:0 G:0 B:0 10")),
+            ("Alpha1", toks("1 1 0")),
+            ("Alpha2", toks("0 0 10")),
+        ]));
+        let mut lib = Library::default();
+        lib.templates.insert("Test".into(), t);
+        lib.max_particles = 10;
+        let mut ps = Particles::new(Arc::new(lib));
+        let id = ps.create("Test", true).unwrap();
+        let mut frames = 0;
+        let player = crate::playback::tests::playback();
+        let scene = Scene {
+            core: player.world.core(),
+            local: None,
+            reveal: true,
+        };
+        ps.update(&scene);
+        let p = &ps.systems[0].particles[0];
+        assert_eq!(p.size, 3.0);
+        assert!((p.color[0] - 0.9).abs() < 1e-5, "{:?}", p.color);
+        assert_eq!(p.alpha, 1.0, "additive particles keep their first alpha");
+        while ps.index(id).is_some() {
+            ps.frame += 1;
+            ps.update(&scene);
+            frames += 1;
+            assert!(frames < 50);
+        }
+        assert_eq!(frames, 10, "black at the second key, then gone");
+    }
+}

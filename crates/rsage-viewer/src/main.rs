@@ -5,6 +5,7 @@ mod ghost;
 mod input;
 mod log;
 mod model;
+mod particles;
 mod playback;
 mod presentation;
 mod radar;
@@ -648,11 +649,17 @@ impl ApplicationHandler for App<'_> {
                     });
                 if let Some(renderer) = &mut self.renderer {
                     let (instances, extra) = self.terrain.instances(&self.player, ghost.as_ref());
-                    if let Err(error) = renderer.draw(
-                        &canvas,
-                        Some(&self.terrain.camera),
-                        self.terrain.frame(&instances, &extra),
-                    ) {
+                    let [eye, right, up] = self.terrain.camera.basis();
+                    let (vertices, batches) = self
+                        .player
+                        .particles
+                        .as_ref()
+                        .map_or_else(Default::default, |p| {
+                            particles::geometry(p, eye, right, up, terrain::FOOT)
+                        });
+                    let mut frame = self.terrain.frame(&instances, &extra);
+                    frame.particles = (&vertices, &batches);
+                    if let Err(error) = renderer.draw(&canvas, Some(&self.terrain.camera), frame) {
                         self.fail(event_loop, error);
                     }
                 }
@@ -1137,9 +1144,12 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         .or_else(rsage_assets::profile::local)
         .ok_or("no content profile; create artifacts/stock.json")?;
     let vfs = session.mount(&profile)?;
-    let (mut player, terrain) = prepare(vfs, &path, false)?;
+    let (mut player, mut terrain) = prepare(vfs, &path, false)?;
     player.paused = args.paused;
     let catalog = rsage_assets::data::Catalog::load(vfs)?;
+    let library = particles::Library::load(&catalog, &player.templates);
+    terrain.particle_images = particles::load_textures(&library, vfs);
+    player.particles = Some(particles::Particles::new(Arc::new(library)));
     let audio = audio::Audio::new(vfs, audio::Bank::load(&catalog, &player.templates)?, true);
     let cursors = cursor::Bank::load(&player.control_bar, vfs)?;
     let name = path.display().to_string();
@@ -1219,7 +1229,11 @@ mod animated_tests {
 mod shader_tests {
     #[test]
     fn shaders_parse_and_validate_without_a_device() {
-        for source in [include_str!("terrain.wgsl"), include_str!("shader.wgsl")] {
+        for source in [
+            include_str!("terrain.wgsl"),
+            include_str!("shader.wgsl"),
+            include_str!("particle.wgsl"),
+        ] {
             let module = naga::front::wgsl::parse_str(source).unwrap();
             naga::valid::Validator::new(
                 naga::valid::ValidationFlags::all(),

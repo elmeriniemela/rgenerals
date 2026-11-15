@@ -125,7 +125,8 @@ Countermeasure diversion is in [AIRCRAFT](AIRCRAFT.md#countermeasures).
 Jamming scatter,
 bridge layers, water surface
 heights, `MissileCallsOnDie`, PER_ATTACK
-pre-attack, ignition/exhaust/detonation FX and turret drawing. The
+pre-attack and turret drawing. The World records each step's weapon detonations for
+the viewer's ignition, exhaust and detonation FX ([VIEWER](VIEWER.md#particles)). The
 thrust and missile arithmetic follows the source; the moving-target lead uses the target's yaw (ground units).
 
 ## Base defenses: Patriot battery

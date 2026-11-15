@@ -33,6 +33,9 @@ pub struct System {
     pub(super) bounds: Vec<proj::Bounds>,
     pub(super) flights: BTreeMap<u32, Flight>,
     pub(super) missiles: BTreeMap<u32, crate::missile::Missile>,
+    /// The projectiles that detonated with a weapon during the last step, and where:
+    /// the client's ProjectileDetonationFX (fireWeaponTemplate). Not world state.
+    pub(super) detonations: Vec<(u32, [f32; 3])>,
 }
 impl System {
     pub fn missiles(&self) -> &BTreeMap<u32, crate::missile::Missile> {
@@ -166,6 +169,7 @@ impl World {
             bounds,
             flights: BTreeMap::new(),
             missiles: BTreeMap::new(),
+            detonations: vec![],
         });
         Ok(())
     }
@@ -456,6 +460,8 @@ impl World {
         let flight = flight.clone();
         let position = self.object(id).expect("detonating shell").position;
         self.blast_damage(&Blast::of_flight(id, &flight), position, emit);
+        let system = self.projectiles.as_mut().unwrap();
+        system.detonations.push((id, position));
         let calls_kill = self.object(id).is_some_and(|o| {
             o.modules.iter().any(
                 |m| matches!(m, ModuleData::Projectile { data, .. } if data.detonate_calls_kill),

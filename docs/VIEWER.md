@@ -283,3 +283,36 @@ Evidence: synthetic `audio::tests` and `playback::tests::ticks_collect_shot_cues
 local integration `stock_crusader_sounds_resolve_and_decode`, which resolves the
 Crusader's voices, gun and death sounds and decodes the stock WAV files without a
 device.
+
+## Particles
+
+Weapons start the stock client particle systems: a missile trails its
+`ProjectileExhaust` (MissileExhaust's contrail streak and lens flare for the Patriot),
+and a projectile's `ProjectileDetonationFX` and `FireFX` play their `ParticleSystem`
+nuggets. Particles are presentation only; they step once per logic frame after the
+world and never feed back into it.
+
+| Step | Original source | Rust |
+|---|---|---|
+| Templates | `ParticleSystemTemplate::m_fieldParseTable` in field order (the emission velocity and volume unions keep the last write); `parseRandomKeyframe`, `parseRGBColorKeyframe`; ColorScale / 255 | `particles::Template` |
+| FX lists | `ParticleSystemFXNugget`: Name, Count, Offset, Radius, Height, InitialDelay, RotateX/Y/Z, OrientToObject, AttachToObject, CreateAtGroundHeight; `FXList::doFXPos` skips cells not clear to the local player | `Particles::fx_at` |
+| Systems | `ParticleSystem::update`: initial delay, wind motion, attached-object transform with inter-frame emission adjustment, control particle, bursts, slave particles (`mergeRelatedParticleSystems` with SlavePosOffset), PerParticleAttachedSystem, gravity, system lifetime, destroy-after-particles | `Particles::update_system` |
+| Particles | `Particle::update` (drift, damping, wind, up-towards-emitter, size, alpha keys except ADDITIVE, color keys with ColorScale, the green clamp quirk) and `isInvisible`; `computeParticleVelocity`/`Position` including the hollow BOX fall-through into LINE | `Particle::update`, `Emitter::info` |
+| Limits | `createParticle` against the High StaticGameLOD MaxParticleCount (3000): past it the oldest lower-priority particles are removed and nothing is created; VeryHigh DynamicGameLOD skips nothing | `Particles::make_room` |
+| Hooks | `MissileAIUpdate::doIgnitionState` IgnitionFX and exhaust (per launcher veterancy), `tossExhaust` when the fuel runs out; `fireWeaponTemplate` detonation FX at the projectile; the World's per-step `detonations` | `Particles::hooks` |
+| Drawing | `W3DParticleSystemManager::doParticles`: PointGroupClass QUADS (full width = size, uint8 angle; flat when IsGroundAligned) and StreakLineClass through the particles (u across the width); additive, alpha, alpha-test and multiplicative sprite shaders, depth tested without writes | `particles::geometry`, `particles::Gpu` |
+
+Approximations: FireFX plays where the projectile appears, oriented as it leaves,
+since `handleWeaponFireFX` bone positions are not exposed; only projectile weapons
+play it. Random draws use a viewer-local generator. Streaks are camera-facing ribbons
+without the StreakRenderer's intersection merging.
+
+Not ported: DRAWABLE and SMUDGE (heat haze) particles, volume particles' depth layers,
+particle priorities' LOD skipping, BoneFX/ParticleSysBone and damage, death, crate and
+special power FX, gun muzzle FireFX, Ricochet and UseCallersRadius, the remaining FX
+nuggets (sound aside) and the stock textures missing from the install.
+
+Evidence: synthetic `particles::tests` (parse table, keyframes, invisibility) and local
+integration `stock_patriot_missiles_trail_exhaust_and_explode`, in which a powered
+Patriot's missiles trail MissileExhaust with MissileLenzflare and explode with
+BuggyMissileExplosion at the Crusader.

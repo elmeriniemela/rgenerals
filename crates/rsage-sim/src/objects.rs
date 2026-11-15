@@ -5021,6 +5021,9 @@ impl World {
     /// partition position coverage, frame increment. Scripts, players, radar and victory
     /// updates are not ported.
     pub fn step(&mut self, mut emit: impl FnMut(Event)) {
+        if let Some(p) = &mut self.projectiles {
+            p.detonations.clear();
+        }
         // GameLogic::update: TheScriptEngine->UPDATE() before the command list.
         self.update_scripts();
         while let Some(record) = self

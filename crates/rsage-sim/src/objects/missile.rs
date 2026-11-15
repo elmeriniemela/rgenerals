@@ -13,6 +13,22 @@ impl World {
     pub fn missile(&self, id: u32) -> Option<&Missile> {
         self.projectiles.as_ref()?.missiles.get(&id)
     }
+    /// The object that launched a flying shell or missile.
+    pub fn projectile_launcher(&self, id: u32) -> Option<u32> {
+        let p = self.projectiles.as_ref()?;
+        p.missiles
+            .get(&id)
+            .map(|m| m.launcher)
+            .or_else(|| p.flights.get(&id).map(|f| f.launcher))
+    }
+    /// The projectiles that detonated with their weapon during the last step and
+    /// where (handleProjectileDetonation): presentation reads them for the
+    /// weapon's ProjectileDetonationFX.
+    pub fn detonations(&self) -> &[(u32, [f32; 3])] {
+        self.projectiles
+            .as_ref()
+            .map_or(&[], |p| p.detonations.as_slice())
+    }
     pub(super) fn missile_mut(&mut self, id: u32) -> &mut Missile {
         self.projectiles
             .as_mut()
@@ -450,6 +466,12 @@ impl World {
     /// `MissileAIUpdate::detonate`.
     fn missile_detonate(&mut self, id: u32, emit: &mut impl FnMut(Event)) {
         let now = self.tick;
+        let m = self.missile(id).unwrap();
+        if m.weapon.is_some() {
+            let position = self.object(id).unwrap().position;
+            let system = self.projectiles.as_mut().unwrap();
+            system.detonations.push((id, position));
+        }
         let m = self.missile(id).unwrap();
         match &m.weapon {
             // handleProjectileDetonation without inflicting damage: only the OCL.

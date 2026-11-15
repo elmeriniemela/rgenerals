@@ -22,6 +22,8 @@ pub struct Playback {
     pub control_bar: rsage_scenario::templates::ControlBar,
     /// Sound cues of the ticks since the host last took them (presentation only).
     pub cues: Vec<crate::audio::Cue>,
+    /// Client particle systems, stepped after every logic frame (presentation only).
+    pub particles: Option<crate::particles::Particles>,
     initial: World,
     credit: u128,
     speed: usize,
@@ -48,6 +50,7 @@ impl Playback {
             paused: false,
             recent: vec![],
             cues: vec![],
+            particles: None,
             rifle: None,
             static_anim: vec![],
             templates: prepared.templates,
@@ -79,6 +82,9 @@ impl Playback {
         self.credit = 0;
         self.recent.clear();
         self.cues.clear();
+        if let Some(particles) = &mut self.particles {
+            particles.reset();
+        }
         if let Some(rifle) = &mut self.rifle {
             rifle.reset();
         }
@@ -121,6 +127,13 @@ impl Playback {
                 .into_iter()
                 .filter(|c| start > 0 || !matches!(c, crate::audio::Cue::Create(_))),
         );
+        if let Some(particles) = &mut self.particles {
+            particles.step(&crate::particles::Scene {
+                core: self.world.core(),
+                local: self.local,
+                reveal: false,
+            });
+        }
         if let Some(rifle) = &mut self.rifle
             && let Some(conditions) = self.world.conditions()
         {
