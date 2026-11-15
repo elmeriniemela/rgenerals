@@ -27,7 +27,10 @@ fn nearly_zero(a: f32) -> bool {
 }
 /// `Matrix3D(axis, angle).Rotate_Vector(v)`.
 fn rotate_about(axis: V3, angle: f32, v: V3) -> V3 {
-    let (c, s) = (angle.cos(), angle.sin());
+    let (c, s) = (
+        rsage_compat::numeric::cos(angle),
+        rsage_compat::numeric::sin(angle),
+    );
     let row0 = [
         axis[0] * axis[0] + c * (1.0 - axis[0] * axis[0]),
         axis[0] * axis[1] * (1.0 - c) - axis[2] * s,
@@ -138,7 +141,10 @@ mod tests {
     fn rotation_is_limited_by_the_maximum_angle() {
         let (angle, dir) = try_to_rotate(0.1, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
         assert_eq!(angle, 0.1);
-        assert!((dir[0] - 0.1f32.cos()).abs() < 1e-6 && (dir[1] - 0.1f32.sin()).abs() < 1e-6);
+        assert!(
+            (dir[0] - rsage_compat::numeric::cos(0.1f32)).abs() < 1e-6
+                && (dir[1] - rsage_compat::numeric::sin(0.1f32)).abs() < 1e-6
+        );
         let (angle, dir) = try_to_rotate(2.0, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
         assert!((angle - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
         // Inv_Sqrt is an approximation: the unit vector is not exactly 1.

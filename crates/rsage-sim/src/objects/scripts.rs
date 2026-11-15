@@ -165,11 +165,8 @@ impl World {
     fn script_boundary(&mut self, engine: &mut Engine, kind: &str, name: &str) {
         let note = format!("{kind} {name}");
         if !engine.unported.iter().any(|(n, _)| *n == note) {
+            self.boundary(0, format!("script: unported {note}"));
             engine.unported.push((note, self.tick));
-            self.boundary(
-                0,
-                "script: unported condition or action reached (once per name)",
-            );
         }
     }
     /// getPlayerFromAsciiString.
@@ -353,6 +350,19 @@ impl World {
         let registry = self.players.as_ref();
         let value = match c {
             Condition::True => true,
+            Condition::TeamEnteredAreaEntirely {
+                team,
+                area,
+                surfaces,
+            } => this.team_entered_area_entirely(engine, current, team, area, *surfaces),
+            // evaluateTeamOutsideAreaEntirely: !(inside entirely || inside partially);
+            // a team entirely inside is also partially inside.
+            Condition::TeamOutsideAreaEntirely {
+                team,
+                area,
+                surfaces,
+            } => !this.team_inside_area(engine, current, team, area, *surfaces),
+            Condition::TeamSomeFiring { team } => this.team_some_firing(engine, team),
             Condition::False => false,
             Condition::Flag { flag, value } => *engine.flag(flag) == *value,
             Condition::Counter {
@@ -722,6 +732,32 @@ impl World {
                 Action::TeamStop { team, disband } => self.team_stop(engine, team, *disband),
                 Action::TeamAttackArea { team, area } => {
                     self.team_attack_area(engine, current, team, area)
+                }
+                Action::SetRandomFrameTimer { counter, low, high } => {
+                    let frames = self.random.logic.int(*low, (*high).max(*low));
+                    let c = engine.counter(counter);
+                    c.value = frames;
+                    c.timer = true;
+                }
+                Action::TeamSetAttitude { team, attitude } => {
+                    self.team_set_attitude(engine, team, *attitude)
+                }
+                Action::TeamStopSequential { team } => self.team_stop_sequential(engine, team),
+                Action::RecruitTeam { team, radius } => self.recruit_team(engine, team, *radius),
+                // Only a sequential step waits; elsewhere the original asserts and
+                // does nothing.
+                Action::WaitForCommandButtonAll { .. } => {}
+                Action::BuildNearestTeam {
+                    player,
+                    object,
+                    team,
+                } => {
+                    if let (Some(p), Some(instance)) = (
+                        self.script_player(current, player),
+                        self.script_team(engine, team),
+                    ) {
+                        self.ai_build_nearest_team(p, object, instance);
+                    }
                 }
                 Action::TeamRecruitable { team, recruitable } => {
                     self.team_recruitable(engine, team, *recruitable)

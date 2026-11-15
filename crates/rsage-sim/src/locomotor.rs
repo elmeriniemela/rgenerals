@@ -425,7 +425,13 @@ impl Locomotor {
         };
         let rotated = normalize(angle + amount);
         if self.definition.air.is_some() {
-            self.air_rotation = Some(([rotated.cos(), rotated.sin()], rotated.to_bits()));
+            self.air_rotation = Some((
+                [
+                    rsage_compat::numeric::cos(rotated),
+                    rsage_compat::numeric::sin(rotated),
+                ],
+                rotated.to_bits(),
+            ));
         }
         rotated
     }
@@ -485,7 +491,14 @@ impl Locomotor {
         }
         let airborne = position[2] - ground > -9.0 * physics.definition().gravity;
         physics
-            .apply_motive_force([0.0; 3], [angle.cos(), angle.sin()], now)
+            .apply_motive_force(
+                [0.0; 3],
+                [
+                    rsage_compat::numeric::cos(angle),
+                    rsage_compat::numeric::sin(angle),
+                ],
+                now,
+            )
             .expect("zero motive force");
         let mut blocked = input.blocked;
         if blocked {
@@ -548,7 +561,12 @@ impl Locomotor {
         );
         physics.set_locomotor_braking(self.state.braking);
         if was_braking && distance > 0.001 {
-            let mut velocity = physics.forward_speed_2d([angle.cos(), angle.sin()]).abs();
+            let mut velocity = physics
+                .forward_speed_2d([
+                    rsage_compat::numeric::cos(angle),
+                    rsage_compat::numeric::sin(angle),
+                ])
+                .abs();
             if velocity < 10.0 / 30.0 {
                 velocity = 10.0 / 30.0;
             }
@@ -585,14 +603,17 @@ impl Locomotor {
         if offset == 0.0 {
             let angle = self.rotate(*position, angle, goal, rate);
             if let Some(w) = &mut self.state.wheels {
-                w.rotation = Some([angle.cos(), angle.sin()]);
+                w.rotation = Some([
+                    rsage_compat::numeric::cos(angle),
+                    rsage_compat::numeric::sin(angle),
+                ]);
                 w.angle_bits = angle.to_bits();
             }
             return angle;
         }
         let pivot = [
-            position[0] + angle.cos() * (offset * radius),
-            position[1] + angle.sin() * (offset * radius),
+            position[0] + rsage_compat::numeric::cos(angle) * (offset * radius),
+            position[1] + rsage_compat::numeric::sin(angle) * (offset * radius),
         ];
         let dx = goal[0] - pivot[0];
         let dy = goal[1] - pivot[1];
@@ -610,8 +631,8 @@ impl Locomotor {
         } else {
             0
         };
-        let c = amount.cos();
-        let s = amount.sin();
+        let c = rsage_compat::numeric::cos(amount);
+        let s = rsage_compat::numeric::sin(amount);
         // Matrix3D: Translate(pivot), Pre_Rotate_Z, Translate(-pivot), mul.
         let tx = pivot[0] + (c * -pivot[0] + -s * -pivot[1] + 0.0);
         let ty = pivot[1] + (s * -pivot[0] + c * -pivot[1] + 0.0);
@@ -624,7 +645,10 @@ impl Locomotor {
             .wheels
             .as_ref()
             .and_then(|w| w.rotation.filter(|_| w.angle_bits == angle.to_bits()))
-            .unwrap_or([angle.cos(), angle.sin()]);
+            .unwrap_or([
+                rsage_compat::numeric::cos(angle),
+                rsage_compat::numeric::sin(angle),
+            ]);
         let rotation = [
             c * old[0] + -s * old[1] + 0.0,
             s * old[0] + c * old[1] + 0.0,
@@ -651,7 +675,10 @@ impl Locomotor {
         let turn_speed = d.min_turn_speed.max(max_speed / 4.0);
         let mut desired_angle = atan2(input.goal[1] - position[1], input.goal[0] - position[0]);
         let mut rel = normalize(desired_angle - angle);
-        let mut actual = physics.forward_speed_2d([angle.cos(), angle.sin()]);
+        let mut actual = physics.forward_speed_2d([
+            rsage_compat::numeric::cos(angle),
+            rsage_compat::numeric::sin(angle),
+        ]);
         let mut backwards = false;
         let mut three_point = false;
         let w = self.state.wheels.as_mut().unwrap();
@@ -694,7 +721,10 @@ impl Locomotor {
             } else {
                 angle + amount
             };
-            let offset = [target.cos() * distance, target.sin() * distance];
+            let offset = [
+                rsage_compat::numeric::cos(target) * distance,
+                rsage_compat::numeric::sin(target) * distance,
+            ];
             let half = [
                 position[0] + offset[0] / 2.0,
                 position[1] + offset[1] / 2.0,
@@ -708,7 +738,14 @@ impl Locomotor {
             if !passable(half) || !passable(next) {
                 let angle = self.rotate_pivot(position, angle, input.goal, turn_rate);
                 physics
-                    .apply_motive_force([0.0; 3], [angle.cos(), angle.sin()], now)
+                    .apply_motive_force(
+                        [0.0; 3],
+                        [
+                            rsage_compat::numeric::cos(angle),
+                            rsage_compat::numeric::sin(angle),
+                        ],
+                        now,
+                    )
                     .unwrap();
                 return angle;
             }
@@ -771,8 +808,15 @@ impl Locomotor {
             }
             physics
                 .apply_motive_force(
-                    [force * angle.cos(), force * angle.sin(), 0.0],
-                    [angle.cos(), angle.sin()],
+                    [
+                        force * rsage_compat::numeric::cos(angle),
+                        force * rsage_compat::numeric::sin(angle),
+                        0.0,
+                    ],
+                    [
+                        rsage_compat::numeric::cos(angle),
+                        rsage_compat::numeric::sin(angle),
+                    ],
                     now,
                 )
                 .unwrap();
@@ -797,7 +841,10 @@ impl Locomotor {
         let dx = position[0] - input.goal[0];
         let dy = position[1] - input.goal[1];
         let mut goal_speed = (1.0 - coefficient) * input.desired_speed;
-        let actual = physics.forward_speed_2d([angle.cos(), angle.sin()]);
+        let actual = physics.forward_speed_2d([
+            rsage_compat::numeric::cos(angle),
+            rsage_compat::numeric::sin(angle),
+        ]);
         let slowdown_time = actual / self.braking();
         let slowdown_distance = (actual / 1.5) * slowdown_time;
         if dx * dx + dy * dy < (2.0 * 10.0) * (2.0 * 10.0) && coefficient > 0.05 {
@@ -840,8 +887,15 @@ impl Locomotor {
             }
             physics
                 .apply_motive_force(
-                    [force * angle.cos(), force * angle.sin(), 0.0],
-                    [angle.cos(), angle.sin()],
+                    [
+                        force * rsage_compat::numeric::cos(angle),
+                        force * rsage_compat::numeric::sin(angle),
+                        0.0,
+                    ],
+                    [
+                        rsage_compat::numeric::cos(angle),
+                        rsage_compat::numeric::sin(angle),
+                    ],
                     now,
                 )
                 .expect("bounded locomotor force");
@@ -859,7 +913,10 @@ impl Locomotor {
         if self.definition.downhill_only && position[2] < input.goal[2] {
             return angle;
         }
-        let actual_speed = physics.forward_speed_2d([angle.cos(), angle.sin()]);
+        let actual_speed = physics.forward_speed_2d([
+            rsage_compat::numeric::cos(angle),
+            rsage_compat::numeric::sin(angle),
+        ]);
         let mut desired_angle = atan2(input.goal[1] - position[1], input.goal[0] - position[0]);
         if self.definition.wander_width != 0.0 {
             let limit = PI / 8.0 * self.definition.wander_width;
@@ -880,8 +937,8 @@ impl Locomotor {
         // moveTowardsAngle constructs a point 1000 units away, then atan2s it
         // again. Keep the rounding in that round trip.
         let turn_goal = [
-            position[0] + desired_angle.cos() * 1000.0,
-            position[1] + desired_angle.sin() * 1000.0,
+            position[0] + rsage_compat::numeric::cos(desired_angle) * 1000.0,
+            position[1] + rsage_compat::numeric::sin(desired_angle) * 1000.0,
             position[2],
         ];
         let angle = self.rotate(position, angle, turn_goal, self.turn_rate(input.damaged));
@@ -909,8 +966,15 @@ impl Locomotor {
             }
             physics
                 .apply_motive_force(
-                    [force * angle.cos(), force * angle.sin(), 0.0],
-                    [angle.cos(), angle.sin()],
+                    [
+                        force * rsage_compat::numeric::cos(angle),
+                        force * rsage_compat::numeric::sin(angle),
+                        0.0,
+                    ],
+                    [
+                        rsage_compat::numeric::cos(angle),
+                        rsage_compat::numeric::sin(angle),
+                    ],
                     now,
                 )
                 .expect("bounded locomotor force");
@@ -927,9 +991,15 @@ impl Locomotor {
         physics: &mut Physics,
         input: Inputs,
     ) -> f32 {
-        let actual_speed = physics.forward_speed_2d([angle.cos(), angle.sin()]);
+        let actual_speed = physics.forward_speed_2d([
+            rsage_compat::numeric::cos(angle),
+            rsage_compat::numeric::sin(angle),
+        ]);
         // The force direction is the unit vector captured before rotating.
-        let mut force_direction = [angle.cos(), angle.sin()];
+        let mut force_direction = [
+            rsage_compat::numeric::cos(angle),
+            rsage_compat::numeric::sin(angle),
+        ];
         let mut goal_speed = input.desired_speed;
         let slide = self.definition.slide_into_place;
         let (gx, gy) = (input.goal[0] - position[0], input.goal[1] - position[1]);
@@ -973,7 +1043,10 @@ impl Locomotor {
             physics
                 .apply_motive_force(
                     [force * force_direction[0], force * force_direction[1], 0.0],
-                    [angle.cos(), angle.sin()],
+                    [
+                        rsage_compat::numeric::cos(angle),
+                        rsage_compat::numeric::sin(angle),
+                    ],
                     now,
                 )
                 .expect("bounded locomotor force");
@@ -1012,7 +1085,10 @@ impl Locomotor {
             physics
                 .apply_motive_force(
                     [0.0, 0.0, lift * physics.definition().mass],
-                    [angle.cos(), angle.sin()],
+                    [
+                        rsage_compat::numeric::cos(angle),
+                        rsage_compat::numeric::sin(angle),
+                    ],
                     now,
                 )
                 .expect("bounded locomotor lift");
@@ -1142,7 +1218,10 @@ impl Locomotor {
         // A zero acceleration flags the object as driven by a locomotor.
         let direction = |heading: [f32; 3]| {
             let (_, yaw) = crate::thrust::oriented(heading);
-            [yaw.cos(), yaw.sin()]
+            [
+                rsage_compat::numeric::cos(yaw),
+                rsage_compat::numeric::sin(yaw),
+            ]
         };
         physics
             .apply_motive_force([0.0; 3], direction(state.heading), now)
@@ -1323,7 +1402,10 @@ impl Locomotor {
             physics
                 .apply_motive_force(
                     [mass * accel[0], mass * accel[1], mass * accel[2]],
-                    [yaw.cos(), yaw.sin()],
+                    [
+                        rsage_compat::numeric::cos(yaw),
+                        rsage_compat::numeric::sin(yaw),
+                    ],
                     now,
                 )
                 .expect("bounded locomotor force");
@@ -1363,7 +1445,10 @@ impl Locomotor {
             let rotation = w
                 .rotation
                 .filter(|_| w.angle_bits == angle.to_bits())
-                .unwrap_or([angle.cos(), angle.sin()]);
+                .unwrap_or([
+                    rsage_compat::numeric::cos(angle),
+                    rsage_compat::numeric::sin(angle),
+                ]);
             let refreshed = atan2(rotation[1], rotation[0]);
             w.rotation = Some(rotation);
             w.angle_bits = refreshed.to_bits();
@@ -1372,12 +1457,21 @@ impl Locomotor {
             let rotation = self
                 .air_rotation
                 .filter(|(_, bits)| *bits == angle.to_bits())
-                .map_or([angle.cos(), angle.sin()], |(r, _)| r);
+                .map_or(
+                    [
+                        rsage_compat::numeric::cos(angle),
+                        rsage_compat::numeric::sin(angle),
+                    ],
+                    |(r, _)| r,
+                );
             let refreshed = atan2(rotation[1], rotation[0]);
             self.air_rotation = Some((rotation, refreshed.to_bits()));
             refreshed
         } else {
-            atan2(angle.sin(), angle.cos())
+            atan2(
+                rsage_compat::numeric::sin(angle),
+                rsage_compat::numeric::cos(angle),
+            )
         }
     }
     /// `locoUpdate_moveTowardsAngle` for locomotors with a zero minimum speed (every
@@ -1399,8 +1493,8 @@ impl Locomotor {
             t.maintain = None;
         }
         let goal = [
-            position[0] + goal_angle.cos() * 1000.0,
-            position[1] + goal_angle.sin() * 1000.0,
+            position[0] + rsage_compat::numeric::cos(goal_angle) * 1000.0,
+            position[1] + rsage_compat::numeric::sin(goal_angle) * 1000.0,
             position[2],
         ];
         self.maintain_pos = None;
@@ -1452,8 +1546,8 @@ impl Locomotor {
                 }
                 toward += aim;
                 let desired = [
-                    maintain[0] + toward.cos() * radius,
-                    maintain[1] + toward.sin() * radius,
+                    maintain[0] + rsage_compat::numeric::cos(toward) * radius,
+                    maintain[1] + rsage_compat::numeric::sin(toward) * radius,
                     maintain[2],
                 ];
                 let input = Inputs {
@@ -1471,7 +1565,10 @@ impl Locomotor {
             return angle;
         }
         if physics.motive(now) {
-            let actual_speed = physics.forward_speed_2d([angle.cos(), angle.sin()]);
+            let actual_speed = physics.forward_speed_2d([
+                rsage_compat::numeric::cos(angle),
+                rsage_compat::numeric::sin(angle),
+            ]);
             let min_speed = 1.0e-10_f32;
             let delta = min_speed - actual_speed;
             if delta.abs() > min_speed {
@@ -1492,8 +1589,15 @@ impl Locomotor {
                 }
                 physics
                     .apply_motive_force(
-                        [force * angle.cos(), force * angle.sin(), 0.0],
-                        [angle.cos(), angle.sin()],
+                        [
+                            force * rsage_compat::numeric::cos(angle),
+                            force * rsage_compat::numeric::sin(angle),
+                            0.0,
+                        ],
+                        [
+                            rsage_compat::numeric::cos(angle),
+                            rsage_compat::numeric::sin(angle),
+                        ],
                         now,
                     )
                     .expect("bounded locomotor force");

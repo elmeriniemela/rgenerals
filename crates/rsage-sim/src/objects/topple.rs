@@ -95,7 +95,7 @@ impl World {
             self.kill_object(id);
             return;
         }
-        let length = direction[0].hypot(direction[1]);
+        let length = rsage_compat::numeric::hypot(direction[0], direction[1]);
         let mut direction = if length > 0.0 {
             [direction[0] / length, direction[1] / length]
         } else {
@@ -106,7 +106,10 @@ impl World {
         let mut topple_angle = normalize_angle(atan2(direction[1], direction[0]));
         if data.left_or_right_only {
             topple_angle = angle_closest_to(current + PI / 2.0, current - PI / 2.0, topple_angle);
-            direction = [topple_angle.cos(), topple_angle.sin()];
+            direction = [
+                rsage_compat::numeric::cos(topple_angle),
+                rsage_compat::numeric::sin(topple_angle),
+            ];
             self.boundary(id, "topple: left-or-right pathfind removal not ported");
         }
         let desired = angle_closest_to(topple_angle + PI / 2.0, topple_angle - PI / 2.0, current);

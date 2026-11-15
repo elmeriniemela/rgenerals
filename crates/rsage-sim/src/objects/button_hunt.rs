@@ -202,7 +202,10 @@ impl World {
             {
                 continue;
             }
-            let center = (o.position[0] - me.position[0]).hypot(o.position[1] - me.position[1]);
+            let center = rsage_compat::numeric::hypot(
+                o.position[0] - me.position[0],
+                o.position[1] - me.position[1],
+            );
             let dist = (center - radius(me.template) - radius(o.template)).max(0.0);
             let current = match info {
                 Some(info) => info.priority(&self.templates[o.template].name),

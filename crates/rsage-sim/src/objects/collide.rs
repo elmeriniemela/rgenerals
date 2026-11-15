@@ -146,7 +146,10 @@ impl World {
             .iter()
             .filter_map(|m| match m {
                 ModuleData::Physics { .. } => Some(0),
-                ModuleData::Delegated { name, .. } if name == "SquishCollide" => Some(1),
+                ModuleData::Delegated {
+                    role: Delegate::SquishCollide,
+                    ..
+                } => Some(1),
                 ModuleData::Topple { .. } => Some(2),
                 ModuleData::Transport { .. } => Some(3),
                 ModuleData::FireWeaponCollide { .. } => Some(4),
@@ -209,7 +212,10 @@ impl World {
             .as_ref()
             .and_then(|p| p.entry(id))
             .map_or(0.0, |e| e.angle);
-        [angle.cos(), angle.sin()]
+        [
+            rsage_compat::numeric::cos(angle),
+            rsage_compat::numeric::sin(angle),
+        ]
     }
     fn heading_angle(&self, id: u32) -> f32 {
         self.partition
@@ -244,9 +250,15 @@ impl World {
             return false;
         }
         if test != CrushTest::CrushOnly
-            && t.modules
-                .iter()
-                .any(|m| matches!(m, ModuleData::Delegated { name, .. } if name == "SquishCollide"))
+            && t.modules.iter().any(|m| {
+                matches!(
+                    m,
+                    ModuleData::Delegated {
+                        role: Delegate::SquishCollide,
+                        ..
+                    }
+                )
+            })
         {
             return true;
         }

@@ -79,11 +79,18 @@ non-subroutine groups, with difficulty (Normal), delay, one-shot, false actions 
 subroutines as `executeScript`. Ported conditions: CONDITION_TRUE/FALSE, FLAG, COUNTER,
 TIMER_EXPIRED, PLAYER_HAS_OBJECT_COMPARISON (object-type lists), BUILT_BY_PLAYER,
 PLAYER_HAS_CREDITS (reversed operands), START_POSITION_IS, SKIRMISH_PLAYER_FACTION,
-the three power checks, TEAM_INSIDE_AREA_PARTIALLY and PLAYER_BUILT_UPGRADE (consumes the
-production's completed-upgrade notification). Ported actions: NO_OP, flags, counters, the two timers,
+the three power checks, TEAM_INSIDE_AREA_PARTIALLY, TEAM_ENTERED_AREA_ENTIRELY (every
+considered member entered the area this or last frame, as `didEnter`),
+TEAM_OUTSIDE_AREA_ENTIRELY, TEAM_SOME_HAVE_OBJECT_STATUS for IS_FIRING_WEAPON (other
+statuses are a boundary) and PLAYER_BUILT_UPGRADE (consumes the
+production's completed-upgrade notification). Ported actions: NO_OP, flags, counters, the two timers, SET_RANDOM_TIMER,
 STOP/RESTART_TIMER, ENABLE/DISABLE_SCRIPT, CALL_SUBROUTINE, OBJECTLIST_ADDOBJECTTYPE,
 PLAYER_GIVE_MONEY, PLAYER_SET_RANKLEVEL (raising only; lowering, `resetRank`, is a boundary), base/unit construction switches, SKIRMISH_BUILD_BUILDING,
-AI_PLAYER_BUILD_SUPPLY_CENTER, the base defense/structure builds and AI_PLAYER_BUILD_UPGRADE. BUILD_TEAM dispatches by qualified prototype name to the original priority queue.
+AI_PLAYER_BUILD_SUPPLY_CENTER, the base defense/structure builds, AI_PLAYER_BUILD_UPGRADE,
+AI_PLAYER_BUILD_TYPE_NEAREST_TEAM (buildSpecificBuildingNearestTeam: only an illegal
+first spot is searched around, so a legal one builds nothing, as written),
+TEAM_SET_ATTITUDE, TEAM_STOP_SEQUENTIAL_SCRIPT and RECRUIT_TEAM (an inactive instance
+recruits within the given radius, then activates). BUILD_TEAM dispatches by qualified prototype name to the original priority queue.
 TEAM_GUARD_AREA guards a qualified map trigger area ([GUARD](ATTACK.md#trigger-area-guards));
 team hooks and sequences are below. Reaching another condition skips that script for the
 frame (neither branch runs); another action is skipped; each records one boundary per
@@ -227,9 +234,11 @@ ground) is inside the area. TEAM_EXECUTE_SEQUENTIAL_SCRIPT(_LOOPING) idles the t
 chains the script behind its running sequence. After `updateTeamStates`, each step runs
 when the team group is idle, further steps run in the same frame while it stays idle
 (spin limit 20), a dead group drops its chain and a finished script loops or ends.
-Wait/timer actions are not ported, so steps never wait for frames (SkirmishAmerica uses
-none; other generals use SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_ALL). Ported sequence
-actions: TEAM_LOAD_TRANSPORTS (`doLoadAllTransports`: PartitionSolver's fast solution
+SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_ALL holds its step (m_dontAdvanceInstruction)
+until every team member with the button has its special power ready. Not ported:
+TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_OBJECTTYPE, whose stock targets (Disguise, GPS
+Scrambler, Frenzy) are unported, and TEAM_GUARD_IN_TUNNEL_NETWORK, which needs
+TunnelContain. Ported sequence actions: TEAM_LOAD_TRANSPORTS (`doLoadAllTransports`: PartitionSolver's fast solution
 sorts the members other than transports by TransportSlotCount and the transports by
 slot capacity, both largest first, and gives each member the first transport with room;
 riders already inside and whether the member may enter are not considered, so in a
@@ -293,12 +302,13 @@ losing its dozer, the AI runs `SELL_EVERYTHING`; removal of its last structure
 defeats it and makes player 1 the winner. This early base
 assault complements the later recovery coverage below.
 
-`skirmish::usa_ai_defeats_the_usa_ai` supplies local integration evidence under
-sustained opposition: a capture team takes an oil derrick, and the losing AI
-replaces a destroyed Strategy Center site and successive lost dozers before the
-opponent wins. Oil income affects production and the outcome, through
-[AutoDepositUpdate](PRODUCTION.md#oil-derrick-income). It rejects unsupported
-boundaries except the documented pathfinder undefined reads.
+`skirmish::usa_ai_fights_the_usa_ai` supplies local integration evidence under
+sustained opposition: a capture team takes an oil derrick, and the other AI loses
+its first Strategy Center site and starting dozer and trains another dozer. The
+match's winner is not pinned: on Tournament Desert with seed 1 it currently runs
+past 108,000 frames without a winner, and small numeric changes move the outcome. It
+rejects unsupported boundaries except the documented pathfinder undefined reads
+and the two USA modules the match reaches unported.
 `usa_ai_replaces_supply_and_production` sells the AI's supply center, barracks and
 war factory through player commands, then checks their completed replacements.
 `processBaseBuilding` detects the missing objects and applies its rebuild delay;

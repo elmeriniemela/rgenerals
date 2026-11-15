@@ -120,6 +120,24 @@ pub enum Condition {
         area: String,
         surfaces: i32,
     },
+    /// TEAM_ENTERED_AREA_ENTIRELY: Team::didAllEnter, some considered member entered
+    /// the area this frame or last and none is outside it.
+    TeamEnteredAreaEntirely {
+        team: String,
+        area: String,
+        surfaces: i32,
+    },
+    /// TEAM_OUTSIDE_AREA_ENTIRELY: neither all nor some considered members inside
+    /// (a missing team or area counts as outside).
+    TeamOutsideAreaEntirely {
+        team: String,
+        area: String,
+        surfaces: i32,
+    },
+    /// TEAM_SOME_HAVE_OBJECT_STATUS with IS_FIRING_WEAPON: some member fires.
+    TeamSomeFiring {
+        team: String,
+    },
     /// PLAYER_BUILT_UPGRADE: consumes the player's completed-upgrade notification.
     PlayerBuiltUpgrade {
         player: Side,
@@ -198,6 +216,39 @@ pub enum Action {
         low: f32,
         high: f32,
     },
+    /// SET_RANDOM_TIMER: GameLogicRandomValue frames.
+    SetRandomFrameTimer {
+        counter: String,
+        low: i32,
+        high: i32,
+    },
+    /// TEAM_SET_ATTITUDE: AIGroup::setAttitude for every member.
+    TeamSetAttitude {
+        team: String,
+        attitude: i32,
+    },
+    /// TEAM_STOP_SEQUENTIAL_SCRIPT: removeAllSequentialScripts.
+    TeamStopSequential {
+        team: String,
+    },
+    /// RECRUIT_TEAM: AIPlayer::recruitSpecificAITeam.
+    RecruitTeam {
+        team: String,
+        radius: f32,
+    },
+    /// SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_ALL: a sequential step that holds
+    /// until every team member the button applies to has it ready.
+    WaitForCommandButtonAll {
+        team: String,
+        button: String,
+    },
+    /// AI_PLAYER_BUILD_TYPE_NEAREST_TEAM: AIPlayer::buildSpecificBuildingNearestTeam.
+    BuildNearestTeam {
+        player: Side,
+        object: String,
+        team: String,
+    },
+
     TeamStop {
         team: String,
         disband: bool,
@@ -450,8 +501,8 @@ pub struct Counter {
     pub value: i32,
     pub timer: bool,
 }
-/// One SequentialScript on a team. A frame wait and "don't advance" belong to
-/// wait actions this subset does not port, so a step waits only for an idle team.
+/// One SequentialScript on a team. Frame waits belong to wait actions no stock
+/// skirmish script uses, so a step waits for an idle team or a command-button wait.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Sequential {
     pub team: u32,
@@ -459,6 +510,8 @@ pub struct Sequential {
     pub loops: i32,
     /// m_currentInstruction, starting at -1.
     pub current: i32,
+    /// m_dontAdvanceInstruction: a wait step that was not satisfied repeats.
+    pub hold: bool,
 }
 /// A condition by its script, OR term and position in the term.
 pub type ConditionKey = (String, usize, usize);

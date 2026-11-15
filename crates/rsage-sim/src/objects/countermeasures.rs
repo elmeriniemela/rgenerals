@@ -251,8 +251,11 @@ impl World {
             };
             let turn = ratio * data.arc_angle;
             // getUnitDirectionVector3D's XY, normalized and rotated (Vector2::Rotate).
-            let (x, y) = (angle.cos(), angle.sin());
-            let (s, c) = turn.sin_cos();
+            let (x, y) = (
+                rsage_compat::numeric::cos(angle),
+                rsage_compat::numeric::sin(angle),
+            );
+            let (s, c) = rsage_compat::numeric::sin_cos(turn);
             let direction = [x * c - y * s, x * s + y * c];
             let Some((_, physics)) = self.physics.get(&id) else {
                 return;
@@ -267,7 +270,14 @@ impl World {
             if let Some((_, physics)) = self.physics.get_mut(&flare) {
                 physics.add_velocity(transferred);
                 physics
-                    .apply_motive_force(force, [angle.cos(), angle.sin()], now)
+                    .apply_motive_force(
+                        force,
+                        [
+                            rsage_compat::numeric::cos(angle),
+                            rsage_compat::numeric::sin(angle),
+                        ],
+                        now,
+                    )
                     .expect("bounded flare force");
             }
             let c = self.countermeasures_mut(index, slot);

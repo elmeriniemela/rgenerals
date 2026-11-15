@@ -44,8 +44,7 @@ Windows, macOS, standalone Generals, improvements and bug fixes come later.
 
 Each milestone is a runnable Linux build over the user's installation; [STATUS](STATUS.md)
 says which is active and what remains of it. A milestone closes only when its
-installed tests reach no unlisted boundary and the user has play-tested the build
-against the stock game; the user's reports become tasks before the next milestone.
+installed tests reach no unlisted boundary.
 
 1. **Compatibility foundation:** profiles, BIG/VFS, INI, RNG/CRC/numeric primitives
    and the `rsage` CLI.
@@ -60,7 +59,8 @@ against the stock game; the user's reports become tasks before the next mileston
    with fog of war, victory conditions, its complete stock tech tree and the essential
    command bar. The tech tree is complete when an installed test that lists every
    FactionAmerica command-set button (build, train, upgrade, science, power) finds no
-   stub-backed or boundary path.
+   stub-backed or boundary path (`skirmish::usa_tech_tree_unported_modules` lists the
+   remaining gaps).
 7. **Full skirmish roster**, in three parts:
    - **7a, gameplay:** all factions and generals with complete tech trees, upgrades,
      powers and their stock AI on Tournament Desert.

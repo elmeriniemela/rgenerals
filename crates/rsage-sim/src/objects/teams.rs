@@ -169,8 +169,9 @@ impl World {
         if priority && singleton && self.objects().any(|o| o.team == Some(prototype)) {
             return;
         }
-        if !spec.unavailable_products.is_empty() {
-            self.boundary(0, "team: requested product has unsupported movement");
+        if let Some((product, _)) = spec.unavailable_products.first() {
+            let note = format!("team: requested product {product} has unsupported movement");
+            self.boundary(0, note);
             return;
         }
         let (possible, money) = self.possible_team(ai, &spec, false);
@@ -211,8 +212,40 @@ impl World {
         }
         // createInactiveTeam executes production actions once without a team; the
         // caller repeats them with the instance. Preserve both calls.
+        let instance = self.create_inactive_team(prototype, engine.as_deref_mut());
+        for o in &mut orders {
+            o.instance = Some(instance);
+        }
+        if priority {
+            self.ai(ai).build_queue.splice(0..0, orders);
+        } else {
+            self.ai(ai).build_queue.extend(orders);
+        }
+        self.ai(ai).team_delay = 0;
         if spec.execute_actions {
-            if let Some(e) = engine.as_deref_mut() {
+            if let Some(e) = engine {
+                self.team_script_actions_in(e, owner, Some(instance), &spec.condition);
+            } else {
+                self.team_script_actions(owner, Some(instance), &spec.condition);
+            }
+        }
+    }
+    /// TeamFactory::createInactiveTeam: a singleton's instance or a new inactive one;
+    /// an executeActions prototype first runs its production condition's actions
+    /// without a team.
+    fn create_inactive_team(
+        &mut self,
+        prototype: usize,
+        engine: Option<&mut crate::scripts::Engine>,
+    ) -> u32 {
+        let spec = self.teams.as_ref().unwrap().specs[prototype].clone();
+        let registry = self.players.as_ref().unwrap();
+        let (owner, singleton) = (
+            registry.teams[prototype].owner,
+            registry.teams[prototype].singleton,
+        );
+        if spec.execute_actions {
+            if let Some(e) = engine {
                 self.team_script_actions_in(e, owner, None, &spec.condition);
             } else {
                 self.team_script_actions(owner, None, &spec.condition);
@@ -237,21 +270,87 @@ impl World {
             id
         };
         self.teams.as_mut().unwrap().instances[instance as usize].removed = false;
-        for o in &mut orders {
-            o.instance = Some(instance);
+        instance
+    }
+    /// AIPlayer::recruitSpecificAITeam (RECRUIT_TEAM): a radius below 1 means
+    /// 99999. A singleton that has objects is left alone. The new inactive team
+    /// recruits up to each unit line's maximum (`tryToRecruit` around the home,
+    /// nearest first), sending each recruit home; with recruits it joins the front of
+    /// the ready queue, without any it disbands (a singleton stays).
+    pub(super) fn recruit_team(
+        &mut self,
+        engine: &mut crate::scripts::Engine,
+        name: &str,
+        radius: f32,
+    ) {
+        let radius = if radius < 1.0 { 99999.0 } else { radius };
+        let Some(prototype) = self.players.as_ref().and_then(|r| r.team(name)) else {
+            return;
+        };
+        let Some(spec) = self
+            .teams
+            .as_ref()
+            .and_then(|t| t.specs.get(prototype))
+            .cloned()
+        else {
+            return;
+        };
+        let registry = self.players.as_ref().unwrap();
+        let (owner, singleton) = (
+            registry.teams[prototype].owner,
+            registry.teams[prototype].singleton,
+        );
+        let Some(ai) = self.ai_index(owner) else {
+            return;
+        };
+        if singleton && self.objects().any(|o| o.team == Some(prototype)) {
+            return;
         }
-        if priority {
-            self.ai(ai).build_queue.splice(0..0, orders);
-        } else {
-            self.ai(ai).build_queue.extend(orders);
-        }
-        self.ai(ai).team_delay = 0;
-        if spec.execute_actions {
-            if let Some(e) = engine {
-                self.team_script_actions_in(e, owner, Some(instance), &spec.condition);
-            } else {
-                self.team_script_actions(owner, Some(instance), &spec.condition);
+        let instance = self.create_inactive_team(prototype, Some(engine));
+        let home = spec.home.unwrap_or([
+            self.ai_ref(ai).base_center[0],
+            self.ai_ref(ai).base_center[1],
+            0.0,
+        ]);
+        let mut first = None;
+        for u in &spec.units {
+            let Some(template) = self.template_index(&u.name) else {
+                continue;
+            };
+            for _ in 0..u.max {
+                let Some(id) = self.try_to_recruit(owner, spec.priority, template, home, radius)
+                else {
+                    break;
+                };
+                first.get_or_insert(template);
+                self.assign_team_instance(id, instance);
+                self.command(id, CommandSource::Ai, |a, v, r, e, _, ctx| {
+                    a.move_to_position(v, id, r, e, ctx, home, true, false, CommandSource::Ai)
+                });
             }
+        }
+        match first {
+            Some(template) => {
+                let order = Order {
+                    template,
+                    factory: None,
+                    gatherer: false,
+                    completed: true,
+                    started: self.tick,
+                    instance: Some(instance),
+                    needed: 0,
+                    done: 0,
+                    required: false,
+                    priority: false,
+                    reinforcement: false,
+                    reinforcement_id: None,
+                };
+                self.ai(ai).ready_queue.insert(0, order);
+            }
+            None if !singleton => {
+                self.teams.as_mut().unwrap().instances[instance as usize].removed = true;
+            }
+            None => {}
         }
     }
     pub(super) fn team_production_timer(&mut self, ai: usize) {
@@ -285,11 +384,9 @@ impl World {
             if !self.evaluate_team_production(spec.prototype, owner) {
                 continue;
             }
-            if !spec.unavailable_products.is_empty() {
-                self.boundary(
-                    0,
-                    "team: production condition reached an unsupported product movement",
-                );
+            if let Some((product, _)) = spec.unavailable_products.first() {
+                let note = format!("team: product {product} has unsupported movement");
+                self.boundary(0, note);
                 continue;
             }
             let system = self.teams.as_ref().unwrap();
@@ -336,14 +433,16 @@ impl World {
         self.ai(ai).team_timer = timer;
         true
     }
-    /// Team::tryToRecruit: nearest eligible lower-priority team member; the first
-    /// default-team candidate overrides the distance limit (the source quirk).
+    /// Team::tryToRecruit: nearest eligible lower-priority team member within
+    /// `radius` (AIData MaxRecruitDistance for team building); the first default-team
+    /// candidate overrides the distance limit (the source quirk).
     fn try_to_recruit(
         &self,
         owner: u32,
         priority: i32,
         template: usize,
         origin: [f32; 3],
+        radius: f32,
     ) -> Option<u32> {
         let default = self
             .players
@@ -352,13 +451,7 @@ impl World {
             .player(owner)
             .unwrap()
             .default_team;
-        let mut limit = self
-            .teams
-            .as_ref()
-            .unwrap()
-            .rules
-            .max_recruit_distance
-            .powi(2);
+        let mut limit = radius.powi(2);
         let mut candidate = None;
         // GameLogic prepends objects; scan newest first.
         for o in self.objects.iter().rev().flatten() {
@@ -408,7 +501,8 @@ impl World {
         ]);
         while !self.ai_ref(ai).build_queue[k].completed {
             let template = self.ai_ref(ai).build_queue[k].template;
-            let Some(id) = self.try_to_recruit(owner, spec.priority, template, home) else {
+            let radius = self.teams.as_ref().unwrap().rules.max_recruit_distance;
+            let Some(id) = self.try_to_recruit(owner, spec.priority, template, home, radius) else {
                 break;
             };
             self.assign_team_instance(id, instance);
@@ -485,7 +579,8 @@ impl World {
             },
         );
         let origin = self.object(newest).unwrap().position;
-        if let Some(unit) = self.try_to_recruit(owner, best, template, origin) {
+        let radius = self.teams.as_ref().unwrap().rules.max_recruit_distance;
+        if let Some(unit) = self.try_to_recruit(owner, best, template, origin, radius) {
             self.assign_team_instance(unit, instance);
             let o = &mut self.ai(ai).build_queue[0];
             o.done = 1;

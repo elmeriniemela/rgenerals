@@ -473,7 +473,10 @@ type Xy = fn(&Collider, &Collider) -> bool;
 
 /// `rectToFourPoints`.
 fn rect_points(a: &Collider) -> [[f32; 2]; 4] {
-    let (c, s) = (a.angle.cos(), a.angle.sin());
+    let (c, s) = (
+        rsage_compat::numeric::cos(a.angle),
+        rsage_compat::numeric::sin(a.angle),
+    );
     let exc = a.major * c;
     let eyc = a.minor * c;
     let exs = a.major * s;
@@ -495,7 +498,10 @@ fn points_in_rect(points: &[[f32; 2]; 4], a: &Collider) -> usize {
     } else {
         a.minor
     };
-    let (c, s) = ((-a.angle).cos(), (-a.angle).sin());
+    let (c, s) = (
+        rsage_compat::numeric::cos(-a.angle),
+        rsage_compat::numeric::sin(-a.angle),
+    );
     points
         .iter()
         .filter(|p| {

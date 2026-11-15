@@ -73,8 +73,8 @@ impl World {
         o.slaver = Some(master);
         o.unselectable = true;
         o.slave.offset = [
-            data.guard_max * angle.cos(),
-            data.guard_max * angle.sin(),
+            data.guard_max * rsage_compat::numeric::cos(angle),
+            data.guard_max * rsage_compat::numeric::sin(angle),
             0.0,
         ];
         if stealth {
@@ -131,8 +131,8 @@ impl World {
                     let id = o.actor.id;
                     let angle = self.random.logic.int(0, (2.0 * PI) as i32) as f32;
                     let mut goal = [
-                        master[0] + data.repair_range * angle.cos(),
-                        master[1] + data.repair_range * angle.sin(),
+                        master[0] + data.repair_range * rsage_compat::numeric::cos(angle),
+                        master[1] + data.repair_range * rsage_compat::numeric::sin(angle),
                         0.0,
                     ];
                     goal[2] = self.ground_height(goal[0], goal[1])
@@ -362,8 +362,8 @@ impl World {
             if data.guard_wander != 0.0 {
                 let angle = self.random.logic.int(0, (2.0 * PI) as i32) as f32;
                 let offset = [
-                    data.guard_max * angle.cos(),
-                    data.guard_max * angle.sin(),
+                    data.guard_max * rsage_compat::numeric::cos(angle),
+                    data.guard_max * rsage_compat::numeric::sin(angle),
                     0.0,
                 ];
                 self.objects[index].as_mut().unwrap().slave.offset = offset;
@@ -399,7 +399,11 @@ impl World {
         }
         if wander != 0.0 {
             let angle = self.random.logic.int(0, (2.0 * PI) as i32) as f32;
-            let offset = [wander * angle.cos(), wander * angle.sin(), 0.0];
+            let offset = [
+                wander * rsage_compat::numeric::cos(angle),
+                wander * rsage_compat::numeric::sin(angle),
+                0.0,
+            ];
             self.objects[index].as_mut().unwrap().slave.offset = offset;
             goal[0] += offset[0];
             goal[1] += offset[1];

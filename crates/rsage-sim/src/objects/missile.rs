@@ -107,7 +107,14 @@ impl World {
             let force = [magnitude * dir[0], magnitude * dir[1], magnitude * dir[2]];
             let (_, yaw) = thrust::oriented(heading);
             physics
-                .apply_motive_force(force, [yaw.cos(), yaw.sin()], now)
+                .apply_motive_force(
+                    force,
+                    [
+                        rsage_compat::numeric::cos(yaw),
+                        rsage_compat::numeric::sin(yaw),
+                    ],
+                    now,
+                )
                 .expect("bounded launch force");
         }
         let yaw = self.locomotors.get_mut(&id).unwrap().set_heading(dir);
@@ -655,8 +662,8 @@ impl World {
                     let lead = ((0.5 * f64::from(length)) * f64::from(goal_speed)
                         / f64::from(my_speed)) as f32;
                     let angle = self.partition.as_ref().unwrap().entry(g).unwrap().angle;
-                    move_goal[0] += angle.cos() * lead;
-                    move_goal[1] += angle.sin() * lead;
+                    move_goal[0] += rsage_compat::numeric::cos(angle) * lead;
+                    move_goal[1] += rsage_compat::numeric::sin(angle) * lead;
                 }
             }
             None => {

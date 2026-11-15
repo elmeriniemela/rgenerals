@@ -339,8 +339,8 @@ impl World {
                 self.spectre_move(
                     id,
                     [
-                        position[0] + angle.cos() * 99999.0,
-                        position[1] + angle.sin() * 99999.0,
+                        position[0] + rsage_compat::numeric::cos(angle) * 99999.0,
+                        position[1] + rsage_compat::numeric::sin(angle) * 99999.0,
                         position[2],
                     ],
                 );

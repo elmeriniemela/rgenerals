@@ -481,7 +481,7 @@ impl Physics {
                     } else {
                         -std::f32::consts::FRAC_PI_2 + pitch_angle
                     };
-                    pitch_rate *= remaining.sin();
+                    pitch_rate *= rsage_compat::numeric::sin(remaining);
                 }
                 mtx.rotate_x(roll_rate);
                 mtx.rotate_y(pitch_rate);

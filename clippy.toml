@@ -1,0 +1,20 @@
+# Authoritative state never uses the host's libm (docs/PLAN.md#architecture);
+# crates/rsage-viewer/clippy.toml lifts this for presentation.
+disallowed-methods = [
+    { path = "f32::sin", reason = "use rsage_compat::numeric::sin" },
+    { path = "f32::cos", reason = "use rsage_compat::numeric::cos" },
+    { path = "f32::sin_cos", reason = "use rsage_compat::numeric::sin_cos" },
+    { path = "f32::tan", reason = "not in rsage_compat::numeric yet" },
+    { path = "f32::atan", reason = "not in rsage_compat::numeric yet" },
+    { path = "f32::atan2", reason = "use rsage_compat::numeric::atan2" },
+    { path = "f32::acos", reason = "use rsage_compat::numeric::acos" },
+    { path = "f32::asin", reason = "use rsage_compat::numeric::asin" },
+    { path = "f32::hypot", reason = "use rsage_compat::numeric::hypot" },
+    { path = "f32::powf", reason = "not in rsage_compat::numeric yet" },
+    { path = "f32::exp", reason = "not in rsage_compat::numeric yet" },
+    { path = "f32::ln", reason = "not in rsage_compat::numeric yet" },
+    { path = "f64::sin", reason = "use rsage_compat::numeric" },
+    { path = "f64::cos", reason = "use rsage_compat::numeric" },
+    { path = "f64::atan2", reason = "use rsage_compat::numeric" },
+    { path = "f64::powf", reason = "not in rsage_compat::numeric yet" },
+]

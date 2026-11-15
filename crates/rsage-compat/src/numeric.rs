@@ -21,6 +21,27 @@ pub fn asin(x: f32) -> f32 {
     libm::asin(f64::from(x)) as f32
 }
 
+/// `Sin` (`sinf`), evaluated like `atan2` above: simulation state never calls the
+/// host's libm, so every rsage client computes the same value.
+pub fn sin(x: f32) -> f32 {
+    libm::sin(f64::from(x)) as f32
+}
+
+/// `Cos` (`cosf`), evaluated like `sin`.
+pub fn cos(x: f32) -> f32 {
+    libm::cos(f64::from(x)) as f32
+}
+
+/// `(sin(x), cos(x))`.
+pub fn sin_cos(x: f32) -> (f32, f32) {
+    (sin(x), cos(x))
+}
+
+/// The 2D length `sqrt(x² + y²)` without intermediate overflow, evaluated like `sin`.
+pub fn hypot(x: f32, y: f32) -> f32 {
+    libm::hypot(f64::from(x), f64::from(y)) as f32
+}
+
 /// x87 FISTP under the original round-to-nearest, ties-to-even mode. Out-of-range
 /// values and NaNs return the x86 integer-indefinite result, unlike Rust casts.
 pub fn float_to_long_nearest(value: f32) -> i32 {

@@ -264,8 +264,8 @@ impl World {
         let angle = self.random.logic.real(0.0, std::f32::consts::TAU);
         let dist = self.random.logic.real(radius, radius * 1.5);
         let goal = [
-            from[0] + dist * angle.cos(),
-            from[1] + dist * angle.sin(),
+            from[0] + dist * rsage_compat::numeric::cos(angle),
+            from[1] + dist * rsage_compat::numeric::sin(angle),
             0.0,
         ];
         let goal = [goal[0], goal[1], self.ground_height(goal[0], goal[1])];
@@ -837,7 +837,7 @@ impl World {
             return;
         };
         let world = |p: [f32; 3]| {
-            let (s, c) = container_angle.sin_cos();
+            let (s, c) = rsage_compat::numeric::sin_cos(container_angle);
             [
                 container_position[0] + p[0] * c - p[1] * s,
                 container_position[1] + p[0] * s + p[1] * c,
@@ -964,7 +964,7 @@ impl World {
             .as_ref()
             .and_then(|p| p.entry(container))
             .map_or(c.angle, |e| e.angle);
-        let (s, cs) = angle.sin_cos();
+        let (s, cs) = rsage_compat::numeric::sin_cos(angle);
         let mut next = 0;
         for rider in riders.into_iter().rev() {
             let at = if points.is_empty() {
@@ -1128,8 +1128,8 @@ impl World {
         let max_radius = min_radius + min_radius / 2.0;
         let distance = self.random.logic.real(min_radius, max_radius);
         let mut at = [
-            distance * angle.cos() + container_position[0],
-            distance * angle.sin() + container_position[1],
+            distance * rsage_compat::numeric::cos(angle) + container_position[0],
+            distance * rsage_compat::numeric::sin(angle) + container_position[1],
             0.0,
         ];
         at[2] = self.ground_height(at[0], at[1]);
@@ -1230,7 +1230,7 @@ impl World {
             .as_ref()
             .and_then(|p| p.entry(c.actor.id))
             .map_or(c.angle, |e| e.angle);
-        let (s, cs) = angle.sin_cos();
+        let (s, cs) = rsage_compat::numeric::sin_cos(angle);
         // Points beyond the model's FIREPOINT count stay at the structure's position.
         Some(g.points[condition].get(i).map_or(c.position, |p| {
             [
@@ -1378,11 +1378,11 @@ impl World {
         if let (Some(surfaces), Some(finder)) = (surfaces, self.pathfinder.as_ref()) {
             let valid = |p: [f32; 3]| finder.valid_movement_terrain(surfaces, p);
             if !valid(start) {
-                start[0] -= major * angle.cos();
-                start[1] -= major * angle.sin();
+                start[0] -= major * rsage_compat::numeric::cos(angle);
+                start[1] -= major * rsage_compat::numeric::sin(angle);
                 if !valid(start) {
-                    start[0] += 2.0 * major * angle.cos();
-                    start[1] += 2.0 * major * angle.sin();
+                    start[0] += 2.0 * major * rsage_compat::numeric::cos(angle);
+                    start[1] += 2.0 * major * rsage_compat::numeric::sin(angle);
                     if !valid(start) {
                         start = c.position;
                     }

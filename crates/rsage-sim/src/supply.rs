@@ -87,7 +87,10 @@ impl BoostUpgrade {
 /// Matrix3D::Transform_Vector for a yaw-only object transform (Matrix3D row order),
 /// as Thing::convertBonePosToWorldPos and the production exit modules use it.
 pub fn to_world(p: [f32; 3], angle: f32, v: [f32; 3]) -> [f32; 3] {
-    let (s, c) = (angle.sin(), angle.cos());
+    let (s, c) = (
+        rsage_compat::numeric::sin(angle),
+        rsage_compat::numeric::cos(angle),
+    );
     [
         c * v[0] + -s * v[1] + 0.0 * v[2] + p[0],
         s * v[0] + c * v[1] + 0.0 * v[2] + p[1],

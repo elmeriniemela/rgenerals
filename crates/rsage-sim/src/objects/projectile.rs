@@ -245,8 +245,8 @@ impl World {
             }
             scatter_radius = self.random.logic.real(0.0, scatter_radius);
             let angle = self.random.logic.real(0.0, 2.0 * PI);
-            destination[0] += scatter_radius * angle.cos();
-            destination[1] += scatter_radius * angle.sin();
+            destination[0] += scatter_radius * rsage_compat::numeric::cos(angle);
+            destination[1] += scatter_radius * rsage_compat::numeric::sin(angle);
             destination[2] = self.ground_height(destination[0], destination[1]);
         }
         let shell = self

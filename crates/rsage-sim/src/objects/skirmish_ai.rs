@@ -313,7 +313,10 @@ impl World {
             .unwrap_or(if grid == 7 { -3.0 * PI / 4.0 } else { PI });
         }
         angle += 3.0 * PI / 4.0;
-        let (s, c) = (angle.sin(), angle.cos());
+        let (s, c) = (
+            rsage_compat::numeric::sin(angle),
+            rsage_compat::numeric::cos(angle),
+        );
         let head = self
             .ai_ref(i)
             .build_list

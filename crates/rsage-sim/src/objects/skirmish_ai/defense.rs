@@ -127,7 +127,7 @@ impl World {
             if angle > PI / 3.0 {
                 break;
             }
-            let (s, c) = angle.sin_cos();
+            let (s, c) = rsage_compat::numeric::sin_cos(angle);
             let at = [
                 center[0] + offset[0] * c - offset[1] * s,
                 center[1] + offset[1] * c + offset[0] * s,
@@ -137,26 +137,106 @@ impl World {
             let legal = self.legal_build(player, None, template, at, place).is_ok();
             self.ai(i).defenses.advance(flank);
             if legal {
-                // Player::addToPriorityBuildList: built once, ahead of the list.
-                self.ai(i).build_list.insert(
-                    0,
-                    Entry {
-                        template: name.into(),
-                        location: at,
-                        angle: place,
-                        rebuilds: 1,
-                        initially_built: false,
-                        automatic: false,
-                        priority: true,
-                        object: None,
-                        timestamp: 0,
-                        under_construction: false,
-                        gatherers: None,
-                        current_gatherers: 0,
-                    },
-                );
+                self.add_to_priority_build_list(i, name, at, place);
                 break;
             }
+        }
+    }
+    /// Player::addToPriorityBuildList: built once, ahead of the list.
+    fn add_to_priority_build_list(&mut self, i: usize, name: &str, at: [f32; 3], angle: f32) {
+        self.ai(i).build_list.insert(
+            0,
+            Entry {
+                template: name.into(),
+                location: at,
+                angle,
+                rebuilds: 1,
+                initially_built: false,
+                automatic: false,
+                priority: true,
+                object: None,
+                timestamp: 0,
+                under_construction: false,
+                gatherers: None,
+                current_gatherers: 0,
+            },
+        );
+    }
+    /// AIPlayer::buildSpecificBuildingNearestTeam (AI_PLAYER_BUILD_TYPE_NEAREST_TEAM):
+    /// at the team's first member, as written. Only when that spot is illegal does
+    /// the search step squares of growing offset (one pathfind cell apart, offsets
+    /// below 2 * SUPPLY_CENTER_CLOSE_DIST) around it, and the adjusted spot it finds
+    /// joins the priority build list; a legal first spot builds nothing. The
+    /// original tests the first spot for object overlap only; here every test is
+    /// the full `legal_build`.
+    pub(in crate::objects) fn ai_build_nearest_team(
+        &mut self,
+        player: u32,
+        name: &str,
+        instance: u32,
+    ) {
+        let Some(i) = self.ai_index(player) else {
+            return;
+        };
+        let Some(template) = self.template_index(name) else {
+            return;
+        };
+        let Some(location) = self
+            .team_members(instance)
+            .first()
+            .map(|&id| self.object(id).unwrap().position)
+        else {
+            return;
+        };
+        let angle = self.skirmish.as_ref().unwrap().angles[template];
+        let legal = |w: &World, x: f32, y: f32| {
+            w.legal_build(player, None, template, [x, y, location[2]], angle)
+                .is_ok()
+        };
+        if legal(self, location[0], location[1]) {
+            return;
+        }
+        let mut valid = false;
+        let mut at = location;
+        let mut pos_offset = 0.0f32;
+        while pos_offset < 2.0 * SUPPLY_CENTER_CLOSE_DIST {
+            let offset = pos_offset / 2.0;
+            let y = location[1] - offset;
+            let mut x = location[0] - offset;
+            while x <= location[0] + offset {
+                at = [x, y, 0.0];
+                valid = legal(self, x, y);
+                if valid {
+                    break;
+                }
+                at = [x, y + pos_offset, 0.0];
+                valid = legal(self, x, y + pos_offset);
+                x += PATHFIND_CELL_SIZE;
+            }
+            if valid {
+                break;
+            }
+            let x = location[0] - offset;
+            let mut y = location[1] - offset;
+            while y <= location[1] + offset {
+                at = [x, y, 0.0];
+                valid = legal(self, x, y);
+                if valid {
+                    break;
+                }
+                at = [x + pos_offset, y, 0.0];
+                valid = legal(self, x + pos_offset, y);
+                y += PATHFIND_CELL_SIZE;
+            }
+            if valid {
+                break;
+            }
+            pos_offset += 2.0 * PATHFIND_CELL_SIZE;
+        }
+        if valid {
+            // All build list locations are ground relative.
+            at[2] = 0.0;
+            self.add_to_priority_build_list(i, name, at, angle);
         }
     }
     /// Player::buildUpgrade -> AIPlayer::buildUpgrade: a player upgrade neither queued

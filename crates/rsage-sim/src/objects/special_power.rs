@@ -328,9 +328,8 @@ impl World {
                 self.activate_spy_vision(index, duration);
             }
             // The Particle Cannon's SpecialAbility drives its update module.
-            Some(Kind::Unported { name })
-                if name == "SpecialAbility"
-                    && self.object(id).is_some_and(|o| {
+            Some(Kind::SpecialAbility)
+                if self.object(id).is_some_and(|o| {
                         o.modules.iter().any(|m| {
                             matches!(m, ModuleData::ParticleCannon { data, .. } if data.power == power)
                         })
@@ -350,7 +349,7 @@ impl World {
             }
             // A SpecialAbilityUpdate starts the attack (UpdateModuleStartsAttack) and
             // marks the power triggered when its preparation starts.
-            Some(Kind::Unported { name }) if name == "SpecialAbility" => {
+            Some(Kind::SpecialAbility) => {
                 if self.initiate_spectre(id, power, target, forced) { return; }
                 let Some(ability) = self.ability_slot(id, power) else {
                     self.boundary(id, "special power: ability kind not ported");
@@ -529,6 +528,29 @@ impl World {
         self.shared_power_timers
             .push((player, power.to_owned(), self.tick));
         self.tick
+    }
+    /// SpecialPowerModule::getPercentReady() == 1 for the object's module of `power`:
+    /// isReady (a shared power: the player's ready frame has come; otherwise
+    /// unpaused at or after the available frame), unless it was paused while ready.
+    pub(super) fn special_power_module_ready(&mut self, id: u32, power: &str) -> bool {
+        let Some(o) = self.object(id) else {
+            return false;
+        };
+        let Some(t) = o.special_powers.iter().find(|t| t.power == power).cloned() else {
+            return false;
+        };
+        let player = o.actor.player;
+        let shared = self
+            .retained
+            .special_powers
+            .get(power)
+            .is_some_and(|p| p.shared);
+        if shared {
+            let frame = self.shared_ready(player, power);
+            self.tick >= frame && !(t.paused > 0 && t.paused_on >= frame)
+        } else {
+            t.paused == 0 && self.tick >= t.available_on
+        }
     }
     /// evaluateSkirmishSpecialPowerIsReady over the player's objects. `cached` is the
     /// parameter's int: -1 never true, a later frame skips the evaluation; it is

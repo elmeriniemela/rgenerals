@@ -65,6 +65,9 @@ pub enum Kind {
     SpyVision { base: u32, bonus: u32, max: u32 },
     /// CleanupAreaPower::MaxMoveDistanceFromLocation.
     CleanupArea { move_range: f32 },
+    /// `SpecialAbility`: the object's SpecialAbilityUpdate (or Particle Cannon,
+    /// Spectre deployment) carries out the power.
+    SpecialAbility,
     /// A module type that is not ported.
     Unported { name: String },
 }

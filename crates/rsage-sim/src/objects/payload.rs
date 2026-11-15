@@ -277,10 +277,15 @@ impl World {
             || other.actor.player == me.actor.player
             || Self::effectively_dead(me)
             || Self::effectively_dead(other)
-            || !me
-                .modules
-                .iter()
-                .any(|m| matches!(m, ModuleData::Delegated { name, .. } if name == "SquishCollide"))
+            || !me.modules.iter().any(|m| {
+                matches!(
+                    m,
+                    ModuleData::Delegated {
+                        role: Delegate::SquishCollide,
+                        ..
+                    }
+                )
+            })
         {
             return;
         }
@@ -292,12 +297,15 @@ impl World {
             me.position[1] - other.position[1],
         );
         // The victim counts as a 1.0 radius point against the crusher's geometry.
-        let (c, s) = (e.angle.cos(), e.angle.sin());
+        let (c, s) = (
+            rsage_compat::numeric::cos(e.angle),
+            rsage_compat::numeric::sin(e.angle),
+        );
         let (fwd, side) = (dx * c + dy * s, -dx * s + dy * c);
         let hit = if e.geometry.shape == crate::partition::Shape::Box {
             fwd.abs() <= e.geometry.major + 1.0 && side.abs() <= e.geometry.minor + 1.0
         } else {
-            dx.hypot(dy) <= e.geometry.major + 1.0
+            rsage_compat::numeric::hypot(dx, dy) <= e.geometry.major + 1.0
         };
         if !hit {
             return;
@@ -544,9 +552,10 @@ impl World {
             }
             let factor = (now - beam.birth) as f32 / (beam.death - beam.birth) as f32;
             let along = factor * data.swath_distance - data.swath_distance * 0.5;
-            let across = ((factor * 2.0 * PI) - PI).sin() * data.swath_amplitude;
+            let across =
+                rsage_compat::numeric::sin((factor * 2.0 * PI) - PI) * data.swath_amplitude;
             let (dx, dy) = (beam.target[0] - position[0], beam.target[1] - position[1]);
-            let length = dx.hypot(dy).max(1.0);
+            let length = rsage_compat::numeric::hypot(dx, dy).max(1.0);
             let (ux, uy) = (dx / length, dy / length);
             let x = beam.target[0] + ux * along - uy * across;
             let y = beam.target[1] + uy * along + ux * across;
@@ -754,9 +763,15 @@ impl World {
     /// An object with a `ParachuteContain`.
     pub(super) fn is_parachute(&self, id: u32) -> bool {
         self.object(id).is_some_and(|o| {
-            o.modules.iter().any(
-                |m| matches!(m, ModuleData::Delegated { name, .. } if name == "ParachuteContain"),
-            )
+            o.modules.iter().any(|m| {
+                matches!(
+                    m,
+                    ModuleData::Delegated {
+                        role: Delegate::ParachuteContain,
+                        ..
+                    }
+                )
+            })
         })
     }
     /// A rider under a parachute draws with it, unlike any other contained object.
@@ -808,7 +823,8 @@ impl World {
     pub(super) fn flush_temp_weapons(&mut self, emit: &mut impl FnMut(Event)) {
         for blast in std::mem::take(&mut self.pending_blasts) {
             let Some(blast_data) = self.temp_blast(&blast) else {
-                self.boundary(blast.source, "weapon: temp weapon definition unsupported");
+                let note = format!("weapon: temp weapon {} is unsupported", blast.weapon);
+                self.boundary(blast.source, note);
                 continue;
             };
             self.blast_damage(&blast_data, blast.position, emit);
@@ -899,13 +915,13 @@ impl World {
             if d.error_radius > 1.0 && formation > 0 {
                 let radius = self.random.logic.real(0.0, d.error_radius);
                 let angle = self.random.logic.real(0.0, PI * 2.0);
-                target[0] += radius * angle.cos();
-                target[1] += radius * angle.sin();
+                target[0] += radius * rsage_compat::numeric::cos(angle);
+                target[1] += radius * rsage_compat::numeric::sin(angle);
             }
-            let orient = (move_to[1] - start[1]).atan2(move_to[0] - start[0]);
+            let orient = rsage_compat::numeric::atan2(move_to[1] - start[1], move_to[0] - start[0]);
             if d.distance_to_target > 0.0 {
-                start[0] -= orient.cos() * d.distance_to_target * 1.5;
-                start[1] -= orient.sin() * d.distance_to_target * 1.5;
+                start[0] -= rsage_compat::numeric::cos(orient) * d.distance_to_target * 1.5;
+                start[1] -= rsage_compat::numeric::sin(orient) * d.distance_to_target * 1.5;
             }
             start[2] = self.ground_height_clamped(start) + d.preferred_height;
             let Some(transport) = self.new_payload_object(&d.transport, player, start, orient)
@@ -1042,7 +1058,7 @@ impl World {
         else {
             return;
         };
-        let desired = (goal[1] - position[1]).atan2(goal[0] - position[0]);
+        let desired = rsage_compat::numeric::atan2(goal[1] - position[1], goal[0] - position[0]);
         let mut turn = desired - angle;
         while turn > PI {
             turn -= 2.0 * PI;
@@ -1051,8 +1067,8 @@ impl World {
             turn += 2.0 * PI;
         }
         let angle = angle + turn.clamp(-data.turn_rate, data.turn_rate);
-        let x = position[0] + angle.cos() * data.speed;
-        let y = position[1] + angle.sin() * data.speed;
+        let x = position[0] + rsage_compat::numeric::cos(angle) * data.speed;
+        let y = position[1] + rsage_compat::numeric::sin(angle) * data.speed;
         let ground = self.ground_height_clamped([x, y, 0.0]);
         // ConsiderNewApproach and the dive keep the same height here.
         let z = position[2] + (ground + data.preferred_height - position[2]) * 0.1;
@@ -1099,7 +1115,7 @@ impl World {
                 }
                 let ratio = (data.dive_start_distance - current_squared.sqrt())
                     / (data.dive_start_distance - end_squared.sqrt());
-                let length = velocity[0].hypot(velocity[1]);
+                let length = rsage_compat::numeric::hypot(velocity[0], velocity[1]);
                 let (vx, vy) = if length > 0.0 {
                     (
                         velocity[0] / length * ratio * 100.0,
@@ -1189,14 +1205,19 @@ impl World {
             State::ConsiderNewApproach { goal } => {
                 self.fly(id, goal, &data);
                 let p = self.object(id).unwrap().position;
-                if (p[0] - goal[0]).hypot(p[1] - goal[1]) < data.speed.max(10.0) {
+                if rsage_compat::numeric::hypot(p[0] - goal[0], p[1] - goal[1])
+                    < data.speed.max(10.0)
+                {
                     self.flights.get_mut(&id).unwrap().state = State::Approach;
                 }
             }
             State::RecoverFromOffMap { reenter } => {
                 if self.tick >= reenter {
                     let edge = self.closest_edge_point(position);
-                    let angle = (flight.move_to[1] - edge[1]).atan2(flight.move_to[0] - edge[0]);
+                    let angle = rsage_compat::numeric::atan2(
+                        flight.move_to[1] - edge[1],
+                        flight.move_to[0] - edge[0],
+                    );
                     let _ = self.set_position(id, [edge[0], edge[1], position[2]]);
                     let _ = self.set_orientation(id, angle);
                     self.flights.get_mut(&id).unwrap().state = State::Approach;
@@ -1286,11 +1307,18 @@ impl World {
         if let Some((_, physics)) = self.physics.get_mut(&item) {
             let mass = physics.definition().mass;
             let force = [
-                angle.cos() * data.speed * mass,
-                angle.sin() * data.speed * mass,
+                rsage_compat::numeric::cos(angle) * data.speed * mass,
+                rsage_compat::numeric::sin(angle) * data.speed * mass,
                 0.0,
             ];
-            let _ = physics.apply_force(force, [angle.cos(), angle.sin()], now);
+            let _ = physics.apply_force(
+                force,
+                [
+                    rsage_compat::numeric::cos(angle),
+                    rsage_compat::numeric::sin(angle),
+                ],
+                now,
+            );
         }
     }
     /// The visible payload: a missile fired at the target, or a bomb let go.
@@ -1330,7 +1358,11 @@ impl World {
                 return;
             };
             blast.launcher = id;
-            let heading = [angle.cos(), angle.sin(), 0.0];
+            let heading = [
+                rsage_compat::numeric::cos(angle),
+                rsage_compat::numeric::sin(angle),
+                0.0,
+            ];
             self.missile_fire(payload, id, None, target, heading, blast);
         } else {
             self.launch_bomb(id, payload, data);
@@ -1353,8 +1385,8 @@ impl World {
                 let distance = data.speed / data.turn_rate.max(0.001) * 2.2;
                 f.state = State::ConsiderNewApproach {
                     goal: [
-                        position[0] + angle.cos() * distance,
-                        position[1] + angle.sin() * distance,
+                        position[0] + rsage_compat::numeric::cos(angle) * distance,
+                        position[1] + rsage_compat::numeric::sin(angle) * distance,
                     ],
                 };
                 return;
@@ -1369,8 +1401,8 @@ impl World {
         let far = 100_000.0;
         f.state = State::HeadOffMap {
             goal: [
-                position[0] + angle.cos() * far,
-                position[1] + angle.sin() * far,
+                position[0] + rsage_compat::numeric::cos(angle) * far,
+                position[1] + rsage_compat::numeric::sin(angle) * far,
             ],
         };
     }
@@ -1398,7 +1430,7 @@ impl World {
             next[2] -= PARACHUTE_DESCENT;
             if let Some(landing) = p.landing {
                 let (dx, dy) = (landing[0] - next[0], landing[1] - next[1]);
-                let distance = dx.hypot(dy);
+                let distance = rsage_compat::numeric::hypot(dx, dy);
                 if distance > 1.0 {
                     // ParachuteDirectly: arrive by the time the descent ends.
                     let frames = ((next[2] - ground) / PARACHUTE_DESCENT).max(1.0);

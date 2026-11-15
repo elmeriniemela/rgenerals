@@ -131,8 +131,8 @@ pub fn frames(seconds: f32, player: &Player, rules: &Rules) -> i32 {
 }
 /// rectToFourPoints: order and arithmetic match PartitionManager.cpp.
 pub fn corners(p: [f32; 3], angle: f32, g: Geometry) -> [[f32; 2]; 4] {
-    let c = angle.cos();
-    let s = angle.sin();
+    let c = rsage_compat::numeric::cos(angle);
+    let s = rsage_compat::numeric::sin(angle);
     let exc = g.major * c;
     let eyc = g.minor * c;
     let exs = g.major * s;
@@ -145,8 +145,8 @@ pub fn corners(p: [f32; 3], angle: f32, g: Geometry) -> [[f32; 2]; 4] {
     ]
 }
 fn rect_test(a: [f32; 3], ag: Geometry, aa: f32, b: [f32; 3], bg: Geometry, ba: f32) -> bool {
-    let c = (-ba).cos();
-    let s = (-ba).sin();
+    let c = rsage_compat::numeric::cos(-ba);
+    let s = rsage_compat::numeric::sin(-ba);
     let minor = if bg.shape == Shape::Sphere {
         bg.major
     } else {
@@ -224,8 +224,8 @@ pub fn footprint(p: [f32; 3], angle: f32, g: Geometry, resolution: f32) -> Vec<[
     } else {
         g.major
     };
-    let c = angle.cos();
-    let s = angle.sin();
+    let c = rsage_compat::numeric::cos(angle);
+    let s = rsage_compat::numeric::sin(angle);
     let mut out = vec![];
     let mut y = -height;
     while y < height + resolution {

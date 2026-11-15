@@ -147,8 +147,10 @@ impl<W: World> Bound<'_, '_, W> {
         };
         let path = if from_parking {
             // FROM_PARKING: (the intermediate point,) the runway prep and start.
-            let orient = (info.runway_prep[1] - info.parking_space[1])
-                .atan2(info.runway_prep[0] - info.parking_space[0]);
+            let orient = rsage_compat::numeric::atan2(
+                info.runway_prep[1] - info.parking_space[1],
+                info.runway_prep[0] - info.parking_space[0],
+            );
             let mut points = vec![];
             if crate::locomotor::normalize(orient - info.parking_orientation).abs()
                 > std::f32::consts::PI / 128.0
@@ -206,8 +208,10 @@ impl<W: World> Bound<'_, '_, W> {
                 set.works_when_dead,
             );
         }
-        let orient = (info.runway_prep[1] - info.parking_space[1])
-            .atan2(info.runway_prep[0] - info.parking_space[0]);
+        let orient = rsage_compat::numeric::atan2(
+            info.runway_prep[1] - info.parking_space[1],
+            info.runway_prep[0] - info.parking_space[0],
+        );
         let mut points = vec![info.runway_prep];
         if crate::locomotor::normalize(orient - info.parking_orientation).abs()
             > std::f32::consts::PI / 128.0
@@ -718,8 +722,14 @@ impl<W: World> Bound<'_, '_, W> {
 
 /// `intersectInfiniteLine2D`: lines through `a` along `ao` and `c` along `co`.
 fn intersect_infinite_lines(a: [f32; 2], ao: f32, c: [f32; 2], co: f32) -> Option<[f32; 2]> {
-    let (bx, by) = (a[0] + ao.cos(), a[1] + ao.sin());
-    let (dx, dy) = (c[0] + co.cos(), c[1] + co.sin());
+    let (bx, by) = (
+        a[0] + rsage_compat::numeric::cos(ao),
+        a[1] + rsage_compat::numeric::sin(ao),
+    );
+    let (dx, dy) = (
+        c[0] + rsage_compat::numeric::cos(co),
+        c[1] + rsage_compat::numeric::sin(co),
+    );
     let denom = (bx - a[0]) * (dy - c[1]) - (by - a[1]) * (dx - c[0]);
     if denom == 0.0 {
         return None;

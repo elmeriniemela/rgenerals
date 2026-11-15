@@ -157,6 +157,20 @@ fn condition(c: &Call, qualify: Option<&Qualify>) -> Condition {
             area: s(1),
             surfaces: int(2),
         },
+        "TEAM_ENTERED_AREA_ENTIRELY" => Condition::TeamEnteredAreaEntirely {
+            team: s(0),
+            area: s(1),
+            surfaces: int(2),
+        },
+        "TEAM_OUTSIDE_AREA_ENTIRELY" => Condition::TeamOutsideAreaEntirely {
+            team: s(0),
+            area: s(1),
+            surfaces: int(2),
+        },
+        // The only object status stock scripts test.
+        "TEAM_SOME_HAVE_OBJECT_STATUS" if s(1) == "IS_FIRING_WEAPON" => {
+            Condition::TeamSomeFiring { team: s(0) }
+        }
         "PLAYER_BUILT_UPGRADE" => Condition::PlayerBuiltUpgrade {
             player: s(0),
             upgrade: s(1),
@@ -340,6 +354,29 @@ fn action(a: &Call, qualify: Option<&Qualify>) -> Action {
         "TEAM_CAPTURE_NEAREST_UNOWNED_FACTION_UNIT" => {
             Action::TeamCaptureNearestUnmanned { team: s(0) }
         }
+        "SET_RANDOM_TIMER" => Action::SetRandomFrameTimer {
+            counter: s(0),
+            low: a.parameters[1].int,
+            high: a.parameters[2].int,
+        },
+        "TEAM_SET_ATTITUDE" => Action::TeamSetAttitude {
+            team: s(0),
+            attitude: a.parameters[1].int,
+        },
+        "TEAM_STOP_SEQUENTIAL_SCRIPT" => Action::TeamStopSequential { team: s(0) },
+        "RECRUIT_TEAM" => Action::RecruitTeam {
+            team: s(0),
+            radius: a.parameters[1].real,
+        },
+        "SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_ALL" => Action::WaitForCommandButtonAll {
+            team: s(1),
+            button: s(2),
+        },
+        "AI_PLAYER_BUILD_TYPE_NEAREST_TEAM" => Action::BuildNearestTeam {
+            player: s(0),
+            object: s(1),
+            team: s(2),
+        },
         "TEAM_INCREASE_PRIORITY" => Action::TeamPriority {
             team: s(0),
             success: true,

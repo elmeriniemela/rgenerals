@@ -44,7 +44,9 @@ by player relationship and damages only living objects with a body.
 callback, the terrain-extreme cell walk and the whole `DumbProjectileBehavior`
 `calcFlightPath`/`update` methods; `crates/rsage-sim/tests/projectile.rs` compares 24
 curves, 24 launch transforms, 48 flights over cached synthetic terrain, 6 bounds,
-48 distances, 48 pitch cases, 24 terrain walks and 480 narrow-phase collision pairs bit for bit. D3DX8 `Vec4Transform`
+48 distances, 48 pitch cases, 24 terrain walks and 480 narrow-phase collision pairs bit for bit,
+except the launch transforms, which agree within 1e-4 because simulation trig is portable
+while the vectors used the host's `sinf`/`cosf`. D3DX8 `Vec4Transform`
 and `Vec4Dot` are bound by their documented expressions because the DLL is not
 available.
 

@@ -90,10 +90,13 @@ fn relative_angle_2d(dx: f32, dy: f32, yaw: f32) -> f32 {
         return 0.0;
     }
     let inverse = 1.0 / distance;
-    let (direction_x, direction_y) = (yaw.cos(), yaw.sin());
+    let (direction_x, direction_y) = (
+        rsage_compat::numeric::cos(yaw),
+        rsage_compat::numeric::sin(yaw),
+    );
     let (vector_x, vector_y) = (dx * inverse, dy * inverse);
     let cosine = (direction_x * vector_x + direction_y * vector_y).clamp(-1.0, 1.0);
-    let value = cosine.acos();
+    let value = rsage_compat::numeric::acos(cosine);
     if direction_x * vector_y - direction_y * vector_x < 0.0 {
         -value
     } else {
@@ -569,7 +572,20 @@ pub enum ModuleData {
     Delegated {
         tag: String,
         name: String,
+        role: Delegate,
     },
+}
+/// What the world reads a `Delegated` module for; host-projected ones are `Data`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Delegate {
+    /// Template data the host projects into a world system.
+    Data,
+    /// `SquishCollide`: the object can be crushed (`objects/collide.rs`).
+    SquishCollide,
+    /// `ParachuteContain`: a payload drifts down under it (`objects/payload.rs`).
+    ParachuteContain,
+    /// `HeightDieUpdate`: a falling bomb dies at the ground.
+    HeightDie,
 }
 impl ModuleData {
     pub fn tag(&self) -> &str {
@@ -3281,7 +3297,10 @@ impl World {
             .as_ref()
             .and_then(|p| p.entry(id))
             .map_or(self.objects[index].as_ref()?.angle, |e| e.angle);
-        Some([angle.cos() * offset, angle.sin() * offset])
+        Some([
+            rsage_compat::numeric::cos(angle) * offset,
+            rsage_compat::numeric::sin(angle) * offset,
+        ])
     }
     /// JetAIUpdate::update after its idle branch: attacking keeps the attack set and the
     /// attackers' miss window alive for their persist times, then the attack set (or,
@@ -5301,7 +5320,10 @@ impl World {
         let result = self.physics.get_mut(&id).unwrap().1.step(
             self.tick,
             o.position,
-            [angle.cos(), angle.sin()],
+            [
+                rsage_compat::numeric::cos(angle),
+                rsage_compat::numeric::sin(angle),
+            ],
             inputs,
             |x, y| terrain.sample(x, y).expect("finite core position").height,
         );
@@ -5325,7 +5347,12 @@ impl World {
                 .expect("physics transform yaw");
         } else if !projectile {
             let refreshed_angle = self.locomotors.get_mut(&id).map_or_else(
-                || rsage_compat::numeric::atan2(angle.sin(), angle.cos()),
+                || {
+                    rsage_compat::numeric::atan2(
+                        rsage_compat::numeric::sin(angle),
+                        rsage_compat::numeric::cos(angle),
+                    )
+                },
                 |l| l.orientation_after_physics(angle),
             );
             self.set_orientation(id, refreshed_angle)
@@ -5347,9 +5374,20 @@ impl World {
                 .any(|m| matches!(m, ModuleData::InactiveBody { .. }))
             {
                 // HeightDieUpdate: a falling bomb dies at its target height, the ground.
-                let height_die = self.objects[index].as_ref().unwrap().modules.iter().any(
-                    |m| matches!(m, ModuleData::Delegated { name, .. } if name == "HeightDieUpdate"),
-                );
+                let height_die = self.objects[index]
+                    .as_ref()
+                    .unwrap()
+                    .modules
+                    .iter()
+                    .any(|m| {
+                        matches!(
+                            m,
+                            ModuleData::Delegated {
+                                role: Delegate::HeightDie,
+                                ..
+                            }
+                        )
+                    });
                 if height_die {
                     self.kill_object(id);
                 }
@@ -6025,8 +6063,8 @@ impl World {
                 h.last_spin_frame = now;
             }
             let force = [
-                h.forward_angle.cos() * h.forward_speed,
-                h.forward_angle.sin() * h.forward_speed,
+                rsage_compat::numeric::cos(h.forward_angle) * h.forward_speed,
+                rsage_compat::numeric::sin(h.forward_angle) * h.forward_speed,
                 0.0,
             ];
             self.physics_motive_force(id, force);
@@ -6187,7 +6225,14 @@ impl World {
             return;
         };
         physics
-            .apply_motive_force(force, [angle.cos(), angle.sin()], tick)
+            .apply_motive_force(
+                force,
+                [
+                    rsage_compat::numeric::cos(angle),
+                    rsage_compat::numeric::sin(angle),
+                ],
+                tick,
+            )
             .expect("bounded helicopter force");
         self.scheduler.set_wake_delay(*handle, tick, SLEEP_NONE);
     }

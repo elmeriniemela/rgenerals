@@ -58,9 +58,13 @@ The provider assumes legal terrain; it does not certify a route is passable.
 The C++ harness extracts whole original constructor, controller/wrapper/turn/limit,
 forward-speed/scrub and physics methods. Unsupported services abort rather than
 invent results; legal terrain and no-Z-force branches are explicit bindings.
-108 synthetic cases compare 12,960 complete frames bit for bit, including
-RNG state, position/orientation/velocity/acceleration, wander, braking, blocked and
-turn flags. The current demo also runs an autonomous duel through
+108 synthetic cases compare 12,960 complete frames, including RNG state,
+position/orientation/velocity/acceleration, wander, braking, blocked and turn flags.
+The vectors recorded the host's `sinf`/`cosf`, while simulation trig is portable
+(`rsage-compat::numeric`, binary64 rounded once), so values agree to 1e-2 (relative
+above 1) rather than bit for bit; in four cases the ULP crosses a controller
+threshold late in the run (hover lift, a turn step) and the comparison ends at that
+frame. (The generator no longer builds against the current physics harness.) The current demo also runs an autonomous duel through
 [ATTACK](ATTACK.md#idle-acquisition-and-return-fire).
 
 Yaw uses pinned `libm` binary64 `atan2`, rounded once to binary32, to retain
@@ -84,7 +88,7 @@ python3 tools/locomotor.py --check
 with the turn angle (`goalSpeed = (1 - |rel|/(PI/4)) * desired`, 0.6 x speed inside two
 path cells while still turning), then brakes with its own `m_brakingFactor` (clamped to
 5). Stock `CrusaderLocomotor`: speed 30/25 damaged, acceleration/braking 1000,
-turn rate 180 degrees/second. 48 oracle cases / 6,720 frames match every float bit
+turn rate 180 degrees/second. 48 oracle cases / 6,720 frames match within the tolerance above
 (the oracle now compiles with `-fexcess-precision=fast` so float literals such as
 `0.6f` stay single precision; other vectors are unchanged). Pivot offsets and
 tread-mark/animation presentation are unported.
@@ -123,7 +127,7 @@ overshoot visible in `base::base_expansion` comes from the original
 `getForwardSpeed2D` product quirk (above), not from the port.
 
 The oracle gained 40 HOVER cases (sloped synthetic surface, damaged lift, hold,
-Z damping/speed limit, airborne blocked input; 6,400 frames) that match bit for bit.
+Z damping/speed limit, airborne blocked input; 6,400 frames) that match within the same tolerance.
 `AllowAirborneMotiveForce` replaces a misspelled host token. Water surfaces,
 pitch/roll suspension, tall-building path jogs and ChinookAIUpdate's
 passenger/airfield/combat-drop states remain unported. Sources: [SOURCE_INDEX](SOURCE_INDEX.md).

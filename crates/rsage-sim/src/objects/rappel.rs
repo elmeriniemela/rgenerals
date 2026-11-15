@@ -90,8 +90,8 @@ impl World {
                 .unwrap_or(0.0)
                 .min(self.bounding_circle_radius(bt).unwrap_or(0.0));
             let scatter = self.random.logic.real(PI, 2.0 * PI);
-            start[0] += offset * scatter.cos();
-            start[1] += offset * scatter.sin();
+            start[0] += offset * rsage_compat::numeric::cos(scatter);
+            start[1] += offset * rsage_compat::numeric::sin(scatter);
             start[2] = self.ground_height(start[0], start[1]);
             self.set_position(id, start)
                 .expect("rappel overflow position");

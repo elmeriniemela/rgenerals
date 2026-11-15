@@ -97,7 +97,7 @@ fn every_stock_template_constructs() {
     let later = rsage_scenario::factory_report(vfs, 30).unwrap();
     assert!(later.failures.is_empty() && later.objects <= later.templates && later.objects > 2000);
     assert_eq!(factory.modules["ActiveBody"][1], 0);
-    assert_eq!(factory.modules["ObjectSMCHelper"], [0, factory.objects]);
+    assert_eq!(factory.modules["ObjectSMCHelper"], [factory.objects, 0]);
 }
 
 #[test]

@@ -39,13 +39,14 @@ Three variants stand for modules without their own port:
   the OCL, cleanup-area, spy-vision and SpecialAbility special powers,
   `SpecialPowerCreate`, the default and supply-center production exits, supply
   warehouse and center registration (the dock hub), `DeliverPayloadAIUpdate`,
-  `ParachuteContain`, bomb `HeightDieUpdate` and `SquishCollide`. The world reads
-  these by variant and name; the factory's `DELEGATED` list is the only place that
-  names them.
+  `ParachuteContain`, bomb `HeightDieUpdate`, `SquishCollide` and
+  `SubdualDamageHelper` (ActiveBody heals subdual damage). The factory's `DELEGATED`
+  list is the only place that names them; it gives each a `Delegate` role, and the
+  world reads the variant and role, never the name.
 - `ClientOnly`: the original effects are client FX, particles or drawable model
   conditions only (`FXListDie`, `KeepObjectDie`, `TransitionDamageFX` and
   `BoneFXUpdate`/`BoneFXDamage` without OCLs, `RadarUpdate`, `PreorderCreate`,
-  `ObjectWeaponStatusHelper`).
+  `ObjectWeaponStatusHelper`, `ObjectSMCHelper`, `PowerPlantUpdate`).
 - `Stub`: every other module.
 
 A stub or delegated module is constructed and registered like the original. When
@@ -310,8 +311,8 @@ phases pick an FX, an `ObjectCreationList` and a weapon (fired as a temp weapon 
 object) with the original logic draws, the FINAL
 phase destroys the wreck, and `CreateObject`/`CreateDebris` nuggets create real objects
 (hulk, tumbling debris) that bounce, come to rest, die and sink. Evidence is
-source-derived: tumbling physics matches extracted C++ bit for bit
-(`tools/physics.py`, 24 added cases); lists and death flow are stock-data
+source-derived: tumbling physics matches extracted C++ within 1e-2 (simulation trig
+is portable, the vectors used the host's `sinf`/`cosf`; `tools/physics.py`, 24 added cases); lists and death flow are stock-data
 gameplay tests. No stock executable was used. In `combat::crusader_duel` both Crusaders die at ticks 929/930; about 60 frames later each wreck is removed and
 a hulk plus debris pieces appear (drawn yaw-only, see below), sinking and vanishing
 over the next few seconds.

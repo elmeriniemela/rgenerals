@@ -393,8 +393,9 @@ impl World {
                 }
                 // Read from the living objects (`has_radar`, `build_cost`).
                 Effect::Radar { .. } | Effect::CostModifier { .. } => {}
-                Effect::Unported { .. } => {
-                    self.boundary(id, "upgrade: module type not ported");
+                Effect::Unported { name } => {
+                    let note = format!("upgrade: {name} is not ported");
+                    self.boundary(id, note);
                 }
             }
             self.objects[index].as_mut().unwrap().upgraded.push(slot);

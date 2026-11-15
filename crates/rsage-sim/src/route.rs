@@ -811,7 +811,7 @@ impl AttackQuery {
         if length > 0.0 {
             dir = dir.map(|v| v / length);
         }
-        let angle = (-dir[1]).atan2(-dir[0]);
+        let angle = rsage_compat::numeric::atan2(-dir[1], -dir[0]);
         let mut relative = orientation - angle;
         if relative > 2.0 * std::f32::consts::PI {
             relative -= 2.0 * std::f32::consts::PI;
@@ -1912,7 +1912,10 @@ impl Pathfinder {
                 self.zones.mark_dirty(frame);
                 let (halfx, halfy) = (fp.major, fp.minor);
                 // DEFAULT_TRIG Cos/Sin are the CRT single-precision functions.
-                let (c, s) = (fp.angle.cos(), fp.angle.sin());
+                let (c, s) = (
+                    rsage_compat::numeric::cos(fp.angle),
+                    rsage_compat::numeric::sin(fp.angle),
+                );
                 const STEP: f32 = CELL_SIZE * 0.5;
                 let (ydx, ydy, xdx, xdy) = (s * STEP, -c * STEP, c * STEP, s * STEP);
                 let steps_x = rsage_compat::numeric::real_to_int_ceil(2.0 * halfx / STEP);

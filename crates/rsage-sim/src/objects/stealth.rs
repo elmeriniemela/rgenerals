@@ -108,8 +108,10 @@ impl World {
         if reveal_distance > 0.0
             && let Some(victim) = o.ai.as_ref().and_then(Ai::current_victim)
             && let Some(v) = self.object(victim)
-            && (v.position[0] - o.position[0]).hypot(v.position[1] - o.position[1])
-                <= reveal_distance
+            && rsage_compat::numeric::hypot(
+                v.position[0] - o.position[0],
+                v.position[1] - o.position[1],
+            ) <= reveal_distance
         {
             self.mark_detected(index);
             return SLEEP_NONE;

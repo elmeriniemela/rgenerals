@@ -163,8 +163,8 @@ impl World {
                 .logic
                 .real(-std::f32::consts::PI, std::f32::consts::PI);
             let destination = [
-                p[0] + varied * direction.cos(),
-                p[1] + varied * direction.sin(),
+                p[0] + varied * rsage_compat::numeric::cos(direction),
+                p[1] + varied * rsage_compat::numeric::sin(direction),
                 p[2],
             ];
             self.group_move_to_position(&[id], destination, CommandSource::Ai);
@@ -220,7 +220,11 @@ impl World {
             exit.minor = spec.geometry.major;
         }
         let offset = spec.geometry.major + spec.exit_width / 2.0;
-        let ep = [p[0] + a.cos() * offset, p[1] + a.sin() * offset, p[2]];
+        let ep = [
+            p[0] + rsage_compat::numeric::cos(a) * offset,
+            p[1] + rsage_compat::numeric::sin(a) * offset,
+            p[2],
+        ];
         let range = 2.0 * (spec.geometry.major + spec.geometry.minor);
         for other in self.objects().filter(|o| {
             self.templates[o.template].is_kind_of("STRUCTURE")
@@ -259,8 +263,8 @@ impl World {
             if self.templates[other.template].is_kind_of("IMMOBILE") {
                 let offset = e.geometry.major + os.exit_width / 2.0;
                 let hep = [
-                    other.position[0] + e.angle.cos() * offset,
-                    other.position[1] + e.angle.sin() * offset,
+                    other.position[0] + rsage_compat::numeric::cos(e.angle) * offset,
+                    other.position[1] + rsage_compat::numeric::sin(e.angle) * offset,
                     other.position[2],
                 ];
                 let mut hexit = e.geometry;
@@ -695,8 +699,8 @@ impl World {
                     } else {
                         start - spacing * i as f32
                     };
-                    let x = dist * a.cos() + center[0];
-                    let y = dist * a.sin() + center[1];
+                    let x = dist * rsage_compat::numeric::cos(a) + center[0];
+                    let y = dist * rsage_compat::numeric::sin(a) + center[1];
                     let Ok(s) = self.terrain.as_ref().unwrap().sample(x, y) else {
                         continue;
                     };

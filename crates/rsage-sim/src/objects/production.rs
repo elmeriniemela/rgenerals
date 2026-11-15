@@ -763,8 +763,8 @@ impl World {
         let mut info = self.pp_info(producer, id)?;
         let angle = self.space_world(producer, i).1;
         if offset != 0.0 {
-            info.parking_space[0] += offset * angle.cos();
-            info.parking_space[1] += offset * angle.sin();
+            info.parking_space[0] += offset * rsage_compat::numeric::cos(angle);
+            info.parking_space[1] += offset * rsage_compat::numeric::sin(angle);
         }
         self.set_hold_door_open(producer, i as i32, true);
         Some(info)

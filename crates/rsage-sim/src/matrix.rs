@@ -21,7 +21,10 @@ impl Matrix {
     /// Yaw-only object transform: `Matrix3D::Rotate_Z` on the identity, then the
     /// translation (what `Thing::setTransformMatrix` holds for a ground vehicle).
     pub fn from_yaw(position: [f32; 3], yaw: f32) -> Self {
-        let (s, c) = (yaw.sin(), yaw.cos());
+        let (s, c) = (
+            rsage_compat::numeric::sin(yaw),
+            rsage_compat::numeric::cos(yaw),
+        );
         Self([
             [c, -s, 0.0, position[0]],
             [s, c, 0.0, position[1]],
@@ -39,7 +42,10 @@ impl Matrix {
     }
     /// `Matrix3D::Pre_Rotate_Z` (translation column included).
     pub fn pre_rotate_z(&mut self, theta: f32) {
-        let (c, s) = (theta.cos(), theta.sin());
+        let (c, s) = (
+            rsage_compat::numeric::cos(theta),
+            rsage_compat::numeric::sin(theta),
+        );
         for column in 0..4 {
             let (a, b) = (self.0[0][column], self.0[1][column]);
             self.0[0][column] = c * a - s * b;
@@ -48,7 +54,10 @@ impl Matrix {
     }
     /// `Matrix3D::Pre_Rotate_Y` (translation column included).
     pub fn pre_rotate_y(&mut self, theta: f32) {
-        let (c, s) = (theta.cos(), theta.sin());
+        let (c, s) = (
+            rsage_compat::numeric::cos(theta),
+            rsage_compat::numeric::sin(theta),
+        );
         for column in 0..4 {
             let (a, b) = (self.0[0][column], self.0[2][column]);
             self.0[0][column] = c * a + s * b;
@@ -57,7 +66,10 @@ impl Matrix {
     }
     /// `Matrix3D::In_Place_Pre_Rotate_Z`: the rotation part only.
     pub fn in_place_pre_rotate_z(&mut self, theta: f32) {
-        let (c, s) = (theta.cos(), theta.sin());
+        let (c, s) = (
+            rsage_compat::numeric::cos(theta),
+            rsage_compat::numeric::sin(theta),
+        );
         for column in 0..3 {
             let (a, b) = (self.0[0][column], self.0[1][column]);
             self.0[0][column] = c * a - s * b;
@@ -66,7 +78,10 @@ impl Matrix {
     }
     /// `Matrix3D::In_Place_Pre_Rotate_Y`: the rotation part only.
     pub fn in_place_pre_rotate_y(&mut self, theta: f32) {
-        let (c, s) = (theta.cos(), theta.sin());
+        let (c, s) = (
+            rsage_compat::numeric::cos(theta),
+            rsage_compat::numeric::sin(theta),
+        );
         for column in 0..3 {
             let (a, b) = (self.0[0][column], self.0[2][column]);
             self.0[0][column] = c * a + s * b;
@@ -75,7 +90,10 @@ impl Matrix {
     }
     /// `Matrix3D::Rotate_X`: post-multiply by a rotation about X (rotation columns only).
     pub fn rotate_x(&mut self, theta: f32) {
-        let (s, c) = (theta.sin(), theta.cos());
+        let (s, c) = (
+            rsage_compat::numeric::sin(theta),
+            rsage_compat::numeric::cos(theta),
+        );
         for row in &mut self.0 {
             let (a, b) = (row[1], row[2]);
             row[1] = c * a + s * b;
@@ -84,7 +102,10 @@ impl Matrix {
     }
     /// `Matrix3D::Rotate_Y`.
     pub fn rotate_y(&mut self, theta: f32) {
-        let (s, c) = (theta.sin(), theta.cos());
+        let (s, c) = (
+            rsage_compat::numeric::sin(theta),
+            rsage_compat::numeric::cos(theta),
+        );
         for row in &mut self.0 {
             let (a, b) = (row[0], row[2]);
             row[0] = c * a - s * b;
@@ -93,7 +114,10 @@ impl Matrix {
     }
     /// `Matrix3D::Rotate_Z`.
     pub fn rotate_z(&mut self, theta: f32) {
-        let (s, c) = (theta.sin(), theta.cos());
+        let (s, c) = (
+            rsage_compat::numeric::sin(theta),
+            rsage_compat::numeric::cos(theta),
+        );
         for row in &mut self.0 {
             let (a, b) = (row[0], row[1]);
             row[0] = c * a + s * b;
@@ -102,7 +126,10 @@ impl Matrix {
     }
     /// `Matrix3D::In_Place_Pre_Rotate_X`: the rotation part only.
     pub fn in_place_pre_rotate_x(&mut self, theta: f32) {
-        let (c, s) = (theta.cos(), theta.sin());
+        let (c, s) = (
+            rsage_compat::numeric::cos(theta),
+            rsage_compat::numeric::sin(theta),
+        );
         for column in 0..3 {
             let (a, b) = (self.0[1][column], self.0[2][column]);
             self.0[1][column] = c * a - s * b;

@@ -45,7 +45,7 @@ pub struct StickyData {
 /// `GeometryInfo::getBoundingCircleRadius`.
 pub(super) fn bounding_circle(g: crate::partition::Geometry) -> f32 {
     match g.shape {
-        crate::partition::Shape::Box => g.major.hypot(g.minor),
+        crate::partition::Shape::Box => rsage_compat::numeric::hypot(g.major, g.minor),
         _ => g.major,
     }
 }
@@ -506,7 +506,7 @@ impl World {
         let radius = |template: usize| {
             let g = self.retained.geometries[template];
             if g.minor > 0.0 {
-                g.major.hypot(g.minor)
+                rsage_compat::numeric::hypot(g.major, g.minor)
             } else {
                 g.major
             }
@@ -519,7 +519,9 @@ impl World {
             (None, Some(p)) => (p, 0.0),
             (None, None) => return None,
         };
-        let d = (o.position[0] - at[0]).hypot(o.position[1] - at[1]) - radius(o.template) - other;
+        let d = rsage_compat::numeric::hypot(o.position[0] - at[0], o.position[1] - at[1])
+            - radius(o.template)
+            - other;
         Some(d.max(0.0))
     }
     /// `startPreparation`.
@@ -745,8 +747,8 @@ impl World {
                 -1.0
             };
             let goal = [
-                position[0] + sign * angle.cos() * data.flee_range,
-                position[1] + sign * angle.sin() * data.flee_range,
+                position[0] + sign * rsage_compat::numeric::cos(angle) * data.flee_range,
+                position[1] + sign * rsage_compat::numeric::sin(angle) * data.flee_range,
                 position[2],
             ];
             self.ability_move(index, goal, a.target);
@@ -998,7 +1000,8 @@ impl World {
         let trap = self.objects().find(|b| {
             b.producer == id
                 && self.templates[b.template].is_kind_of("BOOBY_TRAP")
-                && (b.position[0] - at[0]).hypot(b.position[1] - at[1]) <= reach
+                && rsage_compat::numeric::hypot(b.position[0] - at[0], b.position[1] - at[1])
+                    <= reach
         });
         let Some((trap, owner)) = trap.map(|b| (b.actor.id, b.actor.player)) else {
             return false;

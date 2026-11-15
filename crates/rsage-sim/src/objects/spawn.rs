@@ -222,8 +222,8 @@ impl World {
                     .map_or(10.0, |g| g.major);
                 let step = cursor as f32 * std::f32::consts::TAU / data.number.max(1) as f32;
                 let (x, y) = (
-                    center[0] + step.cos() * (major + 15.0),
-                    center[1] + step.sin() * (major + 15.0),
+                    center[0] + rsage_compat::numeric::cos(step) * (major + 15.0),
+                    center[1] + rsage_compat::numeric::sin(step) * (major + 15.0),
                 );
                 let z = self.ground_height(x, y);
                 self.new_payload_object(name, player, [x, y, z], step)

@@ -429,7 +429,14 @@ impl World {
         let tick = self.tick;
         let (handle, physics) = self.physics.get_mut(&id).unwrap();
         physics
-            .apply_force(force, [angle.cos(), angle.sin()], tick)
+            .apply_force(
+                force,
+                [
+                    rsage_compat::numeric::cos(angle),
+                    rsage_compat::numeric::sin(angle),
+                ],
+                tick,
+            )
             .expect("bounded OCL force");
         self.scheduler.set_wake_delay(*handle, tick, SLEEP_NONE);
     }

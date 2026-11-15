@@ -630,6 +630,7 @@ impl Store {
                     bonus: crate::factory::uint(fields, "BonusDurationPerCaptured", 0),
                     max: crate::factory::uint(fields, "MaxDuration", 0),
                 },
+                "SpecialAbility" => rsage_sim::special_power::Kind::SpecialAbility,
                 name => rsage_sim::special_power::Kind::Unported {
                     name: name.to_owned(),
                 },
@@ -1738,10 +1739,12 @@ impl Store {
         )?;
         // Matrix3D::Get_Z_Rotation of the pristine bone.
         let bone = |n: String| {
-            bones
-                .iter()
-                .find(|(b, _)| *b == n)
-                .map(|(_, m)| ([m[0][3], m[1][3], m[2][3]], m[1][0].atan2(m[0][0])))
+            bones.iter().find(|(b, _)| *b == n).map(|(_, m)| {
+                (
+                    [m[0][3], m[1][3], m[2][3]],
+                    rsage_compat::numeric::atan2(m[1][0], m[0][0]),
+                )
+            })
         };
         let (rows, cols) = (int("NumRows").max(0), int("NumCols").max(0));
         let mut spaces = vec![];
@@ -1801,10 +1804,12 @@ impl Store {
             &format!("art/w3d/{}.w3d", model.to_ascii_lowercase()),
         )?;
         // Matrix3D::Get_Z_Rotation.
-        Ok(bones
-            .iter()
-            .find(|(b, _)| b == "helipark01")
-            .map(|(_, m)| ([m[0][3], m[1][3], m[2][3]], m[1][0].atan2(m[0][0]))))
+        Ok(bones.iter().find(|(b, _)| b == "helipark01").map(|(_, m)| {
+            (
+                [m[0][3], m[1][3], m[2][3]],
+                rsage_compat::numeric::atan2(m[1][0], m[0][0]),
+            )
+        }))
     }
     /// ChinookCombatDropState pristine RopeStart and RopeEnd transforms.
     pub fn rappel_bones(

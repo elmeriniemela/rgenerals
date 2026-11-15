@@ -481,8 +481,8 @@ impl Partition {
                 dec += x * 4 + 6;
             }
         } else {
-            let c = angle.cos();
-            let s = angle.sin();
+            let c = rsage_compat::numeric::cos(angle);
+            let s = rsage_compat::numeric::sin(angle);
             let step = self.config.cell_size * 0.5;
             let ydx = s * step;
             let ydy = -c * step;

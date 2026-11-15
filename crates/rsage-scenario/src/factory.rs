@@ -745,10 +745,17 @@ fn helpers(thing: &Thing, catalog: &Catalog, globals: &Globals) -> Vec<ModuleSpe
             data: match name {
                 "FiringTracker" => ModuleData::FiringTracker { tag: tag.into() },
                 "StatusDamageHelper" => ModuleData::StatusDamageHelper { tag: tag.into() },
-                // adjustModelConditionForWeaponStatus: drawable model conditions only.
-                "ObjectWeaponStatusHelper" => ModuleData::ClientOnly {
+                // Drawable model conditions only: adjustModelConditionForWeaponStatus
+                // and clearSpecialModelConditionStates (SPECIAL_CHEERING).
+                "ObjectWeaponStatusHelper" | "ObjectSMCHelper" => ModuleData::ClientOnly {
                     tag: tag.into(),
                     name: name.into(),
+                },
+                // Subdual healing runs from the world's healing list (ActiveBody).
+                "SubdualDamageHelper" => ModuleData::Delegated {
+                    tag: tag.into(),
+                    name: name.into(),
+                    role: rsage_sim::objects::Delegate::Data,
                 },
                 _ => ModuleData::Stub {
                     tag: tag.into(),
@@ -847,8 +854,9 @@ const DELEGATED: &[&str] = &[
 ];
 
 /// Modules whose original effects are drawable model conditions only:
-/// RADAR_EXTENDING/RADAR_UPGRADED (`RadarUpdate`) and PREORDER (`PreorderCreate`).
-const CLIENT_ONLY: &[&str] = &["RadarUpdate", "PreorderCreate"];
+/// RADAR_EXTENDING/RADAR_UPGRADED (`RadarUpdate`), PREORDER (`PreorderCreate`) and
+/// POWER_PLANT_UPGRADING/UPGRADED (`PowerPlantUpdate`; PowerPlantUpgrade gives the power).
+const CLIENT_ONLY: &[&str] = &["RadarUpdate", "PreorderCreate", "PowerPlantUpdate"];
 
 /// The simulation template for one catalog thing template.
 /// doLocomotor's result for a unit holding position (no locomotor goal, not blocked):
@@ -2084,9 +2092,16 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                     }
                 }
                 if DELEGATED.contains(&name) {
+                    use rsage_sim::objects::Delegate;
                     ModuleData::Delegated {
                         tag,
                         name: name.into(),
+                        role: match name {
+                            "SquishCollide" => Delegate::SquishCollide,
+                            "ParachuteContain" => Delegate::ParachuteContain,
+                            "HeightDieUpdate" => Delegate::HeightDie,
+                            _ => Delegate::Data,
+                        },
                     }
                 } else if CLIENT_ONLY.contains(&name) {
                     ModuleData::ClientOnly {

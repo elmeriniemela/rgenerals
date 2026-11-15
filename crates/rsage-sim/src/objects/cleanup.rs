@@ -134,7 +134,7 @@ impl World {
                 self.cleanup_fire(index, &data, &mut s);
             } else if s.move_range != 0.0 && self.cleanup_ai_ready(index) {
                 let p = self.objects[index].as_ref().unwrap().position;
-                if (p[0] - s.position[0]).hypot(p[1] - s.position[1]) < 25.0 {
+                if rsage_compat::numeric::hypot(p[0] - s.position[0], p[1] - s.position[1]) < 25.0 {
                     s.move_range = 0.0;
                 } else {
                     self.cleanup_move(id, s.position);
@@ -166,7 +166,7 @@ impl World {
         {
             let p = self.objects[index].as_ref().unwrap().position;
             let q = self.object(t).unwrap().position;
-            if (p[0] - q[0]).hypot(p[1] - q[1]) < s.fire_range {
+            if rsage_compat::numeric::hypot(p[0] - q[0], p[1] - q[1]) < s.fire_range {
                 s.in_range = true;
             } else if s.in_range {
                 s.next_scan = self.random.logic.int(0, 3) as u32;

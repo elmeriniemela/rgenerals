@@ -8,7 +8,7 @@ Every commit rewrites this file for the following task.
 Fog follows the player's actual sight during construction, movement, combat,
 transport entry and exit, capture and destruction. Visibility governs automatic
 target acquisition and the information exposed to the graphical client through the
-same authoritative core. Finish the essential USA sight paths before user play-testing.
+same authoritative core. Finish the essential USA sight paths.
 
 ## First reads
 

@@ -379,8 +379,8 @@ impl World {
                         start - spacing * i as f32
                     };
                     let (x, y) = (
-                        dist * angle.cos() + center[0],
-                        dist * angle.sin() + center[1],
+                        dist * rsage_compat::numeric::cos(angle) + center[0],
+                        dist * rsage_compat::numeric::sin(angle) + center[1],
                     );
                     let Ok(s) = terrain.sample(x, y) else {
                         continue;

@@ -2,7 +2,7 @@
 //! (ScriptEngine::evaluateAndProgressAllSequentialScripts) and the team conditions
 //! and actions the stock attack sequences reach.
 use super::*;
-use crate::scripts::{Engine, Sequential};
+use crate::scripts::{Action, Engine, Sequential};
 
 /// ScriptEngine.cpp MAX_SPIN_COUNT.
 const MAX_SPIN_COUNT: u32 = 20;
@@ -229,7 +229,11 @@ impl World {
                 continue;
             }
             let seq = &mut engine.sequential[i][0];
-            seq.current += 1;
+            if seq.hold {
+                seq.hold = false;
+            } else {
+                seq.current += 1;
+            }
             let (at, step) = (seq.script, seq.current as usize);
             let action = engine.script(at).actions.get(step).cloned();
             let Some(action) = action else {
@@ -250,7 +254,16 @@ impl World {
                 continue;
             };
             engine.condition_team = Some(team);
-            self.execute_actions(engine, current, std::slice::from_ref(&action));
+            if let Action::WaitForCommandButtonAll { team: t, button } = &action {
+                // evaluateSkirmishCommandButtonIsReady(all): hold the step until ready.
+                if !self.team_command_button_ready(engine, t, button) {
+                    engine.sequential[i][0].hold = true;
+                    i += 1;
+                    continue;
+                }
+            } else {
+                self.execute_actions(engine, current, std::slice::from_ref(&action));
+            }
             // The group is rebuilt: the action may have changed its members.
             let group = self.team_group(team);
             if !self.group_idle(&group) {
@@ -301,6 +314,117 @@ impl World {
                 && o.triggers.inside(area)
         })
     }
+    /// Team::didAllEnter: the team saw an enter or exit since its last updateState,
+    /// some considered member entered the area this frame or the one before, and no
+    /// considered member is outside it. Considered as in `team_inside_area`.
+    pub(super) fn team_entered_area_entirely(
+        &self,
+        engine: &Engine,
+        current: u32,
+        team: &str,
+        area: &str,
+        surfaces: i32,
+    ) -> bool {
+        let Some(instance) = self.script_team(engine, team) else {
+            return false;
+        };
+        let Some(area) = self.qualified_trigger_area(current, area) else {
+            return false;
+        };
+        if !self.teams.as_ref().unwrap().instances[instance as usize].entered_or_exited {
+            return false;
+        }
+        let wanted = (surfaces as u32 & 1) | ((surfaces as u32 & 2) << 2);
+        let (mut entered, mut outside) = (false, false);
+        for id in self.team_members(instance) {
+            let o = self.object(id).unwrap();
+            let valid = match &o.ai {
+                Some(ai) => ai.motion().map_or(0, |m| m.mover.surfaces),
+                None => crate::pathfinding::LOCOMOTORSURFACE_GROUND,
+            };
+            if valid & wanted == 0
+                || World::effectively_dead(o)
+                || self.templates[o.template].is_kind_of("INERT")
+            {
+                continue;
+            }
+            if o.triggers.entered(area, self.tick) {
+                entered = true;
+            } else if !o.triggers.inside(area) {
+                outside = true;
+            }
+        }
+        entered && !outside
+    }
+    /// evaluateTeamHasObjectStatus(IS_FIRING_WEAPON, some): a member is firing.
+    pub(super) fn team_some_firing(&self, engine: &Engine, team: &str) -> bool {
+        let Some(instance) = self.script_team(engine, team) else {
+            return false;
+        };
+        self.team_members(instance).into_iter().any(|id| {
+            self.object(id)
+                .unwrap()
+                .ai
+                .as_ref()
+                .is_some_and(|ai| ai.firing())
+        })
+    }
+    /// updateTeamSetAttitude: AIGroup::setAttitude on the team's group.
+    pub(super) fn team_set_attitude(&mut self, engine: &Engine, team: &str, attitude: i32) {
+        let Some(instance) = self.script_team(engine, team) else {
+            return;
+        };
+        for id in self.team_group(instance) {
+            let index = self.index(id).unwrap();
+            if let Some(ai) = self.objects[index].as_mut().unwrap().ai.as_mut() {
+                ai.set_attitude(attitude as i8);
+            }
+        }
+    }
+    /// doTeamStopSequentialScript: removeAllSequentialScripts.
+    pub(super) fn team_stop_sequential(&mut self, engine: &mut Engine, team: &str) {
+        if let Some(instance) = self.script_team(engine, team) {
+            engine.sequential.retain(|c| c[0].team != instance);
+        }
+    }
+    /// evaluateSkirmishCommandButtonIsReady(all): every member the button applies to
+    /// (it has the button's special power, or the button is an upgrade button) has it
+    /// ready (CommandButton::isReady); false for a missing team or button.
+    pub(super) fn team_command_button_ready(
+        &mut self,
+        engine: &Engine,
+        team: &str,
+        button: &str,
+    ) -> bool {
+        let Some(instance) = self.script_team(engine, team) else {
+            return false;
+        };
+        let Some(button) = self.retained.command_buttons.get(button).cloned() else {
+            return false;
+        };
+        for id in self.team_members(instance) {
+            let has_power =
+                |o: &Object, power: &String| o.special_powers.iter().any(|t| &t.power == power);
+            match (&button.special_power, &button.upgrade) {
+                (Some(power), _) if !has_power(self.object(id).unwrap(), power) => continue,
+                (None, None) => continue,
+                _ => {}
+            }
+            let power_ready = button
+                .special_power
+                .as_ref()
+                .is_some_and(|power| self.special_power_module_ready(id, power));
+            let ready = power_ready
+                || button.upgrade.as_ref().is_some_and(|upgrade| {
+                    self.affected_by_upgrade(id, upgrade)
+                        && !self.object(id).unwrap().object_upgrades.contains(upgrade)
+                });
+            if !ready {
+                return false;
+            }
+        }
+        true
+    }
     /// doTeamStartSequentialScript: the team idles so the sequence can start.
     pub(super) fn team_start_sequential(
         &mut self,
@@ -350,6 +474,7 @@ impl World {
             script: at,
             loops,
             current: -1,
+            hold: false,
         });
     }
     /// doLoadAllTransports: PartitionSolver's PREFER_FAST_SOLUTION places the members
