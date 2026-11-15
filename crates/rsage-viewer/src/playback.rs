@@ -24,6 +24,8 @@ pub struct Playback {
     pub cues: Vec<crate::audio::Cue>,
     /// Client particle systems, stepped after every logic frame (presentation only).
     pub particles: Option<crate::particles::Particles>,
+    /// Terrain cloud animation follows the unfrozen client frame, outside World.
+    pub clouds: crate::terrain::Clouds,
     initial: World,
     credit: u128,
     speed: usize,
@@ -51,6 +53,7 @@ impl Playback {
             recent: vec![],
             cues: vec![],
             particles: None,
+            clouds: Default::default(),
             rifle: None,
             static_anim: vec![],
             templates: prepared.templates,
@@ -82,6 +85,7 @@ impl Playback {
         self.credit = 0;
         self.recent.clear();
         self.cues.clear();
+        self.clouds = Default::default();
         if let Some(particles) = &mut self.particles {
             particles.reset();
         }
@@ -120,6 +124,7 @@ impl Playback {
         }
         let (start, before) = (self.world.tick(), crate::audio::seen(&self.world));
         self.world.step(|event| self.recent.push(event));
+        self.clouds.step();
         let after = crate::audio::seen(&self.world);
         // The first tick's setup objects (startNewGame) are not new units.
         self.cues.extend(

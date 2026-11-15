@@ -1102,10 +1102,12 @@ impl View {
     }
     pub fn frame<'a>(
         &'a self,
+        player: &crate::playback::Playback,
         instances: &'a [Instance],
         extra: &'a [Vec<Instance>],
     ) -> ModelFrame<'a> {
         ModelFrame {
+            cloud_offset: player.clouds.offset,
             particles: (&[], &[]),
             instances,
             vertices: self.animated_vertices(),
@@ -1363,7 +1365,79 @@ fn write_fog(queue: &wgpu::Queue, texture: &wgpu::Texture, fog: &Fog) {
     );
 }
 
+/// TerrainShader2Stage::updateNoise1, driven by W3DDisplay's unfrozen client
+/// frames (the stock TheW3DFrameLengthInMsec is 1000 / 30 = 33).
+#[derive(Default)]
+pub struct Clouds {
+    offset: [f32; 4],
+}
+impl Clouds {
+    pub fn step(&mut self) {
+        for (offset, rate) in self.offset[..2].iter_mut().zip([-0.02, -0.03]) {
+            *offset += rate * 33.0 / 1000.0;
+            while *offset < -1.0 {
+                *offset += 1.0;
+            }
+        }
+    }
+}
+
+fn noise_texture_upload(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    noise: Option<&rsage_assets::texture::Image>,
+    label: &str,
+) -> wgpu::Texture {
+    // White preserves terrain when the layer is disabled (including night clouds).
+    let (nw, nh, top) = noise.map_or((1, 1, &[255u8; 4][..]), |i| {
+        (i.width, i.height, i.rgba.as_slice())
+    });
+    let lower = noise.map_or(&[][..], |i| i.lower_mips.as_slice());
+    let noise_texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width: nw,
+            height: nh,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1 + lower.len() as u32,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    for (level, pixels) in std::iter::once(top)
+        .chain(lower.iter().map(Vec::as_slice))
+        .enumerate()
+    {
+        let width = (nw >> level).max(1);
+        let height = (nh >> level).max(1);
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &noise_texture,
+                mip_level: level as u32,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            pixels,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 4),
+                rows_per_image: Some(height),
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+    noise_texture
+}
+
 pub struct ModelFrame<'a> {
+    cloud_offset: [f32; 4],
     pub fog: &'a Fog,
     /// This frame's particle vertices and their batches.
     pub particles: (
@@ -1378,6 +1452,7 @@ pub struct ModelFrame<'a> {
     pub vertices: Option<&'a [crate::model::Vertex]>,
 }
 pub struct Gpu {
+    cloud_uniform: wgpu::Buffer,
     particles: crate::particles::Gpu,
     fog_texture: wgpu::Texture,
     fog_counts: [u32; 2],
@@ -1518,6 +1593,32 @@ impl Gpu {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 7,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 8,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
         });
         // The fog texture exists from the first frame; its size is the shroud grid's.
@@ -1603,51 +1704,7 @@ impl Gpu {
             .as_ref()
             .and_then(|a| a.macro_noise.as_ref())
             .map(|t| &t.image);
-        // A white texel preserves the unmodulated terrain when UseLightMap is off.
-        let (nw, nh, top) = noise.map_or((1, 1, &[255u8; 4][..]), |i| {
-            (i.width, i.height, i.rgba.as_slice())
-        });
-        let lower = noise.map_or(&[][..], |i| i.lower_mips.as_slice());
-        let noise_texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("stock terrain macro noise"),
-            size: wgpu::Extent3d {
-                width: nw,
-                height: nh,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1 + lower.len() as u32,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        for (level, pixels) in std::iter::once(top)
-            .chain(lower.iter().map(Vec::as_slice))
-            .enumerate()
-        {
-            let width = (nw >> level).max(1);
-            let height = (nh >> level).max(1);
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &noise_texture,
-                    mip_level: level as u32,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                pixels,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(width * 4),
-                    rows_per_image: Some(height),
-                },
-                wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
-            );
-        }
+        let noise_texture = noise_texture_upload(device, queue, noise, "stock terrain macro noise");
         // TerrainShaderPixelShader: repeat, point minification and linear
         // magnification; TextureFilterClass's BEST mip filtering is linear.
         let noise_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -1658,6 +1715,33 @@ impl Gpu {
             mag_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
+        });
+        let clouds = view
+            .map
+            .terrain_texture
+            .as_ref()
+            .and_then(|a| a.clouds.as_ref());
+        let cloud_texture = noise_texture_upload(
+            device,
+            queue,
+            clouds.map(|t| &t.image),
+            "stock terrain clouds",
+        );
+        // TerrainShaderPixelShader's linear min/mag, CloudMapTerrainTextureClass's
+        // FAST (point) mip mapping, with wrapping in both world-ground axes.
+        let cloud_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("terrain cloud repeat"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            min_filter: wgpu::FilterMode::Linear,
+            mag_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            ..Default::default()
+        });
+        let cloud_uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("terrain cloud offset"),
+            contents: bytemuck::cast_slice(&[0.0f32; 4]),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let texture_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("terrain atlas"),
@@ -1692,6 +1776,20 @@ impl Gpu {
                 wgpu::BindGroupEntry {
                     binding: 5,
                     resource: wgpu::BindingResource::Sampler(&noise_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(
+                        &cloud_texture.create_view(&Default::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: wgpu::BindingResource::Sampler(&cloud_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: cloud_uniform.as_entire_binding(),
                 },
             ],
         });
@@ -1789,6 +1887,7 @@ impl Gpu {
                 .collect(),
             terrain_identity: None,
             model,
+            cloud_uniform,
             texture_bind,
             empty_bind,
             pipeline,
@@ -1835,6 +1934,7 @@ impl Gpu {
     ) {
         let (device, queue) = context;
         let ModelFrame {
+            cloud_offset,
             particles: (particle_vertices, particle_batches),
             extra_vertices,
             fog,
@@ -1843,6 +1943,7 @@ impl Gpu {
             terrain,
             vertices: animation_vertices,
         } = model_frame;
+        queue.write_buffer(&self.cloud_uniform, 0, bytemuck::cast_slice(&cloud_offset));
         if let Some((id, vertices, grid)) = terrain
             && self.terrain_identity != Some((id, grid))
         {
@@ -2030,6 +2131,7 @@ mod tests {
             atlas.macro_noise.as_ref().unwrap().image.decoded_mip_count,
             9
         );
+        assert_eq!(atlas.clouds.as_ref().unwrap().image.decoded_mip_count, 8);
         assert_eq!(atlas.extra_blend_cells, 463);
         assert_eq!(atlas.extra_blends.len(), 463);
         assert_eq!(plan.extra_blend_cells, 463);
@@ -2065,6 +2167,48 @@ mod tests {
                 f32::from(u16::from(pair[0]) + u16::from(pair[1])) * HEIGHT_SCALE * 0.5
             );
         }
+        let view = View::new(map, None);
+        let mut player = crate::playback::tests::playback();
+        player.single_step();
+        assert_eq!(
+            view.frame(&player, &[], &[]).cloud_offset,
+            player.clouds.offset
+        );
+    }
+
+    /// Synthetic, source-derived updateNoise1 rates/wrapping and W3DDisplay's
+    /// paused/repeated-frame suppression; playback pacing stays outside World.
+    #[test]
+    fn clouds_follow_unfrozen_client_frames_and_restart() {
+        let close = |actual: [f32; 4], expected: [f32; 2]| {
+            for (a, e) in actual.into_iter().zip(expected) {
+                assert!((a - e).abs() < 0.0001, "{a} != {e}");
+            }
+            assert_eq!(actual[2..], [0.0; 2]);
+        };
+        let mut clouds = Clouds::default();
+        for _ in 0..3000 {
+            clouds.step();
+        }
+        close(clouds.offset, [-0.98, -0.97]); // 99 seconds of W3D sync time.
+        let mut player = crate::playback::tests::playback();
+        player.toggle_pause();
+        player.advance(std::time::Duration::from_secs(1));
+        assert_eq!(player.clouds.offset, [0.0; 4]);
+        player.single_step();
+        close(player.clouds.offset, [-0.00066, -0.00099]);
+        let offset = player.clouds.offset;
+        player.advance(std::time::Duration::from_secs(1));
+        assert_eq!(player.clouds.offset, offset);
+        player.toggle_pause();
+        player.faster();
+        player.advance(std::time::Duration::from_millis(100));
+        assert_eq!(player.world.tick(), 7);
+        close(player.clouds.offset, [-0.00462, -0.00693]);
+        player.restart();
+        assert_eq!(player.clouds.offset, [0.0; 4]);
+        player.single_step();
+        close(player.clouds.offset, [-0.00066, -0.00099]);
     }
     /// Synthetic: yaw, pitch and roll preserve the game-to-view basis change.
     #[test]
@@ -2226,6 +2370,6 @@ mod tests {
             .collect::<Vec<_>>();
         let mut bindings = bindings;
         bindings.sort();
-        assert_eq!(bindings, [0, 1, 2, 3, 4, 5]);
+        assert_eq!(bindings, [0, 1, 2, 3, 4, 5, 6, 7, 8]);
     }
 }

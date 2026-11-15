@@ -15,8 +15,8 @@ border, boundaries, height range and top-level chunk inventory. It emits no prop
 bytes. `assets list --prefix maps/` lists other
 virtual paths; the same map arguments accept supported maps from that inventory.
 
-Terrain geometry uploads once. Each frame updates only the presentation camera
-uniform and diagnostic overlay. Resize recreates the depth attachment. Camera,
+Terrain geometry uploads once. Each frame updates the presentation camera,
+cloud-offset uniform and diagnostic overlay. Resize recreates the depth attachment. Camera,
 lighting, mesh normals and wall time belong to the viewer, outside the simulation.
 Any scenario with a map shows its terrain; controls are in [VIEWER](VIEWER.md).
 
@@ -117,7 +117,7 @@ per channel. The lights are the map's `GlobalLighting` chunk at its TimeOfDay
 map, pinned by `content::map_global_lighting_decodes`). Models use the chunk's object
 lights the same way, per pixel. Maps without the chunk keep the earlier diagnostic
 light. As in D3D8, texels times light reach a non-sRGB swapchain without gamma
-encoding. Point lights, water depth fade and clouds stay out. Uploads use
+encoding. Point lights and water depth fade stay out. Uploads use
 the rotated corner order. Scenario checksums do not include this mesh.
 
 `getAlphaUVData` covers horizontal, vertical, both diagonals, the long diagonal, the
@@ -136,8 +136,8 @@ The existing terrain path draws these sparse cells after the primary terrain,
 following `HeightMapRenderObjClass::renderExtraBlendTiles` and
 `RoadShader2Stage::set`: source-alpha/inverse-source-alpha compositing, less-or-equal
 depth testing and no depth writes. Texture alpha multiplies the corner alpha;
-lighting, macro noise and shroud modulate the color. The pathfinding overlay hides this extra
-pass so the classification remains readable.
+lighting, cloud shadows, macro noise and shroud modulate the color. The pathfinding
+overlay hides this extra pass so the classification remains readable.
 
 `extra_blend_keeps_independent_references_and_corner_rules` uses synthetic data
 with source-derived alpha expectations, distinct primary/extra references, custom
@@ -176,10 +176,42 @@ existing CPU-fallback approximation. Host-dependent graphics presets/preferences
 runtime macro-texture overrides and TGA mip generation remain outside this path;
 GPU and retail visual comparison remain unverified.
 
+## Cloud shadows
+
+`GameData.UseCloudMap` follows the same default/stock INI overwrite order as ground
+lighting and keeps `GlobalData`'s false default. Following
+`HeightMapRenderObjClass` shader selection, NIGHT (`TimeOfDay = 4`) suppresses
+clouds independently of macro noise. Enabled clouds load
+`CloudMapTerrainTextureClass`'s `TSCloudMed.tga` through the DDS-first loader;
+the installed DDS retains all eight mip levels, from 128×128 through 1×1.
+Disabled or night clouds bind white.
+
+`TerrainShader2Stage::updateNoise1` uses world-ground coordinates divided by 315,
+with offsets moving at −0.02 and −0.03 UV units per W3D second and wrapping below
+−1. The viewer retains that mapping on its XZ plane. Its repeating sampler uses
+linear minification/magnification and the cloud texture's FAST point mip filter.
+Following the terrain/road noise shaders, cloud RGB multiplies the lit
+base/primary blend and each extra blend before macro noise and shroud; extra-blend
+alpha is retained.
+
+`W3DDisplay` advances its synchronized time by the default 33 ms per unfrozen
+client frame. Viewer playback advances cloud presentation once per accepted tick,
+freezes it while paused, follows playback speed and resets it on restart. This
+state stays outside the simulation and its checksums.
+
+Source-derived synthetic `clouds_follow_gamedata_overrides_and_night_suppression`
+checks settings; `clouds_follow_unfrozen_client_frames_and_restart` checks motion,
+wrapping and playback. Local-integration
+`stock_clouds_retain_dds_mips_and_are_absent_at_night` checks stock provenance,
+opaque mip data and night suppression. The extra-blend integration check passes
+cloud state into the existing draw path, and shader validation remains headless.
+Runtime time-of-day/texture overrides, reflections and host graphics preferences
+remain outside this path; GPU and retail visual comparison remain unverified.
+
 ## Remaining scope
 
 Custom blend edges, cliff UV adjustment/triangulation,
-point lights, scrolling cloud shadows, water,
+original atlas mip generation/filter selection, point lights, water,
 objects/props and complete map semantics remain open.
 The render mesh never feeds gameplay; gameplay uses the
 [logical ground terrain](#logical-ground-terrain-provider).

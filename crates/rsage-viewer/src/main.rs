@@ -703,7 +703,7 @@ impl ApplicationHandler for App<'_> {
                             );
                         }
                     }
-                    let mut frame = self.terrain.frame(&instances, &extra);
+                    let mut frame = self.terrain.frame(&self.player, &instances, &extra);
                     frame.particles = (&vertices, &batches);
                     if let Err(error) = renderer.draw(&canvas, Some(&self.terrain.camera), frame) {
                         self.fail(event_loop, error);
@@ -1787,7 +1787,7 @@ mod installed_team_preparation {
             legal: true,
         };
         let (_, instances) = view.instances(&player, Some(&ghost));
-        let frame = view.frame(&[], &instances);
+        let frame = view.frame(&player, &[], &instances);
         let plant = view
             .static_models
             .iter()

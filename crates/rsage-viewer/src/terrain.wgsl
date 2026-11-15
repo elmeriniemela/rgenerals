@@ -115,6 +115,9 @@ struct Material { diffuse: vec4<f32>, emissive: vec4<f32>, effect: vec4<f32>, };
 @group(2) @binding(2) var fog_texture: texture_2d<f32>;
 @group(2) @binding(4) var macro_texture: texture_2d<f32>;
 @group(2) @binding(5) var macro_sampler: sampler;
+@group(2) @binding(6) var cloud_texture: texture_2d<f32>;
+@group(2) @binding(7) var cloud_sampler: sampler;
+@group(2) @binding(8) var<uniform> cloud_offset: vec4<f32>;
 @fragment fn fs_terrain(in:Out)->@location(0) vec4<f32>{
     let light=0.3+0.7*max(0.0,dot(normalize(in.normal),normalize(vec3<f32>(-0.4,0.9,-0.5))));
     if in.classification >= 0.0 { return vec4<f32>(classification_color(in.classification)*light,1.0); }
@@ -123,7 +126,9 @@ struct Material { diffuse: vec4<f32>, emissive: vec4<f32>, effect: vec4<f32>, };
     // One draw of the original two-pass SRCALPHA/INVSRCALPHA mix. Alpha 0 is base only.
     let fog=textureSample(fog_texture,terrain_sampler,in.fog_uv).r;
     let noise=textureSample(macro_texture,macro_sampler,in.macro_uv).rgb;
-    return vec4<f32>(mix(base.rgb,blend.rgb,in.blend_alpha)*in.color*noise*fog,1.0);
+    // updateNoise1 shares the world / 315 mapping and adds the scrolling offset.
+    let cloud=textureSample(cloud_texture,cloud_sampler,in.macro_uv+cloud_offset.xy).rgb;
+    return vec4<f32>(mix(base.rgb,blend.rgb,in.blend_alpha)*in.color*cloud*noise*fog,1.0);
 }
 @fragment fn fs_extra_blend(in: Out) -> @location(0) vec4<f32> {
     // renderExtraBlendTiles/RoadShader2Stage: third texture times static vertex
@@ -131,5 +136,6 @@ struct Material { diffuse: vec4<f32>, emissive: vec4<f32>, effect: vec4<f32>, };
     let texel = textureSample(terrain_texture, terrain_sampler, in.uv);
     let fog = textureSample(fog_texture, terrain_sampler, in.fog_uv).r;
     let noise = textureSample(macro_texture, macro_sampler, in.macro_uv).rgb;
-    return vec4<f32>(texel.rgb * in.color * noise * fog, texel.a * in.blend_alpha);
+    let cloud = textureSample(cloud_texture, cloud_sampler, in.macro_uv + cloud_offset.xy).rgb;
+    return vec4<f32>(texel.rgb * in.color * cloud * noise * fog, texel.a * in.blend_alpha);
 }

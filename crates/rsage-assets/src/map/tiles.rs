@@ -449,6 +449,8 @@ pub struct Atlas {
     pub textures: Vec<TerrainTexture>,
     /// HeightMapRenderObjClass's optional static ground-lighting modulation.
     pub macro_noise: Option<crate::texture::Texture>,
+    /// UseCloudMap's scrolling layer, suppressed for the map's night lighting.
+    pub clouds: Option<crate::texture::Texture>,
     pub coverage: &'static str,
     #[serde(skip)]
     pub rgba: Vec<u8>,
@@ -682,6 +684,7 @@ pub fn load(vfs: &VirtualFileSystem, map: &HeightMap, blend: &Blend) -> Result<A
             }
         }
     }
+    let noise = super::noise::load(vfs, map.world.lighting.as_ref().map(|l| l.time_of_day))?;
     Ok(Atlas {
         width: ATLAS_WIDTH,
         height: blend.atlas_height,
@@ -689,7 +692,8 @@ pub fn load(vfs: &VirtualFileSystem, map: &HeightMap, blend: &Blend) -> Result<A
         custom_edge_cells,
         extra_blend_cells: extra_blends.len(),
         textures,
-        macro_noise: super::noise::load(vfs)?,
+        macro_noise: noise.macro_noise,
+        clouds: noise.clouds,
         coverage: "primary and extra blend overlays on base tiles; custom edges, cliff UV/stretch and mipmaps excluded",
         rgba,
         tile_colors,

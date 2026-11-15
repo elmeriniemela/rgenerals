@@ -6,26 +6,25 @@ this file for the following task.
 
 ## Outcome
 
-Port the terrain's scrolling cloud shadows, following the original shader
-selection, time-of-day rules and texture motion. Continue toward a USA skirmish indistinguishable
-to a human player: terrain, USA functionality, AI, controls, visuals, effects,
-animation and audio (D32 in [DECISIONS](DECISIONS.md)).
+Match original terrain atlas mip generation and texture filter selection.
+Continue toward a USA skirmish indistinguishable to a human player: terrain,
+USA functionality, AI, controls, visuals, effects, animation and audio
+(D32 in [DECISIONS](DECISIONS.md)).
 
 ## First reads
 
-- [STATUS](STATUS.md), [TERRAIN](TERRAIN.md#remaining-scope) and
+- [STATUS](STATUS.md), [TERRAIN](TERRAIN.md#stock-base-tiles) and
   [WORKFLOW](WORKFLOW.md#verification).
-- Original `HeightMapRenderObjClass` terrain shader selection and
-  `TerrainShader2Stage::updateNoise1`/`RoadShader2Stage` cloud passes, via
-  [SOURCE_INDEX](SOURCE_INDEX.md).
-- The installed stock cloud settings and textures, the assets map loader,
-  and viewer terrain shaders. Keep source content read-only.
+- Original `TerrainTextureClass::update`, its three-level A1R5G5B5 texture,
+  and `TerrainShaderPixelShader` filter setup, via [SOURCE_INDEX](SOURCE_INDEX.md).
+- Installed `GameData` terrain filter settings, the assets atlas builder and
+  viewer atlas mip/sampler code. Keep source content read-only.
 
 ## Acceptance
 
-- Match `UseCloudMap`, night suppression, scrolling world-coordinate mapping,
-  texture sampling and modulation on base, primary and extra terrain blends in
-  the existing path. Keep client animation timing out of the simulation.
+- Match the original box-filtered atlas levels, quantization and wrapped class
+  borders, and apply `TrilinearTerrainTex` to the appropriate texture stages in
+  the existing base/primary/extra terrain path.
 - Verify source-derived cases and Tournament Desert integration headlessly with
   focused tests, formatting and Clippy; document remaining terrain boundaries.
 - Keep subsequent tasks within USA skirmish parity, including remaining terrain
