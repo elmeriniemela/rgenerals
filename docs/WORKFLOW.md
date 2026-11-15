@@ -1,73 +1,65 @@
 # Development and verification
 
-Run commands from the repository root. Nothing installs dependencies or modifies
-game files. The toolchain is pinned in `rust-toolchain.toml`.
+Run commands from the repository root with the pinned toolchain. Keep game files
+and reference sources read-only.
 
 ## Verification
 
-Select the crates a change affects with `-p` (CI runs the whole workspace, without
-game data) and use the `checked` profile: release optimization with debug assertions
-and integer-overflow panics on. Tests that need game data use `artifacts/stock.json`,
-found from the current directory upwards; without it they warn, print `skipped` and
-pass, and such a run is not pre-commit acceptance. Each crate has one integration-test
-binary (`--test installed` in `rsage-scenario`, `--test sim`, `--test assets`), so
-filter by module path.
+Run only specific unit tests relevant to the change, selected by full name with
+`--exact`. For gameplay changes, also select individual stock-data gameplay tests.
+Never run full suites, whole-crate tests, workspace tests or broad module filters.
+Use the `checked` profile (optimized, with debug assertions and overflow checks).
 
 ```bash
-cargo test --profile checked --locked -p rsage-sim      # iterate on the crate you change
-# Before commit: format, lint, then the changed crates and the crates testing them.
-cargo fmt --all --check
-cargo clippy --locked -p rsage-sim -p rsage-scenario --all-targets -- -D warnings
-cargo test --profile checked --locked -p rsage-sim -p rsage-scenario
-cargo test --profile checked -p rsage-scenario --test installed combat::  # one module
-cargo test --profile checked -p rsage-sim --test sim objects::
-cargo test -p rsage-compat --test docs   # documentation-only edits
+cargo test --profile checked --locked -p <crate> --lib <full_test_path> -- --exact
+cargo test --profile checked --locked -p rsage-scenario --test installed <full_test_path> -- --exact
+cargo test --profile checked --locked -p rsage-sim --test sim <full_test_path> -- --exact
 ```
 
-Determinism is rsage's own (D37): `rsage-compat`'s pinned primitive values and the
-stock skirmish run/clone checksum test.
+Confirm each command runs the intended test; zero selected tests is not validation.
+Stock-data tests require `artifacts/stock.json`; a skipped test is not acceptance.
+Before committing Rust changes, run `cargo fmt --all --check` and
+`cargo clippy --locked -p <crate> --lib -- -D warnings`, selecting `--bin <name>`
+or `--test <name>` instead of `--lib` for changed binaries or integration tests.
+Repeat only checks affected by later changes or failures.
+
+For documentation-only edits, run these individual checks:
+
+```bash
+cargo test --profile checked --locked -p rsage-compat --test docs documents_live_in_docs_and_local_links_resolve -- --exact
+cargo test --profile checked --locked -p rsage-compat --test docs status_and_next_stay_brief_and_linked -- --exact
+```
 
 ## Compact diagnostics and gameplay tests
 
-Keep test output bounded: redirect long runs to a log under `target/` and read only the
-first failure (`grep -n -m1 -A20 'panicked\|^error' target/test.log`).
+Keep output bounded: save long output under `target/` and inspect the first failure
+with `rg -n -m1 -A20 'panicked|^error' target/test.log`.
+
+Query terrain before placing buildings; underground buildings block LOS:
 
 ```bash
 cargo run --profile checked -p rsage-cli -- assets terrain 'maps/tournament desert/tournament desert.map' --point 600 500
 ```
 
-`assets terrain --point X Y` supplies logical height,
-normal and maximum cell height, so no separate height command or throwaway test
-is needed; repeat `--point` for several coordinates.
+Add gameplay tests to the matching `crates/rsage-scenario/tests/installed/` module.
+Use `play` (`tests/common/mod.rs`) with a small inline world, recorded messages and
+short, tick-anchored expectations. Failures report observed state.
 
-A new gameplay check is a test in the matching `crates/rsage-scenario/tests/installed/`
-module that calls `play` (`tests/common/mod.rs`) with the objects, the recorded messages
-and tick-anchored `expect` entries (`tick`, `object`, `see`, plus any field of
-`expect::Expectation`). `play` runs to the last expectation, so keep the world small and
-the ticks short; a failing run lists each failing expectation with the observed state,
-which also serves as the probe before writing tick-anchored values.
-
-Pin only fully ported behavior that porting other systems will not move, so failures
-mean regressions: end states checked with tick slack (deaths as `removed` well after
-they happen), ownership, containment, fixed-cost money and power, construction and queue
-progress, experience and level. Do not pin intermediate positions or states of ground
-movers (collisions and repaths move them), exact health or shot totals of fights with return fire,
-transient altitudes, or the skirmish AI's outcomes while its scripts are partly ported.
+Assert stable, fully ported outcomes: ownership, containment, money, power,
+construction, queues, experience and deaths with tick slack. Avoid intermediate
+movement, transient altitudes, exact fight health/shot counts and unfinished AI
+outcomes. Determinism is rsage's own (D37).
 
 ## Known setup pitfalls
 
-- Placed objects are not snapped to ground. Query terrain first and set building
-  Z to its height (40 on the Tournament Desert plateau); underground buildings block LOS.
-- Before adding a struct field, search `Name {` across `crates/`. Object-world
-  `Scenario`, construction `Rules` and `ThingTemplate` implement `Default` for
-  Rust scaffolding; use struct updates in tests. Defaults do not relax JSON schemas.
-- Object scenarios deny unknown fields. Host-only `review`, `expect`
-  and `presented` are stripped in the scenario loader before core deserialization.
-- Expectation IDs created during play require construction enabled (`play`'s `money`,
-  `expect::validate`).
-- Step clone lockstep worlds the same number of times.
-- Boundary notes use static strings (`&'static str`) and name gameplay only;
-  client-only FX and sounds are not boundaries.
+- Query terrain and set building Z to its height (40 on the Tournament Desert plateau).
+- Before adding a struct field, search `Name {` across `crates/`. Use `Default`
+  struct updates in tests; defaults do not relax JSON schemas.
+- Object scenarios deny unknown fields; the loader strips host-only `review`,
+  `expect` and `presented` before core deserialization.
+- IDs created during `play` need construction enabled (`money`, `expect::validate`).
+- Step clone lockstep worlds equally.
+- Boundary notes are static strings naming gameplay; client FX/sounds are not boundaries.
 
 ## Viewer (user only)
 
@@ -80,22 +72,10 @@ cargo run --release -p rsage-viewer -- scenarios/skirmish-play-usa.json
 
 ## Work cadence
 
-1. Size the task: count the relevant original files and module dependencies; split
-   a task whose first read exposes a 1000+ line dependency before promising the
-   whole outcome. Before editing, trace the complete command lifecycle: validation,
-   state transitions, callbacks, accounting and cleanup. When ordering matters, keep a
-   short lifecycle table with source references in the owning feature document.
-2. Check affected interface/schema/vertex-layout contracts first, then iterate with
-   `cargo test --profile checked -p <crate>` or one test module. New stock-data
-   behavior gets a gameplay test. Scratch logs go under `target/`; `artifacts/` holds
-   profiles and sessions.
-3. Acceptance matrix: cover success, invalid commands/targets, interruption,
-   competing orders, removal and accounting where they apply. Then run the pre-commit
-   check once (see Verification); repeat only checks a later change or failure affects.
-4. Update the documents as the ownership table below says, and rewrite NEXT for the
-   following task. Do not restate values the checks already assert (checksums, shot
-   counts, ticks) in prose.
-5. Commit with the message AGENTS.md describes.
+1. Read the relevant original source and implement the behavior in the active path.
+2. Add focused tests for changed behavior and applicable failure, interruption,
+   removal and accounting cases. Run the specific checks above.
+3. Update the owning documents and NEXT; keep history in the commit message.
 
 ## Documentation ownership
 

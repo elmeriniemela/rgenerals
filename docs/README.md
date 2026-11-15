@@ -40,12 +40,12 @@ play the other factions and map. Space pauses, WASD pans and the mouse wheel zoo
 ## Test
 
 ```bash
-cargo test --profile checked --locked --workspace
+cargo test --profile checked --locked -p <crate> --lib <full_test_path> -- --exact
 ```
 
-Without `artifacts/stock.json`, the game-data tests warn and skip. Per-crate checks:
-[WORKFLOW](WORKFLOW.md#verification). Porting reads the original source, a pinned
-submodule:
+Run only specific relevant tests; see [WORKFLOW](WORKFLOW.md#verification).
+Without `artifacts/stock.json`, game-data tests warn and skip. Porting reads the
+original source, a pinned submodule:
 
 ```bash
 git submodule update --init --depth 1 -- assets/CnC_Generals_Zero_Hour

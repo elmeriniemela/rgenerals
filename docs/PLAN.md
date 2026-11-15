@@ -37,8 +37,8 @@ Windows, macOS, standalone Generals, improvements and bug fixes come later.
   and rsage's own pinned determinism (D37); checks assert behavior, not checksum
   values (D28). `cargo test` is the only harness (D30).
   Profiling must never change simulation state or decisions.
-- **Order of work:** gameplay breadth before presentation fidelity (D22), as whole
-  subsystems through the active command path.
+- **Order of work:** gameplay breadth before presentation fidelity (D22), through
+  the active command path.
 
 ## Milestones
 

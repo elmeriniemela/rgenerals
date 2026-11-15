@@ -36,8 +36,8 @@
   edges, extra blends, cliff UV, water rendering, props and further
   animation/material work until milestone 7c, a gameplay task that needs them, or the
   user asks. Bridges, grid water and railroads are gameplay (pathfinding layers, map
-  objects) and belong to milestone 7b. Port whole subsystems per task. Stock-data
-  loading and spot values are enough evidence for parse tables.
+  objects) and belong to milestone 7b. Stock-data loading and spot values are enough
+  evidence for parse tables.
 
 - **D23 — Generate repetitive tables; interpret them literally.** FieldParse, block,
   module-registry, name-list, script-template and damage-type tables are generated

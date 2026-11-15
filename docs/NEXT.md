@@ -26,6 +26,6 @@ FANATICISM (bits 1, 4 and 23 of TheWeaponBonusNames) for the weapon bonus flags.
 
 - Port the module with a stock-data `play` test: a Red Guard horde gaining and
   losing its bonus, and Nationalism adding to it.
-- Keep the USA milestone regressions passing.
+- Run individual USA regression tests relevant to the changed behavior.
 - Verify headlessly with [WORKFLOW](WORKFLOW.md). Give the user the viewer command
   for play-testing; agents never launch it.
