@@ -1396,6 +1396,15 @@ pub struct Effect {
     /// The object's facing for `doFXObj`; `None` for `doFXPos`.
     pub angle: Option<f32>,
 }
+/// One `onBodyDamageStateChange`, with the object's transform at the time.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Transition {
+    pub object: u32,
+    pub template: usize,
+    pub old: body::BodyDamage,
+    pub new: body::BodyDamage,
+    pub transform: crate::matrix::Matrix,
+}
 /// One `fireWeaponTemplate` call: who fired which slot at where.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shot {
@@ -1455,6 +1464,8 @@ pub struct World {
     effects: Vec<Effect>,
     /// This frame's weapon shots, for the client's FireFX.
     shots: Vec<Shot>,
+    /// This frame's body damage state changes.
+    transitions: Vec<Transition>,
     veterancy: Option<crate::veterancy::Rules>,
     pending_destroy: Vec<u32>,
     /// `DeliverPayloadAIUpdate`s and `ParachuteContain`s in flight.
@@ -2215,6 +2226,7 @@ impl World {
             projectiles: None,
             effects: vec![],
             shots: vec![],
+            transitions: vec![],
             veterancy: None,
             pending_destroy: vec![],
             flights: BTreeMap::new(),
@@ -5074,6 +5086,7 @@ impl World {
         }
         self.effects.clear();
         self.shots.clear();
+        self.transitions.clear();
         // GameLogic::update: TheScriptEngine->UPDATE() before the command list.
         self.update_scripts();
         while let Some(record) = self
@@ -7105,6 +7118,10 @@ impl World {
         if died {
             victim.actor.death_tick = Some(tick);
         }
+        if damage > 0.0 {
+            self.body_state_changed(j, before, maximum);
+        }
+        let victim = self.objects[j].as_ref().unwrap();
         // setCorrectDamageState: a structure turning to rubble pathfinds as rubble
         // (its rubble height and NO_COLLISIONS status are not ported).
         if died && self.templates[victim.template].is_kind_of("STRUCTURE") {

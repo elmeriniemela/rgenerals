@@ -413,7 +413,10 @@ sway and shadow changes, and toppling by blasts (`WaveGuideUpdate`,
 
 An ActiveBody's BodyDamageType follows its health ratio (`calcDamageState`): above
 GameData `UnitDamagedThreshold` PRISTINE, above `UnitReallyDamagedThreshold` DAMAGED,
-above 0 REALLYDAMAGED, else RUBBLE; an InactiveBody is always PRISTINE. From
+above 0 REALLYDAMAGED, else RUBBLE; an InactiveBody is always PRISTINE. A state
+change made by `attemptDamage` or `attemptHealing` (weapons, heal areas, repair,
+BaseRegenerate) goes to the World's per-step `transitions` for the damage modules'
+`onBodyDamageStateChange`; construction's `internalChangeHealth` records none. From
 `MovementPenaltyDamageState` (stock REALLYDAMAGED) on, locomotors use their damaged
 speed, turn rate, acceleration and lift, so a dying helicopter's spiral and a really
 damaged vehicle both slow (`really_damaged_units_move_at_their_damaged_speed`). A structure

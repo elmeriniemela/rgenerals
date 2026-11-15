@@ -495,8 +495,10 @@ impl World {
         }
         let o = self.objects[index].as_mut().unwrap();
         if o.actor.health < o.max_health {
+            let (before, maximum) = (o.actor.health, o.max_health);
             let amount = HEAL_RATE as f32 * o.max_health * rate;
             o.actor.health = (o.actor.health + amount).min(o.max_health);
+            self.body_state_changed(index, before, maximum);
         }
         HEAL_RATE
     }

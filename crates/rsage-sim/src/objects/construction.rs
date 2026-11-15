@@ -1052,9 +1052,11 @@ impl World {
             o.last_damage_source = Some(source);
             o.last_damage_frame = now;
             o.last_damage_cleared.set(false);
+            let maximum = o.max_health;
             if o.actor.health > before {
                 self.poison_on_healing(index);
             }
+            self.body_state_changed(index, before, maximum);
         }
         true
     }

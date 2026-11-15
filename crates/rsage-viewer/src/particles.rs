@@ -1208,9 +1208,9 @@ pub struct Particles {
     serial: u64,
     frame: u32,
     tracked: HashMap<u32, Tracked>,
-    /// Per object: its last body damage state and the TransitionDamageFX systems
+    /// Per object and body damage state: the TransitionDamageFX systems
     /// (`m_particleSystemID`) started on entering it.
-    damage: HashMap<u32, (u8, Vec<u32>)>,
+    damage: HashMap<u32, [Vec<u32>; 4]>,
 }
 impl Particles {
     pub fn new(lib: Arc<Library>) -> Self {
@@ -1453,36 +1453,25 @@ impl Particles {
             }
         }
     }
-    /// `TransitionDamageFX::onBodyDamageStateChange` for each object whose body
-    /// damage state changed this frame: the old state's systems go, and a worse
-    /// state plays its FX lists at the local effect positions and attaches its
-    /// particle systems there.
+    /// `TransitionDamageFX::onBodyDamageStateChange` for the World's per-step
+    /// transitions: the old state's systems go, and a worse state plays its FX lists
+    /// at the local effect positions and attaches its particle systems there.
     fn damage_transitions(&mut self, scene: &Scene) {
         let core = scene.core;
         let lib = self.lib.clone();
-        let mut damage = std::mem::take(&mut self.damage);
-        for o in core.objects() {
-            let id = o.actor.id;
-            let Some(now) = core.body_damage(id).map(|d| d as u8) else {
-                continue;
-            };
-            let (old, systems) = damage.entry(id).or_insert((0, vec![]));
-            if *old == now {
-                continue;
-            }
-            let worse = now > *old;
-            *old = now;
-            for system in std::mem::take(systems) {
+        for tr in core.transitions() {
+            let (old, new) = (tr.old as usize, tr.new as usize);
+            let systems = self.damage.entry(tr.object).or_default();
+            for system in std::mem::take(&mut systems[old]) {
                 self.destroy(system);
             }
-            if !worse {
+            if new <= old {
                 continue;
             }
-            let Some((m, at)) = scene.object(id) else {
-                continue;
-            };
-            for t in lib.transitions.get(o.template).into_iter().flatten() {
-                if t.state != now {
+            let m = tr.transform;
+            let at = m.translation();
+            for t in lib.transitions.get(tr.template).into_iter().flatten() {
+                if usize::from(t.state) != new {
                     continue;
                 }
                 // GameLogicRandomValue(0, boneCount - 1) for a random bone.
@@ -1493,10 +1482,10 @@ impl Particles {
                 };
                 let local = t.at[pick];
                 if t.system {
-                    if let Some(s) = self.attach(&t.name, id) {
+                    if let Some(s) = self.attach(&t.name, tr.object) {
                         let i = self.index(s).unwrap();
                         self.systems[i].set_position(local);
-                        systems.push(s);
+                        self.damage.get_mut(&tr.object).unwrap()[new].push(s);
                     }
                 } else {
                     let r = m.rotate_vector(local);
@@ -1505,8 +1494,7 @@ impl Particles {
                 }
             }
         }
-        damage.retain(|id, _| core.object(*id).is_some());
-        self.damage = damage;
+        self.damage.retain(|id, _| core.object(*id).is_some());
     }
     /// `ParticleSystemManager::update`: each system in creation order.
     fn update(&mut self, scene: &Scene) {
@@ -2369,10 +2357,11 @@ mod tests {
         for _ in 0..900 {
             player.single_step();
             let core = player.world.core();
-            if let Some((state, systems)) = player.particles.as_ref().unwrap().damage.get(&2) {
+            if let Some(systems) = player.particles.as_ref().unwrap().damage.get(&2) {
                 // The REALLY_DAMAGED smoke column stays attached until the RUBBLE change.
-                smoked |= *state == 2 && systems.len() == 1;
-                assert!(*state != 3 || systems.is_empty());
+                let state = player.world.core().body_damage(2).map(|d| d as usize);
+                smoked |= state == Some(2) && systems[2].len() == 1;
+                assert!(state != Some(3) || systems[2].is_empty());
             }
             deaths.extend(core.effects().iter().map(|e| (core.tick(), e.fx.clone())));
             let ps = player.particles.as_ref().unwrap();
@@ -2403,6 +2392,53 @@ mod tests {
         assert_eq!(
             batches.last().map_or(0, |b| b.range.end) as usize,
             vertices.len()
+        );
+    }
+
+    #[test]
+    fn construction_raises_health_without_damage_transitions() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 700,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [{"id": 1, "player": 1, "unit": "AmericaVehicleDozer",
+                "position": [350.0, 500.0, 60.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
+            "messages": [
+                {"tick": 0, "player": 1, "message": {"type": "create_selected_group",
+                    "new_group": true, "objects": [1]}},
+                {"tick": 30, "player": 1, "message": {"type": "dozer_construct",
+                    "unit": "AmericaPowerPlant", "position": [600, 500, 0], "angle": 0}}],
+            "construction": {"players": [{"player": 1, "money": 5000}], "shroud_disabled": true},
+        });
+        let prepared = rsage_scenario::load_value(vfs, scenario).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let lib = Library::load(&catalog, &prepared.templates, vfs);
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.particles = Some(Particles::new(Arc::new(lib)));
+        let mut built = false;
+        for _ in 0..700 {
+            player.single_step();
+            let core = player.world.core();
+            // The dozer's internalChangeHealth from 1 to full calls no damage module.
+            assert!(core.transitions().is_empty(), "{:?}", core.transitions());
+            built |= core.objects().any(|o| {
+                player.templates[o.template].name == "AmericaPowerPlant"
+                    && core.body_damage(o.actor.id)
+                        == Some(rsage_sim::objects::body::BodyDamage::Pristine)
+            });
+        }
+        assert!(built, "the plant reaches full health");
+        let ps = player.particles.as_ref().unwrap();
+        assert!(
+            ps.systems
+                .iter()
+                .all(|s| !s.template.name.starts_with("StructureTransition"))
         );
     }
 

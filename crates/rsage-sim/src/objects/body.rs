@@ -66,7 +66,11 @@ impl World {
         if !o.has_body {
             return BodyDamage::Pristine;
         }
-        let ratio = o.actor.health / o.max_health;
+        self.calc_damage_state(o.actor.health, o.max_health)
+    }
+    /// `ActiveBody::calcDamageState`.
+    pub(super) fn calc_damage_state(&self, health: f32, maximum: f32) -> BodyDamage {
+        let ratio = health / maximum;
         let r = &self.body_rules;
         if ratio > r.damaged {
             BodyDamage::Pristine
@@ -77,6 +81,36 @@ impl World {
         } else {
             BodyDamage::Rubble
         }
+    }
+    /// attemptDamage/attemptHealing's `onBodyDamageStateChange` for the damage modules
+    /// (TransitionDamageFX): recorded for the client when the state changed. Health
+    /// changed through `internalChangeHealth` alone (construction) records nothing.
+    pub(super) fn body_state_changed(&mut self, index: usize, before: f32, maximum: f32) {
+        let o = self.objects[index].as_ref().unwrap();
+        if !o.has_body {
+            return;
+        }
+        let old = self.calc_damage_state(before, maximum);
+        let new = self.damage_state(o);
+        if old == new {
+            return;
+        }
+        let (id, template) = (o.actor.id, o.template);
+        let mut transform = self.object_transform(id).unwrap_or(crate::matrix::IDENTITY);
+        transform.0[0][3] = o.position[0];
+        transform.0[1][3] = o.position[1];
+        transform.0[2][3] = o.position[2];
+        self.transitions.push(Transition {
+            object: id,
+            template,
+            old,
+            new,
+            transform,
+        });
+    }
+    /// The damage state changes of this frame.
+    pub fn transitions(&self) -> &[Transition] {
+        &self.transitions
     }
     /// `!IS_CONDITION_BETTER(state, MovementPenaltyDamageState)`: the locomotor's
     /// damaged speed, turn rate, acceleration and lift apply.
