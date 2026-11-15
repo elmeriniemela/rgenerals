@@ -23,7 +23,9 @@ same authoritative core. Finish the essential USA sight paths before user play-t
 - Stock-data `play` tests cover gaining and losing sight during active opposition,
   delayed unlook, automatic acquisition, containment and ownership changes.
 - Test essential USA vision powers through their command buttons; fix reached gaps
-  by following the original source and keep unsupported scope explicit.
+  by following the original source and keep unsupported scope explicit. The Spy
+  Drone's `DynamicShroudClearingRangeUpdate` is the one fog module the USA skirmish
+  tests reach unported; port it and drop it from their `allowed_boundaries`.
 - Keep the whole-skirmish victory, defeat, recovery and capture regressions passing.
 - Verify headlessly with [WORKFLOW](WORKFLOW.md). Give the user the viewer command
   for play-testing; agents never launch it.

@@ -947,6 +947,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
         for m in &o.modules {
             let (name, ported) = match m {
                 ModuleData::Stub { name, .. } => (name.as_str(), false),
+                ModuleData::Delegated { name, .. } => (name.as_str(), true),
                 ModuleData::ActiveBody { .. } => ("ActiveBody", true),
                 ModuleData::AiUpdate {
                     dozer_bored_frames: Some(_),

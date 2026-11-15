@@ -13,7 +13,7 @@ Evidence: **S** synthetic, **D** source-derived (extracted original routines), *
 | Profiles, SHA-256 change detection, BIG indexing, VFS precedence | Done | S, L | [DEFINITIONS](DEFINITIONS.md#compatibility-foundation-evidence) |
 | INI lines/tokens, RNG streams, CRC/XferCRC, selected x87 conversions | Subset | D | [DEFINITIONS](DEFINITIONS.md#compatibility-foundation-evidence) |
 | All stock INI definitions via generated original tables | Subset | D, L | [DEFINITIONS](DEFINITIONS.md) |
-| Object factory for all 2,115 templates; ported modules, others stubbed (`rsage sim factory` counts modules ported outside `ModuleData`, such as `OCLSpecialPower` and `SquishCollide`, as stubs) | Subset | S, L | [OBJECTS](OBJECTS.md) |
+| Object factory for all 2,115 templates; ported modules, others stubs that report when reached | Subset | S, L | [OBJECTS](OBJECTS.md#object-factory) |
 | Frame loop, GameMessages, selections, outer AI subset | Subset | D, S | [OBJECTS](OBJECTS.md) |
 | Sleepy-update heap | Subset | D | [OBJECTS](OBJECTS.md#sleepy-update-scheduler) |
 | Positions and partition cells, range queries | Subset | D, L | [PARTITION](PARTITION.md) |

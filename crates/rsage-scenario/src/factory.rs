@@ -745,6 +745,11 @@ fn helpers(thing: &Thing, catalog: &Catalog, globals: &Globals) -> Vec<ModuleSpe
             data: match name {
                 "FiringTracker" => ModuleData::FiringTracker { tag: tag.into() },
                 "StatusDamageHelper" => ModuleData::StatusDamageHelper { tag: tag.into() },
+                // adjustModelConditionForWeaponStatus: drawable model conditions only.
+                "ObjectWeaponStatusHelper" => ModuleData::ClientOnly {
+                    tag: tag.into(),
+                    name: name.into(),
+                },
                 _ => ModuleData::Stub {
                     tag: tag.into(),
                     name: name.into(),
@@ -820,6 +825,30 @@ fn helpers(thing: &Thing, catalog: &Catalog, globals: &Globals) -> Vec<ModuleSpe
     }
     out
 }
+
+/// Modules a world system ports from the template's data rather than through the
+/// module itself: special powers (`special_power_spec`), production exits
+/// (`production_spec`), supply registration (the dock hub), payload delivery and
+/// parachutes (`objects/payload.rs`), bomb height death and crushing.
+const DELEGATED: &[&str] = &[
+    "OCLSpecialPower",
+    "CleanupAreaPower",
+    "SpyVisionSpecialPower",
+    "SpecialAbility",
+    "SpecialPowerCreate",
+    "DefaultProductionExitUpdate",
+    "SupplyCenterProductionExitUpdate",
+    "SupplyWarehouseCreate",
+    "SupplyCenterCreate",
+    "DeliverPayloadAIUpdate",
+    "ParachuteContain",
+    "HeightDieUpdate",
+    "SquishCollide",
+];
+
+/// Modules whose original effects are drawable model conditions only:
+/// RADAR_EXTENDING/RADAR_UPGRADED (`RadarUpdate`) and PREORDER (`PreorderCreate`).
+const CLIENT_ONLY: &[&str] = &["RadarUpdate", "PreorderCreate"];
 
 /// The simulation template for one catalog thing template.
 /// doLocomotor's result for a unit holding position (no locomotor goal, not blocked):
@@ -1621,6 +1650,19 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 tag,
                 name: m.module.name.clone(),
             },
+            // BoneFXUpdate's FX lists and particle systems are client effects; only
+            // its OCL entries create objects. BoneFXDamage just feeds it body states.
+            "BoneFXUpdate" | "BoneFXDamage"
+                if !thing.behaviors.iter().any(|b| {
+                    b.module.name == "BoneFXUpdate"
+                        && b.module.fields.iter().any(|e| e.token.contains("OCL"))
+                }) =>
+            {
+                ModuleData::ClientOnly {
+                    tag,
+                    name: m.module.name.clone(),
+                }
+            }
             "TransitionDamageFX" if !fields.iter().any(|e| e.token.contains("OCL")) => {
                 ModuleData::ClientOnly {
                     tag,
@@ -2041,9 +2083,21 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         });
                     }
                 }
-                ModuleData::Stub {
-                    tag,
-                    name: name.into(),
+                if DELEGATED.contains(&name) {
+                    ModuleData::Delegated {
+                        tag,
+                        name: name.into(),
+                    }
+                } else if CLIENT_ONLY.contains(&name) {
+                    ModuleData::ClientOnly {
+                        tag,
+                        name: name.into(),
+                    }
+                } else {
+                    ModuleData::Stub {
+                        tag,
+                        name: name.into(),
+                    }
                 }
             }
         };

@@ -312,7 +312,7 @@ pub fn play(mut setup: serde_json::Value) {
             .core()
             .boundaries()
             .iter()
-            .map(|b| b.note)
+            .map(|b| b.note.as_ref())
             .filter(|n| !allowed.contains(n))
             .collect();
         assert!(

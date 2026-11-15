@@ -146,7 +146,7 @@ impl World {
             .iter()
             .filter_map(|m| match m {
                 ModuleData::Physics { .. } => Some(0),
-                ModuleData::Stub { name, .. } if name == "SquishCollide" => Some(1),
+                ModuleData::Delegated { name, .. } if name == "SquishCollide" => Some(1),
                 ModuleData::Topple { .. } => Some(2),
                 ModuleData::Transport { .. } => Some(3),
                 ModuleData::FireWeaponCollide { .. } => Some(4),
@@ -246,7 +246,7 @@ impl World {
         if test != CrushTest::CrushOnly
             && t.modules
                 .iter()
-                .any(|m| matches!(m, ModuleData::Stub { name, .. } if name == "SquishCollide"))
+                .any(|m| matches!(m, ModuleData::Delegated { name, .. } if name == "SquishCollide"))
         {
             return true;
         }

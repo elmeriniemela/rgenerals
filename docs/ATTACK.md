@@ -341,6 +341,10 @@ the anti-airborne masks. A landed or low-flying aircraft is a ground target.
 
 ### Point-defense lasers
 
+The Avenger's anti-air lasers (`AvengerAirLaserOne`/`Two`) belong to its
+`AmericaTankAvengerLaserTurret`, an `OverlordContain` payload that is not ported, so
+an Avenger fires only its own point-defense lasers and target designator.
+
 PointDefenseLaserUpdate (Paladin, Avenger) scans every `ScanRate` frames within
 `ScanRange` (2D) for the closest enemy of its `PrimaryTargetTypes`, else
 `SecondaryTargetTypes`, preferring targets within the weapon's attack range; an

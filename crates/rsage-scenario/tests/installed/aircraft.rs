@@ -761,7 +761,7 @@ fn command_center_support_powers() {
     });
     play(json!({
         "map_objects": true,
-        "allowed_boundaries": [],
+        "allowed_boundaries": ["module: DynamicShroudClearingRangeUpdate is not ported"],
         "skirmish": {"money": 10000, "players": [
             {"player": 1, "template": "FactionAmerica", "start": 1},
             {"player": 2, "template": "FactionAmerica", "start": 2}]},

@@ -492,7 +492,14 @@ fn constructors_draw_randoms_and_pack_their_own_phase() {
     ];
     let mut w = World::new(&s, w.templates().to_vec().into(), "synthetic").unwrap();
     w.step(|_| {});
-    assert!(w.object(92).unwrap().ai().is_none() && w.boundaries().is_empty());
+    assert!(w.object(92).unwrap().ai().is_none());
+    // The stubs that ran report themselves; the refused command records nothing.
+    let notes: Vec<_> = w.boundaries().iter().map(|b| b.note.as_ref()).collect();
+    assert!(notes.iter().any(|n| n.starts_with("module: ")), "{notes:?}");
+    assert!(
+        !notes.iter().any(|n| n.starts_with("command:")),
+        "{notes:?}"
+    );
 }
 
 #[test]
@@ -1136,7 +1143,7 @@ fn unreachable_move_follows_the_closest_path_to_the_wall_and_idles() {
     );
     // The group adjustment's tightenPath crosses into the other zone, where the
     // original reads an uninitialized position.
-    let notes: Vec<_> = w.boundaries().iter().map(|b| b.note).collect();
+    let notes: Vec<_> = w.boundaries().iter().map(|b| b.note.as_ref()).collect();
     assert_eq!(notes, ["move: tightenPath uninitialized position read"]);
 }
 

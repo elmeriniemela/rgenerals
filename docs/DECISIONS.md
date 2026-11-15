@@ -64,7 +64,8 @@
   stubs, but their constructor effects on shared state (wake frames with the
   constructor-time phase, logic/client random draws) are ported literally,
   because skipping them would change RNG streams and heap order for everything.
-  A stub's update sleeps forever. Object-world checksums are binary (schema v2).
+  A stub's update sleeps forever, and the stub records a boundary once it would
+  act, so an unported module is never silent. Object-world checksums are binary (schema v2).
   [OBJECTS](OBJECTS.md) owns the boundary.
 
 - **D25 — Route object commands through the outer AI.** Recorded GameMessages

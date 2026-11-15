@@ -34,16 +34,35 @@ production, dock, lifetime, firing-tracker, parking, healing-search, inactive-bo
 assisted-targeting variants carry only their tag. Detached one-shot SpawnBehavior
 carries its spawn template and uses the supply center exit ([PRODUCTION](PRODUCTION.md)). Their data still comes from host
 tables per template, and they idle like stubs in worlds without their system.
-Every other module is a `Stub`. A stub is constructed and registered like the
-original; when it updates, it does nothing and sleeps forever, so heap order
-matches the original only until the first stub update. AI creation enters idle
+Three variants stand for modules without their own port:
+- `Delegated`: a world system ports the module from the template's data. These are
+  the OCL, cleanup-area, spy-vision and SpecialAbility special powers,
+  `SpecialPowerCreate`, the default and supply-center production exits, supply
+  warehouse and center registration (the dock hub), `DeliverPayloadAIUpdate`,
+  `ParachuteContain`, bomb `HeightDieUpdate` and `SquishCollide`. The world reads
+  these by variant and name; the factory's `DELEGATED` list is the only place that
+  names them.
+- `ClientOnly`: the original effects are client FX, particles or drawable model
+  conditions only (`FXListDie`, `KeepObjectDie`, `TransitionDamageFX` and
+  `BoneFXUpdate`/`BoneFXDamage` without OCLs, `RadarUpdate`, `PreorderCreate`,
+  `ObjectWeaponStatusHelper`).
+- `Stub`: every other module.
+
+A stub or delegated module is constructed and registered like the original. When
+it updates, it does nothing and sleeps forever, so heap order matches the
+original only until the first such update. A stub records the boundary
+`module: <Name> is not ported` once per module name and world, when the original
+module would first act: when its update runs, or, for a module without an update
+(create, collide, contain, damage, special power), when its object is created.
+`play` tests with `allowed_boundaries` therefore list every stub they reach. AI creation enters idle
 and consumes the original offset draw, including stub AI subclasses. Not ported:
 - effects reached through other calls and general `onCreate`;
 - client Drawable construction (e.g. `W3DPoliceCarDraw`'s client random draw);
 - upgrades given in constructors.
 
 `rsage sim factory` creates all 2,115 stock templates in one world
-and reports ported and stub counts per module type. SpawnBehavior has a ported
+and reports ported and stub counts per module type; delegated and client-only
+modules count as ported. SpawnBehavior has a ported
 detached one-shot subset and explicit stubs for its other modes.
 
 Objects have IDs with O(1) lookup, fixed positions, template references, module

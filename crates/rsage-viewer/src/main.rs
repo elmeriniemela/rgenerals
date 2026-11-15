@@ -1297,7 +1297,7 @@ mod installed_team_preparation {
             .core()
             .boundaries()
             .iter()
-            .map(|b| b.note)
+            .map(|b| b.note.as_ref())
             .collect::<std::collections::BTreeSet<_>>();
         eprintln!("{notes:?}");
         assert_eq!(landed.len(), 5, "{landed:?}");

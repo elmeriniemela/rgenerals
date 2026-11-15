@@ -12,7 +12,8 @@ use rsage_compat::numeric::real_to_int_floor;
 use rsage_compat::{checksum::Crc, random::RandomStreams};
 use scheduler::{Handle, Phase, SLEEP_FOREVER, SLEEP_NONE};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 pub mod ability;
@@ -408,7 +409,9 @@ pub enum ModuleData {
         upgrade: String,
     },
     /// A module with no simulation effect: its only effects are client FX and
-    /// particles (FXListDie, TransitionDamageFX without OCLs) or none (KeepObjectDie).
+    /// particles (FXListDie, TransitionDamageFX without OCLs), drawable model
+    /// conditions (RadarUpdate, PreorderCreate, ObjectWeaponStatusHelper) or none
+    /// (KeepObjectDie). An update one sleeps forever.
     ClientOnly {
         tag: String,
         name: String,
@@ -554,7 +557,16 @@ pub enum ModuleData {
         tag: String,
     },
     /// An original module that is not ported: constructed and registered, inert.
+    /// It records a boundary once it would act (`World::stub_reached`).
     Stub {
+        tag: String,
+        name: String,
+    },
+    /// An original module whose behavior a world system ports from the template's
+    /// data (special powers, production exits, supply registration, payloads,
+    /// parachutes, crushing): the module itself only keeps its constructor effects
+    /// and its place in the update order, and its update sleeps forever.
+    Delegated {
         tag: String,
         name: String,
     },
@@ -628,7 +640,8 @@ impl ModuleData {
             | Self::InactiveBody { tag }
             | Self::AssistedTargeting { tag, .. }
             | Self::TechBuilding { tag }
-            | Self::Stub { tag, .. } => tag,
+            | Self::Stub { tag, .. }
+            | Self::Delegated { tag, .. } => tag,
         }
     }
 }
@@ -961,7 +974,7 @@ pub struct Conditions {
 pub struct Boundary {
     pub tick: u32,
     pub object: u32,
-    pub note: &'static str,
+    pub note: Cow<'static, str>,
 }
 #[derive(Debug, Clone)]
 pub struct Object {
@@ -1362,6 +1375,8 @@ pub struct World {
     /// emitted at the end of the frame in order.
     deferred_events: Vec<Event>,
     boundaries: Vec<Boundary>,
+    /// Stub module names already recorded as a boundary (once per name).
+    stubs_reached: BTreeSet<String>,
     /// TheScriptEngine's lists, counters and flags once enabled.
     scripts: Option<Box<crate::scripts::Engine>>,
     /// ScriptEngine::m_namedObjects: map object names in creation order.
@@ -2107,6 +2122,7 @@ impl World {
             stub_updates: 0,
             deferred_events: vec![],
             boundaries: vec![],
+            stubs_reached: BTreeSet::new(),
             scripts: None,
             named: vec![],
             skirmish: None,
@@ -2535,6 +2551,15 @@ impl World {
         // GameLogic::registerObject: unscheduled updates wake now (frame >= 1).
         for &handle in &handles {
             self.scheduler.register(handle, now);
+        }
+        // A stub without an update acts through its object's events (create, collide,
+        // contain, damage, special power): it is reachable once the object exists.
+        for spec in &specs {
+            if let ModuleData::Stub { name, .. } = &spec.data
+                && spec.interfaces & MODULEINTERFACE_UPDATE == 0
+            {
+                self.stub_reached(id, name);
+            }
         }
         Ok(id)
     }
@@ -4238,12 +4263,20 @@ impl World {
     pub fn record_boundary(&mut self, object: u32, note: &'static str) {
         self.boundary(object, note);
     }
-    fn boundary(&mut self, object: u32, note: &'static str) {
+    fn boundary(&mut self, object: u32, note: impl Into<Cow<'static, str>>) {
         self.boundaries.push(Boundary {
             tick: self.tick,
             object,
-            note,
+            note: note.into(),
         });
+    }
+    /// A stubbed module reached the point where the original module would act: its
+    /// update ran, or (for modules without an update) its object entered the game.
+    /// Recorded once per module name.
+    fn stub_reached(&mut self, object: u32, name: &str) {
+        if self.stubs_reached.insert(name.to_owned()) {
+            self.boundary(object, format!("module: {name} is not ported"));
+        }
     }
     /// TheAI->createGroup(): only the ID counter is observable state here.
     fn create_group(&mut self) {
@@ -5116,14 +5149,21 @@ impl World {
                 }
                 // An unported module, or a ported one whose system this world does not
                 // run: do nothing and sleep until something wakes it.
+                ModuleData::Stub { ref name, .. } => {
+                    let name = name.clone();
+                    self.stub_updates += 1;
+                    self.stub_reached(reference.object, &name);
+                    SLEEP_FOREVER
+                }
                 ModuleData::Physics { .. }
                 | ModuleData::Dock { .. }
                 | ModuleData::Production { .. }
                 | ModuleData::AssistedTargeting { .. }
-                | ModuleData::Stub { .. } => {
+                | ModuleData::Delegated { .. } => {
                     self.stub_updates += 1;
                     SLEEP_FOREVER
                 }
+                ModuleData::ClientOnly { .. } => SLEEP_FOREVER,
                 ModuleData::TechBuilding { .. } => SLEEP_FOREVER,
                 ModuleData::ActiveBody { .. }
                 | ModuleData::DestroyDie { .. }
@@ -5139,7 +5179,6 @@ impl World {
                 | ModuleData::InactiveBody { .. }
                 | ModuleData::RebuildHoleExpose { .. }
                 | ModuleData::UpgradeDie { .. }
-                | ModuleData::ClientOnly { .. }
                 | ModuleData::EjectPilot { .. }
                 | ModuleData::VeterancyGain { .. }
                 | ModuleData::UnportedDie { .. }
@@ -5309,7 +5348,7 @@ impl World {
             {
                 // HeightDieUpdate: a falling bomb dies at its target height, the ground.
                 let height_die = self.objects[index].as_ref().unwrap().modules.iter().any(
-                    |m| matches!(m, ModuleData::Stub { name, .. } if name == "HeightDieUpdate"),
+                    |m| matches!(m, ModuleData::Delegated { name, .. } if name == "HeightDieUpdate"),
                 );
                 if height_die {
                     self.kill_object(id);
@@ -7279,7 +7318,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::UnportedDie { .. }
         | ModuleData::PowerCompletionDie { .. }
         | ModuleData::CrushDie { .. } => !update,
-        ModuleData::ClientOnly { name, .. } => !update && !name.is_empty(),
+        ModuleData::ClientOnly { name, .. } => !name.is_empty(),
         ModuleData::EjectPilot { .. } => !update,
         ModuleData::VeterancyGain { level, .. } => !update && usize::from(*level) < 4,
         ModuleData::OclUpdate { .. }
@@ -7382,7 +7421,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
             radius,
             ..
         } => update && *delay < 1 << 30 && *disabled < 1 << 30 && radius.is_finite(),
-        ModuleData::Stub { name, .. } => !name.is_empty(),
+        ModuleData::Stub { name, .. } | ModuleData::Delegated { name, .. } => !name.is_empty(),
     };
     let wakes = |steps: &[ConstructStep]| {
         steps.iter().any(|s| {

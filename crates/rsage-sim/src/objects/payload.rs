@@ -280,7 +280,7 @@ impl World {
             || !me
                 .modules
                 .iter()
-                .any(|m| matches!(m, ModuleData::Stub { name, .. } if name == "SquishCollide"))
+                .any(|m| matches!(m, ModuleData::Delegated { name, .. } if name == "SquishCollide"))
         {
             return;
         }
@@ -754,9 +754,9 @@ impl World {
     /// An object with a `ParachuteContain`.
     pub(super) fn is_parachute(&self, id: u32) -> bool {
         self.object(id).is_some_and(|o| {
-            o.modules
-                .iter()
-                .any(|m| matches!(m, ModuleData::Stub { name, .. } if name == "ParachuteContain"))
+            o.modules.iter().any(
+                |m| matches!(m, ModuleData::Delegated { name, .. } if name == "ParachuteContain"),
+            )
         })
     }
     /// A rider under a parachute draws with it, unlike any other contained object.

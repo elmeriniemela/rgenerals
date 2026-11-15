@@ -9,7 +9,7 @@ pub struct Log {
     out: Option<Box<dyn Write>>,
     /// `World::boundaries` already read, and the notes already reported.
     boundaries: usize,
-    notes: BTreeSet<&'static str>,
+    notes: BTreeSet<String>,
     /// The last logged AI line of each selected object.
     ai: BTreeMap<u32, String>,
     tick: Option<u32>,
@@ -71,7 +71,7 @@ impl Log {
         let core = player.world.core();
         let fresh: Vec<_> = core.boundaries()[self.boundaries.min(core.boundaries().len())..]
             .iter()
-            .filter(|b| self.notes.insert(b.note))
+            .filter(|b| self.notes.insert(b.note.to_string()))
             .map(|b| format!("T{} object {}: not ported: {}", b.tick, b.object, b.note))
             .collect();
         self.boundaries = core.boundaries().len();
