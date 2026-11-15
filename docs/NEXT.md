@@ -6,8 +6,8 @@ this file for the following task.
 
 ## Outcome
 
-Port the terrain's stock macro-noise modulation, following the original shader
-selection and texture coordinates. Continue toward a USA skirmish indistinguishable
+Port the terrain's scrolling cloud shadows, following the original shader
+selection, time-of-day rules and texture motion. Continue toward a USA skirmish indistinguishable
 to a human player: terrain, USA functionality, AI, controls, visuals, effects,
 animation and audio (D32 in [DECISIONS](DECISIONS.md)).
 
@@ -16,15 +16,16 @@ animation and audio (D32 in [DECISIONS](DECISIONS.md)).
 - [STATUS](STATUS.md), [TERRAIN](TERRAIN.md#remaining-scope) and
   [WORKFLOW](WORKFLOW.md#verification).
 - Original `HeightMapRenderObjClass` terrain shader selection and
-  `TerrainShader2Stage`/`RoadShader2Stage` noise passes, via
+  `TerrainShader2Stage::updateNoise1`/`RoadShader2Stage` cloud passes, via
   [SOURCE_INDEX](SOURCE_INDEX.md).
-- The installed stock terrain settings and noise textures, the assets map loader,
+- The installed stock cloud settings and textures, the assets map loader,
   and viewer terrain shaders. Keep source content read-only.
 
 ## Acceptance
 
-- Match the stock settings, texture sampling, world-coordinate mapping and
-  modulation order on base, primary and extra terrain blends in the existing path.
+- Match `UseCloudMap`, night suppression, scrolling world-coordinate mapping,
+  texture sampling and modulation on base, primary and extra terrain blends in
+  the existing path. Keep client animation timing out of the simulation.
 - Verify source-derived cases and Tournament Desert integration headlessly with
   focused tests, formatting and Clippy; document remaining terrain boundaries.
 - Keep subsequent tasks within USA skirmish parity, including remaining terrain

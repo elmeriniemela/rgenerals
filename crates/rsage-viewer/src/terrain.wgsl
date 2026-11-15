@@ -26,6 +26,7 @@ struct Out {
     @location(7) @interpolate(flat) classification: f32,
     @location(8) fog_uv: vec2<f32>,
     @location(9) house: vec3<f32>,
+    @location(10) macro_uv: vec2<f32>,
 };
 fn project(position: vec3<f32>, normal: vec3<f32>) -> Out {
     let delta = position - camera.eye.xyz;
@@ -45,6 +46,9 @@ fn project(position: vec3<f32>, normal: vec3<f32>) -> Out {
     out.blend_alpha = 0.0;
     out.classification = -1.0;
     out.fog_uv = vec2<f32>(0.0);
+    // TerrainShader2Stage::updateNoise2: world XY / (63 * MAP_XY_FACTOR / 2).
+    // The viewer uses XZ for the original ground plane.
+    out.macro_uv = position.xz / 315.0;
     return out;
 }
 // Low world corner (xy) and world-to-UV scale (zw) of the shroud texture.
@@ -109,6 +113,8 @@ struct Material { diffuse: vec4<f32>, emissive: vec4<f32>, effect: vec4<f32>, };
 @group(2) @binding(0) var terrain_texture: texture_2d<f32>;
 @group(2) @binding(1) var terrain_sampler: sampler;
 @group(2) @binding(2) var fog_texture: texture_2d<f32>;
+@group(2) @binding(4) var macro_texture: texture_2d<f32>;
+@group(2) @binding(5) var macro_sampler: sampler;
 @fragment fn fs_terrain(in:Out)->@location(0) vec4<f32>{
     let light=0.3+0.7*max(0.0,dot(normalize(in.normal),normalize(vec3<f32>(-0.4,0.9,-0.5))));
     if in.classification >= 0.0 { return vec4<f32>(classification_color(in.classification)*light,1.0); }
@@ -116,12 +122,14 @@ struct Material { diffuse: vec4<f32>, emissive: vec4<f32>, effect: vec4<f32>, };
     let blend=textureSample(terrain_texture,terrain_sampler,in.blend_uv);
     // One draw of the original two-pass SRCALPHA/INVSRCALPHA mix. Alpha 0 is base only.
     let fog=textureSample(fog_texture,terrain_sampler,in.fog_uv).r;
-    return vec4<f32>(mix(base.rgb,blend.rgb,in.blend_alpha)*in.color*fog,1.0);
+    let noise=textureSample(macro_texture,macro_sampler,in.macro_uv).rgb;
+    return vec4<f32>(mix(base.rgb,blend.rgb,in.blend_alpha)*in.color*noise*fog,1.0);
 }
 @fragment fn fs_extra_blend(in: Out) -> @location(0) vec4<f32> {
     // renderExtraBlendTiles/RoadShader2Stage: third texture times static vertex
     // light, with its own alpha and triangulation over the primary terrain.
     let texel = textureSample(terrain_texture, terrain_sampler, in.uv);
     let fog = textureSample(fog_texture, terrain_sampler, in.fog_uv).r;
-    return vec4<f32>(texel.rgb * in.color * fog, texel.a * in.blend_alpha);
+    let noise = textureSample(macro_texture, macro_sampler, in.macro_uv).rgb;
+    return vec4<f32>(texel.rgb * in.color * noise * fog, texel.a * in.blend_alpha);
 }

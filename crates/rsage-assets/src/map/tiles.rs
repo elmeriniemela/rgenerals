@@ -447,6 +447,8 @@ pub struct Atlas {
     pub custom_edge_cells: usize,
     pub extra_blend_cells: usize,
     pub textures: Vec<TerrainTexture>,
+    /// HeightMapRenderObjClass's optional static ground-lighting modulation.
+    pub macro_noise: Option<crate::texture::Texture>,
     pub coverage: &'static str,
     #[serde(skip)]
     pub rgba: Vec<u8>,
@@ -687,6 +689,7 @@ pub fn load(vfs: &VirtualFileSystem, map: &HeightMap, blend: &Blend) -> Result<A
         custom_edge_cells,
         extra_blend_cells: extra_blends.len(),
         textures,
+        macro_noise: super::noise::load(vfs)?,
         coverage: "primary and extra blend overlays on base tiles; custom edges, cliff UV/stretch and mipmaps excluded",
         rgba,
         tile_colors,

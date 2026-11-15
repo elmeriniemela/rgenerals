@@ -1502,6 +1502,22 @@ impl Gpu {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
             ],
         });
         // The fog texture exists from the first frame; its size is the shroud grid's.
@@ -1581,6 +1597,68 @@ impl Gpu {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
+        let noise = view
+            .map
+            .terrain_texture
+            .as_ref()
+            .and_then(|a| a.macro_noise.as_ref())
+            .map(|t| &t.image);
+        // A white texel preserves the unmodulated terrain when UseLightMap is off.
+        let (nw, nh, top) = noise.map_or((1, 1, &[255u8; 4][..]), |i| {
+            (i.width, i.height, i.rgba.as_slice())
+        });
+        let lower = noise.map_or(&[][..], |i| i.lower_mips.as_slice());
+        let noise_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("stock terrain macro noise"),
+            size: wgpu::Extent3d {
+                width: nw,
+                height: nh,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1 + lower.len() as u32,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        for (level, pixels) in std::iter::once(top)
+            .chain(lower.iter().map(Vec::as_slice))
+            .enumerate()
+        {
+            let width = (nw >> level).max(1);
+            let height = (nh >> level).max(1);
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &noise_texture,
+                    mip_level: level as u32,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                pixels,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(width * 4),
+                    rows_per_image: Some(height),
+                },
+                wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        // TerrainShaderPixelShader: repeat, point minification and linear
+        // magnification; TextureFilterClass's BEST mip filtering is linear.
+        let noise_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("terrain macro noise repeat"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            min_filter: wgpu::FilterMode::Nearest,
+            mag_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
         let texture_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("terrain atlas"),
             layout: &texture_layout,
@@ -1604,6 +1682,16 @@ impl Gpu {
                 wgpu::BindGroupEntry {
                     binding: 3,
                     resource: fog_uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(
+                        &noise_texture.create_view(&Default::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::Sampler(&noise_sampler),
                 },
             ],
         });
@@ -1938,6 +2026,10 @@ mod tests {
         let atlas = map.terrain_texture.as_ref().unwrap();
         let plan = prepare(&map.terrain, Some(atlas));
         let base_cells = atlas.cell_flips.len();
+        assert_eq!(
+            atlas.macro_noise.as_ref().unwrap().image.decoded_mip_count,
+            9
+        );
         assert_eq!(atlas.extra_blend_cells, 463);
         assert_eq!(atlas.extra_blends.len(), 463);
         assert_eq!(plan.extra_blend_cells, 463);
@@ -2134,6 +2226,6 @@ mod tests {
             .collect::<Vec<_>>();
         let mut bindings = bindings;
         bindings.sort();
-        assert_eq!(bindings, [0, 1, 2, 3]);
+        assert_eq!(bindings, [0, 1, 2, 3, 4, 5]);
     }
 }

@@ -9,6 +9,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
+mod noise;
 pub mod objects;
 pub mod polygons;
 pub mod scripts;

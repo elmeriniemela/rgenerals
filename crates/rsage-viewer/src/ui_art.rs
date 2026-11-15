@@ -88,6 +88,7 @@ impl Art {
                     stored_mip_count: 1,
                     decoded_mip_count: 1,
                     rgba: rgba.to_vec(),
+                    lower_mips: vec![],
                 },
             );
             placed.push((

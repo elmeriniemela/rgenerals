@@ -117,7 +117,7 @@ per channel. The lights are the map's `GlobalLighting` chunk at its TimeOfDay
 map, pinned by `content::map_global_lighting_decodes`). Models use the chunk's object
 lights the same way, per pixel. Maps without the chunk keep the earlier diagnostic
 light. As in D3D8, texels times light reach a non-sRGB swapchain without gamma
-encoding. Point lights, water depth fade, clouds and the macro noise pass stay out. Uploads use
+encoding. Point lights, water depth fade and clouds stay out. Uploads use
 the rotated corner order. Scenario checksums do not include this mesh.
 
 `getAlphaUVData` covers horizontal, vertical, both diagonals, the long diagonal, the
@@ -136,7 +136,7 @@ The existing terrain path draws these sparse cells after the primary terrain,
 following `HeightMapRenderObjClass::renderExtraBlendTiles` and
 `RoadShader2Stage::set`: source-alpha/inverse-source-alpha compositing, less-or-equal
 depth testing and no depth writes. Texture alpha multiplies the corner alpha;
-lighting and shroud modulate the color. The pathfinding overlay hides this extra
+lighting, macro noise and shroud modulate the color. The pathfinding overlay hides this extra
 pass so the classification remains readable.
 
 `extra_blend_keeps_independent_references_and_corner_rules` uses synthetic data
@@ -147,10 +147,39 @@ Tournament Desert extra cells, including their diagonal heights, corner position
 normals, UVs and alpha. Shader validation is headless; GPU and retail visual
 comparison remain unverified.
 
+## Macro noise
+
+The map atlas loader reads `GameData.UseLightMap` from the default and stock
+GameData INIs in order, retaining `GlobalData`'s false default when absent. Enabled
+ground lighting loads `LightMapTerrainTextureClass`'s default `TSNoiseUrb.tga`
+through the regular DDS-first texture loader. Its stored DDS mip chain is retained,
+including the final 2×2 and 1×1 levels; model and UI textures still decode only
+their top level.
+
+`TerrainShader2Stage::updateNoise2` maps world XY to UV with scale
+`1 / (63 * MAP_XY_FACTOR / 2)`, or `1 / 315`. The viewer's XZ ground plane uses
+that scale without camera, height or map-border offsets. Following
+`TerrainShaderPixelShader` and the terrain/road noise shaders, the repeating noise
+multiplies the lit base/primary blend and each extra blend's color before shroud;
+it preserves the extra blend's alpha. The sampler uses point minification, linear
+magnification and linear mip filtering. Disabling ground lighting binds white;
+the diagnostic classification overlay remains readable.
+
+Source-derived synthetic `ground_lighting_follows_last_gamedata_setting` checks
+default/overwrite and independent cloud settings. Synthetic
+`stored_dds_mips_keep_colors_alpha_and_sub_block_sizes` checks distinct stored
+colors and DXT1/DXT5 opacity through all mip sizes. Local-integration
+`stock_macro_noise_retains_dds_mips` checks the installed texture's provenance,
+dimensions, opacity and nine levels; the extra-blend integration check exercises
+the map loader, and shader validation remains headless. DDS colors retain the
+existing CPU-fallback approximation. Host-dependent graphics presets/preferences,
+runtime macro-texture overrides and TGA mip generation remain outside this path;
+GPU and retail visual comparison remain unverified.
+
 ## Remaining scope
 
 Custom blend edges, cliff UV adjustment/triangulation,
-point lights, the macro noise texture, water,
+point lights, scrolling cloud shadows, water,
 objects/props and complete map semantics remain open.
 The render mesh never feeds gameplay; gameplay uses the
 [logical ground terrain](#logical-ground-terrain-provider).

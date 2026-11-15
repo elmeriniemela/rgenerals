@@ -23,6 +23,9 @@ pub struct Image {
     pub decoded_mip_count: u32,
     #[serde(skip)]
     pub rgba: Vec<u8>,
+    /// Decoded stored levels after `rgba`, populated by `load_mipmapped`.
+    #[serde(skip)]
+    pub lower_mips: Vec<Vec<u8>>,
 }
 #[derive(Debug, Serialize)]
 pub struct Texture {
@@ -47,6 +50,7 @@ fn image(format: &'static str, width: u32, height: u32, mips: u32, rgba: Vec<u8>
         stored_mip_count: mips,
         decoded_mip_count: 1,
         rgba,
+        lower_mips: vec![],
     }
 }
 pub fn decode_tga(data: &[u8]) -> Result<Image> {
@@ -131,7 +135,7 @@ pub fn decode_dds(data: &[u8]) -> Result<Image> {
     let block_size = if dxt5 { 16 } else { 8 };
     let w = word(data, 16);
     let h = word(data, 12);
-    let count = dimensions(w, h)?;
+    dimensions(w, h)?;
     // Original Get_Pixel's block stride divides width by four. Limit this path
     // to power-of-two textures with at least one complete block, as installed.
     if w < 4 || h < 4 || !w.is_power_of_two() || !h.is_power_of_two() {
@@ -149,10 +153,26 @@ pub fn decode_dds(data: &[u8]) -> Result<Image> {
     if data.len() != expected {
         return Err(Error("DDS mip payload size mismatch".into()));
     }
-    let mut rgba = Vec::with_capacity(count * 4);
+    let rgba = dds_pixels(&data[128..], w, h, dxt5);
+    Ok(image(
+        if dxt5 {
+            "dds_dxt5_original_cpu"
+        } else {
+            "dds_dxt1_original_cpu"
+        },
+        w,
+        h,
+        mips,
+        rgba,
+    ))
+}
+/// The final 2x2 and 1x1 stored levels still occupy one complete BC block.
+fn dds_pixels(data: &[u8], w: u32, h: u32, dxt5: bool) -> Vec<u8> {
+    let block_size = if dxt5 { 16 } else { 8 };
+    let mut rgba = Vec::with_capacity(w as usize * h as usize * 4);
     for y in 0..h {
         for x in 0..w {
-            let offset = 128 + ((x / 4 + (y / 4) * (w / 4)) * block_size) as usize;
+            let offset = ((x / 4 + (y / 4) * w.div_ceil(4)) * block_size) as usize;
             let alpha = if dxt5 {
                 let block = &data[offset..offset + 8];
                 let mut bits = 0u64;
@@ -193,22 +213,17 @@ pub fn decode_dds(data: &[u8]) -> Result<Image> {
             rgba.extend(p);
         }
     }
-    Ok(image(
-        if dxt5 {
-            "dds_dxt5_original_cpu"
-        } else {
-            "dds_dxt1_original_cpu"
-        },
-        w,
-        h,
-        mips,
-        rgba,
-    ))
+    rgba
 }
 /// Original compressed loader tries the .dds replacement before the named TGA.
 /// Present but unsupported/corrupt DDS rejects rather than hiding an unsupported branch.
 pub fn load(vfs: &VirtualFileSystem, name: &str) -> Result<Texture> {
-    load_at(vfs, name, "art/textures")
+    load_at(vfs, name, "art/textures", false)
+}
+/// Retain the installed DDS mip chain for terrain's repeating macro texture.
+/// The regular model/UI loader continues to decode only its top level.
+pub fn load_mipmapped(vfs: &VirtualFileSystem, name: &str) -> Result<Texture> {
+    load_at(vfs, name, "art/textures", true)
 }
 /// English UI sheets override the common art, as in the stock language asset path.
 pub fn load_ui(vfs: &VirtualFileSystem, name: &str) -> Result<Texture> {
@@ -217,12 +232,17 @@ pub fn load_ui(vfs: &VirtualFileSystem, name: &str) -> Result<Texture> {
         .rsplit_once('.')
         .map(|(stem, _)| format!("{stem}.dds"));
     if vfs.source(&localized).is_ok() || dds.as_ref().is_some_and(|p| vfs.source(p).is_ok()) {
-        load_at(vfs, name, "data/english/art/textures")
+        load_at(vfs, name, "data/english/art/textures", false)
     } else {
         load(vfs, name)
     }
 }
-fn load_at(vfs: &VirtualFileSystem, name: &str, directory: &str) -> Result<Texture> {
+fn load_at(
+    vfs: &VirtualFileSystem,
+    name: &str,
+    directory: &str,
+    mipmapped: bool,
+) -> Result<Texture> {
     if name.len() > 128 || name.contains(['/', '\\']) {
         return Err(Error("unsupported texture asset name".into()));
     }
@@ -238,7 +258,11 @@ fn load_at(vfs: &VirtualFileSystem, name: &str, directory: &str) -> Result<Textu
     }
     let bytes = vfs.read(&path)?;
     let image = if path.ends_with(".dds") {
-        decode_dds(&bytes)?
+        let mut image = decode_dds(&bytes)?;
+        if mipmapped {
+            retain_dds_mips(&mut image, &bytes);
+        }
+        image
     } else {
         decode_tga(&bytes)?
     };
@@ -250,4 +274,69 @@ fn load_at(vfs: &VirtualFileSystem, name: &str, directory: &str) -> Result<Textu
         sha256: hash(&bytes),
         image,
     })
+}
+
+/// `decode_dds` has already validated every stored level's bounds.
+fn retain_dds_mips(image: &mut Image, data: &[u8]) {
+    let dxt5 = &data[84..88] == b"DXT5";
+    let block_size = if dxt5 { 16 } else { 8 };
+    let mut offset = 128;
+    for level in 0..image.stored_mip_count {
+        let w = (image.width >> level).max(1);
+        let h = (image.height >> level).max(1);
+        if level > 0 {
+            image
+                .lower_mips
+                .push(dds_pixels(&data[offset..], w, h, dxt5));
+        }
+        offset += (w.div_ceil(4) * h.div_ceil(4) * block_size) as usize;
+    }
+    image.decoded_mip_count = image.stored_mip_count;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Synthetic DDS levels with different colors and opacity ensure the loader
+    /// retains stored content, including sub-block levels, rather than averaging.
+    #[test]
+    fn stored_dds_mips_keep_colors_alpha_and_sub_block_sizes() {
+        for dxt5 in [false, true] {
+            let mut data = vec![0; 128];
+            data[..4].copy_from_slice(b"DDS ");
+            for (offset, value) in [(4, 124u32), (12, 8), (16, 8), (28, 4), (76, 32), (80, 4)] {
+                data[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+            }
+            data[84..88].copy_from_slice(if dxt5 { b"DXT5" } else { b"DXT1" });
+            let colors = [0xf800u16, 0x07e0, 0x001f, 0xffff];
+            let expected = [[248, 0, 0], [0, 252, 0], [0, 0, 248], [248, 252, 248]];
+            for (level, color) in colors.into_iter().enumerate() {
+                let side = (8u32 >> level).max(1);
+                for _ in 0..side.div_ceil(4).pow(2) {
+                    if dxt5 {
+                        data.extend([64 + level as u8, 0, 0, 0, 0, 0, 0, 0]);
+                    }
+                    data.extend(color.to_le_bytes());
+                    data.extend([0; 6]);
+                }
+            }
+            let mut image = decode_dds(&data).unwrap();
+            assert_eq!(image.decoded_mip_count, 1);
+            assert!(image.lower_mips.is_empty());
+            retain_dds_mips(&mut image, &data);
+            assert_eq!(image.decoded_mip_count, 4);
+            assert_eq!(image.lower_mips.len(), 3);
+            for (level, pixels) in std::iter::once(&image.rgba)
+                .chain(&image.lower_mips)
+                .enumerate()
+            {
+                let side = (8usize >> level).max(1);
+                assert_eq!(pixels.len(), side * side * 4);
+                let [r, g, b] = expected[level];
+                let alpha = if dxt5 { 64 + level as u8 } else { 255 };
+                assert!(pixels.chunks_exact(4).all(|p| p == [r, g, b, alpha]));
+            }
+        }
+    }
 }
