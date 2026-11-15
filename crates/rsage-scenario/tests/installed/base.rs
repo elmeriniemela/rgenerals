@@ -523,3 +523,28 @@ fn completed_structure_clears_its_full_vision() {
         ],
     }));
 }
+
+/// A China Barracks trains Red Guard two at a time (QuantityModifier), but its
+/// QueueProductionExitUpdate lets one out per ExitDelay (300 ms, 9 frames): the second
+/// soldier follows the first out, and both walk to the rally point.
+#[test]
+fn china_barracks_releases_red_guard_one_at_a_time() {
+    play(json!({
+        "money": [[1, 5000]],
+        "objects": [
+            [1, 1, "ChinaBarracks", [600.0, 500.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "set_rally_point", "object": 1, "position": [600.0, 750.0, 0.0]}],
+            [2, 1, {"type": "queue_unit_create", "unit": "ChinaInfantryRedguard", "production_id": 1}],
+        ],
+        "expect": [
+            {"tick": 602, "object": 2, "see": "The first Red Guard leaves at the create point", "unit": "ChinaInfantryRedguard", "near": [600, 475], "within": 2, "money": 4700},
+            {"tick": 610, "object": 3, "see": "The second waits for the exit delay", "removed": true},
+            {"tick": 611, "object": 3, "see": "then follows", "unit": "ChinaInfantryRedguard", "near": [600, 475], "within": 2},
+            {"tick": 1100, "object": 2, "see": "Both reach the rally point", "state": "AI_IDLE", "near": [600, 750], "within": 30},
+            {"tick": 1100, "object": 3, "see": "Both reach the rally point", "state": "AI_IDLE", "near": [600, 750], "within": 30},
+        ],
+    }));
+}

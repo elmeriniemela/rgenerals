@@ -2,8 +2,8 @@
 
 Milestones 1, 2, 4, 5 and 6 of [PLAN](PLAN.md#milestones) are done (4 to 6 for USA);
 3 is a [preview](TERRAIN.md#remaining-scope). Milestone 7a is active, starting with China:
-its tech tree still carries unported modules (`QueueProductionExitUpdate`, `HordeUpdate`,
-`WeaponBonusUpdate` and others). Next: [NEXT](NEXT.md); checks: [WORKFLOW](WORKFLOW.md).
+its tech tree still carries unported modules (`HordeUpdate`, `WeaponBonusUpdate`
+and others). Next: [NEXT](NEXT.md); checks: [WORKFLOW](WORKFLOW.md).
 
 Evidence: **S** synthetic, **D** source-derived (ported by reading the original source), **L** local game data; none is stock-executable (D32).
 

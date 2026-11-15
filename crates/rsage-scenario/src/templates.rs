@@ -294,23 +294,6 @@ impl Store {
         let Some(update) = module("ProductionUpdate") else {
             return Ok(None);
         };
-        let (exit_kind, exit) = match (
-            module("SupplyCenterProductionExitUpdate"),
-            module("DefaultProductionExitUpdate"),
-        ) {
-            (Some(m), None) => (Exit::SupplyCenter, m),
-            (None, Some(m)) => (Exit::Default, m),
-            // ParkingPlaceBehavior as the exit (an airfield).
-            (None, None) if module("ParkingPlaceBehavior").is_some() => {
-                let Some(spec) = self.parking_spec(vfs, name)? else {
-                    return Ok(None);
-                };
-                (Exit::Parking(Box::new(spec)), update)
-            }
-            // Only upgrades can be researched here.
-            (None, None) => (Exit::None, update),
-            _ => return Ok(None),
-        };
         let last = |m: &rsage_assets::data::objects::ModuleInfo, token: &str| {
             m.module
                 .fields
@@ -318,6 +301,36 @@ impl Store {
                 .rev()
                 .find(|e| e.token == token)
                 .map(|e| e.value.clone())
+        };
+        let (exit_kind, exit) = match (
+            module("SupplyCenterProductionExitUpdate"),
+            module("DefaultProductionExitUpdate"),
+            module("QueueProductionExitUpdate"),
+        ) {
+            (Some(m), None, None) => (Exit::SupplyCenter, m),
+            (None, Some(m), None) => (Exit::Default, m),
+            (None, None, Some(m)) => {
+                let uint = |token| match last(m, token) {
+                    Some(Value::UInt(n)) => n,
+                    _ => 0,
+                };
+                let queue = rsage_sim::production::QueueExit {
+                    delay: uint("ExitDelay"),
+                    initial_burst: uint("InitialBurst"),
+                    airborne: matches!(last(m, "AllowAirborneCreation"), Some(Value::Bool(true))),
+                };
+                (Exit::Queue(queue), m)
+            }
+            // ParkingPlaceBehavior as the exit (an airfield).
+            (None, None, None) if module("ParkingPlaceBehavior").is_some() => {
+                let Some(spec) = self.parking_spec(vfs, name)? else {
+                    return Ok(None);
+                };
+                (Exit::Parking(Box::new(spec)), update)
+            }
+            // Only upgrades can be researched here.
+            (None, None, None) => (Exit::None, update),
+            _ => return Ok(None),
         };
         let point = |token| match last(exit, token) {
             Some(Value::Reals(v)) if v.len() == 3 => [v[0], v[1], v[2]],

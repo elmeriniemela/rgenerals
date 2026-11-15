@@ -634,6 +634,7 @@ fn constructor(
         | "FlammableUpdate"
         | "CommandButtonHuntUpdate"
         | "DefaultProductionExitUpdate"
+        | "QueueProductionExitUpdate"
         | "SpawnPointProductionExitUpdate"
         | "SpyVisionUpdate"
         | "SpecialAbilityUpdate"
@@ -844,6 +845,7 @@ const DELEGATED: &[&str] = &[
     "SpecialAbility",
     "SpecialPowerCreate",
     "DefaultProductionExitUpdate",
+    "QueueProductionExitUpdate",
     "SupplyCenterProductionExitUpdate",
     "SupplyWarehouseCreate",
     "SupplyCenterCreate",

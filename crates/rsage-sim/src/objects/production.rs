@@ -280,7 +280,16 @@ impl World {
         let Some(spec) = system.specs[ptemplate].clone() else {
             return SLEEP_FOREVER;
         };
-        system.queues.entry(producer).or_default();
+        let q = system.queues.entry(producer).or_default();
+        if let prod::Exit::Queue(queue) = spec.exit {
+            // QueueProductionExitUpdate::update (after ProductionUpdate, so here for the
+            // previous frame): a free exit clears the delay, otherwise it counts down.
+            if queue_free(q, queue) {
+                q.exit_delay = 0;
+            } else {
+                q.exit_delay -= 1;
+            }
+        }
         if let Some(doors) = spec.doors {
             self.update_doors(producer, doors);
         }
@@ -342,6 +351,14 @@ impl World {
             if exit_door == prod::DOOR_NONE_AVAILABLE {
                 exit_door = match spec.exit {
                     prod::Exit::Parking(_) => self.reserve_door_for_exit(producer, template),
+                    // QueueProductionExitUpdate::reserveDoorForExit.
+                    prod::Exit::Queue(queue) => {
+                        if queue_free(self.queue_mut(producer), queue) {
+                            0
+                        } else {
+                            prod::DOOR_NONE_AVAILABLE
+                        }
+                    }
                     // Default/SupplyCenter exits always offer DOOR_1.
                     _ => 0,
                 };
@@ -455,13 +472,18 @@ impl World {
             .unwrap()
             .angle;
         let mut at = crate::supply::to_world(position, angle, spec.create_point);
-        at[2] = self
+        let ground = self
             .terrain
             .as_ref()
             .unwrap()
             .sample(at[0], at[1])
             .expect("exit point on the map")
             .height;
+        // Only an AllowAirborneCreation queue exit keeps a create point off the ground
+        // (the producer's own velocity is not passed on: producers do not move).
+        if !matches!(spec.exit, prod::Exit::Queue(q) if q.airborne) {
+            at[2] = ground;
+        }
         let setup = Setup {
             id: None,
             player,
@@ -493,7 +515,8 @@ impl World {
         }
         // The natural rally point, then the player's rally point when set.
         let mut natural = spec.natural_rally;
-        if spec.exit == prod::Exit::Default {
+        let default_like = matches!(spec.exit, prod::Exit::Default | prod::Exit::Queue(_));
+        if default_like {
             // getNaturalRallyPoint(offset = TRUE): two cells further along its direction.
             let length2 =
                 natural[0] * natural[0] + natural[1] * natural[1] + natural[2] * natural[2];
@@ -514,7 +537,7 @@ impl World {
             match spec.exit {
                 prod::Exit::None | prod::Exit::Parking(_) => {}
                 prod::Exit::SupplyCenter => path.push(rally),
-                prod::Exit::Default => {
+                prod::Exit::Default | prod::Exit::Queue(_) => {
                     if let Some(mover) = mover.filter(|m| !m.airborne) {
                         let (adjusted, _) = self.with_motion(index, false, |_, ctx| {
                             ctx.is_some_and(|ctx| {
@@ -534,10 +557,22 @@ impl World {
                 }
             }
         }
+        // QueueProductionExitUpdate: without a rally point the natural point is the
+        // path's end too.
+        if matches!(spec.exit, prod::Exit::Queue(_)) && self.queue_mut(producer).rally.is_none() {
+            path.push(path[0]);
+        }
         let mobile = self.retained.move_specs[template].is_some();
         self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
             ai.follow_exit_path(view, id, rng, effects, ctx, path, producer, mobile, true)
         });
+        if let prod::Exit::Queue(queue) = spec.exit {
+            let q = self.queue_mut(producer);
+            q.exit_delay = queue.delay;
+            if q.bursts_used < queue.initial_burst {
+                q.bursts_used += 1;
+            }
+        }
         // SupplyTruckAIInterface::setForceWantingState(true).
         if let Some(truck) = self.objects[index]
             .as_mut()
@@ -1076,4 +1111,9 @@ impl World {
         }
         Ok(())
     }
+}
+
+/// `QueueProductionExitUpdate::isFreeToExit`: still bursting, or the delay is over.
+fn queue_free(q: &Queue, queue: prod::QueueExit) -> bool {
+    q.bursts_used < queue.initial_burst || q.exit_delay == 0
 }

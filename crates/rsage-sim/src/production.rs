@@ -1,4 +1,4 @@
-//! Original ProductionUpdate queue state and the SupplyCenterProductionExitUpdate
+//! Original ProductionUpdate queue state and the production exit modules'
 //! data. Asset lookup belongs to hosts; see docs/PRODUCTION.md.
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -11,10 +11,23 @@ pub enum Exit {
     SupplyCenter,
     /// DefaultProductionExitUpdate.
     Default,
+    /// QueueProductionExitUpdate: one unit per ExitDelay after an InitialBurst.
+    Queue(QueueExit),
     /// ParkingPlaceBehavior (an airfield): helipad and parking spaces.
     Parking(Box<ParkingSpec>),
     /// No exit module: the producer only researches upgrades.
     None,
+}
+
+/// QueueProductionExitUpdateModuleData beyond the create and natural rally points.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct QueueExit {
+    /// ExitDelay in frames.
+    pub delay: u32,
+    /// InitialBurst: exits that ignore the delay.
+    pub initial_burst: u32,
+    /// AllowAirborneCreation: keep a create point above the ground.
+    pub airborne: bool,
 }
 
 /// `ExitDoorType`: DOOR_NONE_NEEDED and DOOR_NONE_AVAILABLE; doors are 0..4.
@@ -142,6 +155,10 @@ pub struct Queue {
     pub doors: [Door; DOOR_COUNT],
     /// The exit interface's rally point (setRallyPoint), if set.
     pub rally: Option<[f32; 3]>,
+    /// QueueProductionExitUpdate::m_currentDelay.
+    pub exit_delay: u32,
+    /// InitialBurst exits already used (m_currentBurstCount counts down from it).
+    pub bursts_used: u32,
 }
 #[derive(Debug, Clone)]
 pub struct System {
