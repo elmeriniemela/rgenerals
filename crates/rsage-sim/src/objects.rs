@@ -445,6 +445,16 @@ pub enum ModuleData {
         tag: String,
         name: String,
     },
+    /// FXListDie: the DeathFX list played where (and, with OrientToObject, as) the
+    /// object dies.
+    FxListDie {
+        tag: String,
+        mux: death::DieMux,
+        starts_active: bool,
+        trigger: crate::upgrade::Trigger,
+        fx: String,
+        orient: bool,
+    },
     /// EjectPilotDie: the air or ground ObjectCreationList (the pilot).
     EjectPilot {
         tag: String,
@@ -502,11 +512,11 @@ pub enum ModuleData {
         tag: String,
         data: heal::AutoHealData,
     },
-    /// InstantDeathBehavior: choice counts of its FX and weapon lists, its OCLs.
+    /// InstantDeathBehavior: its FX lists, OCLs and the choice count of its weapons.
     InstantDeath {
         tag: String,
         mux: death::DieMux,
-        fx: u32,
+        fx: Vec<String>,
         ocl: Vec<String>,
         weapons: u32,
     },
@@ -662,6 +672,7 @@ impl ModuleData {
             | Self::PowerCompletionDie { tag, .. }
             | Self::CrushDie { tag, .. }
             | Self::ClientOnly { tag, .. }
+            | Self::FxListDie { tag, .. }
             | Self::EjectPilot { tag, .. }
             | Self::VeterancyGain { tag, .. }
             | Self::DiagnosticSleep { tag, .. }
@@ -1377,6 +1388,14 @@ impl Object {
         self.debris_model.as_deref()
     }
 }
+/// An FXList the logic plays this frame; the client draws its particles.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Effect {
+    pub fx: String,
+    pub position: [f32; 3],
+    /// The object's facing for `doFXObj`; `None` for `doFXPos`.
+    pub angle: Option<f32>,
+}
 #[derive(Debug, Clone)]
 pub struct World {
     /// Host-derived players and teams (skirmish worlds).
@@ -1425,6 +1444,8 @@ pub struct World {
     hub: std::cell::RefCell<crate::supply::Hub>,
     supply_enabled: bool,
     projectiles: Option<projectile::System>,
+    /// This frame's `FXList::doFXObj`/`doFXPos` calls from death modules.
+    effects: Vec<Effect>,
     veterancy: Option<crate::veterancy::Rules>,
     pending_destroy: Vec<u32>,
     /// `DeliverPayloadAIUpdate`s and `ParachuteContain`s in flight.
@@ -2183,6 +2204,7 @@ impl World {
             hub: Default::default(),
             supply_enabled: false,
             projectiles: None,
+            effects: vec![],
             veterancy: None,
             pending_destroy: vec![],
             flights: BTreeMap::new(),
@@ -5040,6 +5062,7 @@ impl World {
         if let Some(p) = &mut self.projectiles {
             p.detonations.clear();
         }
+        self.effects.clear();
         // GameLogic::update: TheScriptEngine->UPDATE() before the command list.
         self.update_scripts();
         while let Some(record) = self
@@ -5270,6 +5293,7 @@ impl World {
                 | ModuleData::GrantUpgrade { .. }
                 | ModuleData::LockWeapon { .. }
                 | ModuleData::InstantDeath { .. }
+                | ModuleData::FxListDie { .. }
                 | ModuleData::InactiveBody { .. }
                 | ModuleData::RebuildHoleExpose { .. }
                 | ModuleData::UpgradeDie { .. }
@@ -5744,6 +5768,19 @@ impl World {
                     self.queue_destroy(id);
                     handled = true;
                 }
+                ModuleData::FxListDie {
+                    mux,
+                    starts_active,
+                    trigger,
+                    fx,
+                    orient,
+                    ..
+                } if mux.applicable(death, level, &status)
+                    && !fx.is_empty()
+                    && self.death_weapon_active(index, starts_active, &trigger) =>
+                {
+                    self.death_fx(id, &fx, orient);
+                }
                 ModuleData::CrateDie { mux, crates, .. }
                     if mux.applicable(death, level, &status) =>
                 {
@@ -5852,9 +5889,9 @@ impl World {
                     if had_ai && self.ai_dead_for_instant_death(index) {
                         continue;
                     }
-                    // The FX choice draw (its playback is client side).
-                    if fx > 0 {
-                        self.random.logic.int(0, fx as i32 - 1);
+                    if !fx.is_empty() {
+                        let pick = self.random.logic.int(0, fx.len() as i32 - 1) as usize;
+                        self.death_fx(id, &fx[pick], true);
                     }
                     if !ocl.is_empty() {
                         let pick = self.random.logic.int(0, ocl.len() as i32 - 1) as usize;
@@ -6374,11 +6411,32 @@ impl World {
             .expect("bounded helicopter force");
         self.scheduler.set_wake_delay(*handle, tick, SLEEP_NONE);
     }
+    /// `FXList::doFXObj` (oriented) or `doFXPos` at the object.
+    fn death_fx(&mut self, id: u32, fx: &str, orient: bool) {
+        let Some(o) = self.object(id) else { return };
+        let position = o.position;
+        let angle = self
+            .partition
+            .as_ref()
+            .and_then(|p| p.entry(id))
+            .map(|e| e.angle);
+        self.effects.push(Effect {
+            fx: fx.to_owned(),
+            position,
+            angle: angle.filter(|_| orient),
+        });
+    }
+    /// The FX lists the logic played this frame.
+    pub fn effects(&self) -> &[Effect] {
+        &self.effects
+    }
     /// `SlowDeathBehavior::doPhaseStuff`: the FX choice, then the OCL choice and its
-    /// creation (FX playback itself is client side).
+    /// creation.
     fn slow_death_phase(&mut self, id: u32, data: &death::SlowDeath, phase: usize) {
-        if data.fx[phase] > 0 {
-            self.random.logic.int(0, data.fx[phase] as i32 - 1);
+        let fx = &data.fx[phase];
+        if !fx.is_empty() {
+            let pick = self.random.logic.int(0, fx.len() as i32 - 1) as usize;
+            self.death_fx(id, &fx[pick], true);
         }
         let lists = &data.ocl[phase];
         if !lists.is_empty() {
@@ -7499,6 +7557,7 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         | ModuleData::GrantUpgrade { .. }
         | ModuleData::LockWeapon { .. }
         | ModuleData::InstantDeath { .. }
+        | ModuleData::FxListDie { .. }
         | ModuleData::RebuildHoleExpose { .. }
         | ModuleData::UpgradeDie { .. }
         | ModuleData::UnportedDie { .. }

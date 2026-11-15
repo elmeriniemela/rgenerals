@@ -47,8 +47,8 @@ pub struct SlowDeath {
     pub destruction_variance: u32,
     pub probability: i32,
     pub overkill_bonus: f32,
-    /// FX choice counts by INITIAL, MIDPOINT, FINAL; presentation itself is deferred.
-    pub fx: [u32; 3],
+    /// FXList names by INITIAL, MIDPOINT, FINAL (one is picked per phase).
+    pub fx: [Vec<String>; 3],
     /// ObjectCreationList names by INITIAL, MIDPOINT, FINAL.
     #[serde(default)]
     pub ocl: [Vec<String>; 3],

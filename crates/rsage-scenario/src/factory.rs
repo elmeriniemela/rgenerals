@@ -429,7 +429,7 @@ fn crate_templates(catalog: &Catalog, fields: &[Entry]) -> Vec<rsage_sim::object
 }
 fn slow_death(fields: &[Entry]) -> Result<rsage_sim::objects::death::SlowDeath> {
     use rsage_sim::objects::death::SlowDeath;
-    let mut fx = [0; 3];
+    let mut fx: [Vec<String>; 3] = Default::default();
     for e in fields.iter().filter(|e| e.token == "FX") {
         if let Value::Tokens(t) = &e.value
             && let Some(phase) = t.first().and_then(|p| {
@@ -438,7 +438,7 @@ fn slow_death(fields: &[Entry]) -> Result<rsage_sim::objects::death::SlowDeath> 
                     .position(|n| *n == p)
             })
         {
-            fx[phase] += t.len().saturating_sub(1) as u32;
+            fx[phase].extend(t[1..].iter().cloned());
         }
     }
     let mut ocl: [Vec<String>; 3] = Default::default();
@@ -1679,7 +1679,16 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             },
             // FX and particles only (no stock TransitionDamageFX creates an OCL).
             "TechBuildingBehavior" => ModuleData::TechBuilding { tag },
-            "FXListDie" | "KeepObjectDie" => ModuleData::ClientOnly {
+            "FXListDie" => ModuleData::FxListDie {
+                tag,
+                mux: die_mux(fields)?,
+                starts_active: last(fields, "TriggeredBy").is_none()
+                    || boolean(fields, "StartsActive", true),
+                trigger: upgrade_trigger(fields),
+                fx: field_text(fields, "DeathFX").unwrap_or_default(),
+                orient: boolean(fields, "OrientToObject", true),
+            },
+            "KeepObjectDie" => ModuleData::ClientOnly {
                 tag,
                 name: m.module.name.clone(),
             },
@@ -2105,7 +2114,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 ModuleData::InstantDeath {
                     tag,
                     mux: die_mux(fields)?,
-                    fx: count("FX").len() as u32,
+                    fx: count("FX"),
                     ocl: count("OCL"),
                     weapons: count("Weapon").len() as u32,
                 }

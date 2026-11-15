@@ -1015,6 +1015,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 },
                 ModuleData::UnportedDie { name, .. } => (name.as_str(), false),
                 ModuleData::ClientOnly { name, .. } => (name.as_str(), true),
+                ModuleData::FxListDie { .. } => ("FXListDie", true),
                 ModuleData::EjectPilot { .. } => ("EjectPilotDie", true),
                 ModuleData::VeterancyGain { .. } => ("VeterancyGainCreate", true),
                 ModuleData::DiagnosticSleep { .. } => ("DiagnosticSleep", true),

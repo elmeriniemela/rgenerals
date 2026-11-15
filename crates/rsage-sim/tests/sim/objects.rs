@@ -1345,7 +1345,7 @@ fn death_data(delay: u32) -> death::SlowDeath {
         destruction_variance: 0,
         probability: 10,
         overkill_bonus: 0.0,
-        fx: [1, 0, 0],
+        fx: [vec!["FX_Test".into()], vec![], vec![]],
         ocl: Default::default(),
         weapons: Default::default(),
         fling: None,
@@ -1427,7 +1427,7 @@ fn source_derived_slow_death_draw_order_and_mux_filters() {
         1 + (rsage_compat::random::Random::new(11).next_u32() % 10) as i32
     );
     let state = d.begin(100, &mut rng);
-    rng.int(0, d.fx[0] as i32 - 1); // INITIAL FX choice
+    rng.int(0, d.fx[0].len() as i32 - 1); // INITIAL FX choice
     assert_eq!(
         (state.sink, state.midpoint, state.destruction),
         (190, 100 + midpoint as u32, 340)

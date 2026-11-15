@@ -44,7 +44,7 @@ Three variants stand for modules without their own port:
   list is the only place that names them; it gives each a `Delegate` role, and the
   world reads the variant and role, never the name.
 - `ClientOnly`: the original effects are client FX, particles or drawable model
-  conditions only (`FXListDie`, `KeepObjectDie`, `TransitionDamageFX` and
+  conditions only (`KeepObjectDie`, `TransitionDamageFX` and
   `BoneFXUpdate`/`BoneFXDamage` without OCLs, `RadarUpdate`, `PreorderCreate`,
   `ObjectWeaponStatusHelper`, `ObjectSMCHelper`, `PowerPlantUpdate`).
 - `Stub`: every other module.
@@ -225,7 +225,10 @@ modules in behavior order. DieMux filters death/veterancy/status inputs; the
 current weapon path supplies NORMAL, REGULAR and no status bits. The original
 DeathTypes/VeterancyLevels parsers start each line at ALL and continue after NONE.
 Weighted selection, integer overkill, sink/destruction variance and midpoint draws,
-and phase FX choice draws follow the source, including one-entry choices.
+and phase FX choice draws follow the source, including one-entry choices; the chosen
+FX list goes to the World's per-step `effects` (`doFXObj` at the object, oriented),
+as do InstantDeathBehavior's FX choice and FXListDie's DeathFX (`OrientToObject`,
+upgrade activation and conflicts as FireWeaponWhenDead).
 At normal LOD speed the chosen module wakes, sinks with HELD physics,
 runs midpoint/final choices and queues removal after partition update. A module with a
 `FlingForce` (infantry killed EXPLODED) lifts the corpse to at least 1 above the ground and
@@ -415,11 +418,10 @@ above 0 REALLYDAMAGED, else RUBBLE; an InactiveBody is always PRISTINE. From
 speed, turn rate, acceleration and lift, so a dying helicopter's spiral and a really
 damaged vehicle both slow (`really_damaged_units_move_at_their_damaged_speed`). A structure
 that reaches 0 health is re-added to the pathfinder as rubble cells; its rubble height
-and NO_COLLISIONS status are not ported. TransitionDamageFX and FXListDie only play FX
-lists and particle systems (no stock TransitionDamageFX creates an OCL; one that does
-stays a stub), and KeepObjectDie does nothing, so the factory counts them as ported
-client-only modules; the viewer presents neither the effects nor the damaged model
-conditions. An object no die module destroys stays dead in place, as in the original;
+and NO_COLLISIONS status are not ported. TransitionDamageFX only plays FX lists and
+particle systems (no stock TransitionDamageFX creates an OCL; one that does stays a
+stub), and KeepObjectDie does nothing, so the factory counts them as ported
+client-only modules; the viewer does not present TransitionDamageFX yet. An object no die module destroys stays dead in place, as in the original;
 a death records a boundary only when the object carries an unported die module.
 TechBuildingBehavior's death hands the wreck to the neutral player (`setTeam`, then the
 new owner's capture score); its CAPTURED condition and pulse FX are client side

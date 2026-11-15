@@ -1195,6 +1195,14 @@ impl Particles {
                 self.fx_at(&fx, at, &m, scene);
             }
         }
+        // Death modules' FXList::doFXObj (the object's facing) or doFXPos.
+        for e in core.effects() {
+            let mut m = IDENTITY;
+            if let Some(angle) = e.angle {
+                m.rotate_z(angle);
+            }
+            self.fx_at(&e.fx, e.position, &m, scene);
+        }
         let now = core.tick();
         let ids: Vec<u32> = self.tracked.keys().copied().collect();
         for id in ids {
@@ -1999,7 +2007,7 @@ mod tests {
     /// slave) while they fly and leave WeaponFX_RocketBuggyMissileDetonation's
     /// explosion systems where they hit the Crusader.
     #[test]
-    fn stock_patriot_missiles_trail_exhaust_and_explode() {
+    fn stock_patriot_missiles_trail_exhaust_explode_and_kill() {
         let Some(profile) = rsage_assets::profile::local() else {
             return;
         };
@@ -2012,7 +2020,7 @@ mod tests {
         };
         let scenario = serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES,
-            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 300,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 900,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, 1, "AmericaPatriotBattery", [500.0, 500.0]),
                 object(2, 2, "AmericaTankCrusader", [700.0, 500.0]),
@@ -2052,8 +2060,11 @@ mod tests {
         assert!((guard - 270.0).abs() < 1e-3, "{guard}");
         player.particles = Some(Particles::new(Arc::new(lib)));
         let (mut trailed, mut exploded) = (false, false);
-        for _ in 0..300 {
+        let mut deaths = vec![];
+        for _ in 0..900 {
             player.single_step();
+            let core = player.world.core();
+            deaths.extend(core.effects().iter().map(|e| (core.tick(), e.fx.clone())));
             let ps = player.particles.as_ref().unwrap();
             let live = |name: &str| {
                 ps.systems
@@ -2066,6 +2077,13 @@ mod tests {
         }
         assert!(trailed, "a flying missile trails its exhaust");
         assert!(exploded, "a detonation plays its explosion");
+        // One of the Crusader's two SlowDeathBehaviors: INITIAL then FINAL FX.
+        let names: Vec<&str> = deaths.iter().map(|(_, n)| n.as_str()).collect();
+        assert!(
+            names == ["FX_CrusaderCatchFire", "FX_GenericTankDeathExplosion"]
+                || names == ["FX_GenericTankDeathEffect", "FX_GenericTankDeathExplosion"],
+            "{deaths:?}"
+        );
         let ps = player.particles.as_ref().unwrap();
         let [eye, right, up] = [[500.0, 300.0, 300.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
         let (vertices, batches) = geometry(ps, eye, right, up, 0.5);
