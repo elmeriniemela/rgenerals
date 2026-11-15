@@ -64,7 +64,8 @@ installed tests reach no unlisted boundary.
    in the owning feature docs.
    **Active priority:** stay with USA versus the stock USA AI on Tournament Desert
    until its gameplay, AI, controls and presentation match the original to a human
-   player (D32). Resolve USA visual, audio and animation differences here as well.
+   player (D32). Finish terrain parity and all USA functionality, including visual,
+   audio and animation differences, within this scope.
    Milestone 7 remains deferred until the user redirects the work.
 7. **Full skirmish roster**, in three parts:
    - **7a, gameplay:** all factions and generals with complete tech trees, upgrades,

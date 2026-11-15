@@ -1,4 +1,4 @@
-# Next: USA skirmish terrain lighting parity
+# Next: USA skirmish parity
 
 Stay on USA versus the stock USA AI on Tournament Desert in milestone 6
 ([PLAN](PLAN.md#milestones)); milestone 7 remains deferred. Every commit rewrites
@@ -6,10 +6,13 @@ this file for the following task.
 
 ## Outcome
 
-Restore terrain illumination from USA weapon and explosion light pulses.
-Continue toward a USA skirmish indistinguishable to a human player: terrain,
-USA functionality, AI, controls, visuals, effects, animation and audio
+Finish terrain parity and all USA functionality before expanding the scope.
+The target is a USA skirmish indistinguishable from the original to a human
+player, including AI, controls, visuals, effects, animation and audio
 (D32 in [DECISIONS](DECISIONS.md)).
+
+The immediate task is terrain illumination from USA weapon and explosion light
+pulses; continue resolving the remaining terrain and USA gaps afterward.
 
 ## First reads
 
