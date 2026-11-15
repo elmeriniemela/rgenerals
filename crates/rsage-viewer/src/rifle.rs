@@ -370,6 +370,7 @@ mod tests {
             primary_finish_between: false,
             moving_animation: None,
             dying_animation: None,
+            attachments: vec![],
         };
         assert_eq!(
             resolve(&draw, "AIRNGR_SKN").unwrap(),

@@ -57,6 +57,8 @@ pub struct ControlBar {
     pub camera: [f32; 3],
     /// `MultiplayerColor` name -> `RGBColor` (0-255), the skirmish house colors.
     pub multiplayer_colors: BTreeMap<String, [i32; 3]>,
+    /// GameData `MoveHintName`, the move order's ground marker model.
+    pub move_hint: Option<String>,
 }
 /// Fixed interface strings the control bar formats (`TheGameText->fetch`).
 const INTERFACE_TEXT: [&str; 12] = [
@@ -1006,6 +1008,17 @@ impl Store {
                 .and_then(|e| e.value.real())
                 .unwrap_or(0.0)
         });
+        bar.move_hint = self
+            .catalog
+            .of_kind("GameData")
+            .flat_map(|b| &b.fields)
+            .filter(|e| e.token == "MoveHintName")
+            .last()
+            .and_then(|e| match &e.value {
+                Value::Str(s) => Some(s.clone()),
+                Value::Tokens(t) => t.first().cloned(),
+                _ => None,
+            });
         for path in LAYOUTS {
             let parsed = vfs
                 .read(path)
@@ -2356,6 +2369,7 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
     }
     // `Model = None` draws nothing (invisible markers).
     let model = model.filter(|m| !m.eq_ignore_ascii_case("None"));
+    let attachments = attachments(thing, module);
     Ok(model.map(|model| DrawData {
         model,
         primary_animation: animation,
@@ -2369,7 +2383,58 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
         damaged_model,
         rubble_model,
         dying_animation: dying,
+        attachments,
     }))
+}
+/// The other plain W3DModelDraw modules with a default model (not bone-attached ones).
+fn attachments(
+    thing: &rsage_assets::data::ThingTemplate,
+    first: &rsage_assets::data::objects::ModuleInfo,
+) -> Vec<rsage_sim::objects::Attachment> {
+    let model_of = |state: &[Entry], token_name: &str| {
+        state
+            .iter()
+            .filter(|f| f.token == token_name)
+            .find_map(|f| match &f.value {
+                Value::Tokens(t) => t.first().cloned(),
+                Value::Str(s) => Some(s.clone()),
+                _ => None,
+            })
+    };
+    let trigger = thing
+        .behaviors
+        .iter()
+        .find(|m| m.module.name == "PowerPlantUpgrade")
+        .and_then(|m| model_of(&m.module.fields, "TriggeredBy"));
+    let mut out = vec![];
+    for m in &thing.draws {
+        if std::ptr::eq(m, first)
+            || m.module.name != "W3DModelDraw"
+            || m.module
+                .fields
+                .iter()
+                .any(|f| f.token == "AttachToBoneInAnotherModule")
+        {
+            continue;
+        }
+        let (mut model, mut upgraded) = (None, None);
+        for e in &m.module.fields {
+            let Value::Block { args, fields } = &e.value else {
+                continue;
+            };
+            if e.token == "DefaultConditionState"
+                || (e.token == "ConditionState" && args.as_slice() == ["NONE"])
+            {
+                model = model_of(fields, "Model");
+            } else if e.token == "ConditionState" && args.as_slice() == ["POWER_PLANT_UPGRADED"] {
+                upgraded = model_of(fields, "Animation").zip(trigger.clone());
+            }
+        }
+        if let Some(model) = model.filter(|m| !m.eq_ignore_ascii_case("None")) {
+            out.push(rsage_sim::objects::Attachment { model, upgraded });
+        }
+    }
+    out
 }
 
 #[cfg(test)]

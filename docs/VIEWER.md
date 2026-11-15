@@ -99,8 +99,20 @@ construction height, color), and after it is destroyed until its cells clear or 
 enemy structure the player never saw stays hidden in fog, a neutral one shows, a mine never
 does. Synthetic evidence: `ghost::tests`.
 
+A move or attack-move order plays GameData `MoveHintName` (SCMoveHint) once at its
+destination for 40 frames (`W3DInGameUI::drawMoveHints`; logic ticks stand in for
+client frames, and the hint lies flat rather than aligned to the terrain). A selected
+producer with a rally point draws `W3DWaypointBuffer`'s rally line from its exit
+through the natural rally point, wrapping the footprint's corners when the rally point
+lies behind the door, with SCMNode markers; the line is plain blue rather than the
+additive EXLaser texture. Waypoint mode (MSG_ADD_WAYPOINT queues) is not ported.
+
 Units use the scenario templates' W3D models at authoritative positions and full
-body orientation, including missile pitch. Per-object firing, movement and death
+body orientation, including missile pitch. Every further plain W3DModelDraw module
+with a default model draws with its object (building lights, dishes, the power plant's
+control rods), bind-posed; a POWER_PLANT_UPGRADED module shows its clip's last frame
+once PowerPlantUpgrade's TriggeredBy upgrade is complete. Their condition models,
+damage states, idle clips, the rods' extension clip and ghosts are not ported. Per-object firing, movement and death
 clips follow the supported plain conditions described in [MODELS](MODELS.md#run-animation);
 full animation-state selection and weapon particle FX remain unported. The muzzle
 mesh appears on shots and health zero tints gray. Presented templates without a supported

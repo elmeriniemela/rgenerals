@@ -335,6 +335,138 @@ pub fn lights(map: &HeightMap) -> Lights {
 
 /// The static model an object draws as: its template, or `GenericDebris:MODEL` for
 /// debris (one template, many models).
+/// The static model key prefix of the move hint's sampled frames.
+pub const MOVE_HINT: &str = "MoveHint";
+/// How long a move hint shows (`W3DInGameUI::drawMoveHints`).
+pub const MOVE_HINT_FRAMES: u32 = 40;
+/// `InGameUI::createMoveHint` for the local player's MSG_DO_MOVETO and ATTACKMOVETO:
+/// (frames since the order, destination on the ground). Logic ticks stand in for
+/// client frames, and the immobile single-selection exception is not applied.
+pub fn move_hints(player: &crate::playback::Playback) -> Vec<(u32, [f32; 3])> {
+    use rsage_sim::objects::Message;
+    let (Some(local), core) = (player.local, player.world.core()) else {
+        return vec![];
+    };
+    let now = player.world.tick();
+    let mut out = vec![];
+    for record in core.messages() {
+        if record.player != local || record.tick > now || now - record.tick > MOVE_HINT_FRAMES {
+            continue;
+        }
+        let elapsed = now - record.tick;
+        let at = match &record.message {
+            Message::DoMoveTo { position } | Message::DoAttackMoveTo { position } => *position,
+            _ => continue,
+        };
+        let ground = core
+            .terrain()
+            .and_then(|t| t.sample(at[0], at[1]).ok())
+            .map_or(at[2], |s| s.height);
+        out.push((elapsed, [at[0], at[1], ground]));
+    }
+    out
+}
+/// A rally line's points and its node marker positions.
+pub type RallyPath = (Vec<[f32; 3]>, Vec<[f32; 3]>);
+/// The waypoint node marker model (`W3DWaypointBuffer`'s SCMNode).
+pub const WAYPOINT_NODE: &str = "SCMNode";
+/// `W3DWaypointBuffer::drawWaypoints` outside waypoint mode, for a selected, locally
+/// controlled producer with a rally point: the line's points (exit, natural rally
+/// point, the footprint corners it wraps around, the rally point) and the node marker
+/// positions (the natural rally point and the corners).
+pub fn rally_path(player: &crate::playback::Playback, id: u32) -> Option<RallyPath> {
+    use rsage_sim::production::Exit;
+    let core = player.world.core();
+    let o = core.object(id)?;
+    if Some(o.actor.player) != player.local {
+        return None;
+    }
+    let system = core.production_report()?;
+    let spec = system.specs.get(o.template)?.as_ref()?;
+    if !matches!(
+        spec.exit,
+        Exit::SupplyCenter | Exit::Default | Exit::Queue(_)
+    ) {
+        return None;
+    }
+    let mut rally = system.queues.get(&id)?.rally?;
+    let entry = core.partition()?.entry(id)?;
+    let (ctr, angle, g) = (o.position, entry.angle, entry.geometry);
+    let world = |v| rsage_sim::supply::to_world(ctr, angle, v);
+    if let Some(sample) = core
+        .terrain()
+        .and_then(|t| t.sample(rally[0], rally[1]).ok())
+    {
+        rally[2] = sample.height;
+    }
+    let exit = world(spec.create_point);
+    let natural = world(spec.natural_rally);
+    let mut points = vec![exit];
+    let mut nodes = vec![];
+    let box_wrap = natural != exit;
+    if box_wrap {
+        points.push(natural);
+    }
+    let len2 = |v: [f32; 2]| v[0] * v[0] + v[1] * v[1];
+    let normalize = |v: [f32; 2]| {
+        let l = len2(v).sqrt();
+        if l > 0.0 { [v[0] / l, v[1] / l] } else { v }
+    };
+    if box_wrap {
+        // Does the rally point lie behind the door, so the line wraps the footprint?
+        let way_dir = normalize([natural[0] - exit[0], natural[1] - exit[1]]);
+        let way_out = [
+            way_dir[0] * 99999.9 + natural[0],
+            way_dir[1] * 99999.9 + natural[1],
+        ];
+        let way_length = 99999.9_f32;
+        let rally_to_way = [way_out[0] - rally[0], way_out[1] - rally[1]];
+        let to_rally = normalize([natural[0] - rally[0], natural[1] - rally[1]]);
+        if 100.0 + len2(rally_to_way).sqrt() > way_length
+            && to_rally[0] * way_dir[0] + to_rally[1] * way_dir[1] > 0.0
+        {
+            let (c, s) = (angle.cos(), angle.sin());
+            let (major, minor) = (g.major, g.minor);
+            let (exc, eyc, exs, eys) = (major * c, minor * c, major * s, minor * s);
+            let corners = [
+                [ctr[0] - exc - eys, ctr[1] + eyc - exs],
+                [ctr[0] + exc - eys, ctr[1] + eyc + exs],
+                [ctr[0] + exc + eys, ctr[1] - eyc + exs],
+                [ctr[0] - exc + eys, ctr[1] - eyc - exs],
+            ];
+            let (mut near, mut far) = (None, None);
+            let (mut near_d, mut far_d) = (99999.9_f32, 99999.9_f32);
+            for corner in corners {
+                let to_exit = normalize([exit[0] - corner[0], exit[1] - corner[1]]);
+                let d = len2([rally[0] - corner[0], rally[1] - corner[1]]).sqrt();
+                if to_exit[0] * way_dir[0] + to_exit[1] * way_dir[1] < 0.0 {
+                    if d < near_d {
+                        near_d = d;
+                        near = Some(corner);
+                    }
+                } else if d < far_d {
+                    far_d = d;
+                    far = Some(corner);
+                }
+            }
+            if let Some(n) = near {
+                points.push([n[0], n[1], ctr[2]]);
+                nodes.push([n[0], n[1], ctr[2]]);
+                if let Some(f) = far {
+                    let first = normalize([natural[0] - n[0], natural[1] - n[1]]);
+                    let to_rp = normalize([n[0] - rally[0], n[1] - rally[1]]);
+                    if to_rp[0] * first[0] + to_rp[1] * first[1] < 0.0 {
+                        points.push([f[0], f[1], ctr[2]]);
+                        nodes.push([f[0], f[1], ctr[2]]);
+                    }
+                }
+            }
+        }
+    }
+    points.push(rally);
+    nodes.push(natural);
+    Some((points, nodes))
+}
 pub fn model_key(player: &crate::playback::Playback, o: &rsage_sim::objects::Object) -> String {
     // Other players see a disguised object as its disguise.
     let template = player
@@ -957,6 +1089,26 @@ impl View {
                 effect_visible: if actor.shot_flash { 1.0 } else { 0.0 },
                 house: s.house,
             };
+            // Further W3DModelDraw modules (the Advanced Control Rods), drawn with the
+            // object; a POWER_PLANT_UPGRADED module shows its clip's last frame.
+            if !hidden && s.health > 0.0 {
+                let attachments = player.templates[o.template]
+                    .draw
+                    .as_ref()
+                    .map_or(&[][..], |d| d.attachments.as_slice());
+                for (k, a) in attachments.iter().enumerate() {
+                    let upgraded = a.upgraded.as_ref().is_some_and(|(_, upgrade)| {
+                        core.object_has_upgrade(actor.id, upgrade)
+                            || core
+                                .upgrades_of(actor.player)
+                                .is_some_and(|u| u.completed.contains(upgrade))
+                    });
+                    let key = format!("{}:ATTACH{k}{}", s.key, if upgraded { ":UP" } else { "" });
+                    if let Some(&slot) = index.get(key.as_str()) {
+                        extra[slot].push(instance);
+                    }
+                }
+            }
             if animated {
                 primary.push(Instance {
                     position: if hidden {
@@ -1007,6 +1159,33 @@ impl View {
                         house: s.house,
                     });
                 }
+            }
+        }
+        // Rally path node markers of the selected producers.
+        if let Some(&slot) = index.get(WAYPOINT_NODE) {
+            for id in crate::input::selection(player) {
+                for at in rally_path(player, id).map(|(_, n)| n).unwrap_or_default() {
+                    extra[slot].push(Instance {
+                        position: [at[0], FOOT + at[2], at[1]],
+                        rotation: view_rotation(rsage_sim::matrix::IDENTITY),
+                        color: [1.0; 3],
+                        effect_visible: 0.0,
+                        house: crate::ghost::NO_HOUSE,
+                    });
+                }
+            }
+        }
+        // InGameUI move hints: GlobalData MoveHintName played once at the destination
+        // of the local player's recent move orders, for 40 frames.
+        for (elapsed, at) in move_hints(player) {
+            if let Some(&slot) = index.get(format!("{MOVE_HINT}:{elapsed}").as_str()) {
+                extra[slot].push(Instance {
+                    position: [at[0], FOOT + at[2], at[1]],
+                    rotation: view_rotation(rsage_sim::matrix::IDENTITY),
+                    color: [1.0; 3],
+                    effect_visible: 0.0,
+                    house: crate::ghost::NO_HOUSE,
+                });
             }
         }
         if let Some(ghost) = ghost

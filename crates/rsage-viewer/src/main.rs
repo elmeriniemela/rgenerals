@@ -845,6 +845,65 @@ fn prepare(
             }
         }
     }
+    // Further W3DModelDraw modules, bind-posed, and posed at their POWER_PLANT_UPGRADED
+    // clip's last frame.
+    for template in player.templates.iter() {
+        let Some(draw) = &template.draw else { continue };
+        for (k, a) in draw.attachments.iter().enumerate() {
+            let key = format!("{}:ATTACH{k}", template.name);
+            let path = format!("art/w3d/{}.w3d", a.model.to_ascii_lowercase());
+            let Ok(model) = rsage_assets::w3d::load(vfs, &path) else {
+                continue;
+            };
+            let plan = model::prepare(&model);
+            if let Some((clip, _)) = &a.upgraded
+                && let Some(plan) = posed(vfs, &model, &plan, clip, None)
+                && let Ok(copy) = rsage_assets::w3d::load(vfs, &path)
+            {
+                view.static_models.push(terrain::StaticModel {
+                    unit: format!("{key}:UP"),
+                    model: copy,
+                    plan,
+                    anim: None,
+                });
+            }
+            view.static_models.push(terrain::StaticModel {
+                unit: key,
+                model,
+                plan,
+                anim: None,
+            });
+        }
+    }
+    if let Ok(model) = rsage_assets::w3d::load(vfs, "art/w3d/scmnode.w3d") {
+        let plan = model::prepare(&model);
+        view.static_models.push(terrain::StaticModel {
+            unit: terrain::WAYPOINT_NODE.into(),
+            model,
+            plan,
+            anim: None,
+        });
+    }
+    // GlobalData MoveHintName with its same-named clip, one pose per shown frame.
+    if let Some(name) = &player.control_bar.move_hint {
+        let path = format!("art/w3d/{}.w3d", name.to_ascii_lowercase());
+        if let Ok(model) = rsage_assets::w3d::load(vfs, &path) {
+            let plan = model::prepare(&model);
+            let clip = format!("{name}.{name}");
+            for frame in 0..=terrain::MOVE_HINT_FRAMES {
+                let Ok(copy) = rsage_assets::w3d::load(vfs, &path) else {
+                    break;
+                };
+                let plan = posed(vfs, &model, &plan, &clip, Some(frame)).unwrap_or(plan.clone());
+                view.static_models.push(terrain::StaticModel {
+                    unit: format!("{}:{frame}", terrain::MOVE_HINT),
+                    model: copy,
+                    plan,
+                    anim: None,
+                });
+            }
+        }
+    }
     let debris: Vec<String> = player.world.core().debris_models().into_iter().collect();
     for name in debris {
         let loaded =
@@ -1131,6 +1190,7 @@ mod animated_tests {
             primary_finish_between: false,
             moving_animation: None,
             dying_animation: None,
+            attachments: vec![],
             idle_animation: None,
             damaged_model: None,
             rubble_model: None,
@@ -1770,4 +1830,27 @@ mod installed_team_preparation {
         );
         aircraft_powers_deliver(player, center);
     }
+}
+
+/// `plan` posed at `clip`'s logic `frame` (ANIM_MODE_ONCE at the clip's own rate,
+/// held on its last frame), or at the last frame when `frame` is None.
+fn posed(
+    vfs: &rsage_assets::vfs::VirtualFileSystem,
+    model: &rsage_assets::w3d::LoadedModel,
+    plan: &model::Plan,
+    clip: &str,
+    frame: Option<u32>,
+) -> Option<model::Plan> {
+    let path = rifle::clip_path(clip).ok()?;
+    let clip = rsage_assets::w3d::animation::load(vfs, &path, model)
+        .ok()?
+        .clip;
+    let last = clip.frame_count.saturating_sub(1) as f32;
+    let at = frame.map_or(last, |f| {
+        (f as f32 * clip.frame_rate as f32 / 30.0).min(last)
+    });
+    let pose = rsage_assets::w3d::animation::sample(model, &clip, at).ok()?;
+    let mut plan = plan.clone();
+    model::write_pose(&mut plan.vertices, &pose);
+    Some(plan)
 }

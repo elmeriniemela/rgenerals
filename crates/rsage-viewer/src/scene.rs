@@ -1117,6 +1117,26 @@ fn world_markers(c: &mut Canvas, hud: &Hud, view: &View) {
             group_number(c, player, view, id, digit);
         }
     }
+    // W3DWaypointBuffer's rally line (width 1.5, color 0.25/0.5/1.0, additive EXLaser
+    // texture drawn as a plain line).
+    let blue = [0.25, 0.5, 1.0, 1.0];
+    for id in crate::input::selection(player) {
+        let Some((points, _)) = crate::terrain::rally_path(player, id) else {
+            continue;
+        };
+        let screen: Vec<Option<[f32; 2]>> = points
+            .iter()
+            .map(|p| {
+                view.camera
+                    .project([p[0], p[2] + crate::terrain::FOOT, p[1]])
+            })
+            .collect();
+        for pair in screen.windows(2) {
+            if let [Some(a), Some(b)] = pair {
+                c.line(*a, *b, 2.0, blue, blue);
+            }
+        }
+    }
     for at in player.world.core().beams() {
         let (top, bottom) = (
             view.camera.project([at[0], at[2] + 400.0, at[1]]),

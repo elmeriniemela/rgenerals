@@ -23,7 +23,7 @@ const BUFFER_LAYOUTS: [wgpu::VertexBufferLayout<'static>; 2] = [
         attributes: &INSTANCE_ATTRIBUTES,
     },
 ];
-#[derive(Debug, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Batch {
     pub indices: std::ops::Range<u32>,
     pub texture: Option<usize>,
@@ -39,7 +39,7 @@ pub struct Batch {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub house: bool,
 }
-#[derive(serde::Serialize)]
+#[derive(Clone, serde::Serialize)]
 pub struct Plan {
     #[serde(skip)]
     pub vertices: Vec<Vertex>,

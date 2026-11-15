@@ -761,6 +761,18 @@ pub struct DrawData {
     /// Bounded DYING ONCE clip preview; full Drawable random matching is deferred.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dying_animation: Option<String>,
+    /// Further W3DModelDraw modules drawn with the object at its transform.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<Attachment>,
+}
+/// A further W3DModelDraw module's default model, and the POWER_PLANT_UPGRADED clip
+/// with the upgrade that sets that condition (PowerPlantUpgrade's TriggeredBy).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Attachment {
+    pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upgraded: Option<(String, String)>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
