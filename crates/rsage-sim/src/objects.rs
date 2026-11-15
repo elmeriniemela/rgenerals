@@ -773,6 +773,13 @@ pub struct Attachment {
     pub model: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub upgraded: Option<(String, String)>,
+    /// PowerPlantUpdate RodsExtendTime in frames: how long POWER_PLANT_UPGRADING plays
+    /// the clip from its first frame before POWER_PLANT_UPGRADED holds the last.
+    #[serde(default, skip_serializing_if = "no_frames")]
+    pub extend: u32,
+}
+fn no_frames(v: &u32) -> bool {
+    *v == 0
 }
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]

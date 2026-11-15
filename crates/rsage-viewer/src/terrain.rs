@@ -472,6 +472,17 @@ pub fn rally_path(player: &crate::playback::Playback, id: u32) -> Option<RallyPa
     nodes.push(natural);
     Some((points, nodes))
 }
+/// An object or player upgrade (PowerPlantUpgrade's TriggeredBy).
+fn has_upgrade(
+    core: &rsage_sim::objects::World,
+    o: &rsage_sim::objects::Object,
+    upgrade: &str,
+) -> bool {
+    core.object_has_upgrade(o.actor.id, upgrade)
+        || core
+            .upgrades_of(o.actor.player)
+            .is_some_and(|u| u.completed.contains(upgrade))
+}
 pub fn model_key(player: &crate::playback::Playback, o: &rsage_sim::objects::Object) -> String {
     // Other players see a disguised object as its disguise.
     let template = player
@@ -571,6 +582,8 @@ pub struct View {
     pub ghosts: crate::ghost::Memory,
     /// Spectate: draw everything, whatever the local player sees (F toggles).
     pub reveal: bool,
+    /// The frame each object's drawable took POWER_PLANT_UPGRADING (extendRods).
+    pub rods: std::collections::HashMap<u32, u32>,
     pub static_models: Vec<StaticModel>,
     pub art: crate::ui_art::Art,
     /// GameData's camera (`ControlBar::camera`); None keeps the viewer's framing.
@@ -612,6 +625,7 @@ impl View {
             particle_images: vec![],
             ghosts: Default::default(),
             reveal: false,
+            rods: Default::default(),
             static_models: vec![],
             art: Default::default(),
             radar: None,
@@ -801,12 +815,36 @@ impl View {
     pub fn invalidate_fog(&mut self) {
         self.fog.tick = u32::MAX;
     }
+    /// PowerPlantUpgrade::upgradeImplementation's extendRods: remember when each
+    /// object first shows its upgrade (a restart or a lost upgrade forgets it).
+    fn update_rods(&mut self, player: &crate::playback::Playback) {
+        let core = player.world.core();
+        let now = player.world.tick();
+        let mut seen = std::collections::HashMap::new();
+        for o in core.objects() {
+            let Some(draw) = &player.templates[o.template].draw else {
+                continue;
+            };
+            let upgraded = draw.attachments.iter().any(|a| {
+                a.upgraded
+                    .as_ref()
+                    .is_some_and(|(_, upgrade)| has_upgrade(core, o, upgrade))
+            });
+            if upgraded {
+                let id = o.actor.id;
+                let at = self.rods.get(&id).copied().filter(|&t| t <= now);
+                seen.insert(id, at.unwrap_or(now));
+            }
+        }
+        self.rods = seen;
+    }
     pub fn update_actor_poses(
         &mut self,
         player: &crate::playback::Playback,
     ) -> rsage_assets::Result<()> {
         self.update_fog(player);
         self.update_ghosts(player);
+        self.update_rods(player);
         let core = player.world.core();
         if core.construction_report().is_some() {
             let terrain = core.terrain().unwrap();
@@ -1106,13 +1144,23 @@ impl View {
                     .as_ref()
                     .map_or(&[][..], |d| d.attachments.as_slice());
                 for (k, a) in attachments.iter().enumerate() {
-                    let upgraded = a.upgraded.as_ref().is_some_and(|(_, upgrade)| {
-                        core.object_has_upgrade(actor.id, upgrade)
-                            || core
-                                .upgrades_of(actor.player)
-                                .is_some_and(|u| u.completed.contains(upgrade))
-                    });
-                    let key = format!("{}:ATTACH{k}{}", s.key, if upgraded { ":UP" } else { "" });
+                    let upgraded = a
+                        .upgraded
+                        .as_ref()
+                        .is_some_and(|(_, upgrade)| has_upgrade(core, o, upgrade));
+                    // PowerPlantUpdate: POWER_PLANT_UPGRADING plays the clip from its
+                    // first frame for RodsExtendTime, then POWER_PLANT_UPGRADED holds
+                    // the last frame.
+                    let elapsed = self
+                        .rods
+                        .get(&actor.id)
+                        .map_or(u32::MAX, |&t| player.world.tick().saturating_sub(t));
+                    let suffix = match upgraded {
+                        false => String::new(),
+                        true if elapsed < a.extend => format!(":UP{elapsed}"),
+                        true => ":UP".into(),
+                    };
+                    let key = format!("{}:ATTACH{k}{suffix}", s.key);
                     if let Some(&slot) = index.get(key.as_str()) {
                         extra[slot].push(instance);
                     }

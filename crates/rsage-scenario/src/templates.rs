@@ -2396,11 +2396,29 @@ fn attachments(
             .iter()
             .filter(|f| f.token == token_name)
             .find_map(|f| match &f.value {
-                Value::Tokens(t) => t.first().cloned(),
+                Value::Tokens(t) | Value::Strings(t) => t.first().cloned(),
                 Value::Str(s) => Some(s.clone()),
                 _ => None,
             })
     };
+    // The catalog already applied parseDurationUnsignedInt (frames).
+    let extend = thing
+        .behaviors
+        .iter()
+        .find(|m| m.module.name == "PowerPlantUpdate")
+        .and_then(|m| {
+            m.module
+                .fields
+                .iter()
+                .rev()
+                .find(|f| f.token == "RodsExtendTime")
+        })
+        .and_then(|f| match &f.value {
+            Value::UInt(v) => Some(*v),
+            Value::Int(v) => u32::try_from(*v).ok(),
+            _ => None,
+        })
+        .unwrap_or(0);
     let trigger = thing
         .behaviors
         .iter()
@@ -2431,7 +2449,11 @@ fn attachments(
             }
         }
         if let Some(model) = model.filter(|m| !m.eq_ignore_ascii_case("None")) {
-            out.push(rsage_sim::objects::Attachment { model, upgraded });
+            out.push(rsage_sim::objects::Attachment {
+                extend: if upgraded.is_some() { extend } else { 0 },
+                model,
+                upgraded,
+            });
         }
     }
     out

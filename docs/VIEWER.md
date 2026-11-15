@@ -110,11 +110,14 @@ additive EXLaser texture. Waypoint mode (MSG_ADD_WAYPOINT queues) is not ported.
 Units use the scenario templates' W3D models at authoritative positions and full
 body orientation, including missile pitch. Every further plain W3DModelDraw module
 with a default model draws with its object (building lights, dishes, the power plant's
-control rods), bind-posed; a POWER_PLANT_UPGRADED module shows its clip's last frame
-once PowerPlantUpgrade's TriggeredBy upgrade is complete. Their condition models,
-damage states, idle clips, the rods' extension clip and ghosts are not ported. Per-object firing, movement and death
+control rods), bind-posed. Once PowerPlantUpgrade's TriggeredBy upgrade is complete,
+`PowerPlantUpdate::extendRods` plays the POWER_PLANT_UPGRADING clip from its first
+frame for RodsExtendTime (18 frames), then POWER_PLANT_UPGRADED holds its last frame
+(local integration `control_rods_extend_after_the_upgrade`). Their condition models,
+damage states, idle clips and ghosts are not ported. Per-object firing, movement and death
 clips follow the supported plain conditions described in [MODELS](MODELS.md#run-animation);
-full animation-state selection and weapon particle FX remain unported. The muzzle
+full animation-state selection remains unported; weapon particles are under
+[Particles](#particles). The muzzle
 mesh appears on shots and health zero tints gray. Presented templates without a supported
 draw module, and loaded templates whose model fails to load, stop preparation with
 an error naming the template (and model for load failures). Supply piles use
