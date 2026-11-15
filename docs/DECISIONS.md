@@ -40,11 +40,12 @@
   with the original LOOP wrap; original ONCE/random idle reselection is not ported.
 
 - **D22 — Gameplay breadth before presentation fidelity.** Rendering polish has
-  been ahead of the simulation. Until milestone 2's two-unit move-and-attack
-  scenario passes, new tasks follow PLAN's gameplay-first sequence. Park the
-  terrain index order, custom blend edges, extra blends, cliff UV, water,
-  props and further animation/material work. Pick them up when a gameplay demo
-  needs them, or when the user asks. Port whole subsystems per task. Generate
+  been ahead of the simulation, so new tasks follow PLAN's milestone sequence,
+  gameplay first. Park the terrain index order, custom blend edges, extra blends,
+  cliff UV, water rendering, props and further animation/material work until
+  milestone 7c, a gameplay task that needs them, or the user asks. Bridges, grid
+  water and railroads are gameplay (pathfinding layers, map objects) and belong to
+  milestone 7b, not to this parked list. Port whole subsystems per task. Generate
   repetitive tables (INI fields, module registry, enums) from the source. Use
   C++ oracles for compatibility-sensitive arithmetic. Stock-data loading and
   spot values are enough evidence for parse tables. Keep existing demos running

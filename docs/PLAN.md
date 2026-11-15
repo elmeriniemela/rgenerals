@@ -19,7 +19,9 @@ Windows, macOS, standalone Generals, improvements and bug fixes come later.
   single-threaded, with no window, GPU, audio, clock, network or file I/O. It
   depends only on `rsage-compat` and Serde/JSON. It must be deterministic with
   itself (same setup and commands give the same state across runs, builds and rsage
-  clients) for rsage replays and multiplayer; no platform libm in authoritative state.
+  clients) for rsage replays and multiplayer; no platform libm in authoritative state:
+  transcendental functions (`sin`, `cos`, `atan2`, `acos`, `asin`) come from
+  `rsage-compat::numeric`, never the std `f32`/`f64` methods.
 - **Crates:** `rsage-compat` (RNG, CRC, numeric primitives), `rsage-assets` (profiles,
   BIG/VFS, INI, maps, scripts, W3D), `rsage-sim`, `rsage-scenario` (stock definitions
   into the object world, scenario loading, the host world facade), and the hosts
@@ -54,10 +56,15 @@ says which is active and what remains of it.
    an opponent.
 6. **First complete skirmish:** USA against the stock USA AI on a supported stock map,
    with fog of war, victory conditions, its complete stock tech tree and the essential
-   command bar.
-7. **Full skirmish roster:** all factions and generals with complete tech trees,
-   upgrades, powers and stock skirmish maps, plus the original visuals, effects, UI,
-   audio and animation selection.
+   command bar. The tech tree is complete when an installed test that lists every
+   FactionAmerica command-set button (build, train, upgrade, science, power) finds no
+   stub-backed or boundary path; the milestone closes after one user play-test.
+7. **Full skirmish roster**, in three parts:
+   - **7a, gameplay:** all factions and generals with complete tech trees, upgrades,
+     powers and their stock AI on Tournament Desert.
+   - **7b, maps:** bridges, grid water, railroads and the stock skirmish map list.
+   - **7c, presentation:** the original visuals, effects, UI, audio and animation
+     selection.
 8. **Campaign and Challenge:** one complete Zero Hour campaign mission first
    (objectives, scripts, briefings, required audio/video), then every Zero Hour
    mission and Generals Challenge opponent.

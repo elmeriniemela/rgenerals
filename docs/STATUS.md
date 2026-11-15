@@ -13,7 +13,7 @@ Evidence: **S** synthetic, **D** source-derived (extracted original routines), *
 | Profiles, SHA-256 change detection, BIG indexing, VFS precedence | Done | S, L | [DEFINITIONS](DEFINITIONS.md#compatibility-foundation-evidence) |
 | INI lines/tokens, RNG streams, CRC/XferCRC, selected x87 conversions | Subset | D | [DEFINITIONS](DEFINITIONS.md#compatibility-foundation-evidence) |
 | All stock INI definitions via generated original tables | Subset | D, L | [DEFINITIONS](DEFINITIONS.md) |
-| Object factory for all 2,115 templates; ported modules, others stubbed | Subset | S, L | [OBJECTS](OBJECTS.md) |
+| Object factory for all 2,115 templates; ported modules, others stubbed (`rsage sim factory` counts modules ported outside `ModuleData`, such as `OCLSpecialPower` and `SquishCollide`, as stubs) | Subset | S, L | [OBJECTS](OBJECTS.md) |
 | Frame loop, GameMessages, selections, outer AI subset | Subset | D, S | [OBJECTS](OBJECTS.md) |
 | Sleepy-update heap | Subset | D | [OBJECTS](OBJECTS.md#sleepy-update-scheduler) |
 | Positions and partition cells, range queries | Subset | D, L | [PARTITION](PARTITION.md) |
@@ -38,7 +38,7 @@ Evidence: **S** synthetic, **D** source-derived (extracted original routines), *
 | Patriot base defense, power brown-out | Subset | D | [PROJECTILE](PROJECTILE.md#base-defenses-patriot-battery) |
 | Transports, garrisons, Ambulance healing | Subset | D | [TRANSPORT](TRANSPORT.md) |
 | Helicopters (Comanche) | Subset | D | [AIRCRAFT](AIRCRAFT.md) |
-| Runway jets (Raptor): parking, taxi, takeoff | Partial | D | [AIRCRAFT](AIRCRAFT.md#runway-jets-parking) |
+| Runway jets: parking, takeoff, sortie, landing, reload, rehoming | Subset | D | [AIRCRAFT](AIRCRAFT.md#runway-jets-parking) |
 | Player upgrades and veterancy | Subset | D | [UPGRADES](UPGRADES.md) |
 | Skirmish start from PlayerTemplates | Subset | L | [OBJECTS](OBJECTS.md#skirmish-start) |
 | Map objects, sides, waypoints, triggers | Reader | S, L | [TERRAIN](TERRAIN.md#map-world-chunks) |
