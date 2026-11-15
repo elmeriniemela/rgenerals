@@ -163,6 +163,15 @@ through a cliff gap and gather into distinct occupied cells, with clone checksum
 every tick. No stock
 executable has been used as an oracle.
 
+## Burning infantry wander
+
+`WanderAIUpdate` runs before the base AI each frame. When idle it chooses a nearby
+destination by adding independent random offsets from 5 to 50 to both horizontal
+coordinates, then issues an internal move order. The positive offsets preserve the
+original directional bias. Source-derived and local integration evidence:
+`movement::flaming_infantry_wanders` checks that stock `FlamingInfantry` starts and
+continues moving before its timed death.
+
 ## USA dozer orders
 
 Dozer 143 backs west at 1 s, drives east around map structures at 5 s, stops at

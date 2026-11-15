@@ -318,8 +318,10 @@ Crusader and shoots back.
 | Possible to attack | `WeaponSet::getAbleToAttackSpecificObject`, `getAbleToUseWeaponAgainstTarget`, `getVictimAntiMask`, `Weapon::estimateWeaponDamage` | `able_to_attack`, `victim_anti_mask`, `estimate_weapon_damage` |
 | Weapon masks | `Anti*` weapon fields, `m_totalAntiMask` | `weapon_set::ANTI_*`, `Definitions.anti` |
 
-Not ported: fog/shroud, stealth detection (stealth-capable victims are never
-acquired), containers and garrisons and the insignificant-building filter. Team common targets: [SCRIPTS](SCRIPTS.md#team-hooks-and-sequential-scripts).
+Human automatic acquisition uses [fog visibility](PARTITION.md#shroud-and-fog),
+and targets pass [stealth detection](#stealth) and occupied-garrison checks.
+The insignificant-building filter is not ported. Team common targets:
+[SCRIPTS](SCRIPTS.md#team-hooks-and-sequential-scripts).
 
 An object is an AIRBORNE_TARGET while its last AIUpdate left it higher above the terrain
 than its locomotor's `AirborneTargetingHeight` (default INT_MAX: never); the status
@@ -329,8 +331,9 @@ the anti-airborne masks. A landed or low-flying aircraft is a ground target.
 ### Point-defense lasers
 
 The Avenger's anti-air lasers (`AvengerAirLaserOne`/`Two`) belong to its
-`AmericaTankAvengerLaserTurret`, an `OverlordContain` payload that is not ported, so
-an Avenger fires only its own point-defense lasers and target designator.
+`AmericaTankAvengerLaserTurret`, carried by
+[OverlordContain](TRANSPORT.md#portable-turrets). The turret acquires and attacks
+aircraft independently of the tank's point-defense lasers and target designator.
 
 PointDefenseLaserUpdate (Paladin, Avenger) scans every `ScanRate` frames within
 `ScanRange` (2D) for the closest enemy of its `PrimaryTargetTypes`, else

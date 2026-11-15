@@ -22,22 +22,23 @@ symbols the owning doc names. Rust paths are relative to `crates/rsage-`.
 | Ground-position attacks | GameLogicDispatch, AIGroup, AIUpdate, AIStates, WeaponSet, GarrisonContain | sim/ai, objects/attack_position, motion | [ATTACK](ATTACK.md#ground-position-attacks) |
 | Attack-move, guard | AIStates, AIGuard, AIGroup, PolygonTrigger | sim/ai/guard, ai | [ATTACK](ATTACK.md#attack-move) |
 | Turrets | TurretAI | sim/turret | [PROJECTILE](PROJECTILE.md) |
-| Partition, positions | PartitionManager, Geometry, Object | sim/partition | [PARTITION](PARTITION.md) |
+| Partition, positions, sight | PartitionManager, Geometry, Object, DynamicShroudClearingRangeUpdate | sim/partition, objects/shroud | [PARTITION](PARTITION.md) |
 | Logical terrain, LOS | W3DTerrainLogic, BaseHeightMap, WorldHeightMap | sim/terrain, scenario/terrain | [TERRAIN](TERRAIN.md#logical-ground-terrain-provider) |
 | Map chunks, heights, tiles | DataChunk, refdecode, WorldHeightMap, TerrainTex, TileData.h, HeightMap | assets/map, map/tiles, map/objects, map/polygons | [TERRAIN](TERRAIN.md) |
 | Pathfinder and routes | AIPathfind, PolygonTrigger, TerrainLogic, Line2D | sim/pathfinding, route, route/group | [PATHFINDING](PATHFINDING.md) |
 | Physics | PhysicsUpdate | sim/physics | [LOCOMOTOR](LOCOMOTOR.md#ground-force-and-translation-physics) |
 | Locomotors | Locomotor, LocomotorSet.h | sim/locomotor, motion, thrust | [LOCOMOTOR](LOCOMOTOR.md) |
-| Move and group orders | AIUpdate, AIStates, AIGroup, AIPathfind | sim/motion, objects/group | [MOVEMENT](MOVEMENT.md) |
+| Move and group orders | AIUpdate, AIStates, AIGroup, AIPathfind, WanderAIUpdate | sim/motion, objects/group, objects | [MOVEMENT](MOVEMENT.md) |
 | Dozer construction, sell, repair | DozerAIUpdate, BuildAssistant, ActionManager, Energy, Money, ProductionUpdate | sim/construction, objects/construction, sell | [CONSTRUCTION](CONSTRUCTION.md) |
 | Production and exits | ProductionUpdate, DefaultProductionExitUpdate, SupplyCenterProductionExitUpdate, Player | sim/production, objects/production, spawn | [PRODUCTION](PRODUCTION.md) |
 | Supply docks and trucks | DockUpdate, Supply*DockUpdate, SupplyTruckAIUpdate, ChinookAIUpdate, AIDock | sim/supply, ai/dock, ai/truck, objects/supply | [PRODUCTION](PRODUCTION.md#usa-supply-gathering) |
 | Oil income | AutoDepositUpdate, Player::becomingTeamMember | objects/deposit, objects/ability | [PRODUCTION](PRODUCTION.md#oil-derrick-income) |
 | Projectiles | DumbProjectileBehavior, BezierSegment, BezFwdIterator | sim/projectile, bezier, objects/projectile | [PROJECTILE](PROJECTILE.md) |
 | Missiles, base defense | MissileAIUpdate, AssistedTargetingUpdate, WeaponSet | sim/missile, objects/missile | [PROJECTILE](PROJECTILE.md#guided-missiles-tomahawk) |
-| Contain, healing | OpenContain, TransportContain, GarrisonContain, ChinookAIUpdate, AutoHealBehavior, AutoFindHealingUpdate | objects/contain, ai/chinook, heal | [TRANSPORT](TRANSPORT.md) |
+| Contain, healing | OpenContain, TransportContain, GarrisonContain, OverlordContain, ChinookAIUpdate, AutoHealBehavior, AutoFindHealingUpdate | objects/contain, ai/chinook, heal | [TRANSPORT](TRANSPORT.md) |
 | Hazard cleanup | CleanupHazardUpdate, CleanupAreaPower, AIBusyState | objects/cleanup, objects/special_power, sim/ai | [TRANSPORT](TRANSPORT.md#hazard-cleanup) |
 | Aircraft | JetAIUpdate, ParkingPlaceBehavior, HelicopterSlowDeathUpdate, JetSlowDeathBehavior | sim/ai/jet | [AIRCRAFT](AIRCRAFT.md) |
+| Bomb delivery and bunker busting | DeliverPayloadAIUpdate, SmartBombTargetHomingUpdate, BunkerBusterBehavior | objects/payload, objects/contain, objects | [AIRCRAFT](AIRCRAFT.md#payload-delivery) |
 | Spectre Gunship | SpectreGunshipDeploymentUpdate, SpectreGunshipUpdate, HelixContain | sim/objects/spectre, motion | [AIRCRAFT](AIRCRAFT.md#spectre-gunship) |
 | Death, OCLs, debris | SlowDeathBehavior, DieModule, ObjectCreationList, CreateObjectDie | sim/ocl, objects/death, ocl, scenario/ocl | [OBJECTS](OBJECTS.md#death-effects-and-objectcreationlists) |
 | Drones | SlavedUpdate, AIUpdate, TurretAI | sim/objects/slaved, scenario/factory | [UPGRADES](UPGRADES.md#drones) |

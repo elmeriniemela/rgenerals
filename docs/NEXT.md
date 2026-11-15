@@ -8,7 +8,7 @@ Every commit rewrites this file for the following task.
 Fog follows the player's actual sight during construction, movement, combat,
 transport entry and exit, capture and destruction. Visibility governs automatic
 target acquisition and the information exposed to the graphical client through the
-same authoritative core. Finish the essential USA sight paths.
+same authoritative core. Close the remaining fog lifecycle acceptance gaps.
 
 ## First reads
 
@@ -20,12 +20,14 @@ same authoritative core. Finish the essential USA sight paths.
 
 ## Acceptance
 
-- Stock-data `play` tests cover gaining and losing sight during active opposition,
-  delayed unlook, automatic acquisition, containment and ownership changes.
-- Test essential USA vision powers through their command buttons; fix reached gaps
-  by following the original source and keep unsupported scope explicit. The Spy
-  Drone's `DynamicShroudClearingRangeUpdate` is the one fog module the USA skirmish
-  tests reach unported; port it and drop it from their `allowed_boundaries`.
+- Stock-data `play` tests cover gaining and losing sight during construction,
+  movement, combat and destruction, including delayed unlook and automatic
+  acquisition during active opposition.
+- Exercise transport entry/exit and capture through command buttons, checking both
+  former and new owners' sight. Follow the original lifecycle callbacks for any
+  reached gaps and keep unsupported scope explicit.
+- Preserve the command-button sight checks for Satellite, Spy Drone and CIA
+  Intelligence, including dynamic range timing.
 - Keep the whole-skirmish victory, defeat, recovery and capture regressions passing.
 - Verify headlessly with [WORKFLOW](WORKFLOW.md). Give the user the viewer command
   for play-testing; agents never launch it.

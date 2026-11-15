@@ -1208,6 +1208,7 @@ mod tests {
                 hack: None,
                 deploy: None,
                 assault: None,
+                wander: false,
             },
             interfaces: MODULEINTERFACE_UPDATE,
             phase: Phase::Initial,

@@ -38,7 +38,7 @@ fn usa_ai_destroys_an_idle_player() {
     play(json!({
         "map_objects": true,
         "victory": true,
-        "allowed_boundaries": ["module: DynamicShroudClearingRangeUpdate is not ported", "module: OverlordContain is not ported"],
+        "allowed_boundaries": [],
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
         "expect": [
             {"tick": 9000, "object": 152, "see": "The AI's barracks is finished", "unit": "AmericaBarracks", "player": 2, "construction": -1.0},
@@ -68,7 +68,7 @@ fn player_defeats_the_usa_ai() {
         "map_objects": true,
         "victory": true,
         // Defeat also kills the AI's Chinooks; their smoke and sound are deferred.
-        "allowed_boundaries": ["module: DynamicShroudClearingRangeUpdate is not ported"],
+        "allowed_boundaries": [],
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
         "objects": [
             [900, 1, "AmericaTankCrusader", [900.0, 1800.0, 0.0]],
@@ -93,13 +93,12 @@ fn player_defeats_the_usa_ai() {
             {"tick": 1500, "object": 914, "see": "is destroyed", "removed": true},
             {"tick": 1500, "object": 916, "see": "Its first Power Plant is finished", "unit": "AmericaPowerPlant", "construction": -1.0},
             {"tick": 2400, "object": 916, "see": "and destroyed", "removed": true},
-            {"tick": 2400, "object": 902, "see": "The AI's Rangers destroyed a Crusader", "dead": true},
+            {"tick": 2400, "object": 902, "see": "The AI's Rangers destroyed a Crusader", "removed": true},
             {"tick": 2400, "object": 1071, "see": "It built a Supply Center", "unit": "AmericaSupplyCenter", "player": 2},
             {"tick": 3000, "object": 1164, "see": "Its next plant site is destroyed", "removed": true},
-            {"tick": 3000, "object": 913, "see": "and the idle Crusaders destroyed its dozer", "removed": true},
-            {"tick": 3507, "object": 1071, "see": "The AI sells the Supply Center", "unit": "AmericaSupplyCenter"},
-            {"tick": 3509, "object": 1071, "see": "The last structure is gone", "removed": true},
-            {"tick": 3509, "object": 910, "see": "Player 1 wins", "winner": 1, "defeated": false},
+            {"tick": 3100, "object": 913, "see": "and the idle Crusaders destroyed its dozer", "removed": true},
+            {"tick": 4000, "object": 1071, "see": "The AI sold its last structure", "removed": true},
+            {"tick": 4000, "object": 910, "see": "Player 1 wins", "winner": 1, "defeated": false},
         ],
     }));
 }
@@ -142,13 +141,13 @@ fn usa_ai_fights_the_usa_ai() {
     play(json!({
         "map_objects": true,
         "victory": true,
-        "allowed_boundaries": ["module: DynamicShroudClearingRangeUpdate is not ported", "module: OverlordContain is not ported"],
+        "allowed_boundaries": [],
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1, "ai": true}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
         "expect": [
             {"tick": 18000, "object": 115, "see": "Player 2's capture team took an oil derrick", "unit": "TechOilDerrick", "player": 2},
             {"tick": 24000, "object": 1648, "see": "Player 1 lost its first Strategy Center site", "removed": true},
-            {"tick": 27000, "object": 144, "see": "Player 1 lost its starting dozer", "removed": true},
-            {"tick": 36000, "object": 2873, "see": "Its Command Center trained another dozer", "unit": "AmericaVehicleDozer", "player": 1},
+            {"tick": 36000, "object": 144, "see": "Player 1 lost its starting dozer", "removed": true},
+            {"tick": 36000, "object": 6554, "see": "Its Command Center trained another dozer", "unit": "AmericaVehicleDozer", "player": 1},
         ],
     }));
 }
@@ -158,7 +157,7 @@ fn usa_ai_fights_the_usa_ai() {
 fn usa_ai_replaces_supply_and_production() {
     play(json!({
         "map_objects": true,
-        "allowed_boundaries": ["module: DynamicShroudClearingRangeUpdate is not ported"],
+        "allowed_boundaries": [],
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
         "messages": [
             [9000, 2, {"type": "create_selected_group", "new_group": true, "objects": [151]}],
@@ -182,18 +181,10 @@ fn usa_ai_replaces_supply_and_production() {
 
 /// Milestone 6's tech-tree exit: every template a USA skirmish loads (FactionAmerica's
 /// buildings and units, and the objects their upgrades, powers, weapons and deaths
-/// create) and the unported stub modules they carry. Milestone 6 needs `USA_GAPS`
-/// empty; port one, then remove it here. `ELSEWHERE` stubs act only when an object
-/// outside the USA tree triggers them.
+/// create) and the unported stub modules they carry: none is left. `ELSEWHERE` stubs
+/// act only when an object outside the USA tree triggers them.
 #[test]
 fn usa_tech_tree_unported_modules() {
-    const USA_GAPS: &[&str] = &[
-        "BunkerBusterBehavior", // StealthJetMissile (bunker buster upgrade)
-        "DynamicShroudClearingRangeUpdate", // Spy Drone, Spy Satellite ping
-        "OverlordContain",      // the Avenger's laser turret
-        "SmartBombTargetHomingUpdate", // MOAB
-        "WanderAIUpdate",       // FlamingInfantry
-    ];
     const ELSEWHERE: &[&str] = &[
         "ObjectDefectionHelper", // script defection (campaign)
         "TempWeaponBonusHelper", // other factions' WeaponBonusUpdate
@@ -232,7 +223,7 @@ fn usa_tech_tree_unported_modules() {
             }
         }
     }
-    let mut known: Vec<&str> = USA_GAPS.iter().chain(ELSEWHERE).copied().collect();
+    let mut known: Vec<&str> = ELSEWHERE.to_vec();
     known.sort();
     assert_eq!(
         stubs.keys().map(String::as_str).collect::<Vec<_>>(),

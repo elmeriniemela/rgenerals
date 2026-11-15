@@ -173,6 +173,20 @@ offset, JETEXHAUST conditions, lockon; in the death spiral the blade bone positi
 (blade debris start at the copter), tree collisions (helicopters and jets), bridge layers, the smoke trail, FX lists and sounds. The Comanche is a static model (no rotor animation); its canopy's
 environment mapping is drawn with stored UVs and later material passes are skipped.
 
+## Bunker Buster missiles
+
+`BunkerBusterBehavior` remembers its missile's victim and acts on missile death
+after `UpgradeRequired` is owned. The Stealth Fighter's Airfield upgrade enables
+`Upgrade_AmericaBunkerBusters`: garrison and tunnel occupants are forced out and
+take 100 damage using `OccupantDamageWeaponTemplate`'s damage and death types.
+`ShockwaveWeaponTemplate` fires from the victim, or the missile if the victim is gone.
+Without the upgrade,
+ordinary missile damage leaves the occupants inside. Source-derived and local
+integration evidence: `aircraft::stealth_fighter_busts_a_bunker` buys the upgrade
+through its command button and compares upgraded and ordinary sorties.
+`CaveContain` occupant handling is not ported; shockwave FX and camera shake are
+also absent.
+
 ## Payload delivery
 
 `objects/payload.rs` ports the `DeliverPayload` nugget and `DeliverPayloadAIUpdate`'s
@@ -194,6 +208,12 @@ Evidence: source-derived with stock-data `play` tests
 `aircraft::command_center_strike_powers` (A-10, Paradrop, Daisy Cutter through their
 Command Center buttons; the A-10's missiles fly at the target's given height, which
 the original's GUI takes from the terrain) and `aircraft::leaflet_drop_disables_enemies`.
+
+`SmartBombTargetHomingUpdate` retains the delivery target and, each frame, multiplies
+the bomb's horizontal distance from it by `CourseCorrectionScalar` (stock MOAB
+0.99), preserving its height for the falling physics. `aircraft::moab_homes_onto_its_target`
+researches MOAB at the Strategy Center, calls the Command Center's power and checks
+the falling bomb's correction and blast (source-derived and local integration).
 
 ## Spectre Gunship
 

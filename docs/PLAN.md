@@ -57,10 +57,11 @@ installed tests reach no unlisted boundary.
    an opponent.
 6. **First complete skirmish:** USA against the stock USA AI on a supported stock map,
    with fog of war, victory conditions, its complete stock tech tree and the essential
-   command bar. The tech tree is complete when an installed test that lists every
-   FactionAmerica command-set button (build, train, upgrade, science, power) finds no
-   stub-backed or boundary path (`skirmish::usa_tech_tree_unported_modules` lists the
-   remaining gaps).
+   command bar. The tech tree requires every FactionAmerica command-set button
+   (build, train, upgrade, science, power) to work without a stub-backed or boundary
+   path. `skirmish::usa_tech_tree_unported_modules` checks the reachable module
+   inventory; gameplay tests must also cover behavior and lifecycle limits recorded
+   in the owning feature docs.
 7. **Full skirmish roster**, in three parts:
    - **7a, gameplay:** all factions and generals with complete tech trees, upgrades,
      powers and their stock AI on Tournament Desert.
@@ -83,4 +84,3 @@ installed tests reach no unlisted boundary.
 Online-service replacements, WorldBuilder and external utilities are deferred. The
 release goal is gameplay a human player cannot tell apart from the original, judged by
 play-testing alongside the stock game rather than executable state comparison.
-

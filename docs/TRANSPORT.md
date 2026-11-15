@@ -32,6 +32,22 @@ during a sleepy update queues destruction until that update completes. Physics a
 locomotors do not run for riders while out of the world; damage events raised in death callbacks are emitted
 at the end of the frame.
 
+## Portable turrets
+
+`OverlordContain` creates its `PayloadTemplateName` objects on the carrier's first
+update. The Avenger's laser turret stays in the partition and pathfinder while
+held, follows the carrier's fire point and orientation, and independently acquires
+and attacks aircraft. `ExperienceSinkForRider` routes kill experience to the carrier;
+carrier death kills and removes the turret. Source-derived and local integration
+evidence: `combat::avenger_turret_shoots_down_aircraft` checks firing, movement,
+experience and destruction through stock definitions and attack orders.
+
+Not ported: creation during `onObjectCreated` rather than the first update,
+propagating carrier EMP, ownership changes and stealth to the turret. The China
+Battle Bunker's nested container requires command redirection and reports
+`contain: OverlordContain redirection is not ported` when reached. Point-defense
+lasers and the target designator are covered in [ATTACK](ATTACK.md#point-defense-lasers).
+
 ## Not ported
 
 Spectre's portable-only HelixContain is covered in [AIRCRAFT](AIRCRAFT.md#spectre-gunship).

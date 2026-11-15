@@ -65,6 +65,19 @@ pub struct TransportData {
     /// InitialPayload: riders created on the transport's first update.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initial_payload: Option<(String, u32)>,
+    /// An `OverlordContain` (a TransportContain whose first rider rides outside).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overlord: Option<OverlordData>,
+}
+
+/// `OverlordContainModuleData` extras.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OverlordData {
+    /// `PayloadTemplateName`s, created and contained on creation.
+    pub payload: Vec<String>,
+    /// `ExperienceSinkForRider`: a portable rider's experience goes to the carrier.
+    pub experience_sink: bool,
 }
 
 /// `GarrisonContainModuleData` extras and the host-read garrison points.
@@ -339,6 +352,56 @@ impl World {
         }
         killed > 0
     }
+    /// `BunkerBusterBehavior::bustTheBunker` (on death): without UpgradeRequired nothing
+    /// happens. A remembered victim with a bustable container (garrison or tunnel;
+    /// CaveContain is not ported) ejects each rider and hurts it by 100 of the
+    /// occupant weapon's damage and death types, or kills them all without one. The
+    /// shockwave weapon fires from the victim (or the missile) at its position.
+    pub(super) fn bust_the_bunker(
+        &mut self,
+        id: u32,
+        upgrade: Option<String>,
+        shockwave: Option<String>,
+        occupant_weapon: Option<String>,
+    ) {
+        let Some(o) = self.object(id) else { return };
+        if let Some(upgrade) = upgrade
+            && !self
+                .player_upgrades
+                .get(&o.actor.player)
+                .is_some_and(|s| s.completed.contains(&upgrade))
+        {
+            return;
+        }
+        let target = o.bunker_victim.filter(|&v| self.object(v).is_some());
+        let fx_object = target.unwrap_or(id);
+        if let Some(target) = target
+            && self
+                .object(target)
+                .and_then(Self::transport_data_of)
+                .is_some_and(|d| d.garrison.is_some() || d.tunnel.is_some())
+        {
+            let primary = self.tunnel_primary(target);
+            match occupant_weapon.map(|w| self.retained.temp_weapons.get(&w).cloned()) {
+                Some(Some(w)) => {
+                    // harmAndForceExitAllContained.
+                    for rider in self.riders(primary) {
+                        self.remove_from_contain(primary, rider, true);
+                        self.damage_from(rider, id, 100.0, w.damage_type, &w.death_type);
+                    }
+                }
+                Some(None) => self.boundary(id, "weapon: occupant damage weapon is unsupported"),
+                None => {
+                    for rider in self.riders(primary) {
+                        self.kill_object(rider);
+                    }
+                }
+            }
+        }
+        if let (Some(weapon), Some(at)) = (shockwave, self.object(fx_object).map(|o| o.position)) {
+            self.fire_temp_weapon(&weapon, fx_object, at);
+        }
+    }
     /// The object has a GarrisonContain module.
     pub fn garrisonable(&self, id: u32) -> bool {
         self.object(id)
@@ -609,16 +672,18 @@ impl World {
             });
         state.riders.push(rider);
         state.extra_slots += slots - 1;
+        let enclosing = self.enclosing_container_for(container, rider);
         // addOrRemoveObjFromWorld(rider, false): out of the partition and the
         // pathfinder (AI groups are per command here, so leaveGroup has nothing to do).
-        if let Some(p) = &mut self.partition {
+        if enclosing && let Some(p) = &mut self.partition {
             if let Some(entry) = p.entry(rider) {
                 let angle = entry.angle;
                 self.objects[ri].as_mut().unwrap().angle = angle;
             }
             p.unregister(rider);
         }
-        if let (Some(mover), Some(finder)) = (self.mover(ri), self.pathfinder.as_mut()) {
+        if enclosing && let (Some(mover), Some(finder)) = (self.mover(ri), self.pathfinder.as_mut())
+        {
             finder.remove_pos(&mover);
             finder.remove_goal(&mover);
         }
@@ -641,6 +706,7 @@ impl World {
             self.trigger_moved(ri);
             self.recalc_garrison_owner(ci);
         }
+        self.overlord_on_containing(ci, ri);
         self.redeploy_occupants(container);
         self.rider_changed(ci, ri, true);
         if self.transport_data(ci).is_some_and(|d| d.internet_hack) {
@@ -668,6 +734,24 @@ impl World {
                     && self.can_enter(rider, id)
                 {
                     self.add_to_contain(id, rider);
+                }
+            }
+        }
+        // OverlordContain::onObjectCreated -> createPayload (here on the first update,
+        // once the carrier is in the world).
+        if let Some(overlord) = &data.overlord
+            && !self.objects[index].as_ref().unwrap().payload_created
+        {
+            self.objects[index].as_mut().unwrap().payload_created = true;
+            let o = self.objects[index].as_ref().unwrap();
+            let (player, position, angle) = (o.actor.player, o.position, o.angle);
+            for unit in &overlord.payload {
+                if let Some(rider) = self.new_payload_object(unit, player, position, angle) {
+                    if self.valid_container_for(id, rider, true) {
+                        self.add_to_contain(id, rider);
+                    } else {
+                        self.boundary(id, "contain: Overlord payload is not valid for its carrier");
+                    }
                 }
             }
         }
@@ -934,6 +1018,14 @@ impl World {
             return true;
         }
         let c = self.objects[ci].as_ref().unwrap();
+        if data.overlord.is_some() {
+            // OverlordContain::isPassengerAllowedToFire: infantry or portable structures
+            // of an uncontained carrier, then OpenContain's flag.
+            let t = &self.templates[r.template];
+            return (t.is_kind_of("INFANTRY") || t.is_kind_of("PORTABLE_STRUCTURE"))
+                && c.contained_by.is_none()
+                && (data.passengers_fire || c.passengers_fire_upgrade);
+        }
         self.templates[r.template].is_kind_of("INFANTRY")
             && (data.passengers_fire || c.passengers_fire_upgrade)
             && c.contained_by.is_none()
@@ -978,10 +1070,47 @@ impl World {
                     position[2] + p[2],
                 ]
             };
-            if let Some(ri) = self.index(rider) {
+            if !self.enclosing_container_for(container, rider) {
+                // setTransformMatrix: the rider in the world takes the carrier's heading.
+                let _ = self.set_orientation(rider, angle);
+                let _ = self.set_position(rider, at);
+            } else if let Some(ri) = self.index(rider) {
                 self.objects[ri].as_mut().unwrap().position = at;
                 self.trigger_moved(ri);
             }
+        }
+    }
+    /// `ContainModule::isEnclosingContainerFor`: an Overlord's first rider (its
+    /// portable structure) rides outside, in the world; every other rider is enclosed.
+    pub(super) fn enclosing_container_for(&self, container: u32, rider: u32) -> bool {
+        let Some(c) = self.object(container) else {
+            return true;
+        };
+        !(Self::transport_data_of(c).is_some_and(|d| d.overlord.is_some())
+            && c.contain.as_ref().and_then(|s| s.riders.first()) == Some(&rider))
+    }
+    /// `OverlordContain::onContaining`: a portable structure gives its experience to
+    /// the carrier. Redirecting the carrier's contain to a rider's own contain (the
+    /// Battle Bunker) is not ported.
+    fn overlord_on_containing(&mut self, ci: usize, ri: usize) {
+        let Some(overlord) = self.transport_data(ci).and_then(|d| d.overlord) else {
+            return;
+        };
+        let r = self.objects[ri].as_ref().unwrap();
+        let t = &self.templates[r.template];
+        if !t.is_kind_of("PORTABLE_STRUCTURE") {
+            return;
+        }
+        let container = Self::transport_data_of(r).is_some();
+        let carrier = self.objects[ci].as_ref().unwrap().actor.id;
+        if container {
+            self.boundary(
+                carrier,
+                "contain: OverlordContain redirection is not ported",
+            );
+        }
+        if overlord.experience_sink {
+            self.objects[ri].as_mut().unwrap().experience_sink = Some(carrier);
         }
     }
     /// `OpenContain::onDie` (its DieMux already applied): the damage share for
@@ -1084,11 +1213,11 @@ impl World {
         let o = self.objects[ri].as_ref().unwrap();
         let (angle, position) = (o.angle, o.position);
         let geometry = self.retained.geometries[template];
-        self.partition
-            .as_mut()
-            .unwrap()
-            .register(rider, position, angle, geometry, immobile)
-            .expect("re-registered rider");
+        let p = self.partition.as_mut().unwrap();
+        if p.entry(rider).is_none() {
+            p.register(rider, position, angle, geometry, immobile)
+                .expect("re-registered rider");
+        }
         if let Some(fp) = self.footprint(ri)
             && let Some(finder) = self.pathfinder.as_mut()
         {

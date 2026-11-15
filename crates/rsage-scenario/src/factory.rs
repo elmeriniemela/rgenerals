@@ -943,6 +943,7 @@ fn ai_update(
         }),
         assault: (m.module.name == "AssaultTransportAIUpdate")
             .then(|| real(fields, "MembersGetHealedAtLifeRatio", 0.0)),
+        wander: m.module.name == "WanderAIUpdate",
         hack: (m.module.name == "HackInternetAIUpdate").then(|| {
             rsage_sim::objects::hack::HackData {
                 unpack: uint(fields, "UnpackTime", 0),
@@ -1567,6 +1568,28 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 interval: uint(fields, "PoisonDamageInterval", 0),
                 duration: uint(fields, "PoisonDuration", 0),
             },
+            "BunkerBusterBehavior" => ModuleData::BunkerBuster {
+                tag,
+                upgrade: field_text(fields, "UpgradeRequired"),
+                shockwave: field_text(fields, "ShockwaveWeaponTemplate"),
+                occupant_weapon: field_text(fields, "OccupantDamageWeaponTemplate"),
+            },
+            "DynamicShroudClearingRangeUpdate" => ModuleData::DynamicShroud {
+                tag,
+                data: rsage_sim::objects::DynamicShroudData {
+                    shrink_delay: uint(fields, "ShrinkDelay", 0),
+                    shrink_time: uint(fields, "ShrinkTime", 0),
+                    grow_delay: uint(fields, "GrowDelay", 0),
+                    grow_time: uint(fields, "GrowTime", 0),
+                    final_vision: real(fields, "FinalVision", 0.0),
+                    change_interval: uint(fields, "ChangeInterval", 0),
+                    grow_interval: uint(fields, "GrowInterval", 0),
+                },
+            },
+            "SmartBombTargetHomingUpdate" => ModuleData::SmartBombHoming {
+                tag,
+                course_correction: real(fields, "CourseCorrectionScalar", 0.99),
+            },
             "CleanupHazardUpdate" => ModuleData::CleanupHazard {
                 tag,
                 data: rsage_sim::objects::cleanup::Data {
@@ -1714,11 +1737,14 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             | "TunnelContain"
             | "InternetHackContain"
             | "RiderChangeContain"
+            | "OverlordContain"
             | "HealContain" => {
                 let garrison = m.module.name == "GarrisonContain";
                 let heal = m.module.name == "HealContain";
                 let kinds = table::bit_names("KindOfMaskType::parseFromINI").unwrap_or(&[]);
-                const PORTED: [&str; 39] = [
+                const PORTED: [&str; 41] = [
+                    "PayloadTemplateName",
+                    "ExperienceSinkForRider",
                     "DelayExitInAir",
                     "DestroyRidersWhoAreNotFreeToExit",
                     "ContainMax",
@@ -1823,6 +1849,21 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                             }),
                             _ => None,
                         },
+                        overlord: (m.module.name == "OverlordContain").then(|| {
+                            rsage_sim::objects::OverlordData {
+                                // parseAsciiStringVectorAppend over every entry.
+                                payload: fields
+                                    .iter()
+                                    .filter(|e| e.token == "PayloadTemplateName")
+                                    .flat_map(|e| match &e.value {
+                                        Value::Str(s) => vec![s.clone()],
+                                        Value::Tokens(t) | Value::Strings(t) => t.clone(),
+                                        _ => vec![],
+                                    })
+                                    .collect(),
+                                experience_sink: boolean(fields, "ExperienceSinkForRider", true),
+                            }
+                        }),
                         unported: fields
                             .iter()
                             .map(|e| e.token.clone())
@@ -2031,6 +2072,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             | "TransportAIUpdate"
             | "HackInternetAIUpdate"
             | "DeployStyleAIUpdate"
+            | "WanderAIUpdate"
             | "AssaultTransportAIUpdate" => ai_update(m, fields, thing, catalog, globals, false)?,
             // A helipad helicopter's JetAIUpdate (runway jets stay stubs).
             // Helipad helicopters and runway jets (`NeedsRunway`).

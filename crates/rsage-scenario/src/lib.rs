@@ -361,6 +361,18 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 {
                     wanted.push(unit.clone());
                 }
+                // An OverlordContain creates its PayloadTemplateNames.
+                if let rsage_sim::objects::ModuleData::Transport { data, .. } = &module.data
+                    && let Some(overlord) = &data.overlord
+                {
+                    wanted.extend(
+                        overlord
+                            .payload
+                            .iter()
+                            .filter(|t| store.contains(t))
+                            .cloned(),
+                    );
+                }
                 // A SpecialAbilityUpdate creates its SpecialObject (charges, booby traps).
                 if let rsage_sim::objects::ModuleData::SpecialAbility { data, .. } = &module.data
                     && store.contains(&data.special_object)
@@ -967,6 +979,9 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::FireWeaponWhenDead { .. } => ("FireWeaponWhenDeadBehavior", true),
                 ModuleData::FireWeaponUpdate { .. } => ("FireWeaponUpdate", true),
                 ModuleData::CleanupHazard { .. } => ("CleanupHazardUpdate", true),
+                ModuleData::SmartBombHoming { .. } => ("SmartBombTargetHomingUpdate", true),
+                ModuleData::DynamicShroud { .. } => ("DynamicShroudClearingRangeUpdate", true),
+                ModuleData::BunkerBuster { .. } => ("BunkerBusterBehavior", true),
                 ModuleData::PointDefenseLaser { .. } => ("PointDefenseLaserUpdate", true),
                 ModuleData::Poisoned { .. } => ("PoisonedBehavior", true),
                 ModuleData::PilotFindVehicle { .. } => ("PilotFindVehicleUpdate", true),

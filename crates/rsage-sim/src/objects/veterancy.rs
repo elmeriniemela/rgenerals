@@ -104,9 +104,14 @@ impl World {
         self.add_experience_points(k, value, true);
         self.add_skill_points_for_kill(killer_player, skill);
     }
-    /// `ExperienceTracker::addExperiencePoints` (scalar 1.0, no sink).
+    /// `ExperienceTracker::addExperiencePoints`; a live experience sink gets the gain
+    /// times this tracker's scalar instead.
     pub(super) fn add_experience_points(&mut self, index: usize, gain: i32, scale: bool) {
         let o = self.objects[index].as_ref().unwrap();
+        if let Some(sink) = o.experience_sink.and_then(|s| self.index(s)) {
+            let gain = (gain as f32 * o.experience_scalar) as i32;
+            return self.add_experience_points(sink, gain, scale);
+        }
         let Some(experience) = self.templates[o.template]
             .experience
             .filter(|e| e.trainable)

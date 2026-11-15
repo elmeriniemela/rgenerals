@@ -58,10 +58,16 @@ fn delta(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
 }
 
 impl World {
-    /// HelixContain::onBodyDamageStateChange -> ActiveBody::setDamageState.
+    /// HelixContain's and OverlordContain's (with exactly one rider)
+    /// onBodyDamageStateChange -> ActiveBody::setDamageState.
     pub(super) fn helix_damage_state_changed(&mut self, index: usize, before: f32, maximum: f32) {
         let o = self.objects[index].as_ref().unwrap();
-        let Some(rider) = o.portable_rider else {
+        let overlord_rider = Self::transport_data_of(o)
+            .filter(|d| d.overlord.is_some())
+            .and(o.contain.as_ref())
+            .filter(|c| c.riders.len() == 1)
+            .map(|c| c.riders[0]);
+        let Some(rider) = o.portable_rider.or(overlord_rider) else {
             return;
         };
         let ratio = before / maximum;

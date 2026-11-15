@@ -975,3 +975,38 @@ fn pathfinder_snipes_and_garrisoned_fire_base_shells_a_tank() {
         ],
     }));
 }
+
+/// OverlordContain on the Avenger: on its first update it creates and contains its
+/// PayloadTemplateName, AmericaTankAvengerLaserTurret. The turret is the one rider not
+/// enclosed: it stays in the world on the tank's fire point, follows it, and fires
+/// (portable structures may) at a Comanche the tank itself cannot hit. The turret's
+/// kill experience goes to the Avenger (ExperienceSinkForRider), and DamagePercentToUnits
+/// 100% kills the turret with its carrier.
+#[test]
+fn avenger_turret_shoots_down_aircraft() {
+    play(json!({
+        "allowed_boundaries": [],
+        "objects": [
+            [1, 1, "AmericaTankAvenger", [560.0, 550.0, 40.0]],
+            [2, 2, "AmericaVehicleComanche", [800.0, 550.0, 40.0]],
+            [4, 1, "AmericaTankAvenger", [560.0, 950.0, 40.0]],
+            [5, 2, "AmericaTankCrusader", [700.0, 950.0, 40.0]],
+        ],
+        "initial_health": [[4, 10]],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [2, 1, {"type": "do_move_to", "position": [700.0, 700.0, 40.0]}],
+        ],
+        "expect": [
+            {"tick": 2, "object": 6, "see": "The Avenger carries its laser turret on its fire point", "unit": "AmericaTankAvengerLaserTurret", "inside": 1, "near": [558, 555], "within": 1},
+            {"tick": 60, "object": 2, "see": "The turret's lasers hit the Comanche", "health": 196},
+            {"tick": 110, "object": 2, "see": "beam after beam", "health": 4},
+            {"tick": 120, "object": 2, "see": "and shoot it down", "dead": true},
+            {"tick": 200, "object": 6, "see": "The turret moved with the tank", "inside": 1, "near": [700, 709], "within": 1},
+            {"tick": 200, "object": 1, "see": "The tank holds the turret's kill experience", "experience": 50},
+            {"tick": 40, "object": 7, "see": "The other Avenger's turret", "inside": 4},
+            {"tick": 60, "object": 4, "see": "dies with its tank", "removed": true},
+            {"tick": 60, "object": 7, "see": "dies with its tank", "removed": true},
+        ],
+    }));
+}

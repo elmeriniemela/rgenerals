@@ -1274,6 +1274,17 @@ impl World {
                     position[2] + variance(self, data.drop_variance[2]) + data.drop_offset[2],
                 ];
                 let _ = self.set_position(item, drop);
+                // SmartBombTargetHomingUpdate::SetTargetPosition (a zero target is ignored).
+                let move_to = self.flights[&id].move_to;
+                let homing = self.object(item).is_some_and(|o| {
+                    o.modules
+                        .iter()
+                        .any(|m| matches!(m, ModuleData::SmartBombHoming { .. }))
+                });
+                if homing && move_to.iter().map(|v| v * v).sum::<f32>().sqrt() > 0.0 {
+                    let i = self.index(item).unwrap();
+                    self.objects[i].as_mut().unwrap().homing_target = Some(move_to);
+                }
                 if let Some(chute) = self.parachutes.get_mut(&item) {
                     if data.parachute_directly {
                         chute.landing = Some(target);

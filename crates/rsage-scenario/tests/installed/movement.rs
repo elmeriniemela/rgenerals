@@ -217,3 +217,22 @@ fn stacked_units_spread_out() {
         ],
     }));
 }
+
+/// WanderAIUpdate: a burning soldier never stands still. Each time it is idle it walks
+/// 5 to 50 units further along both axes, so it staggers north-east until it dies about
+/// four seconds later.
+#[test]
+fn flaming_infantry_wanders() {
+    play(json!({
+        "allowed_boundaries": [],
+        "objects": [
+            [1, "FlamingInfantry", [600.0, 500.0, 0.0]],
+        ],
+        "expect": [
+            {"tick": 2, "object": 1, "see": "It sets off at once", "state": "AI_MOVE_TO"},
+            {"tick": 60, "object": 1, "see": "After its first leg it picked a second one", "state": "AI_MOVE_TO"},
+            {"tick": 90, "object": 1, "see": "Still wandering", "state": "AI_MOVE_TO"},
+            {"tick": 120, "object": 1, "see": "It has burned to death", "dead": true},
+        ],
+    }));
+}

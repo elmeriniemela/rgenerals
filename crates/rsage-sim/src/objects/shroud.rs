@@ -114,9 +114,11 @@ impl World {
         if o.actor.health <= 0.0 || self.pending_destroy.contains(&id) {
             return;
         }
-        // Inside a non-garrison container (a transport) nothing is seen.
+        // Inside a non-garrison container (a transport) nothing is seen; an
+        // Overlord's portable rider is outside it.
         if let Some(c) = o.contained_by
             && !self.garrisonable(c)
+            && self.enclosing_container_for(c, id)
         {
             return;
         }
@@ -230,5 +232,130 @@ impl World {
         if let Some(s) = &self.shroud {
             s.hash_state(words);
         }
+    }
+}
+
+/// DynamicShroudClearingRangeUpdateModuleData (durations in frames).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct DynamicShroudData {
+    pub shrink_delay: u32,
+    pub shrink_time: u32,
+    pub grow_delay: u32,
+    pub grow_time: u32,
+    pub final_vision: f32,
+    pub change_interval: u32,
+    pub grow_interval: u32,
+}
+
+/// `DSCRU_STATE`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+enum State {
+    NotStartedYet,
+    Growing,
+    Sustaining,
+    Shrinking,
+    DoneForever,
+    Sleeping,
+}
+
+/// DynamicShroudClearingRangeUpdate's members.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(super) struct DynamicShroud {
+    state: State,
+    count_down: i32,
+    grow_start: u32,
+    sustain: u32,
+    shrink_start: u32,
+    done_forever: u32,
+    change_countdown: u32,
+    /// `m_nativeClearingRange`, captured before the first change.
+    native: Option<f32>,
+    current: f32,
+}
+
+impl DynamicShroud {
+    /// The constructor's deadlines, counted down from ShrinkDelay + ShrinkTime.
+    pub(super) fn new(d: &DynamicShroudData, now: u32) -> Self {
+        let total = d.shrink_delay.wrapping_add(d.shrink_time);
+        let grow_start = total.wrapping_sub(d.grow_delay);
+        Self {
+            state: State::NotStartedYet,
+            count_down: total as i32,
+            grow_start,
+            sustain: grow_start.wrapping_sub(d.grow_time),
+            shrink_start: total.wrapping_sub(d.shrink_delay),
+            done_forever: now.wrapping_add(total),
+            change_countdown: 0,
+            native: None,
+            current: 0.0,
+        }
+    }
+}
+
+impl World {
+    /// `DynamicShroudClearingRangeUpdate::update`: every frame pick the phase from the
+    /// countdown, step the range, and every ChangeInterval (GrowInterval while
+    /// growing) set it as the object's shroud clearing range.
+    pub(super) fn update_dynamic_shroud(&mut self, index: usize, d: DynamicShroudData) -> u32 {
+        let o = self.objects[index].as_ref().unwrap();
+        let id = o.actor.id;
+        let native = o.shroud_clearing_range.unwrap_or(
+            self.retained
+                .shroud_ranges
+                .get(o.template)
+                .map_or(200.0, |r| r.0),
+        );
+        let now = self.tick;
+        let o = self.objects[index].as_mut().unwrap();
+        let Some(s) = &mut o.dynamic_shroud else {
+            return SLEEP_NONE;
+        };
+        if s.state == State::Sleeping {
+            return SLEEP_NONE;
+        }
+        let native = *s.native.get_or_insert(native);
+        // Signed/unsigned comparisons as in the original (the countdown is never < 0).
+        let count = s.count_down as u32;
+        if s.count_down <= 0 || now > s.done_forever {
+            s.state = State::DoneForever;
+        } else if count <= s.shrink_start {
+            s.state = State::Shrinking;
+        } else if count <= s.sustain {
+            s.state = State::Sustaining;
+        } else if count <= s.grow_start {
+            s.state = State::Growing;
+        }
+        match s.state {
+            State::Growing => {
+                s.current += native / (d.grow_time as f32).max(1.0);
+                if s.current >= native {
+                    s.state = State::Sustaining;
+                }
+            }
+            State::Sustaining => s.current = native,
+            State::Shrinking => {
+                s.current -= (native - d.final_vision) / (d.shrink_time as f32).max(1.0);
+            }
+            State::DoneForever => s.current = d.final_vision,
+            State::NotStartedYet | State::Sleeping => {}
+        }
+        if s.count_down > 0 {
+            s.count_down -= 1;
+        }
+        if s.change_countdown > 0 {
+            s.change_countdown -= 1;
+            return SLEEP_NONE;
+        }
+        s.change_countdown = if s.state == State::Growing {
+            d.grow_interval
+        } else {
+            d.change_interval
+        };
+        let range = s.current;
+        if s.state == State::DoneForever {
+            s.state = State::Sleeping;
+        }
+        self.set_shroud_clearing_range(id, range);
+        SLEEP_NONE
     }
 }

@@ -67,7 +67,7 @@ enum Assets {
         #[arg(default_value = "")]
         prefix: String,
     },
-    /// Decode stock map height data and report hashes, dimensions and chunk inventory.
+    /// Decode stock map height data and report dimensions and chunk inventory.
     Map {
         path: String,
         /// Emit the decoded objects, sides, teams, waypoint links and world info.

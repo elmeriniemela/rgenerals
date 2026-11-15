@@ -749,7 +749,9 @@ fn command_center_strike_powers() {
 
 /// The Command Center's support powers through their buttons: Emergency Repair's
 /// single burst heals a damaged Crusader by 100, the Spy Drone hovers where it was
-/// sent and the Spy Satellite reveals an enemy Ranger for a while.
+/// sent and the Spy Satellite reveals an enemy Ranger for a while. Both sights come
+/// from DynamicShroudClearingRangeUpdate: the ping's grows from zero to 300 over a
+/// second; the drone's stays zero for two seconds, then widens to 250.
 #[test]
 fn command_center_support_powers() {
     let promote = json!({
@@ -761,7 +763,7 @@ fn command_center_support_powers() {
     });
     play(json!({
         "map_objects": true,
-        "allowed_boundaries": ["module: DynamicShroudClearingRangeUpdate is not ported"],
+        "allowed_boundaries": [],
         "skirmish": {"money": 10000, "players": [
             {"player": 1, "template": "FactionAmerica", "start": 1},
             {"player": 2, "template": "FactionAmerica", "start": 2}]},
@@ -769,6 +771,7 @@ fn command_center_support_powers() {
             [900, 1, "AmericaCommandCenter", [1250.0, 700.0, 0.0]],
             [901, 1, "AmericaTankCrusader", [1300.0, 900.0, 0.0]],
             [902, 2, "AmericaInfantryRanger", [1600.0, 1600.0, 0.0]],
+            [903, 2, "AmericaInfantryRanger", [700.0, 1700.0, 0.0]],
         ],
         "initial_health": [[901, 20]],
         "scripts": [{"player": 1, "difficulty": "normal", "scripts": [promote], "groups": []}],
@@ -783,10 +786,113 @@ fn command_center_support_powers() {
             {"tick": 11, "object": 901, "see": "The Crusader starts damaged", "health": 96},
             {"tick": 13, "object": 901, "see": "One repair burst", "health": 196},
             {"tick": 300, "object": 901, "see": "and no more", "health": 196},
-            {"tick": 300, "object": 908, "see": "The Spy Drone hovers at its spot", "unit": "AmericaVehicleSpyDrone", "near": [700, 1500], "within": 1},
+            {"tick": 300, "object": 909, "see": "The Spy Drone hovers at its spot", "unit": "AmericaVehicleSpyDrone", "near": [700, 1500], "within": 1},
             {"tick": 13, "object": 902, "see": "The Ranger is hidden", "unseen_by": 1},
-            {"tick": 14, "object": 902, "see": "until the satellite scan", "clear_to": 1},
+            {"tick": 17, "object": 902, "see": "The satellite ping's sight grows from nothing", "unseen_by": 1},
+            {"tick": 18, "object": 902, "see": "until it reaches the Ranger's cell", "clear_to": 1},
+            {"tick": 410, "object": 902, "see": "and holds for the ping's 13 s", "clear_to": 1},
             {"tick": 600, "object": 902, "see": "which ends", "unseen_by": 1},
+            {"tick": 93, "object": 903, "see": "The drone sees nothing at first (ShroudClearingRange 0)", "unseen_by": 1},
+            {"tick": 94, "object": 903, "see": "then its sight grows toward FinalVision 250", "clear_to": 1},
+            {"tick": 300, "object": 903, "see": "and stays", "clear_to": 1},
         ],
     }));
+}
+
+/// The Strategy Center's MOAB upgrade turns the Command Center's Daisy Cutter into a
+/// B-3 that drops a MOAB. SmartBombTargetHomingUpdate slides the falling bomb 1% of the
+/// way to the drop point each frame (CourseCorrectionScalar 0.99), and its blast destroys
+/// the Crusader there.
+#[test]
+fn moab_homes_onto_its_target() {
+    let promote = json!({
+        "name": "Promote", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "true"}]],
+        "actions": [{"type": "set_rank_level", "player": "<This Player>", "level": 8}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "allowed_boundaries": [],
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "AmericaCommandCenter", [1250.0, 700.0, 0.0]],
+            [901, 1, "AmericaStrategyCenter", [1250.0, 1000.0, 0.0]],
+            [904, 2, "AmericaTankCrusader", [1600.0, 500.0, 0.0]],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [promote], "groups": []}],
+        "messages": [
+            [5, 1, {"type": "purchase_science", "science": "SCIENCE_DaisyCutter"}],
+            [6, 1, {"type": "create_selected_group", "new_group": true, "objects": [901]}],
+            [7, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaMOAB"}],
+            [1900, 1, {"type": "do_special_power_at_location", "power": "SuperweaponDaisyCutter", "position": [1600.0, 500.0, 0.0], "angle": 0.0, "source": 900}],
+        ],
+        "expect": [
+            {"tick": 100, "object": 901, "see": "The Strategy Center researches the MOAB ($4000)", "queued": 1, "money": 6000},
+            {"tick": 2050, "object": 910, "see": "A B-3 flies the Daisy Cutter run", "unit": "AmericaJetB3"},
+            {"tick": 2000, "object": 911, "see": "It has let go of a MOAB", "unit": "MOAB", "near": [1484.0, 334.0], "within": 2},
+            {"tick": 2060, "object": 911, "see": "which homes toward the drop point as it falls", "near": [1535.0, 408.0], "within": 2},
+            {"tick": 2150, "object": 904, "see": "The blast destroys the Crusader", "removed": true},
+        ],
+    }));
+}
+
+/// The Stealth Fighter's StealthJetMissile carries BunkerBusterBehavior: once the
+/// Airfield's Upgrade_AmericaBunkerBusters is done, the missile that dies in a
+/// garrisoned bunker throws its Rangers out hurt by 100 (harmAndForceExitAllContained),
+/// and BunkerBusterShockwaveWeaponSmall goes off from the bunker. Without the upgrade
+/// the same sortie leaves them inside.
+#[test]
+fn stealth_fighter_busts_a_bunker() {
+    for upgraded in [true, false] {
+        let mut messages = vec![
+            json!([3, 2, {"type": "create_selected_group", "new_group": true, "objects": [5, 6]}]),
+            json!([4, 2, {"type": "enter", "target": 3}]),
+            json!([1300, 1, {"type": "create_selected_group", "new_group": true, "objects": [4]}]),
+            json!([1301, 1, {"type": "do_attack_object", "target": 3}]),
+        ];
+        let mut expect = vec![
+            json!({"tick": 300, "object": 5, "see": "Two enemy Rangers garrison the bunker", "inside": 3}),
+            json!({"tick": 1580, "object": 4, "see": "The jet fires both missiles", "shots": 2}),
+            json!({"tick": 1650, "object": 5, "see": "The Rangers are still inside while the missiles crash through", "inside": 3}),
+        ];
+        if upgraded {
+            messages.insert(
+                0,
+                json!([1, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}]),
+            );
+            messages.insert(
+                1,
+                json!([2, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_AmericaBunkerBusters"}]),
+            );
+            expect.extend([
+                json!({"tick": 1250, "object": 1, "see": "The upgrade is bought", "money": 3500, "queued": 0}),
+                json!({"tick": 1660, "object": 5, "see": "The bust throws one Ranger out hurt", "inside": 0, "health": 10}),
+                json!({"tick": 1660, "object": 6, "see": "and the other", "inside": 0, "health": 10}),
+                json!({"tick": 1700, "object": 3, "see": "The empty bunker is neutral again", "player": 1000, "health": 1700}),
+            ]);
+        } else {
+            expect.extend([
+                json!({"tick": 1700, "object": 5, "see": "Without the upgrade the Rangers stay", "inside": 3, "health": 180}),
+                json!({"tick": 1700, "object": 3, "see": "in their bunker", "player": 2}),
+            ]);
+        }
+        play(json!({
+            "money": [[1, 5000], [2, 0]],
+            "allowed_boundaries": [],
+            "objects": [
+                [1, 1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+                [2, 1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+                [3, 1000, "CivilianBunker01", [1300.0, 600.0, 40.0]],
+                [4, 1, "AmericaJetStealthFighter", [600.0, 500.0, 40.0]],
+                [5, 2, "AmericaInfantryRanger", [1200.0, 580.0, 40.0]],
+                [6, 2, "AmericaInfantryRanger", [1200.0, 620.0, 40.0]],
+            ],
+            "messages": messages,
+            "expect": expect,
+        }));
+    }
 }

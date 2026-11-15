@@ -38,6 +38,7 @@ fn ai() -> ModuleSpec {
             hack: None,
             deploy: None,
             assault: None,
+            wander: false,
         },
         MODULEINTERFACE_UPDATE,
         Phase::Initial,

@@ -29,7 +29,7 @@ mod deposit;
 mod group;
 pub mod hack;
 mod heal;
-pub use contain::{GarrisonData, TransportData};
+pub use contain::{GarrisonData, OverlordData, TransportData};
 pub use heal::{AutoFindHealingData, AutoHealData};
 mod attack_position;
 pub mod battle_plan;
@@ -72,6 +72,7 @@ mod victory;
 pub use collide::CollideConfig;
 pub use group::GroupConfig;
 pub use projectile::{ProjectileSpec, System as ProjectileSystem};
+pub use shroud::DynamicShroudData;
 pub use start::Start;
 
 pub const MODULEINTERFACE_UPDATE: u32 = 0x1;
@@ -196,6 +197,9 @@ pub enum ModuleData {
         /// AssaultTransportAIUpdate `MembersGetHealedAtLifeRatio`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         assault: Option<f32>,
+        /// WanderAIUpdate: an idle object walks off to a random nearby point.
+        #[serde(default)]
+        wander: bool,
     },
     SlowDeath {
         tag: String,
@@ -377,6 +381,28 @@ pub enum ModuleData {
     FireWeaponUpdate {
         tag: String,
         weapon: String,
+    },
+    /// SmartBombTargetHomingUpdate: once a delivery hands it a target, the falling bomb
+    /// slides toward it each frame by `1 - CourseCorrectionScalar`.
+    SmartBombHoming {
+        tag: String,
+        course_correction: f32,
+    },
+    /// BunkerBusterBehavior: a missile remembers the AI victim it first had; when it
+    /// dies with UpgradeRequired done, the victim's bustable container ejects its
+    /// riders hurt by 100 of OccupantDamageWeaponTemplate (or kills them), and
+    /// ShockwaveWeaponTemplate fires from the victim (or the missile).
+    BunkerBuster {
+        tag: String,
+        upgrade: Option<String>,
+        shockwave: Option<String>,
+        occupant_weapon: Option<String>,
+    },
+    /// DynamicShroudClearingRangeUpdate: the shroud clearing range grows from zero to
+    /// the object's own over GrowTime, holds, then shrinks to FinalVision (frames).
+    DynamicShroud {
+        tag: String,
+        data: shroud::DynamicShroudData,
     },
     /// CleanupHazardUpdate: acquire hazards and attack through the unit's weapon.
     CleanupHazard {
@@ -601,6 +627,9 @@ impl ModuleData {
             | Self::FireWeaponUpdate { tag, .. }
             | Self::PointDefenseLaser { tag, .. }
             | Self::CleanupHazard { tag, .. }
+            | Self::SmartBombHoming { tag, .. }
+            | Self::DynamicShroud { tag, .. }
+            | Self::BunkerBuster { tag, .. }
             | Self::PilotFindVehicle { tag, .. }
             | Self::Topple { tag, .. }
             | Self::Countermeasures { tag, .. }
@@ -1067,6 +1096,14 @@ pub struct Object {
     leaflet_start: u32,
     spectre: Option<spectre::Run>,
     portable_rider: Option<u32>,
+    /// SmartBombTargetHomingUpdate's m_target once received.
+    homing_target: Option<[f32; 3]>,
+    /// ExperienceTracker::m_experienceSink.
+    experience_sink: Option<u32>,
+    /// BunkerBusterBehavior's m_victimID.
+    bunker_victim: Option<u32>,
+    /// DynamicShroudClearingRangeUpdate's countdowns and ranges.
+    dynamic_shroud: Option<shroud::DynamicShroud>,
     /// Object::m_visionSpiedBy: players looking through this object's eyes (signed
     /// reference counts, as in the original).
     vision_spied: BTreeMap<u32, i32>,
@@ -2414,6 +2451,15 @@ impl World {
             leaflet_start: 0,
             spectre: None,
             portable_rider: None,
+            homing_target: None,
+            bunker_victim: None,
+            experience_sink: None,
+            dynamic_shroud: specs.iter().find_map(|m| match &m.data {
+                ModuleData::DynamicShroud { data, .. } => {
+                    Some(shroud::DynamicShroud::new(data, self.tick))
+                }
+                _ => None,
+            }),
             vision_spied: BTreeMap::new(),
             spy_active: false,
             spy_deactivate: 0,
@@ -5016,9 +5062,13 @@ impl World {
                     jet,
                     ref deploy,
                     assault,
+                    wander,
                     ..
                 } => {
                     let deploy = deploy.clone();
+                    if wander {
+                        self.wander(index);
+                    }
                     if let Some(ratio) = assault {
                         self.update_assault(index, ratio);
                     }
@@ -5031,8 +5081,9 @@ impl World {
                     }
                     let sleep = self.update_ai(index, locomotor_sleep, &mut emit);
                     // JetAIUpdate::update: "for now, must not sleep".
-                    // AssaultTransportAIUpdate::update never sleeps either.
-                    let sleep = if jet.is_some() || assault.is_some() {
+                    // AssaultTransportAIUpdate::update and WanderAIUpdate::update never
+                    // sleep either.
+                    let sleep = if jet.is_some() || assault.is_some() || wander {
                         SLEEP_NONE
                     } else {
                         sleep
@@ -5078,6 +5129,18 @@ impl World {
                 ModuleData::FireWeaponUpdate { .. } => self.update_fire_weapon(index, slot),
                 ModuleData::PointDefenseLaser { .. } => self.update_point_defense(index, slot),
                 ModuleData::CleanupHazard { .. } => self.update_cleanup(index, slot),
+                ModuleData::SmartBombHoming {
+                    course_correction, ..
+                } => self.update_smart_bomb(index, course_correction),
+                ModuleData::BunkerBuster { .. } => {
+                    let o = self.objects[index].as_ref().unwrap();
+                    if o.bunker_victim.is_none() {
+                        let victim = self.missile(o.actor.id).and_then(|m| m.victim);
+                        self.objects[index].as_mut().unwrap().bunker_victim = victim;
+                    }
+                    SLEEP_NONE
+                }
+                ModuleData::DynamicShroud { data, .. } => self.update_dynamic_shroud(index, data),
                 ModuleData::PilotFindVehicle { .. } => self.update_pilot_find_vehicle(index, slot),
                 ModuleData::Topple { .. } => self.update_topple(index, slot),
                 ModuleData::Countermeasures { .. } => self.update_countermeasures(index, slot),
@@ -5531,6 +5594,52 @@ impl World {
             p[2] - self.ground_height(p[0], p[1]) > l.definition().airborne_targeting_height;
         self.objects[index].as_mut().unwrap().airborne_target = airborne;
     }
+    /// SmartBombTargetHomingUpdate::update: while significantly above the terrain, x/y
+    /// move to `target * (1 - c) + position * c` with c clamped to 0..1; z is kept.
+    fn update_smart_bomb(&mut self, index: usize, course_correction: f32) -> u32 {
+        let o = self.objects[index].as_ref().unwrap();
+        let Some(target) = o.homing_target else {
+            return SLEEP_NONE;
+        };
+        if !self.significantly_above_terrain(o) {
+            return SLEEP_NONE;
+        }
+        let status = course_correction.clamp(0.0, 1.0);
+        let goal = 1.0 - status;
+        let p = o.position;
+        let id = o.actor.id;
+        let pos = [
+            target[0] * goal + p[0] * status,
+            target[1] * goal + p[1] * status,
+            p[2],
+        ];
+        let _ = self.set_position(id, pos);
+        SLEEP_NONE
+    }
+    /// WanderAIUpdate::update: an idle object moves 5..50 along each axis (x drawn
+    /// first), as an AI command, before the base AI update.
+    fn wander(&mut self, index: usize) {
+        let o = self.objects[index].as_ref().unwrap();
+        if !o.ai.as_ref().is_some_and(|ai| ai.is_idle()) {
+            return;
+        }
+        let (id, mut dest) = (o.actor.id, o.position);
+        dest[0] += self.random.logic.int(5, 50) as f32;
+        dest[1] += self.random.logic.int(5, 50) as f32;
+        self.command(id, CommandSource::Ai, |ai, world, rng, effects, _, ctx| {
+            ai.move_to_position(
+                world,
+                id,
+                rng,
+                effects,
+                ctx,
+                dest,
+                true,
+                false,
+                CommandSource::Ai,
+            )
+        });
+    }
     fn update_dozer_idle(&mut self, index: usize, bored: f32, bored_range: f32) {
         let o = self.objects[index].as_mut().unwrap();
         if o.actor.health <= 0.0 {
@@ -5594,6 +5703,12 @@ impl World {
                     }
                 }
                 ModuleData::Spawner { .. } => self.spawner_died(index),
+                ModuleData::BunkerBuster {
+                    upgrade,
+                    shockwave,
+                    occupant_weapon,
+                    ..
+                } => self.bust_the_bunker(id, upgrade, shockwave, occupant_weapon),
                 ModuleData::TechBuilding { .. } => self.tech_building_died(index),
                 ModuleData::DestroyDie { mux, .. } if mux.applicable(death, level, &status) => {
                     self.queue_destroy(id);
@@ -7192,6 +7307,24 @@ impl World {
                         .expect("finite Spectre state"),
                 );
             }
+            if let Some(v) = o.bunker_victim {
+                crc.update(b"bunker-victim-v1");
+                crc.update(&v.to_le_bytes());
+            }
+            if let Some(sink) = o.experience_sink {
+                crc.update(b"experience-sink-v1");
+                crc.update(&sink.to_le_bytes());
+            }
+            if let Some(d) = &o.dynamic_shroud {
+                crc.update(b"dynamic-shroud-v1");
+                crc.update(&serde_json::to_vec(d).expect("finite dynamic shroud state"));
+            }
+            if let Some(target) = o.homing_target {
+                crc.update(b"homing-v1");
+                for v in target {
+                    crc.update(&v.to_bits().to_le_bytes());
+                }
+            }
             o.slave.hash_state(&mut crc);
             if let Some(ai) = &o.ai {
                 ai.hash_mood(&mut crc);
@@ -7397,6 +7530,11 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
             min_health,
             ..
         } => update && scan_range.is_finite() && min_health.is_finite(),
+        ModuleData::SmartBombHoming {
+            course_correction, ..
+        } => update && course_correction.is_finite(),
+        ModuleData::DynamicShroud { data, .. } => update && data.final_vision.is_finite(),
+        ModuleData::BunkerBuster { .. } => update,
         ModuleData::CleanupHazard { data, .. } => {
             update && data.weapon_slot < 3 && data.scan_range.is_finite() && data.scan_range >= 0.0
         }

@@ -74,8 +74,18 @@ object's look (`setUnitsVisionSpied`, `m_visionSpiedMask`) for BaseDuration (plu
 BonusDurationPerCaptured per rider of a container, up to MaxDuration), then removes it;
 only objects existing at activation are spied, and per-player counts are signed, so
 objects made during the vision drop below zero when it ends (original behavior).
-Evidence `base::cia_intelligence`. Not ported: the Spy Drone's growing and shrinking
-vision (`DynamicShroudClearingRangeUpdate`), shrouders (GPS scrambler,
+Evidence `base::cia_intelligence`.
+
+`DynamicShroudClearingRangeUpdate` changes sight every frame through its countdown
+phases: wait, grow toward the native range, sustain, shrink toward FinalVision and
+hold the final range. GrowInterval and ChangeInterval control when it applies the
+range through `setShroudClearingRange`, including delayed unlook. The Spy Satellite
+ping grows from zero to its native sight; the Spy Drone waits before widening to
+FinalVision. Both powers run through the Command
+Center's command buttons in `aircraft::command_center_support_powers` (source-derived
+and local integration evidence). Grid decals and their animation are not ported.
+
+Not ported: shrouders (GPS scrambler,
 `doShroudCover`), the self-powered and upgrade-driven spy vision (China), disabled
 edges and capture of a spying building ([stealth](ATTACK.md#stealth) is ported). Ghost
 objects and the fogged drawing are the [viewer's](VIEWER.md#playing). Synthetic tests cover the cell levels and
