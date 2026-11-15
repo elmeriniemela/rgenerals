@@ -169,12 +169,15 @@ impl Renderer {
         let mut config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
             .ok_or("no supported surface configuration")?;
-        // D3D8 writes shaded texels to the screen without gamma encoding.
+        // D3D8 writes shaded texels to the screen without gamma encoding. Skip formats
+        // that need device features (16-bit normalized HDR surfaces) the device lacks.
         config.format = surface
             .get_capabilities(&adapter)
             .formats
             .into_iter()
-            .find(|format| !format.is_srgb())
+            .find(|format| {
+                !format.is_srgb() && device.features().contains(format.required_features())
+            })
             .unwrap_or(config.format);
         surface.configure(&device, &config);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
