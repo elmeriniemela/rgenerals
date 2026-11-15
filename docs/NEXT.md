@@ -1,33 +1,31 @@
-# Next: USA skirmish parity with the original game
+# Next: USA skirmish terrain parity
 
-Stay on the USA skirmish in milestone 6 ([PLAN](PLAN.md#milestones)); milestone 7
-is deferred. Every commit rewrites this file for the following task.
+Stay on USA versus the stock USA AI on Tournament Desert in milestone 6
+([PLAN](PLAN.md#milestones)); milestone 7 remains deferred. Every commit rewrites
+this file for the following task.
 
 ## Outcome
 
-Make USA versus the stock USA AI on Tournament Desert indistinguishable to a human
-player from the original Zero Hour game: rules, timings, movement, combat, economy,
-construction, production, upgrades, powers, AI decisions, fog, victory, controls,
-visuals, effects, animation and audio. Follow D32 in [DECISIONS](DECISIONS.md):
-source-faithful player-visible behavior, without executable-level matching.
+Render the map's extra blend layer so three-way texture transitions follow the
+original game. Continue toward a USA skirmish indistinguishable to a human player:
+terrain, functionality, AI, controls, visuals, effects, animation and audio (D32 in
+[DECISIONS](DECISIONS.md)).
 
 ## First reads
 
-- [STATUS](STATUS.md), milestone 6 in [PLAN](PLAN.md#milestones), and the current
-  boundaries in the owning feature docs, especially [VIEWER](VIEWER.md),
-  [MODELS](MODELS.md), [TERRAIN](TERRAIN.md) and [SCRIPTS](SCRIPTS.md).
-- `skirmish::usa_tech_tree_unported_modules` and the USA stock-data gameplay tests;
-  an empty reachable-module inventory alone does not establish gameplay parity.
-- The original source named by [SOURCE_INDEX](SOURCE_INDEX.md) for the next
-  player-visible discrepancy; port its rules and update order before redesigning.
+- [STATUS](STATUS.md), [TERRAIN](TERRAIN.md#primary-blend-overlays) and
+  [WORKFLOW](WORKFLOW.md#verification).
+- Original `WorldHeightMap::getExtraAlphaUVData` and
+  `HeightMapRenderObjClass::renderExtraBlendTiles`, via [SOURCE_INDEX](SOURCE_INDEX.md).
+- `assets/src/map/tiles.rs`, viewer terrain geometry and shaders; preserve primary
+  blend rules, independent extra-layer diagonals, lighting, fog and draw order.
 
 ## Acceptance
 
-- Pick a concrete USA skirmish discrepancy from the feature boundaries or user
-  play-testing, trace its original behavior, and resolve it in the active path.
-- Cover gameplay changes with focused stock-data `play` tests and tick-anchored
-  expectations; label evidence as synthetic, source-derived or local integration.
-- Verify headlessly with [WORKFLOW](WORKFLOW.md); give the user the existing USA
-  viewer command for play-testing. Agents never launch it.
-- Keep subsequent tasks within USA skirmish parity. Defer China, GLA, generals,
-  additional map coverage and milestone 7 until the user redirects the work.
+- Keep validated extra references and draw the stock third texture with the original
+  corner alpha, flip and alpha compositing in the existing viewer path.
+- Verify source-derived cases and Tournament Desert integration headlessly, with
+  focused tests, formatting and Clippy; document remaining terrain boundaries.
+- Keep subsequent tasks within USA skirmish parity, including the remaining terrain
+  and USA functionality. Defer other factions, additional map coverage and milestone
+  7 until the user redirects the work. Never launch a graphical viewer as an agent.

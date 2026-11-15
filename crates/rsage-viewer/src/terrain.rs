@@ -221,8 +221,7 @@ pub struct Plan {
     #[serde(skip)]
     indices: Vec<u32>,
 }
-fn prepare(map: &LoadedMap) -> Plan {
-    let heights = &map.terrain;
+fn prepare(heights: &HeightMap, texture: Option<&rsage_assets::map::tiles::Atlas>) -> Plan {
     let count = (heights.width as usize - 1) * (heights.height as usize - 1);
     let mut vertices = Vec::with_capacity(count * 4);
     let mut indices = Vec::with_capacity(count * 6);
@@ -232,7 +231,6 @@ fn prepare(map: &LoadedMap) -> Plan {
     for y in 0..heights.height - 1 {
         for x in 0..heights.width - 1 {
             let cell = (y * (heights.width - 1) + x) as usize;
-            let texture = map.terrain_texture.as_ref();
             let uv = texture.map_or([[0.0; 2]; 4], |a| a.cell_uvs[cell]);
             let blend_uv = texture.map_or([[0.0; 2]; 4], |a| a.cell_blend_uvs[cell]);
             let blend_alpha = texture.map_or([0.0; 4], |a| a.cell_blend_alpha[cell]);
@@ -248,10 +246,10 @@ fn prepare(map: &LoadedMap) -> Plan {
                 let right = (cx + 1).min(heights.width - 1);
                 let bottom = cy.saturating_sub(1);
                 let top = (cy + 1).min(heights.height - 1);
-                let dx =
-                    (sample(right, cy) - sample(left, cy)) / ((right - left) as f32 * XY_SCALE);
-                let dy =
-                    (sample(cx, top) - sample(cx, bottom)) / ((top - bottom) as f32 * XY_SCALE);
+                // updateVB keeps a two-cell baseline even where the samples clamp
+                // at the map boundary.
+                let dx = (sample(right, cy) - sample(left, cy)) / (2.0 * XY_SCALE);
+                let dy = (sample(cx, top) - sample(cx, bottom)) / (2.0 * XY_SCALE);
                 corners.push(Vertex {
                     position: [
                         (cx as f32 - heights.border as f32) * XY_SCALE,
@@ -268,17 +266,18 @@ fn prepare(map: &LoadedMap) -> Plan {
             for corner in order {
                 vertices.push(corners[corner]);
             }
-            indices.extend([base, base + 3, base + 1, base + 1, base + 3, base + 2]);
+            // HeightMapRenderObjClass's static IB. Rotating the complete vertices
+            // above changes the shared diagonal from corners 0–2 to corners 1–3.
+            indices.extend([base, base + 2, base + 3, base, base + 1, base + 2]);
         }
     }
-    let texture = map.terrain_texture.as_ref();
     Plan {
         vertex_count: vertices.len(),
         triangle_count: indices.len() / 3,
         pathfind_grid: None,
         flipped_cells: texture.map(|a| a.flipped_cells),
         custom_edge_cells: texture.map(|a| a.custom_edge_cells),
-        coverage: "primary blends; unflipped cells keep the current diagonal; diagnostic normals/lighting; custom edges, extra blends and cliff UV/stretch excluded",
+        coverage: "original cell diagonals, normals and map lighting; primary blends; custom edges, extra blends and cliff UV/stretch excluded",
         vertices,
         indices,
     }
@@ -657,7 +656,7 @@ pub struct View {
 impl View {
     pub fn new(map: LoadedMap, model: Option<LoadedModel>) -> Self {
         let camera = Camera::new(&map.terrain);
-        let plan = prepare(&map);
+        let plan = prepare(&map.terrain, map.terrain_texture.as_ref());
         let mut view = Self {
             fog: Fog::default(),
             particle_images: vec![],
@@ -1803,6 +1802,77 @@ impl Gpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn center_height(plan: &Plan, cell: usize) -> f32 {
+        let triangles = &plan.indices[cell * 6..cell * 6 + 6];
+        let edge: Vec<_> = triangles[..3]
+            .iter()
+            .filter(|i| triangles[3..].contains(i))
+            .map(|&i| plan.vertices[i as usize].position)
+            .collect();
+        assert_eq!(edge.len(), 2);
+        (edge[0][1] + edge[1][1]) * 0.5
+    }
+    /// Source-derived synthetic: updateVB's two-cell normal baseline survives
+    /// boundary clamping, and the static IB's 0–2 diagonal crosses this saddle.
+    #[test]
+    fn terrain_saddle_and_boundary_normals_follow_heightmap_vb() {
+        let heights = HeightMap {
+            width: 2,
+            height: 2,
+            border: 0,
+            boundaries: vec![],
+            samples: vec![0, 32, 16, 64],
+            blend: None,
+            polygons: None,
+            world: Default::default(),
+        };
+        let plan = prepare(&heights, None);
+        assert_eq!(center_height(&plan, 0), 20.0);
+        assert_eq!(plan.vertices[0].normal, [-1.0, 1.0, -0.5]);
+        assert_eq!(plan.vertices[2].normal, [-1.5, 1.0, -1.0]);
+    }
+    /// Source-derived/local integration: rotating whole stock vertices changes
+    /// the diagonal on nonplanar cells, including their height and blend edges.
+    #[test]
+    fn stock_terrain_blend_flips_preserve_original_slopes() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let map =
+            rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
+        let atlas = map.terrain_texture.as_ref().unwrap();
+        let plan = prepare(&map.terrain, Some(atlas));
+        let width = map.terrain.width as usize;
+        let mut nonplanar = [0; 2];
+        for (cell, &flip) in atlas.cell_flips.iter().enumerate() {
+            let sample = cell / (width - 1) * width + cell % (width - 1);
+            let h = &map.terrain.samples;
+            let diagonal_02 = u16::from(h[sample]) + u16::from(h[sample + width + 1]);
+            let diagonal_13 = u16::from(h[sample + 1]) + u16::from(h[sample + width]);
+            if diagonal_02 != diagonal_13 {
+                nonplanar[usize::from(flip)] += 1;
+                let expected = if flip { diagonal_13 } else { diagonal_02 };
+                assert_eq!(
+                    center_height(&plan, cell),
+                    f32::from(expected) * HEIGHT_SCALE * 0.5
+                );
+            }
+            for (vertex, corner) in plan.vertices[cell * 4..cell * 4 + 4]
+                .iter()
+                .zip(rsage_assets::map::tiles::upload_order(flip))
+            {
+                assert_eq!(vertex.uv, atlas.cell_uvs[cell][corner]);
+                assert_eq!(vertex.blend_uv, atlas.cell_blend_uvs[cell][corner]);
+                assert_eq!(vertex.blend_alpha, atlas.cell_blend_alpha[cell][corner]);
+            }
+        }
+        assert!(
+            nonplanar.into_iter().all(|n| n > 0),
+            "both diagonals must affect real slopes"
+        );
+    }
     /// Synthetic: yaw, pitch and roll preserve the game-to-view basis change.
     #[test]
     fn model_rotation_keeps_pitch_and_roll() {

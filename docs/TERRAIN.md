@@ -73,9 +73,10 @@ classes do not bleed. The original's exact mip generation is not ported.
 flipped V quadrant; the base `getUVForTileIndex` corner order is preserved.
 `terrain_texture` reports file provenance/hashes, atlas dimensions and coverage without
 pixel arrays. Both hosts load the same atlas. The viewer's CPU draw plan uses four
-vertices per cell to retain UV discontinuities. Unflipped cells keep the accepted
-diagonal, and flipped cells use the rotation in the next section. Normals are the
-original central differences; lighting is described in the next section. Geometry and textures upload once; neither enters
+vertices per cell to retain UV discontinuities. The static index buffer uses
+triangles (0,2,3) and (0,1,2); flipped cells use the rotation in the next section.
+Normals are the original central differences with a two-cell baseline even at
+clamped map edges; lighting is described in the next section. Geometry and textures upload once; neither enters
 simulation or its checksums. Maps without BlendTileData retain untextured preview.
 
 `ParseBlendTileData`, `updateTileTexturePositions`, `getUVForNdx`, `countTiles`,
@@ -100,9 +101,11 @@ blend-tile UVs and draws the base tile only. Extra-blend drawing is not ported.
 
 When `FLIP_TRIANGLES` requests a flip, the four vertices rotate in the
 `HeightMap.cpp` order. Position, normal, base UV, blend UV and alpha stay
-together. Other cells keep the current diagonal. That diagonal matches the
-original flipped diagonal; the original index buffer is still open, so a
-diagonal blend does not yet sit on the original world edge.
+together. Unflipped cells share the original corner 0–2 diagonal; flipped cells
+share corner 1–3. `terrain_saddle_and_boundary_normals_follow_heightmap_vb` checks a
+synthetic saddle and boundary normals against the source. The local-integration
+`stock_terrain_blend_flips_preserve_original_slopes` checks both diagonals on
+Tournament Desert's nonplanar cells and keeps their UVs and alpha with each corner.
 
 One draw samples the base atlas twice and mixes
 `base * (1 - alpha) + blend * alpha`, the effective result of
@@ -123,8 +126,8 @@ custom-edge cells.
 
 ## Remaining scope
 
-Custom blend edges, extra-blend drawing, cliff UV adjustment/triangulation, the
-original unflipped triangle order, point lights, the macro noise texture, water,
+Custom blend edges, extra-blend drawing, cliff UV adjustment/triangulation,
+point lights, the macro noise texture, water,
 objects/props and complete map semantics remain open.
 The render mesh never feeds gameplay; gameplay uses the
 [logical ground terrain](#logical-ground-terrain-provider).
