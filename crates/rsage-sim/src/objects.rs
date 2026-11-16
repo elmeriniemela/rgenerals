@@ -3895,8 +3895,14 @@ impl World {
         let Some(loco) = self.locomotors.get_mut(&id) else {
             return false;
         };
-        // A transport rider is out of the world: its locomotor has nothing to move.
+        // A transport rider is out of the world: its locomotor only turns it in place
+        // (an enclosed rider launches along its own orientation).
         let Some(p) = self.partition.as_ref().unwrap().entry(id) else {
+            if let LocoCommand::Turn { angle: goal } = command {
+                let o = self.objects[index].as_ref().unwrap();
+                let turned = loco.turn_held(o.position, o.angle, goal, damaged);
+                self.set_orientation(id, turned).expect("rider orientation");
+            }
             return Default::default();
         };
         let (position, angle) = (p.position, p.angle);
@@ -4059,6 +4065,16 @@ impl World {
         {
             self.redeploy_occupants(id);
         }
+    }
+    /// `getOrientation`: the partition yaw, or a rider's stored orientation.
+    pub fn orientation(&self, id: u32) -> Option<f32> {
+        let o = self.object(id)?;
+        Some(
+            self.partition
+                .as_ref()
+                .and_then(|p| p.entry(id))
+                .map_or(o.angle, |e| e.angle),
+        )
     }
     pub fn set_orientation(&mut self, id: u32, angle: f32) -> Result<(), String> {
         let position = self.object(id).ok_or("missing object")?.position;
@@ -4328,7 +4344,7 @@ impl World {
                 .partition
                 .as_ref()
                 .and_then(|p| p.entry(id))
-                .map_or(0.0, |e| e.angle),
+                .map_or(o.angle, |e| e.angle),
             victim_immobile: self.templates[v.template].is_kind_of("IMMOBILE"),
         })
     }
@@ -4343,11 +4359,14 @@ impl World {
         let fixed = !self.movers.get(o.template).copied().unwrap_or(false);
         let victim_alive = self.object(victim).is_some_and(|t| t.actor.health > 0.0)
             && (mobile || fixed || self.query(id, victim).is_some_and(|q| q.within_range));
-        // A mover in the world aims with its body: getRelativeAngle2D to the victim
-        // and the current weapon's AcceptableAimDelta. Others keep the fixture angle.
+        // A mover aims with its body: getRelativeAngle2D to the victim and the
+        // current weapon's AcceptableAimDelta. A held rider, out of the partition,
+        // turns its stored orientation. Others keep the fixture angle.
+        let turns = (mobile || o.held) && self.locomotors.contains_key(&id);
         let entry = self.partition.as_ref().and_then(|p| p.entry(id));
-        let aim = match (entry, self.object(victim)) {
-            (Some(entry), Some(v)) if mobile && self.locomotors.contains_key(&id) => {
+        let yaw = entry.map_or(o.angle, |e| e.angle);
+        let aim = match self.object(victim) {
+            Some(v) if turns => {
                 let delta = o
                     .weapons(&self.templates)
                     .and_then(|d| d.slot(o.current_slot.get()))
@@ -4356,10 +4375,10 @@ impl World {
                     relative_angle_2d(
                         v.position[0] - o.position[0],
                         v.position[1] - o.position[1],
-                        entry.angle,
+                        yaw,
                     ),
                     delta,
-                    entry.angle,
+                    yaw,
                 ))
             }
             _ => None,

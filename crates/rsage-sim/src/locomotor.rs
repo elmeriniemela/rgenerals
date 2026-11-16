@@ -1503,6 +1503,24 @@ impl Locomotor {
         self.handle_behavior_z(now, position, angle, physics, surface, damaged, position);
         (position, angle)
     }
+    /// locoUpdate_moveTowardsAngle for a held rider out of the world: only the turn
+    /// applies (Locomotor physics skips DISABLED_HELD objects). Returns the heading.
+    pub fn turn_held(
+        &mut self,
+        mut position: [f32; 3],
+        angle: f32,
+        goal_angle: f32,
+        damaged: bool,
+    ) -> f32 {
+        let goal = [
+            position[0] + rsage_compat::numeric::cos(goal_angle) * 1000.0,
+            position[1] + rsage_compat::numeric::sin(goal_angle) * 1000.0,
+            position[2],
+        ];
+        self.maintain_pos = None;
+        let rate = self.turn_rate(damaged);
+        self.rotate_pivot(&mut position, angle, goal, rate)
+    }
     /// locoUpdate_maintainCurrentPosition for HOVER and WINGS: the maintain position,
     /// then maintainCurrentPositionHover/Wings and handleBehaviorZ toward it. Returns
     /// the (WINGS circling) heading.

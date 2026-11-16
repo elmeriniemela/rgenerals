@@ -292,17 +292,28 @@ impl World {
             .entry(id)
             .map_or(self.objects[index].as_ref().unwrap().angle, |e| e.angle);
         let object = Matrix::from_yaw(position, yaw);
-        let launcher_ai = self.objects[index].as_ref().unwrap().ai.as_ref();
-        let turret_angle = launcher_ai.and_then(Ai::turret_angle).unwrap_or(0.0);
-        let turret_pitch = launcher_ai.and_then(Ai::turret_pitch).unwrap_or(0.0);
-        let specs = &self.projectiles.as_ref().unwrap().specs[template];
-        let spec = if slot == 0 {
-            specs.launch.clone()
+        // calcProjectileLaunchPosition: a rider in an enclosing container launches
+        // from its own transform, not its launch bone.
+        let enclosed = self.objects[index]
+            .as_ref()
+            .unwrap()
+            .contained_by
+            .is_some_and(|c| self.enclosing_container_for(c, id));
+        let world = if enclosed {
+            object
         } else {
-            specs.extra_launch[slot - 1].clone()
-        }
-        .expect("validated launch bone");
-        let world = proj::launch_transform(&object, &spec, turret_angle, turret_pitch);
+            let launcher_ai = self.objects[index].as_ref().unwrap().ai.as_ref();
+            let turret_angle = launcher_ai.and_then(Ai::turret_angle).unwrap_or(0.0);
+            let turret_pitch = launcher_ai.and_then(Ai::turret_pitch).unwrap_or(0.0);
+            let specs = &self.projectiles.as_ref().unwrap().specs[template];
+            let spec = if slot == 0 {
+                specs.launch.clone()
+            } else {
+                specs.extra_launch[slot - 1].clone()
+            }
+            .expect("validated launch bone");
+            proj::launch_transform(&object, &spec, turret_angle, turret_pitch)
+        };
         let launch = world.translation();
         self.set_position(pid, launch)
             .expect("bounded launch position");

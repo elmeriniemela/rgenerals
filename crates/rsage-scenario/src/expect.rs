@@ -23,6 +23,9 @@ pub struct Expectation {
     /// Height above the logical terrain, within one unit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub altitude: Option<f32>,
+    /// Orientation in degrees (counterclockwise from +x), within five degrees.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub facing: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub health: Option<f32>,
     /// Cumulative shots fired.
@@ -241,6 +244,12 @@ impl Checker {
                     && e.altitude.is_none_or(|a| {
                         altitude_above_ground.is_some_and(|h| (h - a).abs() <= 1.0)
                     })
+                    && e.facing.is_none_or(|f| {
+                        world.core().orientation(e.object).is_some_and(|a| {
+                            let d = (a.to_degrees() - f).rem_euclid(360.0);
+                            d.min(360.0 - d) <= 5.0
+                        })
+                    })
                     && e.health.is_none_or(|h| actor.health == h)
                     && e.shots.is_none_or(|s| actor.shots == s)
                     && e.min_shots.is_none_or(|s| actor.shots >= s)
@@ -268,6 +277,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
             && (e.state.is_some()
                 || e.near.is_some()
                 || e.altitude.is_some()
+                || e.facing.is_some()
                 || e.health.is_some()
                 || e.shots.is_some()
                 || e.min_shots.is_some()

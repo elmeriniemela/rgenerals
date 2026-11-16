@@ -285,6 +285,29 @@ fn humvee_passengers() {
     }));
 }
 
+/// A Missile Defender riding in a Humvee turns its unseen body toward the enemy
+/// before it fires, so its missile leaves the Humvee toward the target.
+#[test]
+fn humvee_rider_turns_to_fire() {
+    play(json!({
+        "money": [[1, 0]],
+        "objects": [
+            [1, 1, "AmericaVehicleHumvee", [800.0, 800.0, 40.0]],
+            [2, 1, "AmericaInfantryMissileDefender", [760.0, 800.0, 40.0]],
+            [3, 2, "AmericaTankCrusader", [800.0, 650.0, 40.0]],
+        ],
+        "messages": [
+            [1, 1, {"type": "create_selected_group", "new_group": true, "objects": [2]}],
+            [2, 1, {"type": "enter", "target": 1}],
+        ],
+        "expect": [
+            {"tick": 150, "object": 2, "see": "The Missile Defender fired from inside the Humvee", "inside": 1, "min_shots": 1},
+            {"tick": 150, "object": 2, "see": "It turned to face the Crusader south of the Humvee", "facing": 270.0},
+            {"tick": 150, "object": 1, "see": "The Humvee itself kept its heading", "facing": 0.0},
+        ],
+    }));
+}
+
 /// A Troop Crawler ordered to attack an enemy Ranger drives into range; its Red Guards
 /// jump out and fight while wounded ones climb back in.
 #[test]

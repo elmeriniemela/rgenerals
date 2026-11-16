@@ -722,8 +722,9 @@ fn mobile<'x, 'c, W: World>(
     motion: Option<&'x mut Motion>,
     ctx: Option<&'x mut motion::Ctx<'c>>,
 ) -> Option<attack::Mobile<'x, 'c>> {
-    // A held transport rider is not mobile (`Object::isMobile`).
-    if !machine_is_mobile || world.held(id) {
+    // A held rider is not mobile (`Object::isMobile`), but AIAttackAimAtTargetState
+    // still turns it with its locomotor.
+    if !machine_is_mobile {
         return None;
     }
     let target = match position {
@@ -736,6 +737,7 @@ fn mobile<'x, 'c, W: World>(
         target,
         // Only a human player's auto-acquired attack refuses to chase.
         from_ai: last_source == Some(CommandSource::Ai) && !world.ai_controlled(id),
+        held: world.held(id),
     })
 }
 

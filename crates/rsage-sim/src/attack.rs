@@ -21,6 +21,9 @@ pub struct Mobile<'a, 'c> {
     pub target: AttackTarget,
     /// getLastCommandSource() == CMD_FROM_AI.
     pub from_ai: bool,
+    /// A DISABLED_HELD rider: its locomotor still turns it to aim, but it is not
+    /// mobile, so it never chases.
+    pub held: bool,
 }
 #[derive(Debug, Clone, Copy)]
 pub struct Inputs {
@@ -193,7 +196,7 @@ impl<C: Context> Bindings for Bound<'_, '_, '_, C> {
         if self.immobile {
             return condition == OUT_OF_RANGE && self.context.out_of_range();
         }
-        let Some(m) = self.mobile.as_deref_mut() else {
+        let Some(m) = self.mobile.as_deref_mut().filter(|m| !m.held) else {
             return false;
         };
         match condition {

@@ -52,7 +52,11 @@ impl World {
         target.query.minimum_range = geometry::effective_range(range.minimum_range);
         target.query.shooter_radius = range.bounding_circle_radius;
         target.within_range = self.position_in_range(id, position);
-        target.orientation = self.partition.as_ref()?.entry(id)?.angle;
+        target.orientation = self
+            .partition
+            .as_ref()?
+            .entry(id)
+            .map_or(o.angle, |e| e.angle);
         Some(target)
     }
 
@@ -64,8 +68,14 @@ impl World {
             && !o.held;
         let fixed = !self.movers.get(o.template).copied().unwrap_or(false);
         inputs.victim_alive = mobile || fixed || self.position_in_range(id, position);
-        if mobile && self.locomotors.contains_key(&id) {
-            let yaw = self.partition.as_ref().unwrap().entry(id).unwrap().angle;
+        // A held rider, out of the partition, turns its stored orientation.
+        if (mobile || o.held) && self.locomotors.contains_key(&id) {
+            let yaw = self
+                .partition
+                .as_ref()
+                .unwrap()
+                .entry(id)
+                .map_or(o.angle, |e| e.angle);
             inputs.relative_angle = relative_angle_2d(
                 position[0] - o.position[0],
                 position[1] - o.position[1],

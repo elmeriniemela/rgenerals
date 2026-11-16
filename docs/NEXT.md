@@ -11,17 +11,14 @@ The target is a USA skirmish indistinguishable from the original to a human
 player, including AI, controls, visuals, effects, animation and audio
 (D32 in [DECISIONS](DECISIONS.md)).
 
-Weapon and armor sets now follow the original set flags (the 7a entry criterion's
-weapon-set and body parts); linked two-turret and AltTurret AI stay reported
-boundaries for 7a. The immediate task is UpgradeSubObject visibility overrides on USA models:
-port the original upgrade-driven sub-object show/hide lists so purchased upgrades
-appear on the drawn model, layered over condition-state visibility in the original
-order. Afterwards, port skirmish difficulty (Easy/Hard/Brutal script branches and
-AIData values) and lobby alliances before further draw-state work. The rest of the
-milestone 6 checklist ([PLAN](PLAN.md#milestones)) follows: animation
-power/disabled pauses, frozen fog poses, shadows that follow animated poses, drawable
-clip status and transport/parachute/freefall draw conditions, plus differences the
-user reports from play-testing.
+Linked two-turret and AltTurret AI stay reported boundaries for 7a. First fix the
+play-testing reports: helicopter shadows, structure repair indication and aircraft
+ammo pips. Then port upgrade-driven sub-object show/hide lists (UpgradeSubObject)
+on USA models, layered over condition-state visibility in the original order, then
+skirmish difficulty (Easy/Hard/Brutal branches, AIData) and lobby alliances. The
+rest of the milestone 6 checklist ([PLAN](PLAN.md#milestones)) follows: animation
+power/disabled pauses, frozen fog poses, shadows following animated poses, clip
+status, transport/parachute/freefall draw conditions and play-test reports.
 
 ## First reads
 
