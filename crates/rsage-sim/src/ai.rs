@@ -561,6 +561,7 @@ pub struct Effects {
     pub held: Option<bool>,
     pub preferred_height: Option<f32>,
     pub reset_physics: bool,
+    pub rappelling: Option<bool>,
     pub rappel_velocity: Option<f32>,
     pub finish_rappel: Option<u32>,
     pub drop_riders: Vec<chinook::DropRider>,
@@ -1487,10 +1488,11 @@ impl<W: World> Bindings for Bound<'_, '_, W> {
             self.chinook_drop_exit(state);
             return;
         }
-        if state == AI_RAPPEL_INTO
-            && let Some(m) = self.motion.as_deref_mut()
-        {
-            m.set_desired_speed(motion::FAST_AS_POSSIBLE);
+        if state == AI_RAPPEL_INTO {
+            self.effects.rappelling = Some(false);
+            if let Some(m) = self.motion.as_deref_mut() {
+                m.set_desired_speed(motion::FAST_AS_POSSIBLE);
+            }
         }
         if state == AI_MOVE_OUT_OF_THE_WAY {
             if let Some(m) = self.motion.as_deref_mut() {

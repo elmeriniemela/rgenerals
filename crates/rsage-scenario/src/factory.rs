@@ -1774,6 +1774,7 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         allow_enemies: boolean(fields, "AllowEnemiesInside", true),
                         allow_neutral: boolean(fields, "AllowNeutralInside", true),
                         exit_delay: uint(fields, "ExitDelay", 0),
+                        door_open_time: uint(fields, "DoorOpenTime", 1),
                         delay_exit_in_air: boolean(fields, "DelayExitInAir", false),
                         destroy_riders_not_free: boolean(
                             fields,

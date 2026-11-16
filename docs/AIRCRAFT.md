@@ -215,6 +215,13 @@ by the dive ratio (the A-10's Vulcan). The kinematic flight does not descend
 (setUsePreciseZPos). Not ported: `FireWeapon` payloads (Carpet Bomb, Fuel Air),
 StrafeWeaponFX and the delivery decal. Delivered objects set the
 `SpecialPowerCompletionDie` creator (see [SCRIPTS](SCRIPTS.md#faction-script-calls)).
+`ParachuteContain::onContaining` gives the rider `FREEFALL`; opening the canopy
+replaces it with `PARACHUTING` on rider and parachute. Removal on landing clears
+both rider conditions. The shared primary/auxiliary draw path consumes these
+flags. Source-derived local integration: the headless viewer test
+`pilot_conditions_follow_canopy_opening_and_landing` follows a stock veteran
+Comanche's pilot through the two descent phases and ground release. Destruction
+of an airborne canopy, its rider damage and physical freefall remain unported.
 Evidence: source-derived with stock-data `play` tests
 `aircraft::command_center_strike_powers` (A-10, Paradrop, Daisy Cutter through their
 Command Center buttons; the A-10's missiles fly at the target's given height, which
@@ -306,5 +313,6 @@ without client timers or simulation feedback.
 Source-derived local integration: the headless viewer test
 `usa_takeoff_publishes_exhaust_and_afterburner_conditions` checks parked, takeoff
 and airborne flags. Damaged aircraft clip reuse is owned by
-[MODELS](MODELS.md#condition-models). Transport/parachute/freefall draw conditions
-and client FX/sounds remain outside this subset.
+[MODELS](MODELS.md#condition-models). Transport flags are owned by
+[TRANSPORT](TRANSPORT.md#lifecycle); canopy flags by [payload delivery](#payload-delivery).
+Client FX/sounds remain outside this subset.

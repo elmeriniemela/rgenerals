@@ -1813,6 +1813,181 @@ mod installed_team_preparation {
         assert!(exhaust_seen, "airborne motion enables exhaust");
     }
 
+    /// Source-derived local integration of TransportContain/OpenContain and
+    /// AIRappelState through the shared draw binding, including interruption.
+    #[test]
+    fn transport_conditions_follow_loading_doors_and_rappel_exit() {
+        let profile = rsage_assets::profile::local().expect("installed stock profile");
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        for interrupt in [false, true] {
+            let object = |id, unit, position| {
+                serde_json::json!({
+                    "id": id, "player": 1, "unit": unit, "position": position,
+                    "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+                })
+            };
+            let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+                "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+                "seed": 1, "tick_limit": 1100,
+                "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+                "objects": [object(1, "AmericaVehicleChinook", [520.0, 560.0, 260.0]),
+                    object(2, "AmericaInfantryRanger", [640.0, 560.0, 40.0]),
+                    object(10, "AmericaVehicleHumvee", [520.0, 750.0, 40.0]),
+                    object(11, "AmericaInfantryRanger", [640.0, 750.0, 40.0])],
+                "messages": [
+                    {"tick": 1, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [2]}},
+                    {"tick": 2, "player": 1, "message": {"type": "enter", "target": 1}},
+                    {"tick": 3, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [11]}},
+                    {"tick": 4, "player": 1, "message": {"type": "enter", "target": 10}},
+                    {"tick": 450, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
+                    {"tick": 451, "player": 1, "message": {"type": "combat_drop", "target": null, "position": [1050.0, 560.0, 40.0]}},
+                    {"tick": 452, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [10]}},
+                    {"tick": 453, "player": 1, "message": {"type": "exit", "object": 11}}
+                ],
+                "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+            })).unwrap();
+            let mut player = crate::playback::Playback::new(prepared, false);
+            let humvee_door = player
+                .templates
+                .iter()
+                .find(|t| t.name == "AmericaVehicleHumvee")
+                .unwrap()
+                .modules
+                .iter()
+                .find_map(|m| match &m.data {
+                    rsage_sim::objects::ModuleData::Transport { data, .. } => {
+                        Some(data.door_open_time)
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            let index = player
+                .templates
+                .iter()
+                .position(|t| t.name == "AmericaInfantryRanger")
+                .unwrap();
+            player.model_states.push((
+                "AmericaInfantryRanger".into(),
+                crate::draw_state::Binding::new(
+                    player.templates[index].draw.clone().unwrap(),
+                    Default::default(),
+                    vec![index],
+                    false,
+                ),
+            ));
+            let (mut rappelled, mut closed, mut interrupted) = (false, false, false);
+            for _ in 0..1100 {
+                player.single_step();
+                let core = player.world.core();
+                if core.tick() == 440 {
+                    assert!(core.object(1).unwrap().conditions.loaded);
+                    assert!(core.object(10).unwrap().conditions.loaded);
+                }
+                if let Some(chinook) = core.object(1) {
+                    closed |= chinook.conditions.contain_door_open == Some(false);
+                }
+                let ranger = core.object(2).unwrap();
+                if ranger.conditions.rappelling {
+                    rappelled = true;
+                    let binding = &player.model_states[0].1;
+                    let track = binding.tracks.iter().find(|t| t.id == 2).unwrap();
+                    assert!(
+                        binding.states[track.current.unwrap()]
+                            .flags
+                            .iter()
+                            .any(|f| f.iter().any(|f| f == "RAPPELLING")),
+                        "stock Ranger selects its rappel clip"
+                    );
+                    if interrupt && !interrupted {
+                        player.world.core_mut().destroy(1).unwrap();
+                        interrupted = true;
+                    }
+                }
+            }
+            assert!(rappelled);
+            if !interrupt {
+                assert!(closed, "Chinook's exit countdown latches DOOR_1_CLOSING");
+            }
+            let core = player.world.core();
+            assert!(
+                !core.object(10).unwrap().conditions.loaded,
+                "last passenger left"
+            );
+            assert_eq!(
+                core.object(10).unwrap().conditions.contain_door_open,
+                (humvee_door > 0).then_some(false),
+                "ground exit follows the configured door duration"
+            );
+            assert!(
+                !core.object(2).unwrap().conditions.rappelling,
+                "landing or interruption clears RAPPELLING"
+            );
+            if !interrupt {
+                assert!(!core.object(1).unwrap().conditions.loaded);
+            }
+        }
+    }
+
+    /// Local integration: a veteran's pilot switches from FREEFALL to
+    /// PARACHUTING and clears both conditions when released on the ground.
+    #[test]
+    fn pilot_conditions_follow_canopy_opening_and_landing() {
+        let profile = rsage_assets::profile::local().expect("installed stock profile");
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, player, unit, position| {
+            serde_json::json!({
+                "id": id, "player": player, "unit": unit, "position": position,
+                "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 2180,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 1, "AmericaVehicleComanche", [350.0, 500.0, 40.0]),
+                object(2, 2, "AmericaTankCrusader", [750.0, 500.0, 40.0]),
+                object(3, 2, "AmericaInfantryRanger", [760.0, 650.0, 40.0]),
+                object(4, 2, "AmericaInfantryRanger", [770.0, 660.0, 40.0]),
+                object(5, 2, "AmericaPowerPlant", [1150.0, 750.0, 41.25]),
+                object(6, 2, "AmericaPatriotBattery", [1250.0, 450.0, 40.0])],
+            "messages": [
+                {"tick": 0, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
+                {"tick": 5, "player": 1, "message": {"type": "do_move_to", "position": [400.0, 500.0, 0.0]}},
+                {"tick": 120, "player": 1, "message": {"type": "do_attack_object", "target": 2}},
+                {"tick": 800, "player": 1, "message": {"type": "do_attack_object", "target": 3}},
+                {"tick": 1600, "player": 1, "message": {"type": "do_move_to", "position": [1150.0, 450.0, 0.0]}}
+            ],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let (mut freefall, mut opened) = (false, false);
+        for _ in 0..2180 {
+            player.single_step();
+            let core = player.world.core();
+            if let Some(pilot) = core.object(53) {
+                let c = &pilot.conditions;
+                assert!(!(c.freefall && c.parachuting));
+                freefall |= c.freefall;
+                opened |= c.parachuting;
+                if c.parachuting {
+                    assert!(core.object(52).unwrap().conditions.parachuting);
+                }
+                if core.tick() == 2170 {
+                    assert_eq!(core.contained_by(53), None);
+                    assert!(!c.freefall && !c.parachuting);
+                }
+            }
+        }
+        assert!(
+            freefall && opened,
+            "pilot passed through both descent phases"
+        );
+        assert!(player.world.core().object(53).is_some());
+        assert!(player.world.core().object(52).is_none());
+    }
+
     /// Local stock-data integration: a Tomahawk loses its visible missile while
     /// Weapon::getRemainingAmmo reports a reload, then restores it at the deadline.
     #[test]

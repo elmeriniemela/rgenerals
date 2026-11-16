@@ -9,6 +9,11 @@ impl World {
             .is_some_and(|o| self.templates[o.template].is_kind_of("CAN_RAPPEL"))
     }
     pub(super) fn apply_rappel_effects(&mut self, id: u32, effects: &ai::Effects) {
+        if let Some(rappelling) = effects.rappelling
+            && let Some(index) = self.index(id)
+        {
+            self.objects[index].as_mut().unwrap().conditions.rappelling = rappelling;
+        }
         if let Some((_, physics)) = self.physics.get_mut(&id) {
             if effects.reset_physics {
                 physics.reset_dynamic_physics();

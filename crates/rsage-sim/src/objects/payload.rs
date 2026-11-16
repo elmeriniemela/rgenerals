@@ -1461,6 +1461,19 @@ impl World {
                 p.opened = true;
             }
         }
+        let opened = p.opened;
+        if let Some(index) = self.index(id) {
+            let c = &mut self.objects[index].as_mut().unwrap().conditions;
+            if opened {
+                c.freefall = false;
+                c.parachuting = true;
+            }
+        }
+        if let Some(index) = self.index(rider) {
+            let c = &mut self.objects[index].as_mut().unwrap().conditions;
+            c.freefall = !opened;
+            c.parachuting = opened;
+        }
         let e = self
             .terrain
             .as_ref()

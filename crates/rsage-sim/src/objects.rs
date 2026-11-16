@@ -1191,6 +1191,21 @@ pub struct Conditions {
     /// Spectre's orbit opens the gun door; insertion/departure closes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spectre_door_open: Option<bool>,
+    /// TransportContain's first/last rider transitions (not generic OpenContain).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub loaded: bool,
+    /// OpenContain's exit-door countdown; closing remains set after expiry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contain_door_open: Option<bool>,
+    /// AIRappelState entry/exit, including interrupted combat drops.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rappelling: bool,
+    /// ParachuteContain's rider before the canopy opens.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub freefall: bool,
+    /// ParachuteContain's opened canopy and its rider until removal.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub parachuting: bool,
 }
 /// A place where the original would continue into a subsystem not ported yet.
 /// Diagnostic only: not part of authoritative state or checksums.

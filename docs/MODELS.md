@@ -387,8 +387,10 @@ primary and auxiliary draws, including control rods. Frozen vertex regions survi
 live model changes and destruction; named `MUZZLEFX` meshes are suppressed as in
 `W3DRenderObjectSnapshot`. Their lifetime follows the
 [fog memory rules](VIEWER.md#playing). Bone-attached/specialized draw modules,
-condition-specific and alternate turret bones, and remaining transport/freefall
-draw conditions remain boundaries.
+condition-specific and alternate turret bones remain boundaries. Shared bindings
+also consume [transport/rappel](TRANSPORT.md#lifecycle) and
+[parachute](AIRCRAFT.md#payload-delivery) conditions. Cliff-climbing/rappelling
+and physical freefall after canopy destruction remain boundaries.
 
 `Drawable::updateDrawableClipStatus` feeds each installed weapon slot's
 `Weapon::getRemainingAmmo`/`getClipSize` into every primary and plain auxiliary

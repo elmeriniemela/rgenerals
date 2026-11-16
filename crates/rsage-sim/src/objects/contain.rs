@@ -25,6 +25,9 @@ pub struct TransportData {
     pub allow_enemies: bool,
     pub allow_neutral: bool,
     pub exit_delay: u32,
+    /// OpenContain's DoorOpenTime in frames; zero leaves other door users alone.
+    #[serde(default = "default_door_open_time")]
+    pub door_open_time: u32,
     #[serde(default)]
     pub delay_exit_in_air: bool,
     #[serde(default)]
@@ -73,6 +76,10 @@ pub struct TransportData {
     pub overlord: Option<OverlordData>,
 }
 
+fn default_door_open_time() -> u32 {
+    1
+}
+
 /// `OverlordContainModuleData` extras.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -109,6 +116,7 @@ pub struct ContainState {
     pub extra_slots: i32,
     pub exit_not_busy: u32,
     pub which_exit: i32,
+    pub door_close_countdown: u32,
     /// GarrisonContain: the rider at each garrison point (and its target) and the
     /// structure's original owner.
     pub points: Vec<Option<(u32, Option<u32>)>>,
@@ -675,6 +683,7 @@ impl World {
             });
         state.riders.push(rider);
         state.extra_slots += slots - 1;
+        self.update_loaded_condition(ci);
         let enclosing = self.enclosing_container_for(container, rider);
         // addOrRemoveObjFromWorld(rider, false): out of the partition and the
         // pathfinder (AI groups are per command here, so leaveGroup has nothing to do).
@@ -694,6 +703,11 @@ impl World {
         o.held = true;
         o.contained_by = Some(container);
         o.contained_frame = self.tick;
+        if self.is_parachute(container) {
+            let c = &mut self.objects[ri].as_mut().unwrap().conditions;
+            c.parachuting = false;
+            c.freefall = true;
+        }
         // Object::onContainedBy: relook (a garrison looks on, a transport does not).
         self.handle_shroud(rider);
         if self
@@ -721,11 +735,19 @@ impl World {
             selection.retain(|&s| s != rider);
         }
     }
-    /// `TransportContain::update`: passengers regenerate; OpenContain's door timer
-    /// and wanters list are presentation/unported.
+    /// `TransportContain::update` and its OpenContain door timer.
     pub(super) fn update_transport(&mut self, index: usize) -> u32 {
         let data = self.transport_data(index).unwrap();
         let id = self.objects[index].as_ref().unwrap().actor.id;
+        let c = self.objects[index].as_mut().unwrap();
+        if let Some(state) = &mut c.contain
+            && state.door_close_countdown > 0
+        {
+            state.door_close_countdown -= 1;
+            if state.door_close_countdown == 0 {
+                c.conditions.contain_door_open = Some(false);
+            }
+        }
         // TransportContain::update: createPayload once.
         if let Some((unit, count)) = &data.initial_payload
             && !self.objects[index].as_ref().unwrap().payload_created
@@ -858,6 +880,8 @@ impl World {
             return;
         };
         state.riders.remove(slot);
+        self.update_loaded_condition(ci);
+        self.open_contain_door(ci, data.door_open_time);
         let c = self.objects[ci].as_ref().unwrap();
         let (container_position, container_template) = (c.position, c.template);
         let container_angle = self
@@ -1211,6 +1235,12 @@ impl World {
             return;
         };
         state.riders.remove(slot);
+        self.update_loaded_condition(ci);
+        if self.is_parachute(container) {
+            let c = &mut self.objects[ri].as_mut().unwrap().conditions;
+            c.freefall = false;
+            c.parachuting = false;
+        }
         let c = self.objects[ci].as_ref().unwrap();
         let container_position = c.position;
         let template = self.objects[ri].as_ref().unwrap().template;
@@ -1251,6 +1281,24 @@ impl World {
         }
         if scatter {
             self.scatter_to_nearby_position(ci, ri);
+        }
+    }
+    /// TransportContain::onContaining/onRemoving. OpenContain subclasses such as
+    /// garrisons, tunnels and hospitals never set LOADED.
+    fn update_loaded_condition(&mut self, ci: usize) {
+        if self
+            .transport_data(ci)
+            .is_some_and(|d| d.garrison.is_none() && d.tunnel.is_none() && d.heal.is_none())
+        {
+            let o = self.objects[ci].as_mut().unwrap();
+            o.conditions.loaded = o.contain.as_ref().is_some_and(|s| !s.riders.is_empty());
+        }
+    }
+    fn open_contain_door(&mut self, ci: usize, frames: u32) {
+        let o = self.objects[ci].as_mut().unwrap();
+        o.contain.as_mut().unwrap().door_close_countdown = frames;
+        if frames != 0 {
+            o.conditions.contain_door_open = Some(true);
         }
     }
     /// `OpenContain::scatterToNearbyPosition` (two logic draws).

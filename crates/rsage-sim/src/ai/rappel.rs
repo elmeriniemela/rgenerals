@@ -56,6 +56,7 @@ impl<W: World> Bound<'_, '_, W> {
         if !self.world.can_rappel(self.id) {
             return sm::FAILURE;
         }
+        self.effects.rappelling = Some(true);
         let (Some(m), Some(c)) = (self.motion.as_deref_mut(), self.ctx.as_deref_mut()) else {
             return sm::FAILURE;
         };

@@ -517,7 +517,17 @@ impl Binding {
                 if c.special_damaged {
                     flags.push("SPECIAL_DAMAGED");
                 }
-                if let Some(open) = c.spectre_door_open {
+                for (set, flag) in [
+                    (c.loaded, "LOADED"),
+                    (c.rappelling, "RAPPELLING"),
+                    (c.freefall, "FREEFALL"),
+                    (c.parachuting, "PARACHUTING"),
+                ] {
+                    if set {
+                        flags.push(flag);
+                    }
+                }
+                if let Some(open) = c.spectre_door_open.or(c.contain_door_open) {
                     flags.push(if open {
                         "DOOR_1_OPENING"
                     } else {

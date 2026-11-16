@@ -32,6 +32,16 @@ during a sleepy update queues destruction until that update completes. Physics a
 locomotors do not run for riders while out of the world; damage events raised in death callbacks are emitted
 at the end of the frame.
 
+`TransportContain::onContaining/onRemoving` sets `LOADED` while at least one
+passenger remains. OpenContain-derived garrisons, tunnels and hospitals do not
+inherit that setter. `OpenContain::exitObjectViaDoor` sets `DOOR_1_OPENING` for
+`DoorOpenTime`, then `update` replaces it with the latched `DOOR_1_CLOSING`.
+Zero duration leaves door conditions alone, as required by payload transports.
+These authoritative conditions feed primary and plain auxiliary draw bindings.
+Source-derived local integration: the headless viewer test
+`transport_conditions_follow_loading_doors_and_rappel_exit` checks boarding,
+last-passenger exit and the Chinook/Humvee door closing latches.
+
 ## Portable turrets
 
 `OverlordContain` creates its `PayloadTemplateName` objects on the carrier's first
@@ -62,7 +72,7 @@ Spectre's portable-only HelixContain is covered in [AIRCRAFT](AIRCRAFT.md#spectr
 A held rider's pursue/approach states (it simply cannot fire out of range), model-condition fire-point
 redeploys, `PassengersInTurret`, transport object-attack orders passed to passengers,
 stealth garrisons, ground entry into enemy-held
-containers, door animation and sounds,
+containers, transport sounds,
 the rider cameos on exit buttons (the viewer labels them with the rider's template).
 
 ## Chinook transport flight
@@ -87,7 +97,7 @@ covers Gattling fire and rider cleanup. These use stock data through player mess
 
 Not ported: healing at airfields, scripted move-and-evacuate,
 Chinook passenger attack forwarding and Combat Chinook behavior, bridge landing
-layers, door animations and rotor presentation. Landing currently uses ground terrain.
+layers and rotor presentation. Landing currently uses ground terrain.
 
 ### Combat drop
 
@@ -110,6 +120,10 @@ outside rappellers' states; passengers still inside follow the transport-death r
 building kills up to two enemy occupants. Killing two also kills the attacker;
 otherwise it enters if capacity permits, or scatters to ground and follows an
 exit path. Destruction of the target during descent redirects the rider to terrain.
+Entry sets `RAPPELLING`; every exit, including interruption, clears it. The shared
+draw binding selects the stock Ranger's rappel animation. The headless viewer
+test `transport_conditions_follow_loading_doors_and_rappel_exit` checks normal
+completion and transport disappearance during descent.
 
 Local integration evidence: `transport::chinook_combat_drop_terrain_and_deferred_orders`
 checks the player terrain drop, non-rappelling passengers and latest-order deferral;
@@ -117,7 +131,7 @@ checks the player terrain drop, non-rappelling passengers and latest-order defer
 `chinook_combat_drop_transport_loss` covers interception and rider survival/cleanup.
 These are stock-data `play` tests, not stock-executable comparisons.
 
-Not ported: rope rendering, RAPPELLING model-condition animation and combat-drop FX,
+Not ported: rope rendering and combat-drop FX,
 or bridge landing layers. Ropes use pristine model bones rather than animation-dependent
 bone transforms.
 
