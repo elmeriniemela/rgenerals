@@ -986,31 +986,7 @@ fn prepare(
     view.art = ui_art::Art::load(vfs, &player.control_bar, image)?;
     let camera = player.control_bar.camera;
     view.stock_camera = (camera[0] > 0.0 && camera[2] > 0.0).then_some(camera);
-    for (unit, (name, animation)) in &player.control_bar.scaffolds {
-        let path = format!("art/w3d/{}.w3d", name.to_ascii_lowercase());
-        let model = rsage_assets::w3d::load(vfs, &path)
-            .map_err(|e| format!("{unit}: scaffold {name}: {e}"))?;
-        let mut plan = model::prepare(&model);
-        // Stock PARTIALLY_CONSTRUCTED uses MANUAL / START_FRAME_LAST.
-        if let Some(animation) = animation {
-            let path = rifle::clip_path(animation)?;
-            let clip = rsage_assets::w3d::animation::load(vfs, &path, &model)
-                .map_err(|e| format!("{unit}: scaffold animation {animation}: {e}"))?;
-            let pose = rsage_assets::w3d::animation::sample(
-                &model,
-                &clip.clip,
-                clip.clip.frame_count.saturating_sub(1) as f32,
-            )
-            .map_err(|e| e.to_string())?;
-            model::write_pose(&mut plan.vertices, &pose);
-        }
-        view.static_models.push(terrain::StaticModel {
-            unit: format!("{unit}:SCAFFOLD"),
-            model,
-            plan,
-            anim: None,
-        });
-    }
+    load_auxiliary_models(vfs, &player, &mut view)?;
     view.inspect = inspect;
     view.update_fog(&player);
     attach_model_states(vfs, &mut player, &mut view);
@@ -1021,6 +997,67 @@ fn prepare(
     view.update_actor_poses(&player)?;
     view.focus_positions(&focus);
     Ok((player, view))
+}
+
+fn auxiliary_draw<'a>(
+    bar: &'a rsage_scenario::templates::ControlBar,
+    key: &str,
+) -> Option<&'a rsage_sim::objects::DrawData> {
+    let (unit, module) = key.split_once(':')?;
+    if module == "SCAFFOLD" {
+        return bar.scaffolds.get(unit);
+    }
+    let index: usize = module.strip_prefix("DRAW")?.parse().ok()?;
+    bar.additional_draws.get(unit)?.get(index)
+}
+fn load_auxiliary_models(
+    vfs: &rsage_assets::vfs::VirtualFileSystem,
+    player: &Playback,
+    view: &mut terrain::View,
+) -> Result<(), String> {
+    // Scaffolds are independent W3DModelDraw modules, including their invisible
+    // default, awaiting/partial/sold states and keyed erection/teardown clips.
+    let scaffolds = player
+        .control_bar
+        .scaffolds
+        .iter()
+        .map(|(unit, draw)| (format!("{unit}:SCAFFOLD"), draw));
+    let additional = player
+        .control_bar
+        .additional_draws
+        .iter()
+        .flat_map(|(unit, draws)| {
+            draws
+                .iter()
+                .enumerate()
+                .map(move |(i, draw)| (format!("{unit}:DRAW{i}"), draw))
+        });
+    for (key, draw) in scaffolds.chain(additional) {
+        let names: std::collections::BTreeSet<_> = draw
+            .condition_models
+            .iter()
+            .chain(&draw.transitions)
+            .map(|s| s.model.to_ascii_lowercase())
+            .filter(|n| !n.is_empty())
+            .collect();
+        for name in names {
+            let path = format!("art/w3d/{name}.w3d");
+            let model =
+                rsage_assets::w3d::load(vfs, &path).map_err(|e| format!("{key}: {name}: {e}"))?;
+            let plan = model::prepare(&model);
+            view.static_models.push(terrain::StaticModel {
+                unit: if name.eq_ignore_ascii_case(&draw.model) {
+                    key.clone()
+                } else {
+                    terrain::condition_key(&key, &name)
+                },
+                model,
+                plan,
+                anim: None,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Load each state's clips against its own model; every actor keeps its own
@@ -1037,13 +1074,13 @@ fn attach_model_states(
     > = Default::default();
     for m in &mut view.static_models {
         let unit = m.unit.split(":@").next().unwrap_or(&m.unit);
-        let Some(draw) = templates
-            .iter()
-            .find(|t| t.name == unit)
-            .and_then(|t| t.draw.as_ref())
-        else {
-            continue;
-        };
+        let draw = auxiliary_draw(&player.control_bar, unit).or_else(|| {
+            templates
+                .iter()
+                .find(|t| t.name == unit)
+                .and_then(|t| t.draw.as_ref())
+        });
+        let Some(draw) = draw else { continue };
         m.anim = prepare_model_anim(vfs, &m.model, draw, metrics.entry(unit.into()).or_default());
     }
     if let (Some(units), Some(model)) = (&view.primary_units, &view.model) {
@@ -1075,10 +1112,13 @@ fn attach_model_states(
         .is_some_and(|l| l.time_of_day == 4);
     let inputs = draw_state::Inputs::new(&player.world);
     for (unit, metrics) in metrics {
+        let parent = unit.split(':').next().unwrap_or(&unit);
         let indices: Vec<_> = (0..templates.len())
-            .filter(|&t| templates[t].name == unit)
+            .filter(|&t| templates[t].name == parent)
             .collect();
-        let draw = templates[indices[0]].draw.clone().unwrap();
+        let draw = auxiliary_draw(&player.control_bar, &unit)
+            .cloned()
+            .unwrap_or_else(|| templates[indices[0]].draw.clone().unwrap());
         let mut binding = draw_state::Binding::new(draw, metrics, indices, night);
         binding.step(&player.world, &inputs);
         player.model_states.push((unit, binding));
@@ -1534,6 +1574,270 @@ mod installed_team_preparation {
         assert!(
             plant_binding.tracks[0].frame > survivor_frame,
             "a survivor keeps its animation time after deletion"
+        );
+    }
+
+    fn lifecycle_world(
+        vfs: &rsage_assets::vfs::VirtualFileSystem,
+    ) -> (crate::playback::Playback, crate::terrain::View) {
+        let object = |id, unit, position| {
+            serde_json::json!({"id": id, "player": 1, "unit": unit, "position": position,
+            "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 1450,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, "AmericaVehicleDozer", [350.0, 500.0, 60.0]),
+                object(2, "AmericaWarFactory", [1050.0, 500.0, 40.0]),
+                object(4, "AmericaPowerPlant", [800.0, 900.0, 40.0])],
+            "messages": [
+                {"tick": 0, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [2]}},
+                {"tick": 5, "player": 1, "message": {"type": "queue_unit_create", "unit": "AmericaVehicleHumvee", "production_id": 1}},
+                {"tick": 20, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
+                {"tick": 30, "player": 1, "message": {"type": "dozer_construct", "unit": "AmericaPowerPlant", "position": [600.0, 500.0, 0.0], "angle": 0.0}},
+                {"tick": 400, "player": 1, "message": {"type": "do_stop"}},
+                {"tick": 600, "player": 1, "message": {"type": "resume_construction", "target": 5}},
+                {"tick": 1200, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [5]}},
+                {"tick": 1201, "player": 1, "message": {"type": "sell"}}],
+            "construction": {"players": [{"player": 1, "money": 10000}], "shroud_disabled": true}
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let map =
+            rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
+        let mut view = crate::terrain::View::new(map, None);
+        for template in player.templates.iter().filter(|t| {
+            [
+                "AmericaVehicleDozer",
+                "AmericaPowerPlant",
+                "AmericaWarFactory",
+                "AmericaSupplyCenter",
+            ]
+            .contains(&t.name.as_str())
+        }) {
+            let draw = template.draw.as_ref().unwrap();
+            let names: std::collections::BTreeSet<_> = draw
+                .condition_models
+                .iter()
+                .chain(&draw.transitions)
+                .map(|s| s.model.to_ascii_lowercase())
+                .filter(|s| !s.is_empty())
+                .collect();
+            for name in names {
+                let model = rsage_assets::w3d::load(vfs, &format!("art/w3d/{name}.w3d")).unwrap();
+                let plan = crate::model::prepare(&model);
+                view.static_models.push(crate::terrain::StaticModel {
+                    unit: if name.eq_ignore_ascii_case(&draw.model) {
+                        template.name.clone()
+                    } else {
+                        crate::terrain::condition_key(&template.name, &name)
+                    },
+                    model,
+                    plan,
+                    anim: None,
+                });
+            }
+        }
+        super::load_auxiliary_models(vfs, &player, &mut view).unwrap();
+        super::attach_model_states(vfs, &mut player, &mut view);
+        (player, view)
+    }
+    /// Source-derived lifecycle expectations on stock Tournament Desert data.
+    /// The factory publishes before queue progress; an interrupted site keeps its
+    /// active flags, and sale duration is applied at entry and the zero crossing.
+    #[test]
+    fn construction_sale_and_factory_doors_follow_source_lifecycles() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let (mut player, mut view) = lifecycle_world(vfs);
+        let has = |s: &rsage_sim::objects::ConditionModel, flag: &str| {
+            s.flags.iter().any(|set| set.iter().any(|f| f == flag))
+        };
+        let mut stopped = None;
+        let mut door_states = std::collections::BTreeSet::new();
+        let mut delayed_open = false;
+        let mut deferred_inactive = false;
+        let mut crossed_zero = false;
+        let mut erected = false;
+        let mut previous_sale = None;
+        for tick in 1..=1450 {
+            player.single_step();
+            assert_eq!(player.world.tick(), tick);
+            let core = player.world.core();
+            let q = &core.production_report().unwrap().queues[&2];
+            let door = &q.doors[0];
+            let phase = &q.phase.doors[0];
+            let (_, factory) = player
+                .model_states
+                .iter()
+                .find(|(u, b)| {
+                    u.starts_with("AmericaWarFactory:DRAW")
+                        && b.draw
+                            .condition_models
+                            .iter()
+                            .any(|s| has(s, "DOOR_1_OPENING"))
+                })
+                .unwrap();
+            let ft = factory.tracks.iter().find(|t| t.id == 2).unwrap();
+            let fs = factory.state(ft).unwrap();
+            if door.opened != 0 && door.opened == tick - 1 {
+                assert_eq!(
+                    phase.opened, 0,
+                    "new opening request waits for the next publication point"
+                );
+                assert!(!q.phase.complete);
+                delayed_open = true;
+            }
+            let flag = if phase.opened != 0 {
+                Some("DOOR_1_OPENING")
+            } else if phase.wait_open != 0 {
+                Some("DOOR_1_WAITING_OPEN")
+            } else if phase.closed != 0 {
+                Some("DOOR_1_CLOSING")
+            } else {
+                None
+            };
+            if let Some(flag) = flag {
+                assert!(has(fs, flag), "tick {tick}: {flag} in {:?}", fs.flags);
+                door_states.insert(flag);
+            }
+            if q.entries.is_empty() && q.phase.active {
+                assert!(
+                    phase.wait_open != 0,
+                    "the last unit exits through the open door"
+                );
+                deferred_inactive = true;
+            }
+            if tick < 400 {
+                let (_, scaffold) = player
+                    .model_states
+                    .iter()
+                    .find(|(u, _)| u == "AmericaPowerPlant:SCAFFOLD")
+                    .unwrap();
+                erected |= scaffold.tracks.iter().any(|t| {
+                    t.id == 5 && scaffold.state(t).is_some_and(|s| s.transition.is_some())
+                });
+            }
+            if [31, 401, 600, 1000, 1202].contains(&tick) {
+                let site = core
+                    .construction_report()
+                    .unwrap()
+                    .sites
+                    .get(&5)
+                    .unwrap_or_else(|| {
+                        panic!(
+                            "tick {tick}: sites {:?}; boundaries {:?}",
+                            core.construction_report().unwrap().sites,
+                            core.boundaries()
+                        )
+                    });
+                let (_, body) = player
+                    .model_states
+                    .iter()
+                    .find(|(u, _)| u == "AmericaPowerPlant")
+                    .unwrap();
+                let bt = body.tracks.iter().find(|t| t.id == 5).unwrap();
+                let state = body.state(bt).unwrap();
+                let (_, scaffold) = player
+                    .model_states
+                    .iter()
+                    .find(|(u, _)| u == "AmericaPowerPlant:SCAFFOLD")
+                    .unwrap();
+                let st = scaffold.tracks.iter().find(|t| t.id == 5).unwrap();
+                let sc = scaffold.state(st).unwrap();
+                match tick {
+                    31 => {
+                        assert!(site.awaiting);
+                        assert!(has(state, "AWAITING_CONSTRUCTION"));
+                        assert!(
+                            sc.model.is_empty(),
+                            "the scaffold's default is hidden until partial construction: {:?}",
+                            sc.flags
+                        );
+                    }
+                    401 => {
+                        assert!(
+                            site.active
+                                && site.partial
+                                && site.percent > 0.0
+                                && site.percent < 100.0
+                        );
+                        assert!(
+                            !has(state, "DAMAGED") && !has(state, "REALLYDAMAGED"),
+                            "incomplete health must not choose damaged art"
+                        );
+                        stopped = Some(site.percent);
+                        assert_eq!(sc.animation_mode, "MANUAL");
+                        let clip = &scaffold.metrics[scaffold.clip(st).unwrap()];
+                        assert_eq!(st.frame, clip.frames.saturating_sub(1) as f32);
+                    }
+                    600 => {
+                        assert_eq!(site.percent, stopped.unwrap());
+                        assert!(site.active && site.partial);
+                    }
+                    1000 => {
+                        assert!(!site.under_construction);
+                        assert!(sc.model.is_empty(), "completed scaffolding is invisible");
+                    }
+                    1202 => {
+                        assert!(core.construction_percent(5) > 0.0);
+                        let metrics = &scaffold.metrics[scaffold.clip(st).unwrap()];
+                        let expected = metrics.frames as f32 * 1000.0 / metrics.fps as f32 / 1500.0;
+                        assert!((st.multiplier - expected).abs() < 0.00001);
+                    }
+                    _ => unreachable!(),
+                }
+                let checksum = core.checksum();
+                view.update_actor_poses(&player).unwrap();
+                assert_eq!(player.world.core().checksum(), checksum);
+            }
+            let sale = core
+                .selling()
+                .into_iter()
+                .find(|(id, _)| *id == 5)
+                .map(|(_, p)| p);
+            if let (Some(previous), Some(percent)) = (previous_sale, sale)
+                && previous > 0.0
+                && percent <= 0.0
+            {
+                let (_, scaffold) = player
+                    .model_states
+                    .iter()
+                    .find(|(u, _)| u == "AmericaPowerPlant:SCAFFOLD")
+                    .unwrap();
+                let track = scaffold.tracks.iter().find(|t| t.id == 5).unwrap();
+                let target = track
+                    .pending
+                    .map(|i| &scaffold.states[i])
+                    .unwrap_or_else(|| scaffold.state(track).unwrap());
+                assert!(
+                    target.model.is_empty(),
+                    "SOLD clears the partial flags and targets the invisible default"
+                );
+                assert!(
+                    scaffold.state(track).unwrap().transition.is_some(),
+                    "the stock scaffold plays its teardown transition first"
+                );
+                let metrics = &scaffold.metrics[scaffold.clip(track).unwrap()];
+                let expected = metrics.frames as f32 * 1000.0 / metrics.fps as f32 / 1500.0;
+                assert!((track.multiplier - expected).abs() < 0.00001);
+                crossed_zero = true;
+            }
+            previous_sale = sale;
+        }
+        assert!(delayed_open && deferred_inactive && crossed_zero && erected);
+        assert_eq!(
+            door_states,
+            ["DOOR_1_OPENING", "DOOR_1_WAITING_OPEN", "DOOR_1_CLOSING"]
+                .into_iter()
+                .collect()
+        );
+        assert!(
+            player.world.core().object(5).is_none(),
+            "sale completes without a lingering body/scaffold actor"
         );
     }
 
@@ -2007,15 +2311,28 @@ mod installed_team_preparation {
             .expect("stock scaffold loaded");
         view.update_fog(&player);
         let (_, instances) = view.instances(&player, None);
+        let scaffold_y = |instances: &[crate::terrain::Instance]| {
+            instances
+                .iter()
+                .find(|i| {
+                    i.position[0] == spot[0]
+                        && i.position[2] == spot[1]
+                        && i.position[1] > -10_000.0
+                })
+                .map(|i| i.position[1])
+        };
         assert_eq!(
-            instances[scaffold].len(),
-            1,
-            "placing a building draws scaffolding immediately"
+            scaffold_y(&instances[scaffold]),
+            None,
+            "the scaffold remains hidden while the site awaits its builder"
         );
-        assert_eq!(
-            instances[scaffold][0].position[1],
-            crate::terrain::FOOT + spot[2]
-        );
+        let step = |player: &mut crate::playback::Playback| {
+            player.world.step(|_| {});
+            let inputs = crate::draw_state::Inputs::new(&player.world);
+            for (_, binding) in &mut player.model_states {
+                binding.step(&player.world, &inputs);
+            }
+        };
         // A placement ghost of an animated template that already has actors still
         // gets its own pose region, so it draws.
         view.update_actor_poses(&player).unwrap();
@@ -2066,17 +2383,23 @@ mod installed_team_preparation {
                 .expect("construction body drawn")
                 .position[1]
         };
+        for _ in 0..300 {
+            if player.world.core().construction_report().unwrap().sites[&site].partial {
+                break;
+            }
+            step(&mut player);
+        }
         let initial_height = body_y(&view, &player);
         for _ in 0..250 {
-            player.world.step(|_| {});
+            step(&mut player);
         }
         assert!(
             body_y(&view, &player) > initial_height,
             "the building rises inside the stationary scaffold"
         );
         assert_eq!(
-            view.instances(&player, None).1[scaffold][0].position[1],
-            crate::terrain::FOOT + spot[2]
+            scaffold_y(&view.instances(&player, None).1[scaffold]),
+            Some(crate::terrain::FOOT + spot[2])
         );
         // Stop the Dozer, then right click the unfinished building on screen to resume.
         let percent = |player: &crate::playback::Playback| {
@@ -2093,11 +2416,11 @@ mod installed_team_preparation {
         .unwrap();
         input::send(&mut player, Message::DoStop).unwrap();
         for _ in 0..30 {
-            player.world.step(|_| {});
+            step(&mut player);
         }
         let stopped = percent(&player);
         for _ in 0..30 {
-            player.world.step(|_| {});
+            step(&mut player);
         }
         assert_eq!(percent(&player), stopped, "a stopped Dozer stops building");
         // Walk it away so it does not stand between the camera and the site.
@@ -2109,7 +2432,7 @@ mod installed_team_preparation {
         )
         .unwrap();
         for _ in 0..150 {
-            player.world.step(|_| {});
+            step(&mut player);
         }
         view.camera.set_look_at([spot[0], spot[1]]);
         // Look south at it, so the Command Center south of the site is behind it.
@@ -2148,7 +2471,7 @@ mod installed_team_preparation {
         assert_eq!(resume, Some(Message::ResumeConstruction { target: site }));
         input::send(&mut player, resume.unwrap()).unwrap();
         for _ in 0..150 {
-            player.world.step(|_| {});
+            step(&mut player);
         }
         assert!(
             percent(&player) > stopped,
@@ -2156,14 +2479,14 @@ mod installed_team_preparation {
         );
         // Complete through the shared command path, without changing the scenario's limit.
         for _ in 0..750 {
-            player.world.step(|_| {});
+            step(&mut player);
         }
         assert!(
             !player.world.core().construction_report().unwrap().sites[&site].under_construction
         );
         view.update_fog(&player);
         assert!(
-            view.instances(&player, None).1[scaffold].is_empty(),
+            scaffold_y(&view.instances(&player, None).1[scaffold]).is_none(),
             "completion removes scaffolding"
         );
         player.restart();

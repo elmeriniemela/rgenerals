@@ -1,6 +1,9 @@
 //! Client-only W3DModelDraw condition selection and animation state transitions.
 use rsage_sim::objects::{ConditionModel, DrawData};
 use std::collections::BTreeMap;
+mod doors;
+/// BuildAssistant's TOTAL_FRAMES_TO_SELL_OBJECT / 2.
+const SELL_ANIMATION_FRAMES: u32 = 45;
 
 /// `SparseMatchFinder::findBestInfoSlow`: aliases are examined last first.
 pub fn matched(draw: &DrawData, flags: &[&str]) -> Option<usize> {
@@ -42,6 +45,7 @@ pub struct Track {
     complete: bool,
     backwards: bool,
     random: u32,
+    sell_phase: u8,
 }
 impl Track {
     fn new(id: u32) -> Self {
@@ -59,6 +63,7 @@ impl Track {
             complete: true,
             backwards: false,
             random: id.wrapping_add(0x9e3779b9).max(1),
+            sell_phase: 0,
         }
     }
     // Presentation RNG, independent of the authoritative random streams.
@@ -73,12 +78,14 @@ impl Track {
 pub struct Inputs {
     conditions: Vec<rsage_sim::objects::Conditions>,
     motion: Vec<(bool, f32)>,
+    selling: BTreeMap<u32, f32>,
 }
 impl Inputs {
     pub fn new(world: &rsage_scenario::World) -> Self {
         Self {
             conditions: world.conditions().unwrap_or_default(),
             motion: crate::rifle::motion_inputs(world),
+            selling: world.core().selling().into_iter().collect(),
         }
     }
 }
@@ -232,11 +239,34 @@ impl Binding {
         self.adjust(track, previous, fraction);
         true
     }
+    /// W3DModelDraw::setAnimationLoopDuration, including ceil to milliseconds.
+    fn set_duration(&self, track: &mut Track, frames: u32) {
+        let Some(metrics) = self.metrics(track) else {
+            return;
+        };
+        let desired = (frames as f32 * (1000.0 / 30.0)).ceil();
+        let natural = metrics.frames as f32 * 1000.0 / metrics.fps as f32;
+        if desired > 0.0 && natural > 0.0 {
+            track.multiplier = natural / desired;
+        }
+    }
     pub fn step_track(&self, track: &mut Track, flags: &[&str], speed: f32) {
+        self.step_track_duration(track, flags, speed, None);
+    }
+    fn step_track_duration(
+        &self,
+        track: &mut Track,
+        flags: &[&str],
+        speed: f32,
+        duration: Option<u32>,
+    ) {
         let Some(requested) = matched(&self.draw, flags) else {
             return;
         };
         let mut changed = self.request(track, requested);
+        if let Some(duration) = duration {
+            self.set_duration(track, duration);
+        }
         if track.complete {
             if let Some(next) = track.pending.take() {
                 changed |= self.request(track, next);
@@ -321,7 +351,11 @@ impl Binding {
     }
     pub fn step(&mut self, world: &rsage_scenario::World, inputs: &Inputs) {
         let core = world.core();
-        let Inputs { conditions, motion } = inputs;
+        let Inputs {
+            conditions,
+            motion,
+            selling,
+        } = inputs;
         let mut tracks = std::mem::take(&mut self.tracks);
         tracks.retain(|t| {
             core.object(t.id)
@@ -342,7 +376,17 @@ impl Binding {
                     tracks.len() - 1
                 });
             let mut flags = vec![];
-            match core.damage_state_at(actor.health, world.max_health(actor.id).max(1.0)) {
+            let site = core
+                .construction_report()
+                .and_then(|r| r.sites.get(&actor.id));
+            let sale = selling.get(&actor.id).copied();
+            construction_flags(site, sale, &mut flags);
+            // DozerAIUpdate defers visual damage until construction completes.
+            match if site.is_some_and(|s| s.under_construction) {
+                rsage_sim::objects::body::BodyDamage::Pristine
+            } else {
+                core.damage_state_at(actor.health, world.max_health(actor.id).max(1.0))
+            } {
                 rsage_sim::objects::body::BodyDamage::Pristine => {}
                 rsage_sim::objects::body::BodyDamage::Damaged => flags.push("DAMAGED"),
                 rsage_sim::objects::body::BodyDamage::ReallyDamaged => flags.push("REALLYDAMAGED"),
@@ -365,7 +409,31 @@ impl Binding {
             if core.templates()[object.template].variant_bits & 1 != 0 {
                 flags.push("WEAPONSET_PLAYER_UPGRADE");
             }
+            if let Some(phase) = core
+                .production_report()
+                .and_then(|r| r.queues.get(&actor.id))
+                .map(|q| &q.phase)
+            {
+                if phase.active {
+                    flags.push("ACTIVELY_CONSTRUCTING");
+                }
+                if phase.complete {
+                    flags.push("CONSTRUCTION_COMPLETE");
+                }
+                for (i, d) in phase.doors.iter().enumerate() {
+                    if d.opened != 0 {
+                        flags.push(doors::FLAGS[0][i]);
+                    } else if d.wait_open != 0 {
+                        flags.push(doors::FLAGS[1][i]);
+                    } else if d.closed != 0 {
+                        flags.push(doors::FLAGS[2][i]);
+                    }
+                }
+            }
             if let Some(c) = conditions.get(index) {
+                if c.constructing {
+                    flags.push("ACTIVELY_CONSTRUCTING");
+                }
                 if c.dying {
                     flags.push("DYING");
                 }
@@ -389,11 +457,48 @@ impl Binding {
             if moving {
                 flags.push("MOVING");
             }
-            self.step_track(&mut tracks[at], &flags, speed);
+            let sell_phase = sale.map_or(0, |p| if p > 0.0 { 1 } else { 2 });
+            if sell_phase != 0 && sell_phase != tracks[at].sell_phase {
+                self.step_track_duration(
+                    &mut tracks[at],
+                    &flags,
+                    speed,
+                    Some(SELL_ANIMATION_FRAMES),
+                );
+            } else {
+                self.step_track(&mut tracks[at], &flags, speed);
+            }
+            tracks[at].sell_phase = sell_phase;
         }
         // Mesh instance regions use actor order, even after a deletion or production.
         tracks.sort_by_key(|t| world.actors().iter().position(|a| a.id == t.id));
         self.tracks = tracks;
+    }
+}
+
+/// Construction flags persist on an interrupted site. Selling adds the scaffold
+/// flags, then clears them and sets SOLD at the positive-to-zero crossing.
+fn construction_flags(
+    site: Option<&rsage_sim::construction::Site>,
+    sale: Option<f32>,
+    flags: &mut Vec<&'static str>,
+) {
+    if site.is_some_and(|s| s.awaiting) {
+        flags.push("AWAITING_CONSTRUCTION");
+    }
+    if let Some(percent) = sale {
+        if percent > 0.0 {
+            flags.extend(["PARTIALLY_CONSTRUCTED", "ACTIVELY_BEING_CONSTRUCTED"]);
+        } else {
+            flags.push("SOLD");
+        }
+    } else if let Some(site) = site {
+        if site.partial {
+            flags.push("PARTIALLY_CONSTRUCTED");
+        }
+        if site.active {
+            flags.push("ACTIVELY_BEING_CONSTRUCTED");
+        }
     }
 }
 

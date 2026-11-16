@@ -20,6 +20,23 @@ impl World {
     pub fn selling(&self) -> Vec<(u32, f32)> {
         self.sell_list.iter().map(|s| (s.id, s.percent)).collect()
     }
+    /// Object::getConstructionPercent: complete objects use -1, sold objects use
+    /// BuildAssistant's current countdown even if they have no dozer site record.
+    pub fn construction_percent(&self, id: u32) -> f32 {
+        self.sell_list
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| s.percent)
+            .or_else(|| {
+                self.construction
+                    .as_ref()?
+                    .report
+                    .sites
+                    .get(&id)
+                    .map(|s| s.percent)
+            })
+            .unwrap_or(-1.0)
+    }
     /// `BuildAssistant::sellObject`.
     pub(super) fn sell_object(&mut self, id: u32) {
         let Some(index) = self.index(id) else { return };

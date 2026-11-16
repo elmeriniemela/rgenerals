@@ -25,8 +25,10 @@ pub struct ControlBar {
     pub images: BTreeMap<String, Vec<Entry>>,
     /// Stock MouseCursor definitions, used only by the graphical host.
     pub cursors: BTreeMap<String, Vec<Entry>>,
-    /// Template name -> daytime PARTIALLY_CONSTRUCTED scaffold model and clip.
-    pub scaffolds: BTreeMap<String, (String, Option<String>)>,
+    /// Template name -> auxiliary scaffold draw's complete condition/transition states.
+    pub scaffolds: BTreeMap<String, DrawData>,
+    /// Plain auxiliary draw modules other than scaffolds and control rods.
+    pub additional_draws: BTreeMap<String, Vec<DrawData>>,
     /// Template name -> translated `DisplayName`.
     pub names: BTreeMap<String, String>,
     /// Template name -> `SelectPortrait`, `ButtonImage` and its `UpgradeCameo1..5` (slot, upgrade).
@@ -1068,6 +1070,35 @@ impl Store {
             let Ok(thing) = self.thing(&t.name) else {
                 continue;
             };
+            // Production doors/cranes often live separately from the static body.
+            for module in thing
+                .draws
+                .iter()
+                .skip(1)
+                .filter(|m| m.module.name == "W3DModelDraw")
+            {
+                let fields = &module.module.fields;
+                let scaffold = fields.iter().any(|e| {
+                    matches!(&e.value, Value::Block { args, .. }
+                    if e.token == "ConditionState" && args.as_slice() == ["PARTIALLY_CONSTRUCTED"])
+                });
+                let rods = fields.iter().any(|e| {
+                    matches!(&e.value, Value::Block { args, .. }
+                    if e.token == "ConditionState" && args.as_slice() == ["POWER_PLANT_UPGRADED"])
+                });
+                if !scaffold
+                    && !rods
+                    && !fields
+                        .iter()
+                        .any(|f| f.token == "AttachToBoneInAnotherModule")
+                    && let Ok(draw) = condition_draw(fields)
+                {
+                    bar.additional_draws
+                        .entry(t.name.clone())
+                        .or_default()
+                        .push(draw);
+                }
+            }
             // Auxiliary draw modules hold the scaffolding, separate from the body.
             for module in &thing.draws {
                 if module.module.name != "W3DModelDraw" {
@@ -1081,27 +1112,10 @@ impl Store {
                 if !hidden_default {
                     continue;
                 }
-                for e in &module.module.fields {
-                    if e.token != "ConditionState" {
-                        continue;
-                    }
-                    let Value::Block { args, fields } = &e.value else {
-                        continue;
-                    };
-                    if args.as_slice() != ["PARTIALLY_CONSTRUCTED"] {
-                        continue;
-                    }
-                    let field = |name| {
-                        fields
-                            .iter()
-                            .find(|e| e.token == name)
-                            .and_then(|e| text(&e.value))
-                    };
-                    if let Some(model) = field("Model").filter(|m| !m.eq_ignore_ascii_case("None"))
-                    {
-                        bar.scaffolds
-                            .insert(t.name.clone(), (model, field("Animation")));
-                    }
+                let is_scaffold = module.module.fields.iter().any(|e| matches!(&e.value,
+                    Value::Block { args, .. } if e.token == "ConditionState" && args.as_slice() == ["PARTIALLY_CONSTRUCTED"]));
+                if is_scaffold && let Ok(draw) = condition_draw(&module.module.fields) {
+                    bar.scaffolds.insert(t.name.clone(), draw);
                 }
             }
             if let Some(name) = thing
@@ -2313,35 +2327,8 @@ fn token(value: &Value) -> Option<&str> {
         _ => None,
     }
 }
-/// Default model and plain primary-weapon animation of the first W3DModelDraw (or
-/// subclass: truck, tank, Overlord, supply pile; the pile's box hiding is not ported).
-pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData>> {
-    let Some(module) = thing.draws.iter().find(|m| {
-        matches!(
-            m.module.name.as_str(),
-            "W3DModelDraw"
-                | "W3DTruckDraw"
-                | "W3DTankDraw"
-                | "W3DOverlordTankDraw"
-                | "W3DOverlordTruckDraw"
-                | "W3DOverlordAircraftDraw"
-                | "W3DDependencyModelDraw"
-                | "W3DScienceModelDraw"
-                | "W3DPoliceCarDraw"
-                | "W3DSupplyDraw"
-        )
-    }) else {
-        return Ok(None);
-    };
-    let mut model = None;
-    let mut animation = None;
-    let mut mode = None;
-    let mut firing_only = false;
-    let mut fire_key = None;
-    let mut finish_key = None;
-    let mut moving = None;
-    let mut dying = None;
-    let (mut damaged_model, mut rubble_model) = (None, None);
+/// Shared ModelConditionInfo projection for the body and auxiliary scaffolds.
+fn condition_draw(fields: &[Entry]) -> Result<DrawData> {
     // parseConditionState: normal states copy the default state's model; aliases add
     // flag sets to the previous state; transitions do not take part in matching.
     let mut condition_models: Vec<rsage_sim::objects::ConditionModel> = vec![];
@@ -2458,7 +2445,7 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
         }
         Ok(())
     };
-    for e in &module.module.fields {
+    for e in fields {
         match (e.token.as_str(), &e.value) {
             ("DefaultConditionState", Value::Block { fields, .. }) => {
                 let mut state = rsage_sim::objects::ConditionModel {
@@ -2495,6 +2482,54 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
             _ => {}
         }
     }
+    let model = condition_models
+        .iter()
+        .find(|s| !s.model.is_empty())
+        .map_or_else(String::new, |s| s.model.clone());
+    Ok(DrawData {
+        model,
+        condition_models,
+        transitions,
+        ignore_conditions,
+        ..Default::default()
+    })
+}
+
+/// Default model and plain primary-weapon animation of the first W3DModelDraw (or
+/// subclass: truck, tank, Overlord, supply pile; the pile's box hiding is not ported).
+pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<DrawData>> {
+    let Some(module) = thing.draws.iter().find(|m| {
+        matches!(
+            m.module.name.as_str(),
+            "W3DModelDraw"
+                | "W3DTruckDraw"
+                | "W3DTankDraw"
+                | "W3DOverlordTankDraw"
+                | "W3DOverlordTruckDraw"
+                | "W3DOverlordAircraftDraw"
+                | "W3DDependencyModelDraw"
+                | "W3DScienceModelDraw"
+                | "W3DPoliceCarDraw"
+                | "W3DSupplyDraw"
+        )
+    }) else {
+        return Ok(None);
+    };
+    let mut model = None;
+    let mut animation = None;
+    let mut mode = None;
+    let mut firing_only = false;
+    let mut fire_key = None;
+    let mut finish_key = None;
+    let mut moving = None;
+    let mut dying = None;
+    let (mut damaged_model, mut rubble_model) = (None, None);
+    let DrawData {
+        condition_models,
+        transitions,
+        ignore_conditions,
+        ..
+    } = condition_draw(&module.module.fields)?;
     let mut idle_animation = None;
     let mut moving_count = 0;
     for e in &module.module.fields {
@@ -2713,6 +2748,14 @@ fn attachments(
                 .iter()
                 .any(|f| f.token == "AttachToBoneInAnotherModule")
         {
+            continue;
+        }
+        // Other plain modules now use complete condition tracks. Keep the existing
+        // specialized PowerPlantUpdate control-rod path until its inputs are ported.
+        if !m.module.fields.iter().any(|e| {
+            matches!(&e.value, Value::Block { args, .. }
+            if e.token == "ConditionState" && args.as_slice() == ["POWER_PLANT_UPGRADED"])
+        }) {
             continue;
         }
         let (mut model, mut upgraded) = (None, None);

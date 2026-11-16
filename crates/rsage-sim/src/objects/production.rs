@@ -304,6 +304,13 @@ impl World {
         if q.complete_frame != 0 && now - q.complete_frame > spec.complete_frames {
             q.complete_frame = 0;
         }
+        // Original dirty flags publish after updateDoors/complete expiry but before
+        // this frame's queue progress can request another door or finish a unit.
+        q.phase = prod::Phase {
+            active: !q.entries.is_empty(),
+            complete: q.complete_frame != 0,
+            doors: q.doors,
+        };
         let Some(head) = q.entries.first_mut() else {
             return SLEEP_NONE;
         };

@@ -145,9 +145,18 @@ impl Entry {
     }
 }
 
+/// Read-only phase at ProductionUpdate's publication point, before queue progress.
+/// This observation does not drive production and is excluded from its checksum.
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+pub struct Phase {
+    pub active: bool,
+    pub complete: bool,
+    pub doors: [Door; DOOR_COUNT],
+}
 /// One ProductionUpdate's queue.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Queue {
+    pub phase: Phase,
     pub entries: Vec<Entry>,
     /// m_constructionCompleteFrame (zero when not in the state).
     pub complete_frame: u32,

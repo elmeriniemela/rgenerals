@@ -11,26 +11,27 @@ The target is a USA skirmish indistinguishable from the original to a human
 player, including AI, controls, visuals, effects, animation and audio
 (D32 in [DECISIONS](DECISIONS.md)).
 
-The immediate task is USA construction and production-door model-condition inputs:
-map the authoritative lifecycle onto the original Drawable flags and feed the
-condition animation state machine. Then cover aircraft conditions, damaged-model
-cross-hierarchy clip reuse, remaining weapon/aim/reload conditions, UpgradeSubObject visibility overrides, animation power/disabled
-pauses, frozen fog poses and shadows that follow animated poses.
+The immediate task is USA aircraft model-condition inputs and damaged-model
+cross-hierarchy animation reuse. Follow the original jet/helicopter states and
+HLod/HTree bone-index sampling rather than rejecting clips solely for differing
+hierarchy names. Then cover remaining weapon/aim/reload conditions, UpgradeSubObject
+visibility overrides, animation power/disabled pauses, frozen fog poses and shadows
+that follow animated poses.
 
 ## First reads
 
 - [STATUS](STATUS.md), [TERRAIN](TERRAIN.md#remaining-scope) and
   [WORKFLOW](WORKFLOW.md#verification).
-- [MODELS](MODELS.md#condition-models), [CONSTRUCTION](CONSTRUCTION.md) and
-  [PRODUCTION](PRODUCTION.md), then original Drawable construction/selling flags,
-  ProductionExitUpdate doors and W3DModelDraw animation durations via
-  [SOURCE_INDEX](SOURCE_INDEX.md). Keep source content read-only.
+- [MODELS](MODELS.md#condition-models) and [AIRCRAFT](AIRCRAFT.md), then original
+  JetAIUpdate/HelicopterAIUpdate model flags, HLodClass::Set_Animation and both HTree
+  sampling paths via [SOURCE_INDEX](SOURCE_INDEX.md). Keep source content read-only.
 
 ## Acceptance
 
-- Supply construction and door condition flags with original timings and update
-  order, including compound and interrupted states. Keep animation outside the
-  authoritative core; do not substitute arbitrary visual timers for missing inputs.
+- Supply aircraft condition flags from authoritative state with original timing
+  and update order. Reuse reached damaged-model clips by source pivot indices while
+  preserving explicit bounds and malformed-data boundaries. Keep animation outside
+  the authoritative core and avoid arbitrary visual timers.
 - Verify source-derived cases and Tournament Desert integration headlessly with
   focused tests, formatting and Clippy; document remaining terrain boundaries.
 - Keep subsequent tasks within USA skirmish parity, including remaining terrain

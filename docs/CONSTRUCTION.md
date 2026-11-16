@@ -76,17 +76,27 @@ Death OCL/FX/script callbacks remain explicitly unsupported.
 `base::dozer_structures` checks site creation at tick 31 ($9200, one health,
 no power), pause/resume, completed health 800/five power, full refund and footprint
 reuse, ending with two completed plants, $8400 and ten power before the sale. The HUD
-shows progress, cash and power. During construction the body rises from below the
-terrain using `W3DModelDraw::adjustTransformMtx`'s construction-percent offset.
-Auxiliary daytime `PARTIALLY_CONSTRUCTED` draw modules supply the stock scaffold:
-its embedded MANUAL/START_FRAME_LAST clip is sampled at its fully raised pose.
-The scaffold stays at the site transform while the body rises, including interrupted
-construction and selling; completion, removal and restart remove it. Fog ghosts
-retain the scaffold with their frozen construction height. Scaffold erection/teardown
-transitions, construction-state body/crane clips, night/snow variants and particles
-remain unsupported. Installed viewer command-path checks cover immediate scaffold
-placement, completion/removal on restart, and read-only HUD preparation. These are
-source-derived/local integration checks.
+shows progress, cash and power. The viewer feeds AWAITING_CONSTRUCTION,
+PARTIALLY_CONSTRUCTED and ACTIVELY_BEING_CONSTRUCTED from the site lifecycle;
+the dozer uses ACTIVELY_CONSTRUCTING while contributing. Interrupted sites retain
+their active flags as in DozerAIUpdate. Incomplete structures keep pristine damage
+art until completion, when their remaining health selects the damage state.
+
+Bodies, scaffolds and plain auxiliary draw modules have independent condition and
+transition tracks. The stock power-plant scaffold stays invisible while awaiting
+its builder, erects through its keyed transition and holds its PARTIALLY_CONSTRUCTED
+MANUAL/START_FRAME_LAST pose. Construction body/crane clips and map NIGHT variants
+use the same draw path. Each module applies the original construction-percent
+height offset only when its matched state has ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT
+and the percent is nonnegative; the scaffold can stand at the site transform while
+the body rises. Selling follows the [sale lifecycle](#selling-structures) below.
+
+`construction_sale_and_factory_doors_follow_source_lifecycles` checks stock
+Tournament Desert pause/resume, pristine construction art, fully raised scaffold,
+teardown and read-only pose preparation. The installed command-bar test checks
+creation, rise, completion/removal and restart. These are source-derived/local
+integration checks. Frozen animated fog/scaffold poses, SNOW input, bone-attached
+modules and construction particles remain unsupported.
 The required single-pass material/shader
 arrays, untextured meshes and alpha test are supported; triangles with mixed vertex
 materials still reject. Alpha testing uses the original `0x60` reference with
@@ -145,8 +155,14 @@ no duplicate refund from repeated sale orders. Stock-data local integration evid
 `transport::selling_garrison_releases_occupants`. The active-opponent
 `skirmish::player_defeats_the_usa_ai` reaches the AI's `SELL_EVERYTHING` cleanup.
 
-Not ported: the scaffold animation speed, a template `RefundValue` override and the
-AI sell of captured buildings.
+At sale entry and the positive-to-zero construction-percent crossing,
+`BuildAssistant` sets the draw's loop duration to TOTAL_FRAMES_TO_SELL_OBJECT / 2
+(45 logic frames). The client follows `W3DModelDraw::setAnimationLoopDuration`,
+including rounding the requested duration up to milliseconds. At the zero crossing
+it clears PARTIALLY_CONSTRUCTED/ACTIVELY_BEING_CONSTRUCTED and sets SOLD, allowing
+the scaffold's keyed teardown to finish before its invisible default state.
+
+Not ported: a template `RefundValue` override and the AI sell of captured buildings.
 
 ## Dozer repair
 

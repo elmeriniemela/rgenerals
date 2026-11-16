@@ -977,14 +977,7 @@ impl View {
     ) -> Option<crate::ghost::Snapshot> {
         let core = player.world.core();
         let p = actor.position?;
-        let site = core
-            .construction_report()
-            .and_then(|r| r.sites.get(&actor.id));
-        // A rising structure stands in for the original's construction clip plane.
-        let sink = site.filter(|s| s.under_construction).map_or(0.0, |s| {
-            let height = core.object_height(actor.id).unwrap_or(0.0).max(1.0);
-            (1.0 - s.percent / 100.0) * height
-        });
+        let sink = self.construction_sink(player, actor.id, &model_key(player, o));
         let color = if actor.health == 0.0 {
             crate::presentation::color(actor, i)
         } else {
@@ -1002,6 +995,32 @@ impl View {
             color,
             house: crate::presentation::house(player, actor.player),
         })
+    }
+    /// W3DModelDraw::adjustTransformMtx applies sinking only for the matched
+    /// state's ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT flag and a nonnegative percent.
+    fn construction_sink(&self, player: &crate::playback::Playback, id: u32, key: &str) -> f32 {
+        let core = player.world.core();
+        let percent = core.construction_percent(id);
+        let adjust = player
+            .model_states
+            .iter()
+            .find(|(unit, _)| unit == key)
+            .and_then(|(_, b)| {
+                b.tracks
+                    .iter()
+                    .find(|t| t.id == id)
+                    .and_then(|t| b.state(t))
+            })
+            .is_some_and(|s| {
+                s.animation_flags
+                    .iter()
+                    .any(|f| f == "ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT")
+            });
+        if !adjust || percent < 0.0 {
+            return 0.0;
+        }
+        let height = core.object_height(id).unwrap_or(0.0);
+        height - height * percent / 100.0
     }
     /// The matched model slot and whether it owns per-actor pose regions.
     fn slot(
@@ -1634,19 +1653,49 @@ impl View {
             if ghost.is_none() && core.stealthed(actor.id) {
                 color = color.map(|c| c * 0.55);
             }
-            if !hidden
-                && s.sink > 0.0
-                && s.health > 0.0
-                && let Some(&scaffold) = index.get(format!("{}:SCAFFOLD", s.key).as_str())
+            // The scaffold's own state machine selects geometry/poses independently
+            // of the body's height offset; retain actor slots for inactive variants.
+            let prefix = format!("{}:", s.key);
+            for (module_key, binding) in player
+                .model_states
+                .iter()
+                .filter(|(unit, _)| unit.starts_with(&prefix))
             {
-                extra[scaffold].push(Instance {
-                    position: [p[0], FOOT + p[2], p[1]],
-                    rotation: view_rotation(s.transform),
-                    color,
-                    effect_visible: 0.0,
-                    house: s.house,
-                    hidden: 0,
+                let Some(track) = binding.tracks.iter().find(|t| t.id == actor.id) else {
+                    continue;
+                };
+                let state = binding.state(track);
+                let slot = state.filter(|s| !s.model.is_empty()).and_then(|s| {
+                    let key = if s.model.eq_ignore_ascii_case(&binding.draw.model) {
+                        module_key.clone()
+                    } else {
+                        condition_key(module_key, &s.model)
+                    };
+                    index.get(key.as_str()).copied()
                 });
+                let offset = self.construction_sink(player, actor.id, module_key);
+                for (other, model) in self
+                    .static_models
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, m)| m.unit.split(":@").next() == Some(module_key.as_str()))
+                {
+                    let shown = !hidden && slot == Some(other);
+                    if model.anim.is_some() || shown {
+                        extra[other].push(Instance {
+                            position: if shown {
+                                [p[0], FOOT + p[2] - offset, p[1]]
+                            } else {
+                                [p[0], -100_000.0, p[1]]
+                            },
+                            rotation: view_rotation(s.transform),
+                            color,
+                            effect_visible: 0.0,
+                            house: s.house,
+                            hidden: 0,
+                        });
+                    }
+                }
             }
             let instance = Instance {
                 position: [p[0], FOOT + p[2] - sink, p[1]],

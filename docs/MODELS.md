@@ -296,7 +296,7 @@ speed range. CLIMBING and other unprovided model-condition inputs remain open.
 The unified scenario viewer reads AmericaVehicleDozer's W3DTruckDraw default model,
 AVCONSTDOZ_A. Its idle/movement states have no animation clip, so it uses shared
 static geometry with authoritative per-instance positions and yaw. Suspension,
-track scrolling and the construction model-condition inputs remain open.
+track scrolling remain open; construction clips now use the shared condition inputs.
 The required alpha material uses original SRC_ALPHA/ONE_MINUS_SRC_ALPHA factors
 for both color and alpha, with its depth-write mask. Stored specular colors are
 inactive because the accepted shader disables the secondary gradient (the original
@@ -310,7 +310,7 @@ executable verification.
 
 Completed stock power-plant draw groups and their required material/shader arrays
 are covered in [CONSTRUCTION](CONSTRUCTION.md#presentation-and-demo). Construction
-meshes, cranes and the complete construction model-condition lifecycle remain unported.
+meshes and cranes follow that feature's lifecycle inputs through the shared sampler.
 
 ## Condition models
 
@@ -326,7 +326,10 @@ After IgnoreConditionStates clears ignored flags, `SparseMatchFinder` selects th
 state with the most flags in common, then the fewest extra flags, trying each
 state's aliases last first. The viewer supplies body DAMAGED/REALLYDAMAGED/RUBBLE,
 NIGHT, MOVING, DYING, FRONTCRUSHED/BACKCRUSHED, primary USING_WEAPON_A/FIRING_A/
-BETWEEN_FIRING_SHOTS_A, POWER_PLANT_UPGRADED and WEAPONSET_PLAYER_UPGRADE. Fog model
+BETWEEN_FIRING_SHOTS_A, POWER_PLANT_UPGRADED and WEAPONSET_PLAYER_UPGRADE.
+[Construction](CONSTRUCTION.md#presentation-and-evidence) supplies construction/sale
+inputs and [production](PRODUCTION.md) supplies its published active/complete/door
+phases. Fog model
 snapshots retain their captured health. Every available condition and transition
 model loads up front; Model None hides the actor. Default and damaged models use
 the same per-actor sampling path, including the shared Ranger model.
@@ -343,7 +346,14 @@ precedence and frame-fraction formula. Client randomness is separate from World.
 MANUAL, LOOP, ONCE, reverse and ping-pong modes follow
 `Animatable3DObjClass::Compute_Current_Frame`, including looping at NumFrames - 1
 and its oversized-delta fallback. Playback currently advances at logic-frame
-boundaries; animation power/disabled pauses and script duration overrides remain open.
+boundaries. Source-driven sale duration overrides use setAnimationLoopDuration;
+animation power/disabled pauses and arbitrary script duration overrides remain open.
+
+The first draw, plain auxiliary modules and scaffolds share the condition parser
+and sampler, with independent tracks and per-model actor regions. An invisible
+default still retains its conditions/transition keys so erection and teardown can
+run before changing geometry. Auxiliary production doors/cranes replace static
+attachments; control rods retain their existing specialized extension path.
 
 `parseShowHideSubObject` uses case-insensitive names, replaces repeated names in
 place, and clears inherited operations for None. `doHideShowSubObjs` propagates a
@@ -352,8 +362,8 @@ meshes sharing its bone are not descendants. Live actors retain visibility while
 reusing a model and reset it on model replacement. Their independent pose regions
 apply visibility for every mesh, including indices above 31. Static fog snapshots
 still use a 32-bit fallback mask. Animated orphan fog snapshots, fully frozen fog
-poses, additional draw modules, UpgradeSubObject overrides, condition-specific
-and alternate turret bones, and the remaining construction/door/aircraft/weapon
+poses, bone-attached/specialized draw modules, UpgradeSubObject overrides,
+condition-specific and alternate turret bones, and the remaining aircraft/weapon
 condition flags remain boundaries. Shadow volumes still use bind geometry.
 
 Source-derived synthetic tests in `draw_state::tests` cover transition completion,
@@ -371,7 +381,8 @@ runtime verification. Missing clips and any unsupported channel formats are repo
 and retain the available animation or bind pose; supported compressed and bit
 channels use the [shared sampler](#compressed-animation-and-visibility). Reusing
 clips across different hierarchy names on damaged Chinook, Comanche, cargo-plane
-and Sentry models remains rejected, unlike the original's bone-index sampling.
+and Sentry models, and Battle Drone upgrade clips, remains rejected, unlike the
+original's bone-index sampling.
 
 ## Shadows
 
