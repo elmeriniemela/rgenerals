@@ -388,14 +388,30 @@ live model changes and destruction; named `MUZZLEFX` meshes are suppressed as in
 `W3DRenderObjectSnapshot`. Their lifetime follows the
 [fog memory rules](VIEWER.md#playing). Bone-attached/specialized draw modules,
 condition-specific and alternate turret bones, and remaining transport/freefall
-draw conditions and `updateDrawableClipStatus` remain boundaries.
+draw conditions remain boundaries.
+
+`Drawable::updateDrawableClipStatus` feeds each installed weapon slot's
+`Weapon::getRemainingAmmo`/`getClipSize` into every primary and plain auxiliary
+binding. `ProjectileBoneFeedbackEnabledSlots` opts slots in. Inherited
+`WeaponLaunchBone` prefixes address numbered meshes (`01`, `02`, ...), hiding
+spent rounds from the front; `WeaponHideShowBone` instead hides its single named
+group after any spent round. Reloading reports zero until ready, even though the
+internal counter is already filled; [pre-attack timing](ATTACK.md#weapon-coverage)
+preserves the reload before the next wind-up. Clip operations
+share the hierarchy sampler and frozen fog poses; upgrade overrides apply last.
+Unlimited clips leave mesh visibility alone, as in the source guard.
 
 Source-derived synthetic tests in `draw_state::tests` cover transition completion,
 interruption, waits, animation modes/endpoints, start-frame precedence, shared phase,
 movement speed, idle reselection, visibility persistence, disable precedence,
 pause/resume modes, transition endpoints and the same-geometry pause latch. The
 template-cache test covers INI inheritance, weighted entries, aliases, flag
-modifiers, clearing and the power default/opt-out.
+modifiers, clearing, projectile-bone inheritance and the power default/opt-out.
+`projectile_feedback_tracks_slots_reloads_and_model_changes` checks source-derived
+numbered/explicit visibility, slot opt-in, model replacement, unlimited clips and
+overrides. `tomahawk_projectile_mesh_follows_shots_and_clip_reload` checks the stock
+missile mesh and seven-second reload on Tournament Desert headlessly (local
+integration); `combat::tomahawk_structure_attack` covers the live attack path.
 `particle_cannon_animation_pauses_and_resumes_with_power` checks stock clips against
 live power loss and restoration on Tournament Desert headlessly (local integration).
 `hide_show_subobjects_follow_descendants_and_order` checks hierarchy propagation on

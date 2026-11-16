@@ -12,24 +12,24 @@ player, including AI, controls, visuals, effects, animation and audio
 (D32 in [DECISIONS](DECISIONS.md)).
 
 Linked two-turret and AltTurret AI stay reported boundaries for 7a. Next port
-projectile clip visibility through the existing shared draw path. The rest of the
-milestone 6 checklist ([PLAN](PLAN.md#milestones)) follows:
-transport/parachute/freefall draw conditions and play-test reports.
+transport/parachute/freefall draw conditions through the existing shared draw
+path, then address play-test reports within the
+[milestone 6 checklist](PLAN.md#milestones).
 
 ## First reads
 
 - [STATUS](STATUS.md), [TERRAIN](TERRAIN.md#remaining-scope) and
   [WORKFLOW](WORKFLOW.md#verification).
-- [MODELS](MODELS.md), then original Drawable::updateDrawableClipStatus,
-  W3DModelDraw::updateProjectileClipStatus and Weapon clip/reload paths via
-  [SOURCE_INDEX](SOURCE_INDEX.md). Keep source content
+- [TRANSPORT](TRANSPORT.md), [AIRCRAFT](AIRCRAFT.md), [MODELS](MODELS.md), then
+  original Object/Drawable model conditions, TransportContain, ParachuteContain
+  and PhysicsBehavior via [SOURCE_INDEX](SOURCE_INDEX.md). Keep source content
   read-only.
 
 ## Acceptance
 
-- Match the original projectile-bone visibility as shots leave a clip and reload,
-  including weapon slots, state/model changes and primary/auxiliary draw modules.
-  Integrate with authoritative ammo and the existing visibility sampler.
+- Match the original USA transport, parachute and freefall draw conditions at
+  boarding, delivery, landing and interruption, with authoritative simulation
+  state feeding the existing primary/auxiliary sampler.
 - Verify source-derived cases and Tournament Desert integration headlessly with
   focused tests, formatting and Clippy; document remaining terrain boundaries.
 - Keep subsequent tasks within USA skirmish parity, including remaining terrain

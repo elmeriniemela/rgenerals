@@ -520,6 +520,11 @@ detonates; `AutoReloadsClip = NO` never refills. `ImmortalBody`, `HighlanderBody
 (the killing blow starts the second life at full `SecondLifeMaxHealth` and sets ARMORSET_SECOND_LIFE)
 bound damage in `hit`. A single `Turret` block drives the turret AI; turrets accept `NaturalTurretAngle` and
 `FiresWhileTurning`; the Strategy Center's gun fires only under Bombardment.
+`Object::preFireCurrentWeapon` starts pre-attack only when the next shot is at most
+one frame away, preserving the clip reload before the next wind-up. The local
+stock-data `combat::tomahawk_structure_attack` test covers the attack path; the
+headless [missile visibility check](MODELS.md#condition-models)
+also checks the seven-second reload against the live ammo counter.
 
 Not ported: fire angle sweeps (`TurretFireAngleSweep`), an unturreted weapon's `PreAttackDelay`, `AltTurret`s, scatter target patterns
 and the second life's slow death presentation.

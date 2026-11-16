@@ -1202,7 +1202,8 @@ fn prepare_model_anim(
         })
         .filter(|t| t.angle_pivot != 0 || t.pitch_pivot != 0);
     // A bind-pose model with visibility also needs one vertex region per actor.
-    let needs_pose = upgrade_visibility
+    let needs_pose = draw.projectile_feedback.iter().any(|enabled| *enabled)
+        || upgrade_visibility
         || turret.is_some()
         || draw
             .condition_models
@@ -1810,6 +1811,111 @@ mod installed_team_preparation {
             "pause-before-takeoff enables afterburners"
         );
         assert!(exhaust_seen, "airborne motion enables exhaust");
+    }
+
+    /// Local stock-data integration: a Tomahawk loses its visible missile while
+    /// Weapon::getRemainingAmmo reports a reload, then restores it at the deadline.
+    #[test]
+    fn tomahawk_projectile_mesh_follows_shots_and_clip_reload() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, player, unit, x| {
+            serde_json::json!({
+                "id": id, "player": player, "unit": unit, "position": [x, 600.0, 40.0],
+                "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 350,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 1, "AmericaVehicleTomahawk", 800.0), object(2, 2, "AmericaCommandCenter", 1050.0)],
+            "messages": [
+                {"tick": 0, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
+                {"tick": 1, "player": 1, "message": {"type": "do_attack_object", "target": 2}}
+            ],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let map =
+            rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
+        let mut view = crate::terrain::View::new(map, None);
+        let model = rsage_assets::w3d::load(vfs, "art/w3d/avtomahawk.w3d").unwrap();
+        let missile = model
+            .meshes
+            .iter()
+            .position(|m| {
+                m.name.eq_ignore_ascii_case("AVTomahawk.MISSILE")
+                    || m.name.eq_ignore_ascii_case("MISSILE")
+            })
+            .expect("stock missile mesh");
+        let plan = crate::model::prepare(&model);
+        view.static_models.push(crate::terrain::StaticModel {
+            unit: "AmericaVehicleTomahawk".into(),
+            model,
+            plan,
+            anim: None,
+        });
+        super::attach_model_states(vfs, &mut player, &mut view);
+        assert!(
+            view.static_models[0].anim.is_some(),
+            "feedback installs a pose sampler"
+        );
+        let mut reload_deadline = None;
+        let mut restored = false;
+        for _ in 0..320 {
+            player.single_step();
+            view.update_actor_poses(&player).unwrap();
+            let core = player.world.core();
+            let o = core.object(1).unwrap();
+            let (remaining, maximum) = core.weapon_clip(1, 0).unwrap();
+            assert_eq!(maximum, 1);
+            let binding = &player
+                .model_states
+                .iter()
+                .find(|(u, _)| u == "AmericaVehicleTomahawk")
+                .unwrap()
+                .1;
+            let track = &binding.tracks[0];
+            let hidden =
+                crate::terrain::hidden_meshes(&view.static_models[0].model, track.visibility());
+            assert_eq!(hidden[missile], remaining == 0, "tick {}", core.tick());
+            if o.actor.shots == 0 {
+                assert_eq!(remaining, 1);
+            } else if reload_deadline.is_none() {
+                assert_eq!(remaining, 0);
+                assert_eq!(
+                    o.actor.ammo, 1,
+                    "reload already filled the internal counter"
+                );
+                reload_deadline = Some(o.actor.ready_at);
+                assert_eq!(
+                    o.actor.ready_at - (core.tick() - 1),
+                    210,
+                    "7000 ms at 30 Hz"
+                );
+            }
+            if let Some(deadline) = reload_deadline {
+                if core.tick() + 1 < deadline {
+                    assert_eq!(
+                        remaining,
+                        0,
+                        "reload cannot begin pre-attack early at tick {}",
+                        core.tick()
+                    );
+                }
+                if core.tick() == deadline {
+                    assert_eq!(remaining, 1);
+                    restored = true;
+                    break;
+                }
+            }
+        }
+        assert!(reload_deadline.is_some(), "Tomahawk fired");
+        assert!(restored, "missile reappears at the reload deadline");
     }
 
     fn lifecycle_world(

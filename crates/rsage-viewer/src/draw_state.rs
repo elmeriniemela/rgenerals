@@ -394,6 +394,38 @@ impl Binding {
             }
         }
     }
+    /// W3DModelDraw::doHideShowProjectileObjects. These operations persist on the
+    /// current render object and Drawable overrides are reapplied afterwards.
+    fn update_clip_visibility(&self, track: &mut Track, clips: [Option<(u32, u32)>; 3]) {
+        let Some(state) = track.current.and_then(|i| self.states.get(i)) else {
+            return;
+        };
+        let mut visibility = track.visibility.clone();
+        for (slot, clip) in clips.into_iter().enumerate() {
+            if !self.draw.projectile_feedback[slot] {
+                continue;
+            }
+            let Some((remaining, maximum)) = clip.filter(|(r, m)| m >= r) else {
+                continue;
+            };
+            let hidden = maximum - remaining;
+            let explicit = &state.projectile_hide_show[slot];
+            let count = if explicit.is_empty() { maximum } else { 1 };
+            for index in 0..count {
+                let name = if explicit.is_empty() {
+                    format!("{}{:02}", state.projectile_launch[slot], index + 1)
+                } else {
+                    explicit.clone()
+                };
+                visibility.retain(|(n, _)| *n != name);
+                visibility.push((name, index < hidden));
+            }
+        }
+        if visibility != track.visibility {
+            track.visibility = visibility;
+            track.revision = track.revision.wrapping_add(1);
+        }
+    }
     pub fn step(&mut self, world: &rsage_scenario::World, inputs: &Inputs) {
         let core = world.core();
         let Inputs {
@@ -542,6 +574,12 @@ impl Binding {
                 self.draw.animations_require_power,
             );
             self.step_track_duration(&mut tracks[at], &flags, speed, duration, !animate);
+            if self.draw.projectile_feedback.iter().any(|enabled| *enabled) {
+                self.update_clip_visibility(
+                    &mut tracks[at],
+                    std::array::from_fn(|slot| core.weapon_clip(actor.id, slot)),
+                );
+            }
             tracks[at].pre_attack_slot = pre_attack_slot;
             tracks[at].sell_phase = sell_phase;
         }
@@ -625,6 +663,56 @@ mod tests {
             vec![],
             false,
         )
+    }
+    /// Source-derived numbered racks hide from the front, while an explicit
+    /// group hides after any spent round; model changes clear the old operations.
+    #[test]
+    fn projectile_feedback_tracks_slots_reloads_and_model_changes() {
+        let mut normal = state(&[], "idle", "LOOP");
+        normal.projectile_launch = ["rack".into(), "unused".into(), "third".into()];
+        normal.projectile_hide_show[2] = "missile".into();
+        let mut damaged = normal.clone();
+        damaged.flags = vec![vec!["DAMAGED".into()]];
+        damaged.model = "DAMAGED".into();
+        damaged.projectile_launch[0] = "brokenrack".into();
+        let mut b = binding(vec![normal, damaged], vec![]);
+        b.draw.projectile_feedback = [true, false, true];
+        let mut t = Track::new(1);
+        b.step_track(&mut t, &[], 0.0);
+        let clips = [Some((2, 4)), Some((0, 8)), Some((1, 2))];
+        b.update_clip_visibility(&mut t, clips);
+        assert_eq!(
+            t.visibility,
+            [
+                ("rack01".into(), true),
+                ("rack02".into(), true),
+                ("rack03".into(), false),
+                ("rack04".into(), false),
+                ("missile".into(), true)
+            ]
+        );
+        let revision = t.revision;
+        b.update_clip_visibility(&mut t, clips);
+        assert_eq!(
+            t.revision, revision,
+            "unchanged clips reuse the sampled pose"
+        );
+        b.update_clip_visibility(&mut t, [Some((0, 4)), None, Some((0, 2))]);
+        assert!(t.visibility.iter().all(|(_, hide)| *hide));
+        b.update_clip_visibility(&mut t, [Some((4, 4)), None, Some((2, 2))]);
+        assert!(t.visibility.iter().all(|(_, hide)| !*hide));
+        b.step_track(&mut t, &["DAMAGED"], 0.0);
+        b.update_clip_visibility(&mut t, clips);
+        assert!(t.visibility.iter().all(|(n, _)| !n.starts_with("rack")));
+        assert_eq!(t.visibility[0], ("brokenrack01".into(), true));
+        let before = t.visibility.clone();
+        b.update_clip_visibility(&mut t, [Some((i32::MAX as u32, 0)), None, None]);
+        assert_eq!(
+            t.visibility, before,
+            "unlimited clips do not generate rack entries"
+        );
+        t.set_overrides(&[("missile".into(), false)]);
+        assert_eq!(t.visibility().last(), Some(&("missile".into(), false)));
     }
     /// Drawable::getShouldAnimate's type exceptions and power precedence.
     #[test]

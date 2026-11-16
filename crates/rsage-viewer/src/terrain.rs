@@ -649,7 +649,7 @@ pub fn hidden_meshes<'a>(
     }
     mask
 }
-/// Compact fallback for static fog snapshots. Live draw tracks use all meshes.
+/// Compact fallback for static instances. Sampled draw tracks use all meshes.
 pub fn hidden_mask(model: &LoadedModel, hide_show: &[(String, bool)]) -> u32 {
     hidden_meshes(model, hide_show)
         .into_iter()

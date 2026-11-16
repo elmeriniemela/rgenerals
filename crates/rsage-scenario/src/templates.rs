@@ -2386,6 +2386,26 @@ fn condition_draw(fields: &[Entry]) -> Result<DrawData> {
                         };
                     }
                 }
+                "WeaponLaunchBone" | "WeaponHideShowBone" => {
+                    let values = flag_names(&f.value);
+                    if let [slot, name] = values.as_slice()
+                        && let Some(index) = rsage_assets::data::table::names(
+                            "TheWeaponSlotTypeNames",
+                        )
+                        .and_then(|names| names.iter().position(|n| n.eq_ignore_ascii_case(slot)))
+                    {
+                        let bones = if f.token == "WeaponLaunchBone" {
+                            &mut state.projectile_launch
+                        } else {
+                            &mut state.projectile_hide_show
+                        };
+                        bones[index] = if name.eq_ignore_ascii_case("None") {
+                            String::new()
+                        } else {
+                            name.to_ascii_lowercase()
+                        };
+                    }
+                }
                 "Animation" | "IdleAnimation" => {
                     if copied_animations {
                         state.animations.clear();
@@ -2514,7 +2534,23 @@ fn condition_draw(fields: &[Entry]) -> Result<DrawData> {
         .iter()
         .find(|s| !s.model.is_empty())
         .map_or_else(String::new, |s| s.model.clone());
+    let feedback = fields
+        .iter()
+        .filter(|f| f.token == "ProjectileBoneFeedbackEnabledSlots")
+        .fold(vec![], |flags, f| {
+            rsage_assets::data::objects::apply_flags(
+                &flags,
+                &flag_names(&f.value),
+                rsage_assets::data::table::names("TheWeaponSlotTypeNames").unwrap_or_default(),
+            )
+        });
+    let projectile_feedback = std::array::from_fn(|i| {
+        rsage_assets::data::table::names("TheWeaponSlotTypeNames")
+            .and_then(|names| names.get(i))
+            .is_some_and(|name| feedback.iter().any(|f| f == name))
+    });
     Ok(DrawData {
+        projectile_feedback,
         animations_require_power: crate::factory::boolean(fields, "AnimationsRequirePower", true),
         model,
         condition_models,
@@ -2555,6 +2591,7 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
     let (mut damaged_model, mut rubble_model) = (None, None);
     let DrawData {
         animations_require_power,
+        projectile_feedback,
         condition_models,
         transitions,
         ignore_conditions,
@@ -2713,6 +2750,7 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
     });
     Ok(model.map(|model| DrawData {
         animations_require_power,
+        projectile_feedback,
         turret,
         model,
         primary_animation: animation,
@@ -2829,7 +2867,7 @@ mod tests {
         std::fs::create_dir_all(&generals).unwrap();
         let object = |unit: &str, health: u32| {
             format!(
-                "Object {unit}\nBody = ActiveBody body\nMaxHealth = {health}\nInitialHealth = {health}\nEnd\nBehavior = AIUpdateInterface ai\nEnd\nWeaponSet\nConditions = None\nWeapon = PRIMARY gun\nEnd\nArmorSet\nConditions = None\nArmor = armor\nEnd\nGeometry = CYLINDER\nGeometryMajorRadius = 7\nDraw = W3DModelDraw draw\nDefaultConditionState\nModel = MODEL\nHideSubObject = Turret Barrel\nIdleAnimation = MODEL.IDLE 0 2\nAnimationMode = ONCE\nTransitionKey = IDLE\nFlags = START_FRAME_FIRST\nEnd\nConditionState = USING_WEAPON_A\nAnimation = MODEL.FIRE\nAnimationMode = LOOP\nTransitionKey = FIRE\nFlags = +MAINTAIN_FRAME_ACROSS_STATES\nShowSubObject = TURRET\nEnd\nAliasConditionState = FIRING_A\nConditionState = DAMAGED\nHideSubObject = None\nShowSubObject = Hatch\nAnimation = None\nAnimation = MODEL.HURT 12.5 0\nAnimationMode = ONCE_BACKWARDS\nAnimationSpeedFactorRange = 0.5 1.5\nWaitForStateToFinishIfPossible = FIRE\nEnd\nTransitionState = IDLE FIRE\nAnimation = MODEL.TURN 0 3\nEnd\nEnd\nEnd\n"
+                "Object {unit}\nBody = ActiveBody body\nMaxHealth = {health}\nInitialHealth = {health}\nEnd\nBehavior = AIUpdateInterface ai\nEnd\nWeaponSet\nConditions = None\nWeapon = PRIMARY gun\nEnd\nArmorSet\nConditions = None\nArmor = armor\nEnd\nGeometry = CYLINDER\nGeometryMajorRadius = 7\nDraw = W3DModelDraw draw\nProjectileBoneFeedbackEnabledSlots = PRIMARY TERTIARY\nDefaultConditionState\nWeaponLaunchBone = PRIMARY WeaponA\nWeaponLaunchBone = SECONDARY Rack\nWeaponHideShowBone = PRIMARY Missile\nModel = MODEL\nHideSubObject = Turret Barrel\nIdleAnimation = MODEL.IDLE 0 2\nAnimationMode = ONCE\nTransitionKey = IDLE\nFlags = START_FRAME_FIRST\nEnd\nConditionState = USING_WEAPON_A\nAnimation = MODEL.FIRE\nAnimationMode = LOOP\nTransitionKey = FIRE\nFlags = +MAINTAIN_FRAME_ACROSS_STATES\nShowSubObject = TURRET\nEnd\nAliasConditionState = FIRING_A\nConditionState = DAMAGED\nWeaponHideShowBone = PRIMARY None\nWeaponLaunchBone = SECONDARY DamagedRack\nHideSubObject = None\nShowSubObject = Hatch\nAnimation = None\nAnimation = MODEL.HURT 12.5 0\nAnimationMode = ONCE_BACKWARDS\nAnimationSpeedFactorRange = 0.5 1.5\nWaitForStateToFinishIfPossible = FIRE\nEnd\nTransitionState = IDLE FIRE\nAnimation = MODEL.TURN 0 3\nEnd\nEnd\nEnd\n"
             )
         };
         std::fs::write(
@@ -2876,6 +2914,19 @@ mod tests {
             [("turret".into(), false), ("barrel".into(), true)]
         );
         assert_eq!(states[1].flags[1], ["FIRING_A"]);
+        assert_eq!(
+            first.draw.as_ref().unwrap().projectile_feedback,
+            [true, false, true]
+        );
+        assert_eq!(states[0].projectile_launch, ["weapona", "rack", ""]);
+        assert_eq!(states[1].projectile_hide_show, ["missile", "", ""]);
+        assert_eq!(states[2].projectile_hide_show, ["", "", ""]);
+        assert_eq!(states[2].projectile_launch, ["weapona", "damagedrack", ""]);
+        assert_eq!(
+            first.draw.as_ref().unwrap().transitions[0].projectile_hide_show[0],
+            "missile"
+        );
+
         assert_eq!(states[2].hide_show, [("hatch".into(), false)]);
         assert_eq!(states[0].animations.len(), 2);
         assert!(

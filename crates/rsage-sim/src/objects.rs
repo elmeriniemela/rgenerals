@@ -750,6 +750,9 @@ pub struct DrawData {
     /// W3DModelDrawModuleData::m_animationsRequirePower (default true).
     #[serde(default = "draw_requires_power")]
     pub animations_require_power: bool,
+    /// W3DModelDraw projectile feedback, indexed by WeaponSlotType.
+    #[serde(default)]
+    pub projectile_feedback: [bool; 3],
     pub model: String,
     pub primary_animation: Option<String>,
     pub primary_mode: Option<String>,
@@ -799,6 +802,7 @@ impl Default for DrawData {
     fn default() -> Self {
         Self {
             animations_require_power: true,
+            projectile_feedback: [false; 3],
             model: String::new(),
             primary_animation: None,
             primary_mode: None,
@@ -837,6 +841,9 @@ pub struct ConditionModel {
     /// `m_hideShowVec`: lowercase sub-object names and whether they are hidden.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hide_show: Vec<(String, bool)>,
+    /// Lowercase WeaponLaunchBone prefixes and optional WeaponHideShowBone names.
+    pub projectile_launch: [String; 3],
+    pub projectile_hide_show: [String; 3],
     pub animations: Vec<DrawAnimation>,
     pub animation_mode: String,
     pub animation_flags: Vec<String>,
@@ -851,6 +858,8 @@ impl Default for ConditionModel {
             flags: vec![],
             model: String::new(),
             hide_show: vec![],
+            projectile_launch: Default::default(),
+            projectile_hide_show: Default::default(),
             animations: vec![],
             animation_mode: "ONCE".into(),
             animation_flags: vec![],
@@ -4246,6 +4255,33 @@ impl World {
                 && self.tick.wrapping_sub(o.last_healing_frame) <= HEALING_ICON_DISPLAY_TIME
         })
     }
+    /// `Weapon::getRemainingAmmo` and `getClipSize`, for every installed slot.
+    /// Reloading reports zero even though reloadAmmo fills the internal counter.
+    pub fn weapon_clip(&self, id: u32, slot: usize) -> Option<(u32, u32)> {
+        let o = self.object(id)?;
+        let d = o.weapons(&self.templates)?;
+        let (size, ammo, ready, reloading, pre_attack) = match slot {
+            0 => (
+                d.clip_size,
+                o.actor.ammo,
+                o.actor.ready_at,
+                o.reloading,
+                o.pre_attack_until,
+            ),
+            1 | 2 => {
+                let size = d.extra_weapons[slot - 1].as_ref()?.clip_size;
+                let s = o.slots[slot - 1];
+                (size, s.ammo, s.ready_at, s.reloading, s.pre_attack_until)
+            }
+            _ => return None,
+        };
+        let remaining = if self.tick >= pre_attack && reloading && self.tick < ready {
+            0
+        } else {
+            ammo
+        };
+        Some((remaining, size))
+    }
     /// `getOrientation`: the partition yaw, or a rider's stored orientation.
     pub fn orientation(&self, id: u32) -> Option<f32> {
         let o = self.object(id)?;
@@ -7101,6 +7137,10 @@ impl World {
             return;
         }
         let o = self.objects[index].as_ref().unwrap();
+        // Object::preFireCurrentWeapon only sets up a shot that can fire next frame.
+        if tick.saturating_add(1) < Self::ready_at(o) {
+            return;
+        }
         let slot = o.current_slot.get();
         let Some(d) = o.weapons(&self.templates).and_then(|d| d.slot(slot)) else {
             return;
