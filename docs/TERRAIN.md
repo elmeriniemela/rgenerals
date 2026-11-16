@@ -313,10 +313,49 @@ placement. Not ported: push-aside, toppling, sinking and ToppleFX/BounceFX when
 units crush trees, removal of trees under new construction, decal shadows
 (DoShadow), the breeze script action and camera-distance sort order.
 
+## Roads
+
+`W3DRoadBuffer::loadRoads` runs over the map's ObjectsList and the stock `Road`
+definitions (`TerrainRoadCollection`: Texture, RoadWidth, RoadWidthInTexture; `newRoad`
+prepends, so road types draw in reverse INI order within a stacking level, and only the
+first MaxRoadTypes have textures). `addMapObjects` pairs each ROAD_POINT1 object with
+the next ROAD_POINT2 one (a zero-length pair gets x + 0.25) and offsets the ends by half
+the textured width. `addMapObject` drops duplicate segments and keeps chains linked
+through `checkLinkBefore`/`checkLinkAfter`, and `updateCountsAndFlags` counts
+same-type endpoints. `insertTeeIntersections` turns two extra meetings into a Y (no
+near-straight pair, arms scored around 135°), an H (a side tee leaning past 60°) or a
+right-angle TEE, and three into a FOUR_WAY, offsetting the arms' ends as `offsetY`,
+`offsetH`, `offset3Way` and `offset4Way` do. `insertCurveSegments` puts 30° CURVE pieces
+of CORNER_RADIUS (TIGHT_CORNER_RADIUS for tight corners) times the width at chained
+corners, and mitres small angles, ROAD_CORNER_ANGLED corners and failed fits.
+`insertCrossTypeJoins` caps ROAD_JOIN ends with an ALPHA_JOIN, clipped against
+another type's road within 0.55 widths, and raises the joining type's stacking.
+
+`loadFloat4PtSection` samples each quad one column per cell along the road, collapses
+each column to its two edges at the highest `getMaxCellHeight` corner under it, floats
+it `MAP_HEIGHT_SCALE / 8` up and drops interior columns that their neighbors
+interpolate within 1.1 height steps. UVs measure from the anchor along the road and
+its normal, a quarter texture per scale unit, from each piece's cell of the road
+sheet (segments at v = 85/512, curves, Y, H, tees, four-ways and joins at their
+offsets). Segments over 500 vertices or 2,000 indices are rejected. Each type loads
+its segments in corner order, skipping any that would pass MaxRoadVertex 3,000 or
+MaxRoadIndex 5,000. `updateSegLighting` takes `getStaticDiffuse` at the nearest
+height sample, which the shader computes from that sample's normal. `drawRoads`
+follows the extra blends with RoadShader2Stage (road texture with three mip levels,
+repeat addressing, cloud and macro noise, alpha blended without depth writes), by
+stacking level, before scorches and trees.
+
+Source-derived synthetic `road::tests` check a straight band's height, columns and
+UVs, terrain following, curves versus mitres, and TEE, FOUR_WAY and Y insertion.
+`stock_tournament_desert_roads_build_within_limits` loads Tournament Desert's
+DirtRoad4, Sidewalk, DirtPath1 and GravelRoad pieces, their curves, textures and
+limits. Not ported: dynamically lit road retessellation (compiled out in the
+original), bridges (Tournament Desert has none) and view-window road culling.
+
 ## Remaining scope
 
 Custom blend edges, cliff UV adjustment/triangulation, dynamic lights on models, water,
-roads (`W3DRoadBuffer`), tree toppling and shadows, tread tracks, props and complete map semantics remain open.
+bridges, tree toppling, shadows, tread tracks, props and complete map semantics remain open.
 The render mesh never feeds gameplay; gameplay uses the
 [logical ground terrain](#logical-ground-terrain-provider).
 

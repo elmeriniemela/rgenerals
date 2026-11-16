@@ -12,6 +12,7 @@ mod presentation;
 mod radar;
 mod render;
 mod rifle;
+mod road;
 mod scene;
 mod scorch;
 mod terrain;
@@ -1241,6 +1242,7 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
             .and_then(|t| t.sample(x, y).ok())
             .map_or(0.0, |s| s.height)
     };
+    terrain.roads = road::load(&catalog, vfs, &terrain.map.terrain);
     terrain.forest = tree::Forest::load(
         &catalog,
         &terrain.map.terrain.world.objects,

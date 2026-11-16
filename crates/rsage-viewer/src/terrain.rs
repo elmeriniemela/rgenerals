@@ -700,6 +700,11 @@ pub struct View {
     pub scorch_image: Option<rsage_assets::texture::Image>,
     /// The map's W3DTreeDraw trees and bushes.
     pub forest: crate::tree::Forest,
+    /// The map's roads and each road type's texture.
+    pub roads: (
+        crate::road::Roads,
+        Vec<Option<rsage_assets::texture::Image>>,
+    ),
     /// The local player's ghost objects.
     pub ghosts: crate::ghost::Memory,
     /// Spectate: draw everything, whatever the local player sees (F toggles).
@@ -747,6 +752,7 @@ impl View {
             particle_images: vec![],
             scorch_image: None,
             forest: Default::default(),
+            roads: Default::default(),
             ghosts: Default::default(),
             reveal: false,
             rods: Default::default(),
@@ -1550,6 +1556,10 @@ pub struct Gpu {
     tree_indices: wgpu::Buffer,
     /// Per tree type: its texture's bind group and index range.
     tree_draws: Vec<(wgpu::BindGroup, std::ops::Range<u32>)>,
+    road_vertices: wgpu::Buffer,
+    road_indices: wgpu::Buffer,
+    /// Road types in drawRoads order: texture bind group and index range.
+    road_draws: Vec<(wgpu::BindGroup, std::ops::Range<u32>)>,
     particles: crate::particles::Gpu,
     fog_texture: wgpu::Texture,
     fog_counts: [u32; 2],
@@ -2023,6 +2033,59 @@ impl Gpu {
             }),
             usage: wgpu::BufferUsages::INDEX,
         });
+        let (mut road_vertices, mut road_indices, mut road_draws) = (vec![], vec![], vec![]);
+        let (roads, road_images) = &view.roads;
+        for t in roads.draw_order() {
+            let (v, i) = roads.type_mesh(roads.types[t].id);
+            if i.is_empty() {
+                continue;
+            }
+            let base = road_vertices.len() as u32;
+            let start = road_indices.len() as u32;
+            road_vertices.extend(v.iter().map(|v| {
+                let (position, normal) = crate::road::lit(&view.map.terrain, v);
+                Vertex {
+                    position,
+                    normal,
+                    uv: v.uv,
+                    blend_uv: v.uv,
+                    blend_alpha: 1.0,
+                    classification: -1.0,
+                }
+            }));
+            road_indices.extend(i.iter().map(|k| k + base));
+            let texture = noise_texture_upload(
+                device,
+                queue,
+                road_images[t].as_ref(),
+                &roads.types[t].texture,
+            );
+            road_draws.push((
+                make_bind("road texture", &texture.create_view(&Default::default())),
+                start..road_indices.len() as u32,
+            ));
+        }
+        if road_vertices.is_empty() {
+            road_vertices.push(Vertex {
+                position: [0.0; 3],
+                normal: [0.0, 1.0, 0.0],
+                uv: [0.0; 2],
+                blend_uv: [0.0; 2],
+                blend_alpha: 0.0,
+                classification: -1.0,
+            });
+            road_indices.extend([0u32; 3]);
+        }
+        let road_vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("road vertices"),
+            contents: bytemuck::cast_slice(&road_vertices),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let road_indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("road indices"),
+            contents: bytemuck::cast_slice(&road_indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
         let scorch_vertices = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("terrain scorch vertices"),
             size: (crate::scorch::MAX_VERTICES * std::mem::size_of::<Vertex>()) as u64,
@@ -2183,6 +2246,9 @@ impl Gpu {
             tree_vertices,
             tree_indices,
             tree_draws,
+            road_vertices,
+            road_indices,
+            road_draws,
             texture_bind,
             empty_bind,
             pipeline,
@@ -2336,6 +2402,18 @@ impl Gpu {
             // SRCALPHA/INVSRCALPHA, LESSEQUAL and depth writes disabled.
             pass.set_pipeline(&self.extra_blend_pipeline);
             pass.draw_indexed(self.base_count..self.count, 0, 0..1);
+        }
+        if !self.show_grid && !self.road_draws.is_empty() {
+            // drawRoads: RoadShader2Stage (texture, static light, cloud and noise),
+            // alpha blended without depth writes, by stacking order.
+            pass.set_pipeline(&self.extra_blend_pipeline);
+            pass.set_vertex_buffer(0, self.road_vertices.slice(..));
+            pass.set_index_buffer(self.road_indices.slice(..), wgpu::IndexFormat::Uint32);
+            for (bind, range) in &self.road_draws {
+                pass.set_bind_group(2, bind, &[]);
+                pass.draw_indexed(range.clone(), 0, 0..1);
+            }
+            pass.set_bind_group(2, &self.texture_bind, &[]);
         }
         if !self.show_grid && self.scorch_count > 0 {
             pass.set_pipeline(&self.scorch_pipeline);
