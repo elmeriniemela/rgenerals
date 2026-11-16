@@ -1161,6 +1161,12 @@ impl View {
     ) -> ModelFrame<'a> {
         ModelFrame {
             cloud_offset: player.clouds.offset,
+            pulses: player
+                .particles
+                .as_ref()
+                .map_or([[0.0; 4]; crate::light::MAX_ENABLED * 2 + 1], |p| {
+                    p.lights.uniform()
+                }),
             particles: (&[], &[]),
             instances,
             vertices: self.animated_vertices(),
@@ -1491,6 +1497,8 @@ fn noise_texture_upload(
 
 pub struct ModelFrame<'a> {
     cloud_offset: [f32; 4],
+    /// This frame's terrain dynamic lights.
+    pulses: crate::light::Uniform,
     pub fog: &'a Fog,
     /// This frame's particle vertices and their batches.
     pub particles: (
@@ -1506,6 +1514,7 @@ pub struct ModelFrame<'a> {
 }
 pub struct Gpu {
     cloud_uniform: wgpu::Buffer,
+    pulse_uniform: wgpu::Buffer,
     particles: crate::particles::Gpu,
     fog_texture: wgpu::Texture,
     fog_counts: [u32; 2],
@@ -1690,6 +1699,16 @@ impl Gpu {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 12,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
         });
         // The fog texture exists from the first frame; its size is the shroud grid's.
@@ -1821,6 +1840,11 @@ impl Gpu {
             contents: bytemuck::cast_slice(&[0.0f32; 4]),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
+        let pulse_uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("terrain dynamic lights"),
+            contents: bytemuck::cast_slice(&[[0.0f32; 4]; crate::light::MAX_ENABLED * 2 + 1]),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
         let texture_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("terrain atlas"),
             layout: &texture_layout,
@@ -1881,6 +1905,10 @@ impl Gpu {
                     binding: 11,
                     resource: wgpu::BindingResource::Sampler(&fog_sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 12,
+                    resource: pulse_uniform.as_entire_binding(),
+                },
             ],
         });
         let empty_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1912,7 +1940,7 @@ impl Gpu {
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some("vs_main"),
+                    entry_point: Some(if extra_blend { "vs_static" } else { "vs_main" }),
                     compilation_options: Default::default(),
                     buffers: std::slice::from_ref(&vertex_layout),
                 },
@@ -1978,6 +2006,7 @@ impl Gpu {
             terrain_identity: None,
             model,
             cloud_uniform,
+            pulse_uniform,
             texture_bind,
             empty_bind,
             pipeline,
@@ -2025,6 +2054,7 @@ impl Gpu {
         let (device, queue) = context;
         let ModelFrame {
             cloud_offset,
+            pulses,
             particles: (particle_vertices, particle_batches),
             extra_vertices,
             fog,
@@ -2034,6 +2064,7 @@ impl Gpu {
             vertices: animation_vertices,
         } = model_frame;
         queue.write_buffer(&self.cloud_uniform, 0, bytemuck::cast_slice(&cloud_offset));
+        queue.write_buffer(&self.pulse_uniform, 0, bytemuck::cast_slice(&pulses));
         if let Some((id, vertices, grid)) = terrain
             && self.terrain_identity != Some((id, grid))
         {
@@ -2559,6 +2590,6 @@ mod tests {
             .collect::<Vec<_>>();
         let mut bindings = bindings;
         bindings.sort();
-        assert_eq!(bindings, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+        assert_eq!(bindings, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
     }
 }

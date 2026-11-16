@@ -3,6 +3,7 @@ mod cursor;
 mod font;
 mod ghost;
 mod input;
+mod light;
 mod log;
 mod model;
 mod particles;

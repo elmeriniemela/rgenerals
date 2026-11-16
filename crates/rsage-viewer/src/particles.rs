@@ -529,6 +529,8 @@ impl TurretPivots {
 pub struct Library {
     pub templates: HashMap<String, Arc<Template>>,
     pub fx: HashMap<String, Vec<Nugget>>,
+    /// Per FXList: its LightPulse nuggets.
+    pub pulses: HashMap<String, Vec<crate::light::Pulse>>,
     pub weapons: HashMap<String, WeaponFx>,
     /// Per ThingTemplate index: the weapon of each slot.
     pub slots: Vec<[Option<String>; 3]>,
@@ -580,6 +582,18 @@ impl Library {
                 })
                 .collect();
             lib.fx.insert(block.name().to_owned(), nuggets);
+            let pulses: Vec<_> = block
+                .fields
+                .iter()
+                .filter(|e| e.token == "LightPulse")
+                .filter_map(|e| match &e.value {
+                    Value::Block { fields, .. } => Some(crate::light::Pulse::parse(fields)),
+                    _ => None,
+                })
+                .collect();
+            if !pulses.is_empty() {
+                lib.pulses.insert(block.name().to_owned(), pulses);
+            }
         }
         for block in catalog.of_kind("Weapon") {
             let mut fx = WeaponFx::default();
@@ -850,7 +864,7 @@ fn tokens(value: &Value) -> Vec<String> {
     }
 }
 /// Numbers of a field, tolerating `R:`/`X:` labels (INI::parseRGBColor, parseCoord3D).
-fn reals(value: &Value) -> Vec<f32> {
+pub(crate) fn reals(value: &Value) -> Vec<f32> {
     match value {
         Value::Real(r) => vec![*r],
         Value::Int(i) | Value::Index(i) => vec![*i as f32],
@@ -1444,6 +1458,8 @@ pub struct Particles {
     serial: u64,
     frame: u32,
     tracked: HashMap<u32, Tracked>,
+    /// The scene's dynamic lights (LightPulse nuggets).
+    pub lights: crate::light::Lights,
     /// Per object and body damage state: the TransitionDamageFX systems
     /// (`m_particleSystemID`) started on entering it.
     damage: HashMap<u32, [Vec<u32>; 4]>,
@@ -1460,6 +1476,7 @@ impl Particles {
             serial: 0,
             frame: 0,
             tracked: HashMap::new(),
+            lights: Default::default(),
             damage: HashMap::new(),
             bone_systems: HashMap::new(),
         }
@@ -1467,6 +1484,7 @@ impl Particles {
     pub fn reset(&mut self) {
         self.systems.clear();
         self.tracked.clear();
+        self.lights.clear();
         self.damage.clear();
         self.bone_systems.clear();
     }
@@ -1498,12 +1516,15 @@ impl Particles {
             }
         }
     }
-    /// `FXList::doFXPos` for the ParticleSystem nuggets.
+    /// `FXList::doFXPos` for the ParticleSystem and LightPulse nuggets. A LightPulse
+    /// uses its Radius; RadiusAsPercentOfObjectSize (doFXObj) is not reached by a
+    /// played list.
     pub fn fx_at(&mut self, fx: &str, at: [f32; 3], mtx: &Matrix, scene: &Scene) {
         let lib = self.lib.clone();
-        let Some(nuggets) = lib.fx.get(fx) else {
+        let (nuggets, pulses) = (lib.fx.get(fx), lib.pulses.get(fx));
+        if nuggets.is_none() && pulses.is_none() {
             return;
-        };
+        }
         if let Some(p) = scene.local.filter(|_| !scene.reveal)
             && scene
                 .core
@@ -1512,6 +1533,12 @@ impl Particles {
         {
             return;
         }
+        for pulse in pulses.into_iter().flatten() {
+            self.lights.pulse(at, pulse, pulse.radius);
+        }
+        let Some(nuggets) = nuggets else {
+            return;
+        };
         for n in nuggets {
             let offset = mtx.rotate_vector(n.offset);
             for _ in 0..n.count {
@@ -1562,11 +1589,14 @@ impl Particles {
         self.systems[i].attached = Some(object);
         Some(id)
     }
-    /// One logic frame: the projectile hooks, then `ParticleSystemManager::update`.
+    /// One logic frame: the projectile hooks, `ParticleSystemManager::update`, then
+    /// the render frame's dynamic light updates (logic frames stand in for client frames).
     pub fn step(&mut self, scene: &Scene) {
         self.frame = scene.core.tick();
+        self.lights.end_frame();
         self.hooks(scene);
         self.update(scene);
+        self.lights.frame();
     }
     fn hooks(&mut self, scene: &Scene) {
         let core = scene.core;
@@ -2738,6 +2768,63 @@ mod tests {
             batches.last().map_or(0, |b| b.range.end) as usize,
             vertices.len()
         );
+    }
+
+    /// Local integration on Tournament Desert: the Humvee's FireFX
+    /// (WeaponFX_TechnicalGunFire, LightPulse Radius 25) lights the ground at its
+    /// muzzle, while the Crusader's WeaponFX_GenericTankGunNoTracer (Radius 15) is
+    /// below createLightPulse's two-cell threshold and never lights it.
+    #[test]
+    fn stock_humvee_fire_pulses_terrain_light_and_crusader_gun_does_not() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id: u32, player: u32, unit: &str, at: [f32; 2]| {
+            serde_json::json!({"id": id, "player": player, "unit": unit,
+                "position": [at[0], at[1], 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
+        };
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 300,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 1, "AmericaVehicleHumvee", [500.0, 500.0]),
+                object(2, 2, "AmericaTankCrusader", [600.0, 500.0])],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}, {"player": 2, "money": 0}],
+                "shroud_disabled": true},
+        });
+        let prepared = rsage_scenario::load_value(vfs, scenario).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let lib = Library::load(&catalog, &prepared.templates, vfs);
+        let pulse = lib.pulses["WeaponFX_TechnicalGunFire"][0];
+        assert_eq!(pulse.radius, 25.0);
+        assert_eq!(pulse.decrease, 15, "DecreaseTime 500 ms");
+        assert_eq!(
+            lib.pulses["WeaponFX_GenericTankGunNoTracer"][0].radius,
+            15.0
+        );
+        let mut player = crate::playback::Playback::new(prepared, false);
+        player.particles = Some(Particles::new(Arc::new(lib)));
+        let (mut humvee, mut crusader, mut fired) = (0, 0, false);
+        for _ in 0..300 {
+            player.single_step();
+            let core = player.world.core();
+            fired |= core.shots().iter().any(|s| s.source == 2);
+            let lights = &player.particles.as_ref().unwrap().lights;
+            for l in lights.terrain() {
+                let near = |x: f32| (l.position[0] - x).hypot(l.position[1] - 500.0) < 40.0;
+                humvee += usize::from(near(500.0));
+                crusader += usize::from(near(600.0));
+                assert!(l.end <= 26.0 && l.start == 1.0);
+            }
+            assert!(lights.terrain().count() <= crate::light::MAX_ENABLED);
+        }
+        assert!(fired, "the Crusader fires its gun");
+        assert!(humvee > 0, "the Humvee's muzzle pulse lights the ground");
+        assert_eq!(crusader, 0);
     }
 
     #[test]

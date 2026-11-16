@@ -11,24 +11,24 @@ The target is a USA skirmish indistinguishable from the original to a human
 player, including AI, controls, visuals, effects, animation and audio
 (D32 in [DECISIONS](DECISIONS.md)).
 
-The immediate task is terrain illumination from USA weapon and explosion light
-pulses; continue resolving the remaining terrain and USA gaps afterward.
+The immediate task is terrain scorch marks left by USA weapon detonations and
+deaths; continue resolving the remaining terrain and USA gaps afterward.
 
 ## First reads
 
-- [STATUS](STATUS.md), [TERRAIN](TERRAIN.md#primary-blend-overlays) and
+- [STATUS](STATUS.md), [TERRAIN](TERRAIN.md#dynamic-light-pulses) and
   [WORKFLOW](WORKFLOW.md#verification).
-- Original `LightPulseFXNugget`, `W3DDisplay::createLightPulse`,
-  `W3DDynamicLight` and `BaseHeightMapRenderObjClass::doTheLight`, via
+- Original `TerrainScorchFXNugget`, `W3DTerrainVisual::addScorch` and
+  `BaseHeightMapRenderObjClass::addScorch`, `updateScorches` and `drawScorches`, via
   [SOURCE_INDEX](SOURCE_INDEX.md).
-- Stock USA FX lists and the existing effect events, client playback and terrain
-  lighting path. Keep source content read-only.
+- Stock USA FX lists and the viewer's `Particles::fx_at` FX playback and terrain
+  draw path. Keep source content read-only.
 
 ## Acceptance
 
-- Port source-derived pulse color, radius, fade and attenuation behavior into the
-  existing USA skirmish presentation path, including primary and extra terrain
-  blends. Keep graphics and client-frame state outside the authoritative core.
+- Port the source-derived scorch type, radius, placement, texture cells, mark limit
+  and lighting into the existing USA skirmish terrain draw. Keep graphics and client
+  state outside the authoritative core.
 - Verify source-derived cases and Tournament Desert integration headlessly with
   focused tests, formatting and Clippy; document remaining terrain boundaries.
 - Keep subsequent tasks within USA skirmish parity, including remaining terrain

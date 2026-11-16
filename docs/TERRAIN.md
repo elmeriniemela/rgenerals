@@ -138,8 +138,34 @@ per channel. The lights are the map's `GlobalLighting` chunk at its TimeOfDay
 map, pinned by `content::map_global_lighting_decodes`). Models use the chunk's object
 lights the same way, per pixel. Maps without the chunk keep the earlier diagnostic
 light. As in D3D8, texels times light reach a non-sRGB swapchain without gamma
-encoding. Point lights and water depth fade stay out. Uploads use
+encoding. Water depth fade stays out. Uploads use
 the rotated corner order. Scenario checksums do not include this mesh.
+
+### Dynamic light pulses
+
+FX lists' `LightPulse` nuggets (`LightPulseFXNugget::doFXPos`) call
+`W3DDisplay::createLightPulse` with an inner radius of 1 and the nugget's Radius as the
+attenuation width. Pulses whose 1 + Radius is under 21 (two pathfind cells plus one)
+are dropped, so Radius-15 tank guns (Crusader, Paladin) and the regular Ranger rifle
+never light the ground, while the Humvee, veteran infantry tracers, Comanche cannon and
+jet missile detonations do. Each pulse is a `W3DDynamicLight` whose ambient and diffuse
+are both the Color. `On_Frame_Update` ramps it up over IncreaseTime, then scales both
+the color and the far-attenuation end down over DecreaseTime (the end never drops below
+1). It then switches off and `getADynamicLight` reuses it. Logic frames stand in for
+render frames. The terrain takes the first 20 listed lights (newest first, counting
+lights switched off this frame), and `doTheDynamicLight` adds each light's factor times
+its ambient plus the clamped N·L diffuse to the vertex's static light, clamping per
+channel. The factor falls off linearly from the far start to the far end. This happens
+per vertex in the primary terrain pass (base and primary blend). As in the original,
+extra blend tiles keep `getStaticDiffuse` and are not lit. Pulses inside the local
+player's shroud are skipped with their FX list.
+
+Source-derived synthetic `light::tests` check the threshold, ramp, decay, reuse, falloff
+and 20-light cap. `stock_humvee_fire_pulses_terrain_light_and_crusader_gun_does_not`
+checks the stock radii and pulses on Tournament Desert. Not ported: doFXObj's
+RadiusAsPercentOfObjectSize (no played list reaches it), the terrain's view-window
+culling (the whole map is drawn), 8-bit quantization of the static diffuse, and
+dynamic lights on models (`RTS3DScene` light environments).
 
 `getAlphaUVData` covers horizontal, vertical, both diagonals, the long diagonal, the
 flip bit and custom edges; Tournament Desert has 4,058 flipped cells and 0
@@ -231,7 +257,7 @@ remain outside this path; GPU and retail visual comparison remain unverified.
 
 ## Remaining scope
 
-Custom blend edges, cliff UV adjustment/triangulation, point lights, water,
+Custom blend edges, cliff UV adjustment/triangulation, dynamic lights on models, water,
 objects/props and complete map semantics remain open.
 The render mesh never feeds gameplay; gameplay uses the
 [logical ground terrain](#logical-ground-terrain-provider).

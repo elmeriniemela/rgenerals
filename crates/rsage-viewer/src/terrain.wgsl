@@ -53,7 +53,27 @@ fn project(position: vec3<f32>, normal: vec3<f32>) -> Out {
 }
 // Low world corner (xy) and world-to-UV scale (zw) of the shroud texture.
 @group(2) @binding(3) var<uniform> fog_transform: vec4<f32>;
-@vertex fn vs_main(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) blend_uv: vec2<f32>, @location(4) blend_alpha: f32, @location(5) classification: f32) -> Out {
+// W3DDynamicLights: position and far end, color and far start; count in `count.x`.
+struct Pulses { lights: array<vec4<f32>, 40>, count: vec4<f32>, };
+@group(2) @binding(12) var<uniform> pulses: Pulses;
+// HeightMapRenderObjClass::doTheDynamicLight: each light's ambient plus clamped N.L
+// diffuse (both its color) by the linear far attenuation, over the static light.
+fn dynamic_light(p: vec3<f32>, n: vec3<f32>, base: vec3<f32>) -> vec3<f32> {
+    var s = base;
+    for (var i = 0; i < i32(pulses.count.x); i++) {
+        let at = pulses.lights[i * 2];
+        let color = pulses.lights[i * 2 + 1];
+        let d = p - at.xyz;
+        let dist = length(d);
+        if dist >= at.w || color.w < 0.1 { continue; }
+        let factor = clamp(1.0 - (dist - color.w) / (at.w - color.w), 0.0, 1.0);
+        var lit = 0.0;
+        if dist > 0.0 { lit = clamp(dot(-d / dist, n) * factor, 0.0, 1.0); }
+        s += lit * color.rgb + factor * color.rgb;
+    }
+    return clamp(s, vec3<f32>(0.0), vec3<f32>(1.0));
+}
+fn terrain_vertex(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, blend_uv: vec2<f32>, blend_alpha: f32, classification: f32) -> Out {
     var out=project(position, normal);
     out.uv=uv;
     out.blend_uv=blend_uv;
@@ -63,6 +83,15 @@ fn project(position: vec3<f32>, normal: vec3<f32>) -> Out {
     // Per-vertex lighting, modulated with the texture (TerrainShader2Stage stage 0).
     out.color=shade(normalize(normal), camera.terrain);
     return out;
+}
+@vertex fn vs_main(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) blend_uv: vec2<f32>, @location(4) blend_alpha: f32, @location(5) classification: f32) -> Out {
+    var out=terrain_vertex(position, normal, uv, blend_uv, blend_alpha, classification);
+    out.color=dynamic_light(position, normalize(normal), out.color);
+    return out;
+}
+// Extra blend tiles take getStaticDiffuse: dynamic lights do not reach them.
+@vertex fn vs_static(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) blend_uv: vec2<f32>, @location(4) blend_alpha: f32, @location(5) classification: f32) -> Out {
+    return terrain_vertex(position, normal, uv, blend_uv, blend_alpha, classification);
 }
 fn classification_color(code: f32) -> vec3<f32> {
     if code == 1.0 { return vec3<f32>(0.12, 0.38, 0.95); }
