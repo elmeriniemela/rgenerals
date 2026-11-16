@@ -1048,15 +1048,15 @@ impl View {
     }
     /// The model condition flags this viewer derives for a drawn object: the body damage
     /// state (`Drawable::setBodyDamageState`), NIGHT for the map's night lighting,
-    /// POWER_PLANT_UPGRADED once the upgrade completes and WEAPONSET_PLAYER_UPGRADE
-    /// for an upgraded weapon set.
+    /// POWER_PLANT_UPGRADED once the upgrade completes and the weapon set flags' model
+    /// conditions.
     fn flags(
         &self,
         core: &rsage_sim::objects::World,
         health: f32,
         max_health: f32,
         upgraded: bool,
-        weapon_upgrade: bool,
+        weapon_set_flags: u32,
     ) -> Vec<&'static str> {
         use rsage_sim::objects::body::BodyDamage;
         let mut flags = vec![];
@@ -1079,10 +1079,8 @@ impl View {
         if upgraded {
             flags.push("POWER_PLANT_UPGRADED");
         }
-        // Object::setWeaponSetFlag(WEAPONSET_PLAYER_UPGRADE) mirrors into the drawable.
-        if weapon_upgrade {
-            flags.push("WEAPONSET_PLAYER_UPGRADE");
-        }
+        // Object::setWeaponSetFlag mirrors each flag into the drawable.
+        flags.extend(rsage_sim::weapon_set::model_conditions(weapon_set_flags));
         flags
     }
     /// The next tick refreshes the fog even if the world is paused (F key, restart).
@@ -1571,9 +1569,12 @@ impl View {
                             .is_some_and(|(_, upgrade)| has_upgrade(core, o, upgrade))
                     })
                 });
-            let weapon_upgrade =
-                ghost.is_none() && core.templates()[o.template].variant_bits & 1 != 0;
-            let flags = self.flags(core, s.health, s.max_health, upgraded, weapon_upgrade);
+            let weapon_set_flags = if ghost.is_none() {
+                o.weapon_set_flags
+            } else {
+                0
+            };
+            let flags = self.flags(core, s.health, s.max_health, upgraded, weapon_set_flags);
             let bound = player
                 .model_states
                 .iter()
@@ -1773,7 +1774,7 @@ impl View {
         // The ghosts of gone objects (posed models own per-actor vertex regions).
         if !self.reveal && player.local.is_some() {
             for s in self.ghosts.orphans(core) {
-                let flags = self.flags(core, s.health, s.max_health, false, false);
+                let flags = self.flags(core, s.health, s.max_health, false, 0);
                 if let (Some(slot), false) =
                     self.slot(&index, &s.key, draw_of(player, &s.key), &flags)
                 {

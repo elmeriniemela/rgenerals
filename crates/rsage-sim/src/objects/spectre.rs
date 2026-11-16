@@ -478,8 +478,8 @@ impl World {
     /// clip and delay. Projectiles use the aircraft's normal launch transform.
     fn fire_spectre_howitzer(&mut self, id: u32, name: &str, at: [f32; 3]) {
         let index = self.index(id).unwrap();
-        let template = self.objects[index].as_ref().unwrap().template;
-        let slot = self.templates[template].definitions.as_ref().and_then(|d| {
+        let o = self.objects[index].as_ref().unwrap();
+        let slot = o.weapons(&self.templates).and_then(|d| {
             (0..3).find(|&slot| {
                 d.slot(slot)
                     .is_some_and(|w| w.weapon == name && w.projectile.is_some())

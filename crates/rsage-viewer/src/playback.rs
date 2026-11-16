@@ -192,12 +192,8 @@ pub(crate) mod tests {
         let definitions = Definitions {
             unit: "AmericaInfantryRanger".into(),
             weapon: "synthetic".into(),
-            armor: "synthetic".into(),
-            max_health: 180.0,
-            initial_health: 180.0,
             damage: 5.0,
             damage_type: rsage_sim::damage_types::DamageType::SmallArms,
-            armor_table: rsage_sim::armor::ArmorTable::default(),
             delay_frames: 3,
             reload_frames: 21,
             clip_size: 3,
@@ -239,7 +235,14 @@ pub(crate) mod tests {
         let templates: std::sync::Arc<[_]> = vec![objects::ThingTemplate {
             kind_of: vec!["SELECTABLE".into()],
             name: "AmericaInfantryRanger".into(),
-            definitions: Some(definitions),
+            weapon_sets: vec![rsage_sim::weapon_set::SetSpec {
+                definitions: Some(definitions),
+                ..Default::default()
+            }],
+            armor_sets: vec![rsage_sim::armor::SetSpec {
+                armor: Some(Default::default()),
+                ..Default::default()
+            }],
             modules: vec![
                 module(
                     objects::ModuleData::ActiveBody {

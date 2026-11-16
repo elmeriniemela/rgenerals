@@ -60,8 +60,8 @@ pub struct Unit {
     pub create: Option<String>,
     /// The Sound nuggets of its death FX lists.
     pub die: Vec<String>,
-    /// FireSound per weapon slot.
-    pub fire: [Option<String>; 3],
+    /// FireSound per weapon set and slot.
+    pub fire: Vec<[Option<String>; 3]>,
 }
 
 /// Every AudioEvent and the sounds of the world's templates.
@@ -189,12 +189,19 @@ impl Bank {
                     Some(Value::Block { fields, .. }) => sound(last(fields, token)),
                     _ => None,
                 };
-                let mut fire: [Option<String>; 3] = Default::default();
-                if let Some(d) = &t.definitions {
-                    for (slot, f) in fire.iter_mut().enumerate() {
-                        *f = d.slot(slot).and_then(|w| weapon_sound(&w.weapon));
-                    }
-                }
+                // Each weapon set's slots' FireSound.
+                let fire = t
+                    .weapon_sets
+                    .iter()
+                    .map(|s| {
+                        [0, 1, 2].map(|slot| {
+                            s.definitions
+                                .as_ref()
+                                .and_then(|d| d.slot(slot))
+                                .and_then(|w| weapon_sound(&w.weapon))
+                        })
+                    })
+                    .collect();
                 Unit {
                     select: sound(thing.field("VoiceSelect")),
                     move_to: sound(thing.field("VoiceMove")),
@@ -277,6 +284,8 @@ pub struct Seen {
     pub position: [f32; 3],
     pub shots: u32,
     pub slot: usize,
+    /// The object's current weapon set.
+    pub set: usize,
     pub alive: bool,
 }
 /// What a tick did that has a sound.
@@ -298,6 +307,7 @@ pub fn seen(world: &rsage_scenario::World) -> Vec<Seen> {
             position: o.position,
             shots: o.actor.shots,
             slot: o.current_slot(),
+            set: o.weapon_set.unwrap_or(0),
             alive: o.actor.health > 0.0,
         })
         .collect()
@@ -505,9 +515,11 @@ impl<'a> Audio<'a> {
             let (seen, names) = match &cue {
                 Cue::Fire(s) => (
                     s,
-                    self.unit(s.template).fire[s.slot.min(2)]
-                        .iter()
-                        .cloned()
+                    self.unit(s.template)
+                        .fire
+                        .get(s.set)
+                        .and_then(|f| f[s.slot.min(2)].clone())
+                        .into_iter()
                         .collect(),
                 ),
                 Cue::Die(s) => (s, self.unit(s.template).die.clone()),
@@ -552,6 +564,7 @@ mod tests {
             position: [0.0; 3],
             shots,
             slot: 0,
+            set: 0,
             alive,
         }
     }
@@ -614,7 +627,7 @@ mod tests {
             .unwrap();
         let unit = bank.units[crusader].clone();
         assert_eq!(unit.select.as_deref(), Some("CrusaderTankVoiceSelect"));
-        assert_eq!(unit.fire[0].as_deref(), Some("CrusaderTankWeapon"));
+        assert_eq!(unit.fire[0][0].as_deref(), Some("CrusaderTankWeapon"));
         assert_eq!(unit.create.as_deref(), Some("CrusaderTankVoiceCreate"));
         assert!(unit.die.iter().any(|d| d == "Explosion"), "{:?}", unit.die);
         let gun = &bank.events["CrusaderTankWeapon"];

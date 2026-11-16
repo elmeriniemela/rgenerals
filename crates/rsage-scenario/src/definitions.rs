@@ -19,25 +19,6 @@ fn index_name(parser_names: &str, value: &Value) -> Option<&'static str> {
         _ => None,
     }
 }
-/// The one set whose Conditions are None (WeaponSet/ArmorSet).
-pub(crate) fn default_set<'a>(sets: &'a [Vec<Entry>], kind: &str) -> Result<&'a [Entry]> {
-    let found: Vec<_> = sets
-        .iter()
-        .filter(|set| {
-            // An omitted Conditions line is the empty mask too.
-            let mut conditions = set.iter().filter(|e| e.token == "Conditions").peekable();
-            conditions.peek().is_none()
-                || conditions.any(|e| {
-                    matches!(&e.value, Value::Flags(f) if f.len() == 1
-                        && f[0].eq_ignore_ascii_case("NONE"))
-                })
-        })
-        .collect();
-    if found.len() != 1 {
-        return Err(Error(format!("expected one unconditional {kind}")));
-    }
-    Ok(found[0])
-}
 /// Behavior lines of the object's own definition, as "Name Tag" in file order.
 pub(crate) fn declared_behaviors(catalog: &Catalog, unit: &str) -> Vec<String> {
     fn walk(entries: &[Entry], out: &mut Vec<String>) {
@@ -87,6 +68,7 @@ pub(crate) fn supported_turret_fields(fields: &[Entry]) -> bool {
     })
 }
 
+/// One `Turret` block (no `AltTurret`) with the ported TurretAIData fields.
 pub(crate) fn single_gun_turret(template: &ThingTemplate) -> bool {
     let turrets: Vec<_> = template
         .behaviors
@@ -105,64 +87,61 @@ pub(crate) fn single_gun_turret(template: &ThingTemplate) -> bool {
             .iter()
             .all(|t| fields.iter().any(|e| e.token == *t))
         && supported_turret_fields(fields)
-        // Conditioned sets (upgrades) are never selected: nothing ported sets their flags.
-        // Only the PRIMARY weapon fires; other slots join weapon choice.
-        && default_set(&template.weapon_sets, "WeaponSet")
-            .is_ok_and(|set| set.iter().any(|e| matches!(&e.value, Value::Slot(0, _))))
 }
 
-pub fn load_named(catalog: &Catalog, template: &ThingTemplate) -> Result<Definitions> {
+/// Whether a WeaponSet names any weapon (`Weapon = <slot> None` names none).
+pub(crate) fn names_weapon(set: &[Entry]) -> bool {
+    set.iter().any(|e| {
+        e.token == "Weapon"
+            && !matches!(&e.value, Value::Slot(_, n) if n.eq_ignore_ascii_case("None"))
+    })
+}
+
+/// A set's last `Conditions` line as WEAPONSET_*/ARMORSET_* bits (`names` is the
+/// flag list); NONE (or no line) is the empty mask.
+pub(crate) fn set_conditions(set: &[Entry], names: &str) -> Result<u32> {
+    let names = table::bit_names(names).unwrap_or_default();
+    let Some(e) = set.iter().rev().find(|e| e.token == "Conditions") else {
+        return Ok(0);
+    };
+    let Value::Flags(flags) = &e.value else {
+        return Err(Error("unsupported set Conditions".into()));
+    };
+    let mut mask = 0;
+    for flag in flags {
+        if flag.eq_ignore_ascii_case("NONE") {
+            return Ok(0);
+        }
+        let bit = names
+            .iter()
+            .position(|n| n == flag)
+            .ok_or_else(|| Error(format!("unsupported set condition {flag}")))?;
+        mask |= 1 << bit;
+    }
+    Ok(mask)
+}
+
+/// The weapons of one `WeaponTemplateSet`: None when it names no weapon, an error when
+/// it is outside the ported subset.
+pub fn load_weapon_set(
+    catalog: &Catalog,
+    template: &ThingTemplate,
+    weapon_set: &[Entry],
+) -> Result<Option<Definitions>> {
     let unit = template.name.as_str();
-    let default_humvee = unit == "AmericaVehicleHumvee";
+    if !names_weapon(weapon_set) {
+        return Ok(None);
+    }
     if template.behaviors.iter().any(|m| {
         m.module
             .fields
             .iter()
             .any(|e| matches!(e.token.as_str(), "Turret" | "AltTurret"))
-    }) && !default_humvee
-        && !single_gun_turret(template)
+    }) && !single_gun_turret(template)
     {
         return Err(Error("turret aiming/weapon selection unsupported".into()));
     }
-
-    let bodies: Vec<_> = template
-        .behaviors
-        .iter()
-        .filter(|m| m.interfaces & table::MODULEINTERFACE_BODY != 0)
-        .collect();
-    // StructureBody is an ActiveBody that also remembers its builder.
-    if bodies.len() != 1
-        || !matches!(
-            bodies[0].module.name.as_str(),
-            "ActiveBody"
-                | "StructureBody"
-                | "HiveStructureBody"
-                | "ImmortalBody"
-                | "HighlanderBody"
-                | "UndeadBody"
-        )
-    {
-        return Err(Error("unsupported: not one ActiveBody".into()));
-    }
-    let mut max_health = None;
-    let mut initial_health = None;
-    for e in &bodies[0].module.fields {
-        match e.token.as_str() {
-            "MaxHealth" => max_health = Some(finite(&e.token, e.value.real())?),
-            "InitialHealth" => initial_health = Some(finite(&e.token, e.value.real())?),
-            // Subdual damage and the hive's slave propagation do not change firing.
-            "SubdualDamageCap"
-            | "SubdualDamageHealRate"
-            | "SubdualDamageHealAmount"
-            | "PropagateDamageTypesToSlavesWhenExisting"
-            | "SwallowDamageTypesIfSlavesNotExisting"
-            | "SecondLifeMaxHealth"
-            | "SwarmDamageTypes" => {}
-            _ => return Err(Error(format!("unsupported ActiveBody field: {}", e.token))),
-        }
-    }
-    let weapon_set = default_set(&template.weapon_sets, "WeaponSet")?;
-    // ShareWeaponReloadTime only links slots that fire; only PRIMARY fires here.
+    // ShareWeaponReloadTime only links slots that fire.
     if weapon_set.iter().any(|e| {
         !matches!(
             e.token.as_str(),
@@ -174,7 +153,7 @@ pub fn load_named(catalog: &Catalog, template: &ThingTemplate) -> Result<Definit
                 | "WeaponLockSharedAcrossSets"
         )
     }) {
-        return Err(Error("unsupported unconditional WeaponSet field".into()));
+        return Err(Error("unsupported WeaponSet field".into()));
     }
     let weapons: Vec<_> = weapon_set
         .iter()
@@ -200,23 +179,6 @@ pub fn load_named(catalog: &Catalog, template: &ThingTemplate) -> Result<Definit
             _ => None,
         })
         .collect();
-    let armor_set = default_set(&template.armor_sets, "ArmorSet")?;
-    if armor_set
-        .iter()
-        .any(|e| !matches!(e.token.as_str(), "Conditions" | "Armor" | "DamageFX"))
-    {
-        return Err(Error("unsupported unconditional ArmorSet field".into()));
-    }
-    let armors: Vec<_> = armor_set.iter().filter(|e| e.token == "Armor").collect();
-    let armor = match armors.as_slice() {
-        [
-            Entry {
-                value: Value::Str(name),
-                ..
-            },
-        ] => name.clone(),
-        _ => return Err(Error("unsupported: not one default armor".into())),
-    };
     let one = |kind: &str, name: &str| -> Result<Vec<Entry>> {
         match catalog.definitions(kind, name).as_slice() {
             [block] => Ok(block.fields.clone()),
@@ -226,12 +188,8 @@ pub fn load_named(catalog: &Catalog, template: &ThingTemplate) -> Result<Definit
     let mut d = Definitions {
         unit: unit.into(),
         weapon: weapon.clone(),
-        armor: armor.clone(),
-        max_health: max_health.ok_or_else(|| Error("missing MaxHealth".into()))?,
-        initial_health: initial_health.ok_or_else(|| Error("missing InitialHealth".into()))?,
         damage: 0.0,
         damage_type: DamageType::Explosion,
-        armor_table: load_armor(catalog, &armor)?,
         delay_frames: 0,
         reload_frames: 0,
         clip_size: 0,
@@ -388,7 +346,7 @@ pub fn load_named(catalog: &Catalog, template: &ThingTemplate) -> Result<Definit
     }
     if !d.damage_type.supported_health_damage() {
         return Err(Error(format!(
-            "unsupported ActiveBody damage type {:?}",
+            "unsupported weapon damage type {:?}",
             d.damage_type
         )));
     }
@@ -426,38 +384,29 @@ pub fn load_named(catalog: &Catalog, template: &ThingTemplate) -> Result<Definit
     }
     // Original WeaponTemplate constructor default minimum range is zero.
     d.validate().map_err(Error)?;
-    Ok(d)
+    Ok(Some(d))
 }
 
-/// Full default ArmorSet table, independent of whether the weapon is supported.
-/// An unrepresentable set remains an explicit unsupported boundary.
-pub fn default_armor(catalog: &Catalog, template: &ThingTemplate) -> Result<ArmorTable> {
-    let set = default_set(&template.armor_sets, "ArmorSet")?;
-    let armors: Vec<_> = set.iter().filter(|e| e.token == "Armor").collect();
-    let [
-        Entry {
-            value: Value::Str(name),
-            ..
-        },
-    ] = armors.as_slice()
-    else {
-        return Err(Error("expected one default armor".into()));
-    };
-    load_armor(catalog, name)
-}
-/// The `SECOND_LIFE` ArmorSet of an UndeadBody's template.
-pub fn second_life_armor(catalog: &Catalog, template: &ThingTemplate) -> Option<ArmorTable> {
-    let set = template.armor_sets.iter().find(|set| {
-        set.iter().any(|e| {
-            e.token == "Conditions"
-                && matches!(&e.value, Value::Flags(f) if f.iter().any(|n| n == "SECOND_LIFE"))
-        })
-    })?;
-    let name = set.iter().find_map(|e| match (&e.token[..], &e.value) {
-        ("Armor", Value::Str(name)) => Some(name),
-        _ => None,
-    })?;
-    load_armor(catalog, name).ok()
+/// The armor of one `ArmorTemplateSet`: None without one (`Armor = None` or no
+/// Armor line), whose damage passes unadjusted; DamageFX is presentation.
+pub fn load_armor_set(catalog: &Catalog, set: &[Entry]) -> Result<Option<ArmorTable>> {
+    if set
+        .iter()
+        .any(|e| !matches!(e.token.as_str(), "Conditions" | "Armor" | "DamageFX"))
+    {
+        return Err(Error("unsupported ArmorSet field".into()));
+    }
+    match set
+        .iter()
+        .rev()
+        .find(|e| e.token == "Armor")
+        .map(|e| &e.value)
+    {
+        None => Ok(None),
+        Some(Value::Str(name)) if name.eq_ignore_ascii_case("None") => Ok(None),
+        Some(Value::Str(name)) => load_armor(catalog, name).map(Some),
+        Some(_) => Err(Error("unsupported Armor value".into())),
+    }
 }
 /// One weapon template's fields into the flattened weapon part of `d` (the primary
 /// weapon, or a scratch copy for another slot).
@@ -888,29 +837,27 @@ mod tests {
             "Armor = SMALL_ARMS 25%\nArmor = Default 50%\nArmor = COMANCHE_VULCAN 200%",
             "",
         );
-        let d = load_named(&c, &t).unwrap();
+        let d = load_weapon_set(&c, &t, &t.weapon_sets[0]).unwrap().unwrap();
         assert_eq!(d.damage_type, DamageType::Explosion);
-        assert_eq!(d.armor_table.adjust_damage(DamageType::SmallArms, 8.0), 4.0);
-        assert_eq!(
-            d.armor_table.adjust_damage(DamageType::ComancheVulcan, 8.0),
-            16.0
-        );
+        let armor = load_armor_set(&c, &t.armor_sets[0]).unwrap().unwrap();
+        assert_eq!(armor.adjust_damage(DamageType::SmallArms, 8.0), 4.0);
+        assert_eq!(armor.adjust_damage(DamageType::ComancheVulcan, 8.0), 16.0);
         let (c, t) = catalog(Some("COMANCHE_VULCAN"), "Armor = Default 25%", "");
-        let d = load_named(&c, &t).unwrap();
+        let d = load_weapon_set(&c, &t, &t.weapon_sets[0]).unwrap().unwrap();
         assert_eq!(d.damage_type, DamageType::ComancheVulcan);
     }
     #[test]
-    fn special_body_damage_and_turrets_reject_instead_of_using_health_subtraction() {
+    fn special_damage_types_and_turrets_reject_instead_of_using_health_subtraction() {
         for d in DamageType::ALL
             .into_iter()
             .filter(|d| !d.supported_health_damage())
         {
             let (c, t) = catalog(Some(DamageType::NAMES[d as usize]), "", "");
             assert!(
-                load_named(&c, &t)
+                load_weapon_set(&c, &t, &t.weapon_sets[0])
                     .unwrap_err()
                     .0
-                    .contains("ActiveBody damage type")
+                    .contains("weapon damage type")
             );
         }
         let (c, t) = catalog(
@@ -918,6 +865,12 @@ mod tests {
             "",
             "Turret\nTurretTurnRate = 180\nEnd",
         );
-        assert!(load_named(&c, &t).unwrap_err().0.contains("turret"));
+        let set = &t.weapon_sets[0];
+        assert!(
+            load_weapon_set(&c, &t, set)
+                .unwrap_err()
+                .0
+                .contains("turret")
+        );
     }
 }

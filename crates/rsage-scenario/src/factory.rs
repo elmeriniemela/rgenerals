@@ -118,22 +118,22 @@ fn auto_acquire_idle(fields: &[Entry]) -> (bool, bool) {
     )
 }
 
-/// The bounded yaw-only TurretAIData supported by the default stock Humvee.
-fn humvee_turret(fields: &[Entry]) -> Result<rsage_sim::turret::Data> {
+/// The bounded TurretAIData of a single turret (yaw, fixed fire pitch, idle scans).
+fn single_turret(fields: &[Entry]) -> Result<rsage_sim::turret::Data> {
     let turrets: Vec<_> = fields.iter().filter(|e| e.token == "Turret").collect();
     let [turret] = turrets.as_slice() else {
-        return Err(Error("Humvee requires one Turret block".into()));
+        return Err(Error("one Turret block required".into()));
     };
     let Value::Block { fields: data, .. } = &turret.value else {
-        return Err(Error("invalid Humvee Turret block".into()));
+        return Err(Error("invalid Turret block".into()));
     };
     if !definitions::supported_turret_fields(data) {
-        return Err(Error("unsupported Humvee turret field".into()));
+        return Err(Error("unsupported turret field".into()));
     }
     let turn_rate = real(data, "TurretTurnRate", 0.0);
     let recenter_frames = uint(data, "RecenterTime", 60);
     let Some(Value::Tokens(slots)) = last(data, "ControlledWeaponSlots") else {
-        return Err(Error("Humvee turret needs controlled slots".into()));
+        return Err(Error("turret needs controlled slots".into()));
     };
     let mut controlled_slots = 0u8;
     for slot in slots {
@@ -141,13 +141,13 @@ fn humvee_turret(fields: &[Entry]) -> Result<rsage_sim::turret::Data> {
             "PRIMARY" => 0,
             "SECONDARY" => 1,
             "TERTIARY" => 2,
-            _ => return Err(Error(format!("unknown Humvee turret weapon slot {slot}"))),
+            _ => return Err(Error(format!("unknown turret weapon slot {slot}"))),
         };
         controlled_slots |= 1 << bit;
     }
     // A zero rate is a fake turret (the Comanche's) whose owner turns to aim.
     if !turn_rate.is_finite() || turn_rate < 0.0 || controlled_slots & 1 == 0 {
-        return Err(Error("invalid Humvee turret rate/slots".into()));
+        return Err(Error("invalid turret rate/slots".into()));
     }
     Ok(rsage_sim::turret::Data {
         turn_rate,
@@ -962,8 +962,8 @@ fn ai_update(
                 xp: uint(fields, "XpPerCashUpdate", 0) as i32,
             }
         }),
-        turret: (thing.name == "AmericaVehicleHumvee" || definitions::single_gun_turret(thing))
-            .then(|| humvee_turret(fields))
+        turret: definitions::single_gun_turret(thing)
+            .then(|| single_turret(fields))
             .transpose()?,
     })
 }
@@ -1029,91 +1029,46 @@ fn experience(thing: &Thing) -> Result<Option<rsage_sim::veterancy::Experience>>
     }))
 }
 
-/// Level-dependent behavior outside the ported veterancy effects (health, weapon
-/// bonuses and the `Upgrade_Veterancy_*` upgrades): weapon/armor sets conditioned on a
-/// level, with the first level they start at.
-fn veterancy_note(thing: &Thing) -> Option<(u8, String)> {
-    let level = |name: &str| match name {
-        "VETERAN" => Some(1),
-        "ELITE" => Some(2),
-        "HERO" => Some(3),
-        _ => None,
-    };
-    thing
-        .weapon_sets
-        .iter()
-        .chain(&thing.armor_sets)
-        .flat_map(|set| set.iter())
-        .filter(|e| e.token == "Conditions")
-        .filter_map(|e| match &e.value {
-            Value::Flags(f) => f.iter().filter_map(|c| level(c)).min(),
-            _ => None,
-        })
-        .min()
-        .map(|first| (first, "level-conditioned weapon or armor sets".into()))
-}
-
-/// A template variant with its PLAYER_UPGRADE weapon (bit 0) and armor (bit 1) sets in
-/// place of the default ones; None when the object has no such set.
-pub fn upgraded_template(
+/// The template's WeaponTemplateSets and ArmorTemplateSets in INI order; a set outside
+/// the ported subset keeps its conditions and says why.
+fn sets(
     catalog: &Catalog,
-    globals: &Globals,
     thing: &Thing,
-    bits: usize,
-) -> Option<ThingTemplate> {
-    let upgraded = |sets: &[Vec<Entry>]| {
-        sets.iter().find(|set| {
-            set.iter().any(|e| {
-                e.token == "Conditions"
-                    && matches!(&e.value, Value::Flags(f) if f.len() == 1 && f[0] == "PLAYER_UPGRADE")
-            })
-        })
-        .map(|set| {
-            let mut set = set.clone();
-            for e in &mut set {
-                if e.token == "Conditions" {
-                    e.value = Value::Flags(vec!["None".to_owned()]);
-                }
-            }
-            set
-        })
-    };
-    let mut thing = thing.clone();
-    // Bits from 4 up: the WEAPON_RIDERn set a RiderChangeContain rider brings.
-    if bits >= 4 {
-        let n = (bits >> 2).trailing_zeros() + 1;
-        let flag = format!("WEAPON_RIDER{n}");
-        let set = thing.weapon_sets.iter().find(|set| {
-            set.iter().any(|e| {
-                e.token == "Conditions"
-                    && matches!(&e.value, Value::Flags(f) if f.len() == 1 && f[0] == flag)
-            })
-        })?;
-        let mut set = set.clone();
-        for e in &mut set {
-            if e.token == "Conditions" {
-                e.value = Value::Flags(vec!["None".to_owned()]);
-            }
-        }
-        thing.weapon_sets = vec![set];
-        return template(catalog, globals, &thing).ok();
+) -> Result<(
+    Vec<rsage_sim::weapon_set::SetSpec>,
+    Vec<rsage_sim::armor::SetSpec>,
+)> {
+    let mut weapon_sets = vec![];
+    for set in &thing.weapon_sets {
+        let conditions = definitions::set_conditions(set, "WeaponSetFlags::parseFromINI")?;
+        let (definitions, unported) = match definitions::load_weapon_set(catalog, thing, set) {
+            Ok(d) => (d, None),
+            Err(e) => (None, Some(e.0)),
+        };
+        weapon_sets.push(rsage_sim::weapon_set::SetSpec {
+            conditions,
+            definitions,
+            unported,
+        });
     }
-    if bits & 1 != 0 {
-        thing.weapon_sets = vec![upgraded(&thing.weapon_sets)?];
+    let mut armor_sets = vec![];
+    for set in &thing.armor_sets {
+        let conditions = definitions::set_conditions(set, "ArmorSetFlags::parseFromINI")?;
+        let (armor, unported) = match definitions::load_armor_set(catalog, set) {
+            Ok(a) => (a, None),
+            Err(e) => (None, Some(e.0)),
+        };
+        armor_sets.push(rsage_sim::armor::SetSpec {
+            conditions,
+            armor,
+            unported,
+        });
     }
-    if bits & 2 != 0 {
-        thing.armor_sets = vec![upgraded(&thing.armor_sets)?];
-    }
-    template(catalog, globals, &thing).ok()
+    Ok((weapon_sets, armor_sets))
 }
 
 pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<ThingTemplate> {
-    let definitions = definitions::load_named(catalog, thing).ok();
-    let default_armor = if definitions.is_none() {
-        definitions::default_armor(catalog, thing).ok()
-    } else {
-        None
-    };
+    let (weapon_sets, armor_sets) = sets(catalog, thing)?;
     let mut modules = helpers(thing, catalog, globals);
     for m in &thing.behaviors {
         let entry = table::module(&m.module.name, m.module.kind)
@@ -1831,6 +1786,11 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         exit_bones: vec![],
                         fire_points: vec![],
                         passengers_fire: boolean(fields, "PassengersAllowedToFire", false),
+                        armed_riders_upgrade: boolean(
+                            fields,
+                            "ArmedRidersUpgradeMyWeaponSet",
+                            false,
+                        ),
                         burned_death: boolean(fields, "BurnedDeathToUnits", true),
                         mux: die_mux(fields)?,
                         garrison: garrison.then(|| rsage_sim::objects::GarrisonData {
@@ -1919,8 +1879,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         add: real(fields, "AddXPScalar", 0.0),
                     },
                     "PowerPlantUpgrade" => rsage_sim::upgrade::Effect::PowerPlant,
-                    "WeaponSetUpgrade" => rsage_sim::upgrade::Effect::SetVariant { bit: 1 },
-                    "ArmorUpgrade" => rsage_sim::upgrade::Effect::SetVariant { bit: 2 },
+                    "WeaponSetUpgrade" => rsage_sim::upgrade::Effect::WeaponSet,
+                    "ArmorUpgrade" => rsage_sim::upgrade::Effect::ArmorSet,
                     "UnpauseSpecialPowerUpgrade" => rsage_sim::upgrade::Effect::UnpausePower {
                         power: match last(fields, "SpecialPowerTemplate") {
                             Some(Value::Str(s)) => s.clone(),
@@ -2069,7 +2029,6 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         "HighlanderBody" => rsage_sim::objects::BodyLife::Highlander,
                         "UndeadBody" => rsage_sim::objects::BodyLife::Undead {
                             max_health: real(fields, "SecondLifeMaxHealth", 1.0),
-                            armor: definitions::second_life_armor(catalog, thing),
                         },
                         _ => rsage_sim::objects::BodyLife::Normal,
                     },
@@ -2180,8 +2139,8 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
     }
     Ok(ThingTemplate {
         name: thing.name.clone(),
-        definitions,
-        default_armor,
+        weapon_sets,
+        armor_sets,
         modules,
         kind_of: thing.kind_of().to_vec(),
         // StealthUpdate's constructor sets CAN_STEALTH when InnateStealth (default Yes).
@@ -2209,14 +2168,11 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
             _ => return Err(Error("unsupported FenceWidth".into())),
         },
         experience: experience(thing)?,
-        veterancy_note: veterancy_note(thing),
         build_variations: match thing.field("BuildVariations") {
             Some(Value::Strings(v)) => v.clone(),
             _ => vec![],
         },
         draw: crate::templates::draw(thing)?,
-        variants: vec![],
-        variant_bits: 0,
     })
 }
 

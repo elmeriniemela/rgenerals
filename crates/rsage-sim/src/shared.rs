@@ -1,4 +1,4 @@
-//! Weapon/body definitions and the host report types shared by scenarios and clients.
+//! Weapon-set definitions and the host report types shared by scenarios and clients.
 //! Timing/damage translations derive from EA's Weapon.cpp, Armor.cpp and ActiveBody.cpp.
 //! See docs/LICENSE.md, docs/NOTICE.md and docs/ATTACK.md for scope and attribution.
 use crate::geometry;
@@ -11,12 +11,8 @@ pub const RULES: &str = "zero_hour_1_04_source_subset_v1";
 pub struct Definitions {
     pub unit: String,
     pub weapon: String,
-    pub armor: String,
-    pub max_health: f32,
-    pub initial_health: f32,
     pub damage: f32,
     pub damage_type: crate::damage_types::DamageType,
-    pub armor_table: crate::armor::ArmorTable,
     pub delay_frames: u32,
     pub reload_frames: u32,
     pub clip_size: u32,
@@ -180,20 +176,9 @@ fn default_anti() -> u32 {
 impl Definitions {
     pub fn validate(&self) -> Result<(), String> {
         if self.range.as_ref().is_some_and(|r| !r.validate())
-            || !self.max_health.is_finite()
-            || self.max_health <= 0.0
-            || !self.initial_health.is_finite()
-            || self.initial_health <= 0.0
-            || self.initial_health > self.max_health
             || !self.damage.is_finite()
             || self.damage <= 0.0
             || !self.damage_type.supported_health_damage()
-            || !self.armor_table.validate()
-            || self
-                .armor_table
-                .0
-                .iter()
-                .any(|v| !(self.damage * v).is_finite())
             || self.clip_size > i32::MAX as u32
             || self.delay_frames > 1_000_000
             || self.reload_frames > 1_000_000
@@ -207,7 +192,7 @@ impl Definitions {
                     .any(|candidate| !candidate.damage.is_finite() || candidate.damage < 0.0)
             })
         {
-            return Err("unsupported weapon/body numeric domain".into());
+            return Err("unsupported weapon numeric domain".into());
         }
         Ok(())
     }

@@ -59,15 +59,12 @@ impl World {
             | (u32::from(o.target_faerie_fire) << TARGET_FAERIE_FIRE)
             | self.battle_plan_flags(o)
     }
-    /// `Weapon::computeBonus` for the weapon held by `template`.
-    pub(super) fn weapon_bonus(&self, template: usize, flags: u32) -> Bonus {
+    /// `Weapon::computeBonus` for the weapon `o` holds.
+    pub(super) fn weapon_bonus(&self, o: &Object, flags: u32) -> Bonus {
         match &self.veterancy {
             Some(rules) => rules.compute(
                 flags,
-                self.templates[template]
-                    .definitions
-                    .as_ref()
-                    .and_then(|d| d.bonus.as_ref()),
+                o.weapons(&self.templates).and_then(|d| d.bonus.as_ref()),
             ),
             None => Bonus::default(),
         }
@@ -194,22 +191,22 @@ impl World {
     /// `Object::onVeterancyLevelChanged`.
     fn on_veterancy_level_changed(&mut self, index: usize, old: u8, new: u8) {
         let id = self.objects[index].as_ref().unwrap().actor.id;
-        let template = self.objects[index].as_ref().unwrap().template;
         let player = self.objects[index].as_ref().unwrap().actor.player;
         // findVeterancyUpgrade: the new level's object upgrade (none for REGULAR).
         self.update_upgrade_modules(index);
         if let Some(level) = ["VETERAN", "ELITE", "HEROIC"].get(usize::from(new).wrapping_sub(1)) {
             self.grant_upgrade(player, id, &format!("Upgrade_Veterancy_{level}"));
         }
-        if self.templates[template]
-            .veterancy_note
-            .as_ref()
-            .is_some_and(|(first, _)| new >= *first && new > old)
-        {
-            self.boundary(
-                id,
-                "veterancy: level-conditional weapon/armor sets not ported",
+        // The level's WEAPONSET_VETERAN/ELITE/HERO flag, and ActiveBody's matching
+        // ARMORSET flag; REGULAR clears all three.
+        for level in 1..=3u8 {
+            let flag = u32::from(level - 1);
+            self.set_weapon_set_flag(
+                index,
+                crate::weapon_set::WEAPONSET_VETERAN + flag,
+                new == level,
             );
+            self.set_armor_set_flag(index, crate::armor::ARMORSET_VETERAN + flag, new == level);
         }
         let Some(rules) = self.veterancy.clone() else {
             return;
@@ -270,10 +267,10 @@ impl World {
     /// reloading restarts its delay from now under the new rate of fire (an
     /// OUT_OF_AMMO weapon keeps waiting).
     pub(super) fn on_weapon_bonus_change(&mut self, index: usize) {
-        let template = self.objects[index].as_ref().unwrap().template;
-        let bonus = self.weapon_bonus(template, self.weapon_bonus_flags(index));
+        let o = self.objects[index].as_ref().unwrap();
+        let bonus = self.weapon_bonus(o, self.weapon_bonus_flags(index));
         let now = self.tick;
-        let definition = self.templates[template].definitions.clone();
+        let definition = o.weapons(&self.templates).cloned();
         let o = self.objects[index].as_mut().unwrap();
         for slot in 0..3 {
             let Some(d) = definition.as_ref().and_then(|d| d.slot(slot)) else {

@@ -655,9 +655,10 @@ impl World {
             }
             Kind::LaserMissiles => {
                 // The secondary weapon stays locked while the AI attacks the target.
-                let has_secondary = self.templates[self.objects[index].as_ref().unwrap().template]
-                    .definitions
+                let has_secondary = self.objects[index]
                     .as_ref()
+                    .unwrap()
+                    .weapons(&self.templates)
                     .is_some_and(|d| d.slot(1).is_some());
                 if has_secondary {
                     self.set_weapon_lock(index, 1, false);

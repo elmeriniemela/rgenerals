@@ -498,16 +498,27 @@ recentering before packing (ALIGNING_TURRETS), and the manual deploy animation f
 
 ## Weapon coverage
 
-`rsage sim factory --json` reports `definition_failures`: templates whose default WeaponSet names
-a weapon, or whose ArmorSet has no usable default, that load unrepresented, and why. Unarmed
-templates and weapons only in PLAYER_UPGRADE sets (`upgraded_template`) are not failures. A missing `Conditions` line is the empty mask (a default set). Weapons without a projectile
+Every template keeps all of its WeaponSets and ArmorSets in INI order, each with its
+`Conditions` bits (the last line; NONE or none is the empty mask). Each object holds its
+WeaponSetFlags and its body's ArmorSetFlags; setting or clearing a flag reselects the set
+with `SparseMatchFinder::findBestInfoSlow` (most matching bits, then fewest bits the flags
+lack, then the first set). A different weapon set starts its weapons with full clips
+(`WeaponSet::updateWeaponSet`, below); an armor set takes effect at once. Health comes from the
+body module alone, and `Armor = None` (or no ArmorSet) passes damage unadjusted.
+
+A set outside the ported weapon subset loads without weapons, records a `weapon set:` boundary
+when an object selects it, and appears in `rsage sim factory --json`'s `definition_failures`
+(the same for `armor set:`). The stock report lists 37 templates: two-turret and AltTurret
+units (Battleship, Troop Crawler, GLA Light Tank), the Battle Bus's sets without a PRIMARY
+weapon, the Scud Storm's and Aircraft Carrier's numeric domains, the Demo Trap's missing
+AttackRange and four unsupported locomotors. Weapons without a projectile
 that have a damage radius or SUICIDE go through `fire_blast`, `dealDamageInternal`'s direct path,
 at the victim or (`DamageDealtAtSelfPosition`) the shooter; a non-primary slot may have
 PrimaryDamage 0 (the Toxin Tractor's sprayer); a named victim always takes the primary
 damage. `DelayBetweenShots` ranges draw per shot; `ProjectileDetonationOCL` runs when the shell
 detonates; `AutoReloadsClip = NO` never refills. `ImmortalBody`, `HighlanderBody` and `UndeadBody`
-(the killing blow starts the second life at full `SecondLifeMaxHealth` with its ArmorSet) bound
-damage in `hit`. Objects with no armor take the raw amount. Turrets accept `NaturalTurretAngle` and
+(the killing blow starts the second life at full `SecondLifeMaxHealth` and sets ARMORSET_SECOND_LIFE)
+bound damage in `hit`. A single `Turret` block drives the turret AI; turrets accept `NaturalTurretAngle` and
 `FiresWhileTurning`; the Strategy Center's gun fires only under Bombardment.
 
 Not ported: fire angle sweeps (`TurretFireAngleSweep`), an unturreted weapon's `PreAttackDelay`, `AltTurret`s, scatter target patterns

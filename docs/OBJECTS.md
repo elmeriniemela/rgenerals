@@ -28,8 +28,9 @@ no port.
 
 Every ported module is its own factory-built `ModuleData` variant; the world dispatches
 on the variant, never on a module name. `ActiveBody` takes health from its own data and
-`AIUpdateInterface` runs the idle/move/attack/dead outer states. Attacks require the
-weapon/body projection; unsupported weapons record a boundary and return idle. Physics,
+`AIUpdateInterface` runs the idle/move/attack/dead outer states. Attacks use the object's
+current [weapon set](ATTACK.md#weapon-coverage); without one the attack records a boundary and
+returns idle. Physics,
 production, dock, lifetime, firing-tracker, parking, healing-search, inactive-body and
 assisted-targeting variants carry only their tag. Detached one-shot SpawnBehavior
 carries its spawn template and uses the supply center exit ([PRODUCTION](PRODUCTION.md)). Their data still comes from host
@@ -95,7 +96,7 @@ resets per-object runtime state without rebuilding the graph.
 
 ## Templates and presentation
 
-Both hosts use the factory templates. The weapon/body probe projection supplies
+Both hosts use the factory templates. Each template's weapon and armor sets supply
 the attack subset's weapon, armor and range data. Weapon bonuses are accepted
 but inactive, because no bonus condition provider is ported.
 

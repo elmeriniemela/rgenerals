@@ -33,8 +33,8 @@ impl State {
 
 impl World {
     /// onObjectCreated caches the weapon template's unbonused attack range.
-    /// The stock cleanup units have only the NONE weapon set, so setting
-    /// WEAPONSET_VETERAN here leaves the same weapon selected.
+    /// WEAPONSET_VETERAN is already set (the stock cleanup units have only the NONE
+    /// weapon set, which it keeps).
     pub(super) fn cleanup_created(&mut self, index: usize) {
         let o = self.objects[index].as_ref().unwrap();
         let states = o
@@ -45,10 +45,7 @@ impl World {
                 let ModuleData::CleanupHazard { data, .. } = m else {
                     return None;
                 };
-                let range = self.templates[o.template]
-                    .definitions
-                    .as_ref()?
-                    .slot_range(data.weapon_slot)?;
+                let range = o.weapons(&self.templates)?.slot_range(data.weapon_slot)?;
                 Some((
                     slot,
                     State {

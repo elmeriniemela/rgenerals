@@ -168,12 +168,12 @@ impl World {
         core.object(actor)
             .map_or("", |o| core.templates()[o.template].name.as_str())
     }
-    /// Weapon/body definitions of the first template that has them.
+    /// The default weapons of the first template that has them.
     pub fn definitions(&self) -> Option<&Definitions> {
         self.core
             .templates()
             .iter()
-            .find_map(|t| t.definitions.as_ref())
+            .find_map(|t| t.default_weapons())
     }
     pub fn random(&self) -> &RandomStreams {
         self.core.random()

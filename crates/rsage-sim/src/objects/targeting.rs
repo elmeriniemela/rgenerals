@@ -46,8 +46,8 @@ impl World {
         }
     }
     /// `m_totalAntiMask` of the object's weapon set.
-    pub(super) fn total_anti_mask(&self, template: usize) -> u32 {
-        let Some(d) = self.templates[template].definitions.as_ref() else {
+    pub(super) fn total_anti_mask(&self, o: &Object) -> u32 {
+        let Some(d) = o.weapons(&self.templates) else {
             return 0;
         };
         match &d.weapon_slots {
@@ -80,7 +80,7 @@ impl World {
                     && o.slaver
                         .and_then(|s| self.object(s))
                         .is_some_and(|s| s.subdued)));
-        t.definitions.as_ref().is_some_and(|d| d.range.is_some())
+        o.weapons(&self.templates).is_some_and(|d| d.range.is_some())
             // A rider fires only where isPassengerAllowedToFire.
             && self.passenger_may_fire(o.actor.id)
             && !self.under_construction_site(o.actor.id)
@@ -118,11 +118,11 @@ impl World {
     /// `WeaponSet::getAbleToUseWeaponAgainstTarget` for an object victim.
     fn able_to_use_weapon_against(&self, source: &Object, victim: &Object) -> CanAttack {
         let source_template = &self.templates[source.template];
-        let Some(definition) = source_template.definitions.as_ref() else {
+        let Some(definition) = source.weapons(&self.templates) else {
             return CanAttack::InvalidShot;
         };
         let target_mask = self.victim_anti_mask(victim);
-        let total = self.total_anti_mask(source.template);
+        let total = self.total_anti_mask(source);
         let has_weapon = definition.range.is_some();
         // The range loop tests the current weapon for as long as the mask matches.
         let within_range = has_weapon
@@ -159,15 +159,18 @@ impl World {
         }
         CanAttack::InvalidShot
     }
+    /// The body's current armor set is outside the ported subset.
+    pub(super) fn armor_unported(&self, victim: &Object) -> bool {
+        victim.armor_set.is_some_and(|set| {
+            self.templates[victim.template].armor_sets[set]
+                .unported
+                .is_some()
+        })
+    }
     /// The victim's `ActiveBody::estimateDamage` inputs.
     pub(super) fn body_victim(&self, victim: &Object) -> crate::weapon_set::Victim<'_> {
-        let template = &self.templates[victim.template];
         crate::weapon_set::Victim {
-            armor: template
-                .definitions
-                .as_ref()
-                .map(|v| &v.armor_table)
-                .or(template.default_armor.as_ref()),
+            armor: victim.armor(&self.templates),
             subduable: victim.modules.iter().any(|m| {
                 matches!(m, ModuleData::ActiveBody { subdual: Some((cap, ..)), .. } if *cap > 0.0)
             }),
@@ -176,8 +179,7 @@ impl World {
     }
     /// `Weapon::estimateWeaponDamage` of weapon slot `slot` against `victim`.
     fn estimate_weapon_damage(&self, source: &Object, victim: &Object, slot: usize) -> f32 {
-        let template = &self.templates[source.template];
-        let Some(d) = template.definitions.as_ref() else {
+        let Some(d) = source.weapons(&self.templates) else {
             return 0.0;
         };
         let (damage, damage_type, garrisons) = match (slot, &d.weapon_slots) {
@@ -200,15 +202,16 @@ impl World {
         {
             return 0.0;
         }
-        let body = self.body_victim(victim);
-        if body.armor.is_none() {
+        // An armor set outside the ported subset estimates nothing.
+        if self.armor_unported(victim) {
             return 0.0;
         }
+        let body = self.body_victim(victim);
         let flags = self
             .veterancy
             .as_ref()
             .map_or(0, |rules| rules.flags(source.level));
-        let bonus = self.weapon_bonus(source.template, flags);
+        let bonus = self.weapon_bonus(source, flags);
         body.estimate(
             damage_type,
             damage * bonus.field(crate::veterancy::DAMAGE),
@@ -295,7 +298,7 @@ impl World {
         if !self.is_able_to_attack(me) {
             return None;
         }
-        let definition = self.templates[me.template].definitions.as_ref()?;
+        let definition = me.weapons(&self.templates)?;
         let range_definition = definition.range.as_ref()?;
         let my_radius = range_definition.bounding_circle_radius;
         let computer = self.ai_controlled(id);

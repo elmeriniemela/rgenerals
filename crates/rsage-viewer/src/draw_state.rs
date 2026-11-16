@@ -410,9 +410,9 @@ impl Binding {
                 flags.push("POWER_PLANT_UPGRADED");
             }
 
-            if core.templates()[object.template].variant_bits & 1 != 0 {
-                flags.push("WEAPONSET_PLAYER_UPGRADE");
-            }
+            flags.extend(rsage_sim::weapon_set::model_conditions(
+                object.weapon_set_flags,
+            ));
             if let Some(phase) = core
                 .production_report()
                 .and_then(|r| r.queues.get(&actor.id))

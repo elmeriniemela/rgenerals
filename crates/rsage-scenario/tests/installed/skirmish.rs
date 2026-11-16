@@ -133,8 +133,9 @@ fn script_team_attacks_an_area() {
     }));
 }
 
-/// Two stock USA AIs fight: player 2's capture team takes an oil derrick, and player 1
-/// loses its first Strategy Center site and starting dozer and trains another dozer.
+/// Two stock USA AIs fight: player 2's capture team takes an oil derrick, player 1
+/// destroys player 2's Strategy Center and Command Center, and player 1 loses its second
+/// dozer and trains another.
 /// Who wins is not pinned: small numeric differences change the match's course.
 #[test]
 fn usa_ai_fights_the_usa_ai() {
@@ -145,9 +146,10 @@ fn usa_ai_fights_the_usa_ai() {
         "skirmish": {"money": 10000, "players": [{"player": 1, "template": "FactionAmerica", "start": 1, "ai": true}, {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true}]},
         "expect": [
             {"tick": 18000, "object": 115, "see": "Player 2's capture team took an oil derrick", "unit": "TechOilDerrick", "player": 2},
-            {"tick": 24000, "object": 1648, "see": "Player 1 lost its first Strategy Center site", "removed": true},
-            {"tick": 36000, "object": 144, "see": "Player 1 lost its starting dozer", "removed": true},
-            {"tick": 36000, "object": 5244, "see": "Its Command Center trained another dozer", "unit": "AmericaVehicleDozer", "player": 1},
+            {"tick": 26000, "object": 935, "see": "Player 2 lost its Strategy Center", "removed": true},
+            {"tick": 36000, "object": 148, "see": "Player 2 lost its Command Center", "removed": true},
+            {"tick": 36000, "object": 152, "see": "Player 1 lost its second dozer", "removed": true},
+            {"tick": 36000, "object": 4221, "see": "Its Command Center trained another dozer", "unit": "AmericaVehicleDozer", "player": 1},
         ],
     }));
 }

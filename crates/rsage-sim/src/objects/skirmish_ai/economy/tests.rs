@@ -22,7 +22,10 @@ fn world() -> World {
     };
     let template = |name: &str, kind: &str| ThingTemplate {
         name: name.into(),
-        default_armor: Some(Default::default()),
+        armor_sets: vec![crate::armor::SetSpec {
+            armor: Some(Default::default()),
+            ..Default::default()
+        }],
         kind_of: vec![kind.into()],
         modules: vec![body()],
         ..Default::default()

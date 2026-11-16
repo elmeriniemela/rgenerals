@@ -7,10 +7,11 @@ fn stock_default_armor_and_humvee_weapon_slots_project_from_the_catalog() {
     use rsage_sim::damage_types::DamageType as D;
     let Some(vfs) = vfs() else { return };
     let mut store = rsage_scenario::templates::Store::new(vfs).unwrap();
-    let ranger = store.definitions("AmericaInfantryRanger").unwrap();
-    assert_eq!(ranger.damage_type, D::SmallArms);
-    assert_eq!(ranger.armor_table.0.len(), D::ALL.len());
-    assert_eq!(ranger.armor_table.0[D::SmallArms as usize], 1.0);
+    let ranger = store.load_unit("AmericaInfantryRanger").unwrap().clone();
+    assert_eq!(ranger.default_weapons().unwrap().damage_type, D::SmallArms);
+    let ranger_armor = ranger.armor(ranger.armor_set(0)).unwrap();
+    assert_eq!(ranger_armor.0.len(), D::ALL.len());
+    assert_eq!(ranger_armor.0[D::SmallArms as usize], 1.0);
     for (unit, kind, coefficient) in [
         ("AmericaVehicleDozer", D::SmallArms, 0.25),
         ("AmericaVehicleDozer", D::LandMine, 0.0),
@@ -20,14 +21,13 @@ fn stock_default_armor_and_humvee_weapon_slots_project_from_the_catalog() {
         ("AmericaPowerPlant", D::ComancheVulcan, 0.5),
     ] {
         let t = store.load_unit(unit).unwrap();
-        let a = t.default_armor.as_ref().unwrap();
+        let a = t.armor(t.armor_set(0)).unwrap();
         assert_eq!(a.0.len(), D::ALL.len());
         assert_eq!(a.0[kind as usize], coefficient, "{unit} {kind:?}");
     }
     let humvee = store.load_unit("AmericaVehicleHumvee").unwrap();
     let gun = humvee
-        .definitions
-        .as_ref()
+        .default_weapons()
         .expect("stock Humvee default gun must project");
     assert_eq!(gun.weapon, "HumveeGun");
     assert_eq!(gun.damage_type, D::ComancheVulcan);
@@ -36,7 +36,6 @@ fn stock_default_armor_and_humvee_weapon_slots_project_from_the_catalog() {
         (10.0, 150.0)
     );
     let slots = gun.weapon_slots.as_ref().unwrap();
-    let ranger_armor = &ranger.armor_table;
     assert_eq!(
         rsage_sim::weapon_set::choose(
             slots,
@@ -76,10 +75,12 @@ fn stock_default_armor_and_humvee_weapon_slots_project_from_the_catalog() {
     // Synthetic actor wrapper around stock HumveeGun and DozerArmor exercises
     // the independent normal definition projection.
     catalog.load_file(b"Object ArmorTest\nBody = ActiveBody body\nMaxHealth = 250\nInitialHealth = 250\nEnd\nWeaponSet\nConditions = None\nWeapon = PRIMARY HumveeGun\nEnd\nArmorSet\nConditions = None\nArmor = DozerArmor\nEnd\nGeometry = CYLINDER\nGeometryMajorRadius = 7\nEnd\n", "synthetic-armor.ini").unwrap();
-    let store = rsage_scenario::templates::Store::from_catalog(catalog).unwrap();
-    let d = store.definitions("ArmorTest").unwrap();
+    let mut store = rsage_scenario::templates::Store::from_catalog(catalog).unwrap();
+    let t = store.load_unit("ArmorTest").unwrap();
+    let d = t.default_weapons().unwrap();
     assert_eq!(d.damage_type, D::ComancheVulcan);
-    assert_eq!(d.armor_table.adjust_damage(d.damage_type, d.damage), 2.5);
+    let armor = t.armor(t.armor_set(0)).unwrap();
+    assert_eq!(armor.adjust_damage(d.damage_type, d.damage), 2.5);
 }
 
 #[test]

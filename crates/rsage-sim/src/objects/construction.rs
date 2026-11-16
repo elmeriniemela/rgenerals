@@ -1036,10 +1036,7 @@ impl World {
         if !(now > o.healer_until || o.healer == Some(source)) {
             return false;
         }
-        let armor = match &self.templates[o.template].definitions {
-            Some(d) => Some(&d.armor_table),
-            None => self.templates[o.template].default_armor.as_ref(),
-        };
+        let armor = o.armor(&self.templates);
         let healing = armor.map_or(amount, |a| {
             a.adjust_damage(crate::damage_types::DamageType::Healing, amount)
         });

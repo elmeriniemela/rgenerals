@@ -29,7 +29,7 @@ layouts remain unported.
 | Object contact | `PartitionManager::update` → `processContactList`, `PartitionData::collidesWith` (z-test, `collideTest_*` pairs), `Object::onCollide`, `shouldProjectileCollideWith` | `Partition::update` contact list → `World::process_contacts`, `projectile::{collides,should_collide}` |
 | Damage | `WeaponStore::handleProjectileDetonation`, `dealDamageInternal` radius loop, `distCalcProc_BoundaryAndBoundary_3D`, `getClosestObjects` iterator order | `radius_damage`, `Partition::in_range` (last encountered first) |
 | Pitch limit | `Weapon::isWithinTargetPitch`, `GeometryInfo::calcPitches` | `projectile::within_target_pitch`, used by weapon choice |
-| Turret/gun | one-gun `Turret` block, `AIUpdateInterface` turret loop | the Humvee turret AI, reused for any `single_gun_turret` template (one lone PRIMARY gun in the unconditional set, empty `None` slots ignored; conditioned sets are never selected); stock Overlord (`W3DOverlordTankDraw`) and Scorpion qualify. `ShotsPerBarrel` must be 1; `DetonateCallsKill` shells die DETONATED instead of being destroyed |
+| Turret/gun | one-gun `Turret` block, `AIUpdateInterface` turret loop | the turret AI of any template with one `Turret` block, no `AltTurret` and only ported TurretAIData fields (`single_gun_turret`), whatever its weapon sets; others record a `weapon set:` boundary; stock Overlord (`W3DOverlordTankDraw`) and Scorpion qualify. `ShotsPerBarrel` must be 1; `DetonateCallsKill` shells die DETONATED instead of being destroyed |
 
 An idle turret checks `getNextMoodTarget(true, true)` independently of the body's
 movement state (`TurretAI::friend_checkForIdleMoodTarget`). Its opportunity target

@@ -187,9 +187,8 @@ impl World {
             // The weapon in the button's slot: SWITCH_WEAPON shows active while it is
             // current; FIRE_WEAPON needs an AI (the ready-to-fire clock is not shown).
             "SWITCH_WEAPON" | "FIRE_WEAPON" => {
-                let exists = self.templates[o.template]
-                    .definitions
-                    .as_ref()
+                let exists = o
+                    .weapons(&self.templates)
                     .is_some_and(|d| d.slot(button.weapon_slot).is_some());
                 if !exists || (button.command == "FIRE_WEAPON" && o.ai.is_none()) {
                     Availability::Restricted

@@ -7,10 +7,7 @@ impl World {
     pub(super) fn choose_position_weapon(&self, id: u32) -> Option<usize> {
         let o = self.object(id)?;
         let slot = o.weapon_lock.map_or(0, |(slot, _)| slot);
-        self.templates[o.template]
-            .definitions
-            .as_ref()?
-            .slot(slot)?;
+        o.weapons(&self.templates)?.slot(slot)?;
         o.current_slot.set(slot);
         Some(slot)
     }
@@ -74,9 +71,8 @@ impl World {
                 position[1] - o.position[1],
                 yaw,
             );
-            inputs.aim_delta = self.templates[o.template]
-                .definitions
-                .as_ref()
+            inputs.aim_delta = o
+                .weapons(&self.templates)
                 .and_then(|d| d.slot(o.current_slot.get()))
                 .map_or(0.0, |w| w.aim_delta);
             inputs.orientation = Some(yaw);

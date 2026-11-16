@@ -81,12 +81,8 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
     let definitions = Definitions {
         unit: "unit".into(),
         weapon: "gun".into(),
-        armor: "armor".into(),
-        max_health: 180.0,
-        initial_health: 180.0,
         damage: 5.0,
         damage_type: rsage_sim::damage_types::DamageType::SmallArms,
-        armor_table: rsage_sim::armor::ArmorTable::default(),
         delay_frames: 3,
         reload_frames: 21,
         clip_size: 3,
@@ -120,7 +116,14 @@ fn setup() -> (Scenario, Arc<[ThingTemplate]>) {
     let update = MODULEINTERFACE_UPDATE;
     let template = ThingTemplate {
         name: "unit".into(),
-        definitions: Some(definitions),
+        weapon_sets: vec![rsage_sim::weapon_set::SetSpec {
+            definitions: Some(definitions),
+            ..Default::default()
+        }],
+        armor_sets: vec![rsage_sim::armor::SetSpec {
+            armor: Some(rsage_sim::armor::ArmorTable::default()),
+            ..Default::default()
+        }],
         modules: vec![
             body(),
             spec(
@@ -284,7 +287,7 @@ fn invalid_modules_and_bad_selection_are_rejected_before_ticks() {
         "wake without update interface"
     );
     let mut bad = t.to_vec();
-    bad[0].definitions.as_mut().unwrap().range = None;
+    bad[0].weapon_sets[0].definitions.as_mut().unwrap().range = None;
     // Without the ported weapon subset the attack is a recorded boundary -> idle.
     let mut w = World::new(&s, bad.into(), "synthetic").unwrap();
     w.step(|_| {});
@@ -303,11 +306,19 @@ fn damage_uses_target_armor_and_body_not_shooter_parameters() {
     let mut templates = t.to_vec();
     let mut other = templates[0].clone();
     other.name = "armored".into();
-    let d = other.definitions.as_mut().unwrap();
-    d.unit = "armored".into();
-    d.armor_table.0[rsage_sim::damage_types::DamageType::SmallArms as usize] = 0.5;
-    d.max_health = 500.0;
-    d.initial_health = 500.0;
+    other.weapon_sets[0].definitions.as_mut().unwrap().unit = "armored".into();
+    let armor = other.armor_sets[0].armor.as_mut().unwrap();
+    armor.0[rsage_sim::damage_types::DamageType::SmallArms as usize] = 0.5;
+    for m in &mut other.modules {
+        if let ModuleData::ActiveBody {
+            max_health,
+            initial_health,
+            ..
+        } = &mut m.data
+        {
+            (*max_health, *initial_health) = (500.0, 500.0);
+        }
+    }
     templates.push(other);
     s.objects[1].unit = "armored".into();
     let mut w = World::new(&s, templates.into(), "synthetic").unwrap();
@@ -846,7 +857,7 @@ fn build_movement_group(wall: Option<bool>, command: Message, group: bool) -> Wo
         templates.push(ThingTemplate {
             name: "hut".into(),
             kind_of: vec!["STRUCTURE".into(), "IMMOBILE".into()],
-            definitions: None,
+            weapon_sets: vec![],
             modules: vec![],
             ..templates[0].clone()
         });
@@ -1560,15 +1571,19 @@ fn typed_damage_uses_target_only_tables_and_preserves_death_cleanup_and_replay()
         let (mut s, t) = setup();
         s.tick_limit = 200;
         let mut templates = t.to_vec();
-        templates[0].definitions.as_mut().unwrap().damage_type = kind;
+        templates[0].weapon_sets[0]
+            .definitions
+            .as_mut()
+            .unwrap()
+            .damage_type = kind;
         let mut victim = templates[0].clone();
         victim.name = "victim".into();
-        victim.definitions = None;
+        victim.weapon_sets = vec![];
         let mut armor = ArmorTable::default();
         armor.set("Default", 0.0).unwrap();
         armor.set("SMALL_ARMS", 0.01).unwrap();
         armor.set("COMANCHE_VULCAN", 2.0).unwrap();
-        victim.default_armor = Some(armor);
+        victim.armor_sets[0].armor = Some(armor);
         victim.modules = vec![
             body(),
             spec(
@@ -1617,7 +1632,8 @@ fn armorless_target_takes_raw_damage_and_armor_is_in_identity() {
     let mut templates = t.to_vec();
     let mut target = templates[0].clone();
     target.name = "target".into();
-    target.definitions = None;
+    target.weapon_sets = vec![];
+    target.armor_sets = vec![];
     templates.push(target);
     s.objects[1].unit = "target".into();
     let mut w = armor_world(&s, templates.clone().into());
@@ -1627,7 +1643,10 @@ fn armorless_target_takes_raw_damage_and_armor_is_in_identity() {
         w.step(|_| hits += 1);
     }
     assert!(hits > 0, "Armor::adjustDamage leaves the amount as it is");
-    templates[1].default_armor = Some(rsage_sim::armor::ArmorTable::default());
+    templates[1].armor_sets = vec![rsage_sim::armor::SetSpec {
+        armor: Some(rsage_sim::armor::ArmorTable::default()),
+        ..Default::default()
+    }];
     let identity = armor_world(&s, templates.into()).checksum();
     assert_ne!(
         before, identity,
@@ -1641,14 +1660,18 @@ fn target_only_armor_numeric_domain_is_validated_before_commands() {
     let mut templates = t.to_vec();
     let mut target = templates[0].clone();
     target.name = "target".into();
-    target.definitions = None;
-    target.default_armor = Some(rsage_sim::armor::ArmorTable(vec![1.0]));
+    target.weapon_sets = vec![];
+    target.armor_sets[0].armor = Some(rsage_sim::armor::ArmorTable(vec![1.0]));
     templates.push(target);
     assert!(World::new(&s, templates.clone().into(), "synthetic").is_err());
     let mut armor = rsage_sim::armor::ArmorTable::default();
     armor.set("Default", 2.0).unwrap();
-    templates[1].default_armor = Some(armor);
-    templates[0].definitions.as_mut().unwrap().damage = f32::MAX;
+    templates[1].armor_sets[0].armor = Some(armor);
+    templates[0].weapon_sets[0]
+        .definitions
+        .as_mut()
+        .unwrap()
+        .damage = f32::MAX;
     assert!(World::new(&s, templates.into(), "synthetic").is_err());
 }
 

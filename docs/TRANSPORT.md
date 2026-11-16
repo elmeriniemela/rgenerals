@@ -135,11 +135,13 @@ members outside take over its attack. Riders leaving a `GoAggressiveOnExit` cont
 
 ## Rider change
 
-`RiderChangeContain` (Combat Bike) only takes its listed riders. A rider entering swaps the bike to
-the same-named template variant built from that rider's `WEAPON_RIDERn` weapon set and takes the
-rider's command set; leaving restores the default set, makes the bike unselectable and kills it
-(TOPPLED) after ScuttleDelay. Not ported: the rider's model condition, status bit and locomotor
-set, the veterancy hand-over, and swapping a rider for another (`aiEvacuateInstantly`).
+`RiderChangeContain` (Combat Bike) only takes its listed riders. A rider entering sets the bike's
+`WEAPON_RIDERn` weapon set flag (and its RIDERn model condition) and takes the rider's command set;
+leaving clears the flag, makes the bike unselectable and kills it (TOPPLED) after ScuttleDelay.
+`ArmedRidersUpgradeMyWeaponSet` transports hold WEAPONSET_PLAYER_UPGRADE while an infantry rider
+carries a damage weapon that is not a contact weapon (`letRidersUpgradeWeaponSet`). Not ported:
+the rider's status bit and locomotor set, the veterancy hand-over, and swapping a rider for
+another (`aiEvacuateInstantly`).
 
 ## Garrisons: occupying civilian buildings
 

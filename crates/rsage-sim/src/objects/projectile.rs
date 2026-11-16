@@ -86,9 +86,8 @@ impl World {
         let Some(system) = &self.projectiles else {
             return true;
         };
-        let Some(limits) = self.templates[source.template]
-            .definitions
-            .as_ref()
+        let Some(limits) = source
+            .weapons(&self.templates)
             .and_then(|d| d.slot(source.current_slot.get()))
             .and_then(|w| w.projectile)
             .and_then(|w| w.pitch)
@@ -120,13 +119,13 @@ impl World {
         for (template, spec) in self.templates.iter().zip(&specs) {
             let g = self.retained.geometries[bounds.len()];
             bounds.push(proj::bounds(g.shape, g.major, g.minor, spec.height));
-            for slot in 0..3 {
-                let Some(weapon) = template
-                    .definitions
-                    .as_ref()
-                    .and_then(|d| d.slot(slot))
-                    .and_then(|w| w.projectile)
-                else {
+            // Every weapon set's projectile slots.
+            let sets = template
+                .weapon_sets
+                .iter()
+                .filter_map(|s| s.definitions.as_ref());
+            for (d, slot) in sets.flat_map(|d| (0..3).map(move |slot| (d, slot))) {
+                let Some(weapon) = d.slot(slot).and_then(|w| w.projectile) else {
                     continue;
                 };
                 let shell = self
@@ -227,9 +226,8 @@ impl World {
             launcher.template,
             launcher.position,
         );
-        let w = self.templates[template]
-            .definitions
-            .as_ref()
+        let w = launcher
+            .weapons(&self.templates)
             .and_then(|d| d.slot(slot))
             .expect("firing weapon slot");
         let weapon = w.projectile.clone().expect("projectile weapon");
@@ -674,12 +672,8 @@ impl World {
     ) {
         let o = self.objects[index].as_ref().unwrap();
         let (id, player, own) = (o.actor.id, o.actor.player, o.position);
-        let template = o.template;
         let bonus_flags = self.weapon_bonus_flags(index);
-        let bonus_set = self.templates[template]
-            .definitions
-            .as_ref()
-            .and_then(|d| d.bonus.clone());
+        let bonus_set = o.weapons(&self.templates).and_then(|d| d.bonus.clone());
         let Some(position) = (if at_self {
             Some(own)
         } else {

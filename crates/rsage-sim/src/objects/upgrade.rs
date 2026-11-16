@@ -347,7 +347,14 @@ impl World {
                     self.objects[index].as_mut().unwrap().experience_scalar += add;
                 }
                 Effect::PowerPlant => self.add_power_bonus(index, 1),
-                Effect::SetVariant { bit } => self.take_set_variant(index, bit),
+                Effect::WeaponSet => self.set_weapon_set_flag(
+                    index,
+                    crate::weapon_set::WEAPONSET_PLAYER_UPGRADE,
+                    true,
+                ),
+                Effect::ArmorSet => {
+                    self.set_armor_set_flag(index, crate::armor::ARMORSET_PLAYER_UPGRADE, true)
+                }
                 Effect::ObjectCreation { ocl } => self.create_ocl(&ocl, id),
                 Effect::UnpausePower { power } => {
                     let now = self.tick;
@@ -401,54 +408,71 @@ impl World {
             self.objects[index].as_mut().unwrap().upgraded.push(slot);
         }
     }
-    /// `Object::setWeaponSetFlag` / `setArmorSetFlag(PLAYER_UPGRADE)`: the same-named
-    /// template with that set takes over, its clip full.
-    fn take_set_variant(&mut self, index: usize, bit: usize) {
-        let o = self.objects[index].as_ref().unwrap();
-        let bits = self.templates[o.template].variant_bits | bit;
-        self.take_variant(index, bits);
-    }
-    /// Swap to the same-named template whose variant bits are `bits` (0: the default).
-    pub(super) fn take_variant(&mut self, index: usize, bits: usize) {
-        let o = self.objects[index].as_ref().unwrap();
-        let current = &self.templates[o.template];
-        let variant = if bits == 0 {
-            self.templates
-                .iter()
-                .position(|t| t.name == current.name && t.variant_bits == 0)
+    /// `Object::setWeaponSetFlag` (`on`) / `clearWeaponSetFlag`, then
+    /// `WeaponSet::updateWeaponSet`.
+    pub(super) fn set_weapon_set_flag(&mut self, index: usize, flag: u32, on: bool) {
+        let o = self.objects[index].as_mut().unwrap();
+        if on {
+            o.weapon_set_flags |= 1 << flag;
         } else {
-            current
-                .variants
-                .iter()
-                .find(|&&(b, _)| b == bits)
-                .map(|&(_, v)| v)
-        };
-        let Some(variant) = variant.filter(|&v| v != o.template) else {
+            o.weapon_set_flags &= !(1 << flag);
+        }
+        self.update_weapon_set(index);
+    }
+    /// `WeaponSet::updateWeaponSet`: a different best set releases every weapon lock
+    /// (unless it shares them), returns to PRIMARY and starts its weapons with full
+    /// clips.
+    pub(super) fn update_weapon_set(&mut self, index: usize) {
+        let o = self.objects[index].as_ref().unwrap();
+        let template = &self.templates[o.template];
+        let set = template.weapon_set(o.weapon_set_flags);
+        if set.is_none() || set == o.weapon_set {
             return;
-        };
-        let clip = self.templates[variant]
-            .definitions
-            .as_ref()
-            .map(|d| d.clip_size);
-        // WeaponSet::updateWeaponSet: a new weapon set releases every lock unless it
-        // shares the lock.
-        let new_set = (self.templates[o.template].variant_bits ^ bits) & !2 != 0;
-        let shared = self.templates[variant]
+        }
+        let id = o.actor.id;
+        let spec = &template.weapon_sets[set.unwrap()];
+        let shared = spec
             .definitions
             .as_ref()
             .is_some_and(|d| d.weapon_lock_shared);
+        let clip = spec.definitions.as_ref().map(|d| d.clip_size);
+        let slots = SlotState::loaded(spec.definitions.as_ref());
+        let unported = spec.unported.clone();
         let o = self.objects[index].as_mut().unwrap();
-        o.template = variant;
-        if new_set && !shared {
+        o.weapon_set = set;
+        if !shared {
             o.weapon_lock = None;
             o.current_slot.set(0);
         }
-        if new_set {
-            o.slots = SlotState::loaded(self.templates[variant].definitions.as_ref());
+        o.slots = slots;
+        // ClipSize 0 is an unlimited clip.
+        o.actor.ammo = match clip {
+            Some(0) => i32::MAX as u32,
+            Some(clip) => clip,
+            None => 0,
+        };
+        if let Some(why) = unported {
+            self.boundary(id, format!("weapon set: {why}"));
         }
-        if let Some(clip) = clip {
-            // ClipSize 0 is an unlimited clip.
-            o.actor.ammo = if clip == 0 { i32::MAX as u32 } else { clip };
+    }
+    /// `BodyModule::setArmorSetFlag` / `clearArmorSetFlag`; the armor follows at once
+    /// (`validateArmorAndDamageFX`).
+    pub(super) fn set_armor_set_flag(&mut self, index: usize, flag: u32, on: bool) {
+        let o = self.objects[index].as_mut().unwrap();
+        if on {
+            o.armor_set_flags |= 1 << flag;
+        } else {
+            o.armor_set_flags &= !(1 << flag);
+        }
+        let set = self.templates[o.template].armor_set(o.armor_set_flags);
+        if let Some(s) = set
+            && set != o.armor_set
+        {
+            o.armor_set = set;
+            let (id, template) = (o.actor.id, o.template);
+            if let Some(why) = self.templates[template].armor_sets[s].unported.clone() {
+                self.boundary(id, format!("armor set: {why}"));
+            }
         }
     }
     /// `Player::addPowerBonus` (`sign` 1) or `removePowerBonus` (-1): production changes

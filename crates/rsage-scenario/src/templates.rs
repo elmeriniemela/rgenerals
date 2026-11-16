@@ -1,8 +1,7 @@
 //! One source-backed typed template/module-data catalog for both hosts.
-use crate::{definitions, factory};
+use crate::factory;
 use rsage_assets::data::{Catalog, Entry, Things, Value};
 use rsage_assets::{Error, Result, vfs::VirtualFileSystem};
-use rsage_sim::Definitions;
 use rsage_sim::objects::{DrawData, ThingTemplate};
 use std::collections::BTreeMap;
 
@@ -2009,10 +2008,10 @@ impl Store {
         let launches: Vec<bool> = (0..3)
             .map(|slot| {
                 template
-                    .definitions
-                    .as_ref()
-                    .and_then(|d| d.slot(slot))
-                    .is_some_and(|w| w.projectile.is_some())
+                    .weapon_sets
+                    .iter()
+                    .filter_map(|s| s.definitions.as_ref())
+                    .any(|d| d.slot(slot).is_some_and(|w| w.projectile.is_some()))
             })
             .collect();
         // A MissileAIUpdate template flies on its THRUST locomotor.
@@ -2207,10 +2206,17 @@ impl Store {
             } else {
                 u32::from(names.iter().any(|n| has(n)))
             };
+            // The default set's weapon in the slot, else the first set's that has one.
             let weapon = template
-                .definitions
-                .as_ref()
+                .default_weapons()
                 .and_then(|d| d.slot(slot))
+                .or_else(|| {
+                    template
+                        .weapon_sets
+                        .iter()
+                        .filter_map(|s| s.definitions.as_ref())
+                        .find_map(|d| d.slot(slot))
+                })
                 .map(|w| w.weapon.clone());
             barrels.shots = weapon
                 .and_then(|w| self.catalog.definitions("Weapon", &w).last().cloned())
@@ -2311,39 +2317,6 @@ impl Store {
             self.templates.insert(name.to_owned(), template);
         }
         Ok(&self.templates[name])
-    }
-    /// The object's template with its PLAYER_UPGRADE sets (`factory::upgraded_template`).
-    pub fn upgraded_template(&self, name: &str, bits: usize) -> Option<ThingTemplate> {
-        factory::upgraded_template(&self.catalog, &self.globals, self.thing(name).ok()?, bits)
-    }
-    /// The template's weapon, armor and range definitions (`definitions::load_named`).
-    pub fn definitions(&self, name: &str) -> Result<Definitions> {
-        definitions::load_named(&self.catalog, self.thing(name)?)
-    }
-    /// Why the factory cannot represent the template's weapons or armor: weapon
-    /// definitions only matter when the default WeaponSet names a weapon (upgrade
-    /// sets load through `upgraded_template`), and the default armor only when the
-    /// template has an ArmorSet (`factory::template`'s fallback).
-    pub fn definition_failure(&self, name: &str) -> Result<Option<String>> {
-        let thing = self.thing(name)?;
-        let Err(e) = definitions::load_named(&self.catalog, thing) else {
-            return Ok(None);
-        };
-        let armed = definitions::default_set(&thing.weapon_sets, "WeaponSet").map_or(true, |set| {
-            set.iter().any(|e| {
-                e.token == "Weapon"
-                    && !matches!(&e.value, Value::Slot(_, n) if n.eq_ignore_ascii_case("None"))
-            })
-        });
-        Ok(if armed {
-            Some(e.0)
-        } else if thing.armor_sets.is_empty() {
-            None
-        } else {
-            definitions::default_armor(&self.catalog, thing)
-                .err()
-                .map(|e| format!("armor: {}", e.0))
-        })
     }
 }
 fn token(value: &Value) -> Option<&str> {
@@ -2844,8 +2817,16 @@ mod tests {
         )
         .unwrap();
         let mut store = Store::new(&vfs).unwrap();
+        let initial_health = |t: &ThingTemplate| {
+            t.modules.iter().find_map(|m| match m.data {
+                rsage_sim::objects::ModuleData::ActiveBody { initial_health, .. } => {
+                    Some(initial_health)
+                }
+                _ => None,
+            })
+        };
         let first = store.load_unit("First").unwrap();
-        assert_eq!(first.definitions.as_ref().unwrap().initial_health, 180.0);
+        assert_eq!(initial_health(first), Some(180.0));
         // Source-derived parseShowHideSubObject: default inheritance, case-insensitive
         // replacement in place, aliases, and None clearing the inherited list.
         let states = &first.draw.as_ref().unwrap().condition_models;
@@ -2910,14 +2891,8 @@ mod tests {
         let address = first as *const ThingTemplate;
         assert_eq!(store.load_unit("First").unwrap() as *const _, address);
         assert_eq!(
-            store
-                .load_unit("Second")
-                .unwrap()
-                .definitions
-                .as_ref()
-                .unwrap()
-                .initial_health,
-            300.0
+            initial_health(store.load_unit("Second").unwrap()),
+            Some(300.0)
         );
         assert!(store.load_unit("Missing").is_err());
         assert_eq!(store.partition_cell_size(), 0.0);

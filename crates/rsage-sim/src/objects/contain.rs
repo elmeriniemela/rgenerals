@@ -42,6 +42,9 @@ pub struct TransportData {
     /// `PassengersAllowedToFire`.
     #[serde(default)]
     pub passengers_fire: bool,
+    /// TransportContain's `ArmedRidersUpgradeMyWeaponSet`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub armed_riders_upgrade: bool,
     /// `BurnedDeathToUnits` (default true).
     #[serde(default)]
     pub burned_death: bool,
@@ -125,7 +128,7 @@ impl World {
         let Some(o) = self.object(rider) else {
             return false;
         };
-        if self.total_anti_mask(o.template) & crate::weapon_set::ANTI_GROUND == 0 {
+        if self.total_anti_mask(o) & crate::weapon_set::ANTI_GROUND == 0 {
             return false;
         }
         let Some(range) = self.current_range(o) else {
@@ -709,6 +712,7 @@ impl World {
         self.overlord_on_containing(ci, ri);
         self.redeploy_occupants(container);
         self.rider_changed(ci, ri, true);
+        self.let_riders_upgrade_weapon_set(ci);
         if self.transport_data(ci).is_some_and(|d| d.internet_hack) {
             self.hack_internet(rider, CommandSource::Ai);
         }
@@ -885,6 +889,7 @@ impl World {
         o.held = false;
         o.contained_by = None;
         self.rider_changed(ci, ri, false);
+        self.let_riders_upgrade_weapon_set(ci);
         // Object::onRemovedFrom: relook from outside.
         self.handle_shroud(rider);
         // ResetMoodCheckTimeOnExit: wakeUpAndAttemptToTarget acts only on an idle AI,
@@ -1234,6 +1239,7 @@ impl World {
         o.held = false;
         o.contained_by = None;
         self.rider_changed(ci, ri, false);
+        self.let_riders_upgrade_weapon_set(ci);
         self.handle_shroud(rider);
         if data.as_ref().is_some_and(|d| d.garrison.is_some()) {
             self.garrison_on_removing(ci, ri);
@@ -1554,6 +1560,32 @@ impl World {
     pub(super) fn heal_object(&mut self, index: usize, amount: f32, source: u32) {
         self.heal(index, amount, source);
     }
+    /// `TransportContain::letRidersUpgradeWeaponSet`: with ArmedRidersUpgradeMyWeaponSet,
+    /// WEAPONSET_PLAYER_UPGRADE holds while an infantry rider carries a damage weapon
+    /// that is not a contact weapon (`isContactWeapon`: AttackRange * 1.05 under one
+    /// pathfind cell).
+    fn let_riders_upgrade_weapon_set(&mut self, ci: usize) {
+        if !self
+            .transport_data(ci)
+            .is_some_and(|d| d.armed_riders_upgrade)
+        {
+            return;
+        }
+        let c = self.objects[ci].as_ref().unwrap();
+        let riders = c.contain.as_ref().map_or(&[][..], |s| &s.riders[..]);
+        let armed = riders.iter().filter_map(|&r| self.object(r)).any(|r| {
+            self.templates[r.template].is_kind_of("INFANTRY")
+                && r.weapons(&self.templates).is_some_and(|d| {
+                    (0..3).filter_map(|slot| d.slot(slot)).any(|w| {
+                        w.range.as_ref().is_some_and(|range| {
+                            range.attack_range * 1.05 >= crate::pathfinding::CELL_SIZE
+                        }) && w.damage > 0.0
+                    })
+                })
+        });
+        let flag = crate::weapon_set::WEAPONSET_PLAYER_UPGRADE;
+        self.set_weapon_set_flag(ci, flag, armed);
+    }
     /// `RiderChangeContain::onContaining` / `onRemoving`: the rider's weapon set and
     /// command set go to the bike; a rider leaving a live bike scuttles it.
     fn rider_changed(&mut self, ci: usize, ri: usize, entering: bool) {
@@ -1572,13 +1604,8 @@ impl World {
         if !entering && Self::effectively_dead(c) {
             return;
         }
-        let base = self.templates[c.template].variant_bits & 3;
-        let bits = if entering {
-            base | (4 << (n - 1))
-        } else {
-            base
-        };
-        self.take_variant(ci, bits);
+        let flag = crate::weapon_set::WEAPONSET_RIDER1 + n - 1;
+        self.set_weapon_set_flag(ci, flag, entering);
         let c = self.objects[ci].as_mut().unwrap();
         if entering {
             c.command_set_override = Some(commands);

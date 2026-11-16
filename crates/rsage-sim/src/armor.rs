@@ -3,6 +3,23 @@
 use crate::damage_types::DamageType;
 use serde::{Deserialize, Serialize};
 
+/// `ArmorSetType` bits (`ArmorSetFlags::s_bitNameList` order).
+pub const ARMORSET_VETERAN: u32 = 0;
+pub const ARMORSET_PLAYER_UPGRADE: u32 = 3;
+pub const ARMORSET_SECOND_LIFE: u32 = 5;
+
+/// One `ArmorTemplateSet` of a template: its Conditions bits and its armor.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSpec {
+    pub conditions: u32,
+    /// None for `Armor = None` (damage passes unadjusted) or an unported armor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub armor: Option<ArmorTable>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unported: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ArmorTable(pub Vec<f32>);

@@ -15,6 +15,72 @@ pub const ANTI_AIRBORNE_INFANTRY: u32 = 0x20;
 pub const ANTI_BALLISTIC_MISSILE: u32 = 0x40;
 pub const ANTI_PARACHUTE: u32 = 0x80;
 
+/// `WeaponSetType` bits (`WeaponSetFlags::s_bitNameList` order).
+pub const WEAPONSET_VETERAN: u32 = 0;
+pub const WEAPONSET_ELITE: u32 = 1;
+pub const WEAPONSET_HERO: u32 = 2;
+pub const WEAPONSET_PLAYER_UPGRADE: u32 = 3;
+pub const WEAPONSET_RIDER1: u32 = 9;
+
+/// `TheWeaponSetTypeToModelConditionTypeMap`: the model condition each weapon set
+/// flag mirrors into the drawable (hijack, car bomb and mine clearing have none).
+const MODEL_CONDITIONS: [Option<&str>; 17] = [
+    Some("WEAPONSET_VETERAN"),
+    Some("WEAPONSET_ELITE"),
+    Some("WEAPONSET_HERO"),
+    Some("WEAPONSET_PLAYER_UPGRADE"),
+    Some("WEAPONSET_CRATEUPGRADE_ONE"),
+    Some("WEAPONSET_CRATEUPGRADE_TWO"),
+    None,
+    None,
+    None,
+    Some("RIDER1"),
+    Some("RIDER2"),
+    Some("RIDER3"),
+    Some("RIDER4"),
+    Some("RIDER5"),
+    Some("RIDER6"),
+    Some("RIDER7"),
+    Some("RIDER8"),
+];
+
+/// The model conditions an object's weapon set flags set (`Object::setWeaponSetFlag`).
+pub fn model_conditions(flags: u32) -> impl Iterator<Item = &'static str> {
+    MODEL_CONDITIONS
+        .iter()
+        .enumerate()
+        .filter(move |&(bit, _)| flags & (1 << bit) != 0)
+        .filter_map(|(_, c)| *c)
+}
+
+/// One `WeaponTemplateSet` of a template: its Conditions bits and its weapons.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSpec {
+    pub conditions: u32,
+    /// None for a set without weapons, or for one outside the ported subset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub definitions: Option<crate::Definitions>,
+    /// Why a set that names weapons is outside the ported subset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unported: Option<String>,
+}
+
+/// `SparseMatchFinder::findBestInfoSlow` over sets' Conditions: the most matching
+/// yes bits, then the fewest yes bits the flags lack; the first set wins ties. None
+/// only without sets.
+pub fn best_match(conditions: impl IntoIterator<Item = u32>, flags: u32) -> Option<usize> {
+    let (mut result, mut best_yes, mut best_extraneous) = (None, 0, 999);
+    for (index, yes) in conditions.into_iter().enumerate() {
+        let matched = (flags & yes).count_ones();
+        let extraneous = (!flags & yes).count_ones();
+        if matched > best_yes || (matched >= best_yes && extraneous < best_extraneous) {
+            (result, best_yes, best_extraneous) = (Some(index), matched, extraneous);
+        }
+    }
+    result
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Candidate {
@@ -137,6 +203,21 @@ pub fn choose(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn best_match_prefers_most_yes_bits_then_fewest_missing_then_first() {
+        let (vet, upgrade) = (1 << WEAPONSET_VETERAN, 1 << WEAPONSET_PLAYER_UPGRADE);
+        let sets = [0, upgrade, vet, vet | upgrade];
+        assert_eq!(best_match(sets, 0), Some(0));
+        assert_eq!(best_match(sets, upgrade), Some(1));
+        assert_eq!(best_match(sets, vet), Some(2));
+        assert_eq!(best_match(sets, vet | upgrade), Some(3));
+        // An unmatched flag keeps the closest set; equal sets resolve to the first.
+        assert_eq!(best_match([0, upgrade], vet), Some(0));
+        assert_eq!(best_match([upgrade, upgrade], upgrade), Some(0));
+        // Only conditioned sets: the one missing the fewest bits.
+        assert_eq!(best_match([vet | upgrade, upgrade], 0), Some(1));
+        assert_eq!(best_match([], 0), None);
+    }
     #[test]
     fn ready_weapon_wins_then_primary_breaks_equal_damage_ties() {
         let gun = Candidate {

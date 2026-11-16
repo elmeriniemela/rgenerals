@@ -140,11 +140,9 @@ pub enum BodyLife {
     Immortal,
     /// HighlanderBody: one hit point left, except from unresistable damage.
     Highlander,
-    /// UndeadBody: the killing blow starts a second life with this health and armor.
-    Undead {
-        max_health: f32,
-        armor: Option<crate::armor::ArmorTable>,
-    },
+    /// UndeadBody: the killing blow starts a second life with this health and the
+    /// ARMORSET_SECOND_LIFE armor set.
+    Undead { max_health: f32 },
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -862,11 +860,12 @@ fn no_frames(v: &u32) -> bool {
 #[serde(deny_unknown_fields)]
 pub struct ThingTemplate {
     pub name: String,
-    /// Weapon/body probe projection; required only for the ported attack subset.
-    pub definitions: Option<Definitions>,
-    /// Full default ArmorSet for targets outside the supported weapon projection.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub default_armor: Option<crate::armor::ArmorTable>,
+    /// `m_weaponTemplateSets` in INI order; objects pick one by their WeaponSetFlags.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub weapon_sets: Vec<crate::weapon_set::SetSpec>,
+    /// `m_armorTemplateSets` in INI order; bodies pick one by their ArmorSetFlags.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub armor_sets: Vec<crate::armor::SetSpec>,
     /// Behavior array in Object::Object order: helpers first, then template modules.
     pub modules: Vec<ModuleSpec>,
     /// ThingFactory::newObject picks one of these (logic random) when present.
@@ -878,11 +877,6 @@ pub struct ThingTemplate {
     /// ExperienceValue / ExperienceRequired of a trainable template.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub experience: Option<crate::veterancy::Experience>,
-    /// Veterancy effects of this template that are not ported (conditional weapon
-    /// or armor sets, level-triggered upgrade modules) and the first level (1 veteran,
-    /// 2 elite, 3 heroic) they start at.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub veterancy_note: Option<(u8, String)>,
     /// A StealthUpdate with InnateStealth sets OBJECT_STATUS_CAN_STEALTH.
     #[serde(default)]
     pub can_stealth: bool,
@@ -898,20 +892,30 @@ pub struct ThingTemplate {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fence_width: f32,
     pub draw: Option<DrawData>,
-    /// The templates with PLAYER_UPGRADE weapon (bit 0) and armor (bit 1) sets, sharing
-    /// this name. See `Effect::SetVariant`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub variants: Vec<(usize, usize)>,
-    /// Which PLAYER_UPGRADE sets this variant has.
-    #[serde(default, skip_serializing_if = "is_zero_usize")]
-    pub variant_bits: usize,
-}
-fn is_zero_usize(v: &usize) -> bool {
-    *v == 0
 }
 impl ThingTemplate {
     pub fn is_kind_of(&self, kind: &str) -> bool {
         self.kind_of.iter().any(|k| k == kind)
+    }
+    /// `findWeaponTemplateSet`: the set an object with `flags` uses.
+    pub fn weapon_set(&self, flags: u32) -> Option<usize> {
+        crate::weapon_set::best_match(self.weapon_sets.iter().map(|s| s.conditions), flags)
+    }
+    /// `findArmorTemplateSet`: the set a body with `flags` uses.
+    pub fn armor_set(&self, flags: u32) -> Option<usize> {
+        crate::weapon_set::best_match(self.armor_sets.iter().map(|s| s.conditions), flags)
+    }
+    /// The weapons of weapon set `set` (an object's current one).
+    pub fn weapons(&self, set: Option<usize>) -> Option<&Definitions> {
+        self.weapon_sets.get(set?)?.definitions.as_ref()
+    }
+    /// The armor of armor set `set`.
+    pub fn armor(&self, set: Option<usize>) -> Option<&crate::armor::ArmorTable> {
+        self.armor_sets.get(set?)?.armor.as_ref()
+    }
+    /// The weapons an object of this template starts with (no set flags).
+    pub fn default_weapons(&self) -> Option<&Definitions> {
+        self.weapons(self.weapon_set(0))
     }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1247,6 +1251,13 @@ pub struct Object {
     selectable: bool,
     /// UndeadBody's `m_isSecondLife`, and TurretAI's `m_enabled` (BattlePlanUpdate).
     second_life: bool,
+    /// `m_curWeaponSetFlags` (WEAPONSET_* bits) and the WeaponSet's current template
+    /// set (`m_curWeaponTemplateSet`).
+    pub weapon_set_flags: u32,
+    pub weapon_set: Option<usize>,
+    /// The body's `m_curArmorSetFlags` (ARMORSET_* bits) and current armor set.
+    armor_set_flags: u32,
+    armor_set: Option<usize>,
     turret_disabled: bool,
     /// `Object::setCommandSetStringOverride`, WEAPONBONUSCONDITION_PLAYER_UPGRADE,
     /// OBJECT_STATUS_CAN_STEALTH, `setLocomotorUpgrade`, `setPassengerAllowedToFire`.
@@ -1437,6 +1448,14 @@ pub struct ModuleRef {
     pub slot: usize,
 }
 impl Object {
+    /// The weapons of the object's current weapon set.
+    pub fn weapons<'a>(&self, templates: &'a [ThingTemplate]) -> Option<&'a Definitions> {
+        templates[self.template].weapons(self.weapon_set)
+    }
+    /// The body's current armor (`m_curArmor`); None passes damage unadjusted.
+    fn armor<'a>(&self, templates: &'a [ThingTemplate]) -> Option<&'a crate::armor::ArmorTable> {
+        templates[self.template].armor(self.armor_set)
+    }
     fn pre_attack_finished(&self) -> u32 {
         match self.current_slot() {
             0 => self.pre_attack_until,
@@ -1952,9 +1971,7 @@ impl ai::World for View<'_> {
     }
     fn slot_fires(&self, id: u32, slot: usize) -> bool {
         self.0.object(id).is_some_and(|o| {
-            self.0.templates[o.template]
-                .definitions
-                .as_ref()
+            o.weapons(&self.0.templates)
                 .is_some_and(|d| d.slot(slot).is_some())
         })
     }
@@ -2234,31 +2251,25 @@ impl World {
         }
         let maximum_damage = templates
             .iter()
-            .filter_map(|t| t.definitions.as_ref())
+            .flat_map(|t| &t.weapon_sets)
+            .filter_map(|s| s.definitions.as_ref())
             .map(|d| d.damage)
             .fold(0.0_f32, f32::max);
         for (index, template) in templates.iter().enumerate() {
-            if let Some(d) = &template.definitions {
-                d.validate()?;
+            for set in &template.weapon_sets {
+                if let Some(d) = &set.definitions {
+                    d.validate()?;
+                }
             }
-            if template
-                .default_armor
-                .as_ref()
-                .is_some_and(|a| !a.validate())
-            {
-                return Err("invalid default armor table".into());
+            for armor in template.armor_sets.iter().filter_map(|s| s.armor.as_ref()) {
+                if !armor.validate() {
+                    return Err("invalid armor table".into());
+                }
+                if armor.0.iter().any(|v| !(maximum_damage * v).is_finite()) {
+                    return Err("unsupported cross-template damage numeric domain".into());
+                }
             }
-            let armor = template
-                .definitions
-                .as_ref()
-                .map(|d| &d.armor_table)
-                .or(template.default_armor.as_ref());
-            if armor.is_some_and(|a| a.0.iter().any(|v| !(maximum_damage * v).is_finite())) {
-                return Err("unsupported cross-template damage numeric domain".into());
-            }
-            if template.variant_bits == 0
-                && templates[..index].iter().any(|t| t.name == template.name)
-            {
+            if templates[..index].iter().any(|t| t.name == template.name) {
                 return Err(format!("duplicate template {}", template.name));
             }
             for module in &template.modules {
@@ -2273,8 +2284,8 @@ impl World {
             .map(|t| {
                 (
                     &t.name,
-                    &t.definitions,
-                    &t.default_armor,
+                    &t.weapon_sets,
+                    &t.armor_sets,
                     &t.modules,
                     &t.build_variations,
                     &t.kind_of,
@@ -2475,17 +2486,23 @@ impl World {
         let body = specs
             .iter()
             .find(|m| m.interfaces & MODULEINTERFACE_BODY != 0);
-        let (health, ammo) = match (&data.definitions, body.map(|m| &m.data)) {
-            (Some(d), Some(ModuleData::ActiveBody { .. })) => (
-                d.initial_health,
-                if d.clip_size == 0 {
-                    i32::MAX as u32
-                } else {
-                    d.clip_size
-                },
-            ),
-            (_, Some(ModuleData::ActiveBody { initial_health, .. })) => (*initial_health, 0),
-            _ => (0.0, 0),
+        // WeaponSet::updateWeaponSet and ActiveBody::validateArmorAndDamageFX with no
+        // set flags; the body's health comes from its own module.
+        let (weapon_set, armor_set) = (data.weapon_set(0), data.armor_set(0));
+        let weapons = data.weapons(weapon_set);
+        let (health, max_health) = match body.map(|m| &m.data) {
+            Some(ModuleData::ActiveBody {
+                initial_health,
+                max_health,
+                ..
+            }) => (*initial_health, *max_health),
+            _ => (0.0, 0.0),
+        };
+        let active = matches!(body.map(|m| &m.data), Some(ModuleData::ActiveBody { .. }));
+        let ammo = match weapons {
+            Some(d) if active && d.clip_size == 0 => i32::MAX as u32,
+            Some(d) if active => d.clip_size,
+            _ => 0,
         };
         // Object::Object: modules are constructed in behavior order; constructor
         // effects run as each module is created, before registration.
@@ -2581,12 +2598,7 @@ impl World {
             death: None,
             experience: 0,
             level: 0,
-            // The weapon/body projection's maximum when the template has one.
-            max_health: match (&data.definitions, body.map(|m| &m.data)) {
-                (Some(d), _) => d.max_health,
-                (None, Some(ModuleData::ActiveBody { max_health, .. })) => *max_health,
-                _ => 0.0,
-            },
+            max_health,
             dozer_idle_since: specs
                 .iter()
                 .any(|s| {
@@ -2717,7 +2729,11 @@ impl World {
             sight_scalar: 1.0,
             detector_enabled: None,
             current_slot: std::cell::Cell::new(0),
-            slots: SlotState::loaded(data.definitions.as_ref()),
+            slots: SlotState::loaded(weapons),
+            weapon_set_flags: 0,
+            weapon_set,
+            armor_set_flags: 0,
+            armor_set,
             force_reload_at: 0,
             status_damage: None,
             target_faerie_fire: false,
@@ -2761,6 +2777,15 @@ impl World {
         // Object::onObjectCreated: run the upgrade modules with the owner's upgrades.
         self.update_upgrade_modules(index as usize);
         self.veterancy_gain_create(index as usize);
+        // BattlePlanUpdate and CleanupHazardUpdate::onObjectCreated set WEAPONSET_VETERAN.
+        if specs.iter().any(|m| {
+            matches!(
+                m.data,
+                ModuleData::BattlePlan { .. } | ModuleData::CleanupHazard { .. }
+            )
+        }) {
+            self.set_weapon_set_flag(index as usize, crate::weapon_set::WEAPONSET_VETERAN, true);
+        }
         self.cleanup_created(index as usize);
         if !self.objects[index as usize]
             .as_ref()
@@ -3160,10 +3185,10 @@ impl World {
             return vec![];
         };
         let o = self.objects[index].as_ref().unwrap();
-        let Some(d) = self.templates[o.template].definitions.as_ref() else {
+        let Some(d) = o.weapons(&self.templates) else {
             return vec![];
         };
-        let bonus = self.weapon_bonus(o.template, self.weapon_bonus_flags(index));
+        let bonus = self.weapon_bonus(o, self.weapon_bonus_flags(index));
         let rate = bonus.field(crate::veterancy::RATE_OF_FIRE);
         (0..3)
             .filter_map(|slot| {
@@ -3381,7 +3406,7 @@ impl World {
     /// `JetAIUpdate::isOutOfSpecialReloadAmmo`.
     fn out_of_special_reload_ammo(&self, index: usize) -> bool {
         let o = self.objects[index].as_ref().unwrap();
-        let Some(d) = self.templates[o.template].definitions.as_ref() else {
+        let Some(d) = o.weapons(&self.templates) else {
             return false;
         };
         let (mut specials, mut out) = (0, 0);
@@ -4059,12 +4084,12 @@ impl World {
         self.tick
     }
     /// GeometryInfo::getBoundingCircleRadius of a template: the range projection's value
-    /// for weapon/body templates, else from the partition geometry.
+    /// for armed templates (every set shares the geometry), else from the partition.
     fn bounding_circle_radius(&self, template: usize) -> Option<f32> {
         if let Some(r) = self.templates[template]
-            .definitions
-            .as_ref()
-            .and_then(|d| d.range.as_ref())
+            .weapon_sets
+            .iter()
+            .find_map(|s| s.definitions.as_ref()?.range.as_ref())
         {
             return Some(r.bounding_circle_radius);
         }
@@ -4098,17 +4123,16 @@ impl World {
         let Some(index) = self.index(id) else {
             return 1.0;
         };
-        let template = self.objects[index].as_ref().unwrap().template;
-        self.weapon_bonus(template, self.weapon_bonus_flags(index))
+        let o = self.objects[index].as_ref().unwrap();
+        self.weapon_bonus(o, self.weapon_bonus_flags(index))
             .field(crate::veterancy::RANGE)
     }
     /// WeaponSet::setWeaponLock: an existing slot becomes the current, locked one; a
     /// temporary lock never replaces a permanent one.
     pub(super) fn set_weapon_lock(&mut self, index: usize, slot: usize, permanent: bool) {
         let o = self.objects[index].as_ref().unwrap();
-        let exists = self.templates[o.template]
-            .definitions
-            .as_ref()
+        let exists = o
+            .weapons(&self.templates)
             .is_some_and(|d| d.slot(slot).is_some());
         if exists && (permanent || !o.weapon_lock.is_some_and(|(_, p)| p)) {
             o.current_slot.set(slot);
@@ -4168,7 +4192,7 @@ impl World {
     fn choose_weapon(&self, source: u32, target: u32, from: ai::CommandSource) -> Option<usize> {
         let owner = self.object(source)?;
         let victim = self.object(target)?;
-        let definition = self.templates[owner.template].definitions.as_ref()?;
+        let definition = owner.weapons(&self.templates)?;
         // A disabled turret still chooses its weapon; it just cannot aim or fire.
         if !self.within_target_pitch(owner, victim) {
             return None;
@@ -4177,8 +4201,10 @@ impl World {
             return Some(0);
         };
         let victim_template = &self.templates[victim.template];
+        if self.armor_unported(victim) {
+            return None;
+        }
         let body = self.body_victim(victim);
-        body.armor?;
         let kind = if victim_template
             .kind_of
             .iter()
@@ -4234,10 +4260,7 @@ impl World {
     }
     /// The current weapon's range data.
     pub(super) fn current_range(&self, o: &Object) -> Option<&geometry::RangeDefinition> {
-        self.templates[o.template]
-            .definitions
-            .as_ref()?
-            .slot_range(o.current_slot.get())
+        o.weapons(&self.templates)?.slot_range(o.current_slot.get())
     }
     /// computeAttackPath/approach/condition inputs for a ground mover's attack.
     fn attack_target(&self, id: u32, victim: u32) -> Option<motion::AttackTarget> {
@@ -4325,9 +4348,8 @@ impl World {
         let entry = self.partition.as_ref().and_then(|p| p.entry(id));
         let aim = match (entry, self.object(victim)) {
             (Some(entry), Some(v)) if mobile && self.locomotors.contains_key(&id) => {
-                let delta = self.templates[o.template]
-                    .definitions
-                    .as_ref()
+                let delta = o
+                    .weapons(&self.templates)
                     .and_then(|d| d.slot(o.current_slot.get()))
                     .map_or(0.0, |w| w.aim_delta);
                 Some((
@@ -4380,7 +4402,7 @@ impl World {
             || (target.ai.is_some() && self.mover(index).is_some_and(|m| !m.airborne));
         let range = self.current_range(source).map_or(0.0, |r| r.attack_range);
         let source_index = self.index(id)?;
-        let bonus = self.weapon_bonus(source.template, self.weapon_bonus_flags(source_index));
+        let bonus = self.weapon_bonus(source, self.weapon_bonus_flags(source_index));
         Some(crate::turret::Inputs {
             relative_angle: angle,
             victim_alive: target.actor.health > 0.0,
@@ -5495,9 +5517,8 @@ impl World {
             o.conditions.weapons = [WeaponCondition::None; 3];
             o.conditions.pre_attack_frames = None;
             let slot = o.current_slot();
-            let has_weapon = self.templates[o.template]
-                .definitions
-                .as_ref()
+            let has_weapon = o
+                .weapons(&self.templates)
                 .and_then(|d| d.slot(slot))
                 .is_some();
             if o.actor.health > 0.0 && has_weapon {
@@ -6905,11 +6926,7 @@ impl World {
         }
         let o = self.objects[index].as_ref().unwrap();
         let slot = o.current_slot.get();
-        let Some(d) = self.templates[o.template]
-            .definitions
-            .as_ref()
-            .and_then(|d| d.slot(slot))
-        else {
+        let Some(d) = o.weapons(&self.templates).and_then(|d| d.slot(slot)) else {
             return;
         };
         let ammo = if slot == 0 {
@@ -6930,8 +6947,8 @@ impl World {
         {
             return;
         }
-        let (base, template) = (d.pre_attack_delay, o.template);
-        let bonus = self.weapon_bonus(template, self.weapon_bonus_flags(index));
+        let base = d.pre_attack_delay;
+        let bonus = self.weapon_bonus(o, self.weapon_bonus_flags(index));
         // Int * Real, truncated back to Int.
         let delay = (base as f32 * bonus.field(crate::veterancy::PRE_ATTACK)) as i32;
         if delay > 0 {
@@ -6958,9 +6975,8 @@ impl World {
         let o = self.objects[index].as_ref().unwrap();
         let id = o.actor.id;
         let slot = o.current_slot.get();
-        let d = self.templates[o.template]
-            .definitions
-            .as_ref()
+        let d = o
+            .weapons(&self.templates)
             .unwrap()
             .slot(slot)
             .expect("the current weapon slot fires");
@@ -6978,17 +6994,16 @@ impl World {
         let delay_max = d.delay_max;
         let death_type = d.death_type.clone();
         let request_assist_range = d.request_assist_range;
-        let reload_time_shared = self.templates[template]
-            .definitions
-            .as_ref()
-            .unwrap()
-            .reload_time_shared;
+        let reload_time_shared = o.weapons(&self.templates).unwrap().reload_time_shared;
         let auto_reload_when_idle = d.auto_reload_when_idle;
         let return_to_base = d.return_to_base;
         let damage_status = d.damage_status.clone();
         // Weapon::computeBonus: the veterancy rate of fire shortens delays (floor of
         // the quotient) and the damage bonus scales the dealt damage.
-        let bonus = self.weapon_bonus(template, self.weapon_bonus_flags(index));
+        let bonus = self.weapon_bonus(
+            self.objects[index].as_ref().unwrap(),
+            self.weapon_bonus_flags(index),
+        );
         let rate = bonus.field(crate::veterancy::RATE_OF_FIRE);
         let raw_damage = damage * bonus.field(crate::veterancy::DAMAGE);
         let reload = real_to_int_floor(reload_base as f32 / rate) as u32;
@@ -7169,7 +7184,7 @@ impl World {
         let now = self.tick;
         let o = self.objects[index].as_ref().unwrap();
         if o.force_reload_at != 0 && now >= o.force_reload_at {
-            let definitions = self.templates[o.template].definitions.clone();
+            let definitions = o.weapons(&self.templates).cloned();
             let o = self.objects[index].as_mut().unwrap();
             for slot in 0..3 {
                 let Some(w) = definitions.as_ref().and_then(|d| d.slot(slot)) else {
@@ -7221,11 +7236,7 @@ impl World {
             ModuleData::ActiveBody { life, .. } => Some(life.clone()),
             _ => None,
         });
-        let armor = match (&life, &template.definitions) {
-            (Some(BodyLife::Undead { armor: Some(a), .. }), _) if victim.second_life => Some(a),
-            (_, Some(v)) => Some(&v.armor_table),
-            (_, None) => template.default_armor.as_ref(),
-        };
+        let armor = victim.armor(&self.templates);
         // Armor::adjustDamage: no armor template leaves the amount as it is.
         let adjusted = match armor {
             Some(armor) => armor.adjust_damage(damage_type, raw_damage),
@@ -7300,6 +7311,10 @@ impl World {
             victim.actor.health = max_health;
         }
         let health = victim.actor.health;
+        if second_life.is_some() {
+            self.set_armor_set_flag(j, crate::armor::ARMORSET_SECOND_LIFE, true);
+        }
+        let victim = self.objects[j].as_mut().unwrap();
         let died = before > 0.0 && health == 0.0;
         if died {
             victim.actor.death_tick = Some(tick);
@@ -7495,6 +7510,10 @@ impl World {
                 o.position[1].to_bits(),
                 o.position[2].to_bits(),
                 o.template as u32,
+                o.weapon_set_flags,
+                opt(o.weapon_set.map(|s| s as u32)),
+                o.armor_set_flags,
+                opt(o.armor_set.map(|s| s as u32)),
                 u32::from(o.conditions.attacking),
                 u32::from(o.conditions.aiming),
                 u32::from(o.conditions.firing),
@@ -7526,9 +7545,7 @@ impl World {
             ] {
                 word(v);
             }
-            if self.templates[o.template]
-                .definitions
-                .as_ref()
+            if o.weapons(&self.templates)
                 .is_some_and(|d| d.extra_weapons.iter().any(Option::is_some))
             {
                 word(o.current_slot.get() as u32);

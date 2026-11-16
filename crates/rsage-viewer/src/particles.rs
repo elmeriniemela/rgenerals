@@ -534,8 +534,8 @@ pub struct Library {
     /// Per FXList: its TerrainScorch nuggets.
     pub scorches: HashMap<String, Vec<crate::scorch::Nugget>>,
     pub weapons: HashMap<String, WeaponFx>,
-    /// Per ThingTemplate index: the weapon of each slot.
-    pub slots: Vec<[Option<String>; 3]>,
+    /// Per ThingTemplate index and weapon set: the weapon of each slot.
+    pub slots: Vec<Vec<[Option<String>; 3]>>,
     /// Per ThingTemplate index and slot: the pristine `WeaponFireFXBone` of each barrel
     /// (`validateWeaponBarrelInfo`: numbered bones 01.., a barrel without its own
     /// keeping the previous one, else the unadorned bone) of the default state.
@@ -833,12 +833,17 @@ impl Library {
         lib.slots = templates
             .iter()
             .map(|t| {
-                [0, 1, 2].map(|slot| {
-                    t.definitions
-                        .as_ref()
-                        .and_then(|d| d.slot(slot))
-                        .map(|w| w.weapon.clone())
-                })
+                t.weapon_sets
+                    .iter()
+                    .map(|s| {
+                        [0, 1, 2].map(|slot| {
+                            s.definitions
+                                .as_ref()
+                                .and_then(|d| d.slot(slot))
+                                .map(|w| w.weapon.clone())
+                        })
+                    })
+                    .collect()
             })
             .collect();
         lib
@@ -1643,7 +1648,9 @@ impl Particles {
                 continue;
             };
             let source = core.object(launcher);
-            let weapon = source.and_then(|s| lib.slots.get(s.template)?[s.current_slot()].clone());
+            let weapon = source.and_then(|s| {
+                lib.slots.get(s.template)?.get(s.weapon_set?)?[s.current_slot()].clone()
+            });
             let level = core
                 .veterancy_of(launcher)
                 .map_or(0, |(_, l)| usize::from(l).min(3));
@@ -1666,7 +1673,7 @@ impl Particles {
             let Some(weapon) = lib
                 .slots
                 .get(o.template)
-                .and_then(|s| s[shot.slot].as_ref())
+                .and_then(|sets| sets.get(o.weapon_set?)?[shot.slot].as_ref())
             else {
                 continue;
             };
@@ -2693,7 +2700,7 @@ mod tests {
             .iter()
             .position(|t| t.name == "AmericaPatriotBattery")
             .unwrap();
-        let weapon = lib.slots[patriot][0].clone().unwrap();
+        let weapon = lib.slots[patriot][0][0].clone().unwrap();
         let fx = &lib.weapons[&weapon];
         assert_eq!(fx.exhaust[0].as_deref(), Some("MissileExhaust"));
         assert_eq!(
@@ -2731,7 +2738,7 @@ mod tests {
         let turned = turret.apply(muzzle, std::f32::consts::FRAC_PI_2, 0.0);
         assert!(turned[1].abs() > 15.0, "{turned:?}");
         assert!(muzzle[0] > 25.0 && muzzle[2] > 5.0, "{muzzle:?}");
-        let gun = &lib.weapons[lib.slots[crusader][0].as_ref().unwrap()];
+        let gun = &lib.weapons[lib.slots[crusader][0][0].as_ref().unwrap()];
         assert!(!gun.contact);
         let flash: Vec<String> = lib.fx[gun.fire[0].as_ref().unwrap()]
             .iter()

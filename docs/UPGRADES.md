@@ -67,16 +67,16 @@ stock level bonuses leave it at 100%.
 
 A level change runs the upgrade modules and gives the object the new level's
 `Upgrade_Veterancy_VETERAN`/`ELITE`/`HEROIC` object upgrade (`UpgradeCenter` makes the
-three; lowering a level removes none). Every object inherits the default
+three; lowering a level removes none). The level also sets its WEAPONSET and ARMORSET
+VETERAN/ELITE/HERO flag and clears the other two (REGULAR clears all three), so sets
+conditioned on a level take over. Every object inherits the default
 `AutoHealBehavior` they trigger: ELITE and HEROIC units repair 10 health a second, 5
 seconds after their last damage (`combat::elite_units_repair_themselves`).
 
 ### Not ported
 
 Experience sinks and scalars (`ExperienceScalarUpgrade`), the scoring, bounty and skill
-point parts of `scoreTheKill`, weapon and armor sets conditioned on a level (a boundary
-note records them),
-sounds and level-up animations. Pilot ejection (`EjectPilotDie`, `InheritsVeterancy`) and
+point parts of `scoreTheKill`, sounds and level-up animations. Pilot ejection (`EjectPilotDie`, `InheritsVeterancy`) and
 `VeterancyGainCreate` (the pilot starts at least VETERAN) are in [OBJECTS](OBJECTS.md#pilots).
 Other bonus conditions (horde, garrisoned, battle plans, solo-AI) have no provider yet.
 
@@ -94,8 +94,8 @@ modifier.
 
 ## Upgraded sets
 
-`WeaponSetUpgrade` and `ArmorUpgrade` swap the object to a same-named template variant built
-from its `PLAYER_UPGRADE` sets (`ThingTemplate::variants`), with a full clip. A launch bone
+`WeaponSetUpgrade` sets WEAPONSET_PLAYER_UPGRADE and `ArmorUpgrade` ARMORSET_PLAYER_UPGRADE
+([weapon and armor sets](ATTACK.md#weapon-coverage)); the object keeps its template. A launch bone
 that exists only on the upgraded model launches from the object's origin. The remaining
 upgrade module types stay a boundary note.
 

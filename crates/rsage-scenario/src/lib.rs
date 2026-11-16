@@ -257,7 +257,6 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         }
         let mut data: Vec<rsage_sim::objects::ThingTemplate> = vec![];
         let mut lists = std::collections::BTreeMap::new();
-        let mut variants = vec![];
         let mut wanted: Vec<String> = source.objects.iter().map(|o| o.unit.clone()).collect();
         for spec in &mut team_specs {
             for unit in &spec.units {
@@ -379,11 +378,17 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                     wanted.push(data.special_object.clone());
                 }
             }
-            // A shell's detonation creates its weapon's list.
-            let detonations: Vec<String> = template
-                .definitions
+            // Every weapon set's projectile weapons.
+            let projectiles: Vec<_> = template
+                .weapon_sets
                 .iter()
+                .filter_map(|s| s.definitions.as_ref())
                 .flat_map(|d| (0..3).filter_map(|slot| d.slot(slot)?.projectile))
+                .collect();
+            // A shell's detonation creates its weapon's list.
+            let detonations: Vec<String> = projectiles
+                .iter()
+                .cloned()
                 .filter_map(|p| p.detonation_ocl)
                 .collect();
             for name in &detonations {
@@ -398,13 +403,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 }
             }
             // A projectile weapon's shell is created when it fires.
-            wanted.extend(
-                template
-                    .definitions
-                    .iter()
-                    .flat_map(|d| (0..3).filter_map(|slot| d.slot(slot)?.projectile))
-                    .map(|p| p.template),
-            );
+            wanted.extend(projectiles.into_iter().map(|p| p.template));
             // A special power's trigger creates the SpecialPowerViewObject.
             if !store.special_power_spec(&name)?.modules.is_empty()
                 && let Some(view) = store.special_power_view_object()
@@ -503,63 +502,19 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                     .filter(|v| store.contains(v))
                     .cloned(),
             );
-            // Set upgrades swap the object to a same-named template with those sets.
-            let has = |effect: usize| {
-                template.modules.iter().any(|m| {
-                    matches!(
-                        &m.data,
-                        rsage_sim::objects::ModuleData::Upgrade {
-                            effect: rsage_sim::upgrade::Effect::SetVariant { bit },
-                            ..
-                        } if *bit == effect
-                    )
-                })
-            };
-            // A RiderChangeContain's riders bring their WEAPON_RIDERn sets.
+            // A RiderChangeContain's riders are created when they enter.
             for module in &template.modules {
                 if let rsage_sim::objects::ModuleData::Transport { data, .. } = &module.data {
-                    for (rider, n, _) in &data.rider_change {
-                        if store.contains(rider) {
-                            wanted.push(rider.clone());
-                        }
-                        if let Some(mut variant) =
-                            store.upgraded_template(&template.name, 4 << (n - 1))
-                        {
-                            variant.variant_bits = 4 << (n - 1);
-                            wanted.extend(
-                                variant
-                                    .definitions
-                                    .iter()
-                                    .flat_map(|d| {
-                                        (0..3).filter_map(|slot| d.slot(slot)?.projectile)
-                                    })
-                                    .map(|p| p.template),
-                            );
-                            variants.push(variant);
-                        }
-                    }
-                }
-            }
-            let (weapon, armor) = (has(1), has(2));
-            for bits in 1..4 {
-                if (bits & 1 != 0 && !weapon) || (bits & 2 != 0 && !armor) {
-                    continue;
-                }
-                if let Some(mut variant) = store.upgraded_template(&template.name, bits) {
-                    variant.variant_bits = bits;
                     wanted.extend(
-                        variant
-                            .definitions
+                        data.rider_change
                             .iter()
-                            .flat_map(|d| (0..3).filter_map(|slot| d.slot(slot)?.projectile))
-                            .map(|p| p.template),
+                            .filter(|r| store.contains(&r.0))
+                            .map(|r| r.0.clone()),
                     );
-                    variants.push(variant);
                 }
             }
             data.push(template);
         }
-        data.append(&mut variants);
         for template in &mut data {
             for m in &mut template.modules {
                 if let rsage_sim::objects::ModuleData::AiUpdate {
@@ -580,15 +535,7 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
                 }
             }
         }
-        // A stable sort keeps each name's default template first.
         data.sort_by(|a, b| a.name.cmp(&b.name));
-        for index in 0..data.len() {
-            let variants: Vec<(usize, usize)> = (0..data.len())
-                .filter(|&j| data[j].name == data[index].name && data[j].variant_bits != 0)
-                .map(|j| (data[j].variant_bits, j))
-                .collect();
-            data[index].variants = variants;
-        }
         let templates: Arc<[_]> = data.into();
         let terrain = source
             .terrain
@@ -760,9 +707,12 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
         // Collision bounds serve projectiles, blasts from any weapon and entering transports.
         if !movement
             && templates.iter().any(|t| {
-                t.definitions.as_ref().is_some_and(|d| {
-                    (0..3).any(|slot| d.slot(slot).is_some_and(|w| w.projectile.is_some()))
-                })
+                t.weapon_sets
+                    .iter()
+                    .filter_map(|s| s.definitions.as_ref())
+                    .any(|d| {
+                        (0..3).any(|slot| d.slot(slot).is_some_and(|w| w.projectile.is_some()))
+                    })
             })
         {
             return Err(Error("projectile weapons require ground movement".into()));
@@ -854,7 +804,7 @@ pub struct FactoryReport {
     pub templates: usize,
     pub objects: usize,
     pub failures: Vec<(String, String)>,
-    /// Why an armed or armored template's weapons or armor are not representable ->
+    /// Why a template's weapon or armor set (or locomotor) is not representable ->
     /// those templates.
     pub definition_failures: BTreeMap<String, Vec<String>>,
     /// Module name -> [ported, stub] instance counts (helpers included).
@@ -872,12 +822,6 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
     let mut failures = vec![];
     let mut definition_failures: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for name in &names {
-        if let Some(why) = store.definition_failure(name)? {
-            definition_failures
-                .entry(why)
-                .or_default()
-                .push(name.clone());
-        }
         match store.move_spec(name) {
             Ok(Some(spec)) if !spec.locomotor.validate() => definition_failures
                 .entry("invalid locomotor definition".into())
@@ -890,7 +834,28 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
             _ => {}
         }
         match store.load_unit(name) {
-            Ok(t) => templates.push(t.clone()),
+            Ok(t) => {
+                // Each set outside the ported subset, once per template and reason.
+                let why: std::collections::BTreeSet<String> = t
+                    .weapon_sets
+                    .iter()
+                    .filter_map(|s| s.unported.as_ref())
+                    .map(|why| format!("weapon set: {why}"))
+                    .chain(
+                        t.armor_sets
+                            .iter()
+                            .filter_map(|s| s.unported.as_ref())
+                            .map(|why| format!("armor set: {why}")),
+                    )
+                    .collect();
+                for why in why {
+                    definition_failures
+                        .entry(why)
+                        .or_default()
+                        .push(name.clone());
+                }
+                templates.push(t.clone());
+            }
             Err(e) => failures.push((name.clone(), e.0)),
         }
     }
@@ -991,8 +956,8 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                     rsage_sim::upgrade::Effect::ObjectCreation { .. } => {
                         ("ObjectCreationUpgrade", true)
                     }
-                    rsage_sim::upgrade::Effect::SetVariant { bit: 1 } => ("WeaponSetUpgrade", true),
-                    rsage_sim::upgrade::Effect::SetVariant { .. } => ("ArmorUpgrade", true),
+                    rsage_sim::upgrade::Effect::WeaponSet => ("WeaponSetUpgrade", true),
+                    rsage_sim::upgrade::Effect::ArmorSet => ("ArmorUpgrade", true),
                     rsage_sim::upgrade::Effect::ExperienceScalar { .. } => {
                         ("ExperienceScalarUpgrade", true)
                     }

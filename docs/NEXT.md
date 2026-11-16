@@ -11,7 +11,9 @@ The target is a USA skirmish indistinguishable from the original to a human
 player, including AI, controls, visuals, effects, animation and audio
 (D32 in [DECISIONS](DECISIONS.md)).
 
-The immediate task is UpgradeSubObject visibility overrides on USA models:
+Weapon and armor sets now follow the original set flags (the 7a entry criterion's
+weapon-set and body parts); linked two-turret and AltTurret AI stay reported
+boundaries for 7a. The immediate task is UpgradeSubObject visibility overrides on USA models:
 port the original upgrade-driven sub-object show/hide lists so purchased upgrades
 appear on the drawn model, layered over condition-state visibility in the original
 order. Afterwards, port skirmish difficulty (Easy/Hard/Brutal script branches and

@@ -243,19 +243,14 @@ impl World {
     }
     /// ActiveBody::getInitialHealth: the body's InitialHealth.
     pub(super) fn initial_health(&self, o: &Object) -> f32 {
-        let t = &self.templates[o.template];
-        t.definitions.as_ref().map_or_else(
-            || {
-                t.modules
-                    .iter()
-                    .find_map(|m| match &m.data {
-                        ModuleData::ActiveBody { initial_health, .. } => Some(*initial_health),
-                        _ => None,
-                    })
-                    .unwrap_or(0.0)
-            },
-            |d| d.initial_health,
-        )
+        self.templates[o.template]
+            .modules
+            .iter()
+            .find_map(|m| match &m.data {
+                ModuleData::ActiveBody { initial_health, .. } => Some(*initial_health),
+                _ => None,
+            })
+            .unwrap_or(0.0)
     }
     /// countObjectsByThingTemplate(ignoreDead): living, finished objects.
     fn count_living_objects(&self, player: u32, types: &[String]) -> i32 {
