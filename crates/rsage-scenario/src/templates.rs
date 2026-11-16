@@ -2515,6 +2515,7 @@ fn condition_draw(fields: &[Entry]) -> Result<DrawData> {
         .find(|s| !s.model.is_empty())
         .map_or_else(String::new, |s| s.model.clone());
     Ok(DrawData {
+        animations_require_power: crate::factory::boolean(fields, "AnimationsRequirePower", true),
         model,
         condition_models,
         transitions,
@@ -2553,6 +2554,7 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
     let mut dying = None;
     let (mut damaged_model, mut rubble_model) = (None, None);
     let DrawData {
+        animations_require_power,
         condition_models,
         transitions,
         ignore_conditions,
@@ -2710,6 +2712,7 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
         })
     });
     Ok(model.map(|model| DrawData {
+        animations_require_power,
         turret,
         model,
         primary_animation: animation,
@@ -2831,7 +2834,10 @@ mod tests {
         };
         std::fs::write(
             zh.join("data/ini/object/units.ini"),
-            object("First", 180) + &object("Second", 300),
+            object("First", 180).replace(
+                "Draw = W3DModelDraw draw\n",
+                "Draw = W3DModelDraw draw\nAnimationsRequirePower = No\n",
+            ) + &object("Second", 300),
         )
         .unwrap();
         std::fs::write(zh.join("data/ini/weapon.ini"),"Weapon gun\nPrimaryDamage = 5\nDelayBetweenShots = 100\nClipReloadTime = 700\nClipSize = 3\nDamageType = SMALL_ARMS\nAttackRange = 100\nEnd\n").unwrap();
@@ -2857,6 +2863,7 @@ mod tests {
         };
         let first = store.load_unit("First").unwrap();
         assert_eq!(initial_health(first), Some(180.0));
+        assert!(!first.draw.as_ref().unwrap().animations_require_power);
         // Source-derived parseShowHideSubObject: default inheritance, case-insensitive
         // replacement in place, aliases, and None clearing the inherited list.
         let states = &first.draw.as_ref().unwrap().condition_models;
@@ -2923,6 +2930,15 @@ mod tests {
         assert_eq!(
             initial_health(store.load_unit("Second").unwrap()),
             Some(300.0)
+        );
+        assert!(
+            store
+                .load_unit("Second")
+                .unwrap()
+                .draw
+                .as_ref()
+                .unwrap()
+                .animations_require_power
         );
         assert!(store.load_unit("Missing").is_err());
         assert_eq!(store.partition_cell_size(), 0.0);

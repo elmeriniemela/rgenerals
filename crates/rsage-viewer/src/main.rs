@@ -1670,6 +1670,96 @@ mod installed_team_preparation {
         );
     }
 
+    /// Local integration: stock clips follow live power flags on Tournament Desert.
+    #[test]
+    fn particle_cannon_animation_pauses_and_resumes_with_power() {
+        let profile = rsage_assets::profile::local().expect("installed stock profile");
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, unit, x| {
+            serde_json::json!({
+                "id": id, "player": 1, "unit": unit, "position": [x, 600.0, 40.0],
+                "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 30,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, "AmericaPowerPlant", 400.0), object(2, "AmericaPowerPlant", 600.0),
+                object(3, "AmericaPowerPlant", 800.0), object(4, "AmericaParticleCannonUplink", 1000.0),
+                object(5, "AmericaStrategyCenter", 1250.0)], "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let index = player
+            .templates
+            .iter()
+            .position(|t| t.name == "AmericaParticleCannonUplink")
+            .unwrap();
+        let draw = player.templates[index].draw.clone().unwrap();
+        assert!(
+            draw.animations_require_power,
+            "the source default requires power"
+        );
+        assert!(
+            !player.control_bar.scaffolds["AmericaParticleCannonUplink"].animations_require_power
+        );
+        let model = rsage_assets::w3d::load(vfs, "art/w3d/absdilink.w3d").unwrap();
+        let mut metrics = Default::default();
+        super::prepare_model_anim(vfs, &model, &draw, &mut metrics, false).unwrap();
+        let mut binding = crate::draw_state::Binding::new(draw, metrics, vec![index], false);
+        let step = |binding: &mut crate::draw_state::Binding,
+                    player: &crate::playback::Playback| {
+            binding.step(
+                &player.world,
+                &crate::draw_state::Inputs::new(&player.world),
+            );
+            binding.tracks.iter().find(|t| t.id == 4).unwrap().frame
+        };
+        let start = step(&mut binding, &player);
+        player.single_step();
+        let before = step(&mut binding, &player);
+        assert!(before > start, "the powered uplink's stock clip runs");
+        player.world.core_mut().destroy(1).unwrap();
+        player.single_step();
+        assert!(
+            player
+                .world
+                .core()
+                .object(4)
+                .unwrap()
+                .disabled_types(player.world.core().tick())
+                .underpowered
+        );
+        let checksum = player.world.core().checksum();
+        assert_eq!(
+            step(&mut binding, &player),
+            before,
+            "power loss freezes the current frame"
+        );
+        assert_eq!(player.world.core().checksum(), checksum);
+        for _ in 0..5 {
+            player.single_step();
+            assert_eq!(step(&mut binding, &player), before);
+        }
+        player.world.core_mut().destroy(5).unwrap();
+        player.single_step();
+        assert!(
+            !player
+                .world
+                .core()
+                .object(4)
+                .unwrap()
+                .disabled_types(player.world.core().tick())
+                .underpowered
+        );
+        assert!(
+            step(&mut binding, &player) > before,
+            "removing a consumer restores the loop"
+        );
+    }
+
     /// Local integration of JetAIUpdate's source-timed presentation setters.
     #[test]
     fn usa_takeoff_publishes_exhaust_and_afterburner_conditions() {

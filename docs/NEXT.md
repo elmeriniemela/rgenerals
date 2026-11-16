@@ -12,22 +12,23 @@ player, including AI, controls, visuals, effects, animation and audio
 (D32 in [DECISIONS](DECISIONS.md)).
 
 Linked two-turret and AltTurret AI stay reported boundaries for 7a. Next port
-animation power/disabled pauses through the existing draw-state sampler. The
-rest of the milestone 6 checklist ([PLAN](PLAN.md#milestones)) follows: frozen fog poses, clip
-status, transport/parachute/freefall draw conditions and play-test reports.
+frozen fog poses through the existing shared pose sampler. The rest of the
+milestone 6 checklist ([PLAN](PLAN.md#milestones)) follows: clip status,
+transport/parachute/freefall draw conditions and play-test reports.
 
 ## First reads
 
 - [STATUS](STATUS.md), [TERRAIN](TERRAIN.md#remaining-scope) and
   [WORKFLOW](WORKFLOW.md#verification).
-- [MODELS](MODELS.md), then original W3DModelDraw::doDrawModule,
-  animation flags and Drawable disabled/power state providers via
-  [SOURCE_INDEX](SOURCE_INDEX.md). Keep source content read-only.
+- [MODELS](MODELS.md), then original GhostObject, W3DGhostObject and W3DModelDraw
+  snapshot/pose paths via [SOURCE_INDEX](SOURCE_INDEX.md). Keep source content
+  read-only.
 
 ## Acceptance
 
-- Preserve W3DModelDraw's power/disabled animation pause and resume behavior in
-  primary and auxiliary draws, including source flag precedence and pause timing.
+- Capture the last visible model, animation frame and sub-object visibility for
+  fog snapshots; retain frozen primary and auxiliary poses after live actors change
+  state or disappear, following the original source's visibility lifecycle.
 - Verify source-derived cases and Tournament Desert integration headlessly with
   focused tests, formatting and Clippy; document remaining terrain boundaries.
 - Keep subsequent tasks within USA skirmish parity, including remaining terrain

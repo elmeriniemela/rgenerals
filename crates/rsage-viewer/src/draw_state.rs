@@ -38,6 +38,8 @@ pub struct Track {
     pub animation: Option<usize>,
     playing: Option<String>,
     mode: String,
+    paused: bool,
+    resume_mode: String,
     pub revision: u32,
     pub frame: f32,
     pub multiplier: f32,
@@ -60,6 +62,8 @@ impl Track {
             animation: None,
             playing: None,
             mode: "MANUAL".into(),
+            paused: false,
+            resume_mode: "LOOP".into(),
             revision: 0,
             frame: 0.0,
             multiplier: 1.0,
@@ -239,6 +243,8 @@ impl Binding {
                 .model
                 .eq_ignore_ascii_case(&self.states[requested].model)
         }) {
+            // nukeCurrentRender dirties the pause latch when geometry changes.
+            track.paused = false;
             track.visibility.clear();
             track.playing = None;
             track.frame = 0.0;
@@ -265,9 +271,30 @@ impl Binding {
             track.multiplier = natural / desired;
         }
     }
+    /// setPauseAnimation: retain the frame and mode, but Set_Animation resets
+    /// the rate multiplier and ping-pong direction on both pause edges.
+    fn set_pause(&self, track: &mut Track, pause: bool) {
+        if track.paused == pause {
+            return;
+        }
+        track.paused = pause;
+        let Some(metrics) = self.metrics(track) else {
+            return;
+        };
+        if pause {
+            track.resume_mode = std::mem::replace(&mut track.mode, "MANUAL".into());
+        } else {
+            track.mode = track.resume_mode.clone();
+        }
+        track.multiplier = 1.0;
+        track.backwards = track.mode.ends_with("BACKWARDS");
+        track.complete = (track.mode == "ONCE"
+            && track.frame >= metrics.frames.saturating_sub(1) as f32)
+            || (track.mode == "ONCE_BACKWARDS" && track.frame <= 0.0);
+    }
     #[cfg(test)]
     pub fn step_track(&self, track: &mut Track, flags: &[&str], speed: f32) {
-        self.step_track_duration(track, flags, speed, None);
+        self.step_track_duration(track, flags, speed, None, false);
     }
     fn step_track_duration(
         &self,
@@ -275,6 +302,7 @@ impl Binding {
         flags: &[&str],
         speed: f32,
         duration: Option<u32>,
+        pause: bool,
     ) {
         let Some(requested) = matched(&self.draw, flags) else {
             return;
@@ -283,6 +311,7 @@ impl Binding {
         if let Some(duration) = duration {
             self.set_duration(track, duration);
         }
+        self.set_pause(track, pause);
         if track.complete {
             if let Some(next) = track.pending.take() {
                 changed |= self.request(track, next);
@@ -507,7 +536,12 @@ impl Binding {
                     None
                 };
             tracks[at].set_overrides(core.subobject_visibility(actor.id));
-            self.step_track_duration(&mut tracks[at], &flags, speed, duration);
+            let animate = should_animate(
+                object.disabled_types(core.tick()),
+                core.templates()[object.template].is_kind_of("PRODUCED_AT_HELIPAD"),
+                self.draw.animations_require_power,
+            );
+            self.step_track_duration(&mut tracks[at], &flags, speed, duration, !animate);
             tracks[at].pre_attack_slot = pre_attack_slot;
             tracks[at].sell_phase = sell_phase;
         }
@@ -515,6 +549,21 @@ impl Binding {
         tracks.sort_by_key(|t| world.actors().iter().position(|a| a.id == t.id));
         self.tracks = tracks;
     }
+}
+
+/// Drawable::getShouldAnimate. Script unpowered status remains an explicit map/
+/// script boundary; the simulation supplies every currently ported disable type.
+fn should_animate(
+    disabled: rsage_sim::objects::DisabledTypes,
+    helipad: bool,
+    consider_power: bool,
+) -> bool {
+    let stopped = disabled.hacked
+        || disabled.paralyzed
+        || disabled.emp
+        || disabled.subdued
+        || disabled.unmanned;
+    !((!helipad && stopped) || (consider_power && disabled.underpowered))
 }
 
 /// Construction flags persist on an interrupted site. Selling adds the scaffold
@@ -576,6 +625,129 @@ mod tests {
             vec![],
             false,
         )
+    }
+    /// Drawable::getShouldAnimate's type exceptions and power precedence.
+    #[test]
+    fn disable_types_preserve_helipad_and_power_precedence() {
+        use rsage_sim::objects::DisabledTypes as D;
+        let cases = [
+            D {
+                hacked: true,
+                ..D::default()
+            },
+            D {
+                paralyzed: true,
+                ..D::default()
+            },
+            D {
+                emp: true,
+                ..D::default()
+            },
+            D {
+                subdued: true,
+                ..D::default()
+            },
+            D {
+                unmanned: true,
+                ..D::default()
+            },
+        ];
+        for disabled in cases {
+            for power in [false, true] {
+                assert!(!should_animate(disabled, false, power));
+                assert!(should_animate(disabled, true, power));
+            }
+            let both = D {
+                underpowered: true,
+                ..disabled
+            };
+            assert!(
+                !should_animate(both, false, false),
+                "power opt-out cannot bypass another disable"
+            );
+            assert!(
+                !should_animate(both, true, true),
+                "helipad exception cannot bypass required power"
+            );
+            assert!(should_animate(both, true, false));
+        }
+        for helipad in [false, true] {
+            assert!(should_animate(D::default(), helipad, true));
+            let power = D {
+                underpowered: true,
+                ..D::default()
+            };
+            assert!(!should_animate(power, helipad, true));
+            assert!(should_animate(power, helipad, false));
+        }
+    }
+    /// setPauseAnimation switches to MANUAL before completion handling, retaining
+    /// the frame and restoring each mode. Set_Animation resets rate/direction.
+    #[test]
+    fn pauses_retain_frames_modes_and_pending_transitions() {
+        for mode in [
+            "LOOP",
+            "ONCE",
+            "LOOP_BACKWARDS",
+            "ONCE_BACKWARDS",
+            "LOOP_PINGPONG",
+        ] {
+            let mut moving = state(&[], "test.clip", mode);
+            moving.speed_factor = [0.5, 0.5];
+            let b = binding(vec![moving], vec![]);
+            let mut t = Track::new(1);
+            b.step_track(&mut t, &[], 0.0);
+            b.step_track(&mut t, &[], 0.0);
+            let frame = t.frame;
+            b.step_track_duration(&mut t, &[], 0.0, None, true);
+            assert_eq!(
+                (t.frame, t.mode.as_str(), t.multiplier),
+                (frame, "MANUAL", 1.0)
+            );
+            for _ in 0..8 {
+                b.step_track_duration(&mut t, &[], 0.0, None, true);
+            }
+            assert_eq!(t.frame, frame);
+            b.step_track_duration(&mut t, &[], 0.0, None, false);
+            assert_eq!(t.mode, mode);
+            assert_ne!(t.frame, frame);
+            assert_eq!(t.multiplier, 1.0);
+        }
+        let mut once = state(&[], "test.once", "ONCE");
+        once.transition_key = Some("once".into());
+        let mut wait = state(&["MOVING"], "test.move", "LOOP");
+        wait.finish_key = Some("once".into());
+        let b = binding(vec![once, wait], vec![]);
+        let mut t = Track::new(2);
+        for _ in 0..5 {
+            b.step_track(&mut t, &[], 0.0);
+        }
+        assert!(t.complete);
+        // doDrawModule pauses before checking an endpoint for completion.
+        b.step_track_duration(&mut t, &[], 0.0, None, true);
+        b.step_track_duration(&mut t, &["MOVING"], 0.0, None, true);
+        assert_eq!((t.current, t.pending, t.frame), (Some(0), Some(1), 4.0));
+        b.step_track_duration(&mut t, &["MOVING"], 0.0, None, false);
+        assert_eq!((t.current, t.pending, t.frame), (Some(1), None, 0.0));
+    }
+    /// nukeCurrentRender resets the latch, while changing clips on an existing
+    /// render object can restart playback even while the pause latch stays set.
+    #[test]
+    fn pause_latch_is_dirtied_only_by_geometry_replacement() {
+        let normal = state(&[], "test.normal", "LOOP");
+        let hurt = state(&["DAMAGED"], "test.hurt", "LOOP");
+        let mut rubble = state(&["RUBBLE"], "test.rubble", "LOOP");
+        rubble.model = "OTHER".into();
+        let b = binding(vec![normal, hurt, rubble], vec![]);
+        let mut t = Track::new(3);
+        b.step_track_duration(&mut t, &[], 0.0, None, true);
+        assert_eq!(t.mode, "MANUAL");
+        b.step_track_duration(&mut t, &["DAMAGED"], 0.0, None, true);
+        b.step_track_duration(&mut t, &["DAMAGED"], 0.0, None, true);
+        assert_eq!((t.mode.as_str(), t.frame), ("LOOP", 1.0));
+        b.step_track_duration(&mut t, &["RUBBLE"], 0.0, None, true);
+        b.step_track_duration(&mut t, &["RUBBLE"], 0.0, None, true);
+        assert_eq!((t.mode.as_str(), t.frame), ("MANUAL", 0.0));
     }
     /// Source-derived setModelState/doDrawModule: duplicate pending requests do not
     /// restart a transition; wait-to-finish retains the old pose and is interruptible.

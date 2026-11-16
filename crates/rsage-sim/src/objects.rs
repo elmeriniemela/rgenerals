@@ -744,9 +744,12 @@ pub struct ModuleSpec {
     #[serde(default)]
     pub helper: bool,
 }
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DrawData {
+    /// W3DModelDrawModuleData::m_animationsRequirePower (default true).
+    #[serde(default = "draw_requires_power")]
+    pub animations_require_power: bool,
     pub model: String,
     pub primary_animation: Option<String>,
     pub primary_mode: Option<String>,
@@ -788,6 +791,41 @@ pub struct DrawData {
     /// TurretArtAngle and TurretArtPitch (radians).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turret: Option<DrawTurret>,
+}
+fn draw_requires_power() -> bool {
+    true
+}
+impl Default for DrawData {
+    fn default() -> Self {
+        Self {
+            animations_require_power: true,
+            model: String::new(),
+            primary_animation: None,
+            primary_mode: None,
+            primary_firing_only: false,
+            primary_finish_between: false,
+            moving_animation: None,
+            idle_animation: None,
+            damaged_model: None,
+            rubble_model: None,
+            dying_animation: None,
+            condition_models: vec![],
+            transitions: vec![],
+            ignore_conditions: vec![],
+            attachments: vec![],
+            turret: None,
+        }
+    }
+}
+/// Ported Object::isDisabledByType flags at a simulation frame.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DisabledTypes {
+    pub underpowered: bool,
+    pub hacked: bool,
+    pub paralyzed: bool,
+    pub emp: bool,
+    pub subdued: bool,
+    pub unmanned: bool,
 }
 /// One `ModelConditionInfo` for model selection.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1499,6 +1537,16 @@ impl Object {
             || self.emp_until > now
             || self.hacked
             || self.unmanned
+    }
+    pub fn disabled_types(&self, now: u32) -> DisabledTypes {
+        DisabledTypes {
+            underpowered: self.underpowered,
+            hacked: self.hacked,
+            paralyzed: self.paralyzed_until > now,
+            emp: self.emp_until > now,
+            subdued: self.subdued,
+            unmanned: self.unmanned,
+        }
     }
     /// DISABLED_HACKED (the viewer's disabled tint).
     pub fn hacked(&self) -> bool {

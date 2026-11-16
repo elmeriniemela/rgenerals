@@ -355,7 +355,17 @@ MANUAL, LOOP, ONCE, reverse and ping-pong modes follow
 `Animatable3DObjClass::Compute_Current_Frame`, including looping at NumFrames - 1
 and its oversized-delta fallback. Playback currently advances at logic-frame
 boundaries. Source-driven sale duration overrides use setAnimationLoopDuration;
-animation power/disabled pauses and arbitrary script duration overrides remain open.
+arbitrary script duration overrides remain open.
+
+`Drawable::getShouldAnimate` and `setPauseAnimation` pause each draw independently:
+AnimationsRequirePower defaults to Yes; No ignores power loss but still pauses for
+hacking, paralysis, EMP, subdual and unmanned state. PRODUCED_AT_HELIPAD exempts
+those non-power disables. Pausing switches to MANUAL at the current frame before
+completion handling; resuming restores the saved mode. Both edges reset the rate
+multiplier and ping-pong direction, as Set_Animation does. Model replacement resets
+the pause latch; a clip change on the same geometry retains the original quirk of
+restarting playback while that latch remains set. Script-unpowered status remains
+unported with the map/script status provider.
 
 The first draw, plain auxiliary modules and scaffolds share the condition parser
 and sampler, with independent tracks and per-model actor regions. An invisible
@@ -379,8 +389,12 @@ draw conditions and `updateDrawableClipStatus` remain boundaries.
 
 Source-derived synthetic tests in `draw_state::tests` cover transition completion,
 interruption, waits, animation modes/endpoints, start-frame precedence, shared phase,
-movement speed, idle reselection and visibility persistence. The template-cache
-test covers INI inheritance, weighted entries, aliases, flag modifiers and clearing.
+movement speed, idle reselection, visibility persistence, disable precedence,
+pause/resume modes, transition endpoints and the same-geometry pause latch. The
+template-cache test covers INI inheritance, weighted entries, aliases, flag
+modifiers, clearing and the power default/opt-out.
+`particle_cannon_animation_pauses_and_resumes_with_power` checks stock clips against
+live power loss and restoration on Tournament Desert headlessly (local integration).
 `hide_show_subobjects_follow_descendants_and_order` checks hierarchy propagation on
 locally loaded meshes; `posed_visibility_culls_meshes_above_the_static_mask_limit`
 checks independent actor uploads beyond 32 meshes.
