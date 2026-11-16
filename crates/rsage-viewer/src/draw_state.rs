@@ -43,6 +43,8 @@ pub struct Track {
     pub multiplier: f32,
     /// Applied show/hide operations, retained while the same model is reused.
     pub visibility: Vec<(String, bool)>,
+    /// Drawable overrides applied after condition visibility on every model.
+    pub overrides: Vec<(String, bool)>,
     complete: bool,
     backwards: bool,
     random: u32,
@@ -62,11 +64,21 @@ impl Track {
             frame: 0.0,
             multiplier: 1.0,
             visibility: vec![],
+            overrides: vec![],
             complete: true,
             backwards: false,
             random: id.wrapping_add(0x9e3779b9).max(1),
             sell_phase: 0,
             pre_attack_slot: None,
+        }
+    }
+    pub fn visibility(&self) -> impl Iterator<Item = &(String, bool)> {
+        self.visibility.iter().chain(&self.overrides)
+    }
+    fn set_overrides(&mut self, overrides: &[(String, bool)]) {
+        if self.overrides != overrides {
+            self.overrides = overrides.to_vec();
+            self.revision = self.revision.wrapping_add(1);
         }
     }
     // Presentation RNG, independent of the authoritative random streams.
@@ -494,6 +506,7 @@ impl Binding {
                 } else {
                     None
                 };
+            tracks[at].set_overrides(core.subobject_visibility(actor.id));
             self.step_track_duration(&mut tracks[at], &flags, speed, duration);
             tracks[at].pre_attack_slot = pre_attack_slot;
             tracks[at].sell_phase = sell_phase;
@@ -690,12 +703,26 @@ mod tests {
         );
         b.step_track(&mut t, &["MOVING", "DAMAGED"], 1.0);
         assert!((t.frame - 1.0 / 3.0).abs() < 0.00001);
+        let revision = t.revision;
+        t.set_overrides(&[("parent".into(), false)]);
+        assert_ne!(t.revision, revision, "an upgrade invalidates a static pose");
+        let revision = t.revision;
+        t.set_overrides(&[("parent".into(), false)]);
+        assert_eq!(
+            t.revision, revision,
+            "unchanged overrides keep the cache valid"
+        );
         b.states[0].model = "OTHER".into();
         b.step_track(&mut t, &[], 0.0);
         assert_eq!(
             t.visibility,
             [("parent".into(), true)],
             "a new render model resets visibility"
+        );
+        assert_eq!(
+            t.visibility().cloned().collect::<Vec<_>>(),
+            [("parent".into(), true), ("parent".into(), false)],
+            "persistent upgrades apply after a replacement model's condition state"
         );
     }
     /// Source-derived adjustAnimation avoids the previous idle entry, including

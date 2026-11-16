@@ -1072,6 +1072,23 @@ fn attach_model_states(
         String,
         std::collections::BTreeMap<String, draw_state::Metrics>,
     > = Default::default();
+    let upgrade_visibility = |unit: &str| {
+        let parent = unit.split(':').next().unwrap_or(unit);
+        templates
+            .iter()
+            .find(|t| t.name == parent)
+            .is_some_and(|t| {
+                t.modules.iter().any(|m| {
+                    matches!(
+                        m.data,
+                        rsage_sim::objects::ModuleData::Upgrade {
+                            effect: rsage_sim::upgrade::Effect::SubObjects { .. },
+                            ..
+                        }
+                    )
+                })
+            })
+    };
     for m in &mut view.static_models {
         let unit = m.unit.split(":@").next().unwrap_or(&m.unit);
         let draw = auxiliary_draw(&player.control_bar, unit).or_else(|| {
@@ -1081,7 +1098,13 @@ fn attach_model_states(
                 .and_then(|t| t.draw.as_ref())
         });
         let Some(draw) = draw else { continue };
-        m.anim = prepare_model_anim(vfs, &m.model, draw, metrics.entry(unit.into()).or_default());
+        m.anim = prepare_model_anim(
+            vfs,
+            &m.model,
+            draw,
+            metrics.entry(unit.into()).or_default(),
+            upgrade_visibility(unit),
+        );
     }
     if let (Some(units), Some(model)) = (&view.primary_units, &view.model) {
         for unit in units {
@@ -1092,9 +1115,13 @@ fn attach_model_states(
             else {
                 continue;
             };
-            if let Some(anim) =
-                prepare_model_anim(vfs, model, draw, metrics.entry(unit.clone()).or_default())
-            {
+            if let Some(anim) = prepare_model_anim(
+                vfs,
+                model,
+                draw,
+                metrics.entry(unit.clone()).or_default(),
+                upgrade_visibility(unit),
+            ) {
                 if let Some(primary) = &mut view.primary_anim {
                     primary.clips.extend(anim.clips);
                 } else {
@@ -1129,6 +1156,7 @@ fn prepare_model_anim(
     model: &rsage_assets::w3d::LoadedModel,
     draw: &rsage_sim::objects::DrawData,
     metrics: &mut std::collections::BTreeMap<String, draw_state::Metrics>,
+    upgrade_visibility: bool,
 ) -> Option<terrain::ModelAnim> {
     let mut clips = std::collections::BTreeMap::new();
     let mut attempted = std::collections::BTreeSet::new();
@@ -1174,7 +1202,8 @@ fn prepare_model_anim(
         })
         .filter(|t| t.angle_pivot != 0 || t.pitch_pivot != 0);
     // A bind-pose model with visibility also needs one vertex region per actor.
-    let needs_pose = turret.is_some()
+    let needs_pose = upgrade_visibility
+        || turret.is_some()
         || draw
             .condition_models
             .iter()
@@ -1955,6 +1984,132 @@ mod installed_team_preparation {
             player.world.core().object(5).is_none(),
             "sale completes without a lingering body/scaffold actor"
         );
+    }
+
+    /// Local integration: stock SubObjectsUpgrade loads override condition hides,
+    /// including primary geometry, damaged-model geometry and their posed shadows.
+    #[test]
+    fn upgrade_subobjects_follow_each_actor_across_model_changes_and_shadows() {
+        let profile = rsage_assets::profile::local().expect("installed stock profile");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, x| {
+            serde_json::json!({
+                "id": id, "player": 1, "unit": "GLAVehicleBombTruck", "position": [x, 600.0, 40.0],
+                "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let fixture = serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 320,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, 600.0), object(2, 900.0)],
+            "messages": [
+                {"tick": 0, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
+                {"tick": 1, "player": 1, "message": {"type": "queue_upgrade", "upgrade": "Upgrade_GLABombTruckBioBomb"}},
+                {"tick": 160, "player": 1, "message": {"type": "queue_upgrade", "upgrade": "Upgrade_GLABombTruckHighExplosiveBomb"}}],
+            "construction": {"players": [{"player": 1, "money": 3000}], "shroud_disabled": true}
+        });
+        let path = root.join(format!(
+            "target/viewer-subobjects-{}.json",
+            std::process::id()
+        ));
+        std::fs::write(&path, serde_json::to_vec(&fixture).unwrap()).unwrap();
+        let (mut player, mut view) = super::prepare(vfs, &path, false).unwrap();
+        std::fs::remove_file(path).unwrap();
+        let catalog = rsage_assets::data::Catalog::load(vfs).unwrap();
+        view.casters = crate::shadow::casters(&catalog, &player.templates, &mut |model| {
+            rsage_assets::w3d::load(vfs, &format!("art/w3d/{model}.w3d")).ok()
+        });
+        view.slot_casters = crate::shadow::slot_casters(&view, &player.templates);
+        let check = |player: &crate::playback::Playback, view: &crate::terrain::View, id, load| {
+            let object = player.world.core().object(id).unwrap();
+            let (_, shadow) = view
+                .actor_shadow_pose(player, object)
+                .expect("posed shadow");
+            let (model, vertices) = if id == 1 && player.world.tick() >= 153 {
+                let slot = view
+                    .static_models
+                    .iter()
+                    .find(|m| m.unit.ends_with(":@uvbmbtruk_d"))
+                    .unwrap();
+                (&slot.model, slot.anim.as_ref().unwrap().vertices.as_slice())
+            } else {
+                (
+                    view.model.as_ref().unwrap(),
+                    view.animated_vertices().unwrap(),
+                )
+            };
+            let n = model
+                .meshes
+                .iter()
+                .map(|m| m.positions.len())
+                .sum::<usize>();
+            let region = if id == 2 {
+                &vertices[n..2 * n]
+            } else {
+                &vertices[..n]
+            };
+            let words: &[[f32; 9]] = bytemuck::cast_slice(region);
+            let mut offset = 0;
+            let mut loads = 0;
+            for (i, mesh) in model.meshes.iter().enumerate() {
+                let name = mesh.name.rsplit('.').next().unwrap();
+                if let Some(index) = name.to_ascii_lowercase().strip_prefix("bombload") {
+                    loads += 1;
+                    let hidden = index.parse::<u32>().unwrap() != load;
+                    assert_eq!(
+                        shadow.hidden[i],
+                        hidden,
+                        "tick {} actor {id} {name} shadow",
+                        player.world.tick()
+                    );
+                    assert_eq!(
+                        words[offset..offset + mesh.positions.len()]
+                            .iter()
+                            .all(|v| v[..3] == [0.0; 3]),
+                        hidden,
+                        "tick {} actor {id} {name} geometry",
+                        player.world.tick()
+                    );
+                }
+                offset += mesh.positions.len();
+            }
+            assert_eq!(loads, 4, "all stock load meshes are checked");
+        };
+        for tick in 1..=312 {
+            player.single_step();
+            if tick >= 153 {
+                // Synthetic damage-condition input after the first stock upgrade:
+                // exercise model replacement without adding a combat setup.
+                let (_, binding) = player
+                    .model_states
+                    .iter_mut()
+                    .find(|(unit, _)| unit == "GLAVehicleBombTruck")
+                    .unwrap();
+                let at = binding.tracks.iter().position(|t| t.id == 1).unwrap();
+                let mut track = binding.tracks[at].clone();
+                binding.step_track(&mut track, &["REALLYDAMAGED"], 0.0);
+                binding.tracks[at] = track;
+            }
+            view.update_actor_poses(&player).unwrap();
+            if [1, 150, 152, 154, 312].contains(&tick) {
+                check(
+                    &player,
+                    &view,
+                    1,
+                    if tick < 152 {
+                        1
+                    } else if tick < 312 {
+                        2
+                    } else {
+                        4
+                    },
+                );
+                check(&player, &view, 2, 1);
+            }
+        }
     }
 
     /// Synthetic skirmish setup with stock data, not a shipped scenario (D35).

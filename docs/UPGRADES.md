@@ -153,5 +153,20 @@ template's alternative sets), `WeaponBonusUpgrade`, `StealthUpgrade`, `Locomotor
 forgets the upgrade and resets the modules it activated. `RadarUpgrade` and
 `CostModifierUpgrade` are read from the player's living fired modules (`has_radar`, `build_cost`),
 so deletion and capture need no bookkeeping. Without radar the minimap is dark. Not ported:
-`ModelConditionUpgrade`, `SubObjectsUpgrade`, RadarUpdate's extension animation and slaves'
+`ModelConditionUpgrade`, RadarUpdate's extension animation and slaves'
 `giveSlavesStealthUpgrade`.
+
+`SubObjectsUpgrade` appends all `ShowSubObjects` and `HideSubObjects` fields and,
+when triggered, applies shows before hides. The authoritative object retains the
+requests in insertion order, replacing repeated case-insensitive names in place
+(`Drawable::showSubObject`). Removing an upgrade resets its trigger without undoing
+these requests. The client applies them after condition-state visibility on every
+model, including after damage replaces a model; [MODELS](MODELS.md#condition-models)
+owns hierarchy propagation and shadow handling. No stock USA template uses this
+module. The isolated stock-data gameplay test
+`base::bomb_truck_upgrade_loads_follow_research` checks the five-second biological
+and high-explosive research, combined load and independence of a second truck;
+the source-derived synthetic test
+`subobject_overrides_replace_names_in_place_and_survive_upgrade_removal` checks
+replacement order and upgrade removal. This shared module evidence does not
+establish GLA roster parity.

@@ -1201,6 +1201,8 @@ pub struct Object {
     /// Upgrade module slots that already fired, and the ExperienceTracker scalar.
     upgraded: Vec<usize>,
     experience_scalar: f32,
+    /// Ordered `Drawable::showSubObject` requests from fired upgrade modules.
+    subobject_visibility: Vec<(String, bool)>,
     /// `m_objectUpgradesCompleted`: OBJECT upgrades this object researched.
     object_upgrades: std::collections::BTreeSet<String>,
     /// One ready-frame state per special power module.
@@ -2732,6 +2734,7 @@ impl World {
             contain: None,
             upgraded: vec![],
             experience_scalar: 1.0,
+            subobject_visibility: vec![],
             object_upgrades: Default::default(),
             special_powers: vec![],
             last_look: None,

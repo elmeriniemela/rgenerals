@@ -90,6 +90,11 @@ pub enum Effect {
     PassengersFire,
     /// `ReplaceObjectUpgrade`: `ReplaceObject` takes this object's place.
     ReplaceObject { object: String },
+    /// `SubObjectsUpgrade`: persistent drawable overrides, shows before hides.
+    SubObjects {
+        show: Vec<String>,
+        hide: Vec<String>,
+    },
     /// A module type that is not ported.
     Unported { name: String },
 }

@@ -1916,6 +1916,22 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         },
                         percent: real(fields, "Percentage", 0.0),
                     },
+                    "SubObjectsUpgrade" => {
+                        let names = |token| {
+                            fields
+                                .iter()
+                                .filter(|e| e.token == token)
+                                .flat_map(|e| match &e.value {
+                                    Value::Strings(v) | Value::Tokens(v) => v.clone(),
+                                    _ => vec![],
+                                })
+                                .collect()
+                        };
+                        rsage_sim::upgrade::Effect::SubObjects {
+                            show: names("ShowSubObjects"),
+                            hide: names("HideSubObjects"),
+                        }
+                    }
                     "PassengersFireUpgrade" => rsage_sim::upgrade::Effect::PassengersFire,
                     "ReplaceObjectUpgrade" => rsage_sim::upgrade::Effect::ReplaceObject {
                         object: field_text(fields, "ReplaceObject").unwrap_or_default(),

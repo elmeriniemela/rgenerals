@@ -974,6 +974,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                         ("CostModifierUpgrade", true)
                     }
                     rsage_sim::upgrade::Effect::PassengersFire => ("PassengersFireUpgrade", true),
+                    rsage_sim::upgrade::Effect::SubObjects { .. } => ("SubObjectsUpgrade", true),
                     rsage_sim::upgrade::Effect::ReplaceObject { .. } => {
                         ("ReplaceObjectUpgrade", true)
                     }

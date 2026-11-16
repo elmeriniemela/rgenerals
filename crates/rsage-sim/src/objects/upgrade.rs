@@ -31,6 +31,12 @@ impl World {
         self.object(id)
             .is_some_and(|o| o.object_upgrades.contains(upgrade))
     }
+    /// Persistent `SubObjectsUpgrade` requests, in original insertion order; true hides.
+    /// Upgrade removal resets its trigger, but does not undo drawable overrides.
+    pub fn subobject_visibility(&self, id: u32) -> &[(String, bool)] {
+        self.object(id)
+            .map_or(&[], |o| o.subobject_visibility.as_slice())
+    }
     pub fn upgrades_of(&self, player: u32) -> Option<&PlayerState> {
         self.player_upgrades.get(&player)
     }
@@ -398,6 +404,24 @@ impl World {
                     self.new_payload_object(&object, player, position, angle);
                     return;
                 }
+                Effect::SubObjects { show, hide } => {
+                    let visibility =
+                        &mut self.objects[index].as_mut().unwrap().subobject_visibility;
+                    // Drawable::showSubObject updates a repeated name in place,
+                    // preserving hierarchy-operation order across module activations.
+                    for (names, hidden) in [(show, false), (hide, true)] {
+                        for name in names.into_iter().filter(|n| !n.is_empty()) {
+                            if let Some((_, value)) = visibility
+                                .iter_mut()
+                                .find(|(n, _)| n.eq_ignore_ascii_case(&name))
+                            {
+                                *value = hidden;
+                            } else {
+                                visibility.push((name.to_ascii_lowercase(), hidden));
+                            }
+                        }
+                    }
+                }
                 // Read from the living objects (`has_radar`, `build_cost`).
                 Effect::Radar { .. } | Effect::CostModifier { .. } => {}
                 Effect::Unported { name } => {
@@ -599,5 +623,99 @@ impl World {
             health = maximum;
         }
         o.actor.health = health;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::upgrade::Trigger;
+
+    /// Source-derived Drawable::showSubObject ordering and UpgradeMux::resetUpgrade.
+    /// Removing the trigger never reverses the already applied drawable requests.
+    #[test]
+    fn subobject_overrides_replace_names_in_place_and_survive_upgrade_removal() {
+        let scenario = Scenario {
+            schema_version: 2,
+            rules: crate::RULES.into(),
+            content_fingerprint: "synthetic".into(),
+            tick_limit: 1,
+            objects: vec![Setup {
+                id: Some(1),
+                player: 1,
+                unit: "body".into(),
+                position: [100.0, 100.0, 0.0],
+                angle: 0.0,
+                module_tags: None,
+                team: None,
+                aim_inputs: AimInputs {
+                    relative_angle: 0.0,
+                    aim_delta: 0.0,
+                    preventing_aim: false,
+                },
+            }],
+            ..Default::default()
+        };
+        let module = |name: &str, show: &[&str], hide: &[&str]| ModuleSpec {
+            data: ModuleData::Upgrade {
+                tag: name.into(),
+                trigger: Trigger {
+                    triggered_by: vec![name.into()],
+                    ..Default::default()
+                },
+                effect: Effect::SubObjects {
+                    show: show.iter().map(|n| (*n).into()).collect(),
+                    hide: hide.iter().map(|n| (*n).into()).collect(),
+                },
+            },
+            interfaces: 0x80,
+            phase: Phase::Normal,
+            construct: vec![],
+            created: vec![],
+            helper: false,
+        };
+        let template = ThingTemplate {
+            name: "body".into(),
+            modules: vec![
+                module("first", &["PARENT", "child", ""], &["parent"]),
+                module("second", &["Parent"], &["CHILD"]),
+            ],
+            ..Default::default()
+        };
+        let mut world = World::new(&scenario, vec![template].into(), "synthetic").unwrap();
+        world
+            .enable_upgrades(
+                ["first", "second"]
+                    .into_iter()
+                    .map(|name| Template {
+                        name: name.into(),
+                        seconds: 0.0,
+                        cost: 0,
+                        player: false,
+                    })
+                    .collect(),
+            )
+            .unwrap();
+        world.grant_upgrade(1, 1, "first");
+        assert_eq!(
+            world.subobject_visibility(1),
+            [("parent".into(), true), ("child".into(), false)]
+        );
+        world.grant_upgrade(1, 1, "second");
+        assert_eq!(
+            world.subobject_visibility(1),
+            [("parent".into(), false), ("child".into(), true)]
+        );
+        let index = world.index(1).unwrap();
+        world.remove_object_upgrades(index, &["first".into()]);
+        assert_eq!(
+            world.subobject_visibility(1),
+            [("parent".into(), false), ("child".into(), true)]
+        );
+        world.grant_upgrade(1, 1, "first");
+        assert_eq!(
+            world.subobject_visibility(1),
+            [("parent".into(), true), ("child".into(), false)]
+        );
     }
 }

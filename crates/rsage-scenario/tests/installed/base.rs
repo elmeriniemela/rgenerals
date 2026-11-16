@@ -571,3 +571,32 @@ fn china_barracks_releases_red_guard_one_at_a_time() {
         ],
     }));
 }
+
+/// Local integration of the shared SubObjectsUpgrade module using the stock load
+/// variants (USA templates use condition-state visibility instead).
+#[test]
+fn bomb_truck_upgrade_loads_follow_research() {
+    play(json!({
+        "money": [[1, 3000]],
+        "objects": [
+            [1, "GLAVehicleBombTruck", [600.0, 500.0, 40.0]],
+            [1, "GLAVehicleBombTruck", [900.0, 500.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [1, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_GLABombTruckBioBomb"}],
+            [160, 1, {"type": "queue_upgrade", "upgrade": "Upgrade_GLABombTruckHighExplosiveBomb"}],
+        ],
+        "expect": [
+            {"tick": 150, "object": 1, "see": "The original load stays until research completes", "queued": 1, "subobjects": []},
+            {"tick": 152, "object": 1, "see": "Bio research selects load 2 and hides the others", "queued": 0,
+                "subobjects": [["bombload02", false], ["bombload01", true], ["bombload03", true], ["bombload04", true]]},
+            {"tick": 152, "object": 2, "see": "An object upgrade leaves the other truck alone", "subobjects": []},
+            {"tick": 309, "object": 1, "see": "The combined upgrade still waits for its second trigger",
+                "subobjects": [["bombload02", false], ["bombload01", true], ["bombload03", true], ["bombload04", true]]},
+            {"tick": 312, "object": 1, "see": "Both triggers select load 4 and update names in place", "queued": 0,
+                "subobjects": [["bombload02", true], ["bombload01", true], ["bombload03", true], ["bombload04", false]]},
+            {"tick": 312, "object": 2, "see": "The other truck still has no load overrides", "subobjects": []},
+        ],
+    }));
+}

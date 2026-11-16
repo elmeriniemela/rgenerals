@@ -366,13 +366,16 @@ attachments; control rods retain their existing specialized extension path.
 `parseShowHideSubObject` uses case-insensitive names, replaces repeated names in
 place, and clears inherited operations for None. `doHideShowSubObjs` propagates a
 named mesh's visibility to meshes attached to descendant bones, in operation order;
-meshes sharing its bone are not descendants. Live actors retain visibility while
-reusing a model and reset it on model replacement. Their independent pose regions
-apply visibility for every mesh, including indices above 31. Static fog snapshots
+meshes sharing its bone are not descendants. Live actors retain condition visibility
+while reusing a model and reset it on model replacement. Persistent
+[upgrade overrides](UPGRADES.md#other-upgrade-modules) apply after these operations
+on primary and plain auxiliary draws, including replacement models. An explicit
+show does not undo animation-channel hiding. Independent pose regions apply
+visibility for every mesh, including indices above 31. Static fog snapshots
 still use a 32-bit fallback mask. Animated orphan fog snapshots, fully frozen fog
-poses, bone-attached/specialized draw modules, UpgradeSubObject overrides,
+poses, bone-attached/specialized draw modules,
 condition-specific and alternate turret bones, and remaining transport/freefall
-draw conditions and `updateDrawableClipStatus` remain boundaries. Shadow volumes still use bind geometry.
+draw conditions and `updateDrawableClipStatus` remain boundaries.
 
 Source-derived synthetic tests in `draw_state::tests` cover transition completion,
 interruption, waits, animation modes/endpoints, start-frame precedence, shared phase,
@@ -381,6 +384,11 @@ test covers INI inheritance, weighted entries, aliases, flag modifiers and clear
 `hide_show_subobjects_follow_descendants_and_order` checks hierarchy propagation on
 locally loaded meshes; `posed_visibility_culls_meshes_above_the_static_mask_limit`
 checks independent actor uploads beyond 32 meshes.
+`upgrade_subobjects_follow_each_actor_across_model_changes_and_shadows` checks
+stock Bomb Truck load visibility in primary geometry, damaged geometry and their
+sampled shadows, with a synthetic damage-condition request, while a second truck
+keeps its original load. This is isolated
+local integration of the shared draw path, without extending faction coverage.
 `usa_condition_animations_switch_models_and_keep_actor_pose_regions` is local
 Tournament Desert integration for plant damage models, Ranger idle playback,
 restart and checksum independence. Shader/layout checks remain headless; this is
@@ -444,13 +452,11 @@ Tournament Desert's sun and camera and shows that the eye-to-ground stencil coun
 positive inside its shadow and zero outside, which fixes the camera-facing winding;
 `airborne_volume_shades_only_the_ground_beneath_it` checks the pass order.
 `stock_volume_casters_and_length_scales` checks the stock caster settings. An
-object drawn by an animated model casts from its sampled pose, as
+object drawn by a primary or static sampled model casts from its pose, as
 `W3DVolumetricShadow::Update` reads each mesh's current transform: the drawn
 condition model's meshes follow its clip and turret, and hidden sub-objects and
 meshes cast nothing. `stock_comanche_rotor_shadow_turns_with_the_animation` and
 `comanche_shadow_follows_its_rotor_animation` check the turning rotor and the
-hidden rocket pods. GPU output is unverified headlessly. Not ported: the primary
-animated model's pose (its shadow stays in the bind pose), the view-frustum update
+hidden rocket pods. GPU output is unverified headlessly. Not ported: the view-frustum update
 culling, the player-color occluder stencil bits, alpha and additive decals, and
 bridge layers.
-

@@ -600,7 +600,10 @@ pub fn condition_model<'a>(
 /// `doHideShowSubObjs` on a freshly drawn model: each listed sub-object (by full
 /// name, else the name after the hierarchy's '.') and the sub-objects on bones below
 /// its bone, hidden or shown in list order, for every mesh index.
-pub fn hidden_meshes(model: &LoadedModel, hide_show: &[(String, bool)]) -> Vec<bool> {
+pub fn hidden_meshes<'a>(
+    model: &LoadedModel,
+    hide_show: impl IntoIterator<Item = &'a (String, bool)>,
+) -> Vec<bool> {
     let mut mask = vec![false; model.meshes.len()];
     let short = |n: &str| n.split_once('.').map_or(n, |(_, s)| s).to_owned();
     for (name, hide) in hide_show {
@@ -1196,7 +1199,7 @@ impl View {
                 );
                 crate::model::apply_visibility(
                     &mut anim.vertices[index * vertices..(index + 1) * vertices],
-                    &hidden_meshes(&m.model, &track.visibility),
+                    &hidden_meshes(&m.model, track.visibility()),
                 );
                 anim.keys[index] = Some(key);
             }
@@ -1270,7 +1273,7 @@ impl View {
                 )?;
                 let region = &mut self.actor_vertices[index * vertices..(index + 1) * vertices];
                 crate::model::write_pose(region, pose);
-                crate::model::apply_visibility(region, &hidden_meshes(model, &track.visibility));
+                crate::model::apply_visibility(region, &hidden_meshes(model, track.visibility()));
                 self.actor_poses[index] = crate::rifle::PoseReport {
                     id: track.id,
                     clip: loaded.map_or_else(String::new, |c| c.path.clone()),
@@ -1532,8 +1535,8 @@ impl View {
         }
         out.iter().map(|p| [p[0], p[2], p[1]]).collect()
     }
-    /// The shadow geometry and current pose of an actor drawn by an animated static
-    /// model: the slot its condition state selects (as `instances` does), the pose
+    /// The shadow geometry and current pose of a primary or animated static actor:
+    /// the model its condition state selects (as `instances` does), the pose
     /// `update_animation` last sampled for its track and its hide/show visibility.
     pub(crate) fn actor_shadow_pose<'a>(
         &'a self,
@@ -1553,14 +1556,33 @@ impl View {
         } else {
             condition_key(&key, &state.model)
         };
-        let slot = self.static_models.iter().position(|m| m.unit == slot_key)?;
-        let model = &self.static_models[slot];
-        let anim = model.anim.as_ref()?;
+        let (model, anim, index, caster) = if slot_key == key
+            && self
+                .primary_units
+                .as_ref()
+                .is_some_and(|units| units.contains(&key))
+        {
+            let index = self.actor_poses.iter().position(|p| p.id == o.actor.id)?;
+            (
+                self.model.as_ref()?,
+                self.primary_anim.as_ref()?,
+                index,
+                &**self.casters.get(o.template)?.as_ref()?,
+            )
+        } else {
+            let slot = self.static_models.iter().position(|m| m.unit == slot_key)?;
+            let model = &self.static_models[slot];
+            (
+                &model.model,
+                model.anim.as_ref()?,
+                index,
+                self.slot_casters.get(slot)?.as_ref()?,
+            )
+        };
         anim.keys.get(index)?.as_ref()?;
         let (_, pose) = anim.samples.get(index)?;
-        let caster = self.slot_casters.get(slot)?.as_ref()?;
         let positions = pose.meshes.iter().map(|m| m.positions.as_slice()).collect();
-        let mut hidden = hidden_meshes(&model.model, &track.visibility);
+        let mut hidden = hidden_meshes(model, track.visibility());
         for (h, m) in hidden.iter_mut().zip(&pose.meshes) {
             *h |= !m.visible;
         }

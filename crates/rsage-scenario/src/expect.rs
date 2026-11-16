@@ -40,6 +40,9 @@ pub struct Expectation {
     /// `getAmmoPipShowingInfo`: [clip size, remaining] of the ShowsAmmoPips weapon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ammo_pips: Option<[u32; 2]>,
+    /// Persistent `SubObjectsUpgrade` overrides, in order; true hides a sub-object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subobjects: Option<Vec<(String, bool)>>,
     /// The current weapon slot (0 primary).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<usize>,
@@ -265,6 +268,9 @@ impl Checker {
                     && e.ammo_pips.is_none_or(|[total, full]| {
                         world.core().ammo_pips(e.object) == Some((total, full))
                     })
+                    && e.subobjects.as_ref().is_none_or(|v| {
+                        world.core().subobject_visibility(e.object) == v.as_slice()
+                    })
                     && e.dead.is_none_or(|d| dead == d)
                     && e.defeated
                         .is_none_or(|d| world.core().player_defeated(actor.player) == d)
@@ -294,6 +300,7 @@ pub fn validate(expectations: &[Expectation], world: &World, tick_limit: u32) ->
                 || e.min_shots.is_some()
                 || e.slot.is_some()
                 || e.ammo_pips.is_some()
+                || e.subobjects.is_some()
                 || e.healing_icon.is_some()
                 || e.dead.is_some()
                 || e.winner.is_some()
@@ -393,6 +400,12 @@ pub fn describe(world: &World, id: u32) -> String {
     }
     if let Some(c) = world.core().contained_by(id) {
         observed.push_str(&format!(" inside {c}"));
+    }
+    if !world.core().subobject_visibility(id).is_empty() {
+        observed.push_str(&format!(
+            " subobjects {:?}",
+            world.core().subobject_visibility(id)
+        ));
     }
     observed.push_str(&format!(" player {}", actor.player));
     if let Some(t) = world.core().team_name(id) {
