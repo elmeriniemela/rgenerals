@@ -29,6 +29,10 @@ pub struct Playback {
     pub forest: crate::tree::Forest,
     /// Tread and tire marks (presentation only).
     pub tracks: crate::tracks::Tracks,
+    /// Host timing of the ticks since the frame last took them (presentation only).
+    pub laps: crate::perf::Laps,
+    pub stepped: u32,
+    pub worst_step: Duration,
     initial: World,
     credit: u128,
     speed: usize,
@@ -59,6 +63,9 @@ impl Playback {
             clouds: Default::default(),
             forest: Default::default(),
             tracks: Default::default(),
+            laps: Default::default(),
+            stepped: 0,
+            worst_step: Duration::ZERO,
             model_states: vec![],
             templates: prepared.templates,
             checksums: verify.then(Vec::new),
@@ -128,7 +135,13 @@ impl Playback {
             return;
         }
         let (start, before) = (self.world.tick(), crate::audio::seen(&self.world));
+        let stepping = std::time::Instant::now();
         self.world.step(|event| self.recent.push(event));
+        let spent = stepping.elapsed();
+        self.laps.add("sim", spent);
+        self.laps.start();
+        self.stepped += 1;
+        self.worst_step = self.worst_step.max(spent);
         self.clouds.step();
         let after = crate::audio::seen(&self.world);
         // The first tick's setup objects (startNewGame) are not new units.
@@ -137,8 +150,11 @@ impl Playback {
                 .into_iter()
                 .filter(|c| start > 0 || !matches!(c, crate::audio::Cue::Create(_))),
         );
+        self.laps.lap("audio");
         let tree_fx = self.forest.step(self.world.core(), self.local);
+        self.laps.lap("forest");
         self.tracks.step(self.world.core(), self.local);
+        self.laps.lap("tracks");
         if let Some(particles) = &mut self.particles {
             let scene = crate::particles::Scene {
                 core: self.world.core(),
@@ -152,10 +168,12 @@ impl Playback {
             }
             particles.step(&scene);
         }
+        self.laps.lap("particles");
         let inputs = crate::draw_state::Inputs::new(&self.world);
         for (_, binding) in &mut self.model_states {
             binding.step(&self.world, &inputs);
         }
+        self.laps.lap("states");
         // Presentation history only; no event feeds back into the world.
         if self.recent.len() > 12 {
             self.recent.drain(..self.recent.len() - 12);
@@ -166,6 +184,7 @@ impl Playback {
         if let Some(checksums) = &mut self.checksums {
             checksums.push(self.world.checksum());
         }
+        self.laps.lap("history");
     }
 }
 

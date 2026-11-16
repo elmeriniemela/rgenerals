@@ -9,6 +9,7 @@ mod light;
 mod log;
 mod model;
 mod particles;
+mod perf;
 mod playback;
 mod presentation;
 mod radar;
@@ -88,9 +89,18 @@ struct App<'a> {
     scenario: PathBuf,
     export: PathBuf,
     log: log::Log,
+    perf: perf::Perf,
+    laps: perf::Laps,
+    event_start: Option<Instant>,
     error: Option<String>,
 }
 impl App<'_> {
+    /// Adds the last non-redraw event's handling time to the frame's `events` phase.
+    fn event_time(&mut self) {
+        if let Some(start) = self.event_start.take() {
+            self.laps.add("events", start.elapsed());
+        }
+    }
     fn window_focus(&mut self, focused: bool) {
         self.focused = focused;
         if !focused {
@@ -400,6 +410,10 @@ impl ApplicationHandler for App<'_> {
         }
     }
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        self.event_time();
+        if !matches!(event, WindowEvent::RedrawRequested) {
+            self.event_start = Some(Instant::now());
+        }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
@@ -575,8 +589,10 @@ impl ApplicationHandler for App<'_> {
                 let now = Instant::now();
                 let elapsed = now.duration_since(self.last);
                 self.player.advance(elapsed);
+                self.laps.start();
                 self.hear();
                 self.log.observe(&self.player);
+                self.laps.lap("hear/log");
                 let t = &mut self.terrain;
                 t.camera.advance(elapsed.as_secs_f32());
                 // Pan when the cursor rests at the window edge.
@@ -595,6 +611,7 @@ impl ApplicationHandler for App<'_> {
                     self.fail(event_loop, error);
                     return;
                 }
+                self.laps.lap("poses");
                 let scrolling =
                     if self.focused && self.cursor_inside && !self.dragging[1] && !self.dragging[2]
                     {
@@ -625,6 +642,7 @@ impl ApplicationHandler for App<'_> {
                 if let Some(window) = &self.window {
                     self.cursors.set(window, cursor_name);
                 }
+                self.laps.lap("cursor");
                 self.last = now;
                 let drag = (self.dragging[0]
                     && self.mode == input::Mode::Normal
@@ -640,6 +658,7 @@ impl ApplicationHandler for App<'_> {
                     generals: self.generals,
                     groups: &self.groups,
                 });
+                self.laps.lap("hud");
                 let placement = self.placement();
                 let ghost = placement
                     .as_ref()
@@ -653,8 +672,11 @@ impl ApplicationHandler for App<'_> {
                             .core()
                             .placement_legal(*builder, unit, *at, *angle),
                     });
+                self.laps.lap("ghost");
                 if let Some(renderer) = &mut self.renderer {
-                    let (instances, extra) = self.terrain.instances(&self.player, ghost.as_ref());
+                    let (instances, extra) =
+                        self.terrain.frame_instances(&self.player, ghost.as_ref());
+                    self.laps.lap("instances");
                     let [eye, right, up] = self.terrain.camera.basis();
                     let (mut vertices, mut batches) = self
                         .player
@@ -663,6 +685,7 @@ impl ApplicationHandler for App<'_> {
                         .map_or_else(Default::default, |p| {
                             particles::geometry(p, eye, right, up, terrain::FOOT)
                         });
+                    self.laps.lap("geometry");
                     // A pending GUARD command's GUARD_AREA radius cursor follows the
                     // mouse (InGameUI::setRadiusCursor / handleRadiusCursor).
                     if matches!(self.mode, input::Mode::Guard(_))
@@ -709,17 +732,36 @@ impl ApplicationHandler for App<'_> {
                             );
                         }
                     }
+                    self.laps.lap("decals");
                     let mut frame = self.terrain.frame(&self.player, &instances, &extra);
                     frame.particles = (&vertices, &batches);
-                    if let Err(error) = renderer.draw(&canvas, Some(&self.terrain.camera), frame) {
+                    self.laps.lap("frame");
+                    let drawn = renderer.draw(&canvas, Some(&self.terrain.camera), frame);
+                    self.laps.lap_parts("draw", &mut renderer.laps);
+                    if let Err(error) = drawn {
                         self.fail(event_loop, error);
                     }
                 }
+                let p = &mut self.player;
+                let (systems, particles) = p.particles.as_ref().map_or((0, 0), |s| {
+                    let n = s.systems.iter().map(|e| e.particles.len()).sum();
+                    (s.systems.len(), n)
+                });
+                let frame = perf::Frame {
+                    tick: p.world.tick(),
+                    ticks: std::mem::take(&mut p.stepped),
+                    worst_step: std::mem::take(&mut p.worst_step),
+                    objects: p.world.core().objects().count(),
+                    particles,
+                    systems,
+                };
+                self.perf.frame(now, &mut self.laps, &mut p.laps, frame);
             }
             _ => {}
         }
     }
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.event_time();
         let now = Instant::now();
         if now >= self.next_redraw {
             if let Some(window) = &self.window
@@ -1364,6 +1406,9 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         alt: false,
         scenario: path,
         log: log::Log::create(&args.export.with_file_name("viewer.log")),
+        perf: perf::Perf::create(&args.export.with_file_name("perf.log")),
+        laps: Default::default(),
+        event_start: None,
         export: args.export,
         error: None,
     };
@@ -2501,6 +2546,71 @@ mod installed_team_preparation {
         assert!(
             player.world.core().object(5).is_none(),
             "sale completes without a lingering body/scaffold actor"
+        );
+    }
+
+    /// Local integration: in a fogged USA AI skirmish, every change to a static model's
+    /// pose vertices between frames comes with a new pose revision, so the renderer
+    /// may skip uploading models whose revision is unchanged.
+    #[test]
+    fn pose_revisions_change_whenever_pose_vertices_do() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let player = |player, start, ai| serde_json::json!({"player": player, "template": "FactionAmerica", "start": start, "ai": ai});
+        let fixture = serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 2400,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "skirmish": {"money": 10000, "players": [player(1, 1, true), player(2, 2, true)]},
+            "objects": [], "map_objects": true, "messages": []
+        });
+        let path = root.join(format!(
+            "target/viewer-pose-revisions-{}.json",
+            std::process::id()
+        ));
+        std::fs::write(&path, serde_json::to_vec(&fixture).unwrap()).unwrap();
+        let (mut player, mut view) = super::prepare(vfs, &path, false).unwrap();
+        std::fs::remove_file(path).unwrap();
+        let mut last: Vec<(Option<u64>, Option<Vec<crate::model::Vertex>>)> = vec![];
+        let (mut changed, mut kept) = (0, 0);
+        while player.world.tick() < 2400 {
+            player.single_step();
+            view.update_actor_poses(&player).unwrap();
+            let (i, e) = view.frame_instances(&player, None);
+            let frame = view.frame(&player, &i, &e);
+            let now: Vec<_> = frame
+                .extra_vertices
+                .iter()
+                .zip(&frame.extra_revisions)
+                .map(|(v, r)| (*r, v.map(<[_]>::to_vec)))
+                .collect();
+            for (slot, (old, new)) in last.iter().zip(&now).enumerate() {
+                let bytes = |v: &Option<Vec<crate::model::Vertex>>| {
+                    v.as_deref()
+                        .map(bytemuck::cast_slice::<_, u8>)
+                        .map(<[u8]>::to_vec)
+                };
+                if bytes(&old.1) != bytes(&new.1) {
+                    assert_ne!(
+                        old.0,
+                        new.0,
+                        "slot {slot} changed at tick {}",
+                        player.world.tick()
+                    );
+                    changed += 1;
+                } else if old.0 == new.0 {
+                    kept += 1;
+                }
+            }
+            last = now;
+        }
+        assert!(
+            changed > 0 && kept > changed,
+            "{changed} changed, {kept} skipped"
         );
     }
 

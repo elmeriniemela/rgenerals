@@ -138,6 +138,8 @@ pub fn text_width(text: &str, size: f32) -> f32 {
 }
 pub struct Renderer {
     instance: wgpu::Instance,
+    /// The last `draw`'s phases (host timing only).
+    pub laps: crate::perf::Laps,
     window: Arc<Window>,
     surface: wgpu::Surface<'static>,
     device: wgpu::Device,
@@ -241,6 +243,7 @@ impl Renderer {
             cache: None,
         });
         Ok(Self {
+            laps: Default::default(),
             terrain: None,
             instance,
             window,
@@ -295,7 +298,10 @@ impl Renderer {
         camera: Option<&crate::terrain::Camera>,
         models: crate::terrain::ModelFrame<'_>,
     ) -> Result<bool, Box<dyn Error>> {
-        let (frame, suboptimal) = match self.surface.get_current_texture() {
+        self.laps.start();
+        let acquired = self.surface.get_current_texture();
+        self.laps.lap("acquire");
+        let (frame, suboptimal) = match acquired {
             wgpu::CurrentSurfaceTexture::Success(frame) => (frame, false),
             wgpu::CurrentSurfaceTexture::Suboptimal(frame) => (frame, true),
             wgpu::CurrentSurfaceTexture::Outdated => {
@@ -350,6 +356,7 @@ impl Renderer {
                 &view,
                 camera,
                 models,
+                &mut self.laps,
             );
         }
         {
@@ -371,9 +378,12 @@ impl Renderer {
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..canvas.vertices.len() as u32, 0..1);
         }
+        self.laps.lap("encode");
         self.queue.submit([encoder.finish()]);
+        self.laps.lap("submit");
         self.window.pre_present_notify();
         frame.present();
+        self.laps.lap("present");
         if suboptimal {
             self.surface.configure(&self.device, &self.config);
         }

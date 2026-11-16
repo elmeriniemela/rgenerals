@@ -189,6 +189,13 @@ pub struct Gpu {
     draws: Vec<Draw>,
     vertex_count: u32,
     vertex_capacity: usize,
+    /// The vertices last written to `vertices`, so unchanged pose regions are not
+    /// uploaded again.
+    uploaded: Vec<Vertex>,
+    /// The pose revision last uploaded; an unchanged one skips even the comparison.
+    pose_revision: Option<u64>,
+    /// The instances last written to `instances`.
+    written: Vec<crate::terrain::Instance>,
 }
 impl Gpu {
     pub fn new(
@@ -407,6 +414,9 @@ impl Gpu {
             }),
             vertex_count: plan.vertices.len() as u32,
             vertex_capacity: plan.vertices.len(),
+            uploaded: plan.vertices.clone(),
+            pose_revision: None,
+            written: vec![],
             indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("stock material triangles"),
                 contents: bytemuck::cast_slice(&plan.indices),
@@ -423,7 +433,34 @@ impl Gpu {
     pub fn vertex_count(&self) -> usize {
         self.vertex_count as usize
     }
-    pub fn update_pose(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, vertices: &[Vertex]) {
+    /// Writes the instances unless they equal the last written ones.
+    pub fn update_instances(
+        &mut self,
+        queue: &wgpu::Queue,
+        instances: &[crate::terrain::Instance],
+    ) {
+        assert!(instances.len() <= 4096, "scenario instance limit");
+        let bytes: &[u8] = bytemuck::cast_slice(instances);
+        if bytes != bytemuck::cast_slice::<_, u8>(&self.written) {
+            queue.write_buffer(&self.instances, 0, bytes);
+            self.written.clear();
+            self.written.extend_from_slice(instances);
+        }
+    }
+    /// Writes the pose regions (one model's vertices each) that differ from the last
+    /// upload; an unchanged pose costs a comparison, not a GPU transfer. A `revision`
+    /// equal to the last uploaded one means the vertices did not change.
+    pub fn update_pose(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        vertices: &[Vertex],
+        revision: Option<u64>,
+    ) {
+        if revision.is_some() && revision == self.pose_revision {
+            return;
+        }
+        self.pose_revision = revision;
         if vertices.len() > self.vertex_capacity {
             self.vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("independent actor pose regions"),
@@ -431,9 +468,21 @@ impl Gpu {
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             });
             self.vertex_capacity = vertices.len();
-        } else {
-            queue.write_buffer(&self.vertices, 0, bytemuck::cast_slice(vertices));
+            self.uploaded = vertices.to_vec();
+            return;
         }
+        self.uploaded.truncate(vertices.len());
+        let kept = self.uploaded.len();
+        for range in changed_regions(&self.uploaded, vertices, self.vertex_count()) {
+            let offset = (range.start * size_of::<Vertex>()) as wgpu::BufferAddress;
+            let new = &vertices[range.clone()];
+            queue.write_buffer(&self.vertices, offset, bytemuck::cast_slice(new));
+            let end = range.end.min(kept);
+            if range.start < end {
+                self.uploaded[range.start..end].copy_from_slice(&new[..end - range.start]);
+            }
+        }
+        self.uploaded.extend_from_slice(&vertices[kept..]);
     }
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, instances: u32, independent: bool) {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
@@ -449,9 +498,52 @@ impl Gpu {
     }
 }
 
+/// Vertex ranges of `region`-sized blocks where `new` differs from `old` (or extends
+/// past it), adjacent blocks merged.
+fn changed_regions(old: &[Vertex], new: &[Vertex], region: usize) -> Vec<std::ops::Range<usize>> {
+    let region = region.max(1);
+    let mut ranges: Vec<std::ops::Range<usize>> = vec![];
+    for start in (0..new.len()).step_by(region) {
+        let end = (start + region).min(new.len());
+        let same = old.get(start..end).is_some_and(|o| {
+            bytemuck::cast_slice::<_, u8>(o) == bytemuck::cast_slice::<_, u8>(&new[start..end])
+        });
+        if same {
+            continue;
+        }
+        match ranges.last_mut() {
+            Some(last) if last.end == start => last.end = end,
+            _ => ranges.push(start..end),
+        }
+    }
+    ranges
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Synthetic: only regions whose bytes changed (or are new) are uploaded.
+    #[test]
+    fn pose_uploads_skip_unchanged_regions() {
+        let v = |x: f32| Vertex {
+            position: [x, 0.0, 0.0],
+            normal: [0.0, 1.0, 0.0],
+            uv: [0.0; 2],
+            mesh: 0,
+        };
+        let old: Vec<_> = (0..6).map(|i| v(i as f32)).collect();
+        assert!(changed_regions(&old, &old, 2).is_empty());
+        let mut new = old.clone();
+        new[3] = v(9.0);
+        new.extend([v(6.0), v(7.0)]);
+        assert_eq!(changed_regions(&old, &new, 2), [2..4, 6..8]);
+        new[0] = v(5.0);
+        new[5] = v(8.0);
+        assert_eq!(
+            changed_regions(&old, &new, 2),
+            vec![std::ops::Range { start: 0, end: 8 }]
+        );
+    }
     /// Synthetic upload evidence: visibility is per actor and works beyond 32 meshes.
     #[test]
     fn posed_visibility_culls_meshes_above_the_static_mask_limit() {

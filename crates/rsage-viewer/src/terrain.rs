@@ -847,6 +847,12 @@ pub struct View {
     pub actor_poses: Vec<crate::rifle::PoseReport>,
     pub actor_vertices: Vec<crate::model::Vertex>,
     frozen_vertices: std::collections::BTreeMap<usize, Vec<crate::model::Vertex>>,
+    /// Per static model, the epoch its pose vertices last changed in.
+    pose_revisions: Vec<u64>,
+    pose_epoch: u64,
+    /// The instances `update_actor_poses` computed, without the placement ghost; the
+    /// frame reuses them instead of computing them twice.
+    posed: Option<(Vec<Instance>, Vec<Vec<Instance>>)>,
     pub inspect: bool,
 }
 impl View {
@@ -885,6 +891,9 @@ impl View {
             actor_poses: vec![],
             actor_vertices: vec![],
             frozen_vertices: Default::default(),
+            pose_revisions: vec![],
+            pose_epoch: 0,
+            posed: None,
             inspect: false,
         };
         view.reset_camera();
@@ -1180,12 +1189,14 @@ impl View {
             extras.entry(slot).or_default();
         }
         let (instances, extra_instances) = self.instances(player, None);
+        let counts: Vec<usize> = extra_instances.iter().map(Vec::len).collect();
+        let primary_count = instances.len();
+        self.posed = Some((instances, extra_instances));
         if self.primary_anim.is_none() {
             self.actor_vertices.clear();
             if let Some(plan) = &self.model_plan {
                 self.actor_vertices.extend(
-                    (0..instances.len() - primary.len())
-                        .flat_map(|_| plan.vertices.iter().copied()),
+                    (0..primary_count - primary.len()).flat_map(|_| plan.vertices.iter().copied()),
                 );
             }
         }
@@ -1193,6 +1204,7 @@ impl View {
             self.actor_vertices.extend_from_slice(&draw.vertices);
         }
         for (slot, draws) in extras {
+            self.pose_revisions[slot] = self.pose_epoch;
             let m = &mut self.static_models[slot];
             if let Some(anim) = &mut m.anim {
                 anim.vertices
@@ -1202,7 +1214,7 @@ impl View {
                 }
                 anim.vertices.extend_from_slice(&m.plan.vertices);
             } else {
-                let mut vertices: Vec<_> = (0..extra_instances[slot].len() - draws.len())
+                let mut vertices: Vec<_> = (0..counts[slot] - draws.len())
                     .flat_map(|_| m.plan.vertices.iter().copied())
                     .collect();
                 for draw in draws {
@@ -1331,6 +1343,9 @@ impl View {
         &mut self,
         player: &crate::playback::Playback,
     ) -> rsage_assets::Result<()> {
+        self.pose_epoch += 1;
+        self.pose_revisions
+            .resize(self.static_models.len(), self.pose_epoch);
         self.update_fog(player);
         self.update_rods(player);
         for vertices in self.frozen_vertices.values_mut() {
@@ -1358,7 +1373,7 @@ impl View {
                 self.terrain_revision = self.terrain_revision.wrapping_add(1);
             }
         }
-        for m in &mut self.static_models {
+        for (slot, m) in self.static_models.iter_mut().enumerate() {
             let Some(anim) = &mut m.anim else { continue };
             let Some((_, binding)) = player
                 .model_states
@@ -1370,7 +1385,9 @@ impl View {
             let count = binding.tracks.len();
             let vertices = m.plan.vertices.len();
             // One region per bound actor plus a last bind-pose region for the
-            // placement ghost, which follows the actors' instances.
+            // placement ghost, which follows the actors' instances. Without frozen
+            // regions appended last frame, that region still holds the bind pose.
+            let settled = anim.vertices.len() == (count + 1) * vertices;
             anim.vertices.truncate((count + 1) * vertices);
             if anim.keys.len() != count || anim.vertices.len() != (count + 1) * vertices {
                 anim.vertices = (0..=count)
@@ -1378,8 +1395,11 @@ impl View {
                     .collect();
                 anim.samples.resize_with(count, Default::default);
                 anim.keys = vec![None; count];
+                self.pose_revisions[slot] = self.pose_epoch;
+            } else if !settled {
+                anim.vertices[count * vertices..].copy_from_slice(&m.plan.vertices);
+                self.pose_revisions[slot] = self.pose_epoch;
             }
-            anim.vertices[count * vertices..].copy_from_slice(&m.plan.vertices);
             let core = player.world.core();
             for (index, track) in binding.tracks.iter().enumerate() {
                 // AIUpdateInterface::getTurretRotAndPitch.
@@ -1411,6 +1431,7 @@ impl View {
                     &mut anim.vertices[index * vertices..(index + 1) * vertices],
                     pose,
                 );
+                self.pose_revisions[slot] = self.pose_epoch;
                 crate::model::apply_visibility(
                     &mut anim.vertices[index * vertices..(index + 1) * vertices],
                     &hidden_meshes(&m.model, track.visibility()),
@@ -1591,6 +1612,9 @@ impl View {
                             .map(|a| a.vertices.as_slice())
                     })
                 })
+                .collect(),
+            extra_revisions: (0..self.static_models.len())
+                .map(|i| self.pose_revisions.get(i).copied())
                 .collect(),
             terrain: self.terrain_identity.map(|_| {
                 (
@@ -1818,6 +1842,26 @@ impl View {
         player: &crate::playback::Playback,
         ghost: Option<&Ghost>,
     ) -> (Vec<Instance>, Vec<Vec<Instance>>) {
+        let (primary, mut extra) = self.unplaced_instances(player);
+        self.place_ghost(player, ghost, &mut extra);
+        (primary, extra)
+    }
+    /// `instances` for this frame, reusing those of the last `update_actor_poses`.
+    pub fn frame_instances(
+        &mut self,
+        player: &crate::playback::Playback,
+        ghost: Option<&Ghost>,
+    ) -> (Vec<Instance>, Vec<Vec<Instance>>) {
+        let Some((primary, mut extra)) = self.posed.take() else {
+            return self.instances(player, ghost);
+        };
+        self.place_ghost(player, ghost, &mut extra);
+        (primary, extra)
+    }
+    fn unplaced_instances(
+        &self,
+        player: &crate::playback::Playback,
+    ) -> (Vec<Instance>, Vec<Vec<Instance>>) {
         let mut primary = vec![];
         let mut extra: Vec<Vec<Instance>> = vec![vec![]; self.static_models.len()];
         let index: std::collections::HashMap<&str, usize> = self
@@ -1826,6 +1870,14 @@ impl View {
             .enumerate()
             .map(|(i, m)| (m.unit.as_str(), i))
             .collect();
+        // Each unit's model slots (the unit's own and its `:@` condition models), in
+        // slot order.
+        let mut variants: std::collections::HashMap<&str, Vec<usize>> = Default::default();
+        for (i, m) in self.static_models.iter().enumerate() {
+            let base = m.unit.split(":@").next().unwrap_or(&m.unit);
+            variants.entry(base).or_default().push(i);
+        }
+        let variants = |unit: &str| variants.get(unit).map_or(&[][..], Vec::as_slice);
         let core = player.world.core();
         for (i, actor) in crate::presentation::actors(player).iter().enumerate() {
             let Some(o) = core.object(actor.id) else {
@@ -1958,12 +2010,8 @@ impl View {
                     index.get(key.as_str()).copied()
                 });
                 let offset = self.construction_sink(player, actor.id, module_key);
-                for (other, model) in self
-                    .static_models
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, m)| m.unit.split(":@").next() == Some(module_key.as_str()))
-                {
+                for &other in variants(module_key) {
+                    let model = &self.static_models[other];
                     let shown = !hidden && slot == Some(other);
                     if model.anim.is_some() || shown {
                         extra[other].push(Instance {
@@ -2032,8 +2080,8 @@ impl View {
             {
                 // Every posed variant owns the same actor indices. Inactive variants
                 // retain off-screen placeholders so vertex regions cannot shift.
-                for (other_slot, m) in self.static_models.iter().enumerate() {
-                    if m.anim.is_none() || m.unit.split(":@").next() != Some(s.key.as_str()) {
+                for &other_slot in variants(&s.key) {
+                    if self.static_models[other_slot].anim.is_none() {
                         continue;
                     }
                     extra[other_slot].push(Instance {
@@ -2093,8 +2141,19 @@ impl View {
                 });
             }
         }
+        (primary, extra)
+    }
+    fn place_ghost(
+        &self,
+        player: &crate::playback::Playback,
+        ghost: Option<&Ghost>,
+        extra: &mut [Vec<Instance>],
+    ) {
         if let Some(ghost) = ghost
-            && let Some(&slot) = index.get(ghost.unit)
+            && let Some(slot) = self
+                .static_models
+                .iter()
+                .rposition(|m| m.unit == ghost.unit)
         {
             let p = ghost.position;
             extra[slot].push(Instance {
@@ -2115,7 +2174,6 @@ impl View {
                 hidden: 0,
             });
         }
-        (primary, extra)
     }
 }
 
@@ -2236,6 +2294,8 @@ pub struct ModelFrame<'a> {
     ),
     /// Per static model: its per-actor pose vertices, when animated.
     pub extra_vertices: Vec<Option<&'a [crate::model::Vertex]>>,
+    /// Each static model's pose revision (`None`: unknown, compare the vertices).
+    pub extra_revisions: Vec<Option<u64>>,
     pub extra: &'a [Vec<Instance>],
     terrain: Option<(u32, &'a [Vertex], bool)>,
     pub instances: &'a [Instance],
@@ -3246,7 +3306,9 @@ impl Gpu {
         view: &wgpu::TextureView,
         camera: &Camera,
         model_frame: ModelFrame<'_>,
+        laps: &mut crate::perf::Laps,
     ) {
+        laps.lap("encode");
         let (device, queue) = context;
         let ModelFrame {
             cloud_offset,
@@ -3260,6 +3322,7 @@ impl Gpu {
             volumes,
             particles: (particle_vertices, particle_batches),
             extra_vertices,
+            extra_revisions,
             fog,
             instances,
             extra,
@@ -3338,12 +3401,16 @@ impl Gpu {
             self.fog_revision = fog.revision;
         }
         for (m, instances) in self.static_models.iter_mut().zip(extra) {
-            assert!(instances.len() <= 4096, "scenario instance limit");
-            queue.write_buffer(&m.instances, 0, bytemuck::cast_slice(instances));
+            m.update_instances(queue, instances);
         }
-        for (m, vertices) in self.static_models.iter_mut().zip(&extra_vertices) {
+        for ((m, vertices), revision) in self
+            .static_models
+            .iter_mut()
+            .zip(&extra_vertices)
+            .zip(extra_revisions)
+        {
             if let Some(vertices) = vertices {
-                m.update_pose(device, queue, vertices);
+                m.update_pose(device, queue, vertices, revision);
             }
         }
         queue.write_buffer(
@@ -3352,13 +3419,13 @@ impl Gpu {
             bytemuck::cast_slice(&camera.uniform(&self.lights)),
         );
         if let Some(model) = &mut self.model {
-            assert!(instances.len() <= 4096, "scenario instance limit");
-            queue.write_buffer(&model.instances, 0, bytemuck::cast_slice(instances));
+            model.update_instances(queue, instances);
             if let Some(vertices) = animation_vertices {
-                model.update_pose(device, queue, vertices);
+                model.update_pose(device, queue, vertices, None);
             }
         }
         self.particles.upload(device, queue, particle_vertices);
+        laps.lap("upload");
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("stock height terrain"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
