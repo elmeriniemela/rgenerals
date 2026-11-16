@@ -36,6 +36,7 @@ pub struct TreeDraw {
     pub minimum_speed: f32,
     pub sink_distance: f32,
     pub sink_frames: u32,
+    pub shadow: bool,
 }
 impl TreeDraw {
     fn parse(fields: &[rsage_assets::data::Entry]) -> Self {
@@ -56,6 +57,7 @@ impl TreeDraw {
             minimum_speed: 0.5,
             sink_distance: 20.0,
             sink_frames: 10 * 30,
+            shadow: false,
         };
         for e in fields {
             let text = || match &e.value {
@@ -93,6 +95,7 @@ impl TreeDraw {
                 "MinimumToppleSpeed" => d.minimum_speed = real(),
                 "SinkDistance" => d.sink_distance = real(),
                 "SinkTime" => d.sink_frames = real() as u32,
+                "DoShadow" => d.shadow = flag(),
                 _ => {}
             }
         }
@@ -199,6 +202,8 @@ pub struct Mesh {
     pub colors: Vec<[u8; 4]>,
     pub triangles: Vec<[u32; 3]>,
     pub emissive: [f32; 3],
+    /// addTreeType's m_shadowSize: the model box's X plus Y extents.
+    pub shadow_size: f32,
 }
 
 /// `W3DTreeBuffer::doLighting`: the first light's ambient plus emissive, each light's
@@ -700,6 +705,9 @@ pub fn load_type(vfs: &rsage_assets::vfs::VirtualFileSystem, draw: &TreeDraw) ->
         colors: material.map(|m| m.colors.clone()).unwrap_or_default(),
         triangles: posed.triangles.clone(),
         emissive: material.map_or([0.0; 3], |m| m.emissive.map(|c| f32::from(c) / 255.0)),
+        shadow_size: (model.bounds_max[0] - model.bounds_min[0] + model.bounds_max[1]
+            - model.bounds_min[1])
+            / 2.0,
     };
     let texture = rsage_assets::texture::load_mipmapped(vfs, &draw.texture)
         .ok()
@@ -842,6 +850,7 @@ mod tests {
             colors: vec![],
             triangles: vec![[0, 1, 2]],
             emissive: [0.0; 3],
+            shadow_size: 0.0,
         };
         Forest {
             types: Arc::new(vec![(draw, mesh, None)]),

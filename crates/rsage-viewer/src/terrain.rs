@@ -700,6 +700,10 @@ pub struct View {
     pub scorch_image: Option<rsage_assets::texture::Image>,
     /// The map's W3DTreeDraw trees and bushes.
     pub forest: crate::tree::Forest,
+    /// Per ThingTemplate index: its SHADOW_DECAL shadow.
+    pub decals: Vec<Option<crate::decal::Decal>>,
+    /// Decal shadow textures by lowercase name (no mips: FILTER_TYPE_NONE).
+    pub decal_images: std::collections::HashMap<String, rsage_assets::texture::Image>,
     /// TrackMarks textures by lowercase name.
     pub track_images: std::collections::HashMap<String, rsage_assets::texture::Image>,
     /// The map's roads and each road type's texture.
@@ -756,6 +760,8 @@ impl View {
             forest: Default::default(),
             roads: Default::default(),
             track_images: Default::default(),
+            decals: vec![],
+            decal_images: Default::default(),
             ghosts: Default::default(),
             reveal: false,
             rods: Default::default(),
@@ -1196,6 +1202,7 @@ impl View {
                 }),
             forest: &player.forest,
             tracks: &player.tracks,
+            decals: self.decal_shadows(player),
             particles: (&[], &[]),
             instances,
             vertices: self.animated_vertices(),
@@ -1219,6 +1226,83 @@ impl View {
                 )
             }),
         }
+    }
+    /// `W3DProjectedShadowManager::renderShadows`' decals: each drawn object with a
+    /// SHADOW_DECAL (hidden when fogged, `enableShadowInvisible`), then drawTrees'
+    /// DoShadow trees (not while falling or down), grouped by texture.
+    fn decal_shadows(&self, player: &crate::playback::Playback) -> DecalMesh {
+        let core = player.world.core();
+        let mut groups: std::collections::BTreeMap<String, (Vec<crate::decal::Vertex>, Vec<u32>)> =
+            Default::default();
+        let map = &self.map.terrain;
+        for o in core.objects() {
+            let Some(Some(d)) = self.decals.get(o.template) else {
+                continue;
+            };
+            if !crate::presentation::presented(core, &o.actor)
+                || !crate::presentation::visible(player, self, o)
+            {
+                continue;
+            }
+            let angle = core
+                .partition()
+                .and_then(|p| p.entry(o.actor.id))
+                .map_or(0.0, |e| e.angle);
+            let g = groups.entry(d.texture.clone()).or_default();
+            crate::decal::queue(
+                map,
+                d,
+                [o.position[0], o.position[1]],
+                angle,
+                &mut g.0,
+                &mut g.1,
+            );
+        }
+        let forest = &player.forest;
+        for t in &forest.trees {
+            let (draw, mesh, _) = &forest.types[t.kind];
+            if t.deleted
+                || !draw.shadow
+                || matches!(
+                    t.state,
+                    crate::tree::Topple::Falling | crate::tree::Topple::Down
+                )
+            {
+                continue;
+            }
+            let d = crate::decal::Decal {
+                texture: "shadow.tga".into(),
+                size: [mesh.shadow_size, -mesh.shadow_size],
+                offset: [0.0; 2],
+            };
+            let g = groups.entry(d.texture.clone()).or_default();
+            crate::decal::queue(
+                map,
+                &d,
+                [t.location[0], t.location[1]],
+                0.0,
+                &mut g.0,
+                &mut g.1,
+            );
+        }
+        let (mut v, mut i, mut ranges) = (vec![], vec![], vec![]);
+        for (name, (gv, gi)) in groups {
+            if v.len() + gv.len() > DECAL_VERTICES || i.len() + gi.len() > DECAL_INDICES {
+                continue;
+            }
+            let (base, start) = (v.len() as u32, i.len() as u32);
+            v.extend(gv.iter().map(|p| Vertex {
+                position: [p.position[0], p.position[2], p.position[1]],
+                normal: [0.0, 1.0, 0.0],
+                uv: p.uv,
+                blend_uv: p.uv,
+                blend_alpha: 1.0,
+                classification: -1.0,
+            }));
+            i.extend(gi.iter().map(|k| k + base));
+            ranges.push((name, start..i.len() as u32));
+        }
+        (v, i, ranges)
     }
     pub fn animated_vertices(&self) -> Option<&[crate::model::Vertex]> {
         (!self.actor_vertices.is_empty()).then_some(self.actor_vertices.as_slice())
@@ -1524,6 +1608,11 @@ fn noise_texture_upload(
     noise_texture
 }
 
+/// Decal shadow vertices, indices and per-texture ranges.
+type DecalMesh = (Vec<Vertex>, Vec<u32>, Vec<(String, std::ops::Range<u32>)>);
+/// The decal shadow buffer's size.
+const DECAL_VERTICES: usize = 65536;
+const DECAL_INDICES: usize = 3 * 65536;
 pub struct ModelFrame<'a> {
     cloud_offset: [f32; 4],
     /// This frame's terrain dynamic lights.
@@ -1536,6 +1625,8 @@ pub struct ModelFrame<'a> {
     /// The live trees (pushed, toppled, sunk).
     forest: &'a crate::tree::Forest,
     tracks: &'a crate::tracks::Tracks,
+    /// This frame's decal shadows: vertices, indices and per-texture ranges.
+    decals: DecalMesh,
     pub fog: &'a Fog,
     /// This frame's particle vertices and their batches.
     pub particles: (
@@ -1573,6 +1664,11 @@ pub struct Gpu {
     /// This frame's tracks: texture and index range.
     track_draws: Vec<(String, std::ops::Range<u32>)>,
     track_revision: Option<u32>,
+    decal_pipeline: wgpu::RenderPipeline,
+    decal_vertices: wgpu::Buffer,
+    decal_indices: wgpu::Buffer,
+    decal_binds: std::collections::HashMap<String, wgpu::BindGroup>,
+    decal_draws: Vec<(String, std::ops::Range<u32>)>,
     road_vertices: wgpu::Buffer,
     road_indices: wgpu::Buffer,
     /// Road types in drawRoads order: texture bind group and index range.
@@ -2044,6 +2140,29 @@ impl Gpu {
                 )
             })
             .collect();
+        let decal_binds = view
+            .decal_images
+            .iter()
+            .map(|(name, image)| {
+                let texture = noise_texture_upload(device, queue, Some(image), name);
+                (
+                    name.clone(),
+                    make_bind("decal shadow", &texture.create_view(&Default::default())),
+                )
+            })
+            .collect();
+        let decal_vertices = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("decal shadows"),
+            size: (DECAL_VERTICES * std::mem::size_of::<Vertex>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let decal_indices = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("decal shadow indices"),
+            size: (DECAL_INDICES * 4) as u64,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let track_vertices = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("terrain tracks"),
             size: (crate::tracks::MAX_TRACKS
@@ -2198,6 +2317,45 @@ impl Gpu {
         let scorch_pipeline = make_pipeline("vs_scorch", "fs_scorch", true);
         // TerrainTracksRenderObjClassSystem::flush: _PresetAlphaShader, PRELIT_DIFFUSE.
         let track_pipeline = make_pipeline("vs_track", "fs_track", true);
+        // flushDecals' SHADOW_DECAL: _PresetMultiplicativeShader (dst * texture).
+        let decal_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("decal shadows"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_static"),
+                compilation_options: Default::default(),
+                buffers: std::slice::from_ref(&vertex_layout),
+            },
+            primitive: Default::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_decal"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::Zero,
+                            dst_factor: wgpu::BlendFactor::Src,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                        alpha: wgpu::BlendComponent::OVER,
+                    }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
         // drawTrees' detailAlphaShader: LEQUAL with depth writes, SRCALPHA/INVSRCALPHA
         // and alpha testing (in fs_tree), modulated by the shroud.
         let tree_layout = wgpu::VertexBufferLayout {
@@ -2281,6 +2439,11 @@ impl Gpu {
             track_binds,
             track_draws: vec![],
             track_revision: None,
+            decal_pipeline,
+            decal_vertices,
+            decal_indices,
+            decal_binds,
+            decal_draws: vec![],
             road_vertices,
             road_indices,
             road_draws,
@@ -2337,6 +2500,7 @@ impl Gpu {
             sway,
             forest,
             tracks,
+            decals,
             particles: (particle_vertices, particle_batches),
             extra_vertices,
             fog,
@@ -2348,6 +2512,9 @@ impl Gpu {
         queue.write_buffer(&self.cloud_uniform, 0, bytemuck::cast_slice(&cloud_offset));
         queue.write_buffer(&self.pulse_uniform, 0, bytemuck::cast_slice(&pulses));
         queue.write_buffer(&self.sway_uniform, 0, bytemuck::cast_slice(&sway));
+        queue.write_buffer(&self.decal_vertices, 0, bytemuck::cast_slice(&decals.0));
+        queue.write_buffer(&self.decal_indices, 0, bytemuck::cast_slice(&decals.1));
+        self.decal_draws = decals.2;
         if self.track_revision != Some(tracks.revision) {
             let (v, i, draws) = tracks.mesh();
             let v: Vec<Vertex> = v
@@ -2493,6 +2660,18 @@ impl Gpu {
             pass.set_index_buffer(self.track_indices.slice(..), wgpu::IndexFormat::Uint32);
             for (name, range) in &self.track_draws {
                 if let Some(bind) = self.track_binds.get(name) {
+                    pass.set_bind_group(2, bind, &[]);
+                    pass.draw_indexed(range.clone(), 0, 0..1);
+                }
+            }
+            pass.set_bind_group(2, &self.texture_bind, &[]);
+        }
+        if !self.show_grid && !self.decal_draws.is_empty() {
+            pass.set_pipeline(&self.decal_pipeline);
+            pass.set_vertex_buffer(0, self.decal_vertices.slice(..));
+            pass.set_index_buffer(self.decal_indices.slice(..), wgpu::IndexFormat::Uint32);
+            for (name, range) in &self.decal_draws {
+                if let Some(bind) = self.decal_binds.get(name) {
                     pass.set_bind_group(2, bind, &[]);
                     pass.draw_indexed(range.clone(), 0, 0..1);
                 }

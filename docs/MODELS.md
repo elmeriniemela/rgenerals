@@ -296,3 +296,25 @@ executable verification.
 Completed stock power-plant draw groups and their required material/shader arrays
 are covered in [CONSTRUCTION](CONSTRUCTION.md#presentation-and-demo). Construction
 meshes, cranes and normal plant animation remain unported.
+
+## Shadows
+
+Templates with `Shadow = SHADOW_DECAL` (stock USA infantry: 14 × 14 `ShadowI`) get
+`W3DProjectedShadowManager::addShadow`'s decal. The texture is ShadowTexture plus `.tga`
+(ThingTemplate::validate defaults to `shadow`, or `shadows` for boxes), with clamp
+addressing and no mips. A zero ShadowSize uses the model's bounding box. The V size is
+stored negative and ShadowOffset in texture units. Each frame `queueDecal` covers the
+height samples under the rotated box (along the owner's x axis, v at -90°, at most 104
+samples a side) 0.1 above the ground, projects UVs from the owner and splits cells on
+the unflipped diagonal. `flushDecals` multiplies the frame by the texture
+(`_PresetMultiplicativeShader`). Hidden and fogged owners cast none
+(`enableShadowInvisible`). DoShadow trees (`drawTrees`) add `shadow.tga` decals sized by
+their model box's X plus Y extents, except while falling or down. Decals draw after the
+terrain passes and before trees and objects.
+
+Source-derived synthetic `decal::tests` check the sample coverage, height, UVs at two
+facings and the size and offset storage. `stock_ranger_decal_and_tree_shadow_settings`
+checks the stock Ranger and dogwood settings and textures. SHADOW_VOLUME (most USA
+vehicles, aircraft and structures), alpha and additive decals, bridge layers and the
+map's shadow color are not ported.
+

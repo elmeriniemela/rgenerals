@@ -1,5 +1,6 @@
 mod audio;
 mod cursor;
+mod decal;
 mod font;
 mod ghost;
 mod input;
@@ -1261,6 +1262,27 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         &mut |d| tree::load_type(vfs, d),
     );
     player.forest = terrain.forest.clone();
+    terrain.decals = decal::kinds(&catalog, &player.templates, &mut |model| {
+        let m =
+            rsage_assets::w3d::load(vfs, &format!("art/w3d/{}.w3d", model.to_ascii_lowercase()))
+                .ok()?;
+        Some([
+            m.bounds_max[0] - m.bounds_min[0],
+            m.bounds_max[1] - m.bounds_min[1],
+        ])
+    });
+    let mut names: Vec<String> = terrain
+        .decals
+        .iter()
+        .flatten()
+        .map(|d| d.texture.clone())
+        .collect();
+    names.push("shadow.tga".into());
+    for name in names {
+        if let Ok(t) = rsage_assets::texture::load(vfs, &name) {
+            terrain.decal_images.insert(name, t.image);
+        }
+    }
     player.tracks = tracks::Tracks::load(&catalog, &player.templates, &mut |model| {
         rsage_assets::w3d::pristine_bones(
             vfs,
