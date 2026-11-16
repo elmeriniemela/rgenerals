@@ -63,13 +63,19 @@ installed tests reach no unlisted boundary.
    inventory; gameplay tests must also cover behavior and lifecycle limits recorded
    in the owning feature docs.
    **Active priority:** stay with USA versus the stock USA AI on Tournament Desert
-   until its gameplay, AI, controls and presentation match the original to a human
-   player (D32). Finish terrain parity and all USA functionality, including visual,
-   audio and animation differences, within this scope.
-   Milestone 7 remains deferred until the user redirects the work.
+   and close its remaining presentation checklist in [NEXT](NEXT.md): upgrade
+   sub-object visibility, animation power/disabled pauses, frozen fog poses,
+   transport/parachute/freefall draw conditions, skirmish difficulty and lobby
+   alliances, plus differences the user reports from play-testing (D32). The
+   milestone closes when that list is empty and the user signs off after
+   play-testing; milestone 7a starts then.
 7. **Full skirmish roster**, in three parts:
    - **7a, gameplay:** all factions and generals with complete tech trees, upgrades,
-     powers and their stock AI on Tournament Desert.
+     powers and their stock AI on Tournament Desert. Entry criterion: combat
+     definitions (weapon sets, turrets, bodies) come from the original modules, with
+     no template-name special cases and load failures reported as boundaries.
+     From 7a on, world state serializes and a recorded command stream replays to the
+     same state in a fresh process (brought forward from milestone 9).
    - **7b, maps:** bridges, grid water, railroads and the stock skirmish map list.
    - **7c, presentation:** the original visuals, effects, UI, audio and animation
      selection.
@@ -77,7 +83,8 @@ installed tests reach no unlisted boundary.
    (objectives, scripts, briefings, required audio/video), then every Zero Hour
    mission and Generals Challenge opponent.
 9. **Persistence and multiplayer:** save/resume, rsage replays, and LAN/direct-IP
-   matches between rsage clients. Requires a recorded setup and command stream that
+   matches between rsage clients. Builds on 7a's state serialization and
+   cross-process replay check; requires a recorded setup and command stream that
    reproduces the same state across runs, builds and clients, and a deterministic
    controller interface for batch AI suites (seeds, seat swaps, aggregate results).
    Original save/replay formats and mixed stock/rsage multiplayer are out of scope (D32).

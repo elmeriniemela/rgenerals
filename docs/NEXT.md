@@ -14,9 +14,12 @@ player, including AI, controls, visuals, effects, animation and audio
 The immediate task is UpgradeSubObject visibility overrides on USA models:
 port the original upgrade-driven sub-object show/hide lists so purchased upgrades
 appear on the drawn model, layered over condition-state visibility in the original
-order. Animation power/disabled pauses, frozen fog poses, shadows that follow
-animated poses, drawable clip status and transport/parachute/freefall draw
-conditions remain within USA parity afterwards.
+order. Afterwards, port skirmish difficulty (Easy/Hard/Brutal script branches and
+AIData values) and lobby alliances before further draw-state work. The rest of the
+milestone 6 checklist ([PLAN](PLAN.md#milestones)) follows: animation
+power/disabled pauses, frozen fog poses, shadows that follow animated poses, drawable
+clip status and transport/parachute/freefall draw conditions, plus differences the
+user reports from play-testing.
 
 ## First reads
 
