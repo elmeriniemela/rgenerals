@@ -746,7 +746,7 @@ pub struct ModuleSpec {
     #[serde(default)]
     pub helper: bool,
 }
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct DrawData {
     pub model: String,
@@ -772,6 +772,14 @@ pub struct DrawData {
     /// Bounded DYING ONCE clip preview; full Drawable random matching is deferred.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dying_animation: Option<String>,
+    /// Every ConditionState in order: its condition flag sets (AliasConditionState
+    /// lines add sets) and Model (inherited from DefaultConditionState when absent),
+    /// for `W3DModelDrawModuleData::findBestInfo`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub condition_models: Vec<(Vec<Vec<String>>, String)>,
+    /// IgnoreConditionStates: flags cleared before matching.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ignore_conditions: Vec<String>,
     /// Further W3DModelDraw modules drawn with the object at its transform.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<Attachment>,

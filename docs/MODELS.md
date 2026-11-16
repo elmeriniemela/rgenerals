@@ -297,6 +297,29 @@ Completed stock power-plant draw groups and their required material/shader array
 are covered in [CONSTRUCTION](CONSTRUCTION.md#presentation-and-demo). Construction
 meshes, cranes and normal plant animation remain unported.
 
+## Condition models
+
+The first W3DModelDraw keeps every ConditionState in order
+(`W3DModelDrawModuleData::parseConditionState`). Each state has its condition flag sets
+(a line such as `REALLYDAMAGED RUBBLE` is one set, AliasConditionState lines add sets,
+and NONE is empty) and its Model, inherited from DefaultConditionState when absent.
+IgnoreConditionStates is kept as well. A drawn static object picks its model each
+frame with `findBestInfo`: after clearing ignored flags, `SparseMatchFinder` takes the
+state set sharing the most of the object's flags, then the one with the fewest flags
+the object lacks, trying each state's sets last first. The viewer derives DAMAGED,
+REALLYDAMAGED or RUBBLE from the body damage state (`Drawable::setBodyDamageState`;
+fogged ghosts use their frozen health), NIGHT under the map's night lighting, and
+POWER_PLANT_UPGRADED once the upgrade completes. Every non-default condition model
+loads up front, so a damaged power plant draws ABPWRPLANT_D and a burning one
+ABPWRPLANT_E.
+
+Source-derived synthetic `condition_models_match_most_flags_then_fewest_extra` checks
+the matching over the power plant's states, and
+`stock_power_plant_condition_models_parse` checks the stock parse and model. Animated
+(posed) templates keep their base model; other condition flags (MOVING, firing,
+construction, SNOW, garrison and door states), per-state animations, transitions and
+hide/show sub-objects are not ported for model selection.
+
 ## Shadows
 
 Templates with `Shadow = SHADOW_DECAL` (stock USA infantry: 14 × 14 `ShadowI`) get

@@ -61,6 +61,11 @@ impl World {
     pub fn body_damage(&self, id: u32) -> Option<BodyDamage> {
         self.object(id).map(|o| self.damage_state(o))
     }
+    /// `ActiveBody::calcDamageState` for a health and maximum (a fogged ghost's frozen
+    /// health).
+    pub fn damage_state_at(&self, health: f32, maximum: f32) -> BodyDamage {
+        self.calc_damage_state(health, maximum)
+    }
     /// `getDamageState`: an InactiveBody is always pristine.
     pub(super) fn damage_state(&self, o: &Object) -> BodyDamage {
         if !o.has_body {

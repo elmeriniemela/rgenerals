@@ -881,15 +881,14 @@ fn prepare(
             anim: None,
         });
     }
-    // BODY_REALLYDAMAGED and BODY_RUBBLE models.
+    // Every ConditionState model other than the default (findBestInfo picks one).
     for template in player.templates.iter() {
         let Some(draw) = &template.draw else { continue };
-        for (suffix, name) in [
-            (terrain::DAMAGED, &draw.damaged_model),
-            (terrain::RUBBLE, &draw.rubble_model),
-        ] {
-            let Some(name) = name else { continue };
-            let key = format!("{}:{suffix}", template.name);
+        for (_, name) in &draw.condition_models {
+            if name.is_empty() || name.eq_ignore_ascii_case(&draw.model) {
+                continue;
+            }
+            let key = terrain::condition_key(&template.name, name);
             if view.static_models.iter().any(|m| m.unit == key) {
                 continue;
             }
@@ -1354,6 +1353,7 @@ mod animated_tests {
             idle_animation: None,
             damaged_model: None,
             rubble_model: None,
+            ..Default::default()
         };
         let template = |name: &str, d: Option<DrawData>| ThingTemplate {
             name: name.into(),
@@ -1886,7 +1886,7 @@ mod installed_team_preparation {
                 .iter()
                 .zip(&instances)
                 .filter(|(m, _)| {
-                    m.unit == "AmericaPowerPlant" || m.unit == "AmericaPowerPlant:DAMAGED"
+                    m.unit == "AmericaPowerPlant" || m.unit.starts_with("AmericaPowerPlant:@")
                 })
                 .flat_map(|(_, instances)| instances)
                 .find(|i| i.position[0] == spot[0] && i.position[2] == spot[1])

@@ -359,6 +359,7 @@ fn draw_data_does_not_change_simulation_identity() {
         dying_animation: None,
         attachments: vec![],
         turret: None,
+        ..Default::default()
     });
     let a = World::new(&s, t, "synthetic").unwrap();
     let b = World::new(&s, changed.into(), "synthetic").unwrap();

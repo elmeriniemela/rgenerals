@@ -11,27 +11,26 @@ The target is a USA skirmish indistinguishable from the original to a human
 player, including AI, controls, visuals, effects, animation and audio
 (D32 in [DECISIONS](DECISIONS.md)).
 
-The immediate task is W3DModelDraw condition-state selection for USA units and
-structures: damaged and really-damaged models, per-condition models and animations.
-Shadows following animated poses and the remaining USA gaps follow.
+The immediate task is per-condition animations and sub-object visibility for USA
+units and structures: each matched ConditionState's Animation, AnimationMode,
+TransitionState and HideSubObject/ShowSubObject; more model condition flags (MOVING,
+firing, construction, doors) follow, then shadows that follow animated poses.
 
 ## First reads
 
 - [STATUS](STATUS.md), [TERRAIN](TERRAIN.md#remaining-scope) and
   [WORKFLOW](WORKFLOW.md#verification).
-- [MODELS](MODELS.md), then the original `W3DModelDraw::setModelState`,
-  `findBestInfo`, `ModelConditionInfo` parsing (ConditionState, TransitionState,
-  AliasConditionState, Model, Animation, AnimationMode) and the Drawable's
-  model-condition flags from body damage and object status, via
-  [SOURCE_INDEX](SOURCE_INDEX.md).
+- [MODELS](MODELS.md#condition-models), then the original `W3DModelDraw::setModelState`,
+  `adjustAnimation`, transition handling, `doHideShowSubObjs` and the Drawable's
+  model-condition flags from object status, via [SOURCE_INDEX](SOURCE_INDEX.md).
 - Stock USA W3DModelDraw/W3DTankDraw/W3DTruckDraw modules and the viewer's static
   model draw. Keep source content read-only.
 
 ## Acceptance
 
-- Port condition-state matching and model and animation switching as the original
-  does for USA objects. Keep graphics and client state outside the authoritative
-  core.
+- Port per-state animation switching, transitions and sub-object hiding as the
+  original does for USA objects. Keep graphics and client state outside the
+  authoritative core.
 - Verify source-derived cases and Tournament Desert integration headlessly with
   focused tests, formatting and Clippy; document remaining terrain boundaries.
 - Keep subsequent tasks within USA skirmish parity, including remaining terrain

@@ -372,6 +372,7 @@ mod tests {
             dying_animation: None,
             attachments: vec![],
             turret: None,
+            ..Default::default()
         };
         assert_eq!(
             resolve(&draw, "AIRNGR_SKN").unwrap(),

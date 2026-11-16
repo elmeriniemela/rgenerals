@@ -2342,6 +2342,49 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
     let mut moving = None;
     let mut dying = None;
     let (mut damaged_model, mut rubble_model) = (None, None);
+    // parseConditionState: normal states copy the default state's model; aliases add
+    // flag sets to the previous state; transitions do not take part in matching.
+    let mut condition_models: Vec<(Vec<Vec<String>>, String)> = vec![];
+    let mut ignore_conditions = vec![];
+    let mut default_model: Option<String> = None;
+    let flag_names = |v: &Value| -> Vec<String> {
+        match v {
+            Value::Tokens(t) | Value::Strings(t) | Value::Flags(t) => t.clone(),
+            Value::Block { args, .. } => args.clone(),
+            Value::Str(s) => s.split_whitespace().map(str::to_owned).collect(),
+            _ => vec![],
+        }
+    };
+    for e in &module.module.fields {
+        let model_of = |fields: &[Entry]| {
+            fields
+                .iter()
+                .filter(|f| f.token == "Model")
+                .find_map(|f| token(&f.value))
+                .map(str::to_owned)
+        };
+        match (e.token.as_str(), &e.value) {
+            ("DefaultConditionState", Value::Block { fields, .. }) => {
+                default_model = model_of(fields);
+                condition_models.push((vec![vec![]], default_model.clone().unwrap_or_default()));
+            }
+            ("ConditionState", Value::Block { args, fields }) => {
+                let flags: Vec<String> = args.iter().filter(|a| *a != "NONE").cloned().collect();
+                let model = model_of(fields)
+                    .or_else(|| default_model.clone())
+                    .unwrap_or_default();
+                condition_models.push((vec![flags], model));
+            }
+            ("AliasConditionState", v) => {
+                if let Some(last) = condition_models.last_mut() {
+                    last.0
+                        .push(flag_names(v).into_iter().filter(|a| a != "NONE").collect());
+                }
+            }
+            ("IgnoreConditionStates", v) => ignore_conditions = flag_names(v),
+            _ => {}
+        }
+    }
     let mut idle_animation = None;
     let mut moving_count = 0;
     for e in &module.module.fields {
@@ -2506,6 +2549,8 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
         idle_animation,
         damaged_model,
         rubble_model,
+        condition_models,
+        ignore_conditions,
         dying_animation: dying,
         attachments,
     }))

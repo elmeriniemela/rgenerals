@@ -577,11 +577,49 @@ pub fn model_key(player: &crate::playback::Playback, o: &rsage_sim::objects::Obj
         None => name.clone(),
     }
 }
-/// Static model key suffixes for the body damage states.
-pub const DAMAGED: &str = "DAMAGED";
-pub const RUBBLE: &str = "RUBBLE";
-/// GameData UnitReallyDamagedThreshold (the stock value).
-const REALLY_DAMAGED: f32 = 0.35;
+/// `SparseMatchFinder::findBestInfoSlow` over the draw's condition states (after
+/// IgnoreConditionStates): the most flags in common, then the fewest of the state's
+/// flags the object lacks; each state's sets are tried last first.
+pub fn condition_model<'a>(
+    draw: &'a rsage_sim::objects::DrawData,
+    flags: &[&str],
+) -> Option<&'a str> {
+    let bits: Vec<&str> = flags
+        .iter()
+        .copied()
+        .filter(|f| !draw.ignore_conditions.iter().any(|i| i == f))
+        .collect();
+    let (mut best, mut best_yes, mut best_extra) = (None, 0, 999);
+    for (sets, model) in &draw.condition_models {
+        for set in sets.iter().rev() {
+            let yes = set.iter().filter(|f| bits.contains(&f.as_str())).count();
+            let extra = set.len() - yes;
+            if yes > best_yes || (yes >= best_yes && extra < best_extra) {
+                best = Some(model.as_str());
+                best_yes = yes;
+                best_extra = extra;
+            }
+        }
+    }
+    best.filter(|m| !m.is_empty())
+}
+/// The draw data of a static model key's template (`name` or `name:debris model`).
+fn draw_of<'a>(
+    player: &'a crate::playback::Playback,
+    key: &str,
+) -> Option<&'a rsage_sim::objects::DrawData> {
+    let name = key.split(':').next()?;
+    player
+        .templates
+        .iter()
+        .find(|t| t.name == name)?
+        .draw
+        .as_ref()
+}
+/// The static model key of a template key's condition model.
+pub fn condition_key(key: &str, model: &str) -> String {
+    format!("{key}:@{}", model.to_ascii_lowercase())
+}
 pub struct StaticModel {
     pub unit: String,
     pub model: LoadedModel,
@@ -925,33 +963,59 @@ impl View {
             house: crate::presentation::house(player, actor.player),
         })
     }
-    /// The body damage state's model slot of a template key, when the template has one;
-    /// an animated template's actors keep their pose slots whatever their state.
+    /// The condition model slot of a template key (`findBestInfo` over the draw's
+    /// condition states); an animated template's actors keep their pose slots
+    /// whatever their state.
     fn slot(
         &self,
         index: &std::collections::HashMap<&str, usize>,
         key: &str,
-        health: f32,
-        max_health: f32,
+        draw: Option<&rsage_sim::objects::DrawData>,
+        flags: &[&str],
     ) -> (Option<usize>, bool) {
-        let ratio = health / max_health.max(1.0);
-        let state = if health <= 0.0 {
-            Some(RUBBLE)
-        } else if ratio <= REALLY_DAMAGED {
-            Some(DAMAGED)
-        } else {
-            None
-        };
         let base = index.get(key).copied();
         let posed = base.is_some_and(|b| self.static_models[b].anim.is_some());
-        let slot = if posed {
-            base
-        } else {
-            state
-                .and_then(|s| index.get(format!("{key}:{s}").as_str()).copied())
-                .or(base)
-        };
-        (slot, posed)
+        if posed {
+            return (base, true);
+        }
+        let slot = draw
+            .and_then(|d| condition_model(d, flags).filter(|m| !m.eq_ignore_ascii_case(&d.model)))
+            .and_then(|m| index.get(condition_key(key, m).as_str()).copied())
+            .or(base);
+        (slot, false)
+    }
+    /// The model condition flags this viewer derives for a drawn object: the body damage
+    /// state (`Drawable::setBodyDamageState`), NIGHT for the map's night lighting and
+    /// POWER_PLANT_UPGRADED once the upgrade completes.
+    fn flags(
+        &self,
+        core: &rsage_sim::objects::World,
+        health: f32,
+        max_health: f32,
+        upgraded: bool,
+    ) -> Vec<&'static str> {
+        use rsage_sim::objects::body::BodyDamage;
+        let mut flags = vec![];
+        match core.damage_state_at(health, max_health.max(1.0)) {
+            BodyDamage::Pristine => {}
+            BodyDamage::Damaged => flags.push("DAMAGED"),
+            BodyDamage::ReallyDamaged => flags.push("REALLYDAMAGED"),
+            BodyDamage::Rubble => flags.push("RUBBLE"),
+        }
+        if self
+            .map
+            .terrain
+            .world
+            .lighting
+            .as_ref()
+            .is_some_and(|l| l.time_of_day == 4)
+        {
+            flags.push("NIGHT");
+        }
+        if upgraded {
+            flags.push("POWER_PLANT_UPGRADED");
+        }
+        flags
     }
     /// The next tick refreshes the fog even if the world is paused (F key, restart).
     pub fn invalidate_fog(&mut self) {
@@ -1416,7 +1480,17 @@ impl View {
                     .primary_units
                     .as_ref()
                     .is_none_or(|units| units.contains(&s.key));
-            let (slot, posed) = self.slot(&index, &s.key, s.health, s.max_health);
+            let draw = draw_of(player, &s.key);
+            let upgraded = ghost.is_none()
+                && draw.is_some_and(|d| {
+                    d.attachments.iter().any(|a| {
+                        a.upgraded
+                            .as_ref()
+                            .is_some_and(|(_, upgrade)| has_upgrade(core, o, upgrade))
+                    })
+                });
+            let flags = self.flags(core, s.health, s.max_health, upgraded);
+            let (slot, posed) = self.slot(&index, &s.key, draw, &flags);
             if !animated && slot.is_none() {
                 continue;
             }
@@ -1522,7 +1596,10 @@ impl View {
         // The ghosts of gone objects (posed models own per-actor vertex regions).
         if !self.reveal && player.local.is_some() {
             for s in self.ghosts.orphans(core) {
-                if let (Some(slot), false) = self.slot(&index, &s.key, s.health, s.max_health) {
+                let flags = self.flags(core, s.health, s.max_health, false);
+                if let (Some(slot), false) =
+                    self.slot(&index, &s.key, draw_of(player, &s.key), &flags)
+                {
                     let p = s.position;
                     if s.sink > 0.0
                         && s.health > 0.0
@@ -3319,6 +3396,104 @@ mod tests {
         let t = -eye[1] / dir[1];
         assert!((eye[0] + dir[0] * t - 550.0).abs() < 0.5);
         assert!((eye[2] + dir[2] * t - 500.0).abs() < 0.5);
+    }
+    /// Source-derived findBestInfo over AmericaPowerPlant's states: DAMAGED picks _D,
+    /// REALLYDAMAGED and RUBBLE both match the one REALLYDAMAGED RUBBLE state, NIGHT
+    /// variants win only with NIGHT, and ignored flags do not count.
+    #[test]
+    fn condition_models_match_most_flags_then_fewest_extra() {
+        let s = |f: &[&str], m: &str| {
+            (
+                vec![f.iter().map(|x| x.to_string()).collect()],
+                m.to_owned(),
+            )
+        };
+        let mut draw = rsage_sim::objects::DrawData {
+            model: "ABPWRPLANT".into(),
+            condition_models: vec![
+                s(&[], "ABPWRPLANT"),
+                s(&["DAMAGED"], "ABPWRPLANT_D"),
+                s(&["REALLYDAMAGED", "RUBBLE"], "ABPWRPLANT_E"),
+                s(&["POWER_PLANT_UPGRADED"], "ABPWRPLANT"),
+                s(&["DAMAGED", "POWER_PLANT_UPGRADED"], "ABPWRPLANT_D"),
+                s(&["NIGHT"], "ABPWRPLANT_N"),
+                s(&["DAMAGED", "NIGHT"], "ABPWRPLANT_DN"),
+            ],
+            ..Default::default()
+        };
+        let pick =
+            |d: &rsage_sim::objects::DrawData, f: &[&str]| condition_model(d, f).map(str::to_owned);
+        assert_eq!(pick(&draw, &[]).as_deref(), Some("ABPWRPLANT"));
+        assert_eq!(pick(&draw, &["DAMAGED"]).as_deref(), Some("ABPWRPLANT_D"));
+        assert_eq!(
+            pick(&draw, &["REALLYDAMAGED"]).as_deref(),
+            Some("ABPWRPLANT_E")
+        );
+        assert_eq!(pick(&draw, &["RUBBLE"]).as_deref(), Some("ABPWRPLANT_E"));
+        assert_eq!(
+            pick(&draw, &["DAMAGED", "NIGHT"]).as_deref(),
+            Some("ABPWRPLANT_DN")
+        );
+        assert_eq!(
+            pick(&draw, &["DAMAGED", "POWER_PLANT_UPGRADED"]).as_deref(),
+            Some("ABPWRPLANT_D")
+        );
+        draw.ignore_conditions = vec!["DAMAGED".into()];
+        assert_eq!(pick(&draw, &["DAMAGED"]).as_deref(), Some("ABPWRPLANT"));
+        assert_eq!(
+            condition_key("AmericaPowerPlant", "ABPWRPLANT_D"),
+            "AmericaPowerPlant:@abpwrplant_d"
+        );
+    }
+    /// Local integration: the stock power plant's W3DModelDraw states parse in order,
+    /// with its REALLYDAMAGED RUBBLE line as one flag set and NIGHT variants.
+    #[test]
+    fn stock_power_plant_condition_models_parse() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 10,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [{"id": 1, "player": 1, "unit": "AmericaPowerPlant", "position": [600.0, 600.0, 40.0],
+                "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true},
+        });
+        let prepared = rsage_scenario::load_value(vfs, scenario).unwrap();
+        let draw = prepared
+            .templates
+            .iter()
+            .find(|t| t.name == "AmericaPowerPlant")
+            .unwrap()
+            .draw
+            .clone()
+            .unwrap();
+        let has = |flags: &[&str], model: &str| {
+            draw.condition_models.iter().any(|(sets, m)| {
+                m.eq_ignore_ascii_case(model)
+                    && sets
+                        .iter()
+                        .any(|s| s.iter().map(String::as_str).eq(flags.iter().copied()))
+            })
+        };
+        assert!(
+            has(&["DAMAGED"], "ABPWRPLANT_D"),
+            "{:?}",
+            draw.condition_models
+        );
+        assert!(has(&["REALLYDAMAGED", "RUBBLE"], "ABPWRPLANT_E"));
+        assert!(has(&["NIGHT"], "ABPWRPLANT_N"));
+        assert_eq!(
+            condition_model(&draw, &["DAMAGED"])
+                .map(str::to_ascii_lowercase)
+                .as_deref(),
+            Some("abpwrplant_d")
+        );
+        assert!(rsage_assets::w3d::load(vfs, "art/w3d/abpwrplant_d.w3d").is_ok());
     }
     #[test]
     fn terrain_shader_vertex_and_atlas_bindings_validate_headlessly() {

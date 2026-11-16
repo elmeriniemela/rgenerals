@@ -95,8 +95,8 @@ guard hint is not ported. A group shows OK_FOR_MULTI_SELECT buttons only.
 Hovering a visible object shows its stock mouse-over tooltip; a supply warehouse's adds
 its remaining cash. Boundaries: special powers, sciences and other unported commands
 stay gray, a rising model stands in
-for the construction clip plane inside the stock scaffold, and the fog is multiplied into terrain. Models follow the body's
-REALLYDAMAGED and RUBBLE states. Fog draws only the local
+for the construction clip plane inside the stock scaffold, and the fog is multiplied into terrain. Static models follow
+[condition models](MODELS.md#condition-models). Fog draws only the local
 player's view (`getShroudedStatus`): other players' objects draw and pick while a cell they
 touch is clear. Ghost objects (`W3DGhostObject`): an immobile drawn object that fogs keeps
 drawing, dimmed and unpickable, as it was when it fogged (position, damage state,
