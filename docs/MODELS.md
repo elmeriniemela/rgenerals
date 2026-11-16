@@ -416,8 +416,9 @@ checks the stock Ranger and dogwood settings and textures.
 
 `Shadow = SHADOW_VOLUME` templates (most USA vehicles, aircraft and structures) get
 `W3DVolumetricShadowManager::addShadow`'s caster. `W3DShadowGeometry::initFromHLOD`
-takes every posed mesh except skins and alpha-blended meshes without
-W3D_MESH_FLAG_CAST_SHADOW, welds exactly coincident vertices, and links each
+takes every posed mesh except skins and, without W3D_MESH_FLAG_CAST_SHADOW,
+alpha or translucent meshes (`MeshClass::Load_W3D`: a first-pass polygon shader
+that alpha-tests or blends; later passes do not count, so the Comanche's body casts), welds exactly coincident vertices, and links each
 triangle to at most three neighbors sharing an opposite-running edge (back-to-back
 faces excluded). ShadowSizeX is the sun's minimum elevation (`tan`, 45° for the
 Crusader and Humvee). The sun is 10,000 units back along the first object light.
@@ -440,7 +441,8 @@ silhouette, the extrusion length, the elevation clamp, the sun and the floor rul
 Tournament Desert's sun and camera and shows that the eye-to-ground stencil count is
 positive inside its shadow and zero outside, which fixes the camera-facing winding.
 `stock_volume_casters_and_length_scales` checks the stock caster settings. GPU
-output is unverified headlessly. Not ported: animated poses (turret, barrel and
-recoil transforms use the bind pose), the view-frustum update culling, the
+output is unverified headlessly. Not ported: animated poses (turret, barrel,
+rotor and recoil transforms use the bind pose), condition-state hidden sub-objects
+(the Comanche's unbought rocket pods cast), the view-frustum update culling, the
 player-color occluder stencil bits, alpha and additive decals, and bridge layers.
 

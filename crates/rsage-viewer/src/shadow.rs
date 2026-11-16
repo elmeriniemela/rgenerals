@@ -208,19 +208,15 @@ pub struct Caster {
     pub length_scale: f32,
 }
 impl Caster {
-    /// `W3DShadowGeometry::initFromHLOD`: every mesh except skins and alpha-blended
-    /// meshes without CAST_SHADOW.
+    /// `W3DShadowGeometry::initFromHLOD`: every mesh except skins and alpha or
+    /// translucent meshes without CAST_SHADOW.
     pub fn new(model: &rsage_assets::w3d::LoadedModel, size_x: f32) -> Self {
         let meshes = model
             .meshes
             .iter()
             .filter(|m| m.attributes & GEOMETRY_TYPE != SKIN)
             .filter(|m| {
-                let alpha = m
-                    .material
-                    .as_ref()
-                    .is_some_and(|mat| mat.shaders.iter().any(|s| s[3] != 0));
-                !alpha || m.attributes & CAST_SHADOW != 0
+                !m.material.as_ref().is_some_and(blended) || m.attributes & CAST_SHADOW != 0
             })
             .map(|m| Mesh::new(&m.positions, &m.triangles))
             .collect();
@@ -232,6 +228,21 @@ impl Caster {
                 0.0
             },
         }
+    }
+}
+
+/// `MeshClass::Load_W3D`'s `Is_Alpha() || Is_Translucent()` from the shaders the
+/// first pass's polygons use (later passes are ignored): alpha testing, or blending
+/// (a source blend other than ONE or a nonzero destination blend) without it.
+fn blended(material: &rsage_assets::w3d::Material) -> bool {
+    let used = |s: &[u8; 16]| s[12] == 1 || s[3] != 0 || s[7] != 1;
+    if material.triangle_shader_ids.is_empty() {
+        used(&material.shader)
+    } else {
+        material
+            .triangle_shader_ids
+            .iter()
+            .any(|&i| used(&material.shaders[i]))
     }
 }
 
@@ -601,7 +612,10 @@ mod tests {
     }
 
     /// Local integration: stock Crusaders and Humvees are SHADOW_VOLUME casters (the
-    /// Humvee's ShadowSizeX 45 clamps the sun to 45 degrees), Rangers use decals.
+    /// Humvee's ShadowSizeX 45 clamps the sun to 45 degrees), Rangers use decals. The
+    /// Comanche's chassis, blades and pods cast (their later passes blend, the first
+    /// does not), as does its CAST_SHADOW rotor disc; only its additive muzzle flash is
+    /// left out.
     #[test]
     fn stock_volume_casters_and_length_scales() {
         let Some(profile) = rsage_assets::profile::local() else {
@@ -618,7 +632,7 @@ mod tests {
             "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 10,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
             "objects": [object(1, "AmericaTankCrusader", 600.0), object(2, "AmericaVehicleHumvee", 700.0),
-                object(3, "AmericaInfantryRanger", 800.0)],
+                object(3, "AmericaInfantryRanger", 800.0), object(4, "AmericaVehicleComanche", 900.0)],
             "messages": [],
             "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true},
         });
@@ -634,5 +648,7 @@ mod tests {
         let humvee = casters[index("AmericaVehicleHumvee")].clone().unwrap();
         assert!((humvee.length_scale - 1.0).abs() < 1e-5);
         assert!(casters[index("AmericaInfantryRanger")].is_none());
+        let comanche = casters[index("AmericaVehicleComanche")].clone().unwrap();
+        assert_eq!(comanche.meshes.len(), 7);
     }
 }

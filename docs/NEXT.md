@@ -12,8 +12,7 @@ player, including AI, controls, visuals, effects, animation and audio
 (D32 in [DECISIONS](DECISIONS.md)).
 
 Linked two-turret and AltTurret AI stay reported boundaries for 7a. First fix the
-play-testing reports: helicopter shadows, structure repair indication and aircraft
-ammo pips. Then port upgrade-driven sub-object show/hide lists (UpgradeSubObject)
+play-testing reports: structure repair indication and aircraft ammo pips. Then port upgrade-driven sub-object show/hide lists (UpgradeSubObject)
 on USA models, layered over condition-state visibility in the original order, then
 skirmish difficulty (Easy/Hard/Brutal branches, AIData) and lobby alliances. The
 rest of the milestone 6 checklist ([PLAN](PLAN.md#milestones)) follows: animation
