@@ -698,6 +698,8 @@ pub struct View {
     pub particle_images: Vec<crate::particles::Image>,
     /// ScorchTextureClass's EXScorch01, with its stored mips.
     pub scorch_image: Option<rsage_assets::texture::Image>,
+    /// The map's W3DTreeDraw trees and bushes.
+    pub forest: crate::tree::Forest,
     /// The local player's ghost objects.
     pub ghosts: crate::ghost::Memory,
     /// Spectate: draw everything, whatever the local player sees (F toggles).
@@ -744,6 +746,7 @@ impl View {
             fog: Fog::default(),
             particle_images: vec![],
             scorch_image: None,
+            forest: Default::default(),
             ghosts: Default::default(),
             reveal: false,
             rods: Default::default(),
@@ -1175,6 +1178,13 @@ impl View {
                 .as_ref()
                 .map_or((0, &[][..]), |p| (p.scorches.revision, &p.scorches.marks)),
             heights: &self.map.terrain,
+            sway: self
+                .forest
+                .sway
+                .as_ref()
+                .map_or([[0.0; 4]; crate::tree::SWAY_TYPES + 1], |s| {
+                    s.uniform(player.world.tick())
+                }),
             particles: (&[], &[]),
             instances,
             vertices: self.animated_vertices(),
@@ -1510,6 +1520,8 @@ pub struct ModelFrame<'a> {
     /// The scorch list's revision and marks, over these heights.
     scorches: (u32, &'a [crate::scorch::Mark]),
     heights: &'a HeightMap,
+    /// This frame's tree sway (`drawTrees`), frozen while paused.
+    sway: crate::tree::SwayUniform,
     pub fog: &'a Fog,
     /// This frame's particle vertices and their batches.
     pub particles: (
@@ -1532,6 +1544,12 @@ pub struct Gpu {
     scorch_indices: wgpu::Buffer,
     scorch_count: u32,
     scorch_revision: u32,
+    sway_uniform: wgpu::Buffer,
+    tree_pipeline: wgpu::RenderPipeline,
+    tree_vertices: wgpu::Buffer,
+    tree_indices: wgpu::Buffer,
+    /// Per tree type: its texture's bind group and index range.
+    tree_draws: Vec<(wgpu::BindGroup, std::ops::Range<u32>)>,
     particles: crate::particles::Gpu,
     fog_texture: wgpu::Texture,
     fog_counts: [u32; 2],
@@ -1726,6 +1744,16 @@ impl Gpu {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 13,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
         });
         // The fog texture exists from the first frame; its size is the shroud grid's.
@@ -1857,6 +1885,11 @@ impl Gpu {
             contents: bytemuck::cast_slice(&[0.0f32; 4]),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
+        let sway_uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("tree sway"),
+            contents: bytemuck::cast_slice(&[[0.0f32; 4]; crate::tree::SWAY_TYPES + 1]),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
         let pulse_uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("terrain dynamic lights"),
             contents: bytemuck::cast_slice(&[[0.0f32; 4]; crate::light::MAX_ENABLED * 2 + 1]),
@@ -1926,6 +1959,10 @@ impl Gpu {
                         binding: 12,
                         resource: pulse_uniform.as_entire_binding(),
                     },
+                    wgpu::BindGroupEntry {
+                        binding: 13,
+                        resource: sway_uniform.as_entire_binding(),
+                    },
                 ],
             })
         };
@@ -1940,6 +1977,52 @@ impl Gpu {
             "terrain scorch marks",
             &scorch_texture.create_view(&Default::default()),
         );
+        let object_lights = view
+            .map
+            .terrain
+            .world
+            .lighting
+            .as_ref()
+            .and_then(|l| l.current())
+            .map(|(_, objects)| *objects)
+            .unwrap_or_default();
+        let (tree_vertices, tree_indices, tree_ranges) = view.forest.mesh(&object_lights);
+        let tree_draws: Vec<_> = view
+            .forest
+            .types
+            .iter()
+            .zip(tree_ranges)
+            .map(|((draw, _, image), range)| {
+                let texture = noise_texture_upload(device, queue, image.as_ref(), &draw.texture);
+                (
+                    make_bind("tree texture", &texture.create_view(&Default::default())),
+                    range,
+                )
+            })
+            .collect();
+        let tree_vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("tree vertices"),
+            contents: bytemuck::cast_slice(if tree_vertices.is_empty() {
+                &[crate::tree::Vertex {
+                    position: [0.0; 3],
+                    color: [0.0; 3],
+                    uv: [0.0; 2],
+                    sway: [0.0; 3],
+                }][..]
+            } else {
+                &tree_vertices
+            }),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let tree_indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("tree indices"),
+            contents: bytemuck::cast_slice(if tree_indices.is_empty() {
+                &[0u32; 3][..]
+            } else {
+                &tree_indices
+            }),
+            usage: wgpu::BufferUsages::INDEX,
+        });
         let scorch_vertices = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("terrain scorch vertices"),
             size: (crate::scorch::MAX_VERTICES * std::mem::size_of::<Vertex>()) as u64,
@@ -2024,6 +2107,44 @@ impl Gpu {
         let extra_blend_pipeline = make_pipeline("vs_static", "fs_extra_blend", true);
         // drawScorches: _PresetAlphaShader, after the extra blends and before shroud.
         let scorch_pipeline = make_pipeline("vs_scorch", "fs_scorch", true);
+        // drawTrees' detailAlphaShader: LEQUAL with depth writes, SRCALPHA/INVSRCALPHA
+        // and alpha testing (in fs_tree), modulated by the shroud.
+        let tree_layout = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<crate::tree::Vertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &crate::tree::VERTEX_ATTRIBUTES,
+        };
+        let tree_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("map trees"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_tree"),
+                compilation_options: Default::default(),
+                buffers: std::slice::from_ref(&tree_layout),
+            },
+            primitive: Default::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_tree"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
         let model = model.map(|(m, plan)| {
             crate::model::Gpu::new(device, queue, format, &layout, &shader, m, plan)
         });
@@ -2057,6 +2178,11 @@ impl Gpu {
             scorch_indices,
             scorch_count: 0,
             scorch_revision: 0,
+            sway_uniform,
+            tree_pipeline,
+            tree_vertices,
+            tree_indices,
+            tree_draws,
             texture_bind,
             empty_bind,
             pipeline,
@@ -2107,6 +2233,7 @@ impl Gpu {
             pulses,
             scorches: (scorch_revision, marks),
             heights,
+            sway,
             particles: (particle_vertices, particle_batches),
             extra_vertices,
             fog,
@@ -2117,6 +2244,7 @@ impl Gpu {
         } = model_frame;
         queue.write_buffer(&self.cloud_uniform, 0, bytemuck::cast_slice(&cloud_offset));
         queue.write_buffer(&self.pulse_uniform, 0, bytemuck::cast_slice(&pulses));
+        queue.write_buffer(&self.sway_uniform, 0, bytemuck::cast_slice(&sway));
         if scorch_revision != self.scorch_revision {
             let (vertices, indices) = crate::scorch::mesh(marks, heights);
             let vertices: Vec<Vertex> = vertices
@@ -2215,6 +2343,16 @@ impl Gpu {
             pass.set_vertex_buffer(0, self.scorch_vertices.slice(..));
             pass.set_index_buffer(self.scorch_indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..self.scorch_count, 0, 0..1);
+            pass.set_bind_group(2, &self.texture_bind, &[]);
+        }
+        if !self.show_grid && !self.tree_draws.is_empty() {
+            pass.set_pipeline(&self.tree_pipeline);
+            pass.set_vertex_buffer(0, self.tree_vertices.slice(..));
+            pass.set_index_buffer(self.tree_indices.slice(..), wgpu::IndexFormat::Uint32);
+            for (bind, range) in &self.tree_draws {
+                pass.set_bind_group(2, bind, &[]);
+                pass.draw_indexed(range.clone(), 0, 0..1);
+            }
             pass.set_bind_group(2, &self.texture_bind, &[]);
         }
         for ((m, instances), vertices) in self.static_models.iter().zip(extra).zip(&extra_vertices)
@@ -2668,6 +2806,6 @@ mod tests {
             .collect::<Vec<_>>();
         let mut bindings = bindings;
         bindings.sort();
-        assert_eq!(bindings, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+        assert_eq!(bindings, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
     }
 }

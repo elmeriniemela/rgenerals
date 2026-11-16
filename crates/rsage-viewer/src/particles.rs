@@ -900,9 +900,9 @@ fn last<'a>(fields: &'a [Entry], token: &str) -> Option<&'a Value> {
 }
 
 /// `GameClientRandomValueReal` from a client-only generator.
-struct Random(u64);
+pub(crate) struct Random(pub(crate) u64);
 impl Random {
-    fn real(&mut self, low: f32, high: f32) -> f32 {
+    pub(crate) fn real(&mut self, low: f32, high: f32) -> f32 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
@@ -913,7 +913,7 @@ impl Random {
         if r.0 == r.1 { r.0 } else { self.real(r.0, r.1) }
     }
     /// `GameClientRandomValue`: an integer in `low..=high`.
-    fn int(&mut self, low: i32, high: i32) -> i32 {
+    pub(crate) fn int(&mut self, low: i32, high: i32) -> i32 {
         let span = (high - low + 1) as f32;
         low + ((self.real(0.0, 1.0) * span) as i32).min(high - low)
     }

@@ -14,8 +14,8 @@ pub struct ActorView {
     pub position: Option<[f32; 3]>,
     pub within_range: Option<bool>,
 }
-/// Everything with a model draws; map objects without one (trees are W3DTreeDraw, not
-/// ported) are simulated only.
+/// Everything with a model draws; map objects without one (W3DTreeDraw trees draw
+/// with the terrain's tree buffer) are not drawn as models.
 pub fn presented(core: &rsage_sim::objects::World, actor: &rsage_sim::Actor) -> bool {
     actor.player < rsage_sim::objects::MAP_PLAYER_BASE
         || core

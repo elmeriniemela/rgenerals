@@ -223,6 +223,9 @@ pub struct Material {
     pub triangle_texture_ids: Vec<usize>,
     #[serde(skip)]
     pub uvs: Vec<[f32; 2]>,
+    /// The first pass's W3D_CHUNK_DCG vertex colors (RGBA), when stored.
+    #[serde(skip)]
+    pub colors: Vec<[u8; 4]>,
 }
 impl Material {
     pub fn additive(&self) -> bool {
@@ -343,9 +346,14 @@ fn material(
         .iter()
         .find(|c| c.id == 0x38)
         .ok_or_else(|| Error("W3D material pass missing".into()))?;
-    // W3D_CHUNK_DCG/DIG/SCG per-vertex colors are read past: the static preview keeps
-    // the vertex material's colors.
+    // W3D_CHUNK_DCG colors are kept for W3DTreeBuffer's lighting; DIG/SCG are read
+    // past, and model draws keep the vertex material's colors.
     only(pass, &[0x39, 0x3a, 0x3b, 0x3c, 0x3e, 0x48])?;
+    let colors = match pass.children.iter().find(|c| c.id == 0x3b) {
+        Some(dcg) if dcg.data.len() == nv * 4 => dcg.data.as_chunks::<4>().0.to_vec(),
+        Some(_) => return Err(Error("W3D vertex color size mismatch".into())),
+        None => vec![],
+    };
     let triangle_shader_ids = material_ids(pass.one(0x3a)?.data, nt, shaders.len())?;
     for &id in &triangle_shader_ids {
         let shader = &shaders[id];
@@ -507,6 +515,7 @@ fn material(
         texture_names,
         triangle_texture_ids,
         uvs,
+        colors,
     }))
 }
 #[derive(Debug, Serialize)]

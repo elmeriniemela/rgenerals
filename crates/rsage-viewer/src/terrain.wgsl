@@ -96,6 +96,27 @@ fn terrain_vertex(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, blend_u
     out.color=clamp(camera.terrain.ambient.rgb+camera.terrain.diffuse[0].rgb*0.5, vec3<f32>(0.0), vec3<f32>(1.0));
     return out;
 }
+// W3DTreeBuffer's sway per type (0 is c8's no sway), in game axes.
+struct Sway { waves: array<vec4<f32>, 11>, };
+@group(2) @binding(13) var<uniform> sway: Sway;
+// Trees.nvv: skew each vertex by its height above the tree base times its type's wave,
+// scale the lit color by the darkening factor; the shroud maps the unswayed position.
+@vertex fn vs_tree(@location(0) position: vec3<f32>, @location(1) color: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) tree: vec3<f32>) -> Out {
+    let wave = sway.waves[u32(tree.x)].xyz;
+    let moved = position + (position.y - tree.z) * vec3<f32>(wave.x, wave.z, wave.y);
+    var out = project(moved, vec3<f32>(0.0, 1.0, 0.0));
+    out.color = color * tree.y;
+    out.uv = uv;
+    out.fog_uv = (position.xz - fog_transform.xy) * fog_transform.zw;
+    return out;
+}
+// detailAlphaShader: texture times diffuse, alpha tested at 0x60, times the shroud.
+@fragment fn fs_tree(in: Out) -> @location(0) vec4<f32> {
+    let texel = textureSample(terrain_texture, terrain_sampler, in.uv);
+    if texel.a < 96.0 / 255.0 { discard; }
+    let fog = textureSample(fog_texture, fog_sampler, in.fog_uv).r;
+    return vec4<f32>(texel.rgb * in.color * fog, texel.a);
+}
 // Extra blend tiles take getStaticDiffuse: dynamic lights do not reach them.
 @vertex fn vs_static(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) blend_uv: vec2<f32>, @location(4) blend_alpha: f32, @location(5) classification: f32) -> Out {
     return terrain_vertex(position, normal, uv, blend_uv, blend_alpha, classification);

@@ -279,10 +279,44 @@ cloud state into the existing draw path, and shader validation remains headless.
 Runtime time-of-day/texture overrides, reflections and host graphics preferences
 remain outside this path; GPU and retail visual comparison remain unverified.
 
+## Trees and bushes
+
+Map ObjectsList objects whose template has a `W3DTreeDraw` go to the tree buffer in
+map order. `GameLogic::startNewGame` gives OPTIMIZED_TREE objects only a client
+drawable and others an object; both reach `reactToTransformChange` at the map
+location raised to the logical ground, with their angle. Road and bridge pieces and
+the origin are skipped. `addTree` uses the template's asset Scale (instance
+fuzziness is not applied at load). `addTreeType` keeps one type per
+ModelName/TextureName pair: the model's first posed mesh with its vertex material's
+emissive and W3D_CHUNK_DCG vertex colors, and the TextureName image with its mips.
+`loadTreesInVertexAndIndexBuffers` rotates, scales and offsets each tree's vertices,
+clamps UVs to 0..1 and lights each vertex with `doLighting`: the first object light's
+ambient plus emissive plus each object light's clamped N·L diffuse, clamped, times the
+vertex color. The original buffer limits apply (4,000 trees, 30,000 vertices, 60,000
+indices). Each type then draws its index range with its own texture instead of one
+packed atlas.
+
+`updateSway` builds the 100-entry breeze table from ScriptEngine's default BreezeInfo
+(direction π/3, intensity and lean 0.07·π/4, a 150-frame period, randomness 0.2). Every
+tree gets sway type 1–10, and each type gets a randomized step and factor. Each
+unpaused frame (logic frames stand in for render frames) advances a type's offset,
+wrapping by 99, and lerps the table. `Trees.nvv` skews each vertex by its height above
+the tree base times its type's wave and scales the color by the darkening factor; the
+shroud maps the unswayed position. `detailAlphaShader` draws after the scorches:
+texture times color, alpha tested at 0x60, alpha blended with depth writes and
+less-or-equal depth, times the shroud. Back faces are drawn, as for models.
+
+Synthetic `tree::tests` check `doLighting` and the sway table and wrap.
+`stock_tournament_desert_trees_and_bushes_load_with_textures` loads Tournament
+Desert's 300+ trees and bushes, their types, textures, buffer limits and ground
+placement. Not ported: push-aside, toppling, sinking and ToppleFX/BounceFX when
+units crush trees, removal of trees under new construction, decal shadows
+(DoShadow), the breeze script action and camera-distance sort order.
+
 ## Remaining scope
 
 Custom blend edges, cliff UV adjustment/triangulation, dynamic lights on models, water,
-roads (`W3DRoadBuffer`), trees and bushes (`W3DTreeBuffer`), tread tracks, props and complete map semantics remain open.
+roads (`W3DRoadBuffer`), tree toppling and shadows, tread tracks, props and complete map semantics remain open.
 The render mesh never feeds gameplay; gameplay uses the
 [logical ground terrain](#logical-ground-terrain-provider).
 

@@ -130,7 +130,7 @@ mesh appears on shots and health zero tints gray. Presented templates without a 
 draw module, and loaded templates whose model fails to load, stop preparation with
 an error naming the template (and model for load failures). Supply piles use
 W3DSupplyDraw as a static full pile; depletion box hiding is not ported. Map ObjectsList objects with
-a model draw too (trees use W3DTreeDraw, which is not ported).
+a model draw too; trees and bushes use W3DTreeDraw ([TERRAIN](TERRAIN.md#trees-and-bushes)).
 
 ## Host/core boundary
 

@@ -15,6 +15,7 @@ mod rifle;
 mod scene;
 mod scorch;
 mod terrain;
+mod tree;
 mod ui_art;
 
 use clap::Parser;
@@ -1234,6 +1235,18 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         .ok()
         .map(|t| t.image);
     player.particles = Some(particles::Particles::new(Arc::new(library)));
+    let core = player.world.core();
+    let ground = |x: f32, y: f32| {
+        core.terrain()
+            .and_then(|t| t.sample(x, y).ok())
+            .map_or(0.0, |s| s.height)
+    };
+    terrain.forest = tree::Forest::load(
+        &catalog,
+        &terrain.map.terrain.world.objects,
+        &ground,
+        &mut |d| tree::load_type(vfs, d),
+    );
     let audio = audio::Audio::new(vfs, audio::Bank::load(&catalog, &player.templates)?, true);
     let cursors = cursor::Bank::load(&player.control_bar, vfs)?;
     let name = path.display().to_string();
