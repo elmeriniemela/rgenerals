@@ -700,6 +700,8 @@ pub struct View {
     pub scorch_image: Option<rsage_assets::texture::Image>,
     /// The map's W3DTreeDraw trees and bushes.
     pub forest: crate::tree::Forest,
+    /// TrackMarks textures by lowercase name.
+    pub track_images: std::collections::HashMap<String, rsage_assets::texture::Image>,
     /// The map's roads and each road type's texture.
     pub roads: (
         crate::road::Roads,
@@ -753,6 +755,7 @@ impl View {
             scorch_image: None,
             forest: Default::default(),
             roads: Default::default(),
+            track_images: Default::default(),
             ghosts: Default::default(),
             reveal: false,
             rods: Default::default(),
@@ -1192,6 +1195,7 @@ impl View {
                     s.uniform(player.world.tick())
                 }),
             forest: &player.forest,
+            tracks: &player.tracks,
             particles: (&[], &[]),
             instances,
             vertices: self.animated_vertices(),
@@ -1531,6 +1535,7 @@ pub struct ModelFrame<'a> {
     sway: crate::tree::SwayUniform,
     /// The live trees (pushed, toppled, sunk).
     forest: &'a crate::tree::Forest,
+    tracks: &'a crate::tracks::Tracks,
     pub fog: &'a Fog,
     /// This frame's particle vertices and their batches.
     pub particles: (
@@ -1560,6 +1565,14 @@ pub struct Gpu {
     /// Per tree type: its texture's bind group and index range.
     tree_draws: Vec<(wgpu::BindGroup, std::ops::Range<u32>)>,
     tree_revision: u32,
+    track_pipeline: wgpu::RenderPipeline,
+    track_vertices: wgpu::Buffer,
+    track_indices: wgpu::Buffer,
+    /// TrackMarks texture bind groups by name.
+    track_binds: std::collections::HashMap<String, wgpu::BindGroup>,
+    /// This frame's tracks: texture and index range.
+    track_draws: Vec<(String, std::ops::Range<u32>)>,
+    track_revision: Option<u32>,
     road_vertices: wgpu::Buffer,
     road_indices: wgpu::Buffer,
     /// Road types in drawRoads order: texture bind group and index range.
@@ -2020,6 +2033,32 @@ impl Gpu {
         queue.write_buffer(&tree_vertex_buffer, 0, bytemuck::cast_slice(&tree_vertices));
         queue.write_buffer(&tree_index_buffer, 0, bytemuck::cast_slice(&tree_indices));
         let (tree_vertices, tree_indices) = (tree_vertex_buffer, tree_index_buffer);
+        let track_binds = view
+            .track_images
+            .iter()
+            .map(|(name, image)| {
+                let texture = noise_texture_upload(device, queue, Some(image), name);
+                (
+                    name.clone(),
+                    make_bind("track texture", &texture.create_view(&Default::default())),
+                )
+            })
+            .collect();
+        let track_vertices = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("terrain tracks"),
+            size: (crate::tracks::MAX_TRACKS
+                * crate::tracks::MAX_EDGES
+                * 2
+                * std::mem::size_of::<Vertex>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let track_indices = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("terrain track indices"),
+            size: (crate::tracks::MAX_TRACKS * (crate::tracks::MAX_EDGES - 1) * 6 * 4) as u64,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let (mut road_vertices, mut road_indices, mut road_draws) = (vec![], vec![], vec![]);
         let (roads, road_images) = &view.roads;
         for t in roads.draw_order() {
@@ -2157,6 +2196,8 @@ impl Gpu {
         let extra_blend_pipeline = make_pipeline("vs_static", "fs_extra_blend", true);
         // drawScorches: _PresetAlphaShader, after the extra blends and before shroud.
         let scorch_pipeline = make_pipeline("vs_scorch", "fs_scorch", true);
+        // TerrainTracksRenderObjClassSystem::flush: _PresetAlphaShader, PRELIT_DIFFUSE.
+        let track_pipeline = make_pipeline("vs_track", "fs_track", true);
         // drawTrees' detailAlphaShader: LEQUAL with depth writes, SRCALPHA/INVSRCALPHA
         // and alpha testing (in fs_tree), modulated by the shroud.
         let tree_layout = wgpu::VertexBufferLayout {
@@ -2234,6 +2275,12 @@ impl Gpu {
             tree_indices,
             tree_draws,
             tree_revision: view.forest.revision,
+            track_pipeline,
+            track_vertices,
+            track_indices,
+            track_binds,
+            track_draws: vec![],
+            track_revision: None,
             road_vertices,
             road_indices,
             road_draws,
@@ -2289,6 +2336,7 @@ impl Gpu {
             heights,
             sway,
             forest,
+            tracks,
             particles: (particle_vertices, particle_batches),
             extra_vertices,
             fog,
@@ -2300,6 +2348,24 @@ impl Gpu {
         queue.write_buffer(&self.cloud_uniform, 0, bytemuck::cast_slice(&cloud_offset));
         queue.write_buffer(&self.pulse_uniform, 0, bytemuck::cast_slice(&pulses));
         queue.write_buffer(&self.sway_uniform, 0, bytemuck::cast_slice(&sway));
+        if self.track_revision != Some(tracks.revision) {
+            let (v, i, draws) = tracks.mesh();
+            let v: Vec<Vertex> = v
+                .iter()
+                .map(|(p, uv, a)| Vertex {
+                    position: [p[0], p[2], p[1]],
+                    normal: [0.0, 1.0, 0.0],
+                    uv: *uv,
+                    blend_uv: *uv,
+                    blend_alpha: *a,
+                    classification: -1.0,
+                })
+                .collect();
+            queue.write_buffer(&self.track_vertices, 0, bytemuck::cast_slice(&v));
+            queue.write_buffer(&self.track_indices, 0, bytemuck::cast_slice(&i));
+            self.track_draws = draws;
+            self.track_revision = Some(tracks.revision);
+        }
         if forest.revision != self.tree_revision && forest.types.len() == self.tree_draws.len() {
             let (vertices, indices, ranges) = forest.mesh();
             queue.write_buffer(&self.tree_vertices, 0, bytemuck::cast_slice(&vertices));
@@ -2419,6 +2485,18 @@ impl Gpu {
             pass.set_vertex_buffer(0, self.scorch_vertices.slice(..));
             pass.set_index_buffer(self.scorch_indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..self.scorch_count, 0, 0..1);
+            pass.set_bind_group(2, &self.texture_bind, &[]);
+        }
+        if !self.show_grid && !self.track_draws.is_empty() {
+            pass.set_pipeline(&self.track_pipeline);
+            pass.set_vertex_buffer(0, self.track_vertices.slice(..));
+            pass.set_index_buffer(self.track_indices.slice(..), wgpu::IndexFormat::Uint32);
+            for (name, range) in &self.track_draws {
+                if let Some(bind) = self.track_binds.get(name) {
+                    pass.set_bind_group(2, bind, &[]);
+                    pass.draw_indexed(range.clone(), 0, 0..1);
+                }
+            }
             pass.set_bind_group(2, &self.texture_bind, &[]);
         }
         if !self.show_grid && !self.tree_draws.is_empty() {

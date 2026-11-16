@@ -28,6 +28,8 @@ pub struct Playback {
     pub clouds: crate::terrain::Clouds,
     /// The map's trees as units push and topple them (presentation only).
     pub forest: crate::tree::Forest,
+    /// Tread and tire marks (presentation only).
+    pub tracks: crate::tracks::Tracks,
     initial: World,
     credit: u128,
     speed: usize,
@@ -57,6 +59,7 @@ impl Playback {
             particles: None,
             clouds: Default::default(),
             forest: Default::default(),
+            tracks: Default::default(),
             rifle: None,
             static_anim: vec![],
             templates: prepared.templates,
@@ -90,6 +93,7 @@ impl Playback {
         self.cues.clear();
         self.clouds = Default::default();
         self.forest.reset();
+        self.tracks.reset();
         if let Some(particles) = &mut self.particles {
             particles.reset();
         }
@@ -137,6 +141,7 @@ impl Playback {
                 .filter(|c| start > 0 || !matches!(c, crate::audio::Cue::Create(_))),
         );
         let tree_fx = self.forest.step(self.world.core(), self.local);
+        self.tracks.step(self.world.core(), self.local);
         if let Some(particles) = &mut self.particles {
             let scene = crate::particles::Scene {
                 core: self.world.core(),

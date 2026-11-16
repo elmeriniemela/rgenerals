@@ -374,10 +374,38 @@ DirtRoad4, Sidewalk, DirtPath1 and GravelRoad pieces, their curves, textures and
 limits. Not ported: dynamically lit road retessellation (compiled out in the
 original), bridges (Tournament Desert has none) and view-window road culling.
 
+## Tread tracks
+
+Drawables whose W3DModelDraw has TrackMarks (stock USA: Crusader, Paladin,
+Microwave, Tomahawk and Sentry Drone tread marks; Humvee, Ambulance, Avenger and
+Dozer tire marks) bind one of MaxTerrainTracks (100) tracks when created
+(`bindTrack`). The width is `computeTrackSpacing`'s distance between the TREADFX01 and
+TREADFX02 bones plus 4, else 14, and edges are spaced one cell apart. Each transform
+change (`reactToTransformChange`) adds an edge (`addEdgeToTrack`). The first point
+only anchors, and an edge needs a point a cell from the anchor. It goes across the
+travel direction against the ground normal at half the width each side, 2 units up,
+with alternating V; it is transparent after a restart, while the track is still short,
+or after the vehicle was more than 9 above the ground (`setAirborne`). A fogged or
+stealthed owner caps the track instead (`addCapEdgeToTrack`, a transparent end edge).
+The High StaticGameLOD limits apply: 100 edges, the oldest edges past 25 fading out,
+and each edge fading over 60,000 ms of sync time (1000/30 ms per logic frame).
+`update` keeps the original walk, in which a faded edge drops the oldest edge while
+the walk continues. A destroyed owner unbinds its track, which is released once
+empty. `flush` draws each track of two or more edges as one strip, newest bound
+first, with `_PresetAlphaShader` and the scorch light (first terrain ambient plus
+half its diffuse) times the edge alpha, after the scorches and before the shroud.
+
+Source-derived synthetic `tracks::tests` check edge spacing, width, height, UVs and
+restart alphas, caps, distance and time fades, removal and release.
+`stock_crusader_lays_tread_marks` drives a Crusader across Tournament Desert and
+checks its TREADFX width and the EXTnkTrack strip. Not ported: bridge layers'
+height offset, rebinding after the pool fills, the TrackMarks LOD switch
+(MakeTrackMarks stays on) and view culling.
+
 ## Remaining scope
 
 Custom blend edges, cliff UV adjustment/triangulation, dynamic lights on models, water,
-bridges, shadows, tread tracks, props and complete map semantics remain open.
+bridges, shadows, props and complete map semantics remain open.
 The render mesh never feeds gameplay; gameplay uses the
 [logical ground terrain](#logical-ground-terrain-provider).
 

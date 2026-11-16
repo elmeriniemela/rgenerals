@@ -16,6 +16,7 @@ mod road;
 mod scene;
 mod scorch;
 mod terrain;
+mod tracks;
 mod tree;
 mod ui_art;
 
@@ -1260,6 +1261,18 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
         &mut |d| tree::load_type(vfs, d),
     );
     player.forest = terrain.forest.clone();
+    player.tracks = tracks::Tracks::load(&catalog, &player.templates, &mut |model| {
+        rsage_assets::w3d::pristine_bones(
+            vfs,
+            &format!("art/w3d/{}.w3d", model.to_ascii_lowercase()),
+        )
+        .unwrap_or_default()
+    });
+    for name in player.tracks.kinds.iter().flatten().map(|(t, _)| t.clone()) {
+        if let Ok(t) = rsage_assets::texture::load_mipmapped(vfs, &name) {
+            terrain.track_images.insert(name, t.image);
+        }
+    }
     let audio = audio::Audio::new(vfs, audio::Bank::load(&catalog, &player.templates)?, true);
     let cursors = cursor::Bank::load(&player.control_bar, vfs)?;
     let name = path.display().to_string();

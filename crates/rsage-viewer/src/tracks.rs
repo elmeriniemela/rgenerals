@@ -1,0 +1,478 @@
+//! Tread and tire marks: `TerrainTracksRenderObjClass` and its system, fed by
+//! `W3DModelDraw::reactToTransformChange` for drawables with TrackMarks.
+use rsage_assets::data::{Catalog, Value};
+use std::collections::HashMap;
+
+/// GameData MaxTerrainTracks and the High StaticGameLOD's MaxTankTrackEdges,
+/// MaxTankTrackOpaqueEdges and MaxTankTrackFadeDelay (ms).
+pub const MAX_TRACKS: usize = 100;
+pub const MAX_EDGES: usize = 100;
+const OPAQUE_EDGES: usize = 25;
+const FADE_DELAY: f32 = 60000.0;
+/// `DEFAULT_TRACK_SPACING` (the width without TREADFX bones) and `DEFAULT_TRACK_WIDTH`.
+const DEFAULT_SPACING: f32 = 10.0 * 1.4;
+const DEFAULT_WIDTH: f32 = 4.0;
+/// bindTrack's edge spacing, 1.0 * MAP_XY_FACTOR.
+const LENGTH: f32 = 10.0;
+
+/// A model's pristine bone translations by lowercase name.
+pub type Bones = Vec<(String, [f32; 3])>;
+/// Track vertices (game position, uv, alpha), indices, and per-track texture and range.
+pub type Mesh = (
+    Vec<([f32; 3], [f32; 2], f32)>,
+    Vec<u32>,
+    Vec<(String, std::ops::Range<u32>)>,
+);
+
+/// One `edgeInfo`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Edge {
+    ends: [[f32; 3]; 2],
+    uvs: [[f32; 2]; 2],
+    time: f32,
+    alpha: f32,
+}
+
+/// One `TerrainTracksRenderObjClass`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Track {
+    pub texture: String,
+    owner: Option<u32>,
+    width: f32,
+    edges: Vec<Edge>,
+    bottom: usize,
+    top: usize,
+    active: usize,
+    total: u32,
+    anchor: [f32; 3],
+    have_anchor: bool,
+    have_cap: bool,
+    airborne: bool,
+}
+impl Track {
+    fn new(texture: &str, width: f32, owner: u32) -> Self {
+        Track {
+            texture: texture.to_owned(),
+            owner: Some(owner),
+            width,
+            edges: vec![
+                Edge {
+                    ends: [[0.0; 3]; 2],
+                    uvs: [[0.0; 2]; 2],
+                    time: 0.0,
+                    alpha: 0.0,
+                };
+                MAX_EDGES
+            ],
+            bottom: 0,
+            top: 0,
+            active: 0,
+            total: 0,
+            anchor: [0.0, 1.0, 2.25],
+            have_anchor: false,
+            have_cap: true,
+            airborne: false,
+        }
+    }
+    /// The shared tail of addEdgeToTrack and addCapEdgeToTrack: a new edge across
+    /// the direction from the last anchor, at the terrain's normal, raised 2 units,
+    /// with alternating V.
+    fn push(&mut self, at: [f32; 3], normal: [f32; 3], time: f32, alpha: f32) {
+        if self.active >= MAX_EDGES {
+            self.bottom = (self.bottom + 1) % MAX_EDGES;
+            self.active -= 1;
+        }
+        if self.top >= MAX_EDGES {
+            self.top = 0;
+        }
+        let mut dir = [at[0] - self.anchor[0], at[1] - self.anchor[1], 0.0];
+        let len = (dir[0] * dir[0] + dir[1] * dir[1]).sqrt();
+        if len > 0.0 {
+            dir = [dir[0] / len, dir[1] / len, 0.0];
+        }
+        // vX = vDir x vZ.
+        let x = [
+            dir[1] * normal[2] - dir[2] * normal[1],
+            dir[2] * normal[0] - dir[0] * normal[2],
+            dir[0] * normal[1] - dir[1] * normal[0],
+        ];
+        let half = self.width * 0.5;
+        let v = if self.total & 1 != 0 { 0.0 } else { 1.0 };
+        let mut ends = [[0.0; 3]; 2];
+        for (k, s) in [(0, -1.0), (1, 1.0)] {
+            ends[k] = [
+                at[0] + s * half * x[0],
+                at[1] + s * half * x[1],
+                at[2] + s * half * x[2] + 2.0,
+            ];
+        }
+        self.edges[self.top] = Edge {
+            ends,
+            uvs: [[0.0, v], [1.0, v]],
+            time,
+            alpha,
+        };
+        self.anchor = at;
+        self.active += 1;
+        self.total += 1;
+        self.top += 1;
+    }
+    /// `addEdgeToTrack`: the first point only anchors; later points at least LENGTH
+    /// from the anchor add an edge, transparent after a restart or while short.
+    fn add_edge(&mut self, at: [f32; 3], normal: [f32; 3], time: f32) {
+        if !self.have_anchor {
+            self.anchor = at;
+            self.have_anchor = true;
+            self.airborne = true;
+            self.have_cap = true;
+            return;
+        }
+        self.have_cap = false;
+        let d = [0, 1, 2].map(|k| at[k] - self.anchor[k]);
+        if d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < LENGTH * LENGTH {
+            return;
+        }
+        let alpha = if self.airborne || self.active <= 1 {
+            0.0
+        } else {
+            1.0
+        };
+        self.airborne = false;
+        self.push(at, normal, time, alpha);
+    }
+    /// `addCapEdgeToTrack`: end the track with a transparent edge (or make the last
+    /// one transparent when too close), so it can resume elsewhere.
+    fn add_cap(&mut self, at: [f32; 3], normal: [f32; 3], time: f32) {
+        if self.have_cap {
+            return;
+        }
+        if self.active == 1 {
+            self.have_cap = true;
+            self.have_anchor = false;
+            return;
+        }
+        let d = [0, 1, 2].map(|k| at[k] - self.anchor[k]);
+        if d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < LENGTH * LENGTH {
+            let last = if self.top == 0 {
+                MAX_EDGES - 1
+            } else {
+                self.top - 1
+            };
+            self.edges[last].alpha = 0.0;
+        } else {
+            self.push(at, normal, time, 0.0);
+        }
+        self.have_cap = true;
+        self.have_anchor = false;
+    }
+}
+
+/// `TerrainTracksRenderObjClassSystem`: bound tracks, newest first.
+#[derive(Debug, Clone, Default)]
+pub struct Tracks {
+    /// Per ThingTemplate index: its W3DModelDraw TrackMarks texture and track width.
+    pub kinds: Vec<Option<(String, f32)>>,
+    pub tracks: Vec<Track>,
+    /// Each tracked object's last position and angle (reactToTransformChange).
+    seen: HashMap<u32, ([f32; 3], f32)>,
+    pub revision: u32,
+}
+impl Tracks {
+    /// TrackMarks per template, with `computeTrackSpacing`'s width: the distance
+    /// between the TREADFX01 and TREADFX02 bones plus DEFAULT_TRACK_WIDTH.
+    pub fn load(
+        catalog: &Catalog,
+        templates: &[rsage_sim::objects::ThingTemplate],
+        bones: &mut dyn FnMut(&str) -> Bones,
+    ) -> Self {
+        let things = rsage_assets::data::Things::build(catalog).ok();
+        let kinds = templates
+            .iter()
+            .map(|t| {
+                let thing = things.as_ref()?.get(&t.name)?;
+                let texture = thing.draws.iter().find_map(|d| {
+                    d.module
+                        .fields
+                        .iter()
+                        .rev()
+                        .find(|e| e.token == "TrackMarks")
+                        .map(|e| match &e.value {
+                            Value::Str(s) => s.clone(),
+                            v => crate::particles::tokens(v)
+                                .first()
+                                .cloned()
+                                .unwrap_or_default(),
+                        })
+                })?;
+                if texture.is_empty() {
+                    return None;
+                }
+                let model = t.draw.as_ref().map(|d| d.model.clone()).unwrap_or_default();
+                let b = bones(&model);
+                let find = |n: &str| b.iter().find(|(k, _)| k == n).map(|(_, p)| *p);
+                let width = match (find("treadfx01"), find("treadfx02")) {
+                    (Some(l), Some(r)) => {
+                        let d = [r[0] - l[0], r[1] - l[1], r[2] - l[2]];
+                        (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() + DEFAULT_WIDTH
+                    }
+                    _ => DEFAULT_SPACING,
+                };
+                Some((texture.to_ascii_lowercase(), width))
+            })
+            .collect();
+        Tracks {
+            kinds,
+            ..Default::default()
+        }
+    }
+    pub fn reset(&mut self) {
+        self.tracks.clear();
+        self.seen.clear();
+        self.revision = self.revision.wrapping_add(1);
+    }
+    /// One frame (logic frames stand in for render frames; sync time is 1000/30 ms per
+    /// frame): bind new tracked drawables (`bindTrack`, while a module is free),
+    /// unbind destroyed ones, feed each moved one (`reactToTransformChange`: a cap
+    /// while fogged or stealthed, else an edge, restarting when airborne), then the
+    /// system's `update` fade.
+    pub fn step(&mut self, core: &rsage_sim::objects::World, local: Option<u32>) {
+        let before = (self.tracks.clone(), self.revision);
+        let time = core.tick() as f32 * 1000.0 / 30.0;
+        let live: Vec<u32> = core.objects().map(|o| o.actor.id).collect();
+        for t in &mut self.tracks {
+            if t.owner.is_some_and(|id| !live.contains(&id)) {
+                t.owner = None; // unbindTrack
+            }
+        }
+        self.seen.retain(|id, _| live.contains(id));
+        for o in core.objects() {
+            let Some((texture, width)) = self.kinds.get(o.template).cloned().flatten() else {
+                continue;
+            };
+            let id = o.actor.id;
+            let angle = core
+                .partition()
+                .and_then(|p| p.entry(id))
+                .map_or(0.0, |e| e.angle);
+            let index = match self.tracks.iter().position(|t| t.owner == Some(id)) {
+                Some(i) => i,
+                None if self.tracks.len() < MAX_TRACKS && !self.seen.contains_key(&id) => {
+                    self.tracks.insert(0, Track::new(&texture, width, id));
+                    0
+                }
+                None => {
+                    self.seen.insert(id, (o.position, angle));
+                    continue;
+                }
+            };
+            let moved = self.seen.insert(id, (o.position, angle)) != Some((o.position, angle));
+            if !moved {
+                continue;
+            }
+            let (x, y) = (o.position[0], o.position[1]);
+            let sample = core.terrain().and_then(|t| t.sample(x, y).ok());
+            let (ground, normal) = sample.map_or((0.0, [0.0, 0.0, 1.0]), |s| (s.height, s.normal));
+            let at = [x, y, ground];
+            let obscured = local.is_some_and(|p| {
+                crate::ghost::mobile_status(core, p, id) > crate::ghost::Status::Partial
+            }) || core.stealthed(id);
+            let track = &mut self.tracks[index];
+            if obscured {
+                track.add_cap(at, normal, time);
+            } else {
+                if o.position[2] - ground > 9.0 {
+                    track.airborne = true; // setAirborne
+                }
+                track.add_edge(at, normal, time);
+            }
+        }
+        self.update(time);
+        if (self.tracks.clone(), before.1) != before {
+            self.revision = self.revision.wrapping_add(1);
+        }
+    }
+    /// `TerrainTracksRenderObjClassSystem::update`, with its in-loop removal quirk:
+    /// a fully faded edge drops the oldest edge while the walk continues.
+    fn update(&mut self, time: f32) {
+        let mut i = 0;
+        while i < self.tracks.len() {
+            let t = &mut self.tracks[i];
+            let (mut k, mut index) = (0, t.bottom);
+            let mut released = false;
+            while k < t.active {
+                if index >= MAX_EDGES {
+                    index = 0;
+                }
+                let e = &mut t.edges[index];
+                let fade = (1.0 - (time - e.time) / FADE_DELAY).max(0.0);
+                if e.alpha > 0.0 {
+                    e.alpha = fade;
+                }
+                if fade == 0.0 {
+                    t.bottom = (t.bottom + 1) % MAX_EDGES;
+                    t.active -= 1;
+                }
+                if t.active == 0 && t.owner.is_none() {
+                    released = true;
+                    break;
+                }
+                k += 1;
+                index += 1;
+            }
+            if released {
+                self.tracks.remove(i); // releaseTrack
+            } else {
+                i += 1;
+            }
+        }
+    }
+    /// `flush`: each track of two or more edges as a strip, oldest edge first, faded
+    /// over the edges past MaxTankTrackOpaqueEdges and by each edge's alpha. Returns
+    /// (vertices: game position, uv, alpha) and per-track (texture, index range).
+    pub fn mesh(&self) -> Mesh {
+        let (mut v, mut idx, mut draws) = (vec![], vec![], vec![]);
+        let faded = (MAX_EDGES - OPAQUE_EDGES) as f32;
+        for t in self.tracks.iter().filter(|t| t.active >= 2) {
+            let base = v.len() as u32;
+            let start = idx.len() as u32;
+            for k in 0..t.active {
+                let e = &t.edges[(t.bottom + k) % MAX_EDGES];
+                let mut fade = 1.0;
+                if t.active - 1 - k >= OPAQUE_EDGES {
+                    fade = 1.0 - ((t.active - k) - OPAQUE_EDGES) as f32 / faded;
+                }
+                fade *= e.alpha;
+                let a = ((fade * 255.0) as i32) as f32 / 255.0;
+                v.push((e.ends[0], e.uvs[0], a));
+                v.push((e.ends[1], e.uvs[1], a));
+            }
+            for k in 0..t.active as u32 - 1 {
+                let i = base + k * 2;
+                idx.extend([i, i + 1, i + 3, i, i + 3, i + 2]);
+            }
+            draws.push((t.texture.clone(), start..idx.len() as u32));
+        }
+        (v, idx, draws)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const UP: [f32; 3] = [0.0, 0.0, 1.0];
+
+    /// Source-derived addEdgeToTrack: the first point anchors; edges follow every
+    /// MAP_XY_FACTOR, across the travel direction at the track width, 2 units up,
+    /// with alternating V; the first two are transparent restarts.
+    #[test]
+    fn track_edges_follow_the_path_every_cell_across_its_width() {
+        let mut t = Track::new("extnktrack.tga", 20.0, 1);
+        t.add_edge([0.0, 0.0, 5.0], UP, 0.0);
+        assert_eq!(t.active, 0);
+        t.add_edge([5.0, 0.0, 5.0], UP, 0.0);
+        assert_eq!(t.active, 0, "closer than one cell");
+        for x in [10.0, 20.0, 30.0] {
+            t.add_edge([x, 0.0, 5.0], UP, 0.0);
+        }
+        assert_eq!(t.active, 3);
+        let e = &t.edges[0];
+        // Travelling +x: vX = (1,0,0) x (0,0,1) = (0,-1,0).
+        assert_eq!(e.ends[0], [10.0, 10.0, 7.0]);
+        assert_eq!(e.ends[1], [10.0, -10.0, 7.0]);
+        assert_eq!((e.uvs[0][1], t.edges[1].uvs[0][1]), (1.0, 0.0));
+        assert_eq!(
+            [t.edges[0].alpha, t.edges[1].alpha, t.edges[2].alpha],
+            [0.0, 0.0, 1.0]
+        );
+    }
+
+    /// Source-derived addCapEdgeToTrack, update and flush: a cap ends with a
+    /// transparent edge; edges fade over MaxTankTrackFadeDelay and are dropped, and an
+    /// unbound empty track is released; the oldest edges past the opaque count fade.
+    #[test]
+    fn tracks_cap_fade_drop_and_release() {
+        let mut tracks = Tracks::default();
+        let mut t = Track::new("extnktrack.tga", 20.0, 1);
+        for x in 0..=40 {
+            t.add_edge([x as f32 * 10.0, 0.0, 0.0], UP, 0.0);
+        }
+        assert_eq!(t.active, 40);
+        t.add_cap([415.0, 0.0, 0.0], UP, 0.0);
+        assert_eq!(t.active, 41);
+        assert_eq!(t.edges[40].alpha, 0.0);
+        tracks.tracks.push(t);
+        let (v, i, draws) = tracks.mesh();
+        assert_eq!((v.len(), i.len(), draws.len()), (82, 40 * 6, 1));
+        // 41 edges: the oldest 16 lie past the 25 opaque ones.
+        assert!(
+            (v[4].2 - ((1.0f32 - (41.0 - 2.0 - 25.0) / 75.0) * 255.0).floor() / 255.0).abs() < 1e-6
+        );
+        assert_eq!(v[2 * 30].2, 1.0);
+        tracks.update(30000.0);
+        assert!((tracks.tracks[0].edges[2].alpha - 0.5).abs() < 1e-6);
+        tracks.tracks[0].owner = None;
+        tracks.update(60000.0);
+        tracks.update(60000.0);
+        tracks.update(60000.0);
+        assert!(tracks.tracks.len() <= 1);
+        for _ in 0..50 {
+            tracks.update(60000.0);
+        }
+        assert!(tracks.tracks.is_empty(), "released once faded and unbound");
+    }
+
+    /// Local integration on Tournament Desert: a Crusader driving east lays EXTnkTrack
+    /// edges behind it, its width from the TREADFX bones.
+    #[test]
+    fn stock_crusader_lays_tread_marks() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let scenario = serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES,
+            "content_fingerprint": vfs.fingerprint, "seed": 1, "tick_limit": 300,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [{"id": 1, "player": 1, "unit": "AmericaTankCrusader",
+                "position": [600.0, 600.0, 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
+            "messages": [
+                {"tick": 0, "player": 1, "message": {"type": "create_selected_group",
+                    "new_group": true, "objects": [1]}},
+                {"tick": 1, "player": 1, "message": {"type": "do_move_to",
+                    "position": [900.0, 600.0, 0.0]}}],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true},
+        });
+        let prepared = rsage_scenario::load_value(vfs, scenario).unwrap();
+        let catalog = Catalog::load(vfs).unwrap();
+        let mut tracks = Tracks::load(&catalog, &prepared.templates, &mut |model| {
+            rsage_assets::w3d::pristine_bones(
+                vfs,
+                &format!("art/w3d/{}.w3d", model.to_ascii_lowercase()),
+            )
+            .unwrap_or_default()
+        });
+        let crusader = prepared
+            .templates
+            .iter()
+            .position(|t| t.name == "AmericaTankCrusader")
+            .unwrap();
+        let (texture, width) = tracks.kinds[crusader].clone().unwrap();
+        assert_eq!(texture, "extnktrack.tga");
+        assert!(width > DEFAULT_WIDTH && width != DEFAULT_SPACING, "{width}");
+        let mut player = crate::playback::Playback::new(prepared, false);
+        for _ in 0..200 {
+            player.single_step();
+            tracks.step(player.world.core(), player.local);
+        }
+        let t = &tracks.tracks[0];
+        assert!(t.active > 10, "{}", t.active);
+        let (v, _, draws) = tracks.mesh();
+        assert_eq!(draws[0].0, "extnktrack.tga");
+        assert!(v.iter().any(|p| p.2 > 0.9));
+        assert!(v.iter().all(|p| p.0[0] >= 590.0 && p.0[0] <= 910.0));
+        assert!(rsage_assets::texture::load(vfs, &texture).is_ok());
+    }
+}
