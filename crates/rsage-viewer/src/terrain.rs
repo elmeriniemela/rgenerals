@@ -3564,7 +3564,9 @@ mod tests {
     /// cells, original corner geometry/lighting and each layer's own rotation.
     #[test]
     fn stock_extra_blends_preserve_corner_geometry_and_alpha() {
-        let profile = rsage_assets::profile::local().expect("requires artifacts/stock.json");
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
         let mut session = rsage_scenario::Session::default();
         let vfs = session.mount(&profile).unwrap();
         let map =
@@ -3743,7 +3745,9 @@ mod tests {
     /// and a wrapped class border through the smallest level, without a GPU.
     #[test]
     fn stock_atlas_mips_keep_packed_precision_and_wrapped_borders() {
-        let profile = rsage_assets::profile::local().expect("requires artifacts/stock.json");
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
         let mut session = rsage_scenario::Session::default();
         let vfs = session.mount(&profile).unwrap();
         let map =

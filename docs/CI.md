@@ -1,8 +1,8 @@
 # Continuous integration
 
 `.github/workflows/check.yml` runs format, lint and the workspace tests on GitHub's
-`ubuntu-latest` for every push and pull request. It has no game data, so the
-game-data tests skip.
+`ubuntu-latest` for every push and pull request. Installed asset and viewer tests
+skip without game data; [WORKFLOW](WORKFLOW.md#verification) owns that contract.
 
 A self-hosted runner on a spare Linux x86_64 server with a read-only copy of the game
 data runs them instead; no game data is uploaded to GitHub. Keep the repository

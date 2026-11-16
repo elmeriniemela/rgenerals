@@ -11,10 +11,10 @@ The target is a USA skirmish indistinguishable from the original to a human
 player, including AI, controls, visuals, effects, animation and audio
 (D32 in [DECISIONS](DECISIONS.md)).
 
-Linked two-turret and AltTurret AI stay reported boundaries for 7a. Next port
-airborne parachute destruction and rider freefall through the existing physics
-and shared draw paths, then address play-test reports within the
+Next port airborne parachute destruction and rider freefall through the existing
+physics and shared draw paths, then address play-test reports within the
 [milestone 6 checklist](PLAN.md#milestones).
+Linked two-turret and AltTurret AI stay reported boundaries for 7a.
 
 ## First reads
 
