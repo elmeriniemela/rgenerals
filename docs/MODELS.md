@@ -381,9 +381,12 @@ while reusing a model and reset it on model replacement. Persistent
 [upgrade overrides](UPGRADES.md#other-upgrade-modules) apply after these operations
 on primary and plain auxiliary draws, including replacement models. An explicit
 show does not undo animation-channel hiding. Independent pose regions apply
-visibility for every mesh, including indices above 31. Static fog snapshots
-still use a 32-bit fallback mask. Animated orphan fog snapshots, fully frozen fog
-poses, bone-attached/specialized draw modules,
+visibility for every mesh, including indices above 31. `W3DGhostObject` snapshots
+retain the selected geometry, sampled animation frame and mesh visibility for
+primary and auxiliary draws, including control rods. Frozen vertex regions survive
+live model changes and destruction; named `MUZZLEFX` meshes are suppressed as in
+`W3DRenderObjectSnapshot`. Their lifetime follows the
+[fog memory rules](VIEWER.md#playing). Bone-attached/specialized draw modules,
 condition-specific and alternate turret bones, and remaining transport/freefall
 draw conditions and `updateDrawableClipStatus` remain boundaries.
 
@@ -398,6 +401,11 @@ live power loss and restoration on Tournament Desert headlessly (local integrati
 `hide_show_subobjects_follow_descendants_and_order` checks hierarchy propagation on
 locally loaded meshes; `posed_visibility_culls_meshes_above_the_static_mask_limit`
 checks independent actor uploads beyond 32 meshes.
+`fog_freezes_primary_and_auxiliary_poses_after_changes_and_destruction` checks
+stock factory body/door snapshots in shared and auxiliary pose regions through
+model/visibility changes, reveal toggling, destruction, revisiting and restart.
+This is local Tournament Desert integration with synthetic door and visibility
+requests isolating the source-derived snapshot behavior.
 `upgrade_subobjects_follow_each_actor_across_model_changes_and_shadows` checks
 stock Bomb Truck load visibility in primary geometry, damaged geometry and their
 sampled shadows, with a synthetic damage-condition request, while a second truck

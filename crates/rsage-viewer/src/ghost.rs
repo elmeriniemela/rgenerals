@@ -18,6 +18,7 @@ pub const NO_HOUSE: [f32; 3] = [-1.0; 3];
 /// What a ghost draws: the presentation inputs frozen when its object fogged.
 #[derive(Debug, Clone)]
 pub struct Snapshot {
+    pub draws: Vec<crate::terrain::FrozenDraw>,
     pub key: String,
     pub position: [f32; 3],
     pub transform: rsage_sim::matrix::Matrix,
@@ -42,6 +43,7 @@ struct Entry {
 #[derive(Debug, Default)]
 pub struct Memory {
     local: Option<u32>,
+    tick: u32,
     entries: BTreeMap<u32, Entry>,
 }
 
@@ -112,10 +114,15 @@ impl Memory {
             self.entries.clear();
             return;
         };
-        if self.local != Some(local) {
+        if self.local != Some(local) || core.tick() < self.tick {
             self.entries.clear();
             self.local = Some(local);
         }
+        self.tick = core.tick();
+        self.entries.retain(|id, _| {
+            core.object(*id)
+                .is_none_or(|o| o.actor.player != local && ghosted(core, o))
+        });
         for o in core.objects() {
             let id = o.actor.id;
             if o.actor.player == local || !ghosted(core, o) {
@@ -152,12 +159,9 @@ impl Memory {
         let e = self.entries.get(&id)?;
         (e.previous == Some(Status::Fogged)).then_some(e.snapshot.as_ref()?)
     }
-    /// The ghosts whose objects are gone.
-    pub fn orphans<'a>(&'a self, core: &'a World) -> impl Iterator<Item = &'a Snapshot> {
-        self.entries
-            .iter()
-            .filter(move |(id, _)| core.object(**id).is_none())
-            .filter_map(|(_, e)| e.snapshot.as_ref())
+    /// All currently frozen render objects, including orphaned structures.
+    pub fn snapshots(&self) -> impl Iterator<Item = &Snapshot> {
+        self.entries.values().filter_map(|e| e.snapshot.as_ref())
     }
 }
 
@@ -178,6 +182,7 @@ mod tests {
 
     fn snap(health: f32) -> Snapshot {
         Snapshot {
+            draws: vec![],
             key: "AmericaPowerPlant".into(),
             position: [0.0; 3],
             transform: rsage_sim::matrix::IDENTITY,

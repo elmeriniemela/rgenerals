@@ -5,7 +5,7 @@ pub const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 4] =
     wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,6=>Float32x2,10=>Uint32];
 pub const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![2=>Float32x3,3=>Float32x3,8=>Float32x3,9=>Float32x3,4=>Float32x3,5=>Float32,7=>Float32x3,11=>Uint32];
 #[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Vertex {
     position: [f32; 3],
     normal: [f32; 3],

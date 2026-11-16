@@ -1814,19 +1814,20 @@ mod installed_team_preparation {
 
     fn lifecycle_world(
         vfs: &rsage_assets::vfs::VirtualFileSystem,
+        fog: bool,
     ) -> (crate::playback::Playback, crate::terrain::View) {
         let object = |id, unit, position| {
-            serde_json::json!({"id": id, "player": 1, "unit": unit, "position": position,
+            serde_json::json!({"id": id, "player": if fog && id != 1 {2} else {1}, "unit": unit, "position": position,
             "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}})
         };
         let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
             "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
             "seed": 1, "tick_limit": 1450,
             "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
-            "objects": [object(1, "AmericaVehicleDozer", [350.0, 500.0, 60.0]),
+            "objects": [object(1, "AmericaVehicleDozer", [if fog {950.0} else {350.0}, 500.0, if fog {40.0} else {60.0}]),
                 object(2, "AmericaWarFactory", [1050.0, 500.0, 40.0]),
                 object(4, "AmericaPowerPlant", [800.0, 900.0, 40.0])],
-            "messages": [
+            "messages": if fog { serde_json::json!([]) } else { serde_json::json!([
                 {"tick": 0, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [2]}},
                 {"tick": 5, "player": 1, "message": {"type": "queue_unit_create", "unit": "AmericaVehicleHumvee", "production_id": 1}},
                 {"tick": 20, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
@@ -1834,7 +1835,7 @@ mod installed_team_preparation {
                 {"tick": 400, "player": 1, "message": {"type": "do_stop"}},
                 {"tick": 600, "player": 1, "message": {"type": "resume_construction", "target": 5}},
                 {"tick": 1200, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [5]}},
-                {"tick": 1201, "player": 1, "message": {"type": "sell"}}],
+                {"tick": 1201, "player": 1, "message": {"type": "sell"}}]) },
             "construction": {"players": [{"player": 1, "money": 10000}], "shroud_disabled": true}
         })).unwrap();
         let mut player = crate::playback::Playback::new(prepared, false);
@@ -1877,6 +1878,144 @@ mod installed_team_preparation {
         super::attach_model_states(vfs, &mut player, &mut view);
         (player, view)
     }
+    /// Local integration with source-derived snapshots; explicit door/visibility
+    /// requests isolate the fog renderer from production timing.
+    #[test]
+    fn fog_freezes_primary_and_auxiliary_poses_after_changes_and_destruction() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let bytes = |v: &[crate::model::Vertex]| bytemuck::cast_slice::<_, u8>(v).to_vec();
+        for shared in [false, true] {
+            let (mut player, mut view) = lifecycle_world(vfs, true);
+            if shared {
+                view.model = Some(rsage_assets::w3d::load(vfs, "art/w3d/abwarfact.w3d").unwrap());
+                view.model_plan = view.model.as_ref().map(crate::model::prepare);
+                view.set_primary_units(vec!["AmericaWarFactory".into()]);
+                player.model_states.clear();
+                super::attach_model_states(vfs, &mut player, &mut view);
+            }
+            player.single_step();
+            view.update_actor_poses(&player).unwrap();
+            assert!(matches!(
+                view.ghosts.status(2),
+                Some(crate::ghost::Status::Clear | crate::ghost::Status::Partial)
+            ));
+            player
+                .world
+                .core_mut()
+                .set_position(1, [350.0, 500.0, 40.0])
+                .unwrap();
+            // UnlookPersistDuration delays the transition. Request a moving door
+            // immediately before each redraw until the first frozen snapshot.
+            for _ in 0..180 {
+                player.single_step();
+                for (unit, binding) in &mut player.model_states {
+                    if !unit.starts_with("AmericaWarFactory:DRAW") {
+                        continue;
+                    }
+                    let mut tracks = std::mem::take(&mut binding.tracks);
+                    for t in &mut tracks {
+                        binding.step_track(t, &["DOOR_1_OPENING"], 0.0);
+                    }
+                    binding.tracks = tracks;
+                }
+                view.update_actor_poses(&player).unwrap();
+                if view.ghosts.snapshot(2).is_some() {
+                    break;
+                }
+            }
+            let frozen = view.ghosts.snapshot(2).expect("seen factory fogs").clone();
+            assert!(
+                frozen.draws.len() >= 2,
+                "body and auxiliary door: {:?}",
+                frozen.draws.iter().map(|d| d.slot).collect::<Vec<_>>()
+            );
+            assert_eq!(frozen.draws.iter().any(|d| d.slot.is_none()), shared);
+            let expected: Vec<_> = frozen.draws.iter().map(|d| bytes(&d.vertices)).collect();
+            let check = |view: &crate::terrain::View, player: &crate::playback::Playback| {
+                let snapshot = view.ghosts.snapshot(2).unwrap();
+                assert_eq!(
+                    snapshot
+                        .draws
+                        .iter()
+                        .map(|d| bytes(&d.vertices))
+                        .collect::<Vec<_>>(),
+                    expected
+                );
+                let (primary, extra) = view.instances(player, None);
+                let frame = view.frame(player, &primary, &extra);
+                let mut offsets = std::collections::BTreeMap::new();
+                for draw in &snapshot.draws {
+                    let (instances, vertices) = match draw.slot {
+                        None => (primary.as_slice(), frame.vertices.unwrap()),
+                        Some(slot) => (extra[slot].as_slice(), frame.extra_vertices[slot].unwrap()),
+                    };
+                    let count = snapshot
+                        .draws
+                        .iter()
+                        .filter(|d| d.slot == draw.slot)
+                        .count();
+                    let offset = offsets.entry(draw.slot).or_insert(instances.len() - count);
+                    let n = draw.vertices.len();
+                    assert_eq!(
+                        bytes(&vertices[*offset * n..(*offset + 1) * n]),
+                        bytes(&draw.vertices)
+                    );
+                    assert_eq!(instances[*offset].position, draw.instance.position);
+                    *offset += 1;
+                }
+            };
+            check(&view, &player);
+            for (unit, binding) in &mut player.model_states {
+                if !unit.starts_with("AmericaWarFactory") {
+                    continue;
+                }
+                let mut tracks = std::mem::take(&mut binding.tracks);
+                for t in &mut tracks {
+                    binding.step_track(t, &["DAMAGED"], 0.0);
+                    t.overrides.push(("ALL".into(), true));
+                    t.revision = t.revision.wrapping_add(1);
+                }
+                binding.tracks = tracks;
+            }
+            view.update_actor_poses(&player).unwrap();
+            check(&view, &player);
+            for _ in 0..5 {
+                player.single_step();
+                view.update_actor_poses(&player).unwrap();
+            }
+            check(&view, &player);
+            view.reveal = true;
+            view.update_actor_poses(&player).unwrap();
+            view.reveal = false;
+            view.update_actor_poses(&player).unwrap();
+            check(&view, &player);
+            player.world.core_mut().destroy(2).unwrap();
+            player.single_step();
+            view.update_actor_poses(&player).unwrap();
+            check(&view, &player);
+            player
+                .world
+                .core_mut()
+                .set_position(1, [950.0, 500.0, 40.0])
+                .unwrap();
+            player.single_step();
+            view.update_actor_poses(&player).unwrap();
+            assert!(
+                view.ghosts.snapshot(2).is_none(),
+                "revisited orphan disappears"
+            );
+            player.restart();
+            view.update_actor_poses(&player).unwrap();
+            assert!(
+                view.ghosts.snapshot(2).is_none(),
+                "restart forgets snapshots"
+            );
+        }
+    }
     /// Source-derived lifecycle expectations on stock Tournament Desert data.
     /// The factory publishes before queue progress; an interrupted site keeps its
     /// active flags, and sale duration is applied at entry and the zero crossing.
@@ -1887,7 +2026,7 @@ mod installed_team_preparation {
         };
         let mut session = rsage_scenario::Session::default();
         let vfs = session.mount(&profile).unwrap();
-        let (mut player, mut view) = lifecycle_world(vfs);
+        let (mut player, mut view) = lifecycle_world(vfs, false);
         let has = |s: &rsage_sim::objects::ConditionModel, flag: &str| {
             s.flags.iter().any(|set| set.iter().any(|f| f == flag))
         };

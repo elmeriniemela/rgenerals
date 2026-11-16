@@ -100,7 +100,8 @@ for the construction clip plane inside the stock scaffold, and the fog is multip
 player's view (`getShroudedStatus`): other players' objects draw and pick while a cell they
 touch is clear. Ghost objects (`W3DGhostObject`): an immobile drawn object that fogs keeps
 drawing, dimmed and unpickable, as it was when it fogged (position, damage state,
-construction height, color), and after it is destroyed until its cells clear or shroud; an
+construction height, color and [frozen draw poses](MODELS.md#condition-models)),
+and after it is destroyed until its cells clear or shroud; an
 enemy structure the player never saw stays hidden in fog, a neutral one shows, a mine never
 does. Synthetic evidence: `ghost::tests`.
 

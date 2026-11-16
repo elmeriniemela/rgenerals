@@ -12,23 +12,24 @@ player, including AI, controls, visuals, effects, animation and audio
 (D32 in [DECISIONS](DECISIONS.md)).
 
 Linked two-turret and AltTurret AI stay reported boundaries for 7a. Next port
-frozen fog poses through the existing shared pose sampler. The rest of the
-milestone 6 checklist ([PLAN](PLAN.md#milestones)) follows: clip status,
+projectile clip visibility through the existing shared draw path. The rest of the
+milestone 6 checklist ([PLAN](PLAN.md#milestones)) follows:
 transport/parachute/freefall draw conditions and play-test reports.
 
 ## First reads
 
 - [STATUS](STATUS.md), [TERRAIN](TERRAIN.md#remaining-scope) and
   [WORKFLOW](WORKFLOW.md#verification).
-- [MODELS](MODELS.md), then original GhostObject, W3DGhostObject and W3DModelDraw
-  snapshot/pose paths via [SOURCE_INDEX](SOURCE_INDEX.md). Keep source content
+- [MODELS](MODELS.md), then original Drawable::updateDrawableClipStatus,
+  W3DModelDraw::updateProjectileClipStatus and Weapon clip/reload paths via
+  [SOURCE_INDEX](SOURCE_INDEX.md). Keep source content
   read-only.
 
 ## Acceptance
 
-- Capture the last visible model, animation frame and sub-object visibility for
-  fog snapshots; retain frozen primary and auxiliary poses after live actors change
-  state or disappear, following the original source's visibility lifecycle.
+- Match the original projectile-bone visibility as shots leave a clip and reload,
+  including weapon slots, state/model changes and primary/auxiliary draw modules.
+  Integrate with authoritative ammo and the existing visibility sampler.
 - Verify source-derived cases and Tournament Desert integration headlessly with
   focused tests, formatting and Clippy; document remaining terrain boundaries.
 - Keep subsequent tasks within USA skirmish parity, including remaining terrain

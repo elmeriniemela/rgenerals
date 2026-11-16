@@ -189,7 +189,7 @@ impl Camera {
     }
 }
 #[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable, serde::Serialize)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable, serde::Serialize)]
 pub struct Instance {
     pub position: [f32; 3],
     /// View-space matrix columns (game XY/Z mapped to view XZ/Y).
@@ -199,6 +199,14 @@ pub struct Instance {
     house: [f32; 3],
     /// `doHideShowSubObjs`: one bit per hidden mesh (sub-object) index.
     hidden: u32,
+}
+/// W3DRenderObjectSnapshot: immutable posed geometry and module transform.
+#[derive(Debug, Clone)]
+pub struct FrozenDraw {
+    /// None selects the shared primary model.
+    pub slot: Option<usize>,
+    pub instance: Instance,
+    pub vertices: Vec<crate::model::Vertex>,
 }
 /// Convert both basis axes: B * game_rotation * B (B swaps game Y and Z).
 fn view_rotation(m: rsage_sim::matrix::Matrix) -> [[f32; 3]; 3] {
@@ -838,6 +846,7 @@ pub struct View {
     pub primary_anim: Option<ModelAnim>,
     pub actor_poses: Vec<crate::rifle::PoseReport>,
     pub actor_vertices: Vec<crate::model::Vertex>,
+    frozen_vertices: std::collections::BTreeMap<usize, Vec<crate::model::Vertex>>,
     pub inspect: bool,
 }
 impl View {
@@ -875,6 +884,7 @@ impl View {
             primary_anim: None,
             actor_poses: vec![],
             actor_vertices: vec![],
+            frozen_vertices: Default::default(),
             inspect: false,
         };
         view.reset_camera();
@@ -958,10 +968,11 @@ impl View {
                 .collect();
         let mut ghosts = std::mem::take(&mut self.ghosts);
         ghosts.update(core, player.local, |o| {
-            actors
+            let mut snapshot = actors
                 .get(&o.actor.id)
                 .and_then(|(i, a)| self.inputs(player, a, *i, o))
                 .unwrap_or_else(|| crate::ghost::Snapshot {
+                    draws: vec![],
                     key: model_key(player, o),
                     position: o.position,
                     transform: rsage_sim::matrix::IDENTITY,
@@ -970,7 +981,9 @@ impl View {
                     sink: 0.0,
                     color: [1.0; 3],
                     house: crate::presentation::house(player, o.actor.player),
-                })
+                });
+            snapshot.draws = self.capture_draws(player, o, &snapshot);
+            snapshot
         });
         self.ghosts = ghosts;
     }
@@ -991,6 +1004,7 @@ impl View {
             crate::presentation::tint(player, actor)
         };
         Some(crate::ghost::Snapshot {
+            draws: vec![],
             key: model_key(player, o),
             position: p,
             transform: core
@@ -1002,6 +1016,202 @@ impl View {
             color,
             house: crate::presentation::house(player, actor.player),
         })
+    }
+    /// Clone the active render objects, including unlimited sub-object visibility.
+    fn capture_draws(
+        &self,
+        player: &crate::playback::Playback,
+        o: &rsage_sim::objects::Object,
+        snapshot: &crate::ghost::Snapshot,
+    ) -> Vec<FrozenDraw> {
+        let core = player.world.core();
+        if core.missile(o.actor.id).is_some_and(|m| m.hidden)
+            || (core.contained_by(o.actor.id).is_some() && !core.parachuting(o.actor.id))
+            || core.parachute_closed(o.actor.id)
+        {
+            return vec![];
+        }
+        let mut draws = vec![];
+        let prefix = format!("{}:", snapshot.key);
+        for (key, binding) in player
+            .model_states
+            .iter()
+            .filter(|(key, _)| key == &snapshot.key || key.starts_with(&prefix))
+        {
+            let Some((region, track)) = binding
+                .tracks
+                .iter()
+                .enumerate()
+                .find(|(_, t)| t.id == o.actor.id)
+            else {
+                continue;
+            };
+            let Some(state) = binding.state(track) else {
+                continue;
+            };
+            if state.model.is_empty() || state.model.eq_ignore_ascii_case("None") {
+                continue;
+            }
+            let primary = key == &snapshot.key
+                && self
+                    .primary_units
+                    .as_ref()
+                    .is_none_or(|units| units.contains(key))
+                && self
+                    .model
+                    .as_ref()
+                    .is_some_and(|m| m.name.eq_ignore_ascii_case(&state.model));
+            let model_key = if state.model.eq_ignore_ascii_case(&binding.draw.model) {
+                key.clone()
+            } else {
+                condition_key(key, &state.model)
+            };
+            let slot = self.static_models.iter().position(|m| m.unit == model_key);
+            let (model, mut vertices) = if primary {
+                let (Some(model), Some(plan)) = (&self.model, &self.model_plan) else {
+                    continue;
+                };
+                let region = self.actor_poses.iter().position(|p| p.id == o.actor.id);
+                let vertices = region
+                    .and_then(|i| {
+                        self.actor_vertices
+                            .get(i * plan.vertices.len()..(i + 1) * plan.vertices.len())
+                    })
+                    .unwrap_or(&plan.vertices)
+                    .to_vec();
+                (model, vertices)
+            } else if let Some(slot) = slot {
+                let m = &self.static_models[slot];
+                let n = m.plan.vertices.len();
+                let vertices = m
+                    .anim
+                    .as_ref()
+                    .and_then(|a| a.vertices.get(region * n..(region + 1) * n))
+                    .unwrap_or(&m.plan.vertices)
+                    .to_vec();
+                (&m.model, vertices)
+            } else {
+                continue;
+            };
+            let mut hidden = hidden_meshes(model, track.visibility());
+            // W3DGhostObject::disableUVAnimations suppresses muzzle flashes in clones.
+            for (mesh, hidden) in model.meshes.iter().zip(&mut hidden) {
+                *hidden |= mesh.name.contains("MUZZLEFX");
+            }
+            crate::model::apply_visibility(&mut vertices, &hidden);
+            let p = snapshot.position;
+            draws.push(FrozenDraw {
+                slot: if primary { None } else { slot },
+                instance: Instance {
+                    position: [
+                        p[0],
+                        FOOT + p[2] - self.construction_sink(player, o.actor.id, key),
+                        p[1],
+                    ],
+                    rotation: view_rotation(snapshot.transform),
+                    color: snapshot.color,
+                    effect_visible: 0.0,
+                    house: snapshot.house,
+                    hidden: 0,
+                },
+                vertices,
+            });
+        }
+        // PowerPlantUpdate's specialized control-rod render objects.
+        if snapshot.health > 0.0 {
+            for (k, attachment) in core.templates()[o.template]
+                .draw
+                .as_ref()
+                .into_iter()
+                .flat_map(|d| d.attachments.iter())
+                .enumerate()
+            {
+                let upgraded = attachment
+                    .upgraded
+                    .as_ref()
+                    .is_some_and(|(_, u)| has_upgrade(core, o, u));
+                let elapsed = self
+                    .rods
+                    .get(&o.actor.id)
+                    .map_or(u32::MAX, |t| core.tick().saturating_sub(*t));
+                let suffix = match upgraded {
+                    false => String::new(),
+                    true if elapsed < attachment.extend => format!(":UP{elapsed}"),
+                    true => ":UP".into(),
+                };
+                let key = format!("{}:ATTACH{k}{suffix}", snapshot.key);
+                if let Some((slot, model)) = self
+                    .static_models
+                    .iter()
+                    .enumerate()
+                    .find(|(_, m)| m.unit == key)
+                {
+                    let p = snapshot.position;
+                    draws.push(FrozenDraw {
+                        slot: Some(slot),
+                        instance: Instance {
+                            position: [p[0], FOOT + p[2] - snapshot.sink, p[1]],
+                            rotation: view_rotation(snapshot.transform),
+                            color: snapshot.color,
+                            effect_visible: 0.0,
+                            house: snapshot.house,
+                            hidden: 0,
+                        },
+                        vertices: model.plan.vertices.clone(),
+                    });
+                }
+            }
+        }
+        draws
+    }
+    /// Keep live actor indices stable; append frozen regions before the placement pose.
+    fn upload_frozen_poses(&mut self, player: &crate::playback::Playback) {
+        let mut primary = vec![];
+        let mut extras: std::collections::BTreeMap<usize, Vec<&FrozenDraw>> = Default::default();
+        if !self.reveal && player.local.is_some() {
+            for draw in self.ghosts.snapshots().flat_map(|s| &s.draws) {
+                match draw.slot {
+                    None => primary.push(draw),
+                    Some(slot) => extras.entry(slot).or_default().push(draw),
+                }
+            }
+        }
+        for &slot in self.frozen_vertices.keys() {
+            extras.entry(slot).or_default();
+        }
+        let (instances, extra_instances) = self.instances(player, None);
+        if self.primary_anim.is_none() {
+            self.actor_vertices.clear();
+            if let Some(plan) = &self.model_plan {
+                self.actor_vertices.extend(
+                    (0..instances.len() - primary.len())
+                        .flat_map(|_| plan.vertices.iter().copied()),
+                );
+            }
+        }
+        for draw in primary {
+            self.actor_vertices.extend_from_slice(&draw.vertices);
+        }
+        for (slot, draws) in extras {
+            let m = &mut self.static_models[slot];
+            if let Some(anim) = &mut m.anim {
+                anim.vertices
+                    .truncate(anim.keys.len() * m.plan.vertices.len());
+                for draw in draws {
+                    anim.vertices.extend_from_slice(&draw.vertices);
+                }
+                anim.vertices.extend_from_slice(&m.plan.vertices);
+            } else {
+                let mut vertices: Vec<_> = (0..extra_instances[slot].len() - draws.len())
+                    .flat_map(|_| m.plan.vertices.iter().copied())
+                    .collect();
+                for draw in draws {
+                    vertices.extend_from_slice(&draw.vertices);
+                }
+                vertices.extend_from_slice(&m.plan.vertices);
+                self.frozen_vertices.insert(slot, vertices);
+            }
+        }
     }
     /// W3DModelDraw::adjustTransformMtx applies sinking only for the matched
     /// state's ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT flag and a nonnegative percent.
@@ -1122,8 +1332,10 @@ impl View {
         player: &crate::playback::Playback,
     ) -> rsage_assets::Result<()> {
         self.update_fog(player);
-        self.update_ghosts(player);
         self.update_rods(player);
+        for vertices in self.frozen_vertices.values_mut() {
+            vertices.clear();
+        }
         let core = player.world.core();
         if core.construction_report().is_some() {
             let terrain = core.terrain().unwrap();
@@ -1159,13 +1371,15 @@ impl View {
             let vertices = m.plan.vertices.len();
             // One region per bound actor plus a last bind-pose region for the
             // placement ghost, which follows the actors' instances.
-            if anim.vertices.len() != (count + 1) * vertices {
+            anim.vertices.truncate((count + 1) * vertices);
+            if anim.keys.len() != count || anim.vertices.len() != (count + 1) * vertices {
                 anim.vertices = (0..=count)
                     .flat_map(|_| m.plan.vertices.iter().copied())
                     .collect();
                 anim.samples.resize_with(count, Default::default);
                 anim.keys = vec![None; count];
             }
+            anim.vertices[count * vertices..].copy_from_slice(&m.plan.vertices);
             let core = player.world.core();
             for (index, track) in binding.tracks.iter().enumerate() {
                 // AIUpdateInterface::getTurretRotAndPitch.
@@ -1232,7 +1446,8 @@ impl View {
                 .collect();
             let count = tracks.len();
             let vertices = plan.vertices.len();
-            if self.actor_vertices.len() != count * vertices {
+            self.actor_vertices.truncate(count * vertices);
+            if anim.keys.len() != count || self.actor_vertices.len() != count * vertices {
                 self.actor_vertices = (0..count)
                     .flat_map(|_| plan.vertices.iter().copied())
                     .collect();
@@ -1288,8 +1503,9 @@ impl View {
                 };
                 anim.keys[index] = Some(key);
             }
-            return Ok(());
         }
+        self.update_ghosts(player);
+        self.upload_frozen_poses(player);
         Ok(())
     }
     pub fn reset_camera(&mut self) {
@@ -1366,11 +1582,14 @@ impl View {
             extra_vertices: self
                 .static_models
                 .iter()
-                .map(|m| {
-                    m.anim
-                        .as_ref()
-                        .filter(|a| !a.vertices.is_empty())
-                        .map(|a| a.vertices.as_slice())
+                .enumerate()
+                .map(|(i, m)| {
+                    self.frozen_vertices.get(&i).map(Vec::as_slice).or_else(|| {
+                        m.anim
+                            .as_ref()
+                            .filter(|a| !a.vertices.is_empty())
+                            .map(|a| a.vertices.as_slice())
+                    })
                 })
                 .collect(),
             terrain: self.terrain_identity.map(|_| {
@@ -1620,7 +1839,7 @@ impl View {
             let Some(live) = self.inputs(player, actor, i, o) else {
                 continue;
             };
-            let s = ghost.unwrap_or(&live);
+            let s = &live;
             let primary_actor = self.model.is_some()
                 && self
                     .primary_units
@@ -1659,9 +1878,7 @@ impl View {
                         .as_ref()
                         .is_some_and(|m| m.name.eq_ignore_ascii_case(&s.model))
                 });
-            let (slot, posed) = if ghost.is_none()
-                && let Some(state) = state
-            {
+            let (slot, posed) = if let Some(state) = state {
                 let slot = if state.model.eq_ignore_ascii_case("None") || state.model.is_empty() {
                     None
                 } else if draw.is_some_and(|d| state.model.eq_ignore_ascii_case(&d.model)) {
@@ -1698,8 +1915,8 @@ impl View {
             };
             // MissileAIUpdate::detonate hides the drawable until kill-self, and
             // addOrRemoveObjFromWorld hides an enclosed rider's drawable.
-            let hidden = ghost.is_none()
-                && (core.missile(actor.id).is_some_and(|m| m.hidden)
+            let hidden = ghost.is_some()
+                || (core.missile(actor.id).is_some_and(|m| m.hidden)
                     || (core.contained_by(actor.id).is_some() && !core.parachuting(actor.id))
                     || core.parachute_closed(actor.id)
                     || !crate::presentation::visible(player, self, o));
@@ -1837,39 +2054,13 @@ impl View {
                 }
             }
         }
-        // The ghosts of gone objects (posed models own per-actor vertex regions).
         if !self.reveal && player.local.is_some() {
-            for s in self.ghosts.orphans(core) {
-                let flags = self.flags(core, s.health, s.max_health, false, 0);
-                if let (Some(slot), false) =
-                    self.slot(&index, &s.key, draw_of(player, &s.key), &flags)
-                {
-                    let p = s.position;
-                    if s.sink > 0.0
-                        && s.health > 0.0
-                        && let Some(&scaffold) = index.get(format!("{}:SCAFFOLD", s.key).as_str())
-                    {
-                        extra[scaffold].push(Instance {
-                            position: [p[0], FOOT + p[2], p[1]],
-                            rotation: view_rotation(s.transform),
-                            color: s.color.map(|c| c * f32::from(FOG_FOGGED) / 255.0),
-                            effect_visible: 0.0,
-                            house: s.house,
-                            hidden: 0,
-                        });
-                    }
-                    extra[slot].push(Instance {
-                        position: [p[0], FOOT + p[2] - s.sink, p[1]],
-                        rotation: view_rotation(s.transform),
-                        color: s.color.map(|c| c * f32::from(FOG_FOGGED) / 255.0),
-                        effect_visible: 0.0,
-                        house: s.house,
-                        hidden: draw_of(player, &s.key)
-                            .and_then(|d| condition_state(d, &flags))
-                            .map_or(0, |state| {
-                                hidden_mask(&self.static_models[slot].model, &state.hide_show)
-                            }),
-                    });
+            for draw in self.ghosts.snapshots().flat_map(|s| &s.draws) {
+                let mut instance = draw.instance;
+                instance.color = instance.color.map(|c| c * f32::from(FOG_FOGGED) / 255.0);
+                match draw.slot {
+                    None => primary.push(instance),
+                    Some(slot) => extra[slot].push(instance),
                 }
             }
         }
