@@ -3,6 +3,15 @@
 //! map sides, the lobby slots and the skirmish script file; the world places every
 //! object in a team. Team behavior (activation, scripts, production) is not ported.
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Relationship {
+    Neutral,
+    Allies,
+    Enemies,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -55,8 +64,17 @@ pub struct Registry {
     pub players: Vec<Player>,
     /// In TeamFactory::initFromSides order.
     pub teams: Vec<Team>,
+    /// PlayerList::newGame's directed player relationship maps. An absent row
+    /// retains the simple player-ID rules for synthetic worlds without lobby data.
+    #[serde(default)]
+    pub relationships: BTreeMap<u32, BTreeMap<u32, Relationship>>,
 }
 impl Registry {
+    pub fn relationship(&self, from: u32, to: u32) -> Option<Relationship> {
+        self.relationships
+            .get(&from)
+            .map(|row| row.get(&to).copied().unwrap_or(Relationship::Neutral))
+    }
     pub fn player(&self, id: u32) -> Option<&Player> {
         self.players.iter().find(|p| p.id == id)
     }
@@ -113,6 +131,7 @@ mod tests {
             attitude: 0,
         };
         Registry {
+            relationships: Default::default(),
             players: vec![player(1000, "", 0), player(1, "player0", 1)],
             teams: vec![team("team", 1000), team("teamplayer0", 1)],
         }

@@ -1439,7 +1439,7 @@ fn radar(c: &mut Canvas, player: &Playback, view: &View) {
         if core.stealthed(id) {
             let enemy = player
                 .local
-                .is_some_and(|l| rsage_sim::objects::relationship_enemies(l, o.actor.player));
+                .is_some_and(|l| core.player_enemies(l, o.actor.player));
             if enemy && core.stealthed_undetected(id) && core.disguised_as(id).is_none() {
                 continue;
             }

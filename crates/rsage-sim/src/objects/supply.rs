@@ -251,7 +251,7 @@ impl World {
             return false;
         };
         let (ot, dt) = (&self.templates[o.template], &self.templates[d.template]);
-        o.actor.player == d.actor.player
+        self.allied(o, d)
             && !Self::effectively_dead(o)
             && o.ai.is_some()
             && !ot.is_kind_of("IMMOBILE")

@@ -82,7 +82,7 @@ impl World {
         }
         let victim_player = v.actor.player;
         let killer_player = self.objects[k].as_ref().unwrap().actor.player;
-        let enemies = relationship_enemies(killer_player, victim_player);
+        let enemies = self.player_enemies(killer_player, victim_player);
         // Kills of one's own objects are not counted.
         let credited = (enemies && killer_player != victim_player).then_some(killer_player);
         self.score_lost_and_destroyed(victim, credited);

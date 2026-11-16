@@ -120,7 +120,7 @@ impl World {
             unreachable!()
         };
         let o = self.objects[index].as_ref().unwrap();
-        let (id, player, position) = (o.actor.id, o.actor.player, o.position);
+        let (id, position) = (o.actor.id, o.position);
         if !self.auto_heal_active(index, slot, &data) || Self::effectively_dead(o) {
             return SLEEP_FOREVER;
         }
@@ -142,7 +142,7 @@ impl World {
             }
             return SLEEP_FOREVER;
         }
-        // Allies (the same player), alive, in 2D center range; the iterator lists
+        // Allies, alive, in 2D center range; the iterator lists
         // the last encountered first.
         let Some(partition) = self.partition.as_ref() else {
             self.boundary(id, "healing: radius scan needs the partition");
@@ -158,7 +158,8 @@ impl World {
             let Some(o) = self.object(other) else {
                 continue;
             };
-            if o.actor.player != player || Self::effectively_dead(o) || !o.has_body {
+            if !self.allied(self.object(id).unwrap(), o) || Self::effectively_dead(o) || !o.has_body
+            {
                 continue;
             }
             if o.actor.health >= o.max_health {

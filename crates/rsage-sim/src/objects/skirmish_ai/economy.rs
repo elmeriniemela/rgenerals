@@ -237,7 +237,7 @@ impl World {
                         })
                         .min_by(|a, b| a.2.total_cmp(&b.2));
                     let has_supplies = closest.is_some_and(|(id, owner, _)| {
-                        !relationship_enemies(player, owner)
+                        !self.player_enemies(player, owner)
                             && self.hub.borrow().docks.get(&id).is_none_or(|d| d.boxes > 0)
                     });
                     if !has_supplies {

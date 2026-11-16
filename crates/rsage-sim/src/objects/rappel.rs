@@ -63,7 +63,7 @@ impl World {
             let Some(o) = self.object(enemy) else {
                 continue;
             };
-            if !relationship_enemies(owner, o.actor.player) {
+            if !self.player_enemies(owner, o.actor.player) {
                 continue;
             }
             self.remove_from_contain(building, enemy, false);

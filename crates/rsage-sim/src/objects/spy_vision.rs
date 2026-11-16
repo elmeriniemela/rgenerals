@@ -61,7 +61,7 @@ impl World {
             .objects()
             .filter(|t| {
                 let template = &self.templates[t.template];
-                relationship_enemies(by, t.actor.player)
+                self.player_enemies(by, t.actor.player)
                     && match &kinds {
                         None => !template.kind_of.is_empty(),
                         Some(k) => k.iter().any(|k| template.is_kind_of(k)),

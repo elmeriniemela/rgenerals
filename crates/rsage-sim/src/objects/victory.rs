@@ -14,12 +14,111 @@ pub(super) struct Victory {
     end_frame: u32,
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::players::{Registry, Relationship};
+
+    /// Synthetic buildings isolate VictoryConditions::areAllies and killPlayer.
+    fn world(mutual: bool) -> World {
+        let scenario = Scenario {
+            schema_version: 2,
+            rules: RULES.into(),
+            content_fingerprint: "synthetic".into(),
+            tick_limit: 10,
+            victory: true,
+            objects: (1..=3)
+                .map(|id| Setup {
+                    id: Some(id),
+                    player: id,
+                    unit: "building".into(),
+                    position: [id as f32 * 100.0, 0.0, 0.0],
+                    angle: 0.0,
+                    aim_inputs: AimInputs {
+                        relative_angle: 0.0,
+                        aim_delta: 0.0,
+                        preventing_aim: false,
+                    },
+                    module_tags: None,
+                    team: None,
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let template = ThingTemplate {
+            name: "building".into(),
+            kind_of: vec!["STRUCTURE".into(), "MP_COUNT_FOR_VICTORY".into()],
+            modules: vec![ModuleSpec {
+                data: ModuleData::ActiveBody {
+                    tag: "body".into(),
+                    max_health: 100.0,
+                    initial_health: 100.0,
+                    hive: vec![],
+                    subdual: None,
+                    life: Default::default(),
+                },
+                interfaces: MODULEINTERFACE_BODY,
+                phase: Phase::Normal,
+                construct: vec![],
+                created: vec![],
+                helper: false,
+            }],
+            ..Default::default()
+        };
+        let mut w = World::new(&scenario, vec![template].into(), "synthetic").unwrap();
+        w.players = Some(Arc::new(Registry {
+            relationships: [
+                (1, [(2, Relationship::Allies)].into()),
+                (
+                    2,
+                    [(
+                        1,
+                        if mutual {
+                            Relationship::Allies
+                        } else {
+                            Relationship::Neutral
+                        },
+                    )]
+                    .into(),
+                ),
+                (3, BTreeMap::new()),
+            ]
+            .into(),
+            ..Default::default()
+        }));
+        w
+    }
+
+    #[test]
+    fn victory_requires_mutual_allies_and_individual_buildings() {
+        for mutual in [false, true] {
+            let mut w = world(mutual);
+            w.step(|_| {});
+            assert_eq!(w.victory_report().unwrap().end_frame, None);
+            w.kill_object(3);
+            w.step(|_| {});
+            let report = w.victory_report().unwrap();
+            assert_eq!(report.defeated, [(3, 1)]);
+            assert_eq!(report.end_frame, mutual.then_some(1));
+            assert_eq!(report.winners, if mutual { vec![1, 2] } else { vec![] });
+            // An allied building does not save a player who loses their own last
+            // building, and the first end frame remains recorded.
+            w.kill_object(1);
+            w.step(|_| {});
+            let report = w.victory_report().unwrap();
+            assert_eq!(report.defeated, [(3, 1), (1, 2)]);
+            assert_eq!(report.winners, [2]);
+            assert_eq!(report.end_frame, Some(if mutual { 1 } else { 2 }));
+        }
+    }
+}
+
 /// What the victory conditions have decided.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct VictoryReport {
     /// (player, frame of elimination), in elimination order.
     pub defeated: Vec<(u32, u32)>,
-    /// The frame the game was effectively over, once one side remained.
+    /// The frame the game was effectively over, once one alliance remained.
     pub end_frame: Option<u32>,
     /// The players still standing once the game is over.
     pub winners: Vec<u32>,
@@ -81,9 +180,16 @@ impl World {
             .filter(|&p| !self.single_player_defeated(p))
             .collect();
         let tick = self.tick;
+        // VictoryConditions::areAllies requires both directions. As in the source,
+        // compare every survivor to the first one rather than assuming transitivity.
+        let single_alliance = alive.first().is_none_or(|&first| {
+            alive
+                .iter()
+                .skip(1)
+                .all(|&other| self.player_allies(first, other) && self.player_allies(other, first))
+        });
         let victory = self.victory.as_mut().unwrap();
-        // Distinct players are never allies here: one survivor ends the game.
-        if !victory.single_alliance && alive.len() <= 1 {
+        if !victory.single_alliance && single_alliance {
             victory.single_alliance = true;
             victory.end_frame = tick;
         }

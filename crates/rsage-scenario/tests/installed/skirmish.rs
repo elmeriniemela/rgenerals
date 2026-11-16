@@ -3,6 +3,38 @@
 use crate::common::{play, vfs};
 use serde_json::json;
 
+/// Source-derived lobby relationships: allies share sight and victory, do not
+/// auto-attack each other, and the Ambulance's radius heal includes allied infantry.
+#[test]
+fn lobby_allies_share_vision_healing_and_victory() {
+    play(json!({
+        "map_objects": true,
+        "victory": true,
+        "allowed_boundaries": [],
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1, "team": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2, "team": 1, "ai": true}
+        ]},
+        "objects": [
+            [900, 1, "AmericaTankCrusader", [500.0, 500.0, 40.0]],
+            [901, 2, "AmericaInfantryRanger", [550.0, 500.0, 40.0]],
+            [902, 1, "AmericaVehicleMedic", [600.0, 500.0, 40.0]],
+            [903, 2, "AmericaInfantryRanger", [610.0, 500.0, 40.0]],
+            [904, 1, "AmericaPowerPlant", [1400.0, 500.0, 40.0]],
+            [905, 2, "AmericaPowerPlant", [500.0, 1500.0, 40.0]]
+        ],
+        "initial_health": [[903, 50]],
+        "expect": [
+            {"tick": 1, "object": 904, "see": "Player 2 sees its ally's distant power plant and shares the win", "clear_to": 2, "winner": 2},
+            {"tick": 1, "object": 905, "see": "Player 1 sees its ally's distant power plant and shares the win", "clear_to": 1, "winner": 1},
+            {"tick": 600, "object": 900, "see": "The nearby allied Rangers do not fire at the Crusader", "health": 480.0, "shots": 0},
+            {"tick": 600, "object": 901, "see": "The Crusader does not fire at the allied Ranger", "health": 180.0, "shots": 0},
+            {"tick": 600, "object": 903, "see": "The allied Ambulance's healing pulses restore 80 health", "health": 170.0},
+            {"tick": 900, "object": 903, "see": "The allied Ranger is fully healed", "health": 180.0}
+        ]
+    }));
+}
+
 /// The lobby labels map to the original Easy/Normal/Hard script branches: Brutal
 /// opens with a barracks, while Easy and Hard open with power.
 #[test]

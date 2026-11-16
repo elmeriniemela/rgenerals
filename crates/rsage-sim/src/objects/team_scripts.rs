@@ -1181,6 +1181,7 @@ mod tests {
             tick_limit: 10,
             objects: vec![setup(1, "Unit", 5.5), setup(3, "Rock", 50.5)],
             players: Some(Registry {
+                relationships: Default::default(),
                 players: vec![player(1000, "", 0), player(2, "ai", 1)],
                 teams: vec![
                     team("team", 1000),

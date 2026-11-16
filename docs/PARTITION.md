@@ -49,8 +49,8 @@ reject nonfinite/oversized inputs; malformed original inputs are not a parity cl
 Each player has `PartitionCell` shroud levels on the partition cells (current 1 =
 shrouded at start, 0 = fogged, negative = clear; active shrouders 0). `Object::look`
 reveals a `DiscreteCircle` of cells (`worldToCellDist` of the shroud clearing range, at
-least one cell) for the controller (everyone for REVEAL_TO_ALL) and the
-ShroudRevealToAllRange circle for every other player; the range is ShroudClearingRange
+least one cell) for the controller and its allies (everyone for REVEAL_TO_ALL) and the
+ShroudRevealToAllRange circle for enemies and neutrals; the range is ShroudClearingRange
 (VisionRange when unset), and a structure under construction sees only its bounding
 circle. `unlook` queues the undo for GlobalData UnlookPersistDuration frames;
 `PartitionManager::update` relooks objects whose center cell changed, then runs the

@@ -198,7 +198,7 @@ impl Checker {
                     world
                         .core()
                         .victory_report()
-                        .is_some_and(|v| v.winners == [p])
+                        .is_some_and(|v| v.winners.contains(&p))
                 }) && e
                     .construction
                     .is_none_or(|p| site.is_some_and(|s| s.percent == p))

@@ -60,7 +60,7 @@ impl World {
             let t = &self.templates[o.template];
             if victim == id
                 || !(t.is_kind_of("INFANTRY") || t.is_kind_of("VEHICLE"))
-                || !relationship_enemies(o.actor.player, player)
+                || !self.player_enemies(o.actor.player, player)
             {
                 continue;
             }

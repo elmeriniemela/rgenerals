@@ -1746,26 +1746,47 @@ pub struct MoveSpec {
 
 /// Map sides become players MAP_PLAYER_BASE + side index (scenario players stay below).
 pub const MAP_PLAYER_BASE: u32 = 1000;
-/// Player relationships: the same player is ALLIES; distinct scenario players are
-/// ENEMIES; map players (whose sides list no allies/enemies) are NEUTRAL to all others.
 fn uncrushable() -> i32 {
     255
 }
-pub fn relationship_enemies(a: u32, b: u32) -> bool {
-    a != b && a < MAP_PLAYER_BASE && b < MAP_PLAYER_BASE
-}
 impl World {
+    pub fn player_relationship(&self, from: u32, to: u32) -> crate::players::Relationship {
+        use crate::players::Relationship;
+        self.players
+            .as_ref()
+            .and_then(|players| players.relationship(from, to))
+            .unwrap_or({
+                if from == to {
+                    Relationship::Allies
+                } else if from < MAP_PLAYER_BASE && to < MAP_PLAYER_BASE {
+                    Relationship::Enemies
+                } else {
+                    Relationship::Neutral
+                }
+            })
+    }
+    pub fn player_allies(&self, from: u32, to: u32) -> bool {
+        self.player_relationship(from, to) == crate::players::Relationship::Allies
+    }
+    pub fn player_enemies(&self, from: u32, to: u32) -> bool {
+        self.player_relationship(from, to) == crate::players::Relationship::Enemies
+    }
     /// `getIsUndetectedDefector`: ObjectDefectionHelper keeps the status until its
     /// timer ends or the object dies or fires.
     pub(super) fn undetected_defector(&self, o: &Object) -> bool {
         self.tick < o.defector_until && !Self::effectively_dead(o)
+    }
+    /// `getRelationship(other) == ALLIES`.
+    fn allied(&self, a: &Object, b: &Object) -> bool {
+        !self.undetected_defector(a)
+            && (self.undetected_defector(b) || self.player_allies(a.actor.player, b.actor.player))
     }
     /// `a->getRelationship(b) == ENEMIES`: an undetected defector is NEUTRAL to
     /// everyone and everyone's ally.
     pub(super) fn hostile(&self, a: &Object, b: &Object) -> bool {
         !self.undetected_defector(a)
             && !self.undetected_defector(b)
-            && relationship_enemies(a.actor.player, b.actor.player)
+            && self.player_enemies(a.actor.player, b.actor.player)
     }
 }
 /// The pathfinder's object queries.
@@ -1775,8 +1796,10 @@ impl Units for UnitsView<'_> {
         self.0.object(id).is_some()
     }
     fn allies(&self, a: u32, b: u32) -> bool {
-        let player = |id| self.0.object(id).map(|o| o.actor.player);
-        player(a) == player(b)
+        match (self.0.object(a), self.0.object(b)) {
+            (Some(a), Some(b)) => self.0.allied(a, b),
+            _ => false,
+        }
     }
     fn enemies(&self, a: u32, b: u32) -> bool {
         match (self.0.object(a), self.0.object(b)) {
@@ -3515,7 +3538,7 @@ impl World {
                 let pass = self.templates[o.template].is_kind_of("FS_AIRFIELD")
                     && !o.conditions.constructing
                     && !o.sold
-                    && o.actor.player == jet.actor.player
+                    && self.allied(jet, o)
                     && !Self::effectively_dead(o)
                     && self.parking_airfield(other).is_some()
                     && self.can_reserve_space(other, id);

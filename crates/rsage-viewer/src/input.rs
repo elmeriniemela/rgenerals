@@ -5,7 +5,7 @@
 use crate::playback::Playback;
 use crate::terrain::View;
 use rsage_sim::command::{Availability, Button};
-use rsage_sim::objects::{MAP_PLAYER_BASE, Message, MessageRecord, Object};
+use rsage_sim::objects::{Message, MessageRecord, Object};
 use rsage_sim::partition::Shape;
 use std::path::{Path, PathBuf};
 
@@ -343,8 +343,7 @@ pub fn context_message(player: &Playback, pick: Option<Pick>) -> Option<Message>
         Pick::Actor(target) => {
             let o = core.object(target)?;
             let own = o.actor.player == local;
-            let neutral = o.actor.player >= MAP_PLAYER_BASE;
-            if !own && !neutral {
+            if core.player_enemies(local, o.actor.player) {
                 return Some(Message::DoAttackObject { target });
             }
             if any(&|m| core.truck_boxes(m.actor.id).is_some())

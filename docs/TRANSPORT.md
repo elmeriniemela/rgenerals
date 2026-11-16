@@ -182,8 +182,9 @@ academy statistics.
 
 `AutoHealBehavior` modules heal their owner or nearby friends in pulses; the stock USA
 Ambulance (`AmericaVehicleMedic`) carries two that start active (infantry, and vehicles
-other than aircraft). Evidence is source-derived; no gameplay test pins the healing (its stock-data
-check needed a wounding fight) and no stock executable has been used as an oracle.
+other than aircraft). Evidence is source-derived plus local stock-data integration:
+`skirmish::lobby_allies_share_vision_healing_and_victory` checks an allied Ranger's
+radius healing from synthetic initial damage. No stock executable is used as an oracle.
 Barracks healing has a stock-data test, `base::barracks_heals_infantry`; Emergency
 Repair's single-burst marker has `aircraft::command_center_support_powers`.
 
@@ -192,7 +193,7 @@ Repair's single-burst marker has `aircraft::command_center_support_powers`.
 | Behavior | Source | Rust |
 |---|---|---|
 | Activation | UpgradeMux: `StartsActive` (`giveSelfUpgrade`, a random first wake in 1..HealingDelay) or a trigger upgrade (`upgradeImplementation` wakes it) | `heal.rs`, `update_upgrade_modules`, factory constructor draws |
-| Radius pulse | `update`: allies (same player), alive, 2D center range, damaged, KindOf any / ForbiddenKindOf none, SkipSelfForHealing; iterator order; `SingleBurst` | `update_auto_heal` |
+| Radius pulse | `update`: allies, alive, 2D center range, damaged, KindOf any / ForbiddenKindOf none, SkipSelfForHealing; iterator order; `SingleBurst` | `update_auto_heal` |
 | Healing | `pulseHealObject`: `attemptHealingFromSoleBenefactor` for radius modules, `attemptHealing` for self-healing | `heal_from_sole_benefactor`, `heal` |
 | Self-heal wake | `onDamage`: radius-0 modules wake after StartHealingDelay or at once past the soonest heal frame | `auto_heal_on_damage` |
 | Seeking healers | `AutoFindHealingUpdate::update`: human players' units return at once; a computer player's (or the neutral player's) idle unit at or below NeverHeal searches every ScanRate for the first closest HEAL_PAD in ScanRange, of any owner, and `aiGetHealed`s there (AlwaysHeal is dead code in the original) | `update_auto_find_healing` |

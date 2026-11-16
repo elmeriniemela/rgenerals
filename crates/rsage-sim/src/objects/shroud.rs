@@ -138,12 +138,15 @@ impl World {
         let all = self.shroud_players();
         let mut looks = (None, None);
         if range > 0.0 {
-            // ALLIES of the controller (only itself), or everyone for REVEAL_TO_ALL.
+            // ALLIES of the controller, or everyone for REVEAL_TO_ALL.
             // Spying players look through our eyes too (m_visionSpiedMask).
             let players = if self.templates[template].is_kind_of("REVEAL_TO_ALL") {
                 all.clone()
             } else {
-                let mut players: Vec<u32> = std::iter::once(player)
+                let mut players: Vec<u32> = all
+                    .iter()
+                    .copied()
+                    .filter(|&p| self.player_allies(player, p))
                     .chain(
                         o.vision_spied
                             .iter()
@@ -169,7 +172,10 @@ impl World {
         // status edges that relook in Object::setStatus are not ported.
         let hidden = self.stealthed_undetected(id) && self.disguised_as(id).is_none();
         if reveal_all > 0.0 && !constructing && !hidden {
-            let players: Vec<u32> = all.into_iter().filter(|&p| p != player).collect();
+            let players: Vec<u32> = all
+                .into_iter()
+                .filter(|&p| !self.player_allies(player, p))
+                .collect();
             self.shroud
                 .as_mut()
                 .unwrap()

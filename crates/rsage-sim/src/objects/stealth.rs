@@ -170,7 +170,7 @@ impl World {
                 return data.rate.max(1);
             }
         }
-        let (player, position, template) = (o.actor.player, o.position, o.template);
+        let (position, template) = (o.position, o.template);
         let range = if data.range > 0.0 {
             data.range
         } else {
@@ -192,7 +192,7 @@ impl World {
                     other.position[1] - position[1],
                 );
                 (other.stealthed
-                    && other.actor.player != player
+                    && !self.allied(o, other)
                     && !Self::effectively_dead(other)
                     && dx * dx + dy * dy <= squared)
                     .then_some(i)

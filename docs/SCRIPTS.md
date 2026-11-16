@@ -61,9 +61,19 @@ and a garrisoned building takes its first rider's default team and reverts when 
 Tournament Desert with a human and a USA AI: players neutral, `PlyrCivilian`, `player0`,
 `SkirmishAmerica1` and `ReplayObserver`; the AI owns `teamSkirmishAmerica1` and 102 more
 `.scb` teams. TeamTemplateInfo production data and script hooks are retained; script
-references receive the start qualifier. Lobby alliances (all slots stay mutual
-enemies) remain unported. Runtime objects keep both a
+references receive the start qualifier. Runtime objects keep both a
 prototype and a stable instance identity, including garrison ownership restoration.
+
+Lobby slots accept `"team": N`: equal nonnegative teams are allied; omitted or
+negative teams are solo. GameLogic::startNewGame builds each slot's allies/enemies,
+and PlayerList::newGame resolves map-side `playerAllies`/`playerEnemies` by
+playerNameKey, then sets self ALLIES and neutral NEUTRAL. Relationships are directed;
+unspecified entries are neutral. Targeting, projectile filters, pathfinder ally
+checks, AI enemy selection, allied support and [vision](PARTITION.md#shroud-and-fog)
+use these records. TransportContain retains its own-player boarding restriction.
+Source-derived synthetic AI selection and mutual-victory tests supplement
+`skirmish::lobby_allies_share_vision_healing_and_victory` (local stock-data integration).
+Team relationship overrides and script-driven relationship changes remain unported.
 
 Each AI lobby slot accepts `"difficulty": "easy"`, `"hard"` (the default) or
 `"brutal"`. GameLogic's SLOT_EASY_AI/MED_AI/BRUTAL_AI mapping sets
@@ -425,7 +435,10 @@ the frame it happens `Player::killPlayer` kills every remaining object, empties 
 player's money, returns its tech buildings to the neutral player, and stops its
 object-creation lists from spawning useful objects (`RequiresLivePlayer`).
 `combat::defeated_player_returns_tech_buildings_to_neutral` checks the intact
-derrick's ownership after defeat. When at most one side is left the game is effectively over.
+derrick's ownership after defeat. When all surviving players are mutually allied
+with the first survivor, the game is effectively over. `areAllies` requires ALLIES
+in both directions; every surviving player wins. Losing one's own last building
+still defeats a player whose ally has buildings.
 Evidence is source-derived logic plus the stock-data `combat::crusader_victory` test; no
 stock executable was used. In it a Crusader destroys the enemy's only power plant (tick
 1370); at the end of that frame the enemy is defeated and its Humvee is killed.
@@ -437,12 +450,12 @@ stock executable was used. In it a Crusader destroys the enemy's only power plan
 | Cadence | `GameLogic::update` (after `processDestroyList`), `VictoryConditions::update` | `World::update_victory` |
 | Rule | `hasSinglePlayerBeenDefeated`, `Player::hasAnyBuildings(KindOfMaskType)`, `Team::hasAnyBuildings` | `single_player_defeated` |
 | Defeat | `Player::killPlayer`, `Team::killTeam` (`Object::kill`), money withdrawal | `kill_player` |
-| Winner | `m_singleAllianceRemaining`, `m_endFrame` | `VictoryReport` |
+| Winner | `areAllies`, `m_singleAllianceRemaining`, `m_endFrame` | `VictoryReport` |
 
 A scenario enables the rules with `"victory": true`; its players are the owners of the
-scenario's objects (and of its construction setup). Distinct players are never allied.
+scenario's objects (and of its construction setup), including lobby start objects.
 
-Not ported: observers, the local-player defeat UI and radar, allied victory,
+Not ported: observers, the local-player defeat UI and radar,
 `hasAnyUnits`/`NOUNITS` rules, script victory/defeat, and object kill order within a
 defeated team (object ID order is used; the original walks the team member list).
 

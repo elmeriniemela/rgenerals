@@ -86,6 +86,9 @@ pub struct Slot {
     /// Lobby label; human players keep the global Normal script difficulty.
     #[serde(default)]
     pub difficulty: SkirmishDifficulty,
+    /// Equal nonnegative team numbers ally occupied slots; absent or -1 is solo.
+    #[serde(default)]
+    pub team: Option<i32>,
 }
 
 /// Easy/Hard/Brutal labels in the original skirmish lobby.

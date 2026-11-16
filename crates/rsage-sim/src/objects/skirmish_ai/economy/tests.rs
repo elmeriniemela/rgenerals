@@ -31,6 +31,7 @@ fn world() -> World {
         ..Default::default()
     };
     let registry = crate::players::Registry {
+        relationships: Default::default(),
         players: vec![crate::players::Player {
             id: 1,
             name: "ai".into(),
@@ -246,6 +247,62 @@ fn world() -> World {
         angles: vec![0.0; 2].into(),
     }));
     w
+}
+
+#[test]
+fn enemy_acquisition_skips_allied_players() {
+    use crate::players::{Kind, Relationship, Team};
+    let mut w = world();
+    let registry = Arc::make_mut(w.players.as_mut().unwrap());
+    for id in [2, 3] {
+        let mut player = registry.players[0].clone();
+        player.id = id;
+        player.name = format!("p{id}");
+        player.key = player.name.clone();
+        player.kind = Kind::Human;
+        player.default_team = registry.teams.len();
+        registry.teams.push(Team {
+            name: format!("team{}", player.name),
+            owner: id,
+            singleton: true,
+            attitude: 0,
+        });
+        registry.players.push(player);
+    }
+    registry.relationships.insert(
+        1,
+        [(2, Relationship::Allies), (3, Relationship::Enemies)].into(),
+    );
+    registry.validate().unwrap();
+    for (player, position) in [(2, [60.0, 50.0, 0.0]), (3, [100.0, 100.0, 0.0])] {
+        w.new_object(&ObjectSetup {
+            id: None,
+            player,
+            unit: "factory".into(),
+            position,
+            angle: 0.0,
+            aim_inputs: AimInputs {
+                relative_angle: 0.0,
+                aim_delta: 0.0,
+                preventing_aim: false,
+            },
+            module_tags: None,
+            team: None,
+        })
+        .unwrap();
+    }
+    w.ai_acquire_enemy(0);
+    assert_eq!(w.ai_ref(0).enemy, Some(3));
+    // Player relationships are directed: the enemy's opinion does not decide
+    // which player this AI may attack. Unlisted players are neutral.
+    Arc::make_mut(w.players.as_mut().unwrap())
+        .relationships
+        .get_mut(&1)
+        .unwrap()
+        .remove(&3);
+    w.ai(0).enemy = None;
+    w.ai_acquire_enemy(0);
+    assert_eq!(w.ai_ref(0).enemy, None);
 }
 
 #[test]

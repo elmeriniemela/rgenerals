@@ -234,12 +234,6 @@ impl World {
         let index = self.index(id)?;
         self.objects[index].as_mut()?.ai.as_mut()?.motion_mut()
     }
-    /// `getRelationship(other) == ALLIES`.
-    fn allied(&self, a: &Object, b: &Object) -> bool {
-        a.actor.player == b.actor.player
-            || self.undetected_defector(a)
-            || self.undetected_defector(b)
-    }
     /// `Object::canCrushOrSquish` (no object becomes DISABLED_UNMANNED).
     pub(super) fn can_crush_or_squish(&self, id: u32, other: u32, test: CrushTest) -> bool {
         let (Some(o), Some(t)) = (self.object(id), self.object(other)) else {

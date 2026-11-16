@@ -594,13 +594,13 @@ impl World {
             // isEquivalentTo and an ALLIES relationship (reskins are not ported).
             if weapon.affects & proj::AFFECTS_NOT_SIMILAR != 0
                 && source_template == Some(victim.template)
-                && victim.actor.player == blast.player
+                && self.player_allies(victim.actor.player, blast.player)
             {
                 continue;
             }
-            let required = if victim.actor.player == blast.player {
+            let required = if self.player_allies(victim.actor.player, blast.player) {
                 proj::AFFECTS_ALLIES
-            } else if relationship_enemies(victim.actor.player, blast.player) {
+            } else if self.player_enemies(victim.actor.player, blast.player) {
                 proj::AFFECTS_ENEMIES
             } else {
                 proj::AFFECTS_NEUTRALS
@@ -801,8 +801,8 @@ impl World {
         let airfield = self.templates[template].is_kind_of("FS_AIRFIELD");
         let t = &self.templates[template];
         let other = proj::Other {
-            ally: player == launcher_player,
-            enemy: relationship_enemies(player, launcher_player),
+            ally: self.player_allies(player, launcher_player),
+            enemy: self.player_enemies(player, launcher_player),
             structure: t.is_kind_of("STRUCTURE"),
             controlled_by_shell_player: player == launcher_player,
             shrubbery: t.is_kind_of("SHRUBBERY"),

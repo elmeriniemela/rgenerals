@@ -9,8 +9,9 @@ use rsage_assets::map::objects::Dict;
 use rsage_assets::map::scripts::{self, ScriptList};
 use rsage_assets::{Error, Result, map, vfs::VirtualFileSystem};
 use rsage_sim::objects::MAP_PLAYER_BASE;
-use rsage_sim::players::{Kind, Player, Registry, Team};
+use rsage_sim::players::{Kind, Player, Registry, Relationship, Team};
 use serde::Serialize;
+use std::collections::BTreeMap;
 
 /// Where a player's script list comes from (not yet qualified or run).
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -44,6 +45,8 @@ struct Side {
     skirmish: bool,
     start: Option<u32>,
     list: Option<ScriptSource>,
+    allies: String,
+    enemies: String,
 }
 #[derive(Debug, Clone)]
 struct TeamInfo {
@@ -151,6 +154,8 @@ pub fn skirmish(
         skirmish: false,
         start: None,
         list: (i < sides_list.scripts.len()).then_some(ScriptSource::Map(i)),
+        allies: d.ascii("playerAllies").unwrap_or_default().into(),
+        enemies: d.ascii("playerEnemies").unwrap_or_default().into(),
     };
     let map_list = |s: &Side| match &s.list {
         Some(ScriptSource::Map(i)) => sides_list.scripts.get(*i),
@@ -235,6 +240,8 @@ pub fn skirmish(
             skirmish: true,
             start: Some(slot.start - 1),
             list: None,
+            allies: String::new(),
+            enemies: String::new(),
         });
         add_team(&mut teams, &name);
     }
@@ -247,6 +254,8 @@ pub fn skirmish(
         skirmish: false,
         start: Some(0),
         list: None,
+        allies: String::new(),
+        enemies: String::new(),
     });
     add_team(&mut teams, "ReplayObserver");
 
@@ -261,6 +270,8 @@ pub fn skirmish(
             skirmish: false,
             start: None,
             list: None,
+            allies: String::new(),
+            enemies: String::new(),
         });
         add_team(&mut teams, "");
     }
@@ -411,9 +422,48 @@ pub fn skirmish(
             .position(|t| t.name == name)
             .ok_or_else(|| Error(format!("player {} has no default team {name}", p.key)))?;
     }
+    // GameLogic::startNewGame's lobby teams and PlayerList::newGame's directed
+    // relationships. Map side names use the unqualified playerNameKey.
+    let relationships = sides
+        .iter()
+        .map(|side| {
+            let mut row = BTreeMap::new();
+            if let Some(slot) = slots.iter().find(|slot| slot.player == side.id) {
+                for other in slots.iter().filter(|other| other.player != slot.player) {
+                    let allied = slot.team.is_some_and(|team| team >= 0) && slot.team == other.team;
+                    row.insert(
+                        other.player,
+                        if allied {
+                            Relationship::Allies
+                        } else {
+                            Relationship::Enemies
+                        },
+                    );
+                }
+            } else {
+                // Enemies first; an ally entry overrides it, as in PlayerList.
+                for (names, relation) in [
+                    (&side.enemies, Relationship::Enemies),
+                    (&side.allies, Relationship::Allies),
+                ] {
+                    for name in names.split_whitespace() {
+                        if let Some(player) = players.iter().find(|player| player.key == name) {
+                            row.insert(player.id, relation);
+                        }
+                    }
+                }
+            }
+            row.insert(side.id, Relationship::Allies);
+            if side.id != neutral_id {
+                row.insert(neutral_id, Relationship::Neutral);
+            }
+            (side.id, row)
+        })
+        .collect();
     let registry = Registry {
         players,
         teams: registry_teams,
+        relationships,
     };
     registry.validate().map_err(Error)?;
     // Player::initFromDict: a skirmish list is copied with duplicateAndQualify.

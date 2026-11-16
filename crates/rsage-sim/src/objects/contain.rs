@@ -449,7 +449,7 @@ impl World {
         {
             return false;
         }
-        let allowed = if r.actor.player == c.actor.player {
+        let allowed = if self.allied(r, c) {
             data.allow_allies
         } else if self.hostile(r, c) {
             data.allow_enemies
@@ -498,7 +498,7 @@ impl World {
         let (Some(o), Some(d)) = (self.object(id), self.object(depot)) else {
             return false;
         };
-        o.actor.player == d.actor.player
+        self.allied(o, d)
             && !Self::effectively_dead(d)
             && !self.under_construction(id)
             && !self.under_construction(depot)

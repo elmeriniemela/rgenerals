@@ -61,6 +61,7 @@ fn world() -> World {
             team: None,
         }],
         players: Some(Registry {
+            relationships: Default::default(),
             players: vec![player(1000, "", 0), player(1, "player0", 1)],
             teams: vec![team("team", 1000), team("teamplayer0", 1)],
         }),
