@@ -17,8 +17,8 @@ multiple raw clips still reject.
 `AIRngr_SKN` in its default W3DModelDraw condition. Its idle animations reference
 `AIRngr_SKL`; the W3D HLOD itself names that skeleton. The loader resolves the
 hierarchy file through the same verified VFS, including base-game fallback and
-Zero Hour overrides. This is asset inspection; the original draw module and its
-condition-state selection are not ported by this checkpoint.
+Zero Hour overrides. This asset inspection is separate from the live viewer's
+[condition-state selection](#condition-models).
 
 The local model contains a 172-vertex / 155-triangle skinned body and a
 12-vertex / 6-triangle rigid muzzle-effect mesh, with 16 skeleton pivots. The
@@ -88,8 +88,8 @@ remain open; the material subset below does not establish renderer parity.
 
 The combat viewer now reuses this geometry for two instances following shared-core
 health/attack events, with display-only placement; see [VIEWER](VIEWER.md).
-Broader materials and full idle/fire/death condition selection remain open alongside normal
-attack legality and movement providers.
+Broader materials and the remaining condition inputs remain open; the live
+viewer uses the [condition animation state machine](#condition-models).
 
 ## Original Ranger material and texture subset
 
@@ -156,12 +156,12 @@ malformed-input/failure-recovery parity.
 
 ## Original raw idle animation subset
 
-The explicit preview selects installed `AIRngr_SKL.AIRngr_STA` from
+The asset inspector samples installed `AIRngr_SKL.AIRngr_STA` from
 `art/w3d/airngr_sta.w3d`: raw W3D animation 4.1, 168 frames at 30 fps, 48 channels
 (X/Y/Z/quaternion on 12 pivots). Stock Ranger default W3DModelDraw references this
-clip alongside other idles with `AnimationMode = ONCE`. The preview deliberately
-selects and loops one clip; original weighted/random idle choice, ONCE completion
-and reselection are not claimed. It is not an original attack or death pose.
+clip alongside other weighted idles with `AnimationMode = ONCE`. The live viewer
+uses the [condition animation state machine](#condition-models) for idle selection,
+completion and reselection.
 
 ```bash
 # Sample selected poses headlessly (repeat --frame to batch samples):
@@ -220,68 +220,45 @@ checked without a GPU. These are source-derived CPU and headless
 presentation checks, not GPU/stock executable or full original animation system
 compatibility.
 
-## Per-actor rifle-fire preview
+## Per-actor combat animation
 
-Every viewer scenario binds per-unit clips from object conditions (D29).
+Every viewer scenario uses the matched first W3DModelDraw state for each actor
+(D29), through the [condition animation state machine](#condition-models).
+The installed Ranger's `USING_WEAPON_A` selects `AIRngr_SKL.AIRngr_ATA` in LOOP
+mode (six frames at 30 fps). `Object::adjustModelConditionForWeaponStatus` supplies
+primary use, shot and between-shot conditions from the last shot, attack state,
+reload and delay. The Ranger keeps firing through reload and between shots until
+weapon use ends. The Missile Defender's `FIRING_A` selects `NITHNT_SKL.NITHNT_ATA`
+in ONCE mode; `BETWEEN_FIRING_SHOTS_A` waits for the matching TransitionKey when
+requested, while a different state can interrupt the wait.
 
-The installed Ranger's first W3DModelDraw selects `AIRngr_SKL.AIRngr_ATA` with
-`AnimationMode = LOOP` for plain `USING_WEAPON_A`. Its raw clip has six frames at
-30 fps and 50 channels.
-The shared typed template loader resolves this reference and mode from VFS INI
-data. Other models with an unambiguous default and plain idle, firing, moving or
-dying clip use the same per-object animation tracks. Full condition matching and
-inheritance remain unported.
-
-`Object::adjustModelConditionForWeaponStatus` projects primary weapon use from the
-last-shot frame, attack state, reload and delay. Ranger's `USING_WEAPON_A` loop
-continues through reload and between shots and stops when the attack ends. The
-Missile Defender's more specific `FIRING_A` selects `NITHNT_SKL.NITHNT_ATA` in ONCE
-mode on the shot frame. Its `BETWEEN_FIRING_SHOTS_A` state waits for that clip when
-`WaitForStateToFinishIfPossible` matches the firing state's `TransitionKey`, then
-returns to idle; stopping or moving interrupts the wait. This ports the corresponding
-`W3DModelDraw` wait rule for these plain states, not its whole state machine.
-
-Each simulation tick advances client tracks outside World, even without redraws;
-pause/step/speed/restart preserve poses and checksums. The first explicit idle and
-dying clips are selected without client randomness. Stand/fire transition clips,
-compound and injured states, random clip/speed selection, recoil, particle trails,
-impact FX and death callbacks remain unported.
+Each logic tick advances client tracks outside World, independently of redraws;
+pause, single stepping, speed and restart preserve the simulation checksum. Tracks
+are retained by actor ID through deletion and production. Decoded clips, textures,
+indices and materials are shared, while each actor has its own pose vertex region
+and matching instance index. Inactive model variants retain off-screen placeholders
+so switching a damaged model cannot shift another actor's vertex region.
+`actor_poses` describes sampled primary-model poses. Recoil, animation visibility
+channels, condition particle systems and death-animation callbacks remain open.
 
 ## Run animation
 
-Object worlds also play the Ranger's plain `MOVING` condition state,
-`AIRngr_SKL.AIRngr_RNA` (LOOP, 56 frames at 30 fps) with its `DistanceCovered` of 30
-read from the same draw module. The track selects it while the AI's
-MODELCONDITION_MOVING flag is set (the original sets it on path following and clears
-it after a quarter second blocked) and the unit is not using its primary weapon;
-fire wins over MOVING. `W3DModelDraw::adjustAnimSpeedToMovementSpeed` is ported:
-each tick the frame-rate multiplier becomes natural duration / (distance ÷ physics
-speed × MSEC_PER_LOGICFRAME_REAL), kept while speed is zero; a clip change restarts
-at frame zero with multiplier 1. CLIMBING, MOVING|ATTACKING aliases, injured run
-clips, stand/run transition clips and client random speed remain unported.
-
-Decoded clips, textures, indices and material bindings are shared. CPU poses feed
-separate contiguous vertex regions for each actor, with shared indexed draws and
-matching instance indices. Opaque/additive ordering is shared across actors. Existing top-level animation reports
-still describe the explicit idle reference; `rifle_clip`, `actor_poses` and
-`actor_animation_trace` describe the actual per-actor preview.
-
-Evidence: synthetic tests cover independent IDs, repeated shots, firing-clip completion
-between shots, interruption, idle return, health zero, pause, sparse redraws/speed/restart
-and draw offsets. Local integration checks the stock Missile Defender clip and wait key. This is source-derived
-CPU sampling and a synthetic binding; it is not GPU, original draw-state or
-stock-executable verification.
-
-The schema-2 object scenario now consumes object condition inputs instead of the
-shot-event timeout. It shares the same raw clips/sampler and per-actor buffer
-layout. Redraws reuse pose buffers. [OBJECTS](OBJECTS.md) owns that path's scope and evidence.
+The Ranger's plain `MOVING` state references `AIRngr_SKL.AIRngr_RNA` (LOOP,
+56 frames at 30 fps), with DistanceCovered 30. MOVING comes from the AI's existing
+model-moving flag (path following, cleared after a quarter second blocked).
+Compound moving, injured, dying and primary-weapon conditions use the same sparse
+state matching as structures, rather than a fixed idle/fire/run priority.
+`W3DModelDraw::adjustAnimSpeedToMovementSpeed` scales playback by natural duration /
+(distance ÷ physics speed × MSEC_PER_LOGICFRAME_REAL), retaining the multiplier at
+zero speed. Entry frame and initial speed follow the state's animation flags and
+speed range. CLIMBING and other unprovided model-condition inputs remain open.
 
 ## Static dozer
 
 The unified scenario viewer reads AmericaVehicleDozer's W3DTruckDraw default model,
 AVCONSTDOZ_A. Its idle/movement states have no animation clip, so it uses shared
 static geometry with authoritative per-instance positions and yaw. Suspension,
-track scrolling, construction animation and full draw-state selection remain open.
+track scrolling and the construction model-condition inputs remain open.
 The required alpha material uses original SRC_ALPHA/ONE_MINUS_SRC_ALPHA factors
 for both color and alpha, with its depth-write mask. Stored specular colors are
 inactive because the accepted shader disables the secondary gradient (the original
@@ -295,48 +272,66 @@ executable verification.
 
 Completed stock power-plant draw groups and their required material/shader arrays
 are covered in [CONSTRUCTION](CONSTRUCTION.md#presentation-and-demo). Construction
-meshes, cranes and normal plant animation remain unported.
+meshes, cranes and the complete construction model-condition lifecycle remain unported.
 
 ## Condition models
 
-The first W3DModelDraw keeps every ConditionState in order
-(`W3DModelDrawModuleData::parseConditionState`). Each state has its condition flag sets
-(a line such as `REALLYDAMAGED RUBBLE` is one set, AliasConditionState lines add sets,
-and NONE is empty) and its Model, inherited from DefaultConditionState when absent.
-IgnoreConditionStates is kept as well. A drawn static object picks its model each
-frame with `findBestInfo`: after clearing ignored flags, `SparseMatchFinder` takes the
-state set sharing the most of the object's flags, then the one with the fewest flags
-the object lacks, trying each state's sets last first. The viewer derives DAMAGED,
-REALLYDAMAGED or RUBBLE from the body damage state (`Drawable::setBodyDamageState`;
-fogged ghosts use their frozen health), NIGHT under the map's night lighting, and
-POWER_PLANT_UPGRADED once the upgrade completes, and WEAPONSET_PLAYER_UPGRADE
-for an upgraded weapon set on a visible object. Every non-default condition model
-loads up front, so a damaged power plant draws ABPWRPLANT_D and a burning one
-ABPWRPLANT_E.
+The first W3DModelDraw keeps each ConditionState in source order, including alias
+flag sets, its default-inherited Model, animations, mode, flags, speed range and
+hide/show operations (`W3DModelDrawModuleData::parseConditionState`). TransitionState
+entries are separate from ordinary matching and clear inherited transition/wait
+keys. The first Animation or IdleAnimation line replaces inherited animations;
+None clears them, and the third token repeats an entry for weighted random
+selection (minimum one). Flag modifiers update inherited animation flags.
 
-Source-derived synthetic `condition_models_match_most_flags_then_fewest_extra` checks
-the matching over the power plant's states, and
-`stock_power_plant_condition_models_parse` checks the stock parse and model. Animated
-(posed) templates keep their base model; other condition flags (MOVING, firing,
-construction, SNOW, garrison and door states), per-state animations, transitions and
-upgrade-driven visibility overrides remain unported.
+After IgnoreConditionStates clears ignored flags, `SparseMatchFinder` selects the
+state with the most flags in common, then the fewest extra flags, trying each
+state's aliases last first. The viewer supplies body DAMAGED/REALLYDAMAGED/RUBBLE,
+NIGHT, MOVING, DYING, FRONTCRUSHED/BACKCRUSHED, primary USING_WEAPON_A/FIRING_A/
+BETWEEN_FIRING_SHOTS_A, POWER_PLANT_UPGRADED and WEAPONSET_PLAYER_UPGRADE. Fog model
+snapshots retain their captured health. Every available condition and transition
+model loads up front; Model None hides the actor. Default and damaged models use
+the same per-actor sampling path, including the shared Ranger model.
 
-Static matched states apply HideSubObject/ShowSubObject with the original
-`parseShowHideSubObject` inheritance: names are case-insensitive, repeated names
-replace their hide bit in place, and None clears the inherited list. As in
-`doHideShowSubObjs`/`doHideShowBoneSubObjs`, a named mesh and meshes attached to
-its bone's descendants change visibility in list order; meshes sharing its bone
-are not descendants. Orphan fog ghosts use their matched state's visibility too.
-The client uploads a per-instance mask for the first 32 meshes; larger models,
-animated models, additional draw modules, UpgradeSubObject overrides and visibility
-persistence between states on a reused render object remain boundaries.
+The client state machine follows `setModelState`, `adjustAnimation` and
+`doDrawModule`: duplicate pending requests keep the transition running; matching
+WaitForStateToFinishIfPossible keys defer a request until completion; keyed
+TransitionState clips run before their destination; another request can interrupt.
+An animation-free state on the same model leaves the current clip running.
+Random clip selection, weighted idle entries, idle reselection avoiding the previous
+entry, RESTART_ANIM_WHEN_COMPLETE, speed ranges, RANDOMSTART, explicit first/last
+frames and shared MAINTAIN_FRAME_ACROSS_STATES flags are supported with the original
+precedence and frame-fraction formula. Client randomness is separate from World.
+MANUAL, LOOP, ONCE, reverse and ping-pong modes follow
+`Animatable3DObjClass::Compute_Current_Frame`, including looping at NumFrames - 1
+and its oversized-delta fallback. Playback currently advances at logic-frame
+boundaries; animation power/disabled pauses and script duration overrides remain open.
 
-Source-derived synthetic assertions in
-`named_templates_share_cached_data_and_reject_unknown_blocks` cover inheritance,
-aliases, replacement and clearing. `hide_show_subobjects_follow_descendants_and_order`
-checks descendant propagation and overrides with synthetic hierarchy/name inputs
-on locally loaded meshes. The material-layout and shader validation tests check
-the host/shader mask inputs headlessly; these are not graphical runtime evidence.
+`parseShowHideSubObject` uses case-insensitive names, replaces repeated names in
+place, and clears inherited operations for None. `doHideShowSubObjs` propagates a
+named mesh's visibility to meshes attached to descendant bones, in operation order;
+meshes sharing its bone are not descendants. Live actors retain visibility while
+reusing a model and reset it on model replacement. Their independent pose regions
+apply visibility for every mesh, including indices above 31. Static fog snapshots
+still use a 32-bit fallback mask. Animated orphan fog snapshots, fully frozen fog
+poses, additional draw modules, UpgradeSubObject overrides, condition-specific
+and alternate turret bones, and the remaining construction/door/aircraft/weapon
+condition flags remain boundaries. Shadow volumes still use bind geometry.
+
+Source-derived synthetic tests in `draw_state::tests` cover transition completion,
+interruption, waits, animation modes/endpoints, start-frame precedence, shared phase,
+movement speed, idle reselection and visibility persistence. The template-cache
+test covers INI inheritance, weighted entries, aliases, flag modifiers and clearing.
+`hide_show_subobjects_follow_descendants_and_order` checks hierarchy propagation on
+locally loaded meshes; `posed_visibility_culls_meshes_above_the_static_mask_limit`
+checks independent actor uploads beyond 32 meshes.
+`usa_condition_animations_switch_models_and_keep_actor_pose_regions` is local
+Tournament Desert integration for plant damage models, Ranger idle playback,
+restart and checksum independence. Shader/layout checks remain headless; this is
+source-derived and local integration evidence, without graphical or stock-executable
+runtime verification. Missing clips, compressed-only clips (such as AITECH_SKL.AITECH_STA), and embedded-animation bit channels not yet accepted by the W3D reader
+(such as the Air Force command center's 0x203 chunk) are reported and retain the
+available animation or bind pose; their decoding remains open.
 
 ## Shadows
 

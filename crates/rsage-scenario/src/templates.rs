@@ -2345,6 +2345,7 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
     // parseConditionState: normal states copy the default state's model; aliases add
     // flag sets to the previous state; transitions do not take part in matching.
     let mut condition_models: Vec<rsage_sim::objects::ConditionModel> = vec![];
+    let mut transitions = vec![];
     let mut ignore_conditions = vec![];
     let mut default_state: Option<rsage_sim::objects::ConditionModel> = None;
     let flag_names = |v: &Value| -> Vec<String> {
@@ -2357,12 +2358,82 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
     };
     // parseConditionState's fields for model selection: Model, and ShowSubObject /
     // HideSubObject (parseShowHideSubObject: None clears, a listed name flips).
-    let apply = |state: &mut rsage_sim::objects::ConditionModel, fields: &[Entry]| {
+    let apply = |state: &mut rsage_sim::objects::ConditionModel, fields: &[Entry]| -> Result<()> {
+        let mut copied_animations = true;
         for f in fields {
             match f.token.as_str() {
                 "Model" => {
                     if let Some(m) = token(&f.value) {
-                        state.model = m.to_owned();
+                        state.model = if m.eq_ignore_ascii_case("None") {
+                            String::new()
+                        } else {
+                            m.to_owned()
+                        };
+                    }
+                }
+                "Animation" | "IdleAnimation" => {
+                    if copied_animations {
+                        state.animations.clear();
+                        copied_animations = false;
+                    }
+                    let values = flag_names(&f.value);
+                    let distance = values
+                        .get(1)
+                        .map(|v| rsage_assets::ini::scan_real(v))
+                        .transpose()?
+                        .unwrap_or(0.0);
+                    let repeats = values
+                        .get(2)
+                        .map(|v| rsage_assets::ini::scan_int(v))
+                        .transpose()?
+                        .unwrap_or(1)
+                        .max(1);
+                    if let Some(name) = values.first().filter(|n| !n.eq_ignore_ascii_case("None")) {
+                        for _ in 0..repeats {
+                            state.animations.push(rsage_sim::objects::DrawAnimation {
+                                name: name.to_ascii_lowercase(),
+                                idle: f.token == "IdleAnimation",
+                                distance,
+                            });
+                        }
+                    }
+                }
+                "AnimationMode" => {
+                    if let Value::Index(i) = f.value
+                        && let Some(mode) = rsage_assets::data::table::names("TheAnimModeNames")
+                            .and_then(|names| names.get(i as usize))
+                    {
+                        state.animation_mode = (*mode).into();
+                    }
+                }
+                "Flags" => {
+                    state.animation_flags = rsage_assets::data::objects::apply_flags(
+                        &state.animation_flags,
+                        &flag_names(&f.value),
+                        rsage_assets::data::table::names("ACBitsNames").unwrap_or_default(),
+                    )
+                }
+                "AnimationSpeedFactorRange" => {
+                    let values = flag_names(&f.value);
+                    if values.len() == 2 {
+                        state.speed_factor = [
+                            rsage_assets::ini::scan_real(&values[0])?,
+                            rsage_assets::ini::scan_real(&values[1])?,
+                        ];
+                    } else if let Value::Reals(values) = &f.value
+                        && let [lo, hi] = values.as_slice()
+                    {
+                        state.speed_factor = [*lo, *hi];
+                    }
+                }
+                "TransitionKey" | "WaitForStateToFinishIfPossible" => {
+                    let key = token(&f.value)
+                        .filter(|k| !k.eq_ignore_ascii_case("None"))
+                        .map(str::to_ascii_lowercase);
+                    if f.token == "TransitionKey" {
+                        state.transition_key = key;
+                    } else {
+                        state.finish_key = key;
                     }
                 }
                 "ShowSubObject" | "HideSubObject" => {
@@ -2385,6 +2456,7 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
                 _ => {}
             }
         }
+        Ok(())
     };
     for e in &module.module.fields {
         match (e.token.as_str(), &e.value) {
@@ -2393,15 +2465,25 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
                     flags: vec![vec![]],
                     ..Default::default()
                 };
-                apply(&mut state, fields);
+                apply(&mut state, fields)?;
                 default_state = Some(state.clone());
                 condition_models.push(state);
             }
             ("ConditionState", Value::Block { args, fields }) => {
                 let mut state = default_state.clone().unwrap_or_default();
                 state.flags = vec![args.iter().filter(|a| *a != "NONE").cloned().collect()];
-                apply(&mut state, fields);
+                apply(&mut state, fields)?;
                 condition_models.push(state);
+            }
+            ("TransitionState", Value::Block { args, fields }) if args.len() == 2 => {
+                let mut state = default_state.clone().unwrap_or_default();
+                state.flags.clear();
+                state.transition_key = None;
+                state.finish_key = None;
+                state.transition =
+                    Some((args[0].to_ascii_lowercase(), args[1].to_ascii_lowercase()));
+                apply(&mut state, fields)?;
+                transitions.push(state);
             }
             ("AliasConditionState", v) => {
                 if let Some(last) = condition_models.last_mut() {
@@ -2578,6 +2660,7 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
         damaged_model,
         rubble_model,
         condition_models,
+        transitions,
         ignore_conditions,
         dying_animation: dying,
         attachments,
@@ -2672,7 +2755,7 @@ mod tests {
         std::fs::create_dir_all(&generals).unwrap();
         let object = |unit: &str, health: u32| {
             format!(
-                "Object {unit}\nBody = ActiveBody body\nMaxHealth = {health}\nInitialHealth = {health}\nEnd\nBehavior = AIUpdateInterface ai\nEnd\nWeaponSet\nConditions = None\nWeapon = PRIMARY gun\nEnd\nArmorSet\nConditions = None\nArmor = armor\nEnd\nGeometry = CYLINDER\nGeometryMajorRadius = 7\nDraw = W3DModelDraw draw\nDefaultConditionState\nModel = MODEL\nHideSubObject = Turret Barrel\nEnd\nConditionState = USING_WEAPON_A\nAnimation = MODEL.FIRE\nAnimationMode = LOOP\nShowSubObject = TURRET\nEnd\nAliasConditionState = FIRING_A\nConditionState = DAMAGED\nHideSubObject = None\nShowSubObject = Hatch\nEnd\nEnd\nEnd\n"
+                "Object {unit}\nBody = ActiveBody body\nMaxHealth = {health}\nInitialHealth = {health}\nEnd\nBehavior = AIUpdateInterface ai\nEnd\nWeaponSet\nConditions = None\nWeapon = PRIMARY gun\nEnd\nArmorSet\nConditions = None\nArmor = armor\nEnd\nGeometry = CYLINDER\nGeometryMajorRadius = 7\nDraw = W3DModelDraw draw\nDefaultConditionState\nModel = MODEL\nHideSubObject = Turret Barrel\nIdleAnimation = MODEL.IDLE 0 2\nAnimationMode = ONCE\nTransitionKey = IDLE\nFlags = START_FRAME_FIRST\nEnd\nConditionState = USING_WEAPON_A\nAnimation = MODEL.FIRE\nAnimationMode = LOOP\nTransitionKey = FIRE\nFlags = +MAINTAIN_FRAME_ACROSS_STATES\nShowSubObject = TURRET\nEnd\nAliasConditionState = FIRING_A\nConditionState = DAMAGED\nHideSubObject = None\nShowSubObject = Hatch\nAnimation = None\nAnimation = MODEL.HURT 12.5 0\nAnimationMode = ONCE_BACKWARDS\nAnimationSpeedFactorRange = 0.5 1.5\nWaitForStateToFinishIfPossible = FIRE\nEnd\nTransitionState = IDLE FIRE\nAnimation = MODEL.TURN 0 3\nEnd\nEnd\nEnd\n"
             )
         };
         std::fs::write(
@@ -2708,6 +2791,41 @@ mod tests {
         );
         assert_eq!(states[1].flags[1], ["FIRING_A"]);
         assert_eq!(states[2].hide_show, [("hatch".into(), false)]);
+        assert_eq!(states[0].animations.len(), 2);
+        assert!(
+            states[0]
+                .animations
+                .iter()
+                .all(|a| a.idle && a.name == "model.idle")
+        );
+        assert_eq!(
+            states[1].animations.len(),
+            1,
+            "first Animation replaces inherited idle list"
+        );
+        assert_eq!(states[1].animations[0].name, "model.fire");
+        assert_eq!(
+            states[1].animation_flags,
+            ["START_FRAME_FIRST", "MAINTAIN_FRAME_ACROSS_STATES"]
+        );
+        assert_eq!(
+            states[2].animations.len(),
+            1,
+            "None clears, and repeats below one clamp to one"
+        );
+        assert_eq!(states[2].animations[0].distance, 12.5);
+        assert_eq!(states[2].animation_mode, "ONCE_BACKWARDS");
+        assert_eq!(states[2].speed_factor, [0.5, 1.5]);
+        assert_eq!(states[2].finish_key.as_deref(), Some("fire"));
+        let transition = &first.draw.as_ref().unwrap().transitions[0];
+        assert_eq!(transition.transition, Some(("idle".into(), "fire".into())));
+        assert!(transition.flags.is_empty());
+        assert_eq!(
+            transition.transition_key, None,
+            "transitions clear default's keys"
+        );
+        assert_eq!(transition.animations.len(), 3);
+        assert_eq!(transition.animations[0].name, "model.turn");
 
         assert_eq!(
             first.draw.as_ref().unwrap().primary_animation.as_deref(),

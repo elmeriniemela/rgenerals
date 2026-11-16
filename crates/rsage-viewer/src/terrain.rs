@@ -586,24 +586,7 @@ pub fn condition_state<'a>(
     draw: &'a rsage_sim::objects::DrawData,
     flags: &[&str],
 ) -> Option<&'a rsage_sim::objects::ConditionModel> {
-    let bits: Vec<&str> = flags
-        .iter()
-        .copied()
-        .filter(|f| !draw.ignore_conditions.iter().any(|i| i == f))
-        .collect();
-    let (mut best, mut best_yes, mut best_extra) = (None, 0, 999);
-    for state in &draw.condition_models {
-        for set in state.flags.iter().rev() {
-            let yes = set.iter().filter(|f| bits.contains(&f.as_str())).count();
-            let extra = set.len() - yes;
-            if yes > best_yes || (yes >= best_yes && extra < best_extra) {
-                best = Some(state);
-                best_yes = yes;
-                best_extra = extra;
-            }
-        }
-    }
-    best
+    crate::draw_state::matched(draw, flags).map(|i| &draw.condition_models[i])
 }
 /// The matched state's Model (`findBestInfo`).
 pub fn condition_model<'a>(
@@ -616,9 +599,9 @@ pub fn condition_model<'a>(
 }
 /// `doHideShowSubObjs` on a freshly drawn model: each listed sub-object (by full
 /// name, else the name after the hierarchy's '.') and the sub-objects on bones below
-/// its bone, hidden or shown in list order, as a mask of mesh indices.
-pub fn hidden_mask(model: &LoadedModel, hide_show: &[(String, bool)]) -> u32 {
-    let mut mask = 0u32;
+/// its bone, hidden or shown in list order, for every mesh index.
+pub fn hidden_meshes(model: &LoadedModel, hide_show: &[(String, bool)]) -> Vec<bool> {
+    let mut mask = vec![false; model.meshes.len()];
     let short = |n: &str| n.split_once('.').map_or(n, |(_, s)| s).to_owned();
     for (name, hide) in hide_show {
         let found = model
@@ -635,7 +618,7 @@ pub fn hidden_mask(model: &LoadedModel, hide_show: &[(String, bool)]) -> u32 {
             continue;
         };
         let bone = model.meshes[found].bone;
-        for (i, m) in model.meshes.iter().enumerate().take(32) {
+        for (i, m) in model.meshes.iter().enumerate() {
             let mut child = false;
             let mut b = m.bone;
             while b != 0 {
@@ -649,15 +632,19 @@ pub fn hidden_mask(model: &LoadedModel, hide_show: &[(String, bool)]) -> u32 {
                 }
             }
             if i == found || child {
-                if *hide {
-                    mask |= 1 << i;
-                } else {
-                    mask &= !(1 << i);
-                }
+                mask[i] = *hide;
             }
         }
     }
     mask
+}
+/// Compact fallback for static fog snapshots. Live draw tracks use all meshes.
+pub fn hidden_mask(model: &LoadedModel, hide_show: &[(String, bool)]) -> u32 {
+    hidden_meshes(model, hide_show)
+        .into_iter()
+        .take(32)
+        .enumerate()
+        .fold(0, |mask, (i, hide)| mask | (u32::from(hide) << i))
 }
 /// The draw data of a static model key's template (`name` or `name:debris model`).
 fn draw_of<'a>(
@@ -683,22 +670,39 @@ pub struct StaticModel {
     /// Condition-driven clips: every actor of this template then has its own pose.
     pub anim: Option<ModelAnim>,
 }
-/// The clips and per-actor pose state of an animated non-primary template.
+/// Loaded clips and per-actor pose workspaces for one model.
 pub struct ModelAnim {
-    /// None: a turreted model without clips poses from its base pose (`bind`).
-    pub idle: Option<rsage_assets::w3d::animation::LoadedClip>,
+    pub clips: std::collections::BTreeMap<String, rsage_assets::w3d::animation::LoadedClip>,
     pub bind: rsage_assets::w3d::animation::Clip,
     /// handleClientTurretPositioning's angle and pitch pivots and art angles.
     pub turret: Option<TurretPose>,
-    pub fire: Option<rsage_assets::w3d::animation::LoadedClip>,
-    pub run: Option<rsage_assets::w3d::animation::LoadedClip>,
-    pub dying: Option<rsage_assets::w3d::animation::LoadedClip>,
     pub vertices: Vec<crate::model::Vertex>,
     samples: Vec<(
         rsage_assets::w3d::animation::Workspace,
         rsage_assets::w3d::animation::Pose,
     )>,
-    keys: Vec<(bool, bool, bool, u32, u32, u32)>,
+    keys: Vec<Option<PoseKey>>,
+}
+#[derive(Clone, Copy, PartialEq)]
+struct PoseKey {
+    id: u32,
+    revision: u32,
+    animation: Option<usize>,
+    frame: u32,
+    angle: u32,
+    pitch: u32,
+}
+impl PoseKey {
+    fn new(track: &crate::draw_state::Track, angle: f32, pitch: f32) -> Self {
+        Self {
+            id: track.id,
+            revision: track.revision,
+            animation: track.animation,
+            frame: track.frame.to_bits(),
+            angle: angle.to_bits(),
+            pitch: pitch.to_bits(),
+        }
+    }
 }
 /// A turret's pivots in the model hierarchy (0: none) and its art angles.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -732,20 +736,14 @@ impl TurretPose {
 }
 impl ModelAnim {
     pub fn new(
-        idle: Option<rsage_assets::w3d::animation::LoadedClip>,
+        clips: std::collections::BTreeMap<String, rsage_assets::w3d::animation::LoadedClip>,
         bind: rsage_assets::w3d::animation::Clip,
         turret: Option<TurretPose>,
-        fire: Option<rsage_assets::w3d::animation::LoadedClip>,
-        run: Option<rsage_assets::w3d::animation::LoadedClip>,
-        dying: Option<rsage_assets::w3d::animation::LoadedClip>,
     ) -> Self {
         Self {
-            idle,
+            clips,
             bind,
             turret,
-            fire,
-            run,
-            dying,
             vertices: vec![],
             samples: vec![],
             keys: vec![],
@@ -831,19 +829,10 @@ pub struct View {
     pub camera: Camera,
     /// Draw the pathfinder classification (G toggles; computed once at load).
     pub show_grid: bool,
-    pub animation: Option<rsage_assets::w3d::animation::LoadedClip>,
-    pub rifle_clip: Option<rsage_assets::w3d::animation::LoadedClip>,
-    /// ConditionState MOVING clip for object worlds.
-    pub dying_clip: Option<rsage_assets::w3d::animation::LoadedClip>,
-    pub run_clip: Option<rsage_assets::w3d::animation::LoadedClip>,
+    pub primary_anim: Option<ModelAnim>,
     pub actor_poses: Vec<crate::rifle::PoseReport>,
     pub actor_vertices: Vec<crate::model::Vertex>,
     pub inspect: bool,
-    actor_samples: Vec<(
-        rsage_assets::w3d::animation::Workspace,
-        rsage_assets::w3d::animation::Pose,
-    )>,
-    actor_keys: Vec<(bool, bool, bool, u32)>,
 }
 impl View {
     pub fn new(map: LoadedMap, model: Option<LoadedModel>) -> Self {
@@ -876,15 +865,10 @@ impl View {
             camera,
             model,
             show_grid: false,
-            animation: None,
-            rifle_clip: None,
-            run_clip: None,
-            dying_clip: None,
+            primary_anim: None,
             actor_poses: vec![],
             actor_vertices: vec![],
             inspect: false,
-            actor_samples: vec![],
-            actor_keys: vec![],
         };
         view.reset_camera();
         view
@@ -1019,9 +1003,7 @@ impl View {
             house: crate::presentation::house(player, actor.player),
         })
     }
-    /// The condition model slot of a template key (`findBestInfo` over the draw's
-    /// condition states); an animated template's actors keep their pose slots
-    /// whatever their state.
+    /// The matched model slot and whether it owns per-actor pose regions.
     fn slot(
         &self,
         index: &std::collections::HashMap<&str, usize>,
@@ -1030,15 +1012,20 @@ impl View {
         flags: &[&str],
     ) -> (Option<usize>, bool) {
         let base = index.get(key).copied();
-        let posed = base.is_some_and(|b| self.static_models[b].anim.is_some());
-        if posed {
-            return (base, true);
+        if draw
+            .and_then(|d| condition_state(d, flags))
+            .is_some_and(|s| s.model.is_empty())
+        {
+            return (None, false);
         }
         let slot = draw
             .and_then(|d| condition_model(d, flags).filter(|m| !m.eq_ignore_ascii_case(&d.model)))
             .and_then(|m| index.get(condition_key(key, m).as_str()).copied())
             .or(base);
-        (slot, false)
+        (
+            slot,
+            slot.is_some_and(|s| self.static_models[s].anim.is_some()),
+        )
     }
     /// The model condition flags this viewer derives for a drawn object: the body damage
     /// state (`Drawable::setBodyDamageState`), NIGHT for the map's night lighting,
@@ -1137,7 +1124,11 @@ impl View {
         }
         for m in &mut self.static_models {
             let Some(anim) = &mut m.anim else { continue };
-            let Some((_, binding)) = player.static_anim.iter().find(|(u, _)| *u == m.unit) else {
+            let Some((_, binding)) = player
+                .model_states
+                .iter()
+                .find(|(u, _)| u == m.unit.split(":@").next().unwrap_or(&m.unit))
+            else {
                 continue;
             };
             let count = binding.tracks.len();
@@ -1149,7 +1140,7 @@ impl View {
                     .flat_map(|_| m.plan.vertices.iter().copied())
                     .collect();
                 anim.samples.resize_with(count, Default::default);
-                anim.keys = vec![(false, false, false, u32::MAX, 0, 0); count];
+                anim.keys = vec![None; count];
             }
             let core = player.world.core();
             for (index, track) in binding.tracks.iter().enumerate() {
@@ -1157,28 +1148,13 @@ impl View {
                 let ai = core.object(track.id).and_then(|o| o.ai());
                 let angle = ai.and_then(|a| a.turret_angle()).unwrap_or(0.0);
                 let pitch = ai.and_then(|a| a.turret_pitch()).unwrap_or(0.0);
-                let key = (
-                    track.dying,
-                    track.firing,
-                    track.moving,
-                    track.frame.to_bits(),
-                    angle.to_bits(),
-                    pitch.to_bits(),
-                );
-                if anim.keys[index] == key {
+                let key = PoseKey::new(track, angle, pitch);
+                if anim.keys[index] == Some(key) {
                     continue;
                 }
-                let chosen = if track.dying {
-                    anim.dying.as_ref()
-                } else if track.firing {
-                    anim.fire.as_ref()
-                } else if track.moving {
-                    anim.run.as_ref()
-                } else {
-                    None
-                };
-                let clip = chosen
-                    .or(anim.idle.as_ref())
+                let clip = binding
+                    .clip(track)
+                    .and_then(|name| anim.clips.get(name))
                     .map_or(&anim.bind, |c| &c.clip);
                 let controls = anim
                     .turret
@@ -1197,73 +1173,98 @@ impl View {
                     &mut anim.vertices[index * vertices..(index + 1) * vertices],
                     pose,
                 );
-                anim.keys[index] = key;
+                crate::model::apply_visibility(
+                    &mut anim.vertices[index * vertices..(index + 1) * vertices],
+                    &hidden_meshes(&m.model, &track.visibility),
+                );
+                anim.keys[index] = Some(key);
             }
         }
-        let Some(binding) = &player.rifle else {
-            return Ok(());
-        };
-        let model = self.model.as_ref().unwrap();
-        let plan = self.model_plan.as_mut().unwrap();
-        let count = binding.tracks.len();
-        let vertices = plan.vertices.len();
-        if self.actor_vertices.len() != count * vertices {
-            self.actor_vertices = (0..count)
-                .flat_map(|_| plan.vertices.iter().copied())
+        if let (Some(anim), Some(model), Some(plan)) =
+            (&mut self.primary_anim, &self.model, &self.model_plan)
+        {
+            let tracks: Vec<_> = player
+                .world
+                .actors()
+                .iter()
+                .filter_map(|actor| {
+                    let o = core.object(actor.id)?;
+                    let unit = &player.templates[o.template].name;
+                    if !crate::presentation::presented(core, actor)
+                        || !self
+                            .primary_units
+                            .as_ref()
+                            .is_none_or(|units| units.contains(unit))
+                    {
+                        return None;
+                    }
+                    let (_, binding) = player.model_states.iter().find(|(u, _)| u == unit)?;
+                    binding
+                        .tracks
+                        .iter()
+                        .find(|t| t.id == actor.id)
+                        .map(|t| (binding, t))
+                })
                 .collect();
-            self.actor_samples.resize_with(count, Default::default);
-            self.actor_keys = vec![(false, false, false, u32::MAX); count];
-            self.actor_poses
-                .resize_with(count, || crate::rifle::PoseReport {
-                    id: 0,
-                    clip: String::new(),
-                    firing: false,
-                    requested_frame: 0.0,
-                    sampled_frame: 0,
-                    vertex_offset: 0,
-                });
-        }
-        for (index, track) in binding.tracks.iter().enumerate() {
-            let key = (
-                track.dying,
-                track.firing,
-                track.moving,
-                track.frame.to_bits(),
-            );
-            if self.actor_keys[index] == key {
-                continue;
+            let count = tracks.len();
+            let vertices = plan.vertices.len();
+            if self.actor_vertices.len() != count * vertices {
+                self.actor_vertices = (0..count)
+                    .flat_map(|_| plan.vertices.iter().copied())
+                    .collect();
+                anim.samples.resize_with(count, Default::default);
+                anim.keys = vec![None; count];
+                self.actor_poses
+                    .resize_with(count, || crate::rifle::PoseReport {
+                        id: 0,
+                        clip: String::new(),
+                        firing: false,
+                        requested_frame: 0.0,
+                        sampled_frame: 0,
+                        vertex_offset: 0,
+                    });
             }
-            let clip = if track.dying {
-                self.dying_clip.as_ref().unwrap()
-            } else if track.firing {
-                self.rifle_clip.as_ref().unwrap()
-            } else if track.moving {
-                self.run_clip.as_ref().unwrap()
-            } else {
-                self.animation.as_ref().unwrap()
-            };
-            let (workspace, pose) = &mut self.actor_samples[index];
-            rsage_assets::w3d::animation::sample_into(
-                model,
-                &clip.clip,
-                track.frame,
-                workspace,
-                pose,
-            )?;
-            crate::model::write_pose(
-                &mut self.actor_vertices[index * vertices..(index + 1) * vertices],
-                pose,
-            );
-            let report = &mut self.actor_poses[index];
-            report.id = track.id;
-            if report.clip != clip.path {
-                report.clip.clone_from(&clip.path);
+            for (index, (binding, track)) in tracks.into_iter().enumerate() {
+                let ai = core.object(track.id).and_then(|o| o.ai());
+                let angle = ai.and_then(|a| a.turret_angle()).unwrap_or(0.0);
+                let pitch = ai.and_then(|a| a.turret_pitch()).unwrap_or(0.0);
+                let key = PoseKey::new(track, angle, pitch);
+                if anim.keys[index] == Some(key) {
+                    continue;
+                }
+                let loaded = binding.clip(track).and_then(|name| anim.clips.get(name));
+                let clip = loaded.map_or(&anim.bind, |c| &c.clip);
+                let controls = anim
+                    .turret
+                    .map(|t| t.controls(angle, pitch))
+                    .unwrap_or_default();
+                let (workspace, pose) = &mut anim.samples[index];
+                rsage_assets::w3d::animation::sample_controlled_into(
+                    model,
+                    clip,
+                    track.frame,
+                    &controls,
+                    workspace,
+                    pose,
+                )?;
+                let region = &mut self.actor_vertices[index * vertices..(index + 1) * vertices];
+                crate::model::write_pose(region, pose);
+                crate::model::apply_visibility(region, &hidden_meshes(model, &track.visibility));
+                self.actor_poses[index] = crate::rifle::PoseReport {
+                    id: track.id,
+                    clip: loaded.map_or_else(String::new, |c| c.path.clone()),
+                    firing: binding.state(track).is_some_and(|s| {
+                        s.flags
+                            .iter()
+                            .any(|f| f.iter().any(|b| b == "FIRING_A" || b == "USING_WEAPON_A"))
+                    }),
+                    requested_frame: track.frame,
+                    sampled_frame: pose.sampled_frame,
+                    vertex_offset: (index * vertices) as u32,
+                };
+                anim.keys[index] = Some(key);
             }
-            report.firing = track.firing;
-            report.requested_frame = track.frame;
-            report.sampled_frame = pose.sampled_frame;
-            report.vertex_offset = (index * vertices) as u32;
-            self.actor_keys[index] = key;
+            return Ok(());
         }
         Ok(())
     }
@@ -1537,7 +1538,7 @@ impl View {
                 continue;
             };
             let s = ghost.unwrap_or(&live);
-            let animated = self.model.is_some()
+            let primary_actor = self.model.is_some()
                 && self
                     .primary_units
                     .as_ref()
@@ -1554,13 +1555,58 @@ impl View {
             let weapon_upgrade =
                 ghost.is_none() && core.templates()[o.template].variant_bits & 1 != 0;
             let flags = self.flags(core, s.health, s.max_health, upgraded, weapon_upgrade);
-            let (slot, posed) = self.slot(&index, &s.key, draw, &flags);
-            if !animated && slot.is_none() {
+            let bound = player
+                .model_states
+                .iter()
+                .find(|(unit, _)| unit == &s.key)
+                .and_then(|(_, binding)| {
+                    binding
+                        .tracks
+                        .iter()
+                        .find(|t| t.id == actor.id)
+                        .map(|track| (binding, track))
+                });
+            let state = bound.and_then(|(b, t)| b.state(t));
+            let animated = primary_actor
+                && state.is_none_or(|s| {
+                    self.model
+                        .as_ref()
+                        .is_some_and(|m| m.name.eq_ignore_ascii_case(&s.model))
+                });
+            let (slot, posed) = if ghost.is_none()
+                && let Some(state) = state
+            {
+                let slot = if state.model.eq_ignore_ascii_case("None") || state.model.is_empty() {
+                    None
+                } else if draw.is_some_and(|d| state.model.eq_ignore_ascii_case(&d.model)) {
+                    index.get(s.key.as_str()).copied()
+                } else {
+                    index
+                        .get(condition_key(&s.key, &state.model).as_str())
+                        .copied()
+                };
+                (
+                    slot,
+                    slot.is_some_and(|s| self.static_models[s].anim.is_some()),
+                )
+            } else {
+                self.slot(&index, &s.key, draw, &flags)
+            };
+            if !animated && slot.is_none() && bound.is_none() {
                 continue;
             }
-            let hide_mask = match (slot, draw.and_then(|d| condition_state(d, &flags))) {
-                (Some(slot), Some(state)) if !animated => {
-                    hidden_mask(&self.static_models[slot].model, &state.hide_show)
+            let hide_mask = match (
+                slot,
+                if ghost.is_none() { state } else { None }
+                    .or_else(|| draw.and_then(|d| condition_state(d, &flags))),
+            ) {
+                (Some(slot), Some(state)) if !animated && !posed => {
+                    let visibility = if ghost.is_none() {
+                        bound.map_or(state.hide_show.as_slice(), |(_, t)| t.visibility.as_slice())
+                    } else {
+                        &state.hide_show
+                    };
+                    hidden_mask(&self.static_models[slot].model, visibility)
                 }
                 _ => 0,
             };
@@ -1640,27 +1686,37 @@ impl View {
                     }
                 }
             }
-            if animated {
+            if primary_actor {
                 primary.push(Instance {
-                    position: if hidden {
+                    position: if hidden || !animated {
                         [p[0], -100_000.0, p[1]]
                     } else {
                         instance.position
                     },
                     ..instance
                 });
-            } else if let Some(slot) = slot {
-                if posed {
-                    extra[slot].push(Instance {
-                        position: if hidden {
+            }
+            {
+                // Every posed variant owns the same actor indices. Inactive variants
+                // retain off-screen placeholders so vertex regions cannot shift.
+                for (other_slot, m) in self.static_models.iter().enumerate() {
+                    if m.anim.is_none() || m.unit.split(":@").next() != Some(s.key.as_str()) {
+                        continue;
+                    }
+                    extra[other_slot].push(Instance {
+                        position: if hidden || animated || slot != Some(other_slot) {
                             [p[0], -100_000.0, p[1]]
                         } else {
                             instance.position
                         },
-                        effect_visible: if actor.shot_flash { 1.0 } else { 0.0 },
                         ..instance
                     });
-                } else if !hidden {
+                }
+                if !animated
+                    && !posed
+                    && !hidden
+                    && let Some(slot) = slot
+                {
                     extra[slot].push(instance);
                 }
             }

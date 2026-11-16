@@ -777,6 +777,9 @@ pub struct DrawData {
     /// for `W3DModelDrawModuleData::findBestInfo`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub condition_models: Vec<ConditionModel>,
+    /// TransitionState entries, separate from ordinary condition matching.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub transitions: Vec<ConditionModel>,
     /// IgnoreConditionStates: flags cleared before matching.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ignore_conditions: Vec<String>,
@@ -789,8 +792,8 @@ pub struct DrawData {
     pub turret: Option<DrawTurret>,
 }
 /// One `ModelConditionInfo` for model selection.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct ConditionModel {
     /// `m_conditionsYesVec`: the state's flag sets.
     pub flags: Vec<Vec<String>>,
@@ -798,6 +801,37 @@ pub struct ConditionModel {
     /// `m_hideShowVec`: lowercase sub-object names and whether they are hidden.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hide_show: Vec<(String, bool)>,
+    pub animations: Vec<DrawAnimation>,
+    pub animation_mode: String,
+    pub animation_flags: Vec<String>,
+    pub speed_factor: [f32; 2],
+    pub transition_key: Option<String>,
+    pub finish_key: Option<String>,
+    pub transition: Option<(String, String)>,
+}
+impl Default for ConditionModel {
+    fn default() -> Self {
+        Self {
+            flags: vec![],
+            model: String::new(),
+            hide_show: vec![],
+            animations: vec![],
+            animation_mode: "ONCE".into(),
+            animation_flags: vec![],
+            speed_factor: [1.0; 2],
+            transition_key: None,
+            finish_key: None,
+            transition: None,
+        }
+    }
+}
+/// `W3DAnimationInfo`; repeated entries encode INI random-choice weighting.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DrawAnimation {
+    pub name: String,
+    pub idle: bool,
+    pub distance: f32,
 }
 /// `ModelConditionInfo::TurretInfo` of the main turret.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

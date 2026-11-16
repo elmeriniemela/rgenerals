@@ -11,27 +11,28 @@ The target is a USA skirmish indistinguishable from the original to a human
 player, including AI, controls, visuals, effects, animation and audio
 (D32 in [DECISIONS](DECISIONS.md)).
 
-The immediate task is per-condition animations for USA units and structures:
-each matched ConditionState's Animation, AnimationMode and TransitionState, including
-visibility on animated models and visibility persistence when reusing a render
-object. More model condition flags (MOVING, firing, construction, doors) follow,
-then upgrade visibility overrides and shadows that follow animated poses.
+The immediate task is installed USA animation-asset coverage: compressed-only
+clips and embedded-animation bit channels currently rejected by the W3D reader.
+Then supply construction and production-door model-condition inputs from the
+original Drawable lifecycle, followed by aircraft and remaining weapon/aim/reload
+conditions, UpgradeSubObject visibility overrides, animation power/disabled pauses
+and frozen fog poses, followed by shadows that follow animated poses.
 
 ## First reads
 
 - [STATUS](STATUS.md), [TERRAIN](TERRAIN.md#remaining-scope) and
   [WORKFLOW](WORKFLOW.md#verification).
-- [MODELS](MODELS.md#condition-models), then the original `W3DModelDraw::setModelState`,
-  `adjustAnimation`, transition handling, `doHideShowSubObjs` and the Drawable's
-  model-condition flags from object status, via [SOURCE_INDEX](SOURCE_INDEX.md).
-- Stock USA W3DModelDraw/W3DTankDraw/W3DTruckDraw modules and the viewer's static
-  model draw. Keep source content read-only.
+- [MODELS](MODELS.md#condition-models), original HCompressedAnimClass, MotionChannel
+  bit channels and HTree sampling via [SOURCE_INDEX](SOURCE_INDEX.md); inspect the
+  AITECH idle and Air Force command-center clips through the read-only VFS.
 
 ## Acceptance
 
-- Port per-state animation switching, transitions and animated sub-object visibility
-  as the original does for USA objects. Keep graphics and client state outside the
-  authoritative core. Remove the static mask's 32-mesh limit when extending it.
+- Decode the reached USA clip formats from the original loader and sampler and
+  verify their live condition binding headlessly. Keep client animation outside
+  the authoritative core; preserve explicit boundaries for remaining formats.
+- Subsequent construction and door inputs must follow the original update order,
+  including compound and interrupted states, without arbitrary visual timers.
 - Verify source-derived cases and Tournament Desert integration headlessly with
   focused tests, formatting and Clippy; document remaining terrain boundaries.
 - Keep subsequent tasks within USA skirmish parity, including remaining terrain

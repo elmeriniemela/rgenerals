@@ -1,6 +1,7 @@
 mod audio;
 mod cursor;
 mod decal;
+mod draw_state;
 mod font;
 mod ghost;
 mod input;
@@ -40,8 +41,6 @@ use winit::{
     keyboard::{KeyCode, PhysicalKey},
     window::{CursorGrabMode, Window, WindowId},
 };
-/// Explicit raw idle clip (D16): the template's idle draw state is not parsed yet.
-const IDLE_CLIP: &str = "art/w3d/airngr_sta.w3d";
 
 #[derive(Parser)]
 #[command(about = "Live scenario viewer: the scenario's map and units over the shared simulation")]
@@ -807,24 +806,12 @@ fn prepare(
     if drawable.is_empty() {
         return Err("the scenario presents no unit".into());
     }
-    let ids: Vec<(u32, usize)> = {
-        let core = prepared.initial.core();
-        prepared
-            .initial
-            .actors()
-            .iter()
-            .filter(|a| presentation::presented(core, a))
-            .map(|a| (a.id, core.object(a.id).unwrap().template))
-            .collect()
-    };
     let (primary_template, model) = drawable.remove(0);
     if animated.first() != Some(&primary_template) {
         animated = vec![primary_template];
     }
     drawable.retain(|(t, _)| !animated.contains(t));
-    let draw = prepared.templates[primary_template].draw.clone().unwrap();
     let mut player = Playback::new(prepared, inspect);
-    let presented: Vec<(u32, usize)> = ids;
     let core = player.world.core();
     let obstacles = core.pathfinder().map(|f| f.obstacles());
     let mut view = terrain::View::new(rsage_assets::map::load(vfs, &map)?, Some(model));
@@ -884,7 +871,12 @@ fn prepare(
     // Every ConditionState model other than the default (findBestInfo picks one).
     for template in player.templates.iter() {
         let Some(draw) = &template.draw else { continue };
-        for name in draw.condition_models.iter().map(|c| &c.model) {
+        for name in draw
+            .condition_models
+            .iter()
+            .chain(&draw.transitions)
+            .map(|c| &c.model)
+        {
             if name.is_empty() || name.eq_ignore_ascii_case(&draw.model) {
                 continue;
             }
@@ -1021,95 +1013,117 @@ fn prepare(
     }
     view.inspect = inspect;
     view.update_fog(&player);
-    attach_static_animations(vfs, &mut player, &mut view);
+    attach_model_statesations(vfs, &mut player, &mut view);
     view.enable_pathfind_grid()?;
     if let Some(cells) = &obstacles {
         view.show_obstacles(cells);
     }
-    let load = |path: &str, view: &terrain::View| {
-        rsage_assets::w3d::animation::load(vfs, path, view.model.as_ref().unwrap())
-    };
-    // Only the Ranger clips are ported; other models (dozer, Chinook) show their
-    // static bind pose, whatever their template animates.
-    if !draw.model.eq_ignore_ascii_case("AIRngr_SKN")
-        || (draw.primary_animation.is_none()
-            && draw.moving_animation.is_none()
-            && draw.dying_animation.is_none())
-    {
-        view.focus_positions(&focus);
-        return Ok((player, view));
-    }
-    view.animation = Some(load(IDLE_CLIP, &view)?);
-    let fire = load(
-        &rifle::resolve(&draw, &view.model.as_ref().unwrap().name)?,
-        &view,
-    )?;
-    let run = match &draw.moving_animation {
-        Some((name, distance)) => Some((load(&rifle::clip_path(name)?, &view)?, *distance)),
-        None => None,
-    };
-    let dying = draw
-        .dying_animation
-        .as_ref()
-        .map(|name| load(&rifle::clip_path(name)?, &view))
-        .transpose()?;
-    let idle = &view.animation.as_ref().unwrap().clip;
-    player.rifle = Some(rifle::Binding::new(
-        presented
-            .iter()
-            .filter(|&&(_, t)| animated.contains(&t))
-            .map(|&(id, _)| id),
-        rifle::Config {
-            idle_fps: idle.frame_rate,
-            idle_frames: idle.frame_count,
-            fire_fps: fire.clip.frame_rate,
-            fire_frames: fire.clip.frame_count,
-            fire_on_shot: draw.primary_firing_only,
-            fire_once: draw.primary_mode.as_deref() == Some("ONCE"),
-            finish_between: draw.primary_finish_between,
-            dying: dying
-                .as_ref()
-                .map(|d| (d.clip.frame_rate, d.clip.frame_count)),
-            run: run
-                .as_ref()
-                .map(|(r, d)| (r.clip.frame_rate, r.clip.frame_count, *d)),
-        },
-    ));
-    player.rifle.as_mut().unwrap().templates = animated;
-    view.dying_clip = dying;
-    view.rifle_clip = Some(fire);
-    view.run_clip = run.map(|(r, _)| r);
     view.update_actor_poses(&player)?;
     view.focus_positions(&focus);
     Ok((player, view))
 }
 
-/// Every other template with clips (`SKL.ANIM`) animates from its own conditions: its
-/// default idle clip, USING_WEAPON_A, MOVING and DYING. Clips that fail to load stay static.
-fn attach_static_animations(
+/// Load each state's clips against its own model; every actor keeps its own
+/// condition state and pose independently of the authoritative simulation.
+fn attach_model_statesations(
     vfs: &rsage_assets::vfs::VirtualFileSystem,
     player: &mut Playback,
     view: &mut terrain::View,
 ) {
     let templates = player.templates.clone();
+    let mut metrics: std::collections::BTreeMap<
+        String,
+        std::collections::BTreeMap<String, draw_state::Metrics>,
+    > = Default::default();
     for m in &mut view.static_models {
+        let unit = m.unit.split(":@").next().unwrap_or(&m.unit);
         let Some(draw) = templates
             .iter()
-            .find(|t| t.name == m.unit)
+            .find(|t| t.name == unit)
             .and_then(|t| t.draw.as_ref())
         else {
             continue;
         };
-        let clip = |name: &Option<String>| {
-            let path = rifle::clip_path(name.as_deref()?).ok()?;
-            rsage_assets::w3d::animation::load(vfs, &path, &m.model).ok()
-        };
-        let idle = clip(&draw.idle_animation);
-        // A turret turns per actor even without clips.
-        let turret = draw.turret.as_ref().map(|t| {
+        m.anim = prepare_model_anim(vfs, &m.model, draw, metrics.entry(unit.into()).or_default());
+    }
+    if let (Some(units), Some(model)) = (&view.primary_units, &view.model) {
+        for unit in units {
+            let Some(draw) = templates
+                .iter()
+                .find(|t| &t.name == unit)
+                .and_then(|t| t.draw.as_ref())
+            else {
+                continue;
+            };
+            if let Some(anim) =
+                prepare_model_anim(vfs, model, draw, metrics.entry(unit.clone()).or_default())
+            {
+                if let Some(primary) = &mut view.primary_anim {
+                    primary.clips.extend(anim.clips);
+                } else {
+                    view.primary_anim = Some(anim);
+                }
+            }
+        }
+    }
+    let night = view
+        .map
+        .terrain
+        .world
+        .lighting
+        .as_ref()
+        .is_some_and(|l| l.time_of_day == 4);
+    let inputs = draw_state::Inputs::new(&player.world);
+    for (unit, metrics) in metrics {
+        let indices: Vec<_> = (0..templates.len())
+            .filter(|&t| templates[t].name == unit)
+            .collect();
+        let draw = templates[indices[0]].draw.clone().unwrap();
+        let mut binding = draw_state::Binding::new(draw, metrics, indices, night);
+        binding.step(&player.world, &inputs);
+        player.model_states.push((unit, binding));
+    }
+}
+fn prepare_model_anim(
+    vfs: &rsage_assets::vfs::VirtualFileSystem,
+    model: &rsage_assets::w3d::LoadedModel,
+    draw: &rsage_sim::objects::DrawData,
+    metrics: &mut std::collections::BTreeMap<String, draw_state::Metrics>,
+) -> Option<terrain::ModelAnim> {
+    let mut clips = std::collections::BTreeMap::new();
+    let mut attempted = std::collections::BTreeSet::new();
+    for state in draw.condition_models.iter().chain(&draw.transitions) {
+        if !state.model.eq_ignore_ascii_case(&model.name) {
+            continue;
+        }
+        for animation in &state.animations {
+            if !attempted.insert(animation.name.clone()) {
+                continue;
+            }
+            let loaded = rifle::clip_path(&animation.name)
+                .and_then(|path| rsage_assets::w3d::animation::load(vfs, &path, model));
+            match loaded {
+                Ok(clip) => {
+                    metrics.insert(
+                        animation.name.clone(),
+                        draw_state::Metrics {
+                            fps: clip.clip.frame_rate,
+                            frames: clip.clip.frame_count,
+                        },
+                    );
+                    clips.insert(animation.name.clone(), clip);
+                }
+                Err(error) => eprintln!("not animated: {} {}: {error}", model.name, animation.name),
+            }
+        }
+    }
+    let turret = draw
+        .turret
+        .as_ref()
+        .map(|t| {
             let pivot = |b: &Option<String>| {
                 b.as_deref()
-                    .map_or(0, |b| rsage_assets::w3d::animation::bone_index(&m.model, b))
+                    .map_or(0, |b| rsage_assets::w3d::animation::bone_index(model, b))
             };
             terrain::TurretPose {
                 angle_pivot: pivot(&t.angle_bone),
@@ -1117,66 +1131,20 @@ fn attach_static_animations(
                 art_angle: t.art_angle,
                 art_pitch: t.art_pitch,
             }
-        });
-        let turret = turret.filter(|t| t.angle_pivot != 0 || t.pitch_pivot != 0);
-        let Ok(bind) = rsage_assets::w3d::animation::bind_clip(&m.model) else {
-            continue;
-        };
-        if idle.is_none() && turret.is_none() {
-            continue;
-        }
-        let fire = clip(&draw.primary_animation);
-        let run = draw
-            .moving_animation
-            .as_ref()
-            .and_then(|(name, distance)| clip(&Some(name.clone())).map(|c| (c, *distance)));
-        let dying = clip(&draw.dying_animation);
-        let actors: Vec<u32> = player
-            .world
-            .core()
-            .objects()
-            .filter(|o| templates[o.template].name == m.unit)
-            .map(|o| o.actor.id)
-            .collect();
-        let mut binding = rifle::Binding::new(
-            actors.into_iter(),
-            rifle::Config {
-                idle_fps: idle.as_ref().map_or(bind.frame_rate, |c| c.clip.frame_rate),
-                idle_frames: idle
-                    .as_ref()
-                    .map_or(bind.frame_count, |c| c.clip.frame_count),
-                fire_fps: fire
-                    .as_ref()
-                    .or(idle.as_ref())
-                    .map_or(bind.frame_rate, |c| c.clip.frame_rate),
-                fire_frames: fire
-                    .as_ref()
-                    .or(idle.as_ref())
-                    .map_or(bind.frame_count, |c| c.clip.frame_count),
-                fire_on_shot: draw.primary_firing_only,
-                fire_once: draw.primary_mode.as_deref() == Some("ONCE"),
-                finish_between: draw.primary_finish_between,
-                dying: dying
-                    .as_ref()
-                    .map(|d| (d.clip.frame_rate, d.clip.frame_count)),
-                run: run
-                    .as_ref()
-                    .map(|(r, d)| (r.clip.frame_rate, r.clip.frame_count, *d)),
-            },
-        );
-        binding.templates = (0..templates.len())
-            .filter(|&t| templates[t].name == m.unit)
-            .collect();
-        player.static_anim.push((m.unit.clone(), binding));
-        m.anim = Some(terrain::ModelAnim::new(
-            idle,
-            bind,
-            turret,
-            fire,
-            run.map(|(r, _)| r),
-            dying,
-        ));
+        })
+        .filter(|t| t.angle_pivot != 0 || t.pitch_pivot != 0);
+    // A bind-pose model with visibility also needs one vertex region per actor.
+    let needs_pose = turret.is_some()
+        || draw
+            .condition_models
+            .iter()
+            .chain(&draw.transitions)
+            .any(|s| !s.animations.is_empty() || !s.hide_show.is_empty());
+    if !needs_pose {
+        return None;
     }
+    let bind = rsage_assets::w3d::animation::bind_clip(model).ok()?;
+    Some(terrain::ModelAnim::new(clips, bind, turret))
 }
 
 /// A template's W3D model; a failure names the template and model.
@@ -1397,6 +1365,178 @@ mod shader_tests {
 
 #[cfg(test)]
 mod installed_team_preparation {
+    /// Local integration: source-derived condition matching/poses on Tournament
+    /// Desert, without a window, device, viewer mode or persistent scenario fixture.
+    #[test]
+    fn usa_condition_animations_switch_models_and_keep_actor_pose_regions() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, unit, x| {
+            serde_json::json!({
+                "id": id, "player": 1, "unit": unit, "position": [x, 600.0, 40.0],
+                "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 30,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, "AmericaPowerPlant", 600.0), object(2, "AmericaPowerPlant", 800.0),
+                object(3, "AmericaInfantryRanger", 1000.0)], "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let ranger = rsage_assets::w3d::load(vfs, "art/w3d/airngr_skn.w3d").unwrap();
+        let map =
+            rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
+        let mut view = crate::terrain::View::new(map, Some(ranger));
+        view.set_primary_units(vec!["AmericaInfantryRanger".into()]);
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let plant = player
+            .templates
+            .iter()
+            .find(|t| t.name == "AmericaPowerPlant")
+            .unwrap()
+            .draw
+            .as_ref()
+            .unwrap();
+        let mut names = vec![plant.model.clone()];
+        names.extend(plant.condition_models.iter().map(|s| s.model.clone()));
+        names.sort_by_key(|s| s.to_ascii_lowercase());
+        names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        for name in names
+            .into_iter()
+            .filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case("None"))
+        {
+            let model =
+                rsage_assets::w3d::load(vfs, &format!("art/w3d/{}.w3d", name.to_ascii_lowercase()))
+                    .unwrap();
+            let unit = if name.eq_ignore_ascii_case(&plant.model) {
+                "AmericaPowerPlant".into()
+            } else {
+                crate::terrain::condition_key("AmericaPowerPlant", &name)
+            };
+            let plan = crate::model::prepare(&model);
+            view.static_models.push(crate::terrain::StaticModel {
+                unit,
+                model,
+                plan,
+                anim: None,
+            });
+        }
+        super::attach_model_statesations(vfs, &mut player, &mut view);
+        player.world.core_mut().set_initial_health(2, 25).unwrap();
+        player.single_step();
+        let checksum = player.world.core().checksum();
+        view.update_actor_poses(&player).unwrap();
+        let (_, binding) = player
+            .model_states
+            .iter()
+            .find(|(u, _)| u == "AmericaPowerPlant")
+            .unwrap();
+        assert_eq!(
+            binding.tracks.iter().map(|t| t.id).collect::<Vec<_>>(),
+            [1, 2]
+        );
+        assert_eq!(
+            binding
+                .state(&binding.tracks[0])
+                .unwrap()
+                .model
+                .to_ascii_lowercase(),
+            "abpwrplant"
+        );
+        assert_eq!(
+            binding
+                .state(&binding.tracks[1])
+                .unwrap()
+                .model
+                .to_ascii_lowercase(),
+            "abpwrplant_e"
+        );
+        let (_, instances) = view.instances(&player, None);
+        for (slot, m) in view
+            .static_models
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| m.anim.is_some())
+        {
+            assert_eq!(
+                instances[slot].len(),
+                2,
+                "{} keeps both actor indices",
+                m.unit
+            );
+            let active: Vec<_> = instances[slot]
+                .iter()
+                .map(|i| i.position[1] > -1000.0)
+                .collect();
+            let expected = if m.model.name.eq_ignore_ascii_case("ABPWRPLANT") {
+                [true, false]
+            } else if m.model.name.eq_ignore_ascii_case("ABPWRPLANT_E") {
+                [false, true]
+            } else {
+                [false, false]
+            };
+            assert_eq!(active, expected, "{}", m.unit);
+            assert_eq!(
+                m.anim.as_ref().unwrap().vertices.len(),
+                m.plan.vertices.len() * 3
+            );
+        }
+        assert_eq!(view.actor_poses.len(), 1);
+        assert_eq!(view.actor_poses[0].id, 3);
+        assert!(
+            !view.actor_poses[0].clip.is_empty(),
+            "the Ranger uses its matched idle clip"
+        );
+        assert_eq!(
+            player.world.core().checksum(),
+            checksum,
+            "pose updates cannot affect simulation"
+        );
+        let initial = view.actor_poses[0].requested_frame;
+        for _ in 0..3 {
+            player.single_step();
+        }
+        view.update_actor_poses(&player).unwrap();
+        assert_ne!(initial, view.actor_poses[0].requested_frame);
+        player.restart();
+        assert!(
+            player
+                .model_states
+                .iter()
+                .all(|(_, b)| b.tracks.iter().all(|t| t.frame == 0.0))
+        );
+        view.update_actor_poses(&player).unwrap();
+        assert_eq!(view.actor_poses[0].id, 3);
+        player.single_step();
+        view.update_actor_poses(&player).unwrap();
+        assert_eq!(view.actor_poses[0].id, 3);
+        let (_, plant_binding) = player
+            .model_states
+            .iter()
+            .find(|(u, _)| u == "AmericaPowerPlant")
+            .unwrap();
+        let survivor_frame = plant_binding.tracks[1].frame;
+        player.world.core_mut().destroy(1).unwrap();
+        player.single_step();
+        view.update_actor_poses(&player).unwrap();
+        let (_, plant_binding) = player
+            .model_states
+            .iter()
+            .find(|(u, _)| u == "AmericaPowerPlant")
+            .unwrap();
+        assert_eq!(plant_binding.tracks.len(), 1);
+        assert_eq!(plant_binding.tracks[0].id, 2);
+        assert!(
+            plant_binding.tracks[0].frame > survivor_frame,
+            "a survivor keeps its animation time after deletion"
+        );
+    }
+
     /// Synthetic skirmish setup with stock data, not a shipped scenario (D35).
     /// prepare() is CPU-only: no EventLoop, window, device or GPU.
     #[test]
@@ -1556,7 +1696,15 @@ mod installed_team_preparation {
             .iter()
             .find(|m| m.unit == "AmericaInfantryMissileDefender")
             .unwrap();
-        assert!(model.anim.as_ref().unwrap().fire.is_some());
+        assert!(
+            model.anim.as_ref().unwrap().clips.contains_key(
+                &defender
+                    .primary_animation
+                    .as_ref()
+                    .unwrap()
+                    .to_ascii_lowercase()
+            )
+        );
         for o in player.world.core().objects() {
             if let Some(cash) = player.world.core().warehouse_cash(o.actor.id) {
                 assert_eq!(
@@ -1889,7 +2037,11 @@ mod installed_team_preparation {
                     m.unit == "AmericaPowerPlant" || m.unit.starts_with("AmericaPowerPlant:@")
                 })
                 .flat_map(|(_, instances)| instances)
-                .find(|i| i.position[0] == spot[0] && i.position[2] == spot[1])
+                .find(|i| {
+                    i.position[0] == spot[0]
+                        && i.position[2] == spot[1]
+                        && i.position[1] > -10_000.0
+                })
                 .expect("construction body drawn")
                 .position[1]
         };

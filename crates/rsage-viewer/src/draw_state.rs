@@ -1,0 +1,590 @@
+//! Client-only W3DModelDraw condition selection and animation state transitions.
+use rsage_sim::objects::{ConditionModel, DrawData};
+use std::collections::BTreeMap;
+
+/// `SparseMatchFinder::findBestInfoSlow`: aliases are examined last first.
+pub fn matched(draw: &DrawData, flags: &[&str]) -> Option<usize> {
+    let flags: Vec<&str> = flags
+        .iter()
+        .copied()
+        .filter(|f| !draw.ignore_conditions.iter().any(|i| i == f))
+        .collect();
+    let (mut best, mut yes_best, mut extra_best) = (None, 0, usize::MAX);
+    for (index, state) in draw.condition_models.iter().enumerate() {
+        for set in state.flags.iter().rev() {
+            let yes = set.iter().filter(|f| flags.contains(&f.as_str())).count();
+            let extra = set.len() - yes;
+            if yes > yes_best || (yes == yes_best && extra < extra_best) {
+                (best, yes_best, extra_best) = (Some(index), yes, extra);
+            }
+        }
+    }
+    best
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Metrics {
+    pub fps: u32,
+    pub frames: u32,
+}
+#[derive(Clone, Debug)]
+pub struct Track {
+    pub id: u32,
+    pub current: Option<usize>,
+    pub pending: Option<usize>,
+    pub animation: Option<usize>,
+    playing: Option<String>,
+    mode: String,
+    pub revision: u32,
+    pub frame: f32,
+    pub multiplier: f32,
+    /// Applied show/hide operations, retained while the same model is reused.
+    pub visibility: Vec<(String, bool)>,
+    complete: bool,
+    backwards: bool,
+    random: u32,
+}
+impl Track {
+    fn new(id: u32) -> Self {
+        Self {
+            id,
+            current: None,
+            pending: None,
+            animation: None,
+            playing: None,
+            mode: "MANUAL".into(),
+            revision: 0,
+            frame: 0.0,
+            multiplier: 1.0,
+            visibility: vec![],
+            complete: true,
+            backwards: false,
+            random: id.wrapping_add(0x9e3779b9).max(1),
+        }
+    }
+    // Presentation RNG, independent of the authoritative random streams.
+    fn random(&mut self) -> u32 {
+        self.random ^= self.random << 13;
+        self.random ^= self.random >> 17;
+        self.random ^= self.random << 5;
+        self.random
+    }
+}
+/// Inputs shared by every template's draw state for this accepted logic frame.
+pub struct Inputs {
+    conditions: Vec<rsage_sim::objects::Conditions>,
+    motion: Vec<(bool, f32)>,
+}
+impl Inputs {
+    pub fn new(world: &rsage_scenario::World) -> Self {
+        Self {
+            conditions: world.conditions().unwrap_or_default(),
+            motion: crate::rifle::motion_inputs(world),
+        }
+    }
+}
+pub struct Binding {
+    pub draw: DrawData,
+    pub states: Vec<ConditionModel>,
+    pub metrics: BTreeMap<String, Metrics>,
+    pub tracks: Vec<Track>,
+    pub templates: Vec<usize>,
+    pub night: bool,
+}
+impl Binding {
+    pub fn new(
+        draw: DrawData,
+        metrics: BTreeMap<String, Metrics>,
+        templates: Vec<usize>,
+        night: bool,
+    ) -> Self {
+        let states = draw
+            .condition_models
+            .iter()
+            .chain(&draw.transitions)
+            .cloned()
+            .collect();
+        Self {
+            draw,
+            states,
+            metrics,
+            tracks: vec![],
+            templates,
+            night,
+        }
+    }
+    pub fn reset(&mut self) {
+        self.tracks.clear();
+    }
+    pub fn state<'a>(&'a self, track: &Track) -> Option<&'a ConditionModel> {
+        track.current.map(|i| &self.states[i])
+    }
+    pub fn clip<'a>(&self, track: &'a Track) -> Option<&'a str> {
+        track.playing.as_deref()
+    }
+    fn metrics(&self, track: &Track) -> Option<Metrics> {
+        self.metrics.get(self.clip(track)?).copied()
+    }
+    fn flag(&self, state: usize, flag: &str) -> bool {
+        self.states[state].animation_flags.iter().any(|f| f == flag)
+    }
+    /// `adjustAnimation`: random clips, start-frame precedence and shared maintain flags.
+    fn adjust(&self, track: &mut Track, previous: Option<usize>, fraction: Option<f32>) {
+        let current = track.current.unwrap();
+        let state = &self.states[current];
+        let count = state.animations.len();
+        let old = track.animation;
+        track.animation = if count == 0 {
+            None
+        } else if count == 1 {
+            Some(0)
+        } else {
+            let mut selected = track.random() as usize % count;
+            if previous == Some(current) {
+                while Some(selected) == old {
+                    selected = track.random() as usize % count;
+                }
+            }
+            Some(selected)
+        };
+        let Some(animation) = track.animation.and_then(|a| state.animations.get(a)) else {
+            return;
+        };
+        let Some(metrics) = self.metrics.get(&animation.name).copied() else {
+            return;
+        };
+        track.playing = Some(animation.name.clone());
+        track.mode.clone_from(&state.animation_mode);
+        let last = metrics.frames.saturating_sub(1) as f32;
+        track.backwards = state.animation_mode.ends_with("BACKWARDS");
+        track.frame = if track.backwards { last } else { 0.0 };
+        if self.flag(current, "RANDOMSTART") {
+            track.frame = (track.random() % metrics.frames.max(1)) as f32;
+        } else if self.flag(current, "START_FRAME_FIRST") {
+            track.frame = 0.0;
+        } else if self.flag(current, "START_FRAME_LAST") {
+            track.frame = last;
+        } else if let (Some(previous), Some(fraction)) = (previous, fraction)
+            && previous != current
+            && state
+                .animation_flags
+                .iter()
+                .any(|f| f.starts_with("MAINTAIN_FRAME_ACROSS_STATES") && self.flag(previous, f))
+        {
+            // Original REAL_TO_INT(prevAnimFraction * NumFrames - 1).
+            track.frame = (fraction * metrics.frames as f32 - 1.0).trunc();
+        }
+        let [lo, hi] = state.speed_factor;
+        track.multiplier = lo + (hi - lo) * (track.random() as f32 / u32::MAX as f32);
+        track.complete = (track.mode == "ONCE" && track.frame >= last)
+            || (track.mode == "ONCE_BACKWARDS" && track.frame <= 0.0);
+    }
+    /// `setModelState`, including duplicate pending requests and interruptible transitions.
+    fn request(&self, track: &mut Track, mut requested: usize) -> bool {
+        let mut pending = None;
+        if let Some(current) = track.current {
+            if (current == requested && track.pending.is_none()) || track.pending == Some(requested)
+            {
+                return false;
+            }
+            let new = &self.states[requested];
+            let old = &self.states[current];
+            if current != requested
+                && new.finish_key.is_some()
+                && new.finish_key == old.transition_key
+                && !track.complete
+            {
+                track.pending = Some(requested);
+                return false;
+            }
+            if current != requested
+                && let (Some(from), Some(to)) = (&old.transition_key, &new.transition_key)
+                && let Some(transition) = self.states.iter().position(|s| {
+                    s.transition
+                        .as_ref()
+                        .is_some_and(|p| &p.0 == from && &p.1 == to)
+                })
+            {
+                pending = Some(requested);
+                requested = transition;
+            }
+        }
+        let previous = track.current;
+        let fraction = self
+            .metrics(track)
+            .map(|m| track.frame.max(0.0) / m.frames.saturating_sub(1).max(1) as f32);
+        if previous.is_none_or(|p| {
+            !self.states[p]
+                .model
+                .eq_ignore_ascii_case(&self.states[requested].model)
+        }) {
+            track.visibility.clear();
+            track.playing = None;
+            track.frame = 0.0;
+            track.complete = self.states[requested].model.is_empty();
+        }
+        for (name, hidden) in &self.states[requested].hide_show {
+            track.visibility.retain(|(n, _)| n != name);
+            track.visibility.push((name.clone(), *hidden));
+        }
+        track.current = Some(requested);
+        track.revision = track.revision.wrapping_add(1);
+        track.pending = pending;
+        self.adjust(track, previous, fraction);
+        true
+    }
+    pub fn step_track(&self, track: &mut Track, flags: &[&str], speed: f32) {
+        let Some(requested) = matched(&self.draw, flags) else {
+            return;
+        };
+        let mut changed = self.request(track, requested);
+        if track.complete {
+            if let Some(next) = track.pending.take() {
+                changed |= self.request(track, next);
+            }
+            if let Some(current) = track.current {
+                let idle = track
+                    .animation
+                    .is_some_and(|a| self.states[current].animations[a].idle);
+                if idle || self.flag(current, "RESTART_ANIM_WHEN_COMPLETE") {
+                    self.adjust(track, Some(current), None);
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            return;
+        }
+        let Some(metrics) = self.metrics(track) else {
+            return;
+        };
+        let state = self.state(track).unwrap();
+        let distance = track
+            .animation
+            .and_then(|a| state.animations.get(a))
+            .map_or(0.0, |a| a.distance);
+        if distance > 0.0 && speed > 0.0 && metrics.fps > 0 {
+            track.multiplier =
+                metrics.frames as f32 * 30.0 * speed / (metrics.fps as f32 * distance);
+        }
+        let step = metrics.fps as f32 / 30.0 * track.multiplier;
+        let last = metrics.frames.saturating_sub(1) as f32;
+        match track.mode.as_str() {
+            "MANUAL" => {}
+            "LOOP" => {
+                track.frame += step;
+                if track.frame >= last {
+                    track.frame -= last;
+                }
+                if track.frame >= last {
+                    track.frame = 0.0;
+                }
+            }
+            "LOOP_BACKWARDS" => {
+                track.frame -= step;
+                if track.frame < 0.0 {
+                    track.frame += last;
+                }
+                if track.frame < 0.0 {
+                    track.frame = last;
+                }
+            }
+            "LOOP_PINGPONG" => {
+                if !track.backwards {
+                    track.frame += step;
+                    if track.frame >= last {
+                        track.frame = last * 2.0 - track.frame;
+                        if track.frame >= last {
+                            track.frame = last;
+                        }
+                        track.backwards = true;
+                    }
+                } else {
+                    track.frame -= step;
+                    if track.frame < 0.0 {
+                        track.frame = -track.frame;
+                        if track.frame >= last {
+                            track.frame = 0.0;
+                        }
+                        track.backwards = false;
+                    }
+                }
+            }
+            "ONCE_BACKWARDS" => {
+                track.frame = (track.frame - step).max(0.0);
+                track.complete = track.frame <= 0.0;
+            }
+            _ => {
+                track.frame = (track.frame + step).min(last);
+                track.complete = track.frame >= last;
+            }
+        }
+    }
+    pub fn step(&mut self, world: &rsage_scenario::World, inputs: &Inputs) {
+        let core = world.core();
+        let Inputs { conditions, motion } = inputs;
+        let mut tracks = std::mem::take(&mut self.tracks);
+        tracks.retain(|t| {
+            core.object(t.id)
+                .is_some_and(|o| self.templates.contains(&o.template))
+        });
+        for (index, actor) in world.actors().iter().enumerate() {
+            let Some(object) = core
+                .object(actor.id)
+                .filter(|o| self.templates.contains(&o.template))
+            else {
+                continue;
+            };
+            let at = tracks
+                .iter()
+                .position(|t| t.id == actor.id)
+                .unwrap_or_else(|| {
+                    tracks.push(Track::new(actor.id));
+                    tracks.len() - 1
+                });
+            let mut flags = vec![];
+            match core.damage_state_at(actor.health, world.max_health(actor.id).max(1.0)) {
+                rsage_sim::objects::body::BodyDamage::Pristine => {}
+                rsage_sim::objects::body::BodyDamage::Damaged => flags.push("DAMAGED"),
+                rsage_sim::objects::body::BodyDamage::ReallyDamaged => flags.push("REALLYDAMAGED"),
+                rsage_sim::objects::body::BodyDamage::Rubble => flags.push("RUBBLE"),
+            }
+            if self.night {
+                flags.push("NIGHT");
+            }
+            if self.draw.attachments.iter().any(|a| {
+                a.upgraded.as_ref().is_some_and(|(_, u)| {
+                    core.object_has_upgrade(actor.id, u)
+                        || core
+                            .upgrades_of(actor.player)
+                            .is_some_and(|p| p.completed.contains(u))
+                })
+            }) {
+                flags.push("POWER_PLANT_UPGRADED");
+            }
+
+            if core.templates()[object.template].variant_bits & 1 != 0 {
+                flags.push("WEAPONSET_PLAYER_UPGRADE");
+            }
+            if let Some(c) = conditions.get(index) {
+                if c.dying {
+                    flags.push("DYING");
+                }
+                if c.using_primary {
+                    flags.push("USING_WEAPON_A");
+                }
+                if c.primary_shot {
+                    flags.push("FIRING_A");
+                }
+                if c.between_primary {
+                    flags.push("BETWEEN_FIRING_SHOTS_A");
+                }
+                if c.front_crushed {
+                    flags.push("FRONTCRUSHED");
+                }
+                if c.back_crushed {
+                    flags.push("BACKCRUSHED");
+                }
+            }
+            let (moving, speed) = motion.get(index).copied().unwrap_or_default();
+            if moving {
+                flags.push("MOVING");
+            }
+            self.step_track(&mut tracks[at], &flags, speed);
+        }
+        // Mesh instance regions use actor order, even after a deletion or production.
+        tracks.sort_by_key(|t| world.actors().iter().position(|a| a.id == t.id));
+        self.tracks = tracks;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn state(flags: &[&str], clip: &str, mode: &str) -> ConditionModel {
+        ConditionModel {
+            flags: vec![flags.iter().map(|s| (*s).into()).collect()],
+            model: "TEST".into(),
+            animations: vec![rsage_sim::objects::DrawAnimation {
+                name: clip.into(),
+                idle: false,
+                distance: 0.0,
+            }],
+            animation_mode: mode.into(),
+            ..Default::default()
+        }
+    }
+    fn binding(states: Vec<ConditionModel>, transitions: Vec<ConditionModel>) -> Binding {
+        let metrics = states
+            .iter()
+            .chain(&transitions)
+            .flat_map(|s| &s.animations)
+            .map(|a| (a.name.clone(), Metrics { fps: 30, frames: 5 }))
+            .collect();
+        Binding::new(
+            DrawData {
+                condition_models: states,
+                transitions,
+                ..Default::default()
+            },
+            metrics,
+            vec![],
+            false,
+        )
+    }
+    /// Source-derived setModelState/doDrawModule: duplicate pending requests do not
+    /// restart a transition; wait-to-finish retains the old pose and is interruptible.
+    #[test]
+    fn keyed_transitions_wait_for_completion_and_can_be_interrupted() {
+        let mut idle = state(&[], "test.idle", "LOOP");
+        idle.transition_key = Some("idle".into());
+        let mut fire = state(&["FIRING_A"], "test.fire", "ONCE");
+        fire.transition_key = Some("fire".into());
+        let mut between = state(&["BETWEEN_FIRING_SHOTS_A"], "unused", "ONCE");
+        between.animations.clear();
+        between.finish_key = Some("fire".into());
+        let mut transition = state(&[], "test.turn", "ONCE");
+        transition.flags.clear();
+        transition.transition = Some(("idle".into(), "fire".into()));
+        let b = binding(
+            vec![
+                idle,
+                fire,
+                between,
+                state(&["DAMAGED"], "test.hurt", "LOOP"),
+            ],
+            vec![transition],
+        );
+        let mut t = Track::new(7);
+        b.step_track(&mut t, &[], 0.0);
+        b.step_track(&mut t, &["FIRING_A"], 0.0);
+        assert_eq!((t.current, t.pending, t.frame), (Some(4), Some(1), 0.0));
+        for frame in 1..=4 {
+            b.step_track(&mut t, &["FIRING_A"], 0.0);
+            assert_eq!(
+                (t.current, t.pending, t.frame),
+                (Some(4), Some(1), frame as f32)
+            );
+        }
+        b.step_track(&mut t, &["FIRING_A"], 0.0);
+        assert_eq!((t.current, t.pending, t.frame), (Some(1), None, 0.0));
+        for frame in 1..=4 {
+            b.step_track(&mut t, &["BETWEEN_FIRING_SHOTS_A"], 0.0);
+            assert_eq!(
+                (t.current, t.pending, t.frame),
+                (Some(1), Some(2), frame as f32)
+            );
+        }
+        b.step_track(&mut t, &["BETWEEN_FIRING_SHOTS_A"], 0.0);
+        assert_eq!((t.current, t.pending, t.frame), (Some(2), None, 4.0));
+        assert_eq!(
+            b.clip(&t),
+            Some("test.fire"),
+            "an empty animation list leaves the render animation running"
+        );
+        b.step_track(&mut t, &[], 0.0);
+        b.step_track(&mut t, &["FIRING_A"], 0.0);
+        assert_eq!(t.pending, Some(1));
+        b.step_track(&mut t, &["DAMAGED"], 0.0);
+        assert_eq!(
+            (t.current, t.pending, b.clip(&t)),
+            (Some(3), None, Some("test.hurt"))
+        );
+    }
+    /// Source-derived Animatable3DObjClass::Compute_Current_Frame, including the
+    /// repeated endpoint and the original oversized-delta fallback.
+    #[test]
+    fn animation_modes_wrap_at_last_frame_and_preserve_reverse_endpoints() {
+        for (mode, expected) in [
+            ("LOOP", vec![0.0, 1.0, 2.0, 3.0, 0.0, 1.0]),
+            ("LOOP_BACKWARDS", vec![4.0, 3.0, 2.0, 1.0, 0.0, 3.0]),
+            ("ONCE", vec![0.0, 1.0, 2.0, 3.0, 4.0, 4.0]),
+            ("ONCE_BACKWARDS", vec![4.0, 3.0, 2.0, 1.0, 0.0, 0.0]),
+            (
+                "LOOP_PINGPONG",
+                vec![0.0, 1.0, 2.0, 3.0, 4.0, 3.0, 2.0, 1.0, 0.0, 1.0],
+            ),
+        ] {
+            let b = binding(vec![state(&[], "test.anim", mode)], vec![]);
+            let mut t = Track::new(1);
+            for frame in expected {
+                b.step_track(&mut t, &[], 0.0);
+                assert_eq!(t.frame, frame, "{mode}");
+            }
+        }
+        let mut s = state(&[], "test.anim", "LOOP");
+        s.speed_factor = [20.0; 2];
+        let b = binding(vec![s], vec![]);
+        let mut t = Track::new(1);
+        b.step_track(&mut t, &[], 0.0);
+        b.step_track(&mut t, &[], 0.0);
+        assert_eq!(
+            t.frame, 0.0,
+            "large deltas reset after a single subtraction"
+        );
+    }
+    /// Source-derived adjustAnimation flag precedence, preserve-frame fraction,
+    /// movement-rate scaling and persistent show/hide state on a reused model.
+    #[test]
+    fn animation_flags_movement_and_model_reuse_keep_original_precedence() {
+        let mut idle = state(&[], "test.idle", "MANUAL");
+        idle.animation_flags = vec![
+            "START_FRAME_LAST".into(),
+            "MAINTAIN_FRAME_ACROSS_STATES".into(),
+        ];
+        idle.hide_show = vec![("parent".into(), true)];
+        let mut moving = state(&["MOVING"], "test.run", "LOOP");
+        moving.animation_flags = vec!["MAINTAIN_FRAME_ACROSS_STATES".into()];
+        moving.animations[0].distance = 30.0;
+        moving.hide_show = vec![("child".into(), false)];
+        let mut damaged = moving.clone();
+        damaged.flags = vec![vec!["MOVING".into(), "DAMAGED".into()]];
+        damaged.animation_flags.push("START_FRAME_FIRST".into());
+        let mut b = binding(vec![idle, moving, damaged], vec![]);
+        b.metrics.get_mut("test.run").unwrap().frames = 10;
+        let mut t = Track::new(1);
+        b.step_track(&mut t, &[], 0.0);
+        assert_eq!(t.frame, 4.0);
+        b.step_track(&mut t, &["MOVING"], 1.0);
+        assert_eq!(t.frame, 9.0, "REAL_TO_INT(fraction * NumFrames - 1)");
+        assert_eq!(
+            t.visibility,
+            [("parent".into(), true), ("child".into(), false)]
+        );
+        b.step_track(&mut t, &["MOVING", "DAMAGED"], 1.0);
+        assert_eq!(
+            t.frame, 0.0,
+            "explicit start frame overrides maintained phase"
+        );
+        b.step_track(&mut t, &["MOVING", "DAMAGED"], 1.0);
+        assert!((t.frame - 1.0 / 3.0).abs() < 0.00001);
+        b.states[0].model = "OTHER".into();
+        b.step_track(&mut t, &[], 0.0);
+        assert_eq!(
+            t.visibility,
+            [("parent".into(), true)],
+            "a new render model resets visibility"
+        );
+    }
+    /// Source-derived adjustAnimation avoids the previous idle entry, including
+    /// weighted duplicate entries, and restarts at the requested speed range.
+    #[test]
+    fn completed_idle_animations_choose_a_different_entry_without_touching_world_rng() {
+        let mut s = state(&[], "test.idle", "ONCE");
+        s.animations[0].idle = true;
+        s.animations.push(s.animations[0].clone());
+        s.speed_factor = [0.5, 1.5];
+        let b = binding(vec![s], vec![]);
+        let mut t = Track::new(3);
+        b.step_track(&mut t, &[], 0.0);
+        let first = t.animation;
+        for _ in 0..20 {
+            b.step_track(&mut t, &[], 0.0);
+            if t.animation != first {
+                break;
+            }
+        }
+        assert_ne!(first, t.animation);
+        assert_eq!(b.clip(&t), Some("test.idle"));
+        assert!((0.5..=1.5).contains(&t.multiplier));
+    }
+}

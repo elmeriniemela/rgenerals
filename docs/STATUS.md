@@ -52,7 +52,7 @@ Evidence: **S** synthetic, **D** source-derived (ported by reading the original 
 | Live viewer: playable skirmish input, minimap, fog, basic audio | Preview | S, L | [VIEWER](VIEWER.md) |
 | Stock map heights, base tiles, primary blends | Preview | D, L | [TERRAIN](TERRAIN.md) |
 | W3D models, Ranger materials and animation | Preview | D, L | [MODELS](MODELS.md) |
-| Full rendering, combat/death animation selection | Not started | – | [MODELS](MODELS.md) |
+| Full rendering, combat/death animation selection | Subset | D, L | [MODELS](MODELS.md) |
 | Other factions' full rosters and AI | Partial | L | [PLAN](PLAN.md) |
 | Campaigns, Generals Challenge | Not started | – | [PLAN](PLAN.md) |
 | rsage saves/replays, LAN/direct IP | Not started | – | [PLAN](PLAN.md) |

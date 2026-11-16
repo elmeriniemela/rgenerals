@@ -10,9 +10,8 @@ pub struct Playback {
     pub tick_limit: u32,
     pub paused: bool,
     pub recent: Vec<Event>,
-    pub rifle: Option<crate::rifle::Binding>,
-    /// Animated non-primary templates: unit name and tracks.
-    pub static_anim: Vec<(String, crate::rifle::Binding)>,
+    /// Per-template client model-condition state and animation tracks.
+    pub model_states: Vec<(String, crate::draw_state::Binding)>,
     pub templates: std::sync::Arc<[rsage_sim::objects::ThingTemplate]>,
     pub checksums: Option<Vec<u32>>,
     /// The human player: the first object's owner that is not a map player.
@@ -60,8 +59,7 @@ impl Playback {
             clouds: Default::default(),
             forest: Default::default(),
             tracks: Default::default(),
-            rifle: None,
-            static_anim: vec![],
+            model_states: vec![],
             templates: prepared.templates,
             checksums: verify.then(Vec::new),
             credit: 0,
@@ -97,11 +95,10 @@ impl Playback {
         if let Some(particles) = &mut self.particles {
             particles.reset();
         }
-        if let Some(rifle) = &mut self.rifle {
-            rifle.reset();
-        }
-        for (_, binding) in &mut self.static_anim {
+        let inputs = crate::draw_state::Inputs::new(&self.world);
+        for (_, binding) in &mut self.model_states {
             binding.reset();
+            binding.step(&self.world, &inputs);
         }
         if let Some(checksums) = &mut self.checksums {
             checksums.clear();
@@ -155,49 +152,9 @@ impl Playback {
             }
             particles.step(&scene);
         }
-        if let Some(rifle) = &mut self.rifle
-            && let Some(conditions) = self.world.conditions()
-        {
-            let motion = crate::rifle::motion_inputs(&self.world);
-            let core = self.world.core();
-            let drawn = |a: &rsage_sim::Actor| {
-                crate::presentation::presented(core, a)
-                    && core
-                        .object(a.id)
-                        .is_none_or(|o| rifle.templates.contains(&o.template))
-            };
-            let keep: Vec<usize> = (0..conditions.len())
-                .filter(|&i| drawn(&self.world.actors()[i]))
-                .collect();
-            let actors: Vec<_> = keep
-                .iter()
-                .map(|&i| self.world.actors()[i].clone())
-                .collect();
-            let conditions: Vec<_> = keep.iter().map(|&i| conditions[i].clone()).collect();
-            let motion: Vec<_> = keep.iter().map(|&i| motion[i]).collect();
-            rifle.step_conditions(&actors, &conditions, &motion);
-        }
-        if !self.static_anim.is_empty()
-            && let Some(conditions) = self.world.conditions()
-        {
-            let motion = crate::rifle::motion_inputs(&self.world);
-            let core = self.world.core();
-            for (_, binding) in &mut self.static_anim {
-                let keep: Vec<usize> = (0..conditions.len())
-                    .filter(|&i| {
-                        let a = &self.world.actors()[i];
-                        core.object(a.id)
-                            .is_some_and(|o| binding.templates.contains(&o.template))
-                    })
-                    .collect();
-                let actors: Vec<_> = keep
-                    .iter()
-                    .map(|&i| self.world.actors()[i].clone())
-                    .collect();
-                let conditions: Vec<_> = keep.iter().map(|&i| conditions[i].clone()).collect();
-                let motion: Vec<_> = keep.iter().map(|&i| motion[i]).collect();
-                binding.step_conditions(&actors, &conditions, &motion);
-            }
+        let inputs = crate::draw_state::Inputs::new(&self.world);
+        for (_, binding) in &mut self.model_states {
+            binding.step(&self.world, &inputs);
         }
         // Presentation history only; no event feeds back into the world.
         if self.recent.len() > 12 {

@@ -61,6 +61,15 @@ pub fn write_pose(vertices: &mut [Vertex], pose: &rsage_assets::w3d::animation::
     assert_eq!(index, vertices.len(), "animation vertex layout mismatch");
 }
 
+/// Degenerate the hidden mesh's triangles within this actor's vertex region. Unlike
+/// the static instance mask this has no mesh-count limit; write_pose restores them.
+pub fn apply_visibility(vertices: &mut [Vertex], hidden: &[bool]) {
+    for vertex in vertices {
+        if hidden.get(vertex.mesh as usize).copied().unwrap_or(false) {
+            vertex.position = [0.0; 3];
+        }
+    }
+}
 pub fn prepare(model: &LoadedModel) -> Plan {
     let mut out = Plan {
         vertices: vec![],
@@ -439,6 +448,30 @@ impl Gpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Synthetic upload evidence: visibility is per actor and works beyond 32 meshes.
+    #[test]
+    fn posed_visibility_culls_meshes_above_the_static_mask_limit() {
+        let mut first = vec![
+            Vertex {
+                position: [1.0, 2.0, 3.0],
+                normal: [0.0, 1.0, 0.0],
+                uv: [0.0; 2],
+                mesh: 40
+            };
+            3
+        ];
+        first.push(Vertex {
+            mesh: 0,
+            ..first[0]
+        });
+        let second = first.clone();
+        let mut hidden = vec![false; 41];
+        hidden[40] = true;
+        apply_visibility(&mut first, &hidden);
+        assert!(first[..3].iter().all(|v| v.position == [0.0; 3]));
+        assert_eq!(first[3].position, [1.0, 2.0, 3.0]);
+        assert!(second.iter().all(|v| v.position == [1.0, 2.0, 3.0]));
+    }
     #[test]
     fn unlit_control_rod_glow_draws_full_bright() {
         let Some(profile) = rsage_assets::profile::local() else {
