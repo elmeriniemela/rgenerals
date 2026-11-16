@@ -292,6 +292,82 @@ fn raptor_guard_reloads_and_returns() {
     }));
 }
 
+/// TEAM_HUNT on a built Raptor: it takes off, hunts the enemy tanks, flies home to reload
+/// when its clip is empty and then takes off again to keep hunting.
+#[test]
+fn script_raptor_hunt_reloads_and_returns() {
+    let script = json!({
+        "name": "Raptor Hunt", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "built_by_player", "types": "AmericaJetRaptor",
+            "player": "<This Player>"}]],
+        "actions": [{"type": "team_hunt", "team": "teamplayer0"}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+            [901, 1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [902, 2, "AmericaTankCrusader", [1000.0, 1300.0, 0.0]],
+            [903, 2, "AmericaTankCrusader", [1040.0, 1340.0, 0.0]],
+            [904, 2, "AmericaTankCrusader", [1040.0, 1260.0, 0.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [900]}],
+            [5, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 1}],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "expect": [
+            {"tick": 1300, "object": 909, "see": "Every pip is empty after the attack", "ammo_pips": [4, 0]},
+            {"tick": 1600, "object": 909, "see": "It flew home and is reloading", "state": "RELOAD_AMMO", "near": [429, 523], "within": 10},
+            {"tick": 2000, "object": 909, "see": "It took off again to keep hunting", "state": "AI_HUNT"},
+            {"tick": 2300, "object": 909, "see": "The rearmed jet fired a second volley", "shots": 8},
+        ],
+    }));
+}
+
+/// TEAM_GUARD_AREA on a built Raptor: it guards the enemy's inner perimeter, empties its
+/// clip into the tanks there, reloads at home and returns to guard the area again.
+#[test]
+fn script_raptor_area_guard_reloads_and_returns() {
+    let script = json!({
+        "name": "Raptor Guard", "active": true, "one_shot": true, "easy": true,
+        "normal": true, "hard": true, "subroutine": false, "delay_seconds": 0,
+        "conditions": [[{"type": "built_by_player", "types": "AmericaJetRaptor",
+            "player": "<This Player>"}]],
+        "actions": [{"type": "team_guard_area", "team": "teamplayer0", "area": "InnerPerimeter2"}],
+        "false_actions": [],
+    });
+    play(json!({
+        "map_objects": true,
+        "skirmish": {"money": 10000, "players": [
+            {"player": 1, "template": "FactionAmerica", "start": 1},
+            {"player": 2, "template": "FactionAmerica", "start": 2}]},
+        "objects": [
+            [900, 1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+            [901, 1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [902, 2, "AmericaTankCrusader", [960.0, 1950.0, 0.0]],
+            [903, 2, "AmericaTankCrusader", [1060.0, 1950.0, 0.0]],
+            [904, 2, "AmericaTankCrusader", [1010.0, 1900.0, 0.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [900]}],
+            [5, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 1}],
+        ],
+        "scripts": [{"player": 1, "difficulty": "normal", "scripts": [script], "groups": []}],
+        "expect": [
+            {"tick": 1300, "object": 909, "see": "Every pip is empty after the attack", "ammo_pips": [4, 0]},
+            {"tick": 1750, "object": 909, "see": "It flew home and is reloading", "state": "RELOAD_AMMO", "near": [429, 523], "within": 10},
+            {"tick": 2300, "object": 909, "see": "It took off again to guard the area", "state": "AI_GUARD"},
+            {"tick": 2800, "object": 909, "see": "The rearmed jet fired a second volley", "shots": 8},
+        ],
+    }));
+}
+
 /// A ground attack queued while parked survives takeoff; the Raptor empties its
 /// clip into the location, then returns and reloads as after an object attack.
 #[test]

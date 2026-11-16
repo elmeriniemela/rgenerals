@@ -210,30 +210,39 @@ impl World {
             return;
         };
         for id in self.team_members(instance) {
-            let o = self.object(id).unwrap();
-            if o.ai.is_none() {
+            if self.object(id).unwrap().ai.is_none() {
                 continue;
             }
-            let t = &self.templates[o.template];
-            let mobile = self.is_mobile(o) && !t.is_kind_of("PROJECTILE");
-            self.command(
-                id,
-                CommandSource::Script,
-                |ai, view, rng, effects, _, ctx| {
-                    ai.guard_area(
-                        view,
-                        id,
-                        rng,
-                        effects,
-                        ctx,
-                        area,
-                        center,
-                        GUARDMODE_NORMAL,
-                        mobile,
-                    )
-                },
-            );
+            // aiGuardArea through the jet's and Hacker's aiDoCommand.
+            let cmd = JetCommand::GuardArea(area, center);
+            let source = CommandSource::Script;
+            if !self.jet_gate(id, source, cmd) && !self.hack_gate(id, source, cmd) {
+                self.guard_area_order(id, area, center);
+            }
         }
+    }
+    /// `privateGuardArea` for one object (scripts only).
+    pub(super) fn guard_area_order(&mut self, id: u32, area: usize, center: [f32; 3]) {
+        let Some(o) = self.object(id) else { return };
+        let t = &self.templates[o.template];
+        let mobile = self.is_mobile(o) && !t.is_kind_of("PROJECTILE");
+        self.command(
+            id,
+            CommandSource::Script,
+            |ai, view, rng, effects, _, ctx| {
+                ai.guard_area(
+                    view,
+                    id,
+                    rng,
+                    effects,
+                    ctx,
+                    area,
+                    center,
+                    GUARDMODE_NORMAL,
+                    mobile,
+                )
+            },
+        );
     }
 }
 

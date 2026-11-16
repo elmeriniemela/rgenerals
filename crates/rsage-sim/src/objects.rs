@@ -1421,6 +1421,9 @@ pub(super) enum JetCommand {
     Attack(u32),
     AttackPosition([f32; 3]),
     GuardPosition([f32; 3], u8),
+    /// A script's area guard: the trigger area and its center point.
+    GuardArea(usize, [f32; 3]),
+    Hunt,
 }
 /// One extra weapon slot's `Weapon` state: ammo in clip, `m_whenWeCanFireAgain`,
 /// whether the delay is a clip reload, and the last shot frame.
@@ -3405,7 +3408,11 @@ impl World {
         // aiDoCommand: guard orders may be interrupted to reload and resumed.
         let j = self.objects[index].as_mut().unwrap().jet.as_mut().unwrap();
         j.pending = None;
-        j.resume = matches!(cmd, JetCommand::GuardPosition(..)).then_some((cmd, source));
+        j.resume = matches!(
+            cmd,
+            JetCommand::GuardPosition(..) | JetCommand::GuardArea(..) | JetCommand::Hunt
+        )
+        .then_some((cmd, source));
         false
     }
     /// `privateGuardPosition` for one object.
@@ -3701,6 +3708,8 @@ impl World {
             JetCommand::GuardPosition(position, mode) => {
                 self.guard_position_order(id, position, mode, source)
             }
+            JetCommand::GuardArea(area, center) => self.guard_area_order(id, area, center),
+            JetCommand::Hunt => self.hunt_order(id, source),
             JetCommand::MoveTo(position) => {
                 self.command(id, source, |ai, view, rng, effects, data, ctx| {
                     let ModuleData::AiUpdate {

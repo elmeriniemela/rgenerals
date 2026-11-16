@@ -1005,29 +1005,26 @@ impl World {
             return;
         };
         for id in self.team_group(instance) {
-            let o = self.object(id).unwrap();
-            if o.ai.is_none() {
+            if self.object(id).unwrap().ai.is_none() {
                 continue;
             }
-            let t = &self.templates[o.template];
-            let (mobile, projectile) = (self.is_mobile(o), t.is_kind_of("PROJECTILE"));
-            self.command(
-                id,
-                CommandSource::Script,
-                |ai, view, rng, effects, _, ctx| {
-                    ai.hunt(
-                        view,
-                        id,
-                        rng,
-                        effects,
-                        ctx,
-                        mobile,
-                        projectile,
-                        CommandSource::Script,
-                    )
-                },
-            );
+            // aiHunt through the jet's and Hacker's aiDoCommand.
+            let source = CommandSource::Script;
+            if !self.jet_gate(id, source, JetCommand::Hunt)
+                && !self.hack_gate(id, source, JetCommand::Hunt)
+            {
+                self.hunt_order(id, source);
+            }
         }
+    }
+    /// `privateHunt` for one object.
+    pub(super) fn hunt_order(&mut self, id: u32, source: CommandSource) {
+        let Some(o) = self.object(id) else { return };
+        let t = &self.templates[o.template];
+        let (mobile, projectile) = (self.is_mobile(o), t.is_kind_of("PROJECTILE"));
+        self.command(id, source, |ai, view, rng, effects, _, ctx| {
+            ai.hunt(view, id, rng, effects, ctx, mobile, projectile, source)
+        });
     }
     /// doTeamEnterNamed: groupEnter, every AI member's aiEnter into the named unit.
     pub(super) fn team_enter_named(&mut self, engine: &Engine, team: &str, unit: &str) {
