@@ -134,6 +134,25 @@ struct Sway { waves: array<vec4<f32>, 11>, };
 @fragment fn fs_decal(in: Out) -> @location(0) vec4<f32> {
     return textureSample(terrain_texture, terrain_sampler, in.uv);
 }
+// W3DShadowManager::getShadowColor.
+@group(2) @binding(14) var<uniform> shadow_color: vec4<f32>;
+// Shadow volume sides: position only, no color.
+@vertex fn vs_volume(@location(0) position: vec3<f32>) -> Out {
+    return project(position, vec3<f32>(0.0, 1.0, 0.0));
+}
+@fragment fn fs_volume(in: Out) -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0);
+}
+// renderStencilShadows' full-screen quad (one covering triangle).
+@vertex fn vs_shadow(@builtin(vertex_index) i: u32) -> Out {
+    var out: Out;
+    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
+    out.position = vec4<f32>(p, 0.0, 1.0);
+    return out;
+}
+@fragment fn fs_shadow(in: Out) -> @location(0) vec4<f32> {
+    return vec4<f32>(shadow_color.rgb, 1.0);
+}
 // Extra blend tiles take getStaticDiffuse: dynamic lights do not reach them.
 @vertex fn vs_static(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) blend_uv: vec2<f32>, @location(4) blend_alpha: f32, @location(5) classification: f32) -> Out {
     return terrain_vertex(position, normal, uv, blend_uv, blend_alpha, classification);

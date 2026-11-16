@@ -11,25 +11,27 @@ The target is a USA skirmish indistinguishable from the original to a human
 player, including AI, controls, visuals, effects, animation and audio
 (D32 in [DECISIONS](DECISIONS.md)).
 
-The immediate task is volume shadows (SHADOW_VOLUME), which most USA vehicles,
-aircraft and structures cast; decal shadows are drawn. The remaining terrain and USA
-gaps follow.
+The immediate task is W3DModelDraw condition-state selection for USA units and
+structures: damaged and really-damaged models, per-condition models and animations.
+Shadows following animated poses and the remaining USA gaps follow.
 
 ## First reads
 
 - [STATUS](STATUS.md), [TERRAIN](TERRAIN.md#remaining-scope) and
   [WORKFLOW](WORKFLOW.md#verification).
-- [MODELS](MODELS.md#shadows), then the original `W3DVolumetricShadowManager` and
-  `W3DVolumetricShadow` (silhouettes, extrusion, ShadowSizeX's elevation limit,
-  stencil passes and the shadow color), via [SOURCE_INDEX](SOURCE_INDEX.md).
-- Stock USA templates' shadow settings, the map's shadow color and sun direction, and
-  the viewer's model and terrain draw paths. Keep source content read-only.
+- [MODELS](MODELS.md), then the original `W3DModelDraw::setModelState`,
+  `findBestInfo`, `ModelConditionInfo` parsing (ConditionState, TransitionState,
+  AliasConditionState, Model, Animation, AnimationMode) and the Drawable's
+  model-condition flags from body damage and object status, via
+  [SOURCE_INDEX](SOURCE_INDEX.md).
+- Stock USA W3DModelDraw/W3DTankDraw/W3DTruckDraw modules and the viewer's static
+  model draw. Keep source content read-only.
 
 ## Acceptance
 
-- Port volume shadow geometry, light direction, length limits, stenciling and color
-  as the original draws them for USA objects. Keep graphics and client state outside
-  the authoritative core.
+- Port condition-state matching and model and animation switching as the original
+  does for USA objects. Keep graphics and client state outside the authoritative
+  core.
 - Verify source-derived cases and Tournament Desert integration headlessly with
   focused tests, formatting and Clippy; document remaining terrain boundaries.
 - Keep subsequent tasks within USA skirmish parity, including remaining terrain

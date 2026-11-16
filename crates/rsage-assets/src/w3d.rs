@@ -855,6 +855,8 @@ fn read_chunks(vfs: &VirtualFileSystem, path: &str, meshes: bool) -> Result<File
 #[derive(Debug, Serialize)]
 pub struct PosedMesh {
     pub material: Option<Material>,
+    /// The mesh header's W3D_MESH_FLAG attributes.
+    pub attributes: u32,
     pub texture_indices: Vec<usize>,
     pub name: String,
     pub vertex_count: usize,
@@ -1065,6 +1067,7 @@ pub fn load(vfs: &VirtualFileSystem, path: &str) -> Result<LoadedModel> {
         }
         meshes.push(PosedMesh {
             material: mesh.material.clone(),
+            attributes: mesh.attributes,
             texture_indices,
             name: mesh.name.clone(),
             vertex_count: mesh.vertex_count,

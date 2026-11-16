@@ -314,7 +314,35 @@ terrain passes and before trees and objects.
 
 Source-derived synthetic `decal::tests` check the sample coverage, height, UVs at two
 facings and the size and offset storage. `stock_ranger_decal_and_tree_shadow_settings`
-checks the stock Ranger and dogwood settings and textures. SHADOW_VOLUME (most USA
-vehicles, aircraft and structures), alpha and additive decals, bridge layers and the
-map's shadow color are not ported.
+checks the stock Ranger and dogwood settings and textures.
+
+`Shadow = SHADOW_VOLUME` templates (most USA vehicles, aircraft and structures) get
+`W3DVolumetricShadowManager::addShadow`'s caster. `W3DShadowGeometry::initFromHLOD`
+takes every posed mesh except skins and alpha-blended meshes without
+W3D_MESH_FLAG_CAST_SHADOW, welds exactly coincident vertices, and links each
+triangle to at most three neighbors sharing an opposite-running edge (back-to-back
+faces excluded). ShadowSizeX is the sun's minimum elevation (`tan`, 45° for the
+Crusader and Humvee). The sun is 10,000 units back along the first object light.
+Each frame (`Update`), every drawn, unfogged caster takes its extrusion floor:
+airborne objects (2 or more off the ground) reach the terrain's lowest point plus
+0.1; immobile ones use `updateOptimalExtrusionPadding`'s corner rays and terrain
+samples, which also clamp the elevation at cliff edges; others take 0.1.
+`updateMeshVolume` then sizes the extrusion so the mesh box's top corners reach
+the floor. `buildSilhouette` keeps the edges between light-facing and other
+triangles, oriented by the lit one, plus lit triangles' neighborless edges, and
+`constructVolume` extrudes each edge into a side quad. `renderShadows` counts the
+volumes in the stencil without color or depth writes: camera-facing faces
+increment and the others decrement, saturating. `renderStencilShadows` then
+multiplies the frame by the map's shadow color (default `0x7fa0a0a0`) wherever the
+count is at least 1, after the objects and before particles.
+
+Source-derived synthetic `shadow::tests` check welding, neighbors, a closed cube
+silhouette, the extrusion length, the elevation clamp, the sun and the floor rule.
+`stock_crusader_volume_counts_one_inside_its_shadow` puts a stock Crusader under
+Tournament Desert's sun and camera and shows that the eye-to-ground stencil count is
+positive inside its shadow and zero outside, which fixes the camera-facing winding.
+`stock_volume_casters_and_length_scales` checks the stock caster settings. GPU
+output is unverified headlessly. Not ported: animated poses (turret, barrel and
+recoil transforms use the bind pose), the view-frustum update culling, the
+player-color occluder stencil bits, alpha and additive decals, and bridge layers.
 

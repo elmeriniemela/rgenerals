@@ -16,6 +16,7 @@ mod rifle;
 mod road;
 mod scene;
 mod scorch;
+mod shadow;
 mod terrain;
 mod tracks;
 mod tree;
@@ -1270,6 +1271,9 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
             m.bounds_max[0] - m.bounds_min[0],
             m.bounds_max[1] - m.bounds_min[1],
         ])
+    });
+    terrain.casters = shadow::casters(&catalog, &player.templates, &mut |model| {
+        rsage_assets::w3d::load(vfs, &format!("art/w3d/{model}.w3d")).ok()
     });
     let mut names: Vec<String> = terrain
         .decals

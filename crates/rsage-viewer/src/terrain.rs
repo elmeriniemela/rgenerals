@@ -704,6 +704,8 @@ pub struct View {
     pub decals: Vec<Option<crate::decal::Decal>>,
     /// Decal shadow textures by lowercase name (no mips: FILTER_TYPE_NONE).
     pub decal_images: std::collections::HashMap<String, rsage_assets::texture::Image>,
+    /// Per ThingTemplate index: its SHADOW_VOLUME caster.
+    pub casters: Vec<Option<std::sync::Arc<crate::shadow::Caster>>>,
     /// TrackMarks textures by lowercase name.
     pub track_images: std::collections::HashMap<String, rsage_assets::texture::Image>,
     /// The map's roads and each road type's texture.
@@ -762,6 +764,7 @@ impl View {
             track_images: Default::default(),
             decals: vec![],
             decal_images: Default::default(),
+            casters: vec![],
             ghosts: Default::default(),
             reveal: false,
             rods: Default::default(),
@@ -1203,6 +1206,7 @@ impl View {
             forest: &player.forest,
             tracks: &player.tracks,
             decals: self.decal_shadows(player),
+            volumes: self.shadow_volumes(player),
             particles: (&[], &[]),
             instances,
             vertices: self.animated_vertices(),
@@ -1303,6 +1307,76 @@ impl View {
             ranges.push((name, start..i.len() as u32));
         }
         (v, i, ranges)
+    }
+    /// `W3DVolumetricShadow::Update` for each drawn SHADOW_VOLUME caster (fogged and
+    /// hidden ones cast none): the sun clamped to its ShadowSizeX elevation, the
+    /// extrusion floor (airborne: the terrain's lowest point; immobile:
+    /// `updateOptimalExtrusionPadding`; others SHADOW_EXTRUSION_BUFFER), and the
+    /// silhouette volumes.
+    fn shadow_volumes(&self, player: &crate::playback::Playback) -> Vec<[f32; 3]> {
+        let core = player.world.core();
+        let Some((_, objects)) = self
+            .map
+            .terrain
+            .world
+            .lighting
+            .as_ref()
+            .and_then(|l| l.current())
+        else {
+            return vec![];
+        };
+        let sun = crate::shadow::sun(objects);
+        let map = &self.map.terrain;
+        let min_height = f32::from(map.samples.iter().copied().min().unwrap_or(0)) * HEIGHT_SCALE;
+        let height = |x: f32, y: f32| {
+            core.terrain()
+                .and_then(|t| t.sample(x, y).ok())
+                .map_or(0.0, |s| s.height)
+        };
+        let mut out = vec![];
+        for o in core.objects() {
+            let Some(Some(caster)) = self.casters.get(o.template) else {
+                continue;
+            };
+            if o.position == [0.0; 3]
+                || !crate::presentation::presented(core, &o.actor)
+                || !crate::presentation::visible(player, self, o)
+            {
+                continue;
+            }
+            let mut m = core
+                .object_transform(o.actor.id)
+                .unwrap_or(rsage_sim::matrix::IDENTITY);
+            crate::particles::set_translation(&mut m, o.position);
+            let m = m.0;
+            let ground = height(o.position[0], o.position[1]);
+            let mut scale = caster.length_scale;
+            let padding = if core.templates()[o.template].is_kind_of("IMMOBILE") {
+                let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+                for p in caster.meshes.iter().flat_map(|mesh| &mesh.vertices) {
+                    let w = [0, 1, 2]
+                        .map(|i| m[i][0] * p[0] + m[i][1] * p[1] + m[i][2] * p[2] + m[i][3]);
+                    for k in 0..3 {
+                        lo[k] = lo[k].min(w[k]);
+                        hi[k] = hi[k].max(w[k]);
+                    }
+                }
+                let (pad, s) = crate::shadow::padding(lo, hi, o.position, sun, scale, &height);
+                scale = s;
+                pad
+            } else {
+                crate::shadow::EXTRUSION_BUFFER
+            };
+            let light = crate::shadow::caster_light(sun, scale);
+            let floor = crate::shadow::floor_z(o.position, ground, min_height, padding);
+            let start = out.len();
+            crate::shadow::volume(caster, &m, light, floor, &mut out);
+            if out.len() > VOLUME_VERTICES {
+                out.truncate(start);
+                break;
+            }
+        }
+        out.iter().map(|p| [p[0], p[2], p[1]]).collect()
     }
     pub fn animated_vertices(&self) -> Option<&[crate::model::Vertex]> {
         (!self.actor_vertices.is_empty()).then_some(self.actor_vertices.as_slice())
@@ -1608,6 +1682,10 @@ fn noise_texture_upload(
     noise_texture
 }
 
+/// The shared depth buffer: depth plus the stencil the volume shadows count in.
+pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusStencil8;
+/// The volume shadow vertex buffer's size.
+const VOLUME_VERTICES: usize = 600_000;
 /// Decal shadow vertices, indices and per-texture ranges.
 type DecalMesh = (Vec<Vertex>, Vec<u32>, Vec<(String, std::ops::Range<u32>)>);
 /// The decal shadow buffer's size.
@@ -1627,6 +1705,8 @@ pub struct ModelFrame<'a> {
     tracks: &'a crate::tracks::Tracks,
     /// This frame's decal shadows: vertices, indices and per-texture ranges.
     decals: DecalMesh,
+    /// This frame's shadow volume triangles (viewer axes).
+    volumes: Vec<[f32; 3]>,
     pub fog: &'a Fog,
     /// This frame's particle vertices and their batches.
     pub particles: (
@@ -1669,6 +1749,10 @@ pub struct Gpu {
     decal_indices: wgpu::Buffer,
     decal_binds: std::collections::HashMap<String, wgpu::BindGroup>,
     decal_draws: Vec<(String, std::ops::Range<u32>)>,
+    volume_pipeline: wgpu::RenderPipeline,
+    shadow_pipeline: wgpu::RenderPipeline,
+    volume_vertices: wgpu::Buffer,
+    volume_count: u32,
     road_vertices: wgpu::Buffer,
     road_indices: wgpu::Buffer,
     /// Road types in drawRoads order: texture bind group and index range.
@@ -1877,6 +1961,16 @@ impl Gpu {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 14,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
         });
         // The fog texture exists from the first frame; its size is the shroud grid's.
@@ -2008,6 +2102,20 @@ impl Gpu {
             contents: bytemuck::cast_slice(&[0.0f32; 4]),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
+        let shadow_rgb = crate::shadow::color(
+            view.map
+                .terrain
+                .world
+                .lighting
+                .as_ref()
+                .and_then(|l| l.shadow_color)
+                .unwrap_or(crate::shadow::DEFAULT_COLOR),
+        );
+        let shadow_uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("volume shadow color"),
+            contents: bytemuck::cast_slice(&[shadow_rgb[0], shadow_rgb[1], shadow_rgb[2], 1.0]),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
         let sway_uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("tree sway"),
             contents: bytemuck::cast_slice(&[[0.0f32; 4]; crate::tree::SWAY_TYPES + 1]),
@@ -2085,6 +2193,10 @@ impl Gpu {
                     wgpu::BindGroupEntry {
                         binding: 13,
                         resource: sway_uniform.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 14,
+                        resource: shadow_uniform.as_entire_binding(),
                     },
                 ],
             })
@@ -2278,7 +2390,7 @@ impl Gpu {
                 },
                 primitive: Default::default(),
                 depth_stencil: Some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth32Float,
+                    format: crate::terrain::DEPTH_FORMAT,
                     depth_write_enabled: Some(!extra_blend),
                     depth_compare: Some(if extra_blend {
                         wgpu::CompareFunction::LessEqual
@@ -2317,6 +2429,115 @@ impl Gpu {
         let scorch_pipeline = make_pipeline("vs_scorch", "fs_scorch", true);
         // TerrainTracksRenderObjClassSystem::flush: _PresetAlphaShader, PRELIT_DIFFUSE.
         let track_pipeline = make_pipeline("vs_track", "fs_track", true);
+        // renderShadows: volumes counted in the stencil (camera-facing faces increment,
+        // others decrement, saturating) without color or depth writes, then
+        // renderStencilShadows multiplies the frame by the shadow color where the count
+        // is at least 1.
+        let volume_layout = wgpu::VertexBufferLayout {
+            array_stride: 12,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3],
+        };
+        let face = |pass_op| wgpu::StencilFaceState {
+            compare: wgpu::CompareFunction::Always,
+            fail_op: wgpu::StencilOperation::Keep,
+            depth_fail_op: wgpu::StencilOperation::Keep,
+            pass_op,
+        };
+        let volume_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("shadow volumes"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_volume"),
+                compilation_options: Default::default(),
+                buffers: std::slice::from_ref(&volume_layout),
+            },
+            primitive: wgpu::PrimitiveState {
+                front_face: crate::shadow::FRONT_FACE,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: wgpu::StencilState {
+                    front: face(wgpu::StencilOperation::IncrementClamp),
+                    back: face(wgpu::StencilOperation::DecrementClamp),
+                    read_mask: 0xff,
+                    write_mask: 0xff,
+                },
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_volume"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::empty(),
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let shaded = wgpu::StencilFaceState {
+            compare: wgpu::CompareFunction::LessEqual,
+            fail_op: wgpu::StencilOperation::Keep,
+            depth_fail_op: wgpu::StencilOperation::Keep,
+            pass_op: wgpu::StencilOperation::Keep,
+        };
+        let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("stencil shadows"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_shadow"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: Default::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: wgpu::StencilState {
+                    front: shaded,
+                    back: shaded,
+                    read_mask: 0xff,
+                    write_mask: 0,
+                },
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_shadow"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::Dst,
+                            dst_factor: wgpu::BlendFactor::Zero,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                        alpha: wgpu::BlendComponent::OVER,
+                    }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let volume_vertices = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("shadow volume vertices"),
+            size: (VOLUME_VERTICES * 12) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         // flushDecals' SHADOW_DECAL: _PresetMultiplicativeShader (dst * texture).
         let decal_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("decal shadows"),
@@ -2329,7 +2550,7 @@ impl Gpu {
             },
             primitive: Default::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
+                format: crate::terrain::DEPTH_FORMAT,
                 depth_write_enabled: Some(false),
                 depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 stencil: Default::default(),
@@ -2374,7 +2595,7 @@ impl Gpu {
             },
             primitive: Default::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
+                format: crate::terrain::DEPTH_FORMAT,
                 depth_write_enabled: Some(true),
                 depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 stencil: Default::default(),
@@ -2444,6 +2665,10 @@ impl Gpu {
             decal_indices,
             decal_binds,
             decal_draws: vec![],
+            volume_pipeline,
+            shadow_pipeline,
+            volume_vertices,
+            volume_count: 0,
             road_vertices,
             road_indices,
             road_draws,
@@ -2474,7 +2699,7 @@ impl Gpu {
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Depth32Float,
+                format: crate::terrain::DEPTH_FORMAT,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
             })
@@ -2501,6 +2726,7 @@ impl Gpu {
             forest,
             tracks,
             decals,
+            volumes,
             particles: (particle_vertices, particle_batches),
             extra_vertices,
             fog,
@@ -2515,6 +2741,8 @@ impl Gpu {
         queue.write_buffer(&self.decal_vertices, 0, bytemuck::cast_slice(&decals.0));
         queue.write_buffer(&self.decal_indices, 0, bytemuck::cast_slice(&decals.1));
         self.decal_draws = decals.2;
+        queue.write_buffer(&self.volume_vertices, 0, bytemuck::cast_slice(&volumes));
+        self.volume_count = volumes.len() as u32;
         if self.track_revision != Some(tracks.revision) {
             let (v, i, draws) = tracks.mesh();
             let v: Vec<Vertex> = v
@@ -2617,7 +2845,10 @@ impl Gpu {
                     load: wgpu::LoadOp::Clear(1.0),
                     store: wgpu::StoreOp::Discard,
                 }),
-                stencil_ops: None,
+                stencil_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(0),
+                    store: wgpu::StoreOp::Discard,
+                }),
             }),
             ..Default::default()
         });
@@ -2704,6 +2935,17 @@ impl Gpu {
                 animation_vertices
                     .is_some_and(|v| v.len() > self.model.as_ref().unwrap().vertex_count()),
             );
+        }
+        if !self.show_grid && self.volume_count > 0 {
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_bind_group(1, &self.empty_bind, &[]);
+            pass.set_bind_group(2, &self.texture_bind, &[]);
+            pass.set_pipeline(&self.volume_pipeline);
+            pass.set_vertex_buffer(0, self.volume_vertices.slice(..));
+            pass.draw(0..self.volume_count, 0..1);
+            pass.set_pipeline(&self.shadow_pipeline);
+            pass.set_stencil_reference(1);
+            pass.draw(0..3, 0..1);
         }
         // W3DParticleSystemManager renders after the scene's objects.
         pass.set_bind_group(0, &self.bind_group, &[]);
@@ -3139,6 +3381,6 @@ mod tests {
             .collect::<Vec<_>>();
         let mut bindings = bindings;
         bindings.sort();
-        assert_eq!(bindings, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+        assert_eq!(bindings, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
     }
 }

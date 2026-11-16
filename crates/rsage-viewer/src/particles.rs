@@ -2571,7 +2571,7 @@ impl Gpu {
                 },
                 primitive: Default::default(),
                 depth_stencil: Some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth32Float,
+                    format: crate::terrain::DEPTH_FORMAT,
                     depth_write_enabled: Some(false),
                     depth_compare: Some(if kind.1 {
                         wgpu::CompareFunction::Always
