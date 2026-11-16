@@ -1301,16 +1301,13 @@ fn animated_templates(
     animated
 }
 
-fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<dyn Error>> {
-    let path = args.scenario.clone().ok_or("a scenario path is required")?;
-    let profile = args
-        .profile
-        .clone()
-        .or_else(rsage_assets::profile::local)
-        .ok_or("no content profile; create artifacts/stock.json")?;
-    let vfs = session.mount(&profile)?;
-    let (mut player, mut terrain) = prepare(vfs, &path, false)?;
-    player.paused = args.paused;
+/// The scenario prepared with everything the live viewer presents (particles, roads,
+/// trees, decals, shadows, tracks); shared by the viewer and headless frame budgets.
+fn present(
+    vfs: &rsage_assets::vfs::VirtualFileSystem,
+    path: &std::path::Path,
+) -> Result<(Playback, terrain::View, rsage_assets::data::Catalog), Box<dyn Error>> {
+    let (mut player, mut terrain) = prepare(vfs, path, false)?;
     let catalog = rsage_assets::data::Catalog::load(vfs)?;
     let library = particles::Library::load(&catalog, &player.templates, vfs);
     terrain.particle_images = particles::load_textures(&library, vfs);
@@ -1379,6 +1376,19 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
             terrain.track_images.insert(name, t.image);
         }
     }
+    Ok((player, terrain, catalog))
+}
+
+fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<dyn Error>> {
+    let path = args.scenario.clone().ok_or("a scenario path is required")?;
+    let profile = args
+        .profile
+        .clone()
+        .or_else(rsage_assets::profile::local)
+        .ok_or("no content profile; create artifacts/stock.json")?;
+    let vfs = session.mount(&profile)?;
+    let (mut player, terrain, catalog) = present(vfs, &path)?;
+    player.paused = args.paused;
     let audio = audio::Audio::new(vfs, audio::Bank::load(&catalog, &player.templates)?, true);
     let cursors = cursor::Bank::load(&player.control_bar, vfs)?;
     let name = path.display().to_string();
@@ -2547,6 +2557,120 @@ mod installed_team_preparation {
             player.world.core().object(5).is_none(),
             "sale completes without a lingering body/scaffold actor"
         );
+    }
+
+    /// Local integration frame budget: a fogged stock USA AI-versus-AI skirmish runs one
+    /// frame per tick through the live viewer's CPU frame path (playback, poses,
+    /// instances, particle geometry, frame) and its GPU write decisions (`Uploads`).
+    /// Each 30 s window prints per-phase milliseconds and write volume; the
+    /// deterministic write volume and count must stay within budget. Run it after
+    /// presentation changes instead of a play-test; `perf.log` confirms the GPU side.
+    #[test]
+    fn skirmish_frames_stay_within_the_write_budget() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        const TICKS: u32 = 5400;
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let ai = |player| serde_json::json!({"player": player, "template": "FactionAmerica", "start": player, "ai": true});
+        let fixture = serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": TICKS,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "skirmish": {"money": 10000, "players": [ai(1), ai(2)]},
+            "objects": [], "map_objects": true, "messages": []
+        });
+        let path = root.join(format!(
+            "target/viewer-frame-budget-{}.json",
+            std::process::id()
+        ));
+        std::fs::write(&path, serde_json::to_vec(&fixture).unwrap()).unwrap();
+        let (mut player, mut view, _) = super::present(vfs, &path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        let mut statics: Vec<_> = view
+            .static_models
+            .iter()
+            .map(|m| crate::model::Uploads::new(&m.plan.vertices))
+            .collect();
+        let mut primary = view.model_plan.as_ref().map_or_else(Default::default, |p| {
+            crate::model::Uploads::new(&p.vertices)
+        });
+        let region = view.model_plan.as_ref().map_or(1, |p| p.vertices.len());
+        let mut laps = crate::perf::Laps::default();
+        let (mut window, mut frames, mut bytes, mut writes) =
+            (crate::perf::Laps::default(), 0u32, 0usize, 0usize);
+        let (mut total_bytes, mut total_writes) = (0usize, 0usize);
+        while player.world.tick() < TICKS {
+            player.single_step();
+            laps.start();
+            view.update_actor_poses(&player).unwrap();
+            laps.lap("poses");
+            let (instances, extra) = view.frame_instances(&player, None);
+            laps.lap("instances");
+            let [eye, right, up] = view.camera.basis();
+            let (vertices, batches) = player
+                .particles
+                .as_ref()
+                .map_or_else(Default::default, |p| {
+                    crate::particles::geometry(p, eye, right, up, crate::terrain::FOOT)
+                });
+            laps.lap("geometry");
+            let mut frame = view.frame(&player, &instances, &extra);
+            frame.particles = (&vertices, &batches);
+            laps.lap("frame");
+            let (mut b, mut w) = (frame.streamed_bytes(), 0);
+            for (i, u) in statics.iter_mut().enumerate() {
+                if u.instances(&frame.extra[i]) {
+                    (b, w) = (b + size_of_val(frame.extra[i].as_slice()), w + 1);
+                }
+                if let Some(v) = frame.extra_vertices[i] {
+                    let n = view.static_models[i].plan.vertices.len();
+                    for r in u.pose(v, n, frame.extra_revisions[i]) {
+                        (b, w) = (b + size_of_val(&v[r]), w + 1);
+                    }
+                }
+            }
+            if primary.instances(frame.instances) {
+                (b, w) = (b + size_of_val(frame.instances), w + 1);
+            }
+            if let Some(v) = frame.vertices {
+                for r in primary.pose(v, region, None) {
+                    (b, w) = (b + size_of_val(&v[r]), w + 1);
+                }
+            }
+            laps.lap("uploads");
+            for (name, d) in player.laps.take().into_iter().chain(laps.take()) {
+                window.add(name, d);
+            }
+            (frames, bytes, writes) = (frames + 1, bytes + b, writes + w);
+            if player.world.tick() > 30 {
+                (total_bytes, total_writes) = (total_bytes + b, total_writes + w);
+            }
+            if player.world.tick() % 900 == 0 {
+                let phases: Vec<_> = window
+                    .take()
+                    .into_iter()
+                    .filter(|(_, d)| d.as_secs_f64() * 1e3 / f64::from(frames) >= 0.05)
+                    .map(|(n, d)| format!("{n} {:.2}", d.as_secs_f64() * 1e3 / f64::from(frames)))
+                    .collect();
+                eprintln!(
+                    "T{} objects {} | ms/frame {} | written {:.0} KB/frame in {:.0} writes",
+                    player.world.tick(),
+                    player.world.core().objects().count(),
+                    phases.join(" "),
+                    bytes as f64 / 1e3 / f64::from(frames),
+                    writes as f64 / f64::from(frames),
+                );
+                (frames, bytes, writes) = (0, 0, 0);
+            }
+        }
+        let frames = (TICKS - 30) as usize;
+        let (per_frame, writes) = (total_bytes / frames, total_writes / frames);
+        eprintln!("average written {per_frame} bytes in {writes} writes per frame");
+        assert!(per_frame < 2_000_000, "{per_frame} bytes per frame");
+        assert!(writes < 40, "{writes} writes per frame");
     }
 
     /// Local integration: in a fogged USA AI skirmish, every change to a static model's

@@ -42,7 +42,7 @@ impl Laps {
             None => self.phases.push((name, spent)),
         }
     }
-    fn take(&mut self) -> Vec<(&'static str, Duration)> {
+    pub fn take(&mut self) -> Vec<(&'static str, Duration)> {
         self.mark = None;
         std::mem::take(&mut self.phases)
     }

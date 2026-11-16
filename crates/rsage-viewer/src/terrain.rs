@@ -2301,6 +2301,20 @@ pub struct ModelFrame<'a> {
     pub instances: &'a [Instance],
     pub vertices: Option<&'a [crate::model::Vertex]>,
 }
+#[cfg(test)]
+impl ModelFrame<'_> {
+    /// Bytes of the buffers written every frame regardless of change (uniforms,
+    /// shadow decals and volumes, particles).
+    pub fn streamed_bytes(&self) -> usize {
+        size_of_val(&self.cloud_offset)
+            + size_of_val(&self.pulses)
+            + size_of_val(&self.sway)
+            + size_of_val(self.decals.0.as_slice())
+            + size_of_val(self.decals.1.as_slice())
+            + size_of_val(self.volumes.as_slice())
+            + size_of_val(self.particles.0)
+    }
+}
 pub struct Gpu {
     cloud_uniform: wgpu::Buffer,
     pulse_uniform: wgpu::Buffer,

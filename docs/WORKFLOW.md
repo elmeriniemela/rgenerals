@@ -53,6 +53,20 @@ construction, queues, experience and deaths with tick slack. Avoid intermediate
 movement, transient altitudes, exact fight health/shot counts and unfinished AI
 outcomes. Determinism is rsage's own (D37).
 
+## Viewer frame cost
+
+Evaluate viewer performance headlessly instead of asking for play-tests. This stock
+AI-versus-AI skirmish runs the live CPU frame path and its GPU write decisions,
+printing per-phase milliseconds and write volume every 30 s of game time and
+failing when the deterministic write budget is exceeded:
+
+```bash
+cargo test --profile checked --locked -p rsage-viewer --bin rsage-viewer installed_team_preparation::skirmish_frames_stay_within_the_write_budget -- --exact --nocapture
+```
+
+Timings vary by machine and are not asserted. GPU encode/submit/present time is
+not measured headlessly; the user's `perf.log` ([VIEWER](VIEWER.md)) confirms it.
+
 ## Known setup pitfalls
 
 - Query terrain and set building Z to its height (40 on the Tournament Desert plateau).

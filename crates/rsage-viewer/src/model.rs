@@ -189,13 +189,61 @@ pub struct Gpu {
     draws: Vec<Draw>,
     vertex_count: u32,
     vertex_capacity: usize,
-    /// The vertices last written to `vertices`, so unchanged pose regions are not
-    /// uploaded again.
-    uploaded: Vec<Vertex>,
-    /// The pose revision last uploaded; an unchanged one skips even the comparison.
-    pose_revision: Option<u64>,
-    /// The instances last written to `instances`.
-    written: Vec<crate::terrain::Instance>,
+    uploads: Uploads,
+}
+/// What one model's vertex and instance buffers hold: decides the writes a frame
+/// needs without a GPU (the renderer and headless frame budgets share it).
+#[derive(Default)]
+pub struct Uploads {
+    /// The vertices last written, so unchanged pose regions are not written again.
+    vertices: Vec<Vertex>,
+    /// The pose revision last written; an unchanged one skips even the comparison.
+    revision: Option<u64>,
+    /// The instances last written.
+    instances: Vec<crate::terrain::Instance>,
+}
+impl Uploads {
+    pub fn new(vertices: &[Vertex]) -> Self {
+        Self {
+            vertices: vertices.to_vec(),
+            ..Default::default()
+        }
+    }
+    /// The vertex ranges of this pose to write: the `region`-sized blocks (one actor's
+    /// vertices each) that differ from the last write, none when `revision` equals
+    /// the last written one.
+    pub fn pose(
+        &mut self,
+        vertices: &[Vertex],
+        region: usize,
+        revision: Option<u64>,
+    ) -> Vec<std::ops::Range<usize>> {
+        if revision.is_some() && revision == self.revision {
+            return vec![];
+        }
+        self.revision = revision;
+        self.vertices.truncate(vertices.len());
+        let kept = self.vertices.len();
+        let ranges = changed_regions(&self.vertices, vertices, region);
+        for range in &ranges {
+            let end = range.end.min(kept);
+            if range.start < end {
+                self.vertices[range.start..end].copy_from_slice(&vertices[range.start..end]);
+            }
+        }
+        self.vertices.extend_from_slice(&vertices[kept..]);
+        ranges
+    }
+    /// Whether `instances` differ from the last written ones (then recorded).
+    pub fn instances(&mut self, instances: &[crate::terrain::Instance]) -> bool {
+        let changed = bytemuck::cast_slice::<_, u8>(instances)
+            != bytemuck::cast_slice::<_, u8>(&self.instances);
+        if changed {
+            self.instances.clear();
+            self.instances.extend_from_slice(instances);
+        }
+        changed
+    }
 }
 impl Gpu {
     pub fn new(
@@ -414,9 +462,7 @@ impl Gpu {
             }),
             vertex_count: plan.vertices.len() as u32,
             vertex_capacity: plan.vertices.len(),
-            uploaded: plan.vertices.clone(),
-            pose_revision: None,
-            written: vec![],
+            uploads: Uploads::new(&plan.vertices),
             indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("stock material triangles"),
                 contents: bytemuck::cast_slice(&plan.indices),
@@ -440,11 +486,8 @@ impl Gpu {
         instances: &[crate::terrain::Instance],
     ) {
         assert!(instances.len() <= 4096, "scenario instance limit");
-        let bytes: &[u8] = bytemuck::cast_slice(instances);
-        if bytes != bytemuck::cast_slice::<_, u8>(&self.written) {
-            queue.write_buffer(&self.instances, 0, bytes);
-            self.written.clear();
-            self.written.extend_from_slice(instances);
+        if self.uploads.instances(instances) {
+            queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(instances));
         }
     }
     /// Writes the pose regions (one model's vertices each) that differ from the last
@@ -457,10 +500,7 @@ impl Gpu {
         vertices: &[Vertex],
         revision: Option<u64>,
     ) {
-        if revision.is_some() && revision == self.pose_revision {
-            return;
-        }
-        self.pose_revision = revision;
+        let ranges = self.uploads.pose(vertices, self.vertex_count(), revision);
         if vertices.len() > self.vertex_capacity {
             self.vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("independent actor pose regions"),
@@ -468,21 +508,13 @@ impl Gpu {
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             });
             self.vertex_capacity = vertices.len();
-            self.uploaded = vertices.to_vec();
             return;
         }
-        self.uploaded.truncate(vertices.len());
-        let kept = self.uploaded.len();
-        for range in changed_regions(&self.uploaded, vertices, self.vertex_count()) {
+        for range in ranges {
             let offset = (range.start * size_of::<Vertex>()) as wgpu::BufferAddress;
-            let new = &vertices[range.clone()];
+            let new = &vertices[range];
             queue.write_buffer(&self.vertices, offset, bytemuck::cast_slice(new));
-            let end = range.end.min(kept);
-            if range.start < end {
-                self.uploaded[range.start..end].copy_from_slice(&new[..end - range.start]);
-            }
         }
-        self.uploaded.extend_from_slice(&vertices[kept..]);
     }
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, instances: u32, independent: bool) {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
