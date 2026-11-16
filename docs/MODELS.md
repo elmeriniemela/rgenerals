@@ -83,9 +83,9 @@ The viewer preserves model scale, maps original XYZ to GPU XZY and places the
 model at the map's central grid sample, aligning its minimum Z above that sample.
 This is labeled presentation-only placement, not object creation, terrain collision
 or a gameplay height query. A static GPU buffer holds the posed mesh; camera and
-shading never enter simulation state. Original lighting, shadows, runtime LOD
-selection, animation, model-condition changes and full render-object behavior
-remain open; the material subset below does not establish renderer parity.
+shading never enter simulation state. Original lighting, runtime LOD selection and
+full render-object behavior remain open; animation, condition models and shadows
+have their own sections below. The material subset does not establish renderer parity.
 
 The combat viewer now reuses this geometry for two instances following shared-core
 health/attack events, with display-only placement; see [VIEWER](VIEWER.md).

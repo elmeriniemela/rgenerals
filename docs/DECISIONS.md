@@ -35,7 +35,7 @@
   [PLAN](PLAN.md#milestones), whose bounded USA presentation checklist comes before
   expanding the roster; that checklist overrides the parking below for USA on
   Tournament Desert. Otherwise park the terrain index order, custom blend edges, extra
-  blends, cliff UV, water rendering and further animation/material work until
+  blends, cliff UV, water rendering, props and further animation/material work until
   milestone 7c, a gameplay task that needs them, or the user asks. Bridges, grid water and railroads are gameplay (pathfinding layers, map
   objects) and belong to milestone 7b. Stock-data loading and spot values are enough
   evidence for parse tables.

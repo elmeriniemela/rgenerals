@@ -306,8 +306,7 @@ sustained opposition: a capture team takes an oil derrick, and the other AI lose
 its first Strategy Center site and starting dozer and trains another dozer. The
 match's winner is not pinned: on Tournament Desert with seed 1 it currently runs
 past 108,000 frames without a winner, and small numeric changes move the outcome. It
-rejects unsupported boundaries except the documented pathfinder undefined reads
-and the two USA modules the match reaches unported.
+rejects unsupported boundaries except the documented pathfinder undefined reads.
 `usa_ai_replaces_supply_and_production` sells the AI's supply center, barracks and
 war factory through player commands, then checks their completed replacements.
 `processBaseBuilding` detects the missing objects and applies its rebuild delay;

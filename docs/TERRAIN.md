@@ -405,7 +405,8 @@ height offset, rebinding after the pool fills, the TrackMarks LOD switch
 ## Remaining scope
 
 Custom blend edges, cliff UV adjustment/triangulation, dynamic lights on models, water,
-bridges, shadows, props and complete map semantics remain open.
+bridges, props (W3DPropDraw) and complete map semantics remain open; shadow limits are
+in [MODELS](MODELS.md#shadows).
 The render mesh never feeds gameplay; gameplay uses the
 [logical ground terrain](#logical-ground-terrain-provider).
 
