@@ -104,7 +104,7 @@ impl World {
             in_range: self.position_in_range(id, position),
             preventing_aim: o.aim.preventing_aim,
             weapon_ready: self.tick >= Self::ready_at(o) && !Self::packed(o),
-            pre_attack: self.tick < o.pre_attack_until,
+            pre_attack: self.tick < o.pre_attack_finished(),
             pitch_vector: [dx, dy, position[2] - o.position[2] - half_height],
             ground_target: true,
             attack_range: self.current_range(o)?.attack_range * self.range_bonus(id),

@@ -336,6 +336,13 @@ fn condition_projection_keeps_primary_loop_through_reload() {
         if o.actor.shots == 3 && o.actor.ready_at > w.tick() + 6 {
             assert!(o.conditions.using_primary);
             assert!(!o.conditions.between_primary);
+            use rsage_sim::objects::WeaponCondition::{Firing, None, Reloading};
+            let phase = if o.conditions.primary_shot {
+                Firing
+            } else {
+                Reloading
+            };
+            assert_eq!(o.conditions.weapons, [phase, None, None]);
             saw_reload = true;
         }
         assert!(!w.object(42).unwrap().conditions.using_primary);

@@ -1098,6 +1098,16 @@ pub struct Scenario {
     #[serde(skip)]
     pub players: Option<crate::players::Registry>,
 }
+/// Object::adjustModelConditionForWeaponStatus / WeaponSetConditionType.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub enum WeaponCondition {
+    #[default]
+    None,
+    Firing,
+    Between,
+    Reloading,
+    PreAttack,
+}
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Conditions {
     pub attacking: bool,
@@ -1106,6 +1116,10 @@ pub struct Conditions {
     pub using_primary: bool,
     pub primary_shot: bool,
     pub between_primary: bool,
+    /// Published per-slot weapon draw conditions, independent of client animation.
+    pub weapons: [WeaponCondition; 3],
+    /// Remaining Weapon::getPreAttackFinishedFrame delay when PRE_ATTACK is selected.
+    pub pre_attack_frames: Option<u32>,
     #[serde(default)]
     pub dying: bool,
     pub constructing: bool,
@@ -1398,6 +1412,7 @@ struct SlotState {
     ready_at: u32,
     reloading: bool,
     last_shot: Option<u32>,
+    pre_attack_until: u32,
 }
 impl SlotState {
     /// The extra slots' new weapons, their clips full (`loadAmmoNow`).
@@ -1422,6 +1437,18 @@ pub struct ModuleRef {
     pub slot: usize,
 }
 impl Object {
+    fn pre_attack_finished(&self) -> u32 {
+        match self.current_slot() {
+            0 => self.pre_attack_until,
+            slot => self.slots[slot - 1].pre_attack_until,
+        }
+    }
+    fn set_pre_attack_finished(&mut self, frame: u32) {
+        match self.current_slot() {
+            0 => self.pre_attack_until = frame,
+            slot => self.slots[slot - 1].pre_attack_until = frame,
+        }
+    }
     /// Weapon::m_lastShotFrame across all three slots (also projectile launches).
     pub fn last_shot(&self) -> Option<u32> {
         self.last_shot
@@ -4321,7 +4348,7 @@ impl World {
             aim_delta: aim.map_or(o.aim.aim_delta, |a| a.1),
             preventing_aim: o.aim.preventing_aim,
             orientation: aim.map(|a| a.2),
-            weapon_status: if self.tick < o.pre_attack_until {
+            weapon_status: if self.tick < o.pre_attack_finished() {
                 attack::WeaponStatus::PreAttack
             } else if self.tick >= Self::ready_at(o) && !Self::packed(o) {
                 attack::WeaponStatus::Ready
@@ -4360,7 +4387,7 @@ impl World {
             in_range: self.query(id, victim)?.within_range,
             preventing_aim: target.aim.preventing_aim,
             weapon_ready: self.tick >= Self::ready_at(source) && !Self::packed(source),
-            pre_attack: self.tick < source.pre_attack_until,
+            pre_attack: self.tick < source.pre_attack_finished(),
             pitch_vector,
             ground_target,
             attack_range: range * bonus.field(crate::veterancy::RANGE),
@@ -5465,21 +5492,48 @@ impl World {
                 !o.conditions.dying && o.ai.as_ref().is_some_and(Ai::attacking);
             o.conditions.aiming = !o.conditions.dying && a.aiming;
             o.conditions.firing = !o.conditions.dying && a.firing;
-            o.conditions.using_primary = o.actor.health > 0.0
-                && (o.last_shot == Some(self.tick)
-                    || (o.conditions.attacking
-                        && (self.tick < o.actor.ready_at || a.aiming || a.firing)));
-            o.conditions.primary_shot =
-                o.actor.health > 0.0 && o.current_slot() == 0 && o.last_shot == Some(self.tick);
-            // Object::adjustModelConditionForWeaponStatus: last shot wins; an
-            // idle/moving object clears weapon conditions, as does another slot.
-            o.conditions.between_primary = o.actor.health > 0.0
-                && self.tick >= o.pre_attack_until
-                && o.current_slot() == 0
-                && o.conditions.attacking
-                && !o.conditions.primary_shot
-                && ((self.tick < o.actor.ready_at && !o.reloading)
-                    || (self.tick >= o.actor.ready_at && (a.aiming || a.firing)));
+            o.conditions.weapons = [WeaponCondition::None; 3];
+            o.conditions.pre_attack_frames = None;
+            let slot = o.current_slot();
+            let has_weapon = self.templates[o.template]
+                .definitions
+                .as_ref()
+                .and_then(|d| d.slot(slot))
+                .is_some();
+            if o.actor.health > 0.0 && has_weapon {
+                let (ammo, ready, reloading, last) = if slot == 0 {
+                    (o.actor.ammo, o.actor.ready_at, o.reloading, o.last_shot)
+                } else {
+                    let w = &o.slots[slot - 1];
+                    (w.ammo, w.ready_at, w.reloading, w.last_shot)
+                };
+                let pre_attack = o.pre_attack_finished();
+                let phase = if last == Some(self.tick) {
+                    WeaponCondition::Firing
+                } else if !o.conditions.attacking {
+                    WeaponCondition::None
+                } else if self.tick < pre_attack {
+                    o.conditions.pre_attack_frames = Some(pre_attack - self.tick);
+                    WeaponCondition::PreAttack
+                } else if self.tick < ready {
+                    if reloading {
+                        WeaponCondition::Reloading
+                    } else if ammo == 0 {
+                        WeaponCondition::None
+                    } else {
+                        WeaponCondition::Between
+                    }
+                } else if ammo > 0 && (a.aiming || a.firing) {
+                    // Preserve the firing pose on ready frames between burst shots.
+                    WeaponCondition::Between
+                } else {
+                    WeaponCondition::None
+                };
+                o.conditions.weapons[slot] = phase;
+            }
+            o.conditions.using_primary = o.conditions.weapons[0] != WeaponCondition::None;
+            o.conditions.primary_shot = o.conditions.weapons[0] == WeaponCondition::Firing;
+            o.conditions.between_primary = o.conditions.weapons[0] == WeaponCondition::Between;
         }
         self.tick += 1;
     }
@@ -6792,7 +6846,7 @@ impl World {
                     && self.is_able_to_attack(o)
                     && !o.disabled(tick)
                     && tick >= Self::ready_at(o)
-                    && tick >= o.pre_attack_until
+                    && tick >= o.pre_attack_finished()
             })
             .map(|o| o.actor.id)
             .collect();
@@ -6842,8 +6896,8 @@ impl World {
         let tick = self.tick;
         if call.cancel_pre_attack {
             let o = self.objects[index].as_mut().unwrap();
-            if tick < o.pre_attack_until {
-                o.pre_attack_until = 0;
+            if tick < o.pre_attack_finished() {
+                o.set_pre_attack_finished(0);
             }
         }
         if !call.pre_fire {
@@ -6881,7 +6935,10 @@ impl World {
         // Int * Real, truncated back to Int.
         let delay = (base as f32 * bonus.field(crate::veterancy::PRE_ATTACK)) as i32;
         if delay > 0 {
-            self.objects[index].as_mut().unwrap().pre_attack_until = tick + delay as u32;
+            self.objects[index]
+                .as_mut()
+                .unwrap()
+                .set_pre_attack_finished(tick + delay as u32);
         }
     }
     /// The ported weapon/body arithmetic for one shot.
@@ -7476,9 +7533,15 @@ impl World {
             {
                 word(o.current_slot.get() as u32);
                 for s in &o.slots {
-                    [s.ammo, s.ready_at, u32::from(s.reloading), opt(s.last_shot)]
-                        .into_iter()
-                        .for_each(&mut word);
+                    [
+                        s.ammo,
+                        s.ready_at,
+                        u32::from(s.reloading),
+                        opt(s.last_shot),
+                        s.pre_attack_until,
+                    ]
+                    .into_iter()
+                    .for_each(&mut word);
                 }
                 word(o.force_reload_at);
             }

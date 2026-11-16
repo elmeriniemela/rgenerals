@@ -104,10 +104,12 @@ privileged selection does not claim a complete stock Ranger. The factory check
 creates every stock template with its full module list. The viewer requires one
 shared model; mixed-template worlds need per-template draw groups (not ported).
 
-Objects expose attacking/aiming/firing and a primary-weapon condition projection.
-The projection uses last-shot, attack flags and readiness, retaining USING_WEAPON_A
-through reload/between shots. Full original weapon status providers, condition
-matching, Drawable transitions and random animation decisions remain open. The
+Objects expose attacking/aiming/firing and per-slot weapon conditions from
+`Object::adjustModelConditionForWeaponStatus`: only the current slot reports; a
+shot this frame is FIRING, a non-attacking object is NONE, otherwise
+`Weapon::getStatus` maps to PREATTACK, BETWEEN or RELOADING, and a ready burst
+weapon that is aiming or firing stays BETWEEN. Pre-attack delays are per slot,
+and the remaining pre-attack frames are published for the client loop duration. The
 bounded DYING preview uses the first ONCE clip; see the lifecycle scope below.
 Client tracks consume those inputs;
 no animation clock, skinning, graphics, asset I/O or timing enters the core.

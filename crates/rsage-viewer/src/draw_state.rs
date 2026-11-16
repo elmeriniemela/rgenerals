@@ -2,6 +2,7 @@
 use rsage_sim::objects::{ConditionModel, DrawData};
 use std::collections::BTreeMap;
 mod doors;
+mod weapons;
 /// BuildAssistant's TOTAL_FRAMES_TO_SELL_OBJECT / 2.
 const SELL_ANIMATION_FRAMES: u32 = 45;
 
@@ -46,6 +47,7 @@ pub struct Track {
     backwards: bool,
     random: u32,
     sell_phase: u8,
+    pre_attack_slot: Option<usize>,
 }
 impl Track {
     fn new(id: u32) -> Self {
@@ -64,6 +66,7 @@ impl Track {
             backwards: false,
             random: id.wrapping_add(0x9e3779b9).max(1),
             sell_phase: 0,
+            pre_attack_slot: None,
         }
     }
     // Presentation RNG, independent of the authoritative random streams.
@@ -250,6 +253,7 @@ impl Binding {
             track.multiplier = natural / desired;
         }
     }
+    #[cfg(test)]
     pub fn step_track(&self, track: &mut Track, flags: &[&str], speed: f32) {
         self.step_track_duration(track, flags, speed, None);
     }
@@ -453,14 +457,17 @@ impl Binding {
                 if c.dying {
                     flags.push("DYING");
                 }
-                if c.using_primary {
-                    flags.push("USING_WEAPON_A");
-                }
-                if c.primary_shot {
-                    flags.push("FIRING_A");
-                }
-                if c.between_primary {
-                    flags.push("BETWEEN_FIRING_SHOTS_A");
+                for (slot, phase) in c.weapons.iter().enumerate() {
+                    use rsage_sim::objects::WeaponCondition;
+                    let column = match phase {
+                        WeaponCondition::None => continue,
+                        WeaponCondition::Firing => 1,
+                        WeaponCondition::Between => 2,
+                        WeaponCondition::Reloading => 3,
+                        WeaponCondition::PreAttack => 4,
+                    };
+                    flags.push(weapons::FLAGS[slot][0]);
+                    flags.push(weapons::FLAGS[slot][column]);
                 }
                 if c.front_crushed {
                     flags.push("FRONTCRUSHED");
@@ -474,16 +481,21 @@ impl Binding {
                 flags.push("MOVING");
             }
             let sell_phase = sale.map_or(0, |p| if p > 0.0 { 1 } else { 2 });
-            if sell_phase != 0 && sell_phase != tracks[at].sell_phase {
-                self.step_track_duration(
-                    &mut tracks[at],
-                    &flags,
-                    speed,
-                    Some(SELL_ANIMATION_FRAMES),
-                );
-            } else {
-                self.step_track(&mut tracks[at], &flags, speed);
-            }
+            let pre_attack_slot = conditions.get(index).and_then(|c| {
+                c.weapons
+                    .iter()
+                    .position(|p| *p == rsage_sim::objects::WeaponCondition::PreAttack)
+            });
+            let duration =
+                if pre_attack_slot.is_some() && pre_attack_slot != tracks[at].pre_attack_slot {
+                    conditions.get(index).and_then(|c| c.pre_attack_frames)
+                } else if sell_phase != 0 && sell_phase != tracks[at].sell_phase {
+                    Some(SELL_ANIMATION_FRAMES)
+                } else {
+                    None
+                };
+            self.step_track_duration(&mut tracks[at], &flags, speed, duration);
+            tracks[at].pre_attack_slot = pre_attack_slot;
             tracks[at].sell_phase = sell_phase;
         }
         // Mesh instance regions use actor order, even after a deletion or production.

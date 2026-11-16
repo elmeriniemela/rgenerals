@@ -330,8 +330,11 @@ selection (minimum one). Flag modifiers update inherited animation flags.
 After IgnoreConditionStates clears ignored flags, `SparseMatchFinder` selects the
 state with the most flags in common, then the fewest extra flags, trying each
 state's aliases last first. The viewer supplies body DAMAGED/REALLYDAMAGED/RUBBLE,
-NIGHT, MOVING, DYING, FRONTCRUSHED/BACKCRUSHED, primary USING_WEAPON_A/FIRING_A/
-BETWEEN_FIRING_SHOTS_A, POWER_PLANT_UPGRADED and WEAPONSET_PLAYER_UPGRADE.
+NIGHT, MOVING, DYING, FRONTCRUSHED/BACKCRUSHED, the current slot's
+USING_WEAPON_x with FIRING_x/BETWEEN_FIRING_SHOTS_x/RELOADING_x/PREATTACK_x
+(`WeaponSet::getModelConditionForWeaponSlot`), POWER_PLANT_UPGRADED and
+WEAPONSET_PLAYER_UPGRADE. Entering PREATTACK sets the animation loop duration to
+the remaining pre-attack frames, as `Drawable::setAnimationLoopDuration` does.
 [Construction](CONSTRUCTION.md#presentation-and-evidence) supplies construction/sale
 inputs and [production](PRODUCTION.md) supplies its published active/complete/door
 phases. Fog model
@@ -369,7 +372,7 @@ apply visibility for every mesh, including indices above 31. Static fog snapshot
 still use a 32-bit fallback mask. Animated orphan fog snapshots, fully frozen fog
 poses, bone-attached/specialized draw modules, UpgradeSubObject overrides,
 condition-specific and alternate turret bones, and remaining transport/freefall
-and weapon condition flags remain boundaries. Shadow volumes still use bind geometry.
+draw conditions and `updateDrawableClipStatus` remain boundaries. Shadow volumes still use bind geometry.
 
 Source-derived synthetic tests in `draw_state::tests` cover transition completion,
 interruption, waits, animation modes/endpoints, start-frame precedence, shared phase,
