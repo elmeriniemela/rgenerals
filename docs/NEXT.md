@@ -16,7 +16,7 @@ upgrade-driven sub-object show/hide lists (UpgradeSubObject) on USA models, laye
 over condition-state visibility in the original order (shadows included), then
 skirmish difficulty (Easy/Hard/Brutal branches, AIData) and lobby alliances. The
 rest of the milestone 6 checklist ([PLAN](PLAN.md#milestones)) follows: animation
-power/disabled pauses, frozen fog poses, shadows following animated poses, clip
+power/disabled pauses, frozen fog poses, clip
 status, transport/parachute/freefall draw conditions and play-test reports.
 
 ## First reads

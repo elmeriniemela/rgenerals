@@ -1282,6 +1282,7 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
     terrain.casters = shadow::casters(&catalog, &player.templates, &mut |model| {
         rsage_assets::w3d::load(vfs, &format!("art/w3d/{model}.w3d")).ok()
     });
+    terrain.slot_casters = shadow::slot_casters(&terrain, &player.templates);
     let mut names: Vec<String> = terrain
         .decals
         .iter()
@@ -1400,6 +1401,69 @@ mod shader_tests {
             .validate(&module)
             .unwrap();
         }
+    }
+}
+
+#[cfg(test)]
+mod installed_shadow_poses {
+    /// Local integration: a stock Comanche drawn by its animated static model casts
+    /// the shadow of its current pose: the geometry the volume pass uses for it moves
+    /// its rotor from tick to tick.
+    #[test]
+    fn comanche_shadow_follows_its_rotor_animation() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 30,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [{"id": 1, "player": 1, "unit": "AmericaVehicleComanche",
+                "position": [800.0, 600.0, 40.0], "module_tags": null,
+                "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}}],
+            "messages": [],
+            "construction": {"players": [{"player": 1, "money": 0}], "shroud_disabled": true}
+        })).unwrap();
+        let map =
+            rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
+        let mut view = crate::terrain::View::new(map, None);
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let model = rsage_assets::w3d::load(vfs, "art/w3d/avcomanche.w3d").unwrap();
+        let plan = crate::model::prepare(&model);
+        view.static_models.push(crate::terrain::StaticModel {
+            unit: "AmericaVehicleComanche".into(),
+            model,
+            plan,
+            anim: None,
+        });
+        super::attach_model_states(vfs, &mut player, &mut view);
+        let catalog = rsage_assets::data::Catalog::load(vfs).unwrap();
+        view.casters = crate::shadow::casters(&catalog, &player.templates, &mut |m| {
+            rsage_assets::w3d::load(vfs, &format!("art/w3d/{m}.w3d")).ok()
+        });
+        view.slot_casters = crate::shadow::slot_casters(&view, &player.templates);
+        assert!(view.slot_casters[0].is_some());
+        let rotor = view.static_models[0]
+            .model
+            .meshes
+            .iter()
+            .position(|m| m.name.ends_with("PROPELLER01"))
+            .unwrap();
+        let mut rotors = vec![];
+        for _ in 0..2 {
+            for _ in 0..3 {
+                player.single_step();
+            }
+            view.update_actor_poses(&player).unwrap();
+            let o = player.world.core().object(1).unwrap();
+            let (caster, pose) = view.actor_shadow_pose(&player, o).expect("posed shadow");
+            assert!(caster.meshes.iter().any(|m| m.mesh == rotor));
+            assert!(!pose.hidden[rotor]);
+            rotors.push(pose.positions[rotor].to_vec());
+        }
+        assert_ne!(rotors[0], rotors[1], "the rotor's shadow turns");
     }
 }
 

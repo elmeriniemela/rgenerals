@@ -50,6 +50,19 @@ pub fn sun(objects: &[Light; 3]) -> V3 {
     }
 }
 
+/// Unit polygon normals (zero for degenerate polygons).
+fn polygon_normals(vertices: &[V3], polygons: &[[u32; 3]]) -> Vec<V3> {
+    polygons
+        .iter()
+        .map(|p| {
+            let [a, b, c] = p.map(|v| vertices[v as usize]);
+            let n = cross(sub(b, a), sub(c, a));
+            let l = length(n);
+            if l > 0.0 { scale(n, 1.0 / l) } else { n }
+        })
+        .collect()
+}
+
 /// One `W3DShadowGeometryMesh`: welded vertices, polygons on them, polygon normals and
 /// up to three neighbors (`buildPolygonNeighbors`).
 #[derive(Debug, Clone, Default)]
@@ -58,12 +71,17 @@ pub struct Mesh {
     pub polygons: Vec<[u32; 3]>,
     normals: Vec<V3>,
     neighbors: Vec<Vec<(usize, [u32; 2])>>,
+    /// The model mesh (`LoadedModel::meshes` index) this geometry follows.
+    pub mesh: usize,
+    /// Per welded vertex, the first source vertex welded into it.
+    source: Vec<u32>,
 }
 impl Mesh {
     /// `initFromHLOD`'s welding of exactly coincident vertices, then the neighbors.
     pub fn new(positions: &[V3], triangles: &[[u32; 3]]) -> Self {
         let mut parent = vec![u32::MAX; positions.len()];
         let mut vertices = vec![];
+        let mut source = vec![];
         let mut index = vec![0u32; positions.len()];
         for j in 0..positions.len() {
             if parent[j] != u32::MAX {
@@ -73,6 +91,7 @@ impl Mesh {
             parent[j] = j as u32;
             index[j] = vertices.len() as u32;
             vertices.push(positions[j]);
+            source.push(j as u32);
             for k in j + 1..positions.len() {
                 if parent[k] == u32::MAX && positions[k] == positions[j] {
                     parent[k] = j as u32;
@@ -83,15 +102,7 @@ impl Mesh {
             .iter()
             .map(|t| t.map(|v| index[v as usize]))
             .collect();
-        let normals: Vec<V3> = polygons
-            .iter()
-            .map(|p| {
-                let [a, b, c] = p.map(|v| vertices[v as usize]);
-                let n = cross(sub(b, a), sub(c, a));
-                let l = length(n);
-                if l > 0.0 { scale(n, 1.0 / l) } else { n }
-            })
-            .collect();
+        let normals = polygon_normals(&vertices, &polygons);
         let mut neighbors = vec![vec![]; polygons.len()];
         for i in 0..polygons.len() {
             for j in 0..polygons.len() {
@@ -136,17 +147,36 @@ impl Mesh {
             polygons,
             normals,
             neighbors,
+            mesh: 0,
+            source,
         }
+    }
+    /// This geometry's vertices and polygon normals in an animated pose of its model
+    /// mesh (`positions` in source vertex order), as the original's shadow follows the
+    /// mesh's current transform.
+    pub fn posed(&self, positions: &[V3]) -> Option<(Vec<V3>, Vec<V3>)> {
+        let vertices = self
+            .source
+            .iter()
+            .map(|&i| positions.get(i as usize).copied())
+            .collect::<Option<Vec<V3>>>()?;
+        let normals = polygon_normals(&vertices, &self.polygons);
+        Some((vertices, normals))
+    }
+    /// `buildSilhouette` on the stored (bind) pose.
+    #[cfg(test)]
+    pub fn silhouette(&self, light: V3) -> Vec<[u32; 2]> {
+        self.silhouette_of(&self.vertices, &self.normals, light)
     }
     /// `buildSilhouette`: edges between polygons facing the light and polygons that do
     /// not, oriented by the lit polygon, plus a lit polygon's edges without a
     /// neighbor.
-    pub fn silhouette(&self, light: V3) -> Vec<[u32; 2]> {
+    fn silhouette_of(&self, vertices: &[V3], normals: &[V3], light: V3) -> Vec<[u32; 2]> {
         let visible: Vec<bool> = self
             .polygons
             .iter()
-            .zip(&self.normals)
-            .map(|(p, n)| dot(sub(self.vertices[p[0] as usize], light), *n) < 0.0)
+            .zip(normals)
+            .map(|(p, n)| dot(sub(vertices[p[0] as usize], light), *n) < 0.0)
             .collect();
         let mut processed = vec![false; self.polygons.len()];
         let mut edges = vec![];
@@ -214,11 +244,15 @@ impl Caster {
         let meshes = model
             .meshes
             .iter()
-            .filter(|m| m.attributes & GEOMETRY_TYPE != SKIN)
-            .filter(|m| {
+            .enumerate()
+            .filter(|(_, m)| m.attributes & GEOMETRY_TYPE != SKIN)
+            .filter(|(_, m)| {
                 !m.material.as_ref().is_some_and(blended) || m.attributes & CAST_SHADOW != 0
             })
-            .map(|m| Mesh::new(&m.positions, &m.triangles))
+            .map(|(i, m)| Mesh {
+                mesh: i,
+                ..Mesh::new(&m.positions, &m.triangles)
+            })
             .collect();
         Caster {
             meshes,
@@ -282,6 +316,26 @@ pub fn casters(
         .collect()
 }
 
+/// Per static model: pose-following shadow geometry for the animated models of
+/// SHADOW_VOLUME templates (`W3DVolumetricShadowManager::addShadow` builds the shadow
+/// from the drawn render object, condition models included).
+pub fn slot_casters(
+    view: &crate::terrain::View,
+    templates: &[rsage_sim::objects::ThingTemplate],
+) -> Vec<Option<Caster>> {
+    view.static_models
+        .iter()
+        .map(|m| {
+            let unit = m.unit.split(":@").next().unwrap_or(&m.unit);
+            let casts = templates
+                .iter()
+                .position(|t| t.name == unit)
+                .is_some_and(|t| view.casters.get(t).is_some_and(Option::is_some));
+            (casts && m.anim.is_some()).then(|| Caster::new(&m.model, 0.0))
+        })
+        .collect()
+}
+
 /// `updateMeshVolume`'s light: the sun raised to the caster's minimum elevation.
 pub fn caster_light(sun: V3, length_scale: f32) -> V3 {
     let mut l = sun;
@@ -298,7 +352,28 @@ pub fn caster_light(sun: V3, length_scale: f32) -> V3 {
 /// rigid 3x4 transform): per mesh, `updateMeshVolume`'s extrusion long enough for the
 /// box's top corners to reach `floor_z`, `buildSilhouette` against the light in mesh
 /// space, and `constructVolume`'s quads (edge, its extrusion, the next point).
+#[cfg(test)]
 pub fn volume(caster: &Caster, m: &[[f32; 4]; 3], light: V3, floor_z: f32, out: &mut Vec<V3>) {
+    volume_posed(caster, None, m, light, floor_z, out);
+}
+
+/// One actor's animated model state: each model mesh's posed positions (source
+/// vertex order, model space) and whether it is hidden (`Is_Not_Hidden_At_All`).
+pub struct Posed<'a> {
+    pub positions: Vec<&'a [V3]>,
+    pub hidden: Vec<bool>,
+}
+
+/// `volume` with the meshes in `pose` (`W3DVolumetricShadow::Update` uses each mesh's
+/// current transform and skips hidden meshes); without one, the bind pose.
+pub fn volume_posed(
+    caster: &Caster,
+    pose: Option<&Posed>,
+    m: &[[f32; 4]; 3],
+    light: V3,
+    floor_z: f32,
+    out: &mut Vec<V3>,
+) {
     let apply =
         |p: V3| [0, 1, 2].map(|i| m[i][0] * p[0] + m[i][1] * p[1] + m[i][2] * p[2] + m[i][3]);
     // The inverse of the rigid transform: R^T (p - t).
@@ -312,7 +387,20 @@ pub fn volume(caster: &Caster, m: &[[f32; 4]; 3], light: V3, floor_z: f32, out: 
         if mesh.vertices.is_empty() {
             continue;
         }
-        let world: Vec<V3> = mesh.vertices.iter().map(|&p| apply(p)).collect();
+        let posed = match pose {
+            Some(pose) => {
+                if pose.hidden.get(mesh.mesh).copied().unwrap_or(false) {
+                    continue;
+                }
+                pose.positions.get(mesh.mesh).and_then(|p| mesh.posed(p))
+            }
+            None => None,
+        };
+        let (vertices, normals) = match &posed {
+            Some((v, n)) => (v.as_slice(), n.as_slice()),
+            None => (mesh.vertices.as_slice(), mesh.normals.as_slice()),
+        };
+        let world: Vec<V3> = vertices.iter().map(|&p| apply(p)).collect();
         let (mut lo, mut hi) = (world[0], world[0]);
         for p in &world {
             for k in 0..3 {
@@ -336,8 +424,8 @@ pub fn volume(caster: &Caster, m: &[[f32; 4]; 3], light: V3, floor_z: f32, out: 
             let unit = scale(ray, 1.0 / len);
             longest = longest.max(((c[2] - floor_z) / unit[2]).abs() / len);
         }
-        for [s, e] in mesh.silhouette(light_obj) {
-            let (s, e) = (mesh.vertices[s as usize], mesh.vertices[e as usize]);
+        for [s, e] in mesh.silhouette_of(vertices, normals, light_obj) {
+            let (s, e) = (vertices[s as usize], vertices[e as usize]);
             let se = add(s, scale(sub(s, light_obj), longest));
             let ee = add(e, scale(sub(e, light_obj), longest));
             let [s, se, e, ee] = [s, se, e, ee].map(apply);
@@ -677,6 +765,67 @@ mod tests {
         // Each of the Crusader's meshes casts its own volume; stencil >= 1 shades once.
         assert!(stencil(&tris, &camera, shaded) >= 1, "shaded {shaded:?}");
         assert_eq!(stencil(&tris, &camera, lit), 0, "lit {lit:?}");
+    }
+
+    /// Local integration: the stock Comanche's shadow follows its looping AVComanche
+    /// animation (`mesh->Get_Transform()`), so the rotor's volume turns between frames
+    /// while the chassis' stays put, and hiding the unbought rocket pods (its default
+    /// HideSubObject) drops their volume.
+    #[test]
+    fn stock_comanche_rotor_shadow_turns_with_the_animation() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let model = rsage_assets::w3d::load(vfs, "art/w3d/avcomanche.w3d").unwrap();
+        let clip = rsage_assets::w3d::animation::load(vfs, "art/w3d/avcomanche.w3d", &model)
+            .unwrap()
+            .clip;
+        let caster = Caster::new(&model, 89.0);
+        let mesh = |name: &str| {
+            let i = model
+                .meshes
+                .iter()
+                .position(|m| m.name.ends_with(name))
+                .unwrap();
+            caster.meshes.iter().position(|m| m.mesh == i).unwrap()
+        };
+        let light = [5000.0, 3000.0, 8000.0];
+        let m = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 100.0],
+        ];
+        let at = |frame: f32, hidden: Vec<bool>, only: usize| {
+            let pose = rsage_assets::w3d::animation::sample(&model, &clip, frame).unwrap();
+            let posed = Posed {
+                positions: pose.meshes.iter().map(|m| m.positions.as_slice()).collect(),
+                hidden,
+            };
+            let single = Caster {
+                meshes: vec![caster.meshes[only].clone()],
+                length_scale: caster.length_scale,
+            };
+            let mut out = vec![];
+            volume_posed(&single, Some(&posed), &m, light, -10.0, &mut out);
+            out
+        };
+        let none = vec![false; model.meshes.len()];
+        let rotor = mesh("PROPELLER01");
+        let (a, b) = (at(0.0, none.clone(), rotor), at(5.0, none.clone(), rotor));
+        assert!(!a.is_empty());
+        assert_ne!(a, b, "the rotor's shadow turns");
+        let chassis = mesh("CHASSIS");
+        assert_eq!(
+            at(0.0, none.clone(), chassis),
+            at(5.0, none.clone(), chassis)
+        );
+        let pods = mesh("MISSILEUPGRADE");
+        assert!(!at(0.0, none.clone(), pods).is_empty());
+        let mut hidden = none;
+        hidden[caster.meshes[pods].mesh] = true;
+        assert!(at(0.0, hidden, pods).is_empty());
     }
 
     /// Local integration: stock Crusaders and Humvees are SHADOW_VOLUME casters (the

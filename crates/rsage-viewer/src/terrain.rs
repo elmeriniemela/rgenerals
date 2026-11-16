@@ -798,6 +798,9 @@ pub struct View {
     pub decal_images: std::collections::HashMap<String, rsage_assets::texture::Image>,
     /// Per ThingTemplate index: its SHADOW_VOLUME caster.
     pub casters: Vec<Option<std::sync::Arc<crate::shadow::Caster>>>,
+    /// Per animated static model: its shadow geometry, which follows each actor's
+    /// pose (`static_models` order; the template caster supplies the length scale).
+    pub slot_casters: Vec<Option<crate::shadow::Caster>>,
     /// TrackMarks textures by lowercase name.
     pub track_images: std::collections::HashMap<String, rsage_assets::texture::Image>,
     /// The map's roads and each road type's texture.
@@ -848,6 +851,7 @@ impl View {
             decals: vec![],
             decal_images: Default::default(),
             casters: vec![],
+            slot_casters: vec![],
             ghosts: Default::default(),
             reveal: false,
             rods: Default::default(),
@@ -1493,6 +1497,12 @@ impl View {
                 .unwrap_or(rsage_sim::matrix::IDENTITY);
             crate::particles::set_translation(&mut m, o.position);
             let m = m.0;
+            // The drawn model's own geometry in this actor's sampled pose.
+            let posed = self.actor_shadow_pose(player, o);
+            let (geometry, pose) = match &posed {
+                Some((g, p)) => (*g, Some(p)),
+                None => (&**caster, None),
+            };
             let ground = height(o.position[0], o.position[1]);
             let mut scale = caster.length_scale;
             let padding = if core.templates()[o.template].is_kind_of("IMMOBILE") {
@@ -1514,13 +1524,47 @@ impl View {
             let light = crate::shadow::caster_light(sun, scale);
             let floor = crate::shadow::floor_z(o.position, ground, min_height, padding);
             let start = out.len();
-            crate::shadow::volume(caster, &m, light, floor, &mut out);
+            crate::shadow::volume_posed(geometry, pose, &m, light, floor, &mut out);
             if out.len() > VOLUME_VERTICES {
                 out.truncate(start);
                 break;
             }
         }
         out.iter().map(|p| [p[0], p[2], p[1]]).collect()
+    }
+    /// The shadow geometry and current pose of an actor drawn by an animated static
+    /// model: the slot its condition state selects (as `instances` does), the pose
+    /// `update_animation` last sampled for its track and its hide/show visibility.
+    pub(crate) fn actor_shadow_pose<'a>(
+        &'a self,
+        player: &'a crate::playback::Playback,
+        o: &rsage_sim::objects::Object,
+    ) -> Option<(&'a crate::shadow::Caster, crate::shadow::Posed<'a>)> {
+        let key = model_key(player, o);
+        let (_, binding) = player.model_states.iter().find(|(u, _)| *u == key)?;
+        let index = binding.tracks.iter().position(|t| t.id == o.actor.id)?;
+        let track = &binding.tracks[index];
+        let state = binding.state(track)?;
+        if state.model.is_empty() || state.model.eq_ignore_ascii_case("None") {
+            return None;
+        }
+        let slot_key = if state.model.eq_ignore_ascii_case(&binding.draw.model) {
+            key.clone()
+        } else {
+            condition_key(&key, &state.model)
+        };
+        let slot = self.static_models.iter().position(|m| m.unit == slot_key)?;
+        let model = &self.static_models[slot];
+        let anim = model.anim.as_ref()?;
+        anim.keys.get(index)?.as_ref()?;
+        let (_, pose) = anim.samples.get(index)?;
+        let caster = self.slot_casters.get(slot)?.as_ref()?;
+        let positions = pose.meshes.iter().map(|m| m.positions.as_slice()).collect();
+        let mut hidden = hidden_meshes(&model.model, &track.visibility);
+        for (h, m) in hidden.iter_mut().zip(&pose.meshes) {
+            *h |= !m.visible;
+        }
+        Some((caster, crate::shadow::Posed { positions, hidden }))
     }
     pub fn animated_vertices(&self) -> Option<&[crate::model::Vertex]> {
         (!self.actor_vertices.is_empty()).then_some(self.actor_vertices.as_slice())

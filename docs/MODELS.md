@@ -443,9 +443,14 @@ silhouette, the extrusion length, the elevation clamp, the sun and the floor rul
 Tournament Desert's sun and camera and shows that the eye-to-ground stencil count is
 positive inside its shadow and zero outside, which fixes the camera-facing winding;
 `airborne_volume_shades_only_the_ground_beneath_it` checks the pass order.
-`stock_volume_casters_and_length_scales` checks the stock caster settings. GPU
-output is unverified headlessly. Not ported: animated poses (turret, barrel,
-rotor and recoil transforms use the bind pose), condition-state hidden sub-objects
-(the Comanche's unbought rocket pods cast), the view-frustum update culling, the
-player-color occluder stencil bits, alpha and additive decals, and bridge layers.
+`stock_volume_casters_and_length_scales` checks the stock caster settings. An
+object drawn by an animated model casts from its sampled pose, as
+`W3DVolumetricShadow::Update` reads each mesh's current transform: the drawn
+condition model's meshes follow its clip and turret, and hidden sub-objects and
+meshes cast nothing. `stock_comanche_rotor_shadow_turns_with_the_animation` and
+`comanche_shadow_follows_its_rotor_animation` check the turning rotor and the
+hidden rocket pods. GPU output is unverified headlessly. Not ported: the primary
+animated model's pose (its shadow stays in the bind pose), the view-frustum update
+culling, the player-color occluder stencil bits, alpha and additive decals, and
+bridge layers.
 
