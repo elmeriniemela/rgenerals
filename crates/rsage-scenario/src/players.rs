@@ -296,6 +296,7 @@ pub fn skirmish(
         side: String::new(),
         kind: Kind::Computer,
         skirmish: false,
+        difficulty: Default::default(),
         start_index: None,
         default_team: 0,
     }];
@@ -323,6 +324,10 @@ pub fn skirmish(
             side: side.clone(),
             kind: Kind::Computer,
             skirmish: false,
+            difficulty: slots
+                .iter()
+                .find(|slot| slot.player == s.id && slot.ai)
+                .map_or_default(|slot| slot.difficulty.simulation()),
             start_index: s.start,
             default_team: 0,
         };
@@ -334,6 +339,7 @@ pub fn skirmish(
         };
         if s.human || force_human {
             player.kind = Kind::Human;
+            player.difficulty = Default::default();
             // A human player takes the civilian skirmish side's scripts (the first
             // human only: the skirmish side's list is consumed).
             if let Some(k) = matching(&skirmish_sides, "Civilian")
@@ -435,7 +441,12 @@ pub fn skirmish(
             template: format!("{name}{start}"),
             player: player.key.clone(),
         });
-        lists.push(crate::scripts::list(*id, list, qualify.as_ref()));
+        lists.push(crate::scripts::list(
+            *id,
+            list,
+            qualify.as_ref(),
+            player.difficulty,
+        ));
     }
     let waypoints = crate::map_objects::waypoints(vfs, map_path)?;
     let production = teams

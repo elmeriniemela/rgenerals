@@ -1148,6 +1148,7 @@ mod tests {
             side: String::new(),
             kind: Kind::Computer,
             skirmish: false,
+            difficulty: Default::default(),
             start_index: Some(0),
             default_team,
         };

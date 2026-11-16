@@ -4,10 +4,11 @@
 //! sim does not port keeps its internal name and becomes a boundary when reached.
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Difficulty {
     Easy,
+    #[default]
     Normal,
     Hard,
 }
@@ -477,6 +478,16 @@ pub struct Script {
     /// Script::m_frameToEvaluate.
     #[serde(default)]
     pub frame_to_evaluate: u32,
+}
+impl Script {
+    /// ScriptEngine::executeScript / TeamPrototype::evaluateProductionCondition.
+    pub fn allows_difficulty(&self, difficulty: Difficulty) -> bool {
+        match difficulty {
+            Difficulty::Easy => self.easy,
+            Difficulty::Normal => self.normal,
+            Difficulty::Hard => self.hard,
+        }
+    }
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Group {

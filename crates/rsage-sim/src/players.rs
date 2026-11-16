@@ -27,6 +27,9 @@ pub struct Player {
     /// A skirmish AI (setPlayerType(PLAYER_COMPUTER, true)).
     #[serde(default)]
     pub skirmish: bool,
+    /// Player::getPlayerDifficulty (lobby Easy/Hard/Brutal = Easy/Normal/Hard).
+    #[serde(default)]
+    pub difficulty: crate::scripts::Difficulty,
     /// Lobby start position (0-based, `multiplayerStartIndex`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_index: Option<u32>,
@@ -99,6 +102,7 @@ mod tests {
             side: String::new(),
             kind: Kind::Computer,
             skirmish: false,
+            difficulty: Default::default(),
             start_index: None,
             default_team,
         };

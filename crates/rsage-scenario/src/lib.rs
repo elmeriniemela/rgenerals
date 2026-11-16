@@ -83,6 +83,29 @@ pub struct Slot {
     /// A computer (skirmish AI) slot; otherwise human.
     #[serde(default)]
     pub ai: bool,
+    /// Lobby label; human players keep the global Normal script difficulty.
+    #[serde(default)]
+    pub difficulty: SkirmishDifficulty,
+}
+
+/// Easy/Hard/Brutal labels in the original skirmish lobby.
+#[derive(Debug, Clone, Copy, Default, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SkirmishDifficulty {
+    Easy,
+    #[default]
+    Hard,
+    Brutal,
+}
+impl SkirmishDifficulty {
+    pub fn simulation(self) -> rsage_sim::scripts::Difficulty {
+        use rsage_sim::scripts::Difficulty;
+        match self {
+            Self::Easy => Difficulty::Easy,
+            Self::Hard => Difficulty::Normal,
+            Self::Brutal => Difficulty::Hard,
+        }
+    }
 }
 
 /// The product template of a recorded MSG_QUEUE_UNIT_CREATE.
@@ -221,7 +244,8 @@ pub fn load_value(vfs: &VirtualFileSystem, mut header: serde_json::Value) -> Res
             let map = &source.terrain.as_ref().unwrap().map;
             let game = players::skirmish(vfs, map, &store, &lobby.players)?;
             for p in game.registry.players.iter().filter(|p| p.skirmish) {
-                let (rules, build_list, gatherers, base_defense) = store.skirmish_ai(&p.side)?;
+                let (rules, build_list, gatherers, base_defense) =
+                    store.skirmish_ai(&p.side, p.difficulty)?;
                 ai_rules = Some(rules);
                 ai_setups.push(rsage_sim::objects::skirmish_ai::Setup {
                     player: p.id,

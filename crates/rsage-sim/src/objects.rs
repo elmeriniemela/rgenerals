@@ -1912,6 +1912,11 @@ impl ai::World for View<'_> {
     fn ai_controlled(&self, id: u32) -> bool {
         self.0.ai_controlled(id)
     }
+    fn difficulty(&self, id: u32) -> crate::scripts::Difficulty {
+        self.0
+            .object(id)
+            .map_or_default(|o| self.0.player_difficulty(o.actor.player))
+    }
     fn sight_scalar(&self, id: u32) -> f32 {
         self.0.object(id).map_or(1.0, |o| o.sight_scalar)
     }
@@ -2887,6 +2892,13 @@ impl World {
             .zip(player)
             .and_then(|(r, p)| r.player(p))
             .is_some_and(|p| p.kind != crate::players::Kind::Human)
+    }
+    /// Player::getPlayerDifficulty; worlds without a registry use global Normal.
+    fn player_difficulty(&self, player: u32) -> crate::scripts::Difficulty {
+        self.players
+            .as_ref()
+            .and_then(|r| r.player(player))
+            .map_or_default(|p| p.difficulty)
     }
     /// Host-derived players and teams (skirmish worlds).
     pub fn players(&self) -> Option<&crate::players::Registry> {

@@ -3,6 +3,29 @@
 use crate::common::{play, vfs};
 use serde_json::json;
 
+/// The lobby labels map to the original Easy/Normal/Hard script branches: Brutal
+/// opens with a barracks, while Easy and Hard open with power.
+#[test]
+fn lobby_difficulty_selects_the_stock_usa_opening() {
+    for (difficulty, id, first) in [
+        ("easy", 148, "AmericaPowerPlant"),
+        ("hard", 149, "AmericaPowerPlant"),
+        ("brutal", 149, "AmericaBarracks"),
+    ] {
+        play(json!({
+            "map_objects": true,
+            "allowed_boundaries": [],
+            "skirmish": {"money": 10000, "players": [
+                {"player": 1, "template": "FactionAmerica", "start": 1},
+                {"player": 2, "template": "FactionAmerica", "start": 2, "ai": true, "difficulty": difficulty}
+            ]},
+            "expect": [
+                {"tick": 2000, "object": id, "see": "The AI completes its difficulty's first building", "unit": first, "player": 2, "construction": -1.0}
+            ]
+        }));
+    }
+}
+
 /// A Tournament Desert skirmish places each slot's start objects; player 1's Command
 /// Center trains a dozer while its dozer pays for a power plant.
 #[test]

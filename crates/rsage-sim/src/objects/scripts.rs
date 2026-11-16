@@ -2,7 +2,7 @@
 //! the world: a condition this subset does not port stops that script for the frame
 //! (neither branch runs) and is reported; an unported action is reported and skipped.
 use super::*;
-use crate::scripts::{Action, Condition, Difficulty, Engine, List};
+use crate::scripts::{Action, Condition, Engine, List};
 
 const LOGICFRAMES_PER_SECOND: u32 = 30;
 
@@ -96,11 +96,7 @@ impl World {
     ) {
         let difficulty = engine.lists[at.0].difficulty;
         let script = engine.script(at);
-        let allowed = match difficulty {
-            Difficulty::Easy => script.easy,
-            Difficulty::Normal => script.normal,
-            Difficulty::Hard => script.hard,
-        };
+        let allowed = script.allows_difficulty(difficulty);
         if !script.active || !allowed || self.tick < script.frame_to_evaluate {
             return;
         }
@@ -947,7 +943,7 @@ impl World {
             engine
                 .find_script(name)
                 .map(|at| engine.script(at).clone())
-                .filter(|s| s.normal)
+                .filter(|s| s.allows_difficulty(self.player_difficulty(player)))
                 .map(|mut s| {
                     s.frame_to_evaluate = 0;
                     s

@@ -16,7 +16,12 @@ pub struct Qualify {
     pub player: String,
 }
 
-pub fn list(player: u32, source: &ScriptList, qualify: Option<&Qualify>) -> List {
+pub fn list(
+    player: u32,
+    source: &ScriptList,
+    qualify: Option<&Qualify>,
+    difficulty: Difficulty,
+) -> List {
     let name = |n: &str| match qualify {
         Some(q) => format!("{n}{}", q.qualifier),
         None => n.to_string(),
@@ -41,8 +46,7 @@ pub fn list(player: u32, source: &ScriptList, qualify: Option<&Qualify>) -> List
     };
     List {
         player,
-        // Player::getPlayerDifficulty: the global (lobby) difficulty.
-        difficulty: Difficulty::Normal,
+        difficulty,
         scripts: source.scripts.iter().map(script).collect(),
         groups: source
             .groups

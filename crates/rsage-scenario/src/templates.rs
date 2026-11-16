@@ -1610,11 +1610,12 @@ impl Store {
             .unwrap_or(0.0))
     }
     /// AIData's base-building values, `side`'s SkirmishBuildList, its
-    /// ResourceGatherersNormal and BaseDefenseStructure1 (TAiData: a later list or
+    /// difficulty's ResourceGatherers and BaseDefenseStructure1 (TAiData: a later list or
     /// SideInfo of a side replaces the earlier one).
     pub fn skirmish_ai(
         &self,
         side: &str,
+        difficulty: rsage_sim::scripts::Difficulty,
     ) -> Result<(
         rsage_sim::objects::skirmish_ai::Rules,
         Vec<rsage_sim::objects::skirmish_ai::Structure>,
@@ -1658,9 +1659,12 @@ impl Store {
             });
         }
         let info = block("SideInfo");
-        let gatherers = info
-            .as_ref()
-            .map_or(0, |f| int(f, "ResourceGatherersNormal", 0));
+        let field = match difficulty {
+            rsage_sim::scripts::Difficulty::Easy => "ResourceGatherersEasy",
+            rsage_sim::scripts::Difficulty::Normal => "ResourceGatherersNormal",
+            rsage_sim::scripts::Difficulty::Hard => "ResourceGatherersHard",
+        };
+        let gatherers = info.as_ref().map_or(0, |f| int(f, field, 0));
         let defense = info.map(|f| match factory::last(&f, "BaseDefenseStructure1") {
             Some(Value::Str(t)) => t.clone(),
             Some(Value::Tokens(t)) => t.first().cloned().unwrap_or_default(),

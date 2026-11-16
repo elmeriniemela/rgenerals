@@ -13,6 +13,7 @@ use std::cell::Cell;
 struct View {
     now: u32,
     computer: bool,
+    difficulty: rsage_sim::scripts::Difficulty,
     team: Option<u32>,
     valid: bool,
     found: Option<u32>,
@@ -35,6 +36,9 @@ impl World for View {
     }
     fn ai_controlled(&self, _: u32) -> bool {
         self.computer
+    }
+    fn difficulty(&self, _: u32) -> rsage_sim::scripts::Difficulty {
+        self.difficulty
     }
     fn hunt_target(&self, _: u32, _: Option<&motion::Ctx>) -> Option<u32> {
         self.searches.set(self.searches.get() + 1);
@@ -79,6 +83,7 @@ fn view(team: Option<u32>, found: Option<u32>, priorities: Option<(i32, i32)>) -
     View {
         now: 1,
         computer: true,
+        difficulty: Default::default(),
         team,
         valid: true,
         found,
@@ -130,6 +135,13 @@ fn hunting_teams_share_their_victim_by_attack_priority() {
     let mut stale = view(Some(9), Some(7), None);
     stale.valid = false;
     assert_eq!(hunt(stale), (Some(Some(7)), 1));
+    // Team::setTeamTargetObject: Easy never stores a victim; Normal and Hard do.
+    let mut easy = view(None, Some(7), Some((1, 1)));
+    easy.difficulty = rsage_sim::scripts::Difficulty::Easy;
+    assert_eq!(hunt(easy), (None, 1));
+    let mut hard = view(None, Some(7), Some((1, 1)));
+    hard.difficulty = rsage_sim::scripts::Difficulty::Hard;
+    assert_eq!(hunt(hard), (Some(Some(7)), 1));
     // Only computer players share a victim.
     let mut human = view(None, Some(7), Some((1, 1)));
     human.computer = false;

@@ -62,8 +62,18 @@ Tournament Desert with a human and a USA AI: players neutral, `PlyrCivilian`, `p
 `SkirmishAmerica1` and `ReplayObserver`; the AI owns `teamSkirmishAmerica1` and 102 more
 `.scb` teams. TeamTemplateInfo production data and script hooks are retained; script
 references receive the start qualifier. Lobby alliances (all slots stay mutual
-enemies) and skirmish difficulty remain unported. Runtime objects keep both a
+enemies) remain unported. Runtime objects keep both a
 prototype and a stable instance identity, including garrison ownership restoration.
+
+Each AI lobby slot accepts `"difficulty": "easy"`, `"hard"` (the default) or
+`"brutal"`. GameLogic's SLOT_EASY_AI/MED_AI/BRUTAL_AI mapping sets
+Player::getPlayerDifficulty to internal Easy/Normal/Hard; human and map players use
+global Normal. These select executeScript's easy/normal/hard flags and
+TeamPrototype's production conditions. The stock USA opening is power first on
+Easy/Hard and barracks first on Brutal; an installed gameplay test checks all three.
+This is source-derived and local integration evidence. Squad chooseVictim's
+random/closest/first-member choices remain unported; campaign difficulty health and
+weapon bonuses are outside this skirmish path.
 
 ## Engine
 
@@ -74,7 +84,7 @@ SIDE naming the qualified skirmish side becomes the player's name). The sim
 (`rsage_sim::scripts`, `World::enable_scripts`) gives each delayed script a random first
 frame (newMap's `checkConditionsForTeamNames`), then runs `ScriptEngine::update` first
 in every frame: countdown timers, then per list its top-level scripts and active
-non-subroutine groups, with difficulty (Normal), delay, one-shot, false actions and
+non-subroutine groups, with each player's difficulty, delay, one-shot, false actions and
 subroutines as `executeScript`. Ported conditions: CONDITION_TRUE/FALSE, FLAG, COUNTER,
 TIMER_EXPIRED, PLAYER_HAS_OBJECT_COMPARISON (object-type lists), BUILT_BY_PLAYER,
 PLAYER_HAS_CREDITS (reversed operands), START_POSITION_IS, SKIRMISH_PLAYER_FACTION,
@@ -98,7 +108,9 @@ name. Scripts whose conditions name a team evaluate once, without a condition te
 ## Skirmish AI base building
 
 `World::enable_skirmish_ai` takes AIData (structure timer, Poor/Wealthy rates,
-RebuildDelayTimeSeconds, SupplyCenterSafeRadius, RotateSkirmishBases) and the side's last
+RebuildDelayTimeSeconds, SupplyCenterSafeRadius, RotateSkirmishBases), the difficulty's
+SideInfo ResourceGatherersEasy/Normal/Hard (plus the free gatherer, as
+AIPlayer::checkForSupplyCenter), and the side's last
 `SkirmishBuildList` after the start buildings. `AISkirmishPlayer::newMap` destroys the
 start Command Center and rebuilds it from the list turned onto it (3π/4; the loop tests
 the list head, so every entry turns). Each frame after the pathfind queue,
@@ -160,7 +172,10 @@ radius. Evidence is source-derived and stock-data, not stock-executable verified
 
 The first Normal wave is selected automatically from `_USA_1ST_WAVE_N`; the dozer
 replacement script also reaches BUILD_TEAM. TeamTemplateInfo supplies composition,
-priority, limits, timeouts and qualified production/OnCreate script names.
+priority, limits, timeouts and qualified production/OnCreate script names. A production
+condition copies only a script enabled for its owner's difficulty; missing or
+disallowed scripts stay rejected. The copy ignores active/one-shot state, evaluates
+immediately once, and then uses its delay independently of the ordinary script.
 
 | Stage | Source |
 |---|---|
@@ -257,7 +272,7 @@ back is chosen next, and a skirmish team arrives when its center is within count
 SkirmishGroupFudgeDistance of the goal. AIHuntState scans every second for the
 closest attackable enemy at any range and succeeds when none is left. Members of a
 `teamAttackCommonTarget` team share a victim (Team::get/setTeamTargetObject, computer
-players only): a hunter without attack info takes it outright, one with attack info
+players above Easy only): a hunter without attack info takes it outright, one with attack info
 keeps it unless the closest enemy has a higher priority, and either stores its choice;
 the first member to fire claims a free target; guards take it before scanning and the
 inner and aggressor guard states clear it on exit; mood scans return it when the

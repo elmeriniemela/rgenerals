@@ -130,15 +130,16 @@ fn team_target_object<W: World>(world: &W, effects: &mut Effects, id: u32) -> Op
     effects.team_target = Some(None);
     None
 }
-/// Team::setTeamTargetObject: only computer players share a target (rsage's lobby
-/// difficulty is Normal, never the Easy that opts out).
+/// Team::setTeamTargetObject: only computer players above Easy share a target.
 fn set_team_target_object<W: World>(
     world: &W,
     effects: &mut Effects,
     id: u32,
     target: Option<u32>,
 ) {
-    if target.is_none() || world.ai_controlled(id) {
+    if target.is_none()
+        || (world.ai_controlled(id) && world.difficulty(id) != crate::scripts::Difficulty::Easy)
+    {
         effects.team_target = Some(target);
     }
 }
@@ -230,6 +231,10 @@ pub trait World {
     /// getMoodMatrixValue's MM_Controller_AI: the controlling player is not human.
     fn ai_controlled(&self, _id: u32) -> bool {
         false
+    }
+    /// Player::getPlayerDifficulty of the object's controlling player.
+    fn difficulty(&self, _id: u32) -> crate::scripts::Difficulty {
+        crate::scripts::Difficulty::Normal
     }
     /// The battle plans' sight scalar on `Object::m_visionRange`.
     fn sight_scalar(&self, _id: u32) -> f32 {

@@ -187,6 +187,7 @@ fn a_skirmish_builds_players_and_teams_from_the_slots_map_and_skirmish_scripts()
         template: "FactionAmerica".into(),
         start,
         ai,
+        difficulty: Default::default(),
     };
     let lobby = [slot(1, 1, false), slot(2, 2, true)];
     let map = "maps/tournament desert/tournament desert.map";

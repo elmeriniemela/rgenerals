@@ -39,6 +39,7 @@ fn world() -> World {
             side: String::new(),
             kind: crate::players::Kind::Computer,
             skirmish: true,
+            difficulty: Default::default(),
             start_index: Some(0),
             default_team: 0,
         }],
@@ -493,6 +494,29 @@ fn authored_timeout_disbands_to_default_without_cancelling_inflight_production()
     assert_eq!(w.object(orphan).unwrap().team, Some(0));
     assert_eq!(w.team_active(orphan), Some(true));
 }
+#[test]
+fn production_conditions_use_the_owners_difficulty_and_cache_rejection() {
+    use crate::scripts::Difficulty::{Easy, Hard, Normal};
+    for difficulty in [Easy, Normal, Hard] {
+        for allowed in [Easy, Normal, Hard] {
+            let mut w = authored_world(1, 1, 100);
+            Arc::make_mut(w.players.as_mut().unwrap()).players[0].difficulty = difficulty;
+            let script = &mut w.scripts.as_mut().unwrap().lists[0].scripts[0];
+            script.active = false;
+            script.easy = allowed == Easy;
+            script.normal = allowed == Normal;
+            script.hard = allowed == Hard;
+            assert_eq!(w.evaluate_team_production(1, 1), difficulty == allowed);
+            // Rejected conditions stay disabled even if the ordinary script changes.
+            let script = &mut w.scripts.as_mut().unwrap().lists[0].scripts[0];
+            script.easy = true;
+            script.normal = true;
+            script.hard = true;
+            assert_eq!(w.evaluate_team_production(1, 1), difficulty == allowed);
+        }
+    }
+}
+
 #[test]
 fn authored_selection_limits_condition_copy_and_empty_instance_cleanup() {
     let mut w = authored_world(1, 1, 100);
