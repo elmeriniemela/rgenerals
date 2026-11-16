@@ -857,6 +857,8 @@ pub struct PosedMesh {
     pub material: Option<Material>,
     /// The mesh header's W3D_MESH_FLAG attributes.
     pub attributes: u32,
+    /// The HLOD sub-object's bone (`Get_Sub_Object_Bone_Index`).
+    pub bone: usize,
     pub texture_indices: Vec<usize>,
     pub name: String,
     pub vertex_count: usize,
@@ -877,6 +879,8 @@ pub struct LoadedModel {
     pub hierarchy: String,
     pub lod_index: usize,
     pub meshes: Vec<PosedMesh>,
+    /// Each pivot's parent (`HTreeClass::Get_Parent_Index`; the root has none).
+    pub parents: Vec<Option<usize>>,
     pub omitted_subobjects: Vec<String>,
     pub bounds_min: [f32; 3],
     pub bounds_max: [f32; 3],
@@ -1068,6 +1072,7 @@ pub fn load(vfs: &VirtualFileSystem, path: &str) -> Result<LoadedModel> {
         meshes.push(PosedMesh {
             material: mesh.material.clone(),
             attributes: mesh.attributes,
+            bone: sub.bone,
             texture_indices,
             name: mesh.name.clone(),
             vertex_count: mesh.vertex_count,
@@ -1080,11 +1085,20 @@ pub fn load(vfs: &VirtualFileSystem, path: &str) -> Result<LoadedModel> {
     if meshes.is_empty() {
         return Err(Error("W3D model has no visible supported meshes".into()));
     }
+    let parents = files
+        .iter()
+        .flat_map(|f| &f.document.hierarchies)
+        .find(|h| h.name.eq_ignore_ascii_case(&hname))
+        .map_or_else(
+            || vec![None],
+            |h| h.pivots.iter().map(|p| p.parent).collect(),
+        );
     Ok(LoadedModel {
         textures,
         content_fingerprint: vfs.fingerprint.clone(),
         name: hlod.name.clone(),
         hierarchy: hname,
+        parents,
         lod_index,
         meshes,
         omitted_subobjects,

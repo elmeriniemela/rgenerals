@@ -176,9 +176,14 @@ fn classification_color(code: f32) -> vec3<f32> {
     @location(2) offset: vec3<f32>, @location(3) axis_x: vec3<f32>,
     @location(8) axis_y: vec3<f32>, @location(9) axis_z: vec3<f32>,
     @location(4) color: vec3<f32>, @location(5) effect_visible: f32,
-    @location(6) uv: vec2<f32>, @location(7) house: vec3<f32>) -> Out {
+    @location(6) uv: vec2<f32>, @location(7) house: vec3<f32>,
+    @location(10) mesh: u32, @location(11) hidden: u32) -> Out {
     let rot = mat3x3<f32>(axis_x, axis_y, axis_z);
     var out = project(rot*p+offset, rot*n);
+    // doHideShowSubObjs: a hidden sub-object's vertices collapse outside the view.
+    if mesh < 32u && ((hidden >> mesh) & 1u) == 1u {
+        out.position = vec4<f32>(0.0);
+    }
     out.color = color;
     out.uv = uv;
     out.effect_visible = effect_visible;

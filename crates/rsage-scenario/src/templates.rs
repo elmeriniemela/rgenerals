@@ -2344,9 +2344,9 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
     let (mut damaged_model, mut rubble_model) = (None, None);
     // parseConditionState: normal states copy the default state's model; aliases add
     // flag sets to the previous state; transitions do not take part in matching.
-    let mut condition_models: Vec<(Vec<Vec<String>>, String)> = vec![];
+    let mut condition_models: Vec<rsage_sim::objects::ConditionModel> = vec![];
     let mut ignore_conditions = vec![];
-    let mut default_model: Option<String> = None;
+    let mut default_state: Option<rsage_sim::objects::ConditionModel> = None;
     let flag_names = |v: &Value| -> Vec<String> {
         match v {
             Value::Tokens(t) | Value::Strings(t) | Value::Flags(t) => t.clone(),
@@ -2355,29 +2355,57 @@ pub(crate) fn draw(thing: &rsage_assets::data::ThingTemplate) -> Result<Option<D
             _ => vec![],
         }
     };
+    // parseConditionState's fields for model selection: Model, and ShowSubObject /
+    // HideSubObject (parseShowHideSubObject: None clears, a listed name flips).
+    let apply = |state: &mut rsage_sim::objects::ConditionModel, fields: &[Entry]| {
+        for f in fields {
+            match f.token.as_str() {
+                "Model" => {
+                    if let Some(m) = token(&f.value) {
+                        state.model = m.to_owned();
+                    }
+                }
+                "ShowSubObject" | "HideSubObject" => {
+                    let hide = f.token == "HideSubObject";
+                    let names = flag_names(&f.value);
+                    if names
+                        .first()
+                        .is_some_and(|n| n.eq_ignore_ascii_case("None"))
+                    {
+                        state.hide_show.clear();
+                        continue;
+                    }
+                    for name in names.iter().map(|n| n.to_ascii_lowercase()) {
+                        match state.hide_show.iter_mut().find(|(n, _)| *n == name) {
+                            Some(entry) => entry.1 = hide,
+                            None => state.hide_show.push((name, hide)),
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    };
     for e in &module.module.fields {
-        let model_of = |fields: &[Entry]| {
-            fields
-                .iter()
-                .filter(|f| f.token == "Model")
-                .find_map(|f| token(&f.value))
-                .map(str::to_owned)
-        };
         match (e.token.as_str(), &e.value) {
             ("DefaultConditionState", Value::Block { fields, .. }) => {
-                default_model = model_of(fields);
-                condition_models.push((vec![vec![]], default_model.clone().unwrap_or_default()));
+                let mut state = rsage_sim::objects::ConditionModel {
+                    flags: vec![vec![]],
+                    ..Default::default()
+                };
+                apply(&mut state, fields);
+                default_state = Some(state.clone());
+                condition_models.push(state);
             }
             ("ConditionState", Value::Block { args, fields }) => {
-                let flags: Vec<String> = args.iter().filter(|a| *a != "NONE").cloned().collect();
-                let model = model_of(fields)
-                    .or_else(|| default_model.clone())
-                    .unwrap_or_default();
-                condition_models.push((vec![flags], model));
+                let mut state = default_state.clone().unwrap_or_default();
+                state.flags = vec![args.iter().filter(|a| *a != "NONE").cloned().collect()];
+                apply(&mut state, fields);
+                condition_models.push(state);
             }
             ("AliasConditionState", v) => {
                 if let Some(last) = condition_models.last_mut() {
-                    last.0
+                    last.flags
                         .push(flag_names(v).into_iter().filter(|a| a != "NONE").collect());
                 }
             }
@@ -2644,7 +2672,7 @@ mod tests {
         std::fs::create_dir_all(&generals).unwrap();
         let object = |unit: &str, health: u32| {
             format!(
-                "Object {unit}\nBody = ActiveBody body\nMaxHealth = {health}\nInitialHealth = {health}\nEnd\nBehavior = AIUpdateInterface ai\nEnd\nWeaponSet\nConditions = None\nWeapon = PRIMARY gun\nEnd\nArmorSet\nConditions = None\nArmor = armor\nEnd\nGeometry = CYLINDER\nGeometryMajorRadius = 7\nDraw = W3DModelDraw draw\nDefaultConditionState\nModel = MODEL\nEnd\nConditionState = USING_WEAPON_A\nAnimation = MODEL.FIRE\nAnimationMode = LOOP\nEnd\nEnd\nEnd\n"
+                "Object {unit}\nBody = ActiveBody body\nMaxHealth = {health}\nInitialHealth = {health}\nEnd\nBehavior = AIUpdateInterface ai\nEnd\nWeaponSet\nConditions = None\nWeapon = PRIMARY gun\nEnd\nArmorSet\nConditions = None\nArmor = armor\nEnd\nGeometry = CYLINDER\nGeometryMajorRadius = 7\nDraw = W3DModelDraw draw\nDefaultConditionState\nModel = MODEL\nHideSubObject = Turret Barrel\nEnd\nConditionState = USING_WEAPON_A\nAnimation = MODEL.FIRE\nAnimationMode = LOOP\nShowSubObject = TURRET\nEnd\nAliasConditionState = FIRING_A\nConditionState = DAMAGED\nHideSubObject = None\nShowSubObject = Hatch\nEnd\nEnd\nEnd\n"
             )
         };
         std::fs::write(
@@ -2667,6 +2695,20 @@ mod tests {
         let mut store = Store::new(&vfs).unwrap();
         let first = store.load_unit("First").unwrap();
         assert_eq!(first.definitions.as_ref().unwrap().initial_health, 180.0);
+        // Source-derived parseShowHideSubObject: default inheritance, case-insensitive
+        // replacement in place, aliases, and None clearing the inherited list.
+        let states = &first.draw.as_ref().unwrap().condition_models;
+        assert_eq!(
+            states[0].hide_show,
+            [("turret".into(), true), ("barrel".into(), true)]
+        );
+        assert_eq!(
+            states[1].hide_show,
+            [("turret".into(), false), ("barrel".into(), true)]
+        );
+        assert_eq!(states[1].flags[1], ["FIRING_A"]);
+        assert_eq!(states[2].hide_show, [("hatch".into(), false)]);
+
         assert_eq!(
             first.draw.as_ref().unwrap().primary_animation.as_deref(),
             Some("MODEL.FIRE")

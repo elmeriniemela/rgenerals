@@ -197,6 +197,8 @@ pub struct Instance {
     color: [f32; 3],
     effect_visible: f32,
     house: [f32; 3],
+    /// `doHideShowSubObjs`: one bit per hidden mesh (sub-object) index.
+    hidden: u32,
 }
 /// Convert both basis axes: B * game_rotation * B (B swaps game Y and Z).
 fn view_rotation(m: rsage_sim::matrix::Matrix) -> [[f32; 3]; 3] {
@@ -580,28 +582,82 @@ pub fn model_key(player: &crate::playback::Playback, o: &rsage_sim::objects::Obj
 /// `SparseMatchFinder::findBestInfoSlow` over the draw's condition states (after
 /// IgnoreConditionStates): the most flags in common, then the fewest of the state's
 /// flags the object lacks; each state's sets are tried last first.
-pub fn condition_model<'a>(
+pub fn condition_state<'a>(
     draw: &'a rsage_sim::objects::DrawData,
     flags: &[&str],
-) -> Option<&'a str> {
+) -> Option<&'a rsage_sim::objects::ConditionModel> {
     let bits: Vec<&str> = flags
         .iter()
         .copied()
         .filter(|f| !draw.ignore_conditions.iter().any(|i| i == f))
         .collect();
     let (mut best, mut best_yes, mut best_extra) = (None, 0, 999);
-    for (sets, model) in &draw.condition_models {
-        for set in sets.iter().rev() {
+    for state in &draw.condition_models {
+        for set in state.flags.iter().rev() {
             let yes = set.iter().filter(|f| bits.contains(&f.as_str())).count();
             let extra = set.len() - yes;
             if yes > best_yes || (yes >= best_yes && extra < best_extra) {
-                best = Some(model.as_str());
+                best = Some(state);
                 best_yes = yes;
                 best_extra = extra;
             }
         }
     }
-    best.filter(|m| !m.is_empty())
+    best
+}
+/// The matched state's Model (`findBestInfo`).
+pub fn condition_model<'a>(
+    draw: &'a rsage_sim::objects::DrawData,
+    flags: &[&str],
+) -> Option<&'a str> {
+    condition_state(draw, flags)
+        .map(|s| s.model.as_str())
+        .filter(|m| !m.is_empty())
+}
+/// `doHideShowSubObjs` on a freshly drawn model: each listed sub-object (by full
+/// name, else the name after the hierarchy's '.') and the sub-objects on bones below
+/// its bone, hidden or shown in list order, as a mask of mesh indices.
+pub fn hidden_mask(model: &LoadedModel, hide_show: &[(String, bool)]) -> u32 {
+    let mut mask = 0u32;
+    let short = |n: &str| n.split_once('.').map_or(n, |(_, s)| s).to_owned();
+    for (name, hide) in hide_show {
+        let found = model
+            .meshes
+            .iter()
+            .position(|m| m.name.eq_ignore_ascii_case(name))
+            .or_else(|| {
+                model
+                    .meshes
+                    .iter()
+                    .position(|m| short(&m.name).eq_ignore_ascii_case(name))
+            });
+        let Some(found) = found else {
+            continue;
+        };
+        let bone = model.meshes[found].bone;
+        for (i, m) in model.meshes.iter().enumerate().take(32) {
+            let mut child = false;
+            let mut b = m.bone;
+            while b != 0 {
+                match model.parents.get(b).copied().flatten() {
+                    Some(p) => b = p,
+                    None => break,
+                }
+                if b == bone {
+                    child = true;
+                    break;
+                }
+            }
+            if i == found || child {
+                if *hide {
+                    mask |= 1 << i;
+                } else {
+                    mask &= !(1 << i);
+                }
+            }
+        }
+    }
+    mask
 }
 /// The draw data of a static model key's template (`name` or `name:debris model`).
 fn draw_of<'a>(
@@ -985,14 +1041,16 @@ impl View {
         (slot, false)
     }
     /// The model condition flags this viewer derives for a drawn object: the body damage
-    /// state (`Drawable::setBodyDamageState`), NIGHT for the map's night lighting and
-    /// POWER_PLANT_UPGRADED once the upgrade completes.
+    /// state (`Drawable::setBodyDamageState`), NIGHT for the map's night lighting,
+    /// POWER_PLANT_UPGRADED once the upgrade completes and WEAPONSET_PLAYER_UPGRADE
+    /// for an upgraded weapon set.
     fn flags(
         &self,
         core: &rsage_sim::objects::World,
         health: f32,
         max_health: f32,
         upgraded: bool,
+        weapon_upgrade: bool,
     ) -> Vec<&'static str> {
         use rsage_sim::objects::body::BodyDamage;
         let mut flags = vec![];
@@ -1014,6 +1072,10 @@ impl View {
         }
         if upgraded {
             flags.push("POWER_PLANT_UPGRADED");
+        }
+        // Object::setWeaponSetFlag(WEAPONSET_PLAYER_UPGRADE) mirrors into the drawable.
+        if weapon_upgrade {
+            flags.push("WEAPONSET_PLAYER_UPGRADE");
         }
         flags
     }
@@ -1489,11 +1551,19 @@ impl View {
                             .is_some_and(|(_, upgrade)| has_upgrade(core, o, upgrade))
                     })
                 });
-            let flags = self.flags(core, s.health, s.max_health, upgraded);
+            let weapon_upgrade =
+                ghost.is_none() && core.templates()[o.template].variant_bits & 1 != 0;
+            let flags = self.flags(core, s.health, s.max_health, upgraded, weapon_upgrade);
             let (slot, posed) = self.slot(&index, &s.key, draw, &flags);
             if !animated && slot.is_none() {
                 continue;
             }
+            let hide_mask = match (slot, draw.and_then(|d| condition_state(d, &flags))) {
+                (Some(slot), Some(state)) if !animated => {
+                    hidden_mask(&self.static_models[slot].model, &state.hide_show)
+                }
+                _ => 0,
+            };
             // MissileAIUpdate::detonate hides the drawable until kill-self, and
             // addOrRemoveObjFromWorld hides an enclosed rider's drawable.
             let hidden = ghost.is_none()
@@ -1529,6 +1599,7 @@ impl View {
                     color,
                     effect_visible: 0.0,
                     house: s.house,
+                    hidden: 0,
                 });
             }
             let instance = Instance {
@@ -1537,6 +1608,7 @@ impl View {
                 color,
                 effect_visible: if actor.shot_flash { 1.0 } else { 0.0 },
                 house: s.house,
+                hidden: hide_mask,
             };
             // Further W3DModelDraw modules (the Advanced Control Rods), drawn with the
             // object; a POWER_PLANT_UPGRADED module shows its clip's last frame.
@@ -1596,7 +1668,7 @@ impl View {
         // The ghosts of gone objects (posed models own per-actor vertex regions).
         if !self.reveal && player.local.is_some() {
             for s in self.ghosts.orphans(core) {
-                let flags = self.flags(core, s.health, s.max_health, false);
+                let flags = self.flags(core, s.health, s.max_health, false, false);
                 if let (Some(slot), false) =
                     self.slot(&index, &s.key, draw_of(player, &s.key), &flags)
                 {
@@ -1611,6 +1683,7 @@ impl View {
                             color: s.color.map(|c| c * f32::from(FOG_FOGGED) / 255.0),
                             effect_visible: 0.0,
                             house: s.house,
+                            hidden: 0,
                         });
                     }
                     extra[slot].push(Instance {
@@ -1619,6 +1692,11 @@ impl View {
                         color: s.color.map(|c| c * f32::from(FOG_FOGGED) / 255.0),
                         effect_visible: 0.0,
                         house: s.house,
+                        hidden: draw_of(player, &s.key)
+                            .and_then(|d| condition_state(d, &flags))
+                            .map_or(0, |state| {
+                                hidden_mask(&self.static_models[slot].model, &state.hide_show)
+                            }),
                     });
                 }
             }
@@ -1633,6 +1711,7 @@ impl View {
                         color: [1.0; 3],
                         effect_visible: 0.0,
                         house: crate::ghost::NO_HOUSE,
+                        hidden: 0,
                     });
                 }
             }
@@ -1647,6 +1726,7 @@ impl View {
                     color: [1.0; 3],
                     effect_visible: 0.0,
                     house: crate::ghost::NO_HOUSE,
+                    hidden: 0,
                 });
             }
         }
@@ -1669,6 +1749,7 @@ impl View {
                 house: player.local.map_or(crate::ghost::NO_HOUSE, |p| {
                     crate::presentation::house(player, p)
                 }),
+                hidden: 0,
             });
         }
         (primary, extra)
@@ -3402,11 +3483,10 @@ mod tests {
     /// variants win only with NIGHT, and ignored flags do not count.
     #[test]
     fn condition_models_match_most_flags_then_fewest_extra() {
-        let s = |f: &[&str], m: &str| {
-            (
-                vec![f.iter().map(|x| x.to_string()).collect()],
-                m.to_owned(),
-            )
+        let s = |f: &[&str], m: &str| rsage_sim::objects::ConditionModel {
+            flags: vec![f.iter().map(|x| x.to_string()).collect()],
+            model: m.to_owned(),
+            ..Default::default()
         };
         let mut draw = rsage_sim::objects::DrawData {
             model: "ABPWRPLANT".into(),
@@ -3473,9 +3553,10 @@ mod tests {
             .clone()
             .unwrap();
         let has = |flags: &[&str], model: &str| {
-            draw.condition_models.iter().any(|(sets, m)| {
-                m.eq_ignore_ascii_case(model)
-                    && sets
+            draw.condition_models.iter().any(|state| {
+                state.model.eq_ignore_ascii_case(model)
+                    && state
+                        .flags
                         .iter()
                         .any(|s| s.iter().map(String::as_str).eq(flags.iter().copied()))
             })
@@ -3494,6 +3575,45 @@ mod tests {
             Some("abpwrplant_d")
         );
         assert!(rsage_assets::w3d::load(vfs, "art/w3d/abpwrplant_d.w3d").is_ok());
+    }
+    /// Source-derived hierarchy propagation, using locally loaded mesh data.
+    #[test]
+    fn hide_show_subobjects_follow_descendants_and_order() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let mut model = rsage_assets::w3d::load(vfs, "art/w3d/abpwrplant_d.w3d").unwrap();
+        model.meshes = (0..5)
+            .map(|_| {
+                rsage_assets::w3d::load(vfs, "art/w3d/abpwrplant_d.w3d")
+                    .unwrap()
+                    .meshes
+                    .remove(0)
+            })
+            .collect();
+        model.parents = vec![None, Some(0), Some(1), Some(2)];
+        for (mesh, (name, bone)) in model.meshes.iter_mut().zip([
+            ("TEST.Parent", 1),
+            ("TEST.Child", 2),
+            ("TEST.Grandchild", 3),
+            ("TEST.Sibling", 1),
+            ("TEST.Root", 0),
+        ]) {
+            mesh.name = name.into();
+            mesh.bone = bone;
+        }
+        assert_eq!(hidden_mask(&model, &[("PARENT".into(), true)]), 0b00111);
+        assert_eq!(
+            hidden_mask(
+                &model,
+                &[("test.parent".into(), true), ("child".into(), false),]
+            ),
+            0b00001
+        );
+        assert_eq!(hidden_mask(&model, &[("missing".into(), true)]), 0);
+        assert_eq!(hidden_mask(&model, &[("root".into(), true)]), 0b11111);
     }
     #[test]
     fn terrain_shader_vertex_and_atlas_bindings_validate_headlessly() {

@@ -884,7 +884,7 @@ fn prepare(
     // Every ConditionState model other than the default (findBestInfo picks one).
     for template in player.templates.iter() {
         let Some(draw) = &template.draw else { continue };
-        for (_, name) in &draw.condition_models {
+        for name in draw.condition_models.iter().map(|c| &c.model) {
             if name.is_empty() || name.eq_ignore_ascii_case(&draw.model) {
                 continue;
             }

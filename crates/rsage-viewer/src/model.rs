@@ -1,15 +1,17 @@
 //! Immutable presentation preparation shared by headless checks and GPU upload.
 use rsage_assets::w3d::LoadedModel;
 use wgpu::util::DeviceExt;
-pub const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 3] =
-    wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,6=>Float32x2];
-pub const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![2=>Float32x3,3=>Float32x3,8=>Float32x3,9=>Float32x3,4=>Float32x3,5=>Float32,7=>Float32x3];
+pub const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 4] =
+    wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,6=>Float32x2,10=>Uint32];
+pub const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![2=>Float32x3,3=>Float32x3,8=>Float32x3,9=>Float32x3,4=>Float32x3,5=>Float32,7=>Float32x3,11=>Uint32];
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Vertex {
     position: [f32; 3],
     normal: [f32; 3],
     uv: [f32; 2],
+    /// The vertex's mesh (sub-object) index, for the instance's hidden mask.
+    mesh: u32,
 }
 const BUFFER_LAYOUTS: [wgpu::VertexBufferLayout<'static>; 2] = [
     wgpu::VertexBufferLayout {
@@ -65,7 +67,7 @@ pub fn prepare(model: &LoadedModel) -> Plan {
         indices: vec![],
         batches: vec![],
     };
-    for mesh in &model.meshes {
+    for (mesh_index, mesh) in model.meshes.iter().enumerate() {
         let base = out.vertices.len() as u32;
         // Recolor_Asset: the name after the hierarchy's "." starts with HOUSECOLOR.
         let short = mesh.name.split_once('.').map_or(&*mesh.name, |(_, m)| m);
@@ -77,6 +79,7 @@ pub fn prepare(model: &LoadedModel) -> Plan {
                 position: [p[0], p[2], p[1]],
                 normal: [n[0], n[2], n[1]],
                 uv: mesh.material.as_ref().map_or([0.0; 2], |m| m.uvs[i]),
+                mesh: mesh_index as u32,
             });
         }
         let mut first = 0;
@@ -495,6 +498,7 @@ mod tests {
                 position: [0.0; 3],
                 normal: [0.0; 3],
                 uv: [0.25, 0.75],
+                mesh: 7,
             }],
             indices: vec![0, 0, 0],
             batches: vec![],
@@ -511,7 +515,8 @@ mod tests {
                 bits[5],
                 bits[4],
                 0.25f32.to_bits(),
-                0.75f32.to_bits()
+                0.75f32.to_bits(),
+                7
             ]
         );
         assert_eq!(plan.indices, [0, 0, 0]);
@@ -551,6 +556,10 @@ mod tests {
                     kind: naga::ScalarKind::Float,
                     width: 4,
                 }) => wgpu::VertexFormat::Float32,
+                naga::TypeInner::Scalar(naga::Scalar {
+                    kind: naga::ScalarKind::Uint,
+                    width: 4,
+                }) => wgpu::VertexFormat::Uint32,
                 _ => panic!("unexpected vertex type"),
             };
             inputs.push((location, format));
@@ -563,14 +572,15 @@ mod tests {
             .collect();
         attributes.sort_by_key(|v| v.0);
         assert_eq!(inputs, attributes);
-        assert_eq!(size_of::<Vertex>(), 32);
-        assert_eq!(size_of::<crate::terrain::Instance>(), 76);
+        assert_eq!(size_of::<Vertex>(), 36);
+        assert_eq!(size_of::<crate::terrain::Instance>(), 80);
         assert_eq!(
             VERTEX_ATTRIBUTES.map(|a| a.offset),
             [
                 std::mem::offset_of!(Vertex, position) as u64,
                 std::mem::offset_of!(Vertex, normal) as u64,
-                std::mem::offset_of!(Vertex, uv) as u64
+                std::mem::offset_of!(Vertex, uv) as u64,
+                std::mem::offset_of!(Vertex, mesh) as u64
             ]
         );
         let mut bindings = vec![];
@@ -586,8 +596,13 @@ mod tests {
                         size_of::<[[f32; 4]; 19]>() as u32,
                         vec![0, 16, 32, 48, 64, 80, 192],
                     )
-                } else {
+                } else if binding.group == 1 {
                     (48, (0..48).step_by(16).collect())
+                } else if binding.binding == 12 {
+                    (656, vec![0, 640])
+                } else {
+                    assert_eq!(binding.binding, 13);
+                    (176, vec![0])
                 };
                 assert_eq!(span, expected);
                 assert_eq!(
@@ -597,19 +612,12 @@ mod tests {
             }
         }
         bindings.sort();
-        assert_eq!(
-            bindings,
-            [
-                (0, 0),
-                (1, 0),
-                (1, 1),
-                (1, 2),
-                (2, 0),
-                (2, 1),
-                (2, 2),
-                (2, 3)
-            ]
-        );
+        let expected: Vec<_> = [(0, 0)]
+            .into_iter()
+            .chain((0..3).map(|b| (1, b)))
+            .chain((0..15).map(|b| (2, b)))
+            .collect();
+        assert_eq!(bindings, expected);
     }
 }
 

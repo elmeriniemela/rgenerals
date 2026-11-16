@@ -11,10 +11,11 @@ The target is a USA skirmish indistinguishable from the original to a human
 player, including AI, controls, visuals, effects, animation and audio
 (D32 in [DECISIONS](DECISIONS.md)).
 
-The immediate task is per-condition animations and sub-object visibility for USA
-units and structures: each matched ConditionState's Animation, AnimationMode,
-TransitionState and HideSubObject/ShowSubObject; more model condition flags (MOVING,
-firing, construction, doors) follow, then shadows that follow animated poses.
+The immediate task is per-condition animations for USA units and structures:
+each matched ConditionState's Animation, AnimationMode and TransitionState, including
+visibility on animated models and visibility persistence when reusing a render
+object. More model condition flags (MOVING, firing, construction, doors) follow,
+then upgrade visibility overrides and shadows that follow animated poses.
 
 ## First reads
 
@@ -28,9 +29,9 @@ firing, construction, doors) follow, then shadows that follow animated poses.
 
 ## Acceptance
 
-- Port per-state animation switching, transitions and sub-object hiding as the
-  original does for USA objects. Keep graphics and client state outside the
-  authoritative core.
+- Port per-state animation switching, transitions and animated sub-object visibility
+  as the original does for USA objects. Keep graphics and client state outside the
+  authoritative core. Remove the static mask's 32-mesh limit when extending it.
 - Verify source-derived cases and Tournament Desert integration headlessly with
   focused tests, formatting and Clippy; document remaining terrain boundaries.
 - Keep subsequent tasks within USA skirmish parity, including remaining terrain

@@ -309,7 +309,8 @@ state set sharing the most of the object's flags, then the one with the fewest f
 the object lacks, trying each state's sets last first. The viewer derives DAMAGED,
 REALLYDAMAGED or RUBBLE from the body damage state (`Drawable::setBodyDamageState`;
 fogged ghosts use their frozen health), NIGHT under the map's night lighting, and
-POWER_PLANT_UPGRADED once the upgrade completes. Every non-default condition model
+POWER_PLANT_UPGRADED once the upgrade completes, and WEAPONSET_PLAYER_UPGRADE
+for an upgraded weapon set on a visible object. Every non-default condition model
 loads up front, so a damaged power plant draws ABPWRPLANT_D and a burning one
 ABPWRPLANT_E.
 
@@ -318,7 +319,24 @@ the matching over the power plant's states, and
 `stock_power_plant_condition_models_parse` checks the stock parse and model. Animated
 (posed) templates keep their base model; other condition flags (MOVING, firing,
 construction, SNOW, garrison and door states), per-state animations, transitions and
-hide/show sub-objects are not ported for model selection.
+upgrade-driven visibility overrides remain unported.
+
+Static matched states apply HideSubObject/ShowSubObject with the original
+`parseShowHideSubObject` inheritance: names are case-insensitive, repeated names
+replace their hide bit in place, and None clears the inherited list. As in
+`doHideShowSubObjs`/`doHideShowBoneSubObjs`, a named mesh and meshes attached to
+its bone's descendants change visibility in list order; meshes sharing its bone
+are not descendants. Orphan fog ghosts use their matched state's visibility too.
+The client uploads a per-instance mask for the first 32 meshes; larger models,
+animated models, additional draw modules, UpgradeSubObject overrides and visibility
+persistence between states on a reused render object remain boundaries.
+
+Source-derived synthetic assertions in
+`named_templates_share_cached_data_and_reject_unknown_blocks` cover inheritance,
+aliases, replacement and clearing. `hide_show_subobjects_follow_descendants_and_order`
+checks descendant propagation and overrides with synthetic hierarchy/name inputs
+on locally loaded meshes. The material-layout and shader validation tests check
+the host/shader mask inputs headlessly; these are not graphical runtime evidence.
 
 ## Shadows
 

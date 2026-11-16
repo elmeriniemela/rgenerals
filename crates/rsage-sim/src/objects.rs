@@ -776,7 +776,7 @@ pub struct DrawData {
     /// lines add sets) and Model (inherited from DefaultConditionState when absent),
     /// for `W3DModelDrawModuleData::findBestInfo`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub condition_models: Vec<(Vec<Vec<String>>, String)>,
+    pub condition_models: Vec<ConditionModel>,
     /// IgnoreConditionStates: flags cleared before matching.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ignore_conditions: Vec<String>,
@@ -787,6 +787,17 @@ pub struct DrawData {
     /// TurretArtAngle and TurretArtPitch (radians).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turret: Option<DrawTurret>,
+}
+/// One `ModelConditionInfo` for model selection.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionModel {
+    /// `m_conditionsYesVec`: the state's flag sets.
+    pub flags: Vec<Vec<String>>,
+    pub model: String,
+    /// `m_hideShowVec`: lowercase sub-object names and whether they are hidden.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hide_show: Vec<(String, bool)>,
 }
 /// `ModelConditionInfo::TurretInfo` of the main turret.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
