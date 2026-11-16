@@ -227,6 +227,16 @@ impl World {
                 self.boundary(id, "spectre: gunner template not prepared");
             }
         }
+        self.objects[index]
+            .as_mut()
+            .unwrap()
+            .conditions
+            .jet_afterburner = true;
+        self.objects[index]
+            .as_mut()
+            .unwrap()
+            .conditions
+            .spectre_door_open = Some(false);
         self.objects[index].as_mut().unwrap().spectre = Some(Run {
             state: State::Inserting,
             center: at,
@@ -325,6 +335,16 @@ impl World {
             }
             if run.state == State::Inserting && distance < d.orbit_radius {
                 run.state = State::Orbiting;
+                self.objects[index]
+                    .as_mut()
+                    .unwrap()
+                    .conditions
+                    .jet_afterburner = false;
+                self.objects[index]
+                    .as_mut()
+                    .unwrap()
+                    .conditions
+                    .spectre_door_open = Some(true);
                 run.escape = self.tick + d.orbit_frames;
                 if let Some(gi) = gunner.and_then(|id| self.index(id)) {
                     self.objects[gi].as_mut().unwrap().paralyzed_until = 0;
@@ -342,6 +362,16 @@ impl World {
                 }
                 self.objects[index].as_mut().unwrap().portable_rider = None;
                 run.state = State::Departing;
+                self.objects[index]
+                    .as_mut()
+                    .unwrap()
+                    .conditions
+                    .jet_afterburner = true;
+                self.objects[index]
+                    .as_mut()
+                    .unwrap()
+                    .conditions
+                    .spectre_door_open = Some(false);
                 self.spectre_move(
                     id,
                     [

@@ -18,8 +18,11 @@ fn floats(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
 fn hierarchy(pivots: &[u8], n: u32) -> Vec<u8> {
+    hierarchy_named("SKL", pivots, n)
+}
+fn hierarchy_named(hierarchy_name: &str, pivots: &[u8], n: u32) -> Vec<u8> {
     let mut h = words(&[0x40001]);
-    h.extend(name("SKL", 16));
+    h.extend(name(hierarchy_name, 16));
     h.extend(words(&[n]));
     h.extend([0; 12]);
     let mut data = chunk(0x101, &h, false);
@@ -412,9 +415,12 @@ fn per_triangle_textures_and_duplicate_stages_are_checked() {
 }
 
 fn raw_animation(channels: &[Vec<u8>], frames: u32) -> Vec<u8> {
+    raw_animation_named("SKL", channels, frames)
+}
+fn raw_animation_named(hierarchy_name: &str, channels: &[Vec<u8>], frames: u32) -> Vec<u8> {
     let mut h = words(&[0x40001]);
     h.extend(name("IDLE", 16));
-    h.extend(name("SKL", 16));
+    h.extend(name(hierarchy_name, 16));
     h.extend(words(&[frames, 30]));
     let mut data = chunk(0x201, &h, false);
     for c in channels {
@@ -756,6 +762,102 @@ fn stock_usa_compressed_idle_and_command_center_visibility_sample_headlessly() {
                 sampled.visible, workspace.visibility[mesh.bone],
                 "{}",
                 mesh.name
+            );
+        }
+    }
+}
+
+/// Source-derived HAnim NumNodes comes from its declared tree, while HTree uses
+/// common pivot indices on the target. Missing source trees still reject.
+#[test]
+fn animation_reuse_verifies_the_declared_hierarchy_and_keeps_source_bounds() {
+    let temp = Temp(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/test-animation-reuse/{}",
+        std::process::id()
+    )));
+    let zh = temp.0.join("zh");
+    let generals = temp.0.join("generals");
+    fs::create_dir_all(zh.join("art/w3d")).unwrap();
+    fs::create_dir_all(&generals).unwrap();
+    fs::write(zh.join("art/w3d/skn.w3d"), model(1, 2)).unwrap();
+    let mut pivots = pivot("root", u32::MAX, [0.0; 3]);
+    pivots.extend(pivot("child", 0, [1.0, 2.0, 3.0]));
+    let mut target_pivots = pivots.clone();
+    target_pivots.extend(pivot("target_only", 1, [0.0, 5.0, 0.0]));
+    fs::write(zh.join("art/w3d/skl.w3d"), hierarchy(&target_pivots, 3)).unwrap();
+    fs::write(
+        zh.join("art/w3d/other.w3d"),
+        hierarchy_named("OTHER", &pivots, 2),
+    )
+    .unwrap();
+    let mut channel = [0u16, 1, 1, 0, 1, 0]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect::<Vec<_>>();
+    channel.extend(floats(&[1.0, 2.0]));
+    let clip_path = zh.join("art/w3d/reuse.w3d");
+    fs::write(
+        &clip_path,
+        raw_animation_named("OTHER", &[channel.clone()], 2),
+    )
+    .unwrap();
+    let mount = || {
+        VirtualFileSystem::mount(
+            &profile::audit(&generals, &zh, "synthetic cross-hierarchy clip".into())
+                .unwrap()
+                .profile,
+        )
+        .unwrap()
+    };
+    let vfs = mount();
+    let target = w3d::load(&vfs, "art/w3d/skn.w3d").unwrap();
+    let clip = w3d::animation::load(&vfs, "art/w3d/reuse.w3d", &target).unwrap();
+    assert_eq!(clip.clip.pivot_count, Some(2));
+    assert_eq!(
+        clip.hierarchy_file.as_ref().unwrap().path,
+        "art/w3d/other.w3d"
+    );
+    assert_eq!(clip.hierarchy_file.as_ref().unwrap().sha256.len(), 64);
+    assert_eq!(
+        w3d::animation::sample(&target, &clip.clip, 1.0)
+            .unwrap()
+            .meshes[0]
+            .positions[0],
+        [3.0, 2.0, 3.0]
+    );
+    // Target pivot 2 exists, but no channel may reference it in a two-pivot source.
+    channel[8..10].copy_from_slice(&2u16.to_le_bytes());
+    fs::write(&clip_path, raw_animation_named("OTHER", &[channel], 2)).unwrap();
+    assert!(w3d::animation::load(&mount(), "art/w3d/reuse.w3d", &target).is_err());
+    fs::remove_file(zh.join("art/w3d/other.w3d")).unwrap();
+    assert!(w3d::animation::load(&mount(), "art/w3d/reuse.w3d", &target).is_err());
+}
+/// Local integration: reached USA damaged/upgrade models reuse their base clips
+/// even when the source and target hierarchy names/counts differ.
+#[test]
+fn stock_usa_damaged_aircraft_and_battle_drone_reuse_their_original_clips() {
+    let Some(path) = profile::local() else { return };
+    let vfs = VirtualFileSystem::mount(&profile::Profile::load(&path).unwrap()).unwrap();
+    for (model, animation) in [
+        ("avchinook_d", "avchinook"),
+        ("avcomanche_d", "avcomanche"),
+        ("avcargopln_d1", "avcargopln_d"),
+        ("avsentry_d1", "avsentry"),
+        ("avbattledr_a", "avbattledr_a1"),
+        ("avbattledr_a", "avbattledr_a2"),
+    ] {
+        let model = w3d::load(&vfs, &format!("art/w3d/{model}.w3d")).unwrap();
+        let clip = w3d::animation::load(&vfs, &format!("art/w3d/{animation}.w3d"), &model).unwrap();
+        assert!(!clip.clip.hierarchy.eq_ignore_ascii_case(&model.hierarchy));
+        assert!(clip.clip.pivot_count.is_some());
+        for frame in [0.0, 1.5, clip.clip.frame_count.saturating_sub(1) as f32] {
+            let pose = w3d::animation::sample(&model, &clip.clip, frame).unwrap();
+            assert_eq!(pose.meshes.len(), model.meshes.len());
+            assert!(
+                pose.bounds_min
+                    .iter()
+                    .chain(&pose.bounds_max)
+                    .all(|v| v.is_finite())
             );
         }
     }

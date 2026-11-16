@@ -200,8 +200,13 @@ serialized stock vertex/channel arrays. It supports at most 512 requested sample
 and four million total sampled vertices per batch. Raw files are limited to 32 MiB,
 65,536 frames, 240 fps, 16,384 channels and eight million decoded scalar values.
 The reader accepts 4.1 raw X/Y/Z and quaternion channels, raw bit visibility and the
-compressed formats below. Euler channels, pre-3.0 fixup, missing pivots and
-mismatched hierarchies still reject explicitly. This is bounded subset handling,
+compressed formats below. Cross-hierarchy clips resolve their declared skeleton
+through verified model/animation files or the VFS and validate channels against
+that source pivot count. HTree sampling applies channels by index to target pivots;
+source-only indices are ignored and target-only pivots retain base transforms.
+Separately loaded source skeletons retain path, source and SHA-256 provenance.
+Euler channels, pre-3.0 fixup, missing declared skeletons and out-of-source-range
+channels still reject explicitly. This is bounded subset handling,
 not original malformed-file recovery parity. Ranger idle visibility is implicitly
 true because that clip has no visibility channels.
 
@@ -363,8 +368,8 @@ reusing a model and reset it on model replacement. Their independent pose region
 apply visibility for every mesh, including indices above 31. Static fog snapshots
 still use a 32-bit fallback mask. Animated orphan fog snapshots, fully frozen fog
 poses, bone-attached/specialized draw modules, UpgradeSubObject overrides,
-condition-specific and alternate turret bones, and the remaining aircraft/weapon
-condition flags remain boundaries. Shadow volumes still use bind geometry.
+condition-specific and alternate turret bones, and remaining transport/freefall
+and weapon condition flags remain boundaries. Shadow volumes still use bind geometry.
 
 Source-derived synthetic tests in `draw_state::tests` cover transition completion,
 interruption, waits, animation modes/endpoints, start-frame precedence, shared phase,
@@ -379,10 +384,13 @@ restart and checksum independence. Shader/layout checks remain headless; this is
 source-derived and local integration evidence, without graphical or stock-executable
 runtime verification. Missing clips and any unsupported channel formats are reported
 and retain the available animation or bind pose; supported compressed and bit
-channels use the [shared sampler](#compressed-animation-and-visibility). Reusing
-clips across different hierarchy names on damaged Chinook, Comanche, cargo-plane
-and Sentry models, and Battle Drone upgrade clips, remains rejected, unlike the
-original's bone-index sampling.
+channels use the [shared sampler](#compressed-animation-and-visibility). The source-derived synthetic tests
+`cross_hierarchy_sampling_intersects_pivots_without_retargeting_names` and
+`animation_reuse_verifies_the_declared_hierarchy_and_keeps_source_bounds` cover
+source/target pivot intersections, provenance and malformed channels. Local
+integration `stock_usa_damaged_aircraft_and_battle_drone_reuse_their_original_clips`
+loads damaged Chinook, Comanche, cargo-plane and Sentry clips and both Battle Drone
+upgrade clips through their declared skeletons.
 
 ## Shadows
 

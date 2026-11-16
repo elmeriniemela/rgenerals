@@ -384,6 +384,7 @@ impl<W: World> Bound<'_, '_, W> {
     }
     /// JetTakeoffOrLandingState(landing)::onExit: the space stays, the runway goes.
     pub(super) fn jet_landing_exit(&mut self) {
+        self.effects.jet_afterburner = Some(false);
         if let Some(m) = self.motion.as_deref_mut() {
             self.ai.jet.as_mut().unwrap().takeoff_follow.exit(m);
             m.mover.ignored_obstacle = 0;
@@ -607,9 +608,12 @@ impl<W: World> Bound<'_, '_, W> {
             }
             j.pause.reset_timer = true;
         }
-        // Afterburners are model conditions and sounds only.
+        let afterburners = !j.pause.afterburners;
         j.pause.afterburners = true;
         let (when, transfer) = (j.pause.when, j.pause.when_transfer);
+        if afterburners {
+            self.effects.jet_afterburner = Some(true);
+        }
         if now >= transfer {
             self.effects.transfer_runway = true;
         }
@@ -694,6 +698,7 @@ impl<W: World> Bound<'_, '_, W> {
     }
     /// JetTakeoffOrLandingState(takeoff)::onExit.
     pub(super) fn jet_takeoff_exit(&mut self) {
+        self.effects.jet_afterburner = Some(false);
         let dead = self.world.effectively_dead(self.id);
         if let Some(m) = self.motion.as_deref_mut() {
             self.ai.jet.as_mut().unwrap().takeoff_follow.exit(m);

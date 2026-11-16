@@ -148,6 +148,7 @@ pub(super) fn decode(root: &Chunk<'_>) -> Result<Clip> {
         channels,
         bit_channels,
         flavor: Some(flavor),
+        pivot_count: None,
     })
 }
 fn filter(index: u8) -> f32 {

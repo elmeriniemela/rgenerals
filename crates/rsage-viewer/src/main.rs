@@ -1577,6 +1577,58 @@ mod installed_team_preparation {
         );
     }
 
+    /// Local integration of JetAIUpdate's source-timed presentation setters.
+    #[test]
+    fn usa_takeoff_publishes_exhaust_and_afterburner_conditions() {
+        let profile = rsage_assets::profile::local().expect("installed stock profile");
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let object = |id, unit, position| {
+            serde_json::json!({
+                "id": id, "player": 1, "unit": unit, "position": position,
+                "module_tags": null, "aim_inputs": {"relative_angle": 0.0, "aim_delta": 0.0, "preventing_aim": false}
+            })
+        };
+        let prepared = rsage_scenario::load_value(vfs, serde_json::json!({
+            "schema_version": 2, "rules": rsage_sim::RULES, "content_fingerprint": vfs.fingerprint,
+            "seed": 1, "tick_limit": 1100,
+            "terrain": {"map": "maps/tournament desert/tournament desert.map", "active_boundary": 0},
+            "objects": [object(1, "AmericaAirfield", [450.0, 500.0, 43.75]),
+                object(2, "AmericaPowerPlant", [450.0, 750.0, 41.25])],
+            "messages": [
+                {"tick": 0, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [1]}},
+                {"tick": 5, "player": 1, "message": {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 1}},
+                {"tick": 780, "player": 1, "message": {"type": "create_selected_group", "new_group": true, "objects": [3]}},
+                {"tick": 781, "player": 1, "message": {"type": "do_move_to", "position": [1100.0, 600.0, 0.0]}}],
+            "construction": {"players": [{"player": 1, "money": 5000}], "shroud_disabled": true}
+        })).unwrap();
+        let mut player = crate::playback::Playback::new(prepared, false);
+        let mut afterburner_seen = false;
+        let mut exhaust_seen = false;
+        for tick in 0..1100 {
+            player.single_step();
+            if let Some(object) = player.world.core().object(3) {
+                let c = &object.conditions;
+                if tick == 700 {
+                    assert!(!c.jet_exhaust && !c.jet_afterburner, "parked aircraft");
+                }
+                afterburner_seen |= c.jet_afterburner;
+                exhaust_seen |= c.jet_exhaust;
+                if tick == 1050 {
+                    assert!(
+                        c.jet_exhaust && !c.jet_afterburner,
+                        "airborne after takeoff exit"
+                    );
+                }
+            }
+        }
+        assert!(
+            afterburner_seen,
+            "pause-before-takeoff enables afterburners"
+        );
+        assert!(exhaust_seen, "airborne motion enables exhaust");
+    }
+
     fn lifecycle_world(
         vfs: &rsage_assets::vfs::VirtualFileSystem,
     ) -> (crate::playback::Playback, crate::terrain::View) {

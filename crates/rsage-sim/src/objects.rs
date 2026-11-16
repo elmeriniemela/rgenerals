@@ -1114,6 +1114,18 @@ pub struct Conditions {
     pub front_crushed: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub back_crushed: bool,
+    /// JetAIUpdate's published pre-base-AI exhaust predicate.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub jet_exhaust: bool,
+    /// JetAIUpdate/SpectreGunshipUpdate friend_enableAfterburners events.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub jet_afterburner: bool,
+    /// HelicopterSlowDeathUpdate's ground-impact state.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub special_damaged: bool,
+    /// Spectre's orbit opens the gun door; insertion/departure closes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spectre_door_open: Option<bool>,
 }
 /// A place where the original would continue into a subsystem not ported yet.
 /// Diagnostic only: not part of authoritative state or checksums.
@@ -5635,6 +5647,17 @@ impl World {
         // JetAIUpdate::update starts with getProducerLocation, then its idle branch.
         self.jet_producer_location(index);
         self.jet_idle_update(index);
+        // JetAIUpdate publishes this after its idle branch and before base AI can
+        // change locomotion/velocity. Do not reconstruct it from post-frame speed.
+        if let Some(jet) = self.objects[index].as_ref().unwrap().jet {
+            let id = self.objects[index].as_ref().unwrap().actor.id;
+            let moving = self.physics.get(&id).is_some_and(|(_, p)| {
+                let v = p.snapshot().velocity;
+                (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt() > 0.0
+            });
+            self.objects[index].as_mut().unwrap().conditions.jet_exhaust =
+                moving && jet.allow_air_loco;
+        }
         self.jet_attack_locomotor(index);
         let id = self.objects[index].as_ref().unwrap().actor.id;
         if self.objects[index]
@@ -6361,6 +6384,11 @@ impl World {
             let ground = self.ground_height(position[0], position[1]);
             if position[2] <= ground + 1.0 {
                 h.hit_ground_frame = now;
+                self.objects[index]
+                    .as_mut()
+                    .unwrap()
+                    .conditions
+                    .special_damaged = true;
                 if let Some(ocl) = &heli.ocl_hit_ground {
                     self.create_ocl(ocl, id);
                 }
@@ -6672,6 +6700,13 @@ impl World {
             self.jet_rehome(id);
         }
         let Some(index) = self.index(id) else { return };
+        if let Some(on) = effects.jet_afterburner {
+            self.objects[index]
+                .as_mut()
+                .unwrap()
+                .conditions
+                .jet_afterburner = on;
+        }
         if let Some(allow) = effects.jet_air_loco {
             if let Some(j) = &mut self.objects[index].as_mut().unwrap().jet {
                 j.allow_air_loco = allow;

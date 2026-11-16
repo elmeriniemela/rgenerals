@@ -78,6 +78,10 @@ pub struct Clip {
     pub bit_channels: Vec<BitChannel>,
     /// None for raw clips; 0 is timecoded, 1 adaptive delta.
     pub flavor: Option<u16>,
+    /// HRaw/CompressedAnimClass::NumNodes from the clip's declared hierarchy.
+    /// None for a decoded clip not yet bound through the verified VFS.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pivot_count: Option<usize>,
 }
 pub fn decode(data: &[u8]) -> Result<Clip> {
     if data.is_empty() || data.len() > MAX_BYTES {
@@ -187,16 +191,36 @@ pub fn decode(data: &[u8]) -> Result<Clip> {
         channels,
         bit_channels,
         flavor: None,
+        pivot_count: None,
     })
 }
 #[derive(Debug, Serialize)]
 pub struct LoadedClip {
+    /// Verified hierarchy file when it differs from the model's loaded hierarchy.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hierarchy_file: Option<HierarchyFile>,
     pub content_fingerprint: String,
     pub path: String,
     pub source: Source,
     pub bytes: usize,
     pub sha256: String,
     pub clip: Clip,
+}
+#[derive(Debug, Serialize)]
+pub struct HierarchyFile {
+    pub path: String,
+    pub source: Source,
+    pub sha256: String,
+}
+fn declared_pivots(data: &[u8], name: &str) -> Result<Option<usize>> {
+    let roots = chunks(data, 0, &mut 16_384)?;
+    for chunk in roots.iter().filter(|c| c.id == 0x100) {
+        let tree = super::hierarchy(chunk)?;
+        if tree.name.eq_ignore_ascii_case(name) {
+            return Ok(Some(tree.pivots.len()));
+        }
+    }
+    Ok(None)
 }
 pub fn hierarchy(model: &LoadedModel) -> Result<&Hierarchy> {
     model
@@ -213,25 +237,55 @@ pub fn load(vfs: &VirtualFileSystem, path: &str, model: &LoadedModel) -> Result<
         return Err(Error("animation stored size limit".into()));
     }
     let data = vfs.read(&path)?;
-    let clip = decode(&data)?;
+    let mut clip = decode(&data)?;
     let tree = hierarchy(model)?;
-    if !clip.hierarchy.eq_ignore_ascii_case(&tree.name) {
-        return Err(Error("animation/model hierarchy mismatch".into()));
-    }
-    if clip
-        .channels
+    // HLodClass::Set_Animation does not compare hierarchy names. HAnim loads its
+    // own NumNodes, and HTree applies their common pivot indices to the target.
+    let mut hierarchy_file = None;
+    let count = if clip.hierarchy.eq_ignore_ascii_case(&tree.name) {
+        tree.pivots.len()
+    } else if let Some(count) = model
+        .files
         .iter()
-        .any(|c| usize::from(c.pivot) >= tree.pivots.len())
+        .flat_map(|f| &f.document.hierarchies)
+        .find(|h| h.name.eq_ignore_ascii_case(&clip.hierarchy))
+        .map(|h| h.pivots.len())
+    {
+        count
+    } else if let Some(count) = declared_pivots(&data, &clip.hierarchy)? {
+        count
+    } else {
+        let path = normalize_path(&format!(
+            "art/w3d/{}.w3d",
+            clip.hierarchy.to_ascii_lowercase()
+        ))?;
+        let source = vfs.source(&path)?.clone();
+        if source.size > MAX_BYTES as u64 {
+            return Err(Error("animation hierarchy stored size limit".into()));
+        }
+        let bytes = vfs.read(&path)?;
+        let count = declared_pivots(&bytes, &clip.hierarchy)?
+            .ok_or_else(|| Error("animation declared hierarchy missing".into()))?;
+        hierarchy_file = Some(HierarchyFile {
+            path,
+            source,
+            sha256: hash(&bytes),
+        });
+        count
+    };
+    clip.pivot_count = Some(count);
+    if clip.channels.iter().any(|c| usize::from(c.pivot) >= count)
         || clip
             .bit_channels
             .iter()
-            .any(|c| usize::from(c.pivot) >= tree.pivots.len())
+            .any(|c| usize::from(c.pivot) >= count)
     {
         return Err(Error(
-            "animation pivot outside hierarchy unsupported".into(),
+            "animation pivot outside declared hierarchy unsupported".into(),
         ));
     }
     Ok(LoadedClip {
+        hierarchy_file,
         content_fingerprint: vfs.fingerprint.clone(),
         path,
         source,
@@ -280,8 +334,14 @@ fn transforms_into(
     if !frame.is_finite() || frame.abs() > 1_000_000.0 {
         return Err(Error("animation sample frame limit".into()));
     }
-    if !clip.hierarchy.eq_ignore_ascii_case(&tree.name) || tree.pivots.is_empty() {
-        return Err(Error("animation hierarchy mismatch/empty".into()));
+    if tree.pivots.is_empty()
+        || (clip.pivot_count.is_none() && !clip.hierarchy.eq_ignore_ascii_case(&tree.name))
+    {
+        return Err(Error("unbound animation hierarchy mismatch/empty".into()));
+    }
+    let source_pivots = clip.pivot_count.unwrap_or(tree.pivots.len());
+    if source_pivots == 0 || source_pivots > MAX_PIVOTS {
+        return Err(Error("animation pivot count limit".into()));
     }
     let mut sampled = if clip.flavor.is_some() {
         frame.max(0.0) as i32
@@ -295,19 +355,29 @@ fn transforms_into(
     workspace.nodes.resize(tree.pivots.len(), [None; 4]);
     let nodes = &mut workspace.nodes;
     for (index, c) in clip.channels.iter().enumerate() {
-        let node = nodes
-            .get_mut(usize::from(c.pivot))
-            .ok_or_else(|| Error("animation pivot outside hierarchy unsupported".into()))?;
-        node[if c.kind == 6 { 3 } else { usize::from(c.kind) }] = Some(index); // original last assignment wins
+        let pivot = usize::from(c.pivot);
+        if pivot >= source_pivots {
+            return Err(Error(
+                "animation pivot outside declared hierarchy unsupported".into(),
+            ));
+        }
+        // The target may have fewer pivots than the animation skeleton.
+        if let Some(node) = nodes.get_mut(pivot) {
+            node[if c.kind == 6 { 3 } else { usize::from(c.kind) }] = Some(index);
+        }
     }
     workspace.visibility.clear();
     workspace.visibility.resize(tree.pivots.len(), true);
     for channel in &clip.bit_channels {
-        let value = workspace
-            .visibility
-            .get_mut(usize::from(channel.pivot))
-            .ok_or_else(|| Error("animation visibility pivot outside hierarchy".into()))?;
-        if channel.pivot != 0 {
+        let pivot = usize::from(channel.pivot);
+        if pivot >= source_pivots {
+            return Err(Error(
+                "animation visibility pivot outside declared hierarchy".into(),
+            ));
+        }
+        if pivot != 0
+            && let Some(value) = workspace.visibility.get_mut(pivot)
+        {
             *value = channel.value(sampled);
         }
     }
@@ -368,6 +438,7 @@ pub fn bind_clip(model: &LoadedModel) -> Result<Clip> {
         channels: vec![],
         bit_channels: vec![],
         flavor: None,
+        pivot_count: Some(tree.pivots.len()),
     })
 }
 /// The pivot index of a bone by name (`HTreeClass::Get_Bone_Index`; 0 when absent).
@@ -478,6 +549,73 @@ pub struct Inspection<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Source-derived HTree index intersection in both size directions. Target-only
+    /// pivots keep their base transforms and source-only channels are not visited.
+    #[test]
+    fn cross_hierarchy_sampling_intersects_pivots_without_retargeting_names() {
+        let pivot = |name: &str, parent, translation| Pivot {
+            name: name.into(),
+            parent,
+            translation,
+            quaternion: [0.0, 0.0, 0.0, 1.0],
+        };
+        let mut tree = Hierarchy {
+            name: "DAMAGED".into(),
+            version: 0x40001,
+            pivots: vec![
+                pivot("root", None, [0.0; 3]),
+                pivot("different_name", Some(0), [10.0, 0.0, 0.0]),
+                pivot("target_only", Some(1), [0.0, 5.0, 0.0]),
+            ],
+        };
+        let mut clip = Clip {
+            version: 0x40001,
+            name: "SOURCE.TEST".into(),
+            hierarchy: "SOURCE".into(),
+            frame_count: 2,
+            frame_rate: 30,
+            flavor: None,
+            pivot_count: Some(2),
+            channels: vec![Channel {
+                first: 0,
+                last: 1,
+                kind: 0,
+                pivot: 1,
+                vector_len: 1,
+                ignored_trailing_bytes: 0,
+                data: vec![2.0, 4.0],
+                timecodes: vec![],
+                interpolated: false,
+            }],
+            bit_channels: vec![],
+        };
+        for flavor in [None, Some(1)] {
+            clip.flavor = flavor;
+            clip.channels[0].interpolated = flavor.is_some();
+            let (_, transforms) = super::transforms(&clip, &tree, 0.0).unwrap();
+            assert_eq!(transforms[1][0][3], 12.0);
+            assert_eq!(transforms[2][0][3], 12.0);
+            assert_eq!(transforms[2][1][3], 5.0);
+        }
+        clip.pivot_count = Some(3);
+        clip.channels[0].pivot = 2;
+        tree.pivots.pop();
+        let (_, transforms) = super::transforms(&clip, &tree, 0.0).unwrap();
+        assert_eq!(
+            transforms[1][0][3], 10.0,
+            "a channel beyond the target is not read"
+        );
+        clip.pivot_count = Some(2);
+        assert!(
+            super::transforms(&clip, &tree, 0.0).is_err(),
+            "source channel bounds still apply"
+        );
+        clip.pivot_count = None;
+        assert!(
+            super::transforms(&clip, &tree, 0.0).is_err(),
+            "cross-hierarchy sampling requires verified source binding"
+        );
+    }
     /// Source-derived raw HTree rounding, last channel assignment, root visibility,
     /// independent child visibility and Capture_Update forcing a controlled bone on.
     #[test]
@@ -513,6 +651,7 @@ mod tests {
             frame_count: 4,
             frame_rate: 30,
             flavor: None,
+            pivot_count: None,
             channels: vec![],
             bit_channels: vec![bits(0, 0), bits(1, 0xff), bits(1, 1)],
         };

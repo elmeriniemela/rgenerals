@@ -562,6 +562,8 @@ pub struct Effects {
     pub stop_rappellers: Vec<u32>,
     /// JetAIUpdate `friend_setAllowAirLoco` (and the forced taxiing set).
     pub jet_air_loco: Option<bool>,
+    /// JetAIUpdate::friend_enableAfterburners: a persistent model condition event.
+    pub jet_afterburner: Option<bool>,
     /// JetOrHeliTaxiState(TO_PARKING): `reloadCountermeasures` at once.
     pub reload_countermeasures: bool,
     /// JetOrHeliCirclingDeadAirfieldState: a frame of OutOfAmmoDamagePerSecond, then

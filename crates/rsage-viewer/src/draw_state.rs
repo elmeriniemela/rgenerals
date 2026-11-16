@@ -431,6 +431,22 @@ impl Binding {
                 }
             }
             if let Some(c) = conditions.get(index) {
+                if c.jet_exhaust {
+                    flags.push("JETEXHAUST");
+                }
+                if c.jet_afterburner {
+                    flags.push("JETAFTERBURNER");
+                }
+                if c.special_damaged {
+                    flags.push("SPECIAL_DAMAGED");
+                }
+                if let Some(open) = c.spectre_door_open {
+                    flags.push(if open {
+                        "DOOR_1_OPENING"
+                    } else {
+                        "DOOR_1_CLOSING"
+                    });
+                }
                 if c.constructing {
                     flags.push("ACTIVELY_CONSTRUCTING");
                 }

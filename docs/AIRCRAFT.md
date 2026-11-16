@@ -169,9 +169,11 @@ attack, Patriot misses, SLUGGISH return and reload) and `aircraft::stealth_fight
 
 Better-parking-space reassignment, aircraft carriers,
 landing on an airfield (`doLandingCommand`), the minimum-height draw
-offset, JETEXHAUST conditions, lockon; in the death spiral the blade bone position
-(blade debris start at the copter), tree collisions (helicopters and jets), bridge layers, the smoke trail, FX lists and sounds. The Comanche is a static model (no rotor animation); its canopy's
-environment mapping is drawn with stored UVs and later material passes are skipped.
+offset, lockon; in the death spiral the blade bone position
+(blade debris start at the copter), tree collisions (helicopters and jets), bridge
+layers, the smoke trail, FX lists and sounds. The Comanche uses condition-selected
+rotor clips, including its damaged model; its canopy's environment mapping is drawn
+with stored UVs and later material passes are skipped.
 
 ## Bunker Buster missiles
 
@@ -280,3 +282,20 @@ DamagePerSecond's share to everything within the damage radius, and leaves the b
 object at each pulse. Subset: the charge-up states are presentation only and skipped (the power's
 own recharge gates it), the damage radius is DamageRadiusScalar times 10 (the original scales the
 beam width), there is no mouse driving, and the viewer draws a plain column.
+
+## Aircraft draw conditions
+
+JetAIUpdate publishes JETEXHAUST after its producer/idle work and before base AI,
+using nonzero physics velocity and ALLOW_AIR_LOCO. Pause-before-takeoff enables
+JETAFTERBURNER once; takeoff/landing exits clear it. Interrupting the pause retains
+the original flag until another setter changes it. SpectreGunshipUpdate closes its
+gun door and enables afterburners during insertion/departure, then opens it and
+clears afterburners on entering orbit. HelicopterSlowDeathUpdate sets
+SPECIAL_DAMAGED at ground impact. These observations feed every live draw module
+without client timers or simulation feedback.
+
+Source-derived local integration: the headless viewer test
+`usa_takeoff_publishes_exhaust_and_afterburner_conditions` checks parked, takeoff
+and airborne flags. Damaged aircraft clip reuse is owned by
+[MODELS](MODELS.md#condition-models). Transport/parachute/freefall draw conditions
+and client FX/sounds remain outside this subset.
