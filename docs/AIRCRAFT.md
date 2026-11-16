@@ -217,11 +217,21 @@ StrafeWeaponFX and the delivery decal. Delivered objects set the
 `SpecialPowerCompletionDie` creator (see [SCRIPTS](SCRIPTS.md#faction-script-calls)).
 `ParachuteContain::onContaining` gives the rider `FREEFALL`; opening the canopy
 replaces it with `PARACHUTING` on rider and parachute. Removal on landing clears
-both rider conditions. The shared primary/auxiliary draw path consumes these
-flags. Source-derived local integration: the headless viewer test
+both rider conditions. If an airborne canopy dies, `ParachuteContain::onDie`
+releases its rider before the inherited death filter, applies `FreeFallDamagePercent`
+(default 50%) of maximum health as `FALLING` damage with `SPLATTED` death and the
+original attacker's identity, then wakes the rider's fall physics. Physics supplies
+`DISABLED_FREEFALL` and `FREEFALL` until ground contact, applies landing damage and
+clears the fall state. Deleting a canopy destroys any riders still contained.
+The shared primary/auxiliary draw path consumes these flags.
+Source-derived synthetic tests in `objects::payload::tests` cover airborne release,
+maximum-health damage, attacker attribution, death filters, landing and deletion;
+`physics::fall_flags_override_ground_sticking_and_clear_on_landing` covers both
+fall flags. Stock AmericaParachute is `UNATTACKABLE`; ordinary attacks cannot
+trigger this destruction path. Source-derived local integration: the headless viewer test
 `pilot_conditions_follow_canopy_opening_and_landing` follows a stock veteran
-Comanche's pilot through the two descent phases and ground release. Destruction
-of an airborne canopy, its rider damage and physical freefall remain unported.
+Comanche's pilot through the two descent phases and ground release;
+`aircraft::veteran_comanche_pilot_parachutes_down` covers ordinary canopy landing.
 Evidence: source-derived with stock-data `play` tests
 `aircraft::command_center_strike_powers` (A-10, Paradrop, Daisy Cutter through their
 Command Center buttons; the A-10's missiles fly at the target's given height, which

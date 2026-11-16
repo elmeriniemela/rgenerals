@@ -38,10 +38,10 @@ fn rejected_forces_preserve_motive_state_and_reset_keeps_source_expiry() {
     assert!(!p.motive(30));
 }
 
-/// ALLOW_TO_FALL lets a ground-stuck object fall from where it was created, and the
-/// first landing clears it.
+/// Source-derived: ALLOW_TO_FALL and IS_IN_FREEFALL each override ground sticking;
+/// the first landing clears both flags.
 #[test]
-fn allow_to_fall_drops_a_ground_stuck_object_until_it_lands() {
+fn fall_flags_override_ground_sticking_and_clear_on_landing() {
     let d = Definition {
         mass: 5.0,
         gravity: -1.0,
@@ -64,17 +64,21 @@ fn allow_to_fall_drops_a_ground_stuck_object_until_it_lands() {
     let mut stuck = Physics::new(d.clone()).unwrap();
     let r = stuck.step(1, [0.0, 0.0, 20.0], [1.0, 0.0], inputs, |_, _| 0.0);
     assert_eq!(r.position[2], 0.0);
-    let mut falling = Physics::new(d).unwrap();
-    falling.set_allow_to_fall(true);
-    let mut position = [0.0, 0.0, 20.0];
-    let mut frames = 0;
-    while position[2] > 0.0 {
-        frames += 1;
-        position = falling
-            .step(frames, position, [1.0, 0.0], inputs, |_, _| 0.0)
-            .position;
-        assert!(frames < 100);
+    for freefall in [false, true] {
+        let mut falling = Physics::new(d.clone()).unwrap();
+        falling.set_allow_to_fall(!freefall);
+        falling.set_in_freefall(freefall);
+        let mut position = [0.0, 0.0, 20.0];
+        let mut frames = 0;
+        while position[2] > 0.0 {
+            frames += 1;
+            position = falling
+                .step(frames, position, [1.0, 0.0], inputs, |_, _| 0.0)
+                .position;
+            assert!(frames < 100);
+        }
+        assert!(frames > 1);
+        assert!(!falling.snapshot().allow_to_fall);
+        assert!(!falling.snapshot().in_freefall);
     }
-    assert!(frames > 1);
-    assert!(!falling.snapshot().allow_to_fall);
 }

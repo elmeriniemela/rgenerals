@@ -153,17 +153,21 @@ state.
 World integration supplies ordinary ground flags; locomotors set
 braking/stick/friction options. Tumbling rotation (yaw/pitch/roll rates with damping), ground bounce, extra friction and
 kill-when-resting follow the original update ([OCL](OBJECTS.md#death-effects-and-objectcreationlists)).
-Containment, freefall/stun state, deck/layer handling, fall-damage application and
-landing callbacks remain open. The core calculates source falling-damage amounts
-but reports the unported application boundary. No overlap is treated as a collision.
+Held riders skip physics. `ALLOW_TO_FALL` and `IS_IN_FREEFALL` override ground
+sticking until landing; freefall disables the object and supplies the shared
+`FREEFALL` draw condition. Ground contact applies `FALLING` damage with `SPLATTED`
+death and clears freefall. Canopy release is owned by
+[AIRCRAFT](AIRCRAFT.md#payload-delivery). Stun state, deck/layer handling and general
+landing callbacks remain open. No overlap is treated as a collision.
 The module remains a stub in worlds without logical terrain.
 
 ### Shared state and evidence
 
 Terrain-backed worlds add the physics definitions to the configuration identity and
-hash velocities, acceleration, previous acceleration, motive expiry and airborne/update
-flags into the world checksum. The CLI reports final/per-tick physics state. The viewer
+hash velocities, acceleration, previous acceleration, motive expiry, fall permissions
+and airborne/update flags into the world checksum. The CLI reports final/per-tick physics state. The viewer
 prepares instances from absolute gameplay XYZ plus a model-foot offset.
 
 Force, friction, translation update and sleep follow the original methods; synthetic
-tests cover rejected forces, motive expiry and allow-to-fall landing.
+tests cover rejected forces, motive expiry and both fall flags through landing
+(`physics::fall_flags_override_ground_sticking_and_clear_on_landing`).

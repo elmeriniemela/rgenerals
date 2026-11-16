@@ -95,6 +95,9 @@ pub struct Snapshot {
     /// `ALLOW_TO_FALL`: a ground-stuck object falls until it lands once.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub allow_to_fall: bool,
+    /// IS_IN_FREEFALL: disable the rider and animate freefall until ground contact.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub in_freefall: bool,
 }
 fn is_still(v: &[f32; 3]) -> bool {
     *v == [0.0; 3]
@@ -171,6 +174,9 @@ impl Physics {
     }
     pub fn set_allow_to_fall(&mut self, allow: bool) {
         self.state.allow_to_fall = allow;
+    }
+    pub fn set_in_freefall(&mut self, freefall: bool) {
+        self.state.in_freefall = freefall;
     }
     pub fn set_allow_bounce(&mut self, allow: bool) {
         self.state.bounce = allow;
@@ -499,7 +505,8 @@ impl Physics {
                 mtx.0[2][3] = ground_z;
                 // This flag is always cleared once the object hits the ground.
                 self.state.allow_to_fall = false;
-            } else if inputs.stick_to_ground && !self.state.allow_to_fall {
+            } else if inputs.stick_to_ground && !self.state.allow_to_fall && !self.state.in_freefall
+            {
                 mtx.0[2][3] = ground_z;
             }
             if bounce_force.is_some() {
@@ -543,6 +550,9 @@ impl Physics {
             self.definition.kill_when_resting && !airborne_end && v.iter().all(|c| c.abs() < 0.01);
         self.state.ever_run = true;
         self.state.was_airborne = airborne_end;
+        if !airborne_end {
+            self.state.in_freefall = false;
+        }
         Result {
             position,
             landed,
@@ -577,5 +587,7 @@ impl Physics {
         word(self.state.motive_expires);
         word(self.state.ever_run as u32);
         word(self.state.was_airborne as u32);
+        word(u32::from(self.state.allow_to_fall));
+        word(u32::from(self.state.in_freefall));
     }
 }

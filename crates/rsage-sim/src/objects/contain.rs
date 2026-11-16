@@ -1152,31 +1152,7 @@ impl World {
             self.tunnel_destroyed(index);
             return;
         }
-        if data.damage_percent > 0.0 {
-            // processDamageToContained: UNRESISTABLE, BURNED (or NORMAL) death.
-            let death = if data.burned_death {
-                "BURNED"
-            } else {
-                "NORMAL"
-            };
-            for rider in self.riders(id) {
-                let Some(ri) = self.index(rider) else {
-                    continue;
-                };
-                let amount = self.objects[ri].as_ref().unwrap().max_health * data.damage_percent;
-                if let Some(hit) =
-                    self.hit(ri, amount, crate::damage_types::DamageType::Unresistable)
-                {
-                    let mut events = vec![];
-                    self.finish_hit(id, ri, hit, death, &mut |e| events.push(e));
-                    self.deferred_events.extend(events);
-                }
-                let o = self.objects[ri].as_ref().unwrap();
-                if !Self::effectively_dead(o) && data.damage_percent == 1.0 {
-                    self.kill_object(rider);
-                }
-            }
-        }
+        self.damage_contained(index, data.damage_percent, data.burned_death);
         if data.garrison.is_none() && data.heal.is_none() {
             for rider in self.riders(id) {
                 if !self.rider_free_to_exit(id, rider) {
@@ -1194,6 +1170,31 @@ impl World {
         }
         for rider in self.riders(id) {
             self.remove_from_contain(id, rider, true);
+        }
+    }
+    /// OpenContain::processDamageToContained, shared by transports and parachutes.
+    pub(super) fn damage_contained(&mut self, index: usize, percent: f32, burned_death: bool) {
+        let id = self.objects[index].as_ref().unwrap().actor.id;
+        if percent > 0.0 {
+            // processDamageToContained: UNRESISTABLE, BURNED (or NORMAL) death.
+            let death = if burned_death { "BURNED" } else { "NORMAL" };
+            for rider in self.riders(id) {
+                let Some(ri) = self.index(rider) else {
+                    continue;
+                };
+                let amount = self.objects[ri].as_ref().unwrap().max_health * percent;
+                if let Some(hit) =
+                    self.hit(ri, amount, crate::damage_types::DamageType::Unresistable)
+                {
+                    let mut events = vec![];
+                    self.finish_hit(id, ri, hit, death, &mut |e| events.push(e));
+                    self.deferred_events.extend(events);
+                }
+                let o = self.objects[ri].as_ref().unwrap();
+                if !Self::effectively_dead(o) && percent == 1.0 {
+                    self.kill_object(rider);
+                }
+            }
         }
     }
     /// TransportContain::isSpecificRiderFreeToExit.
@@ -1230,13 +1231,14 @@ impl World {
         };
         // A ParachuteContain has no transport data.
         let data = self.transport_data(ci);
+        let parachute = self.is_parachute(container);
         let state = self.objects[ci].as_mut().unwrap().contain.as_mut().unwrap();
         let Some(slot) = state.riders.iter().position(|&r| r == rider) else {
             return;
         };
         state.riders.remove(slot);
         self.update_loaded_condition(ci);
-        if self.is_parachute(container) {
+        if parachute {
             let c = &mut self.objects[ri].as_mut().unwrap().conditions;
             c.freefall = false;
             c.parachuting = false;
@@ -1268,6 +1270,9 @@ impl World {
         let o = self.objects[ri].as_mut().unwrap();
         o.held = false;
         o.contained_by = None;
+        if parachute {
+            self.wake_falling_rider(rider, false);
+        }
         self.rider_changed(ci, ri, false);
         self.let_riders_upgrade_weapon_set(ci);
         self.handle_shroud(rider);

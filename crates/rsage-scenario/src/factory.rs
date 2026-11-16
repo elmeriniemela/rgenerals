@@ -836,8 +836,8 @@ fn helpers(thing: &Thing, catalog: &Catalog, globals: &Globals) -> Vec<ModuleSpe
 
 /// Modules a world system ports from the template's data rather than through the
 /// module itself: special powers (`special_power_spec`), production exits
-/// (`production_spec`), supply registration (the dock hub), payload delivery and
-/// parachutes (`objects/payload.rs`), bomb height death and crushing.
+/// (`production_spec`), supply registration (the dock hub), payload delivery
+/// (`objects/payload.rs`), bomb height death and crushing.
 const DELEGATED: &[&str] = &[
     "OCLSpecialPower",
     "CleanupAreaPower",
@@ -850,7 +850,6 @@ const DELEGATED: &[&str] = &[
     "SupplyWarehouseCreate",
     "SupplyCenterCreate",
     "DeliverPayloadAIUpdate",
-    "ParachuteContain",
     "HeightDieUpdate",
     "SquishCollide",
 ];
@@ -1095,6 +1094,13 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                 mux: die_mux(fields)?,
             },
             "PhysicsBehavior" => ModuleData::Physics { tag },
+            "ParachuteContain" => ModuleData::Parachute {
+                tag,
+                free_fall_damage_percent: real(fields, "FreeFallDamagePercent", 0.5),
+                damage_percent: real(fields, "DamagePercentToUnits", 0.0),
+                burned_death: boolean(fields, "BurnedDeathToUnits", true),
+                mux: die_mux(fields)?,
+            },
             "ProductionUpdate" => ModuleData::Production { tag },
             "SpawnBehavior" if one_shot_spawn(fields).is_none() => ModuleData::Spawner {
                 tag,
@@ -2127,7 +2133,6 @@ pub fn template(catalog: &Catalog, globals: &Globals, thing: &Thing) -> Result<T
                         name: name.into(),
                         role: match name {
                             "SquishCollide" => Delegate::SquishCollide,
-                            "ParachuteContain" => Delegate::ParachuteContain,
                             "HeightDieUpdate" => Delegate::HeightDie,
                             _ => Delegate::Data,
                         },

@@ -505,6 +505,14 @@ pub enum ModuleData {
         tag: String,
         data: contain::TransportData,
     },
+    /// ParachuteContain: canopy descent and the rider's release on death.
+    Parachute {
+        tag: String,
+        free_fall_damage_percent: f32,
+        damage_percent: f32,
+        burned_death: bool,
+        mux: death::DieMux,
+    },
     /// AutoHealBehavior: healing pulses (an update and upgrade module).
     AutoHeal {
         tag: String,
@@ -616,8 +624,6 @@ pub enum Delegate {
     Data,
     /// `SquishCollide`: the object can be crushed (`objects/collide.rs`).
     SquishCollide,
-    /// `ParachuteContain`: a payload drifts down under it (`objects/payload.rs`).
-    ParachuteContain,
     /// `HeightDieUpdate`: a falling bomb dies at the ground.
     HeightDie,
 }
@@ -678,6 +684,7 @@ impl ModuleData {
             | Self::Missile { tag, .. }
             | Self::AutoHeal { tag, .. }
             | Self::Transport { tag, .. }
+            | Self::Parachute { tag, .. }
             | Self::InstantDeath { tag, .. }
             | Self::Physics { tag }
             | Self::OneShotSpawn { tag, .. }
@@ -1200,7 +1207,7 @@ pub struct Conditions {
     /// AIRappelState entry/exit, including interrupted combat drops.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rappelling: bool,
-    /// ParachuteContain's rider before the canopy opens.
+    /// A rider before canopy opening, or falling after canopy destruction.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub freefall: bool,
     /// ParachuteContain's opened canopy and its rider until removal.
@@ -1399,6 +1406,8 @@ pub struct Object {
     subdual_damage: f32,
     /// DISABLED_SUBDUED: maximum health is not above the subdual damage.
     subdued: bool,
+    /// PhysicsBehavior IS_IN_FREEFALL has applied DISABLED_FREEFALL.
+    freefall_disabled: bool,
     /// AutoHealBehavior `m_soonestHealFrame` by module slot.
     heal_soonest: BTreeMap<usize, u32>,
     /// AutoFindHealingUpdate::m_nextScanFrames.
@@ -1553,10 +1562,11 @@ impl Object {
     pub fn current_slot(&self) -> usize {
         self.current_slot.get()
     }
-    /// `Object::isDisabled`: underpowered, subdued, paralyzed, EMP'd, hacked or unmanned.
+    /// `Object::isDisabled`: power, damage, hacking, unmanned or freefall disables.
     pub fn disabled(&self, now: u32) -> bool {
         self.underpowered
             || self.subdued
+            || self.freefall_disabled
             || self.paralyzed_until > now
             || self.emp_until > now
             || self.hacked
@@ -2824,6 +2834,7 @@ impl World {
             poison: BTreeMap::new(),
             subdual_damage: 0.0,
             subdued: false,
+            freefall_disabled: false,
             heal_soonest: BTreeMap::new(),
             heal_scan: 0,
             spawn_states: BTreeMap::new(),
@@ -4691,6 +4702,13 @@ impl World {
             return Err("defer destruction until update completes".into());
         }
         let index = self.index(id).ok_or("missing object")?;
+        // OpenContain::onDelete destroys any riders still inside a parachute.
+        if self.is_parachute(id) {
+            for rider in self.riders(id) {
+                self.destroy(rider)?;
+            }
+            self.parachutes.remove(&id);
+        }
         if let Some(rider) = self.objects[index].as_mut().unwrap().portable_rider.take() {
             let _ = self.destroy(rider);
         }
@@ -5663,7 +5681,7 @@ impl World {
                     self.stub_updates += 1;
                     SLEEP_FOREVER
                 }
-                ModuleData::ClientOnly { .. } => SLEEP_FOREVER,
+                ModuleData::ClientOnly { .. } | ModuleData::Parachute { .. } => SLEEP_FOREVER,
                 ModuleData::TechBuilding { .. } => SLEEP_FOREVER,
                 ModuleData::ActiveBody { .. }
                 | ModuleData::DestroyDie { .. }
@@ -5836,6 +5854,7 @@ impl World {
             inputs.friction_when_airborne = l.definition().airborne_friction;
             inputs.braking = self.physics[&id].1.locomotor_braking();
         }
+        let in_freefall = self.physics[&id].1.snapshot().in_freefall;
         let result = self.physics.get_mut(&id).unwrap().1.step(
             self.tick,
             o.position,
@@ -5846,6 +5865,11 @@ impl World {
             inputs,
             |x, y| terrain.sample(x, y).expect("finite core position").height,
         );
+        if in_freefall && self.physics[&id].1.snapshot().was_airborne {
+            let o = self.objects[index].as_mut().unwrap();
+            o.freefall_disabled = true;
+            o.conditions.freefall = true;
+        }
         let projectile = self
             .projectiles
             .as_ref()
@@ -5937,6 +5961,12 @@ impl World {
             {
                 self.finish_hit(id, index, hit, "SPLATTED", emit);
             }
+        }
+        // PhysicsBehavior clears freefall after landing damage and callbacks.
+        if !self.physics[&id].1.snapshot().was_airborne {
+            let o = self.objects[index].as_mut().unwrap();
+            o.freefall_disabled = false;
+            o.conditions.freefall = false;
         }
         result.sleep
     }
@@ -6289,6 +6319,21 @@ impl World {
                     let o = self.objects[index].as_ref().unwrap();
                     if o.power_creator.flatten().is_some() {
                         self.powers_completed.push((o.actor.player, power));
+                    }
+                }
+                ModuleData::Parachute {
+                    free_fall_damage_percent,
+                    damage_percent,
+                    burned_death,
+                    mux,
+                    ..
+                } => {
+                    self.parachute_on_die(index, killer, free_fall_damage_percent);
+                    if mux.applicable(death, level, &status) {
+                        self.damage_contained(index, damage_percent, burned_death);
+                        for rider in self.riders(id) {
+                            self.remove_from_contain(id, rider, false);
+                        }
                     }
                 }
                 ModuleData::Transport { data, .. }
@@ -7760,6 +7805,7 @@ impl World {
                 o.heal_soonest.len() as u32,
                 o.heal_scan,
                 u32::from(o.held),
+                u32::from(o.freefall_disabled),
                 u32::from(o.garrisoned),
                 opt(o.contained_by),
                 u32::from(o.spy_active),
@@ -8097,6 +8143,11 @@ fn validate_module(m: &ModuleSpec) -> Result<(), String> {
         ModuleData::PointDefenseLaser { data, .. } => {
             update && data.scan_range.is_finite() && data.scan_frames <= 1_000_000
         }
+        ModuleData::Parachute {
+            free_fall_damage_percent,
+            damage_percent,
+            ..
+        } => update && free_fall_damage_percent.is_finite() && damage_percent.is_finite(),
         ModuleData::Transport { data, .. } => update && data.slots >= 0,
         ModuleData::AutoDeposit { .. } => update,
         ModuleData::AutoHeal { data, .. } => {

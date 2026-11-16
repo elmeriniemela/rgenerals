@@ -19,6 +19,7 @@ enum State {
     RecoverFromOffMap { reenter: u32 },
     HeadOffMap { goal: [f32; 2] },
 }
+
 /// One transport's `DeliverPayloadAIUpdate`.
 #[derive(Debug, Clone)]
 pub(super) struct Flight {
@@ -767,16 +768,64 @@ impl World {
     /// An object with a `ParachuteContain`.
     pub(super) fn is_parachute(&self, id: u32) -> bool {
         self.object(id).is_some_and(|o| {
-            o.modules.iter().any(|m| {
-                matches!(
-                    m,
-                    ModuleData::Delegated {
-                        role: Delegate::ParachuteContain,
-                        ..
-                    }
-                )
-            })
+            o.modules
+                .iter()
+                .any(|m| matches!(m, ModuleData::Parachute { .. }))
         })
+    }
+    /// ParachuteContain::onRemoving/onDie: allow gravity to override ground sticking
+    /// and apply a zero force to wake the rider's physics.
+    pub(super) fn wake_falling_rider(&mut self, rider: u32, freefall: bool) {
+        let Some(angle) = self.object(rider).map(|o| o.angle) else {
+            return;
+        };
+        if let Some((handle, physics)) = self.physics.get_mut(&rider) {
+            physics.set_allow_to_fall(true);
+            if freefall {
+                physics.set_in_freefall(true);
+            }
+            physics
+                .apply_force(
+                    [0.0; 3],
+                    [
+                        rsage_compat::numeric::cos(angle),
+                        rsage_compat::numeric::sin(angle),
+                    ],
+                    self.tick,
+                )
+                .expect("zero wake force");
+            self.scheduler
+                .set_wake_delay(*handle, self.tick, SLEEP_NONE);
+        }
+    }
+    /// ParachuteContain::onDie runs its airborne release before OpenContain's DieMux.
+    pub(super) fn parachute_on_die(&mut self, index: usize, killer: Option<u32>, percent: f32) {
+        let o = self.objects[index].as_ref().unwrap();
+        let id = o.actor.id;
+        let airborne = self.significantly_above_terrain(o);
+        self.parachutes.remove(&id);
+        if !airborne {
+            return;
+        }
+        let Some(rider) = self.riders(id).first().copied() else {
+            return;
+        };
+        for rider in self.riders(id) {
+            self.remove_from_contain(id, rider, false);
+        }
+        if let Some(ri) = self.index(rider) {
+            let amount = self.objects[ri].as_ref().unwrap().max_health * percent;
+            if percent > 0.0
+                && let Some(hit) = self.hit(ri, amount, crate::damage_types::DamageType::Falling)
+            {
+                let mut events = vec![];
+                self.finish_hit(killer.unwrap_or(0), ri, hit, "SPLATTED", &mut |e| {
+                    events.push(e)
+                });
+                self.deferred_events.extend(events);
+            }
+            self.wake_falling_rider(rider, true);
+        }
     }
     /// A rider under a parachute draws with it, unlike any other contained object.
     pub fn parachuting(&self, id: u32) -> bool {
@@ -1497,5 +1546,236 @@ impl World {
             // positionContainedObjectsRelativeToContainer.
             self.objects[index].as_mut().unwrap().position = next;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Synthetic bodies isolate the source-derived ParachuteContain death path.
+    fn world(height: f32, percent: f32, accepts_death: bool) -> World {
+        let module = |data, interfaces, phase, construct| ModuleSpec {
+            data,
+            interfaces,
+            phase,
+            construct,
+            created: vec![],
+            helper: false,
+        };
+        let body = || {
+            module(
+                ModuleData::ActiveBody {
+                    tag: "body".into(),
+                    max_health: 100.0,
+                    initial_health: 100.0,
+                    hive: vec![],
+                    subdual: None,
+                    life: Default::default(),
+                },
+                MODULEINTERFACE_BODY,
+                Phase::Normal,
+                vec![],
+            )
+        };
+        let chute = ThingTemplate {
+            name: "chute".into(),
+            modules: vec![
+                body(),
+                module(
+                    ModuleData::Parachute {
+                        tag: "contain".into(),
+                        free_fall_damage_percent: percent,
+                        damage_percent: 0.25,
+                        burned_death: true,
+                        mux: death::DieMux {
+                            death_types: if accepts_death {
+                                vec!["NORMAL".into()]
+                            } else {
+                                vec![]
+                            },
+                            veterancy_levels: vec!["REGULAR".into()],
+                            exempt_status: vec![],
+                            required_status: vec![],
+                        },
+                    },
+                    MODULEINTERFACE_UPDATE,
+                    Phase::Normal,
+                    vec![],
+                ),
+            ],
+            ..Default::default()
+        };
+        let rider = ThingTemplate {
+            name: "rider".into(),
+            transport_slots: 1,
+            modules: vec![
+                body(),
+                module(
+                    ModuleData::Physics {
+                        tag: "physics".into(),
+                    },
+                    MODULEINTERFACE_UPDATE,
+                    Phase::Physics,
+                    vec![ConstructStep::Wake {
+                        phase: Phase::Physics,
+                        delay: 1,
+                    }],
+                ),
+            ],
+            ..Default::default()
+        };
+        let scenario = Scenario {
+            schema_version: 2,
+            rules: RULES.into(),
+            content_fingerprint: "synthetic".into(),
+            seed: 7,
+            tick_limit: 200,
+            terrain: Some(TerrainSetup {
+                map: "synthetic.map".into(),
+                active_boundary: 0,
+            }),
+            objects: ["chute", "rider"]
+                .into_iter()
+                .enumerate()
+                .map(|(i, unit)| Setup {
+                    id: Some(i as u32 + 1),
+                    player: 1,
+                    unit: unit.into(),
+                    position: [100.0, 100.0, height],
+                    angle: 0.0,
+                    aim_inputs: AimInputs {
+                        relative_angle: 0.0,
+                        aim_delta: 0.0,
+                        preventing_aim: false,
+                    },
+                    module_tags: None,
+                    team: None,
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let terrain = Arc::new(
+            crate::terrain::Terrain::new(16, 16, 0, vec![0; 256], vec![0; 32], vec![[15, 15]], 0)
+                .unwrap(),
+        );
+        let mut w = World::with_terrain(
+            &scenario,
+            vec![chute, rider].into(),
+            "synthetic",
+            Some(terrain),
+        )
+        .unwrap();
+        let geometry = crate::partition::Geometry {
+            shape: crate::partition::Shape::Sphere,
+            small: true,
+            major: 1.0,
+            minor: 1.0,
+        };
+        w.enable_partition(40.0, &[geometry; 2]).unwrap();
+        w.enable_physics(&[
+            None,
+            Some(crate::physics::Definition {
+                mass: 5.0,
+                gravity: -0.1,
+                forward_friction: 0.15,
+                lateral_friction: 0.15,
+                aerodynamic_friction: 0.0,
+                min_fall_speed: 2.0,
+                fall_damage_factor: 1.0,
+                allow_bounce: false,
+                kill_when_resting: false,
+                pitch_roll_yaw_factor: 2.0,
+                center_of_mass_offset: 0.0,
+                ground_stiffness: 0.5,
+                no_collide_force: false,
+            }),
+        ])
+        .unwrap();
+        w.add_to_contain(1, 2);
+        w.parachutes.insert(1, Parachute::new(2));
+        w
+    }
+
+    fn shoot_down(w: &mut World) {
+        let i = w.index(1).unwrap();
+        let hit = w
+            .hit(i, 100.0, crate::damage_types::DamageType::Unresistable)
+            .unwrap();
+        w.finish_hit(99, i, hit, "NORMAL", &mut |_| {});
+    }
+
+    #[test]
+    fn destroyed_airborne_canopy_releases_damages_and_disables_rider_until_landing() {
+        // Airborne release runs even when OpenContain's DieMux rejects this death.
+        let mut w = world(100.0, 0.5, false);
+        let ri = w.index(2).unwrap();
+        w.objects[ri].as_mut().unwrap().actor.health = 80.0;
+        shoot_down(&mut w);
+        let rider = w.object(2).unwrap();
+        assert_eq!(rider.actor.health, 30.0);
+        assert_eq!(rider.contained_by, None);
+        assert!(!rider.held);
+        assert!(!rider.conditions.parachuting);
+        assert!(!w.parachuting(2));
+        assert!(w.partition().unwrap().entry(2).is_some());
+        assert!(
+            w.deferred_events
+                .iter()
+                .any(|e| e.source == 99 && e.target == 2 && e.damage == 50.0)
+        );
+        w.destroy(1).unwrap(); // Released riders survive deletion of their old canopy.
+        w.step(|_| {});
+        w.step(|_| {});
+        let rider = w.object(2).unwrap();
+        assert!(rider.position[2] > 0.0 && rider.position[2] < 100.0);
+        assert!(rider.conditions.freefall && rider.disabled(w.tick));
+        let mut ground_damage = vec![];
+        for _ in 0..100 {
+            w.step(|e| ground_damage.push(e));
+        }
+        let rider = w.object(2).unwrap();
+        assert_eq!(rider.position[2], 0.0);
+        assert!(rider.actor.health > 0.0 && rider.actor.health < 30.0);
+        assert!(!rider.conditions.freefall && !rider.disabled(w.tick));
+        assert!(!w.physics[&2].1.snapshot().in_freefall);
+        assert!(!w.physics[&2].1.snapshot().allow_to_fall);
+        assert!(
+            ground_damage
+                .iter()
+                .any(|e| e.source == 2 && e.target == 2 && e.damage > 0.0)
+        );
+        assert!(w.boundaries().is_empty(), "{:?}", w.boundaries());
+    }
+
+    #[test]
+    fn canopy_death_respects_damage_percent_ground_mux_and_delete_cleanup() {
+        for percent in [0.0, -0.5, 1.0] {
+            let mut w = world(100.0, percent, true);
+            shoot_down(&mut w);
+            assert_eq!(
+                w.object(2).unwrap().actor.health,
+                if percent > 0.0 { 0.0 } else { 100.0 }
+            );
+            assert_eq!(w.object(2).unwrap().contained_by, None);
+            assert!(w.physics[&2].1.snapshot().in_freefall);
+        }
+        for accepts_death in [false, true] {
+            let mut w = world(0.0, 0.5, accepts_death);
+            shoot_down(&mut w);
+            let rider = w.object(2).unwrap();
+            assert_eq!(rider.actor.health, if accepts_death { 75.0 } else { 100.0 });
+            assert_eq!(
+                rider.contained_by,
+                if accepts_death { None } else { Some(1) }
+            );
+            assert!(!w.physics[&2].1.snapshot().in_freefall);
+            w.destroy(1).unwrap();
+            assert_eq!(w.object(2).is_some(), accepts_death);
+        }
+        let mut w = world(100.0, 0.5, true);
+        w.destroy(1).unwrap(); // onDelete removes an unreleased rider, without a death callback.
+        assert!(w.object(2).is_none());
+        assert!(w.parachutes.is_empty());
     }
 }

@@ -11,8 +11,8 @@ The target is a USA skirmish indistinguishable from the original to a human
 player, including AI, controls, visuals, effects, animation and audio
 (D32 in [DECISIONS](DECISIONS.md)).
 
-Next port airborne parachute destruction and rider freefall through the existing
-physics and shared draw paths, then address play-test reports within the
+Next port cliff texture UV adjustment and triangulation through the existing
+terrain mesh path, then address play-test reports within the
 [milestone 6 checklist](PLAN.md#milestones).
 Linked two-turret and AltTurret AI stay reported boundaries for 7a.
 
@@ -20,17 +20,16 @@ Linked two-turret and AltTurret AI stay reported boundaries for 7a.
 
 - [STATUS](STATUS.md), [TERRAIN](TERRAIN.md#remaining-scope) and
   [WORKFLOW](WORKFLOW.md#verification).
-- [TRANSPORT](TRANSPORT.md), [AIRCRAFT](AIRCRAFT.md), [MODELS](MODELS.md), then
-  original ParachuteContain::onDie/onRemoving and PhysicsBehavior::update via
-  [SOURCE_INDEX](SOURCE_INDEX.md). Keep source content
-  read-only.
+- Relevant original height-map and terrain texture mesh code via
+  [SOURCE_INDEX](SOURCE_INDEX.md), then the current terrain mesh and sampler.
+  Keep source content read-only.
 
 ## Acceptance
 
-- Match the original rider release, FreeFallDamagePercent, fall physics and
-  FREEFALL condition when an airborne parachute dies; clear freefall on ground
-  contact, using the existing authoritative simulation and primary/auxiliary sampler.
-- Verify source-derived cases and Tournament Desert integration headlessly with
+- Match the original cliff UV adjustment and triangle selection on Tournament
+  Desert through the existing terrain renderer; retain the independent logical
+  ground provider for gameplay.
+- Verify source-derived mesh cases and stock-map integration headlessly with
   focused tests, formatting and Clippy; document remaining terrain boundaries.
 - Keep subsequent tasks within USA skirmish parity, including remaining terrain
   and USA functionality. Defer other factions, additional map coverage and milestone

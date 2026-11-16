@@ -1017,6 +1017,7 @@ pub fn factory_report(vfs: &VirtualFileSystem, frames: u32) -> Result<FactoryRep
                 ModuleData::Missile { .. } => ("MissileAIUpdate", true),
                 ModuleData::AutoHeal { .. } => ("AutoHealBehavior", true),
                 ModuleData::Transport { .. } => ("TransportContain", true),
+                ModuleData::Parachute { .. } => ("ParachuteContain", true),
                 ModuleData::InstantDeath { .. } => ("InstantDeathBehavior", true),
                 ModuleData::Physics { .. } => ("PhysicsBehavior", true),
                 ModuleData::Production { .. } => ("ProductionUpdate", true),
