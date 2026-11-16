@@ -531,6 +531,8 @@ pub struct Library {
     pub fx: HashMap<String, Vec<Nugget>>,
     /// Per FXList: its LightPulse nuggets.
     pub pulses: HashMap<String, Vec<crate::light::Pulse>>,
+    /// Per FXList: its TerrainScorch nuggets.
+    pub scorches: HashMap<String, Vec<crate::scorch::Nugget>>,
     pub weapons: HashMap<String, WeaponFx>,
     /// Per ThingTemplate index: the weapon of each slot.
     pub slots: Vec<[Option<String>; 3]>,
@@ -593,6 +595,18 @@ impl Library {
                 .collect();
             if !pulses.is_empty() {
                 lib.pulses.insert(block.name().to_owned(), pulses);
+            }
+            let scorches: Vec<_> = block
+                .fields
+                .iter()
+                .filter(|e| e.token == "TerrainScorch")
+                .filter_map(|e| match &e.value {
+                    Value::Block { fields, .. } => Some(crate::scorch::Nugget::parse(fields)),
+                    _ => None,
+                })
+                .collect();
+            if !scorches.is_empty() {
+                lib.scorches.insert(block.name().to_owned(), scorches);
             }
         }
         for block in catalog.of_kind("Weapon") {
@@ -856,7 +870,7 @@ fn text(value: &Value) -> Option<&str> {
         _ => None,
     }
 }
-fn tokens(value: &Value) -> Vec<String> {
+pub(crate) fn tokens(value: &Value) -> Vec<String> {
     match value {
         Value::Str(s) => s.split_whitespace().map(str::to_owned).collect(),
         Value::Tokens(t) | Value::Strings(t) | Value::Flags(t) => t.clone(),
@@ -897,6 +911,11 @@ impl Random {
     }
     fn value(&mut self, r: Range) -> f32 {
         if r.0 == r.1 { r.0 } else { self.real(r.0, r.1) }
+    }
+    /// `GameClientRandomValue`: an integer in `low..=high`.
+    fn int(&mut self, low: i32, high: i32) -> i32 {
+        let span = (high - low + 1) as f32;
+        low + ((self.real(0.0, 1.0) * span) as i32).min(high - low)
     }
 }
 
@@ -1460,6 +1479,8 @@ pub struct Particles {
     tracked: HashMap<u32, Tracked>,
     /// The scene's dynamic lights (LightPulse nuggets).
     pub lights: crate::light::Lights,
+    /// The terrain's scorch marks (TerrainScorch nuggets).
+    pub scorches: crate::scorch::Scorches,
     /// Per object and body damage state: the TransitionDamageFX systems
     /// (`m_particleSystemID`) started on entering it.
     damage: HashMap<u32, [Vec<u32>; 4]>,
@@ -1477,6 +1498,7 @@ impl Particles {
             frame: 0,
             tracked: HashMap::new(),
             lights: Default::default(),
+            scorches: Default::default(),
             damage: HashMap::new(),
             bone_systems: HashMap::new(),
         }
@@ -1485,6 +1507,7 @@ impl Particles {
         self.systems.clear();
         self.tracked.clear();
         self.lights.clear();
+        self.scorches.clear();
         self.damage.clear();
         self.bone_systems.clear();
     }
@@ -1516,13 +1539,14 @@ impl Particles {
             }
         }
     }
-    /// `FXList::doFXPos` for the ParticleSystem and LightPulse nuggets. A LightPulse
-    /// uses its Radius; RadiusAsPercentOfObjectSize (doFXObj) is not reached by a
-    /// played list.
+    /// `FXList::doFXPos` for the ParticleSystem, LightPulse and TerrainScorch
+    /// nuggets. A LightPulse uses its Radius; RadiusAsPercentOfObjectSize (doFXObj) is
+    /// not reached by a played list.
     pub fn fx_at(&mut self, fx: &str, at: [f32; 3], mtx: &Matrix, scene: &Scene) {
         let lib = self.lib.clone();
-        let (nuggets, pulses) = (lib.fx.get(fx), lib.pulses.get(fx));
-        if nuggets.is_none() && pulses.is_none() {
+        let (nuggets, pulses, scorches) =
+            (lib.fx.get(fx), lib.pulses.get(fx), lib.scorches.get(fx));
+        if nuggets.is_none() && pulses.is_none() && scorches.is_none() {
             return;
         }
         if let Some(p) = scene.local.filter(|_| !scene.reveal)
@@ -1535,6 +1559,15 @@ impl Particles {
         }
         for pulse in pulses.into_iter().flatten() {
             self.lights.pulse(at, pulse, pulse.radius);
+        }
+        for scorch in scorches.into_iter().flatten() {
+            // RANDOM: GameClientRandomValue(SCORCH_1, SCORCH_4).
+            let kind = if scorch.kind < 0 {
+                self.rng.int(0, 3)
+            } else {
+                scorch.kind
+            };
+            self.scorches.add(at, scorch.radius, kind);
         }
         let Some(nuggets) = nuggets else {
             return;
@@ -2761,6 +2794,26 @@ mod tests {
                 || names == ["FX_GenericTankDeathEffect", "FX_GenericTankDeathExplosion"],
             "{deaths:?}"
         );
+        let ps = player.particles.as_ref().unwrap();
+        // FX_GenericTankDeathExplosion's TerrainScorch (RANDOM, Radius 15) marks the
+        // ground where the Crusader died; FX_CraterBombExplosion's is SCORCH_4.
+        assert_eq!(
+            ps.lib.scorches["FX_CraterBombExplosion"][0],
+            crate::scorch::Nugget {
+                kind: 3,
+                radius: 250.0
+            }
+        );
+        let mark = ps
+            .scorches
+            .marks
+            .last()
+            .expect("the Crusader's death scorch");
+        assert_eq!(mark.radius, 15.0);
+        assert!((0..4).contains(&mark.kind));
+        assert!((mark.location[0] - 640.0).hypot(mark.location[1] - 500.0) < 40.0);
+        let scorch = rsage_assets::texture::load_mipmapped(vfs, crate::scorch::TEXTURE).unwrap();
+        assert!(scorch.image.width > 0 && !scorch.image.lower_mips.is_empty());
         let ps = player.particles.as_ref().unwrap();
         let [eye, right, up] = [[500.0, 300.0, 300.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
         let (vertices, batches) = geometry(ps, eye, right, up, 0.5);

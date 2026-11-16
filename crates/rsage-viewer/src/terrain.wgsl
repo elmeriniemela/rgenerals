@@ -89,6 +89,13 @@ fn terrain_vertex(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, blend_u
     out.color=dynamic_light(position, normalize(normal), out.color);
     return out;
 }
+// updateScorches: one diffuse for every mark, the first terrain light's ambient plus
+// half its diffuse (clamped here; the original packs it unclamped).
+@vertex fn vs_scorch(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) blend_uv: vec2<f32>, @location(4) blend_alpha: f32, @location(5) classification: f32) -> Out {
+    var out=terrain_vertex(position, normal, uv, blend_uv, blend_alpha, classification);
+    out.color=clamp(camera.terrain.ambient.rgb+camera.terrain.diffuse[0].rgb*0.5, vec3<f32>(0.0), vec3<f32>(1.0));
+    return out;
+}
 // Extra blend tiles take getStaticDiffuse: dynamic lights do not reach them.
 @vertex fn vs_static(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) blend_uv: vec2<f32>, @location(4) blend_alpha: f32, @location(5) classification: f32) -> Out {
     return terrain_vertex(position, normal, uv, blend_uv, blend_alpha, classification);
@@ -161,6 +168,13 @@ struct Material { diffuse: vec4<f32>, emissive: vec4<f32>, effect: vec4<f32>, };
     // updateNoise1 shares the world / 315 mapping and adds the scrolling offset.
     let cloud=textureSample(cloud_texture,cloud_sampler,in.macro_uv+cloud_offset.xy).rgb;
     return vec4<f32>(mix(base.rgb,blend.rgb,in.blend_alpha)*in.color*cloud*noise*fog,1.0);
+}
+// ScorchTextureClass::Apply: texture times diffuse, texture alpha, no cloud or macro
+// noise stage; the later shroud pass darkens it with the terrain.
+@fragment fn fs_scorch(in: Out) -> @location(0) vec4<f32> {
+    let texel = textureSample(terrain_texture, terrain_sampler, in.uv);
+    let fog = textureSample(fog_texture, fog_sampler, in.fog_uv).r;
+    return vec4<f32>(texel.rgb * in.color * fog, texel.a);
 }
 @fragment fn fs_extra_blend(in: Out) -> @location(0) vec4<f32> {
     // renderExtraBlendTiles/RoadShader2Stage: third texture times static vertex

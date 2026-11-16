@@ -696,6 +696,8 @@ pub struct View {
     pub fog: Fog,
     /// Decoded textures of the particle templates (uploaded with the GPU view).
     pub particle_images: Vec<crate::particles::Image>,
+    /// ScorchTextureClass's EXScorch01, with its stored mips.
+    pub scorch_image: Option<rsage_assets::texture::Image>,
     /// The local player's ghost objects.
     pub ghosts: crate::ghost::Memory,
     /// Spectate: draw everything, whatever the local player sees (F toggles).
@@ -741,6 +743,7 @@ impl View {
         let mut view = Self {
             fog: Fog::default(),
             particle_images: vec![],
+            scorch_image: None,
             ghosts: Default::default(),
             reveal: false,
             rods: Default::default(),
@@ -1155,7 +1158,7 @@ impl View {
     }
     pub fn frame<'a>(
         &'a self,
-        player: &crate::playback::Playback,
+        player: &'a crate::playback::Playback,
         instances: &'a [Instance],
         extra: &'a [Vec<Instance>],
     ) -> ModelFrame<'a> {
@@ -1167,6 +1170,11 @@ impl View {
                 .map_or([[0.0; 4]; crate::light::MAX_ENABLED * 2 + 1], |p| {
                     p.lights.uniform()
                 }),
+            scorches: player
+                .particles
+                .as_ref()
+                .map_or((0, &[][..]), |p| (p.scorches.revision, &p.scorches.marks)),
+            heights: &self.map.terrain,
             particles: (&[], &[]),
             instances,
             vertices: self.animated_vertices(),
@@ -1499,6 +1507,9 @@ pub struct ModelFrame<'a> {
     cloud_offset: [f32; 4],
     /// This frame's terrain dynamic lights.
     pulses: crate::light::Uniform,
+    /// The scorch list's revision and marks, over these heights.
+    scorches: (u32, &'a [crate::scorch::Mark]),
+    heights: &'a HeightMap,
     pub fog: &'a Fog,
     /// This frame's particle vertices and their batches.
     pub particles: (
@@ -1515,6 +1526,12 @@ pub struct ModelFrame<'a> {
 pub struct Gpu {
     cloud_uniform: wgpu::Buffer,
     pulse_uniform: wgpu::Buffer,
+    scorch_pipeline: wgpu::RenderPipeline,
+    scorch_bind: wgpu::BindGroup,
+    scorch_vertices: wgpu::Buffer,
+    scorch_indices: wgpu::Buffer,
+    scorch_count: u32,
+    scorch_revision: u32,
     particles: crate::particles::Gpu,
     fog_texture: wgpu::Texture,
     fog_counts: [u32; 2],
@@ -1845,71 +1862,95 @@ impl Gpu {
             contents: bytemuck::cast_slice(&[[0.0f32; 4]; crate::light::MAX_ENABLED * 2 + 1]),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
-        let texture_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("terrain atlas"),
-            layout: &texture_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(
-                        &texture.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&base),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(
-                        &fog_texture.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: fog_uniform.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::TextureView(
-                        &noise_texture.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::Sampler(&noise_sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: wgpu::BindingResource::TextureView(
-                        &cloud_texture.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: wgpu::BindingResource::Sampler(&cloud_sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 8,
-                    resource: cloud_uniform.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 9,
-                    resource: wgpu::BindingResource::Sampler(&primary),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 10,
-                    resource: wgpu::BindingResource::Sampler(&extra),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 11,
-                    resource: wgpu::BindingResource::Sampler(&fog_sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 12,
-                    resource: pulse_uniform.as_entire_binding(),
-                },
-            ],
+        // The scorch pass binds its own texture in the atlas slot.
+        let make_bind = |label, first: &wgpu::TextureView| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(label),
+                layout: &texture_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(first),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&base),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::TextureView(
+                            &fog_texture.create_view(&Default::default()),
+                        ),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: fog_uniform.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: wgpu::BindingResource::TextureView(
+                            &noise_texture.create_view(&Default::default()),
+                        ),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: wgpu::BindingResource::Sampler(&noise_sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 6,
+                        resource: wgpu::BindingResource::TextureView(
+                            &cloud_texture.create_view(&Default::default()),
+                        ),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 7,
+                        resource: wgpu::BindingResource::Sampler(&cloud_sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 8,
+                        resource: cloud_uniform.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 9,
+                        resource: wgpu::BindingResource::Sampler(&primary),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 10,
+                        resource: wgpu::BindingResource::Sampler(&extra),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 11,
+                        resource: wgpu::BindingResource::Sampler(&fog_sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 12,
+                        resource: pulse_uniform.as_entire_binding(),
+                    },
+                ],
+            })
+        };
+        let texture_bind = make_bind("terrain atlas", &texture.create_view(&Default::default()));
+        let scorch_texture = noise_texture_upload(
+            device,
+            queue,
+            view.scorch_image.as_ref(),
+            "terrain scorch marks",
+        );
+        let scorch_bind = make_bind(
+            "terrain scorch marks",
+            &scorch_texture.create_view(&Default::default()),
+        );
+        let scorch_vertices = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("terrain scorch vertices"),
+            size: (crate::scorch::MAX_VERTICES * std::mem::size_of::<Vertex>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let scorch_indices = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("terrain scorch indices"),
+            size: (crate::scorch::MAX_INDICES * 4) as u64,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
         let empty_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("unused model material slot"),
@@ -1934,13 +1975,13 @@ impl Gpu {
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &VERTEX_ATTRIBUTES,
         };
-        let make_pipeline = |entry, extra_blend: bool| {
+        let make_pipeline = |vertex, entry, extra_blend: bool| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("terrain depth shaded"),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some(if extra_blend { "vs_static" } else { "vs_main" }),
+                    entry_point: Some(vertex),
                     compilation_options: Default::default(),
                     buffers: std::slice::from_ref(&vertex_layout),
                 },
@@ -1972,6 +2013,7 @@ impl Gpu {
             })
         };
         let pipeline = make_pipeline(
+            "vs_main",
             if view.map.terrain_texture.is_some() {
                 "fs_terrain"
             } else {
@@ -1979,7 +2021,9 @@ impl Gpu {
             },
             false,
         );
-        let extra_blend_pipeline = make_pipeline("fs_extra_blend", true);
+        let extra_blend_pipeline = make_pipeline("vs_static", "fs_extra_blend", true);
+        // drawScorches: _PresetAlphaShader, after the extra blends and before shroud.
+        let scorch_pipeline = make_pipeline("vs_scorch", "fs_scorch", true);
         let model = model.map(|(m, plan)| {
             crate::model::Gpu::new(device, queue, format, &layout, &shader, m, plan)
         });
@@ -2007,6 +2051,12 @@ impl Gpu {
             model,
             cloud_uniform,
             pulse_uniform,
+            scorch_pipeline,
+            scorch_bind,
+            scorch_vertices,
+            scorch_indices,
+            scorch_count: 0,
+            scorch_revision: 0,
             texture_bind,
             empty_bind,
             pipeline,
@@ -2055,6 +2105,8 @@ impl Gpu {
         let ModelFrame {
             cloud_offset,
             pulses,
+            scorches: (scorch_revision, marks),
+            heights,
             particles: (particle_vertices, particle_batches),
             extra_vertices,
             fog,
@@ -2065,6 +2117,24 @@ impl Gpu {
         } = model_frame;
         queue.write_buffer(&self.cloud_uniform, 0, bytemuck::cast_slice(&cloud_offset));
         queue.write_buffer(&self.pulse_uniform, 0, bytemuck::cast_slice(&pulses));
+        if scorch_revision != self.scorch_revision {
+            let (vertices, indices) = crate::scorch::mesh(marks, heights);
+            let vertices: Vec<Vertex> = vertices
+                .iter()
+                .map(|v| Vertex {
+                    position: [v.position[0], v.position[2], v.position[1]],
+                    normal: [0.0, 1.0, 0.0],
+                    uv: v.uv,
+                    blend_uv: [0.0; 2],
+                    blend_alpha: 0.0,
+                    classification: -1.0,
+                })
+                .collect();
+            queue.write_buffer(&self.scorch_vertices, 0, bytemuck::cast_slice(&vertices));
+            queue.write_buffer(&self.scorch_indices, 0, bytemuck::cast_slice(&indices));
+            self.scorch_count = indices.len() as u32;
+            self.scorch_revision = scorch_revision;
+        }
         if let Some((id, vertices, grid)) = terrain
             && self.terrain_identity != Some((id, grid))
         {
@@ -2138,6 +2208,14 @@ impl Gpu {
             // SRCALPHA/INVSRCALPHA, LESSEQUAL and depth writes disabled.
             pass.set_pipeline(&self.extra_blend_pipeline);
             pass.draw_indexed(self.base_count..self.count, 0, 0..1);
+        }
+        if !self.show_grid && self.scorch_count > 0 {
+            pass.set_pipeline(&self.scorch_pipeline);
+            pass.set_bind_group(2, &self.scorch_bind, &[]);
+            pass.set_vertex_buffer(0, self.scorch_vertices.slice(..));
+            pass.set_index_buffer(self.scorch_indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..self.scorch_count, 0, 0..1);
+            pass.set_bind_group(2, &self.texture_bind, &[]);
         }
         for ((m, instances), vertices) in self.static_models.iter().zip(extra).zip(&extra_vertices)
         {

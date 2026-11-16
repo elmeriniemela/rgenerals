@@ -167,6 +167,30 @@ RadiusAsPercentOfObjectSize (no played list reaches it), the terrain's view-wind
 culling (the whole map is drawn), 8-bit quantization of the static diffuse, and
 dynamic lights on models (`RTS3DScene` light environments).
 
+### Scorch marks
+
+FX lists' `TerrainScorch` nuggets (`TerrainScorchFXNugget::doFXPos`) add a mark of
+their Radius and Type through `W3DGameClient::addScorch`. RANDOM draws SCORCH_1..4
+from the client generator. `addScorch` drops a mark within a quarter radius (in x, y
+and size) of an existing one of the same type, and past 500 marks the oldest goes.
+`updateScorches` builds the newest mark first: a vertex on every height sample from
+`floor((x - r) / 10)` to `ceil((x + r) / 10) + 1` (exclusive) within the border. Each
+vertex floats `MAP_HEIGHT_SCALE / 10` above the clipped height, and its UV maps the
+mark's cell of `EXScorch01.tga`'s 3x3 sheet, spaced 1.5 apart in a 4-unit square.
+Out-of-range types use the first cell, and the build stops at 8,194 vertices or
+6 × 8,194 indices. Cells split on the unflipped diagonal, because
+`HeightMapRenderObjClass` never sets `getFlipState`. `drawScorches` follows the extra
+blends with `_PresetAlphaShader`: texture alpha, SRCALPHA/INVSRCALPHA, less-or-equal
+depth, no depth writes. Its color is the texture times one diffuse, the first terrain
+light's ambient plus half its diffuse, clamped here (the original packs it unclamped).
+`ScorchTextureClass::Apply` uses the terrain's bilinear/trilinear filters and clamp
+addressing. There are no cloud or macro-noise stages, but the shroud still darkens the
+marks. Synthetic `scorch::tests` check the duplicate rule, the cap, the grid, UVs,
+triangulation, border clipping and buffer limits. The local-integration
+`stock_patriot_and_crusader_fire_explode_damage_and_kill` finds the Crusader's death
+scorch and the stock texture. Scorches from logic modules (`ParticleUplinkCannonUpdate`,
+`FirestormDynamicGeometryInfoUpdate`, `NeutronMissileSlowDeathUpdate`) are not ported.
+
 `getAlphaUVData` covers horizontal, vertical, both diagonals, the long diagonal, the
 flip bit and custom edges; Tournament Desert has 4,058 flipped cells and 0
 custom-edge cells.
@@ -258,7 +282,7 @@ remain outside this path; GPU and retail visual comparison remain unverified.
 ## Remaining scope
 
 Custom blend edges, cliff UV adjustment/triangulation, dynamic lights on models, water,
-objects/props and complete map semantics remain open.
+roads (`W3DRoadBuffer`), trees and bushes (`W3DTreeBuffer`), tread tracks, props and complete map semantics remain open.
 The render mesh never feeds gameplay; gameplay uses the
 [logical ground terrain](#logical-ground-terrain-provider).
 

@@ -13,6 +13,7 @@ mod radar;
 mod render;
 mod rifle;
 mod scene;
+mod scorch;
 mod terrain;
 mod ui_art;
 
@@ -1229,6 +1230,9 @@ fn execute(args: Args, session: &mut rsage_scenario::Session) -> Result<(), Box<
     let catalog = rsage_assets::data::Catalog::load(vfs)?;
     let library = particles::Library::load(&catalog, &player.templates, vfs);
     terrain.particle_images = particles::load_textures(&library, vfs);
+    terrain.scorch_image = rsage_assets::texture::load_mipmapped(vfs, scorch::TEXTURE)
+        .ok()
+        .map(|t| t.image);
     player.particles = Some(particles::Particles::new(Arc::new(library)));
     let audio = audio::Audio::new(vfs, audio::Bank::load(&catalog, &player.templates)?, true);
     let cursors = cursor::Bank::load(&player.control_bar, vfs)?;
