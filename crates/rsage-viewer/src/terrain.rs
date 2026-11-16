@@ -2013,7 +2013,8 @@ pub struct Gpu {
     decal_indices: wgpu::Buffer,
     decal_binds: std::collections::HashMap<String, wgpu::BindGroup>,
     decal_draws: Vec<(String, std::ops::Range<u32>)>,
-    volume_pipeline: wgpu::RenderPipeline,
+    /// renderShadows' increment and decrement passes.
+    volume_pipelines: [wgpu::RenderPipeline; 2],
     shadow_pipeline: wgpu::RenderPipeline,
     volume_vertices: wgpu::Buffer,
     volume_count: u32,
@@ -2693,10 +2694,12 @@ impl Gpu {
         let scorch_pipeline = make_pipeline("vs_scorch", "fs_scorch", true);
         // TerrainTracksRenderObjClassSystem::flush: _PresetAlphaShader, PRELIT_DIFFUSE.
         let track_pipeline = make_pipeline("vs_track", "fs_track", true);
-        // renderShadows: volumes counted in the stencil (camera-facing faces increment,
-        // others decrement, saturating) without color or depth writes, then
-        // renderStencilShadows multiplies the frame by the shadow color where the count
-        // is at least 1.
+        // renderShadows: volumes counted in the stencil without color or depth writes,
+        // in two passes over every volume: camera-facing faces increment (D3DCULL_CW,
+        // INCR), then the others decrement (D3DCULL_CCW, DECRSAT). A single two-sided
+        // pass would lose decrements saturated at zero before their increment, leaving
+        // ground seen through an airborne volume shaded. renderStencilShadows then
+        // multiplies the frame by the shadow color where the count is at least 1.
         let volume_layout = wgpu::VertexBufferLayout {
             array_stride: 12,
             step_mode: wgpu::VertexStepMode::Vertex,
@@ -2708,45 +2711,52 @@ impl Gpu {
             depth_fail_op: wgpu::StencilOperation::Keep,
             pass_op,
         };
-        let volume_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("shadow volumes"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_volume"),
-                compilation_options: Default::default(),
-                buffers: std::slice::from_ref(&volume_layout),
-            },
-            primitive: wgpu::PrimitiveState {
-                front_face: crate::shadow::FRONT_FACE,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: wgpu::StencilState {
-                    front: face(wgpu::StencilOperation::IncrementClamp),
-                    back: face(wgpu::StencilOperation::DecrementClamp),
-                    read_mask: 0xff,
-                    write_mask: 0xff,
+        let volume_pass = |cull, op| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("shadow volumes"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_volume"),
+                    compilation_options: Default::default(),
+                    buffers: std::slice::from_ref(&volume_layout),
                 },
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_volume"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::empty(),
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+                primitive: wgpu::PrimitiveState {
+                    front_face: crate::shadow::FRONT_FACE,
+                    cull_mode: Some(cull),
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: wgpu::StencilState {
+                        front: face(op),
+                        back: face(op),
+                        read_mask: 0xff,
+                        write_mask: 0xff,
+                    },
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_volume"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::empty(),
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let volume_pipelines = [
+            volume_pass(wgpu::Face::Back, wgpu::StencilOperation::IncrementWrap),
+            volume_pass(wgpu::Face::Front, wgpu::StencilOperation::DecrementClamp),
+        ];
         let shaded = wgpu::StencilFaceState {
             compare: wgpu::CompareFunction::LessEqual,
             fail_op: wgpu::StencilOperation::Keep,
@@ -2929,7 +2939,7 @@ impl Gpu {
             decal_indices,
             decal_binds,
             decal_draws: vec![],
-            volume_pipeline,
+            volume_pipelines,
             shadow_pipeline,
             volume_vertices,
             volume_count: 0,
@@ -3204,9 +3214,11 @@ impl Gpu {
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.set_bind_group(1, &self.empty_bind, &[]);
             pass.set_bind_group(2, &self.texture_bind, &[]);
-            pass.set_pipeline(&self.volume_pipeline);
             pass.set_vertex_buffer(0, self.volume_vertices.slice(..));
-            pass.draw(0..self.volume_count, 0..1);
+            for pipeline in &self.volume_pipelines {
+                pass.set_pipeline(pipeline);
+                pass.draw(0..self.volume_count, 0..1);
+            }
             pass.set_pipeline(&self.shadow_pipeline);
             pass.set_stencil_reference(1);
             pass.draw(0..3, 0..1);

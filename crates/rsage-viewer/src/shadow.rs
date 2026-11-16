@@ -532,11 +532,20 @@ mod tests {
     /// camera-facing volume triangle (by FRONT_FACE in NDC) the eye-to-point segment
     /// crosses before it, -1 for each other one.
     fn stencil(tris: &[V3], camera: &crate::terrain::Camera, point: V3) -> i32 {
+        crossings(tris, camera, point)
+            .iter()
+            .map(|&front| if front { 1 } else { -1 })
+            .sum()
+    }
+
+    /// The volume triangles the eye-to-point segment crosses before it, in draw order:
+    /// whether each faces the camera (by FRONT_FACE in NDC).
+    fn crossings(tris: &[V3], camera: &crate::terrain::Camera, point: V3) -> Vec<bool> {
         let view = |p: V3| [p[0], p[2], p[1]];
         let [eye, _, _] = camera.basis();
         let target = view(point);
         let dir = sub(target, eye);
-        let mut count = 0;
+        let mut out = vec![];
         for t in tris.as_chunks::<3>().0 {
             let [a, b, c] = t.map(view);
             // Moller-Trumbore on the segment eye..target (excluding the end).
@@ -559,10 +568,69 @@ mod tests {
             // Pixel y runs down: flip to NDC before the winding test.
             let area = (pb[0] - pa[0]) * -(pc[1] - pa[1]) - -(pb[1] - pa[1]) * (pc[0] - pa[0]);
             let ccw = area > 0.0;
-            let front = ccw == (FRONT_FACE == wgpu::FrontFace::Ccw);
-            count += if front { 1 } else { -1 };
+            out.push(ccw == (FRONT_FACE == wgpu::FrontFace::Ccw));
         }
-        count
+        out
+    }
+
+    /// `renderShadows`' two passes: every increment, then saturating decrements.
+    fn two_passes(fronts: &[bool]) -> u32 {
+        let up = fronts.iter().filter(|&&f| f).count() as u32;
+        let down = fronts.len() as u32 - up;
+        up.saturating_sub(down)
+    }
+
+    /// Source-derived renderShadows order on the stock camera: a ground point seen
+    /// through an airborne caster's volume (its side faces cross the view twice) stays
+    /// unshaded after the increment pass and the decrement pass, while the point under
+    /// the caster is shaded. One two-sided pass in triangle order can saturate a
+    /// decrement at zero before its increment and shade the far ground.
+    #[test]
+    fn airborne_volume_shades_only_the_ground_beneath_it() {
+        let Some(profile) = rsage_assets::profile::local() else {
+            return;
+        };
+        let mut session = rsage_scenario::Session::default();
+        let vfs = session.mount(&profile).unwrap();
+        let map =
+            rsage_assets::map::load(vfs, "maps/tournament desert/tournament desert.map").unwrap();
+        let mut camera = crate::terrain::Camera::new(&map.terrain);
+        let pos = [800.0, 800.0, 150.0];
+        camera.set_look_at([pos[0], pos[1]]);
+        let (p, t) = cube(20.0);
+        let caster = Caster {
+            meshes: vec![Mesh::new(&p, &t)],
+            length_scale: 89.0f32.to_radians().tan(),
+        };
+        let m = [
+            [1.0, 0.0, 0.0, pos[0]],
+            [0.0, 1.0, 0.0, pos[1]],
+            [0.0, 0.0, 1.0, pos[2]],
+        ];
+        let light = caster_light(
+            [pos[0] + 3000.0, pos[1] - 2000.0, 6000.0],
+            caster.length_scale,
+        );
+        let mut tris = vec![];
+        volume(&caster, &m, light, -10.0, &mut tris);
+        let under = [pos[0], pos[1], 0.0];
+        assert_eq!(two_passes(&crossings(&tris, &camera, under)), 1);
+        // Ground behind the column: the eye-to-ground segment enters and leaves the
+        // column's sides.
+        let [eye, _, _] = camera.basis();
+        let eye = [eye[0], eye[2], eye[1]];
+        let mid = [pos[0], pos[1], pos[2] * 0.5];
+        let d = sub(mid, eye);
+        let behind = add(eye, scale(d, -eye[2] / d[2]));
+        let fronts = crossings(&tris, &camera, behind);
+        assert_eq!(fronts.len(), 2, "{behind:?}");
+        assert_eq!(two_passes(&fronts), 0);
+        // In the reverse draw order a single saturating pass would leave it shaded.
+        let single = fronts
+            .iter()
+            .rev()
+            .fold(0u32, |c, &f| if f { c + 1 } else { c.saturating_sub(1) });
+        assert_eq!(single, 1);
     }
 
     /// Local integration on Tournament Desert: a Crusader's volume under the map's

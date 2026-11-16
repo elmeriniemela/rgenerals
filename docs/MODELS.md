@@ -430,8 +430,10 @@ samples, which also clamp the elevation at cliff edges; others take 0.1.
 the floor. `buildSilhouette` keeps the edges between light-facing and other
 triangles, oriented by the lit one, plus lit triangles' neighborless edges, and
 `constructVolume` extrudes each edge into a side quad. `renderShadows` counts the
-volumes in the stencil without color or depth writes: camera-facing faces
-increment and the others decrement, saturating. `renderStencilShadows` then
+volumes in the stencil without color or depth writes in two passes over every
+volume: camera-facing faces increment (D3DCULL_CW, INCR), then the others decrement
+(D3DCULL_CCW, DECRSAT), so ground seen through an airborne caster's column stays
+unshaded. `renderStencilShadows` then
 multiplies the frame by the map's shadow color (default `0x7fa0a0a0`) wherever the
 count is at least 1, after the objects and before particles.
 
@@ -439,7 +441,8 @@ Source-derived synthetic `shadow::tests` check welding, neighbors, a closed cube
 silhouette, the extrusion length, the elevation clamp, the sun and the floor rule.
 `stock_crusader_volume_counts_one_inside_its_shadow` puts a stock Crusader under
 Tournament Desert's sun and camera and shows that the eye-to-ground stencil count is
-positive inside its shadow and zero outside, which fixes the camera-facing winding.
+positive inside its shadow and zero outside, which fixes the camera-facing winding;
+`airborne_volume_shades_only_the_ground_beneath_it` checks the pass order.
 `stock_volume_casters_and_length_scales` checks the stock caster settings. GPU
 output is unverified headlessly. Not ported: animated poses (turret, barrel,
 rotor and recoil transforms use the bind pose), condition-state hidden sub-objects
