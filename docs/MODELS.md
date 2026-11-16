@@ -3,10 +3,11 @@
 The viewer displays the original Ranger mesh with its original skeleton, stock
 diffuse textures and condition-driven idle/rifle-fire/run clips in every map
 scenario ([VIEWER](VIEWER.md)). The CLI and viewer use the same bounded W3D reader
-and base-pose builder, outside authoritative gameplay. Raw animation loading also accepts
-a single clip embedded beside a model's hierarchy and meshes, for the
+and base-pose builder, outside authoritative gameplay. Raw and compressed clips
+share the model sampler, including bone visibility. A single clip can be embedded
+beside a model's hierarchy and meshes, as in the
 [construction scaffolds](CONSTRUCTION.md#presentation-and-evidence); ambiguous
-multiple raw clips still reject.
+multiple clips still reject.
 
 ```bash
 ./target/release/rsage --json assets model \
@@ -189,19 +190,20 @@ same ticks. Standalone viewing supplies a presentation clock only. The existing
 base pose, scale, texture bindings and core positions stay available; one shared
 clip/phase and posed vertex upload serve both diagnostic actors. CPU-deformed
 positions/normals update the existing vertex buffer; original UVs and triangle
-bindings are retained. Attack/death state selection and independent actor phases
-remain subsequent host work, outside authoritative simulation.
+bindings are retained. The live viewer uses independent per-actor phases and the
+[condition state machine](#condition-models), outside authoritative simulation.
 
 `assets animation` reports verified clip source/file hashes, names, frame rate,
 channel spans/types/pivots and exporter-excess lengths, plus requested/rounded
 sample frames and posed bounds. Samples contain no
 serialized stock vertex/channel arrays. It supports at most 512 requested samples
 and four million total sampled vertices per batch. Raw files are limited to 32 MiB,
-65,536 frames, 240 fps and 16,384 channels. Only 4.1 raw X/Y/Z and quaternion
-channels are supported; compressed, Euler, bit/visibility, pre-3.0 fixup, missing
-pivot and mismatched-hierarchy paths reject explicitly. This is bounded subset
-handling, not original malformed-file recovery parity. Original visibility is
-implicitly true for this clip, which has no visibility channels.
+65,536 frames, 240 fps, 16,384 channels and eight million decoded scalar values.
+The reader accepts 4.1 raw X/Y/Z and quaternion channels, raw bit visibility and the
+compressed formats below. Euler channels, pre-3.0 fixup, missing pivots and
+mismatched hierarchies still reject explicitly. This is bounded subset handling,
+not original malformed-file recovery parity. Ranger idle visibility is implicitly
+true because that clip has no visibility channels.
 
 The MotionChannel loader/vector/quaternion readers, raw HTree update and the selected
 LOOP branch are ported from the source. The main turret's default-state `Turret` and
@@ -209,7 +211,7 @@ LOOP branch are ported from the source. The main turret's default-state `Turret`
 Z by the AI angle plus `TurretArtAngle`, Y by `-(pitch + TurretArtPitch)`.
 Controls postmultiply each pivot and carry its children, including
 on models without clips via a bind pose. Alternate turrets, condition-specific
-turret bones, recoil, scale changes and visibility channels remain unported.
+turret bones, recoil and scale changes remain unported.
 Synthetic tests cover embedded clips, malformed channels and
 retained exporter excess; the viewer test checks the upload layout. Clock tests cover
 pause, batched redraws, speed-independent ticks and restart. Synthetic checks use
@@ -219,6 +221,42 @@ the pipeline derives both strides from those types. Shaders and upload layout ar
 checked without a GPU. These are source-derived CPU and headless
 presentation checks, not GPU/stock executable or full original animation system
 compatibility.
+
+## Compressed animation and visibility
+
+`HCompressedAnimClass::Load_W3D` accepts compressed version 0.1 with timecoded or
+adaptive-delta channels from `w3d_file.h`. Timecoded motion linearly interpolates
+vectors between keys; the next key's binary-movement flag holds the previous value
+until that key. Quaternion interpolation follows `Fast_Slerp`'s hemisphere choice,
+near-equal linear branch and `WWMath::Fast_Sin`/`Fast_Acos` table formulas, without
+normalization. Adaptive channels expand signed low/high nibbles in interleaved
+16-frame component packets. The first 16 filter coefficients are generated from
+`motchan.cpp`; the remaining entries use its sine formula, multiplied by the
+channel's Scale. Sampling interpolates decoded adjacent frames and clamps beyond
+the final frame. Decoding is bounded and stateless, without the original mutable
+two-frame decompression cache or malformed-file recovery behavior.
+
+The generic HTree path retains fractional compressed frame time; the raw path
+keeps nearest-even integer frames and its wrap-to-zero rule. Raw `BitChannelClass`
+visibility reads packed low-to-high bits and DefaultVal outside FirstFrame/LastFrame.
+`TimeCodedBitChannelClass` selects the last reached timecode (or its first key
+before the first timecode, as the source does, rather than DefaultVal). Duplicate
+channels retain the last binding, the root stays visible, and controlled pivots
+are forced visible by Capture_Update. Visibility does not propagate from parent
+to child bones. As in `HLodClass::Update_Sub_Object_Transforms`, each mesh takes
+animation visibility from its HLOD attachment bone, independently of vertex skin
+influences. Pose upload suppresses animation-hidden meshes independently of explicit
+HideSubObject state; ShowSubObject cannot override animation-hidden geometry.
+
+Source-derived synthetic tests cover binary keys, quaternion interpolation,
+16-frame packet boundaries, signed deltas, per-component packets, raw defaults,
+truncation, frame rounding and controlled bones. Local integration
+`stock_usa_compressed_idle_and_command_center_visibility_sample_headlessly` checks
+AITECH_SKL.AITECH_STA fractional poses and the Air Force command center's embedded
+bit channels. The USA skirmish preparation test also checks that both clips reach
+the live condition-state binding; upload checks stay CPU-only. These are
+source-derived and local integration evidence, without graphical or original
+executable runtime verification.
 
 ## Per-actor combat animation
 
@@ -329,9 +367,11 @@ checks independent actor uploads beyond 32 meshes.
 Tournament Desert integration for plant damage models, Ranger idle playback,
 restart and checksum independence. Shader/layout checks remain headless; this is
 source-derived and local integration evidence, without graphical or stock-executable
-runtime verification. Missing clips, compressed-only clips (such as AITECH_SKL.AITECH_STA), and embedded-animation bit channels not yet accepted by the W3D reader
-(such as the Air Force command center's 0x203 chunk) are reported and retain the
-available animation or bind pose; their decoding remains open.
+runtime verification. Missing clips and any unsupported channel formats are reported
+and retain the available animation or bind pose; supported compressed and bit
+channels use the [shared sampler](#compressed-animation-and-visibility). Reusing
+clips across different hierarchy names on damaged Chinook, Comanche, cargo-plane
+and Sentry models remains rejected, unlike the original's bone-index sampling.
 
 ## Shadows
 

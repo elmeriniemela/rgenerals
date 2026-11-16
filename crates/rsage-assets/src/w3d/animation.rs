@@ -1,5 +1,8 @@
-//! Original raw W3D animation subset and Generals' non-interpolating HTree path.
+//! Raw and compressed W3D animation with the original HTree sampling paths.
 use super::*;
+mod compressed;
+mod filters;
+const MAX_VALUES: usize = 8_000_000;
 #[derive(Debug, Serialize)]
 pub struct Channel {
     pub first: u16,
@@ -10,9 +13,16 @@ pub struct Channel {
     pub ignored_trailing_bytes: usize,
     #[serde(skip)]
     pub data: Vec<f32>,
+    /// Packed timecode plus binary-movement flag, empty for uniform samples.
+    #[serde(skip)]
+    pub timecodes: Vec<u32>,
+    pub interpolated: bool,
 }
 impl Channel {
     pub fn value(&self, frame: i32) -> [f32; 4] {
+        if self.interpolated {
+            return self.sample(frame.max(0) as f32);
+        }
         if frame < i32::from(self.first) || frame > i32::from(self.last) {
             return if self.kind == 6 {
                 [0.0, 0.0, 0.0, 1.0]
@@ -27,6 +37,36 @@ impl Channel {
         out
     }
 }
+/// `BitChannelClass` or `TimeCodedBitChannelClass` visibility, separate from
+/// explicit HideSubObject flags. Timecoded visibility uses the last reached key.
+#[derive(Debug, Serialize)]
+pub struct BitChannel {
+    pub first: u16,
+    pub last: u16,
+    pub pivot: u16,
+    pub default: bool,
+    pub ignored_trailing_bytes: usize,
+    #[serde(skip)]
+    pub bits: Vec<u8>,
+    #[serde(skip)]
+    pub timecodes: Vec<u32>,
+}
+impl BitChannel {
+    pub fn value(&self, frame: i32) -> bool {
+        if !self.timecodes.is_empty() {
+            let index = self
+                .timecodes
+                .partition_point(|t| (t & 0x7fff_ffff) as i32 <= frame)
+                .saturating_sub(1);
+            return self.timecodes[index] & 0x8000_0000 != 0;
+        }
+        if frame < i32::from(self.first) || frame > i32::from(self.last) {
+            return self.default;
+        }
+        let bit = (frame - i32::from(self.first)) as usize;
+        self.bits[bit / 8] & (1 << (bit % 8)) != 0
+    }
+}
 #[derive(Debug, Serialize)]
 pub struct Clip {
     pub version: u32,
@@ -35,6 +75,9 @@ pub struct Clip {
     pub frame_count: u32,
     pub frame_rate: u32,
     pub channels: Vec<Channel>,
+    pub bit_channels: Vec<BitChannel>,
+    /// None for raw clips; 0 is timecoded, 1 adaptive delta.
+    pub flavor: Option<u16>,
 }
 pub fn decode(data: &[u8]) -> Result<Clip> {
     if data.is_empty() || data.len() > MAX_BYTES {
@@ -43,16 +86,19 @@ pub fn decode(data: &[u8]) -> Result<Clip> {
     let list = chunks(data, 0, &mut 16_384)?;
     // Construction scaffolds embed their raw clip beside the hierarchy/meshes.
     // A standalone clip and an embedded clip share the same channel decoder.
-    let mut animations = list.iter().filter(|c| c.id == 0x200);
+    let mut animations = list.iter().filter(|c| matches!(c.id, 0x200 | 0x280));
     let root = animations
         .next()
-        .ok_or_else(|| Error("unsupported animation: require raw W3D".into()))?;
+        .ok_or_else(|| Error("unsupported animation: require raw or compressed W3D".into()))?;
     if animations.next().is_some() {
         return Err(Error(
-            "unsupported animation: ambiguous embedded raw clips".into(),
+            "unsupported animation: ambiguous embedded clips".into(),
         ));
     }
-    only(root, &[0x201, 0x202])?; // Bit channels/compressed data are not needed by this clip.
+    if root.id == 0x280 {
+        return compressed::decode(root);
+    }
+    only(root, &[0x201, 0x202, 0x203])?;
     let mut r = Reader::new(root.one(0x201)?.data);
     let version = r.u32()?;
     if version != 0x40001 {
@@ -67,6 +113,7 @@ pub fn decode(data: &[u8]) -> Result<Clip> {
         return Err(Error("animation frame/rate limit".into()));
     }
     let mut channels = vec![];
+    let mut budget = MAX_VALUES;
     for chunk in root.children.iter().filter(|c| c.id == 0x202) {
         if channels.len() >= 4096 * 4 {
             return Err(Error("animation channel count limit".into()));
@@ -87,6 +134,9 @@ pub fn decode(data: &[u8]) -> Result<Clip> {
             return Err(Error("unsupported animation channel/range".into()));
         }
         let n = (usize::from(last) - usize::from(first) + 1) * usize::from(vector_len);
+        budget = budget
+            .checked_sub(n)
+            .ok_or_else(|| Error("animation decoded value limit".into()))?;
         let data = (0..n).map(|_| r.float()).collect::<Result<Vec<_>>>()?;
         // Original MotionChannel::Load_W3D skips exporter excess bytes.
         let ignored_trailing_bytes = chunk.data.len() - r.pos;
@@ -98,6 +148,34 @@ pub fn decode(data: &[u8]) -> Result<Clip> {
             vector_len,
             ignored_trailing_bytes,
             data,
+            timecodes: vec![],
+            interpolated: false,
+        });
+    }
+    let mut bit_channels = vec![];
+    for chunk in root.children.iter().filter(|c| c.id == 0x203) {
+        if channels.len() + bit_channels.len() >= 16_384 {
+            return Err(Error("animation channel count limit".into()));
+        }
+        let mut r = Reader::new(chunk.data);
+        let first = u16::from_le_bytes(r.take(2)?.try_into().unwrap());
+        let last = u16::from_le_bytes(r.take(2)?.try_into().unwrap());
+        let kind = u16::from_le_bytes(r.take(2)?.try_into().unwrap());
+        let pivot = u16::from_le_bytes(r.take(2)?.try_into().unwrap());
+        let default = r.take(1)?[0] == 1;
+        if first > last || u32::from(last) >= frame_count || kind != 0 {
+            return Err(Error("unsupported bit channel/range".into()));
+        }
+        let bytes = (usize::from(last) - usize::from(first) + 1).div_ceil(8);
+        let bits = r.take(bytes)?.to_vec();
+        bit_channels.push(BitChannel {
+            first,
+            last,
+            pivot,
+            default,
+            bits,
+            timecodes: vec![],
+            ignored_trailing_bytes: chunk.data.len() - r.pos,
         });
     }
     Ok(Clip {
@@ -107,6 +185,8 @@ pub fn decode(data: &[u8]) -> Result<Clip> {
         frame_count,
         frame_rate,
         channels,
+        bit_channels,
+        flavor: None,
     })
 }
 #[derive(Debug, Serialize)]
@@ -142,6 +222,10 @@ pub fn load(vfs: &VirtualFileSystem, path: &str, model: &LoadedModel) -> Result<
         .channels
         .iter()
         .any(|c| usize::from(c.pivot) >= tree.pivots.len())
+        || clip
+            .bit_channels
+            .iter()
+            .any(|c| usize::from(c.pivot) >= tree.pivots.len())
     {
         return Err(Error(
             "animation pivot outside hierarchy unsupported".into(),
@@ -159,6 +243,7 @@ pub fn load(vfs: &VirtualFileSystem, path: &str, model: &LoadedModel) -> Result<
 #[derive(Debug, Serialize)]
 pub struct PoseMesh {
     pub name: String,
+    pub visible: bool,
     #[serde(skip)]
     pub positions: Vec<[f32; 3]>,
     #[serde(skip)]
@@ -172,12 +257,13 @@ pub struct Pose {
     pub bounds_max: [f32; 3],
     pub meshes: Vec<PoseMesh>,
 }
-/// Original raw overload rounds with Float_To_Long and resets frames >= NumFrames.
-/// No interpolation, quaternion normalization, or root animation is introduced.
+/// Reusable HTree buffers. Raw clips round/reset frames; compressed clips preserve
+/// fractional sampling. Neither path normalizes quaternions or animates the root.
 #[derive(Default)]
 pub struct Workspace {
     pub transforms: Vec<Matrix>,
     nodes: Vec<[Option<usize>; 4]>,
+    pub visibility: Vec<bool>,
 }
 pub fn transforms(clip: &Clip, tree: &Hierarchy, frame: f32) -> Result<(i32, Vec<Matrix>)> {
     let mut workspace = Workspace::default();
@@ -197,8 +283,12 @@ fn transforms_into(
     if !clip.hierarchy.eq_ignore_ascii_case(&tree.name) || tree.pivots.is_empty() {
         return Err(Error("animation hierarchy mismatch/empty".into()));
     }
-    let mut sampled = rsage_compat::numeric::float_to_long_nearest(frame);
-    if sampled >= clip.frame_count as i32 {
+    let mut sampled = if clip.flavor.is_some() {
+        frame.max(0.0) as i32
+    } else {
+        rsage_compat::numeric::float_to_long_nearest(frame)
+    };
+    if clip.flavor.is_none() && sampled >= clip.frame_count as i32 {
         sampled = 0;
     }
     workspace.nodes.clear();
@@ -210,6 +300,24 @@ fn transforms_into(
             .ok_or_else(|| Error("animation pivot outside hierarchy unsupported".into()))?;
         node[if c.kind == 6 { 3 } else { usize::from(c.kind) }] = Some(index); // original last assignment wins
     }
+    workspace.visibility.clear();
+    workspace.visibility.resize(tree.pivots.len(), true);
+    for channel in &clip.bit_channels {
+        let value = workspace
+            .visibility
+            .get_mut(usize::from(channel.pivot))
+            .ok_or_else(|| Error("animation visibility pivot outside hierarchy".into()))?;
+        if channel.pivot != 0 {
+            *value = channel.value(sampled);
+        }
+    }
+    let value = |index: usize| {
+        if clip.flavor.is_some() {
+            clip.channels[index].sample(frame.max(0.0))
+        } else {
+            clip.channels[index].value(sampled)
+        }
+    };
     let out = &mut workspace.transforms;
     out.clear();
     out.push(identity());
@@ -219,17 +327,17 @@ fn transforms_into(
             .filter(|v| *v < i)
             .ok_or_else(|| Error("animation parent order".into()))?;
         let mut tm = multiply(out[parent], local_transform(p));
-        let trans: [f32; 3] = std::array::from_fn(|axis| {
-            nodes[i][axis].map_or(0.0, |c| clip.channels[c].value(sampled)[0])
-        });
+        let trans: [f32; 3] =
+            std::array::from_fn(|axis| nodes[i][axis].map_or(0.0, |c| value(c)[0]));
         for row in &mut tm {
             row[3] += row[0] * trans[0] + row[1] * trans[1] + row[2] * trans[2];
         }
         if let Some(q) = nodes[i][3] {
-            tm = multiply(tm, rotation(clip.channels[q].value(sampled), [0.0; 3]));
+            tm = multiply(tm, rotation(value(q), [0.0; 3]));
         }
         for (_, control) in controls.iter().filter(|(pivot, _)| *pivot == i) {
             tm = multiply(tm, *control);
+            workspace.visibility[i] = true;
         }
         if tm.iter().flatten().any(|v| !v.is_finite()) {
             return Err(Error("animation transform overflow".into()));
@@ -258,6 +366,8 @@ pub fn bind_clip(model: &LoadedModel) -> Result<Clip> {
         frame_count: 1,
         frame_rate: 30,
         channels: vec![],
+        bit_channels: vec![],
+        flavor: None,
     })
 }
 /// The pivot index of a bone by name (`HTreeClass::Get_Bone_Index`; 0 when absent).
@@ -286,6 +396,7 @@ pub fn sample_controlled_into(
     let hlod = &doc.hlods[0];
     pose.meshes.resize_with(model.meshes.len(), || PoseMesh {
         name: String::new(),
+        visible: true,
         positions: vec![],
         normals: vec![],
     });
@@ -303,6 +414,10 @@ pub fn sample_controlled_into(
         if output.name != posed.name {
             output.name.clone_from(&posed.name);
         }
+        output.visible = *workspace
+            .visibility
+            .get(sub.bone)
+            .ok_or_else(|| Error("animation attachment bone out of range".into()))?;
         let positions = &mut output.positions;
         let normals = &mut output.normals;
         positions.clear();
@@ -358,4 +473,65 @@ pub fn advance_loop(frame: f32, delta: f32, frame_count: u32) -> f32 {
 pub struct Inspection<'a> {
     pub animation: &'a LoadedClip,
     pub poses: Vec<Pose>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Source-derived raw HTree rounding, last channel assignment, root visibility,
+    /// independent child visibility and Capture_Update forcing a controlled bone on.
+    #[test]
+    fn visibility_sampling_rounds_raw_frames_and_keeps_controlled_bones_visible() {
+        let pivot = |name: &str, parent| Pivot {
+            name: name.into(),
+            parent,
+            translation: [0.0; 3],
+            quaternion: [0.0, 0.0, 0.0, 1.0],
+        };
+        let tree = Hierarchy {
+            name: "SKL".into(),
+            version: 0x40001,
+            pivots: vec![
+                pivot("root", None),
+                pivot("parent", Some(0)),
+                pivot("child", Some(1)),
+            ],
+        };
+        let bits = |pivot, bits| BitChannel {
+            first: 0,
+            last: 3,
+            pivot,
+            default: true,
+            ignored_trailing_bytes: 0,
+            bits: vec![bits],
+            timecodes: vec![],
+        };
+        let clip = Clip {
+            version: 0x40001,
+            name: "SKL.TEST".into(),
+            hierarchy: "SKL".into(),
+            frame_count: 4,
+            frame_rate: 30,
+            flavor: None,
+            channels: vec![],
+            bit_channels: vec![bits(0, 0), bits(1, 0xff), bits(1, 1)],
+        };
+        let mut workspace = Workspace::default();
+        assert_eq!(
+            transforms_into(&clip, &tree, 1.5, &[], &mut workspace).unwrap(),
+            2
+        );
+        assert_eq!(workspace.visibility, [true, false, true]);
+        assert_eq!(
+            transforms_into(&clip, &tree, 0.5, &[], &mut workspace).unwrap(),
+            0
+        );
+        assert_eq!(workspace.visibility, [true, true, true]);
+        assert_eq!(
+            transforms_into(&clip, &tree, 3.8, &[], &mut workspace).unwrap(),
+            0
+        );
+        transforms_into(&clip, &tree, 1.5, &[(1, identity())], &mut workspace).unwrap();
+        assert_eq!(workspace.visibility, [true, true, true]);
+    }
 }

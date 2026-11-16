@@ -45,7 +45,7 @@ symbols the owning doc names. Rust paths are relative to `crates/rsage-`.
 | Skirmish start, players | PlayerTemplate, Player, GameLogic (`startNewGame`) | sim/players, objects/start, scenario/players | [OBJECTS](OBJECTS.md#skirmish-start) |
 | Scripts and skirmish AI | Scripts, ScriptEngine, ScriptActions, ScriptConditions, AIPlayer, AISkirmishPlayer, Team | sim/scripts, teams, objects/scripts, team_scripts, skirmish_ai | [SCRIPTS](SCRIPTS.md) |
 | Victory | VictoryConditions, Player | objects/victory | [SCRIPTS](SCRIPTS.md#victory-conditions) |
-| W3D models, textures, clips | w3d_file.h, htree, hlod, meshmdlio, ddsfile, TARGA, hrawanim, motchan, W3DModelDraw | assets/w3d, texture, viewer/model, rifle | [MODELS](MODELS.md) |
+| W3D models, textures, clips | w3d_file.h, htree, hlod, meshmdlio, ddsfile, TARGA, hrawanim, hcanim, motchan, quat, W3DModelDraw | assets/w3d, w3d/animation, texture, viewer/model, draw_state | [MODELS](MODELS.md) |
 | Control bar interface | ControlBar, ControlBarScheme, ControlBarCommand, ControlBarPopupDescription, W3DControlBar, W3DPushButton, GameWindowManagerScript, Radar, W3DRadar | assets/wnd, assets/map/tiles, scenario/templates, viewer/scene, ui_art, radar | [VIEWER](VIEWER.md#stock-interface) |
 | Cursor resources | Mouse::CursorInfo, Win32Mouse::initCursorResources, CommandXlat | scenario/templates, viewer/cursor | [VIEWER](VIEWER.md#stock-interface) |
 | Viewer audio | INIAudioEventInfo, AudioEventRTS, GameAudio, GameSounds | viewer/audio | [VIEWER](VIEWER.md#audio) |

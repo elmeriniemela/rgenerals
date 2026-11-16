@@ -562,3 +562,201 @@ fn single_pass_material_shader_arrays_alpha_test_and_untextured_meshes() {
         [[0.0; 2]; 3]
     );
 }
+
+fn compressed_animation(
+    channels: &[Vec<u8>],
+    bits: &[Vec<u8>],
+    frames: u32,
+    flavor: u16,
+) -> Vec<u8> {
+    let mut h = words(&[1]);
+    h.extend(name("IDLE", 16));
+    h.extend(name("SKL", 16));
+    h.extend(words(&[frames]));
+    h.extend(30u16.to_le_bytes());
+    h.extend(flavor.to_le_bytes());
+    let mut data = chunk(0x281, &h, false);
+    for c in channels {
+        data.extend(chunk(0x282, c, false));
+    }
+    for b in bits {
+        data.extend(chunk(0x283, b, false));
+    }
+    chunk(0x280, &data, true)
+}
+fn timecoded_channel(kind: u8, len: u8, entries: &[(u32, &[f32])]) -> Vec<u8> {
+    let mut data = words(&[entries.len() as u32]);
+    data.extend(1u16.to_le_bytes());
+    data.extend([len, kind]);
+    for (time, value) in entries {
+        data.extend(words(&[*time]));
+        data.extend(floats(value));
+    }
+    data
+}
+/// Source-derived timecoded interpolation: the *next* key's binary flag holds
+/// the previous value, and quaternion interpolation follows the shortest arc.
+#[test]
+fn compressed_timecodes_interpolate_vectors_slerp_quaternions_and_hold_binary_keys() {
+    let channel = timecoded_channel(0, 1, &[(0, &[2.0]), (0x8000_0004, &[10.0]), (8, &[18.0])]);
+    let quat = timecoded_channel(
+        6,
+        4,
+        &[(0, &[0.0, 0.0, 0.0, 1.0]), (4, &[0.0, 0.0, 1.0, 0.0])],
+    );
+    let mut bits = words(&[2]);
+    bits.extend(1u16.to_le_bytes());
+    bits.extend([0, 0]); // VIS, default false (the original still uses the first key before it).
+    bits.extend(words(&[0x8000_0002, 6]));
+    let bytes = compressed_animation(&[channel.clone(), quat], &[bits], 10, 0);
+    let clip = w3d::animation::decode(&bytes).unwrap();
+    assert_eq!(clip.flavor, Some(0));
+    let c = &clip.channels[0];
+    for (frame, expected) in [
+        (0.0, 2.0),
+        (3.5, 2.0),
+        (4.0, 10.0),
+        (6.0, 14.0),
+        (9.5, 18.0),
+    ] {
+        assert_eq!(c.sample(frame)[0], expected);
+    }
+    assert_eq!(c.value(6)[0], 14.0);
+    let q = clip.channels[1].sample(2.0);
+    assert!((q[2] - std::f32::consts::FRAC_1_SQRT_2).abs() < 0.00001);
+    assert!((q[3] - std::f32::consts::FRAC_1_SQRT_2).abs() < 0.00001);
+    assert!(clip.bit_channels[0].value(0));
+    assert!(clip.bit_channels[0].value(5));
+    assert!(!clip.bit_channels[0].value(6));
+    let flipped = timecoded_channel(
+        6,
+        4,
+        &[(0, &[0.0, 0.0, 0.0, 1.0]), (4, &[0.0, 0.0, 0.0, -1.0])],
+    );
+    let flip = w3d::animation::decode(&compressed_animation(&[flipped], &[], 10, 0)).unwrap();
+    assert_eq!(flip.channels[0].sample(2.0), [0.0, 0.0, 0.0, 1.0]);
+    for len in 0..bytes.len() {
+        assert!(
+            w3d::animation::decode(&bytes[..len]).is_err(),
+            "truncated {len}"
+        );
+    }
+    let mut unordered = channel;
+    unordered[16..20].copy_from_slice(&0u32.to_le_bytes());
+    assert!(w3d::animation::decode(&compressed_animation(&[unordered], &[], 10, 0)).is_err());
+}
+/// Source-derived adaptive filter scales, signed low/high nibbles, interleaved
+/// component packets, interpolation and the final-frame clamp.
+#[test]
+fn adaptive_delta_packets_cross_sixteen_frames_and_keep_each_component() {
+    let mut channel = words(&[20]);
+    channel.extend(1u16.to_le_bytes());
+    channel.extend([1, 0]);
+    channel.extend(floats(&[0.5, 2.0])); // scale, initial value
+    channel.push(8); // filter seed 1.0
+    channel.extend([0xf1; 8]); // +1, -1 in low/high nibble order
+    channel.push(7); // next packet filter seed 0.1
+    channel.extend([0xe2; 8]); // +2, -2
+    let clip =
+        w3d::animation::decode(&compressed_animation(&[channel.clone()], &[], 20, 1)).unwrap();
+    assert_eq!(clip.flavor, Some(1));
+    let c = &clip.channels[0];
+    for (frame, expected) in [
+        (0.0, 2.0),
+        (0.5, 2.25),
+        (1.0, 2.5),
+        (16.0, 2.0),
+        (17.0, 2.1),
+        (19.5, 2.1),
+    ] {
+        assert!((c.sample(frame)[0] - expected).abs() < 0.00001, "{frame}");
+    }
+    let mut quat = words(&[18]);
+    quat.extend(1u16.to_le_bytes());
+    quat.extend([4, 6]);
+    quat.extend(floats(&[0.01, 0.0, 0.0, 0.0, 1.0]));
+    for axis in 1..=4 {
+        quat.push(8);
+        quat.extend([axis | (axis << 4); 8]);
+    }
+    for _ in 0..4 {
+        quat.push(8);
+        quat.extend([0xff; 8]);
+    }
+    let clip = w3d::animation::decode(&compressed_animation(&[quat], &[], 18, 1)).unwrap();
+    let q = clip.channels[0].sample(17.0);
+    for (value, expected) in q.into_iter().zip([0.15, 0.31, 0.47, 1.63]) {
+        assert!((value - expected).abs() < 0.00001);
+    }
+    channel.truncate(channel.len() - 1);
+    assert!(w3d::animation::decode(&compressed_animation(&[channel], &[], 20, 1)).is_err());
+}
+/// Source-derived BitChannelClass ranges/defaults, little-endian bit packing,
+/// and HRawAnimClass accepting the visibility chunk embedded beside raw channels.
+#[test]
+fn raw_visibility_channels_decode_packed_bits_and_outside_range_defaults() {
+    let mut bits = [2u16, 10, 0, 1]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect::<Vec<_>>();
+    bits.extend([1, 0b0101_0101, 1]);
+    let raw = raw_animation(&[], 12);
+    let mut body = raw[8..].to_vec();
+    body.extend(chunk(0x203, &bits, false));
+    let clip = w3d::animation::decode(&chunk(0x200, &body, true)).unwrap();
+    let c = &clip.bit_channels[0];
+    for frame in 0..12 {
+        assert_eq!(
+            c.value(frame),
+            !(2..=10).contains(&frame) || frame % 2 == 0,
+            "{frame}"
+        );
+    }
+    bits.truncate(bits.len() - 1);
+    let mut bad = raw[8..].to_vec();
+    bad.extend(chunk(0x203, &bits, false));
+    assert!(w3d::animation::decode(&chunk(0x200, &bad, true)).is_err());
+}
+
+/// Local integration: the reached USA compressed idle and embedded command-center
+/// visibility channels load through the same VFS/model sampler as the live viewer.
+#[test]
+fn stock_usa_compressed_idle_and_command_center_visibility_sample_headlessly() {
+    let Some(profile) = profile::local() else {
+        return;
+    };
+    let vfs = VirtualFileSystem::mount(&profile::Profile::load(&profile).unwrap()).unwrap();
+    let tech = w3d::load(&vfs, "art/w3d/aitech_skn.w3d").unwrap();
+    let idle = w3d::animation::load(&vfs, "art/w3d/aitech_sta.w3d", &tech).unwrap();
+    assert!(idle.clip.flavor.is_some());
+    assert!(idle.clip.channels.iter().all(|c| c.interpolated));
+    let first = w3d::animation::sample(&tech, &idle.clip, 10.0).unwrap();
+    let fractional = w3d::animation::sample(&tech, &idle.clip, 10.5).unwrap();
+    assert_eq!(fractional.sampled_frame, 10);
+    assert!(
+        first
+            .meshes
+            .iter()
+            .zip(&fractional.meshes)
+            .any(|(a, b)| a.positions != b.positions),
+        "compressed sampling must preserve fractional pose interpolation"
+    );
+    let command = w3d::load(&vfs, "art/w3d/abarfrccmd.w3d").unwrap();
+    let animation = w3d::animation::load(&vfs, "art/w3d/abarfrccmd.w3d", &command).unwrap();
+    assert_eq!(animation.clip.flavor, None);
+    assert!(!animation.clip.bit_channels.is_empty());
+    let mut workspace = w3d::animation::Workspace::default();
+    let mut pose = w3d::animation::Pose::default();
+    let last = animation.clip.frame_count.saturating_sub(1) as f32;
+    for frame in [0.0, last / 2.0, last] {
+        w3d::animation::sample_into(&command, &animation.clip, frame, &mut workspace, &mut pose)
+            .unwrap();
+        for (mesh, sampled) in command.meshes.iter().zip(&pose.meshes) {
+            assert_eq!(
+                sampled.visible, workspace.visibility[mesh.bone],
+                "{}",
+                mesh.name
+            );
+        }
+    }
+}

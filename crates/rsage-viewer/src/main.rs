@@ -1013,7 +1013,7 @@ fn prepare(
     }
     view.inspect = inspect;
     view.update_fog(&player);
-    attach_model_statesations(vfs, &mut player, &mut view);
+    attach_model_states(vfs, &mut player, &mut view);
     view.enable_pathfind_grid()?;
     if let Some(cells) = &obstacles {
         view.show_obstacles(cells);
@@ -1025,7 +1025,7 @@ fn prepare(
 
 /// Load each state's clips against its own model; every actor keeps its own
 /// condition state and pose independently of the authoritative simulation.
-fn attach_model_statesations(
+fn attach_model_states(
     vfs: &rsage_assets::vfs::VirtualFileSystem,
     player: &mut Playback,
     view: &mut terrain::View,
@@ -1426,7 +1426,7 @@ mod installed_team_preparation {
                 anim: None,
             });
         }
-        super::attach_model_statesations(vfs, &mut player, &mut view);
+        super::attach_model_states(vfs, &mut player, &mut view);
         player.world.core_mut().set_initial_health(2, 25).unwrap();
         player.single_step();
         let checksum = player.world.core().checksum();
@@ -1705,6 +1705,27 @@ mod installed_team_preparation {
                     .to_ascii_lowercase()
             )
         );
+        for (model_name, animation, compressed) in [
+            ("AITECH_SKN", "aitech_skl.aitech_sta", true),
+            ("ABARFRCCMD", "abarfrccmd.abarfrccmd", false),
+        ] {
+            let model = view
+                .static_models
+                .iter()
+                .find(|m| m.model.name.eq_ignore_ascii_case(model_name))
+                .unwrap();
+            let loaded = &model.anim.as_ref().unwrap().clips[animation];
+            assert_eq!(loaded.clip.flavor.is_some(), compressed);
+            if !compressed {
+                assert!(!loaded.clip.bit_channels.is_empty());
+            }
+            let unit = model.unit.split(":@").next().unwrap();
+            let (_, binding) = player.model_states.iter().find(|(u, _)| u == unit).unwrap();
+            assert!(
+                binding.metrics.contains_key(animation),
+                "{unit}: the live state machine owns the loaded clip"
+            );
+        }
         for o in player.world.core().objects() {
             if let Some(cash) = player.world.core().warehouse_cash(o.actor.id) {
                 assert_eq!(

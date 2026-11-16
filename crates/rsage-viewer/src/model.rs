@@ -53,7 +53,11 @@ pub fn write_pose(vertices: &mut [Vertex], pose: &rsage_assets::w3d::animation::
     let mut index = 0;
     for mesh in &pose.meshes {
         for (p, n) in mesh.positions.iter().zip(&mesh.normals) {
-            vertices[index].position = [p[0], p[2], p[1]];
+            vertices[index].position = if mesh.visible {
+                [p[0], p[2], p[1]]
+            } else {
+                [0.0; 3]
+            };
             vertices[index].normal = [n[0], n[2], n[1]];
             index += 1;
         }
@@ -511,6 +515,38 @@ mod tests {
         );
         assert_eq!(BUFFER_LAYOUTS[1].step_mode, wgpu::VertexStepMode::Instance);
     }
+    /// Source-derived animation-hidden and explicit-hidden flags are independent.
+    #[test]
+    fn animation_hidden_meshes_stay_hidden_when_explicitly_shown() {
+        let mut pose = rsage_assets::w3d::animation::Pose {
+            meshes: vec![rsage_assets::w3d::animation::PoseMesh {
+                name: "synthetic".into(),
+                visible: false,
+                positions: vec![[1.0, 2.0, 3.0]; 3],
+                normals: vec![[0.0, 0.0, 1.0]; 3],
+            }],
+            ..Default::default()
+        };
+        let mut vertices = vec![
+            Vertex {
+                position: [9.0; 3],
+                normal: [0.0; 3],
+                uv: [0.25, 0.75],
+                mesh: 0
+            };
+            3
+        ];
+        write_pose(&mut vertices, &pose);
+        apply_visibility(&mut vertices, &[false]);
+        assert!(vertices.iter().all(|v| v.position == [0.0; 3]));
+        pose.meshes[0].visible = true;
+        write_pose(&mut vertices, &pose);
+        assert!(
+            vertices
+                .iter()
+                .all(|v| v.position == [1.0, 3.0, 2.0] && v.uv == [0.25, 0.75])
+        );
+    }
     #[test]
     fn posed_vertex_bits_reach_the_upload_layout_with_uvs_retained() {
         let values = [1.5f32, -2.25, 3.0, 0.0, 0.6, -0.8];
@@ -522,6 +558,7 @@ mod tests {
             bounds_max: [0.0; 3],
             meshes: vec![rsage_assets::w3d::animation::PoseMesh {
                 name: "synthetic".into(),
+                visible: true,
                 positions: vec![values[..3].try_into().unwrap()],
                 normals: vec![values[3..].try_into().unwrap()],
             }],
