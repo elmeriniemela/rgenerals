@@ -1410,6 +1410,9 @@ struct JetFlags {
     attackers_miss_expire: u32,
     /// USE_SPECIAL_RETURN_LOCO.
     special_return: bool,
+    /// ALLOW_INTERRUPT_AND_RESUME_OF_CUR_STATE_FOR_RELOAD, with m_mostRecentCommand:
+    /// the guard order an empty jet leaves to reload and resumes afterwards.
+    resume: Option<(JetCommand, CommandSource)>,
 }
 /// The ported commands a jet can hold as pending.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1417,6 +1420,7 @@ pub(super) enum JetCommand {
     MoveTo([f32; 3]),
     Attack(u32),
     AttackPosition([f32; 3]),
+    GuardPosition([f32; 3], u8),
 }
 /// One extra weapon slot's `Weapon` state: ammo in clip, `m_whenWeCanFireAgain`,
 /// whether the delay is a clip reload, and the last shot frame.
@@ -3398,14 +3402,44 @@ impl World {
             });
             return true;
         }
-        self.objects[index]
-            .as_mut()
-            .unwrap()
-            .jet
-            .as_mut()
-            .unwrap()
-            .pending = None;
+        // aiDoCommand: guard orders may be interrupted to reload and resumed.
+        let j = self.objects[index].as_mut().unwrap().jet.as_mut().unwrap();
+        j.pending = None;
+        j.resume = matches!(cmd, JetCommand::GuardPosition(..)).then_some((cmd, source));
         false
+    }
+    /// `privateGuardPosition` for one object.
+    pub(super) fn guard_position_order(
+        &mut self,
+        id: u32,
+        position: [f32; 3],
+        mode: u8,
+        source: CommandSource,
+    ) {
+        let Some(o) = self.object(id) else { return };
+        let t = &self.templates[o.template];
+        let mobile = self.is_mobile(o) && !t.is_kind_of("PROJECTILE");
+        self.command(id, source, |ai, view, rng, effects, data, ctx| {
+            let ModuleData::AiUpdate {
+                forbid_player_commands,
+                ..
+            } = *data
+            else {
+                unreachable!()
+            };
+            ai.guard_position(
+                view,
+                id,
+                rng,
+                effects,
+                ctx,
+                position,
+                mode,
+                mobile,
+                forbid_player_commands,
+                source,
+            )
+        });
     }
     /// `JetAIUpdate::isOutOfSpecialReloadAmmo`.
     fn out_of_special_reload_ammo(&self, index: usize) -> bool {
@@ -3593,6 +3627,18 @@ impl World {
                 .as_mut()
                 .unwrap()
                 .return_to_base = 0;
+            // A guarding jet out of RETURN_TO_BASE ammo leaves to reload, keeping the
+            // guard as its pending command.
+            if jet.allow_air_loco && jet.resume.is_some() && self.out_of_special_reload_ammo(index)
+            {
+                let j = self.objects[index].as_mut().unwrap().jet.as_mut().unwrap();
+                j.special_return = true;
+                j.pending = j.resume.take();
+                self.jet_rehome_for_landing(index);
+                self.command(id, CommandSource::Ai, |ai, view, rng, effects, _, ctx| {
+                    ai.jet_return_for_landing(view, id, rng, effects, ctx)
+                });
+            }
             return;
         }
         // Calling RELOAD_AMMO idle lets parked aircraft heal while reloading.
@@ -3643,10 +3689,17 @@ impl World {
         let j = self.objects[index].as_mut().unwrap().jet.as_mut().unwrap();
         j.pending = None;
         j.return_to_base = 0;
+        // aiDoCommand(m_mostRecentCommand): a parked jet takes off first.
+        if self.jet_gate(id, source, cmd) {
+            return;
+        }
         let mobile = true;
         match cmd {
             JetCommand::AttackPosition(position) => {
                 self.attack_position_order(id, position, source)
+            }
+            JetCommand::GuardPosition(position, mode) => {
+                self.guard_position_order(id, position, mode, source)
             }
             JetCommand::MoveTo(position) => {
                 self.command(id, source, |ai, view, rng, effects, data, ctx| {
@@ -5096,34 +5149,11 @@ impl World {
                 // groupGuardPosition: every member with an AI guards the point.
                 let Some(members) = group else { return };
                 for id in members {
-                    let o = self.object(id).unwrap();
-                    let t = &self.templates[o.template];
-                    let mobile = self.is_mobile(o) && !t.is_kind_of("PROJECTILE");
-                    self.command(
-                        id,
-                        CommandSource::Player,
-                        |ai, view, rng, effects, data, ctx| {
-                            let ModuleData::AiUpdate {
-                                forbid_player_commands,
-                                ..
-                            } = *data
-                            else {
-                                unreachable!()
-                            };
-                            ai.guard_position(
-                                view,
-                                id,
-                                rng,
-                                effects,
-                                ctx,
-                                position,
-                                mode,
-                                mobile,
-                                forbid_player_commands,
-                                CommandSource::Player,
-                            )
-                        },
-                    );
+                    let source = CommandSource::Player;
+                    let cmd = JetCommand::GuardPosition(position, mode);
+                    if !self.jet_gate(id, source, cmd) && !self.hack_gate(id, source, cmd) {
+                        self.guard_position_order(id, position, mode, source);
+                    }
                 }
             }
             Message::DoRepair { target } => {

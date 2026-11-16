@@ -179,6 +179,9 @@ impl World {
                     match cmd {
                         JetCommand::AttackPosition(p) => self.attack_position_order(id, p, source),
                         JetCommand::MoveTo(p) => self.group_move_to_position(&[id], p, source),
+                        JetCommand::GuardPosition(p, mode) => {
+                            self.guard_position_order(id, p, mode, source)
+                        }
                         JetCommand::Attack(t) => {
                             self.command(id, source, |ai, view, rng, effects, _, ctx| {
                                 ai.attack_object(

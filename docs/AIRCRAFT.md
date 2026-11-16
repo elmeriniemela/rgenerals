@@ -81,6 +81,13 @@ TAXI_FROM_LANDING, the park orient and RELOAD_AMMO; so does `ReturnToBaseIdleTim
 `aircraft::raptor_sortie` covers it. Subset: landing speed is the larger of MinSpeed and
 half speed, and the first landing runway reservation has no circling pattern.
 
+A guard order also goes through `JetAIUpdate::aiDoCommand`: a parked jet takes off with
+the guard pending, and guard sets ALLOW_INTERRUPT_AND_RESUME_OF_CUR_STATE_FOR_RELOAD
+(any other ported order clears it). A busy guarding jet whose RETURN_TO_BASE weapons are
+empty runs RETURNING_FOR_LANDING with the guard as its pending command, reloads, takes
+off again and resumes guarding (`aircraft::raptor_guard_reloads_and_returns`). Hunt,
+area and object guards do not reach this path yet.
+
 Parked healing follows `ParkingPlaceBehavior::setHealee`/`update`: while idle or
 reloading, a jet on the ground (no air locomotion) is listed on its producer airfield,
 and leaves the list when it is busy or airborne; every `HEAL_RATE_FRAMES` (6) the

@@ -262,6 +262,36 @@ fn raptor_sortie() {
     }));
 }
 
+/// A Raptor ordered to guard takes off, fires its four missiles at the tanks near the
+/// guard point, flies home to reload when its clip is empty and then takes off again
+/// to resume the guard.
+#[test]
+fn raptor_guard_reloads_and_returns() {
+    play(json!({
+        "money": [[1, 3000]],
+        "objects": [
+            [1, "AmericaAirfield", [450.0, 500.0, 43.75]],
+            [1, "AmericaPowerPlant", [450.0, 750.0, 41.25]],
+            [2, "AmericaTankCrusader", [1100.0, 600.0, 40.0]],
+            [2, "AmericaTankCrusader", [1140.0, 640.0, 40.0]],
+            [2, "AmericaTankCrusader", [1140.0, 560.0, 40.0]],
+        ],
+        "messages": [
+            [0, 1, {"type": "create_selected_group", "new_group": true, "objects": [1]}],
+            [5, 1, {"type": "queue_unit_create", "unit": "AmericaJetRaptor", "production_id": 1}],
+            [780, 1, {"type": "create_selected_group", "new_group": true, "objects": [6]}],
+            [781, 1, {"type": "do_guard_position", "position": [1100.0, 600.0, 40.0], "mode": 0}],
+        ],
+        "expect": [
+            {"tick": 780, "object": 6, "see": "Parked with four full missile pips", "ammo_pips": [4, 4]},
+            {"tick": 1300, "object": 6, "see": "Every pip is empty after the attack", "ammo_pips": [4, 0]},
+            {"tick": 1600, "object": 6, "see": "It flew home and reloaded", "near": [429, 523], "within": 10, "ammo_pips": [4, 4]},
+            {"tick": 1800, "object": 6, "see": "It took off again to resume the guard", "state": "AI_GUARD"},
+            {"tick": 2000, "object": 6, "see": "The rearmed jet fired a second volley", "shots": 8},
+        ],
+    }));
+}
+
 /// A ground attack queued while parked survives takeoff; the Raptor empties its
 /// clip into the location, then returns and reloads as after an object attack.
 #[test]
